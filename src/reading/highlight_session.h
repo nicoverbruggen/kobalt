@@ -35,6 +35,7 @@ public:
     quint64 generation() const { return generation_; }
 
     const QVector<Highlight> &highlights() const;
+    const Highlight *find(const QString &id) const;
     // Ordinary reading fetches payloads only for visible rows or an edited passage.
     bool excerpts(const QStringList &ids, QVector<HighlightExcerpt> *rows);
     bool detail(const QString &id, Highlight *row);
@@ -53,9 +54,10 @@ public:
 
     // Empty id creates a distinct passage. Existing IDs replace that passage.
     // Ranges may touch, but cannot overlap another saved passage.
-    // Completion is always called while this session lives, false on stale work.
+    // Completion returns the accepted passage ID, or an empty ID on failure
+    // or stale work. The asynchronous storage write can still fail.
     void save(const QString &start, const QString &end, const QString &id = {},
-              std::function<void(bool)> finished = {}, const QString &chosenEnd = {},
+              std::function<void(const QString &)> finished = {}, const QString &chosenEnd = {},
               bool sentenceEndPolicy = false, const QString &chosenStart = {},
               bool sentenceStartPolicy = false, const QString &color = {},
               const QString &style = {});

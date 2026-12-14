@@ -857,8 +857,7 @@ void Reader::openBookmarks()
     if (annotationsEnabled
         && (!bookmarksEnabled
             || (bookmarks->bookmarks().isEmpty() && !highlights->highlights().isEmpty()))) {
-        const bool ready = highlights->resolved() || highlights->sync();
-        bookmarkList->showAnnotations(ready ? annotationRows() : QVector<BookmarkRow>(), !ready);
+        annotation->showList(*bookmarkList.built(), publisherPagesEnabled());
     } else {
         bookmarkList->showBookmarks(bookmarkRows());
     }

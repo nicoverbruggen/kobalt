@@ -2834,7 +2834,7 @@ void Reader::turnPage(int direction, quint32 sourceTime, bool userInput, ui::Inp
                 annotationShowActionsPending = false;
             annotationOverlays.popover.hideIfBuilt();
         }
-        ++savedHighlightEpoch;
+        annotation->cancelSavedGeometry();
     } else {
         turnStarted.invalidate();
     }

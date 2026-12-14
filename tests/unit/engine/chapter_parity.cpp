@@ -1383,8 +1383,8 @@ Action sessionLists()
                 go(chapters[8].position);
                 go(chapters[4].position);
                 bool saved = false;
-                highlights.save(hits.first().start, hits.first().end, {}, [&](bool ok) {
-                    require(ok, "Cannot save session highlight");
+                highlights.save(hits.first().start, hits.first().end, {}, [&](const QString &id) {
+                    require(!id.isEmpty(), "Cannot save session highlight");
                     saved = true;
                 });
                 wait("highlight save", [&] { return saved && !highlights.saving(); });

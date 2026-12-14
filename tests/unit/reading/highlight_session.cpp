@@ -314,8 +314,8 @@ int main(int argc, char **argv)
             HighlightSession futureSession(model, layout, annotations.path(), identity,
                                            model.sourceHash(), "Future");
             bool futureDone = false;
-            futureSession.save(first.start, last.end, future.id, [&](bool ok) {
-                require(ok, "Cannot edit future-color passage");
+            futureSession.save(first.start, last.end, future.id, [&](const QString &savedId) {
+                require(savedId == future.id, "Editing a future-color passage changed its ID");
                 futureDone = true;
             });
             waitUntil([&] { return futureDone && !futureSession.saving(); });
@@ -342,17 +342,20 @@ int main(int argc, char **argv)
                     "Changing annotation appearance lost its note");
         }
         bool completed = false, saved = false;
-        session.save(first.start, last.end, {}, [&](bool ok) {
-            saved = ok;
+        QString createdId;
+        session.save(first.start, last.end, {}, [&](const QString &savedId) {
+            createdId = savedId;
+            saved = !savedId.isEmpty();
             completed = true;
         });
         waitUntil([&] { return completed; });
         require(saved && session.highlights().size() == 1, "Passage save failed");
+        require(createdId == session.highlights().first().id, "Save returned another passage's ID");
         completed = false;
         session.save(
-                first.start, last.end, session.highlights().first().id,
-                [&](bool ok) {
-                    saved = ok;
+                first.start, last.end, createdId,
+                [&](const QString &savedId) {
+                    saved = savedId == createdId;
                     completed = true;
                 },
                 last.end, true, first.start, true);
@@ -377,30 +380,30 @@ int main(int argc, char **argv)
                 "Unsupported explicit style was accepted");
         const auto passage = session.highlights().first();
         completed = false;
-        session.save(first.start, last.end, {}, [&](bool ok) {
-            saved = ok;
+        session.save(first.start, last.end, {}, [&](const QString &savedId) {
+            saved = !savedId.isEmpty();
             completed = true;
         });
         waitUntil([&] { return completed; });
         require(!saved && session.highlights().size() == 1 && session.error() == "overlap",
                 "Overlapping create changed saved highlights");
         completed = false;
-        session.save(first.start, first.end, passage.id, [&](bool ok) {
-            saved = ok;
+        session.save(first.start, first.end, passage.id, [&](const QString &savedId) {
+            saved = !savedId.isEmpty();
             completed = true;
         });
         waitUntil([&] { return completed; });
         require(saved, "Cannot shorten first highlight");
         completed = false;
-        session.save(last.start, last.end, {}, [&](bool ok) {
-            saved = ok;
+        session.save(last.start, last.end, {}, [&](const QString &savedId) {
+            saved = !savedId.isEmpty();
             completed = true;
         });
         waitUntil([&] { return completed; });
         require(saved && session.highlights().size() == 2, "Disjoint highlights were rejected");
         completed = false;
-        session.save(first.end, last.start, {}, [&](bool ok) {
-            saved = ok;
+        session.save(first.end, last.start, {}, [&](const QString &savedId) {
+            saved = !savedId.isEmpty();
             completed = true;
         });
         waitUntil([&] { return completed; });
@@ -417,8 +420,8 @@ int main(int argc, char **argv)
                 QCoreApplication::processEvents();
             }
             completed = false;
-            session.save(first.start, last.end, passage.id, [&](bool ok) {
-                saved = ok;
+            session.save(first.start, last.end, passage.id, [&](const QString &savedId) {
+                saved = !savedId.isEmpty();
                 completed = true;
             });
             waitUntil([&] { return completed; });
@@ -546,8 +549,8 @@ int main(int argc, char **argv)
                     "Reopened session lost full passage");
         }
         completed = false;
-        session.save(first.start, first.end, passage.id, [&](bool ok) {
-            saved = ok;
+        session.save(first.start, first.end, passage.id, [&](const QString &savedId) {
+            saved = !savedId.isEmpty();
             completed = true;
         });
         waitUntil([&] { return completed; });
@@ -559,8 +562,8 @@ int main(int argc, char **argv)
                 "Editing changed passage identity or kept old text");
         require(session.remove(passage.id) && session.highlights().size() == 1, "Delete failed");
         completed = false;
-        session.save("bad", first.end, {}, [&](bool ok) {
-            saved = ok;
+        session.save("bad", first.end, {}, [&](const QString &savedId) {
+            saved = !savedId.isEmpty();
             completed = true;
         });
         waitUntil([&] { return completed; });
@@ -617,8 +620,8 @@ int main(int argc, char **argv)
         completed = false;
         session.save(
                 first.start, first.end, previous.id,
-                [&](bool ok) {
-                    saved = ok;
+                [&](const QString &savedId) {
+                    saved = !savedId.isEmpty();
                     completed = true;
                 },
                 first.end, true, first.start, true);
@@ -639,8 +642,8 @@ int main(int argc, char **argv)
         completed = false;
         session.save(
                 first.start, first.end, previous.id,
-                [&](bool ok) {
-                    saved = ok;
+                [&](const QString &savedId) {
+                    saved = !savedId.isEmpty();
                     completed = true;
                 },
                 first.end, true, first.start, true);
@@ -655,8 +658,8 @@ int main(int argc, char **argv)
         completed = false;
         session.save(
                 last.start, last.end, {},
-                [&](bool ok) {
-                    saved = ok;
+                [&](const QString &savedId) {
+                    saved = !savedId.isEmpty();
                     completed = true;
                 },
                 {}, false, {}, false, "yellow");
@@ -749,8 +752,8 @@ int main(int argc, char **argv)
             waitUntil([&] { return !compact.saving(); });
             isCompact();
             bool adjusted = false;
-            compact.save(first.start, first.end, a.id, [&](bool ok) {
-                require(ok, "Cannot adjust compact saved highlight");
+            compact.save(first.start, first.end, a.id, [&](const QString &savedId) {
+                require(savedId == a.id, "Adjusting a compact highlight changed its ID");
                 adjusted = true;
             });
             waitUntil([&] { return adjusted && !compact.saving(); });

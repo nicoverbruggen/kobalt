@@ -336,18 +336,16 @@ private:
     void moveAnnotationDrag(QPoint point);
     void finishAnnotationDrag(bool cancelled);
     void selectionResolved();
-    void prepareAnnotation(bool leave = false, std::function<void()> after = {});
     void clearAnnotationDraft();
     bool annotationMenuSelectionEnabled() const;
     void syncAnnotationControls();
-    void saveAnnotation(bool leave = false, std::function<void()> after = {});
+    void saveAnnotation(std::function<void(const QString &)> after = {});
     QPoint selectionLinkPoint() const;
     void showAnnotationActions();
     void updateAnnotationRects(bool showActions = false);
     void paintAnnotationDraft();
     void syncAnnotations();
     QString annotationViewportKey() const;
-    void syncMarkupRequest();
     void finishAnnotationPresentation();
     void editAnnotation(const QString &id, bool navigate = true);
     using SavedLocation = AnnotationController::SavedLocation;
@@ -365,7 +363,6 @@ private:
     void showSavedAnnotation(const QString &id, QRect anchor, bool navigate = false);
     void showAnnotationMatches(QVector<QString> ids, QRect anchor, int page = 0);
     void removeAnnotation(const QString &id);
-    QVector<kobalt::BookmarkRow> annotationRows() const;
 
     struct AnnotationAction
     {
@@ -406,14 +403,8 @@ private:
     QString annotationFrame;
     AnnotationMenu annotationMenu = AnnotationMenu::Selection;
     QRect annotationActionAnchor;
-    quint64 savedHighlightEpoch = 0;
     QVector<QRect> savedHighlightRects;
 
-    ReaderMarkupRequest annotationRequest;
-    quint64 savedMarkupGeneration = 0;
-    QString savedMarkupEditingId;
-    bool savedMarkupReady = false;
-    bool savedMarkupInColor = false;
     qint64 annotationImageKey = 0;
     bool annotationPresentationCapture = false;
     std::function<void(bool)> annotationPresentationReady;
@@ -972,7 +963,6 @@ private:
     void syncBookmarks();
     void openMarksActions();
     void askExportMarks(AnnotationExportFormat format);
-    QByteArray marksExportArchive(AnnotationExportFormat format);
     void finishMarksExport(AnnotationExportFormat format, bool saved, const QString &location = {});
     std::unique_ptr<AnnotationExporter> annotationExporter;
     QPointer<kobalt::ui::ModalOverlay> customReplaceDialog;

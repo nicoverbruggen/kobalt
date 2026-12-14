@@ -54,6 +54,14 @@ const QVector<Highlight> &HighlightSession::highlights() const
     return store_ ? store_->highlights() : none;
 }
 
+const Highlight *HighlightSession::find(const QString &id) const
+{
+    for (const auto &item : highlights())
+        if (item.id == id)
+            return &item;
+    return nullptr;
+}
+
 bool HighlightSession::excerpts(const QStringList &ids, QVector<HighlightExcerpt> *rows)
 {
     // Known exception: annotation lists, the editor and export read saved
@@ -421,7 +429,7 @@ void HighlightSession::apply(QVector<Highlight> highlights)
 }
 
 void HighlightSession::save(const QString &start, const QString &end, const QString &id,
-                            std::function<void(bool)> finished, const QString &chosenEnd,
+                            std::function<void(const QString &)> finished, const QString &chosenEnd,
                             bool sentenceEndPolicy, const QString &chosenStart,
                             bool sentenceStartPolicy, const QString &color, const QString &style)
 {
@@ -430,7 +438,7 @@ void HighlightSession::save(const QString &start, const QString &end, const QStr
             failed();
         }
         if (finished) {
-            finished(false);
+            finished({});
         }
         return;
     }
@@ -442,14 +450,14 @@ void HighlightSession::save(const QString &start, const QString &end, const QStr
             failed();
         }
         if (finished) {
-            finished(false);
+            finished({});
         }
         return;
     }
     const auto drain = std::make_shared<EngineDrain>();
-    finished = [drain, done = std::move(finished)](bool saved) {
+    finished = [drain, done = std::move(finished)](const QString &savedId) {
         if (done)
-            done(saved);
+            done(savedId);
     };
     QPointer<HighlightSession> guard(this);
     const auto generation = generation_;
@@ -464,7 +472,7 @@ void HighlightSession::save(const QString &start, const QString &end, const QStr
                 if (range.text.isEmpty() || guard->generation_ != generation
                     || guard->session_.layoutRevision() != revision) {
                     if (finished) {
-                        finished(false);
+                        finished({});
                     }
                     return;
                 }
@@ -478,7 +486,7 @@ void HighlightSession::save(const QString &start, const QString &end, const QStr
                 }
                 if (!id.isEmpty() && index < 0) {
                     if (finished) {
-                        finished(false);
+                        finished({});
                     }
                     return;
                 }
@@ -486,7 +494,7 @@ void HighlightSession::save(const QString &start, const QString &end, const QStr
                 // deliberately left out of the rendering metadata.
                 if (index >= 0 && !list[index].detailsLoaded && !guard->detail(id, &list[index])) {
                     if (finished)
-                        finished(false);
+                        finished({});
                     return;
                 }
                 Highlight h{ id.isEmpty() ? QUuid::createUuid().toString().mid(1, 36) : id,
@@ -526,7 +534,7 @@ void HighlightSession::save(const QString &start, const QString &end, const QStr
                                         guard->failed();
                                 }
                                 if (finished)
-                                    finished(false);
+                                    finished({});
                                 return;
                             }
                             // Chapter lookup follows the start endpoint, even after a cross-page selection.
@@ -542,7 +550,7 @@ void HighlightSession::save(const QString &start, const QString &end, const QStr
                                         if (pages.size() != 1 || guard->generation_ != generation
                                             || guard->session_.layoutRevision() != revision) {
                                             if (finished) {
-                                                finished(false);
+                                                finished({});
                                             }
                                             return;
                                         }
@@ -557,7 +565,7 @@ void HighlightSession::save(const QString &start, const QString &end, const QStr
                                         }
                                         const bool saved = guard->persist(std::move(list));
                                         if (finished) {
-                                            finished(saved);
+                                            finished(saved ? h.id : QString());
                                         }
                                     },
                                     false, false);

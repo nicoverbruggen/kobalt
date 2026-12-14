@@ -162,8 +162,9 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
             *session, *highlights,
             AnnotationController::Callbacks{
                     [this] { return !lifecycleHidden && !services.lifecycle.suspended(); },
-                    [this] { return hasColorDisplay(); }, [this] { syncMarkupRequest(); },
-                    [this] { selectionResolved(); }, [this] { return annotationViewportKey(); },
+                    [this] { return hasColorDisplay(); },
+                    [this] { return appearanceEdit.preview(); }, [this] { selectionResolved(); },
+                    [this] { return annotationViewportKey(); },
                     [this] {
                         page->setAnnotationHandles(annotation->draft.geometry(),
                                                    annotationPageEndArrow());
@@ -179,12 +180,10 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     bookmarks->utcNow = utcNow;
     highlights->utcNow = utcNow;
     highlights->changed = [this] {
-        syncMarkupRequest();
+        annotation->syncMarkup();
         annotationFrame.clear();
         if (bookmarkList.shown() && bookmarkList->annotationsShown()) {
-            const bool ready = highlights->resolved() || highlights->sync();
-            bookmarkList->showAnnotations(ready ? annotationRows() : QVector<BookmarkRow>(),
-                                          !ready);
+            annotation->showList(*bookmarkList.built(), publisherPagesEnabled());
         }
         if (!annotation->saving()) {
             refresh();
@@ -1266,28 +1265,7 @@ QWidget *Reader::buildBookmarkList()
     };
     bookmarkList->actionsRequested = [this] { openMarksActions(); };
     bookmarkList->annotationDetails = [this](const QStringList &ids, QVector<BookmarkRow> *rows) {
-        QVector<HighlightExcerpt> excerpts;
-        if (!highlights->excerpts(ids, &excerpts))
-            return false;
-        rows->clear();
-        rows->reserve(excerpts.size());
-        const auto locations = annotationRows();
-        for (const auto &excerpt : excerpts) {
-            auto chapter = excerpt.chapter;
-            if (chapter.isEmpty()) {
-                for (const auto &row : locations) {
-                    if (row.position != excerpt.id)
-                        continue;
-                    for (const auto &link : session->chapters())
-                        if (link.page >= 0 && row.page >= link.page)
-                            chapter = link.title;
-                    break;
-                }
-            }
-            rows->append({ excerpt.id, chapter, excerpt.text, {}, -1, false });
-            rows->last().note = excerpt.note;
-        }
-        return true;
+        return annotation->loadRows(ids, rows);
     };
     bookmarkList->loadingCancelled = [session = QPointer<HighlightSession>(highlights.get())] {
         if (session)
@@ -1297,12 +1275,8 @@ QWidget *Reader::buildBookmarkList()
     bookmarkList->sortRequested = [this](const QString &order) { saveMarksSort(order); };
     bookmarkList->selected = [this](const QString &position) {
         if (bookmarkList->annotationsShown()) {
-            for (const auto &item : highlights->highlights()) {
-                if (item.id == position) {
-                    goToPassage(item.start);
-                    break;
-                }
-            }
+            if (const auto *item = highlights->find(position))
+                goToPassage(item->start);
         } else {
             goToPassage(position);
         }
@@ -1313,9 +1287,7 @@ QWidget *Reader::buildBookmarkList()
             return;
         annotationOverlays.popover.hideIfBuilt();
         if (annotations) {
-            const bool ready = highlights->resolved() || highlights->sync();
-            bookmarkList->showAnnotations(ready ? annotationRows() : QVector<BookmarkRow>(),
-                                          !ready);
+            annotation->showList(*bookmarkList.built(), publisherPagesEnabled());
         } else {
             bookmarkList->showBookmarks(bookmarkRows());
         }

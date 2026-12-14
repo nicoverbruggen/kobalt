@@ -3,6 +3,7 @@
 #include "app/reader/controllers/overlay_manager.h"
 #include "platform/api/keyboard_controller.h"
 #include "reading/annotation_draft.h"
+#include "reading/reader_session.h"
 #include <QPointer>
 #include <QTimer>
 #include <functional>
@@ -10,7 +11,9 @@
 
 namespace kobalt {
 class AnnotationExporter;
+enum class AnnotationExportFormat;
 class BookmarkList;
+struct BookmarkRow;
 class HighlightSession;
 class NoteEditor;
 struct NotePassage;
@@ -41,8 +44,7 @@ public:
     {
         std::function<bool()> interactive;
         std::function<bool()> colorDisplay;
-        // Publish the new endpoints before resolving geometry for the next frame.
-        std::function<void()> publishMarkup;
+        std::function<ReaderSession *()> preview;
         std::function<void()> paintSelection;
         std::function<QString()> viewport;
         std::function<void()> pageEdgesReady;
@@ -155,14 +157,25 @@ public:
     void finishDrag(bool cancelled);
     void moveEndToAdjacentPage(int direction);
     void frameReady();
+    // Update the book and its open preview before resolving selection geometry.
+    const ReaderMarkupRequest &syncMarkup();
+    QVector<BookmarkRow> rows(bool publisherPages) const;
+    void showList(BookmarkList &list, bool publisherPages);
+    bool loadRows(const QStringList &ids, QVector<BookmarkRow> *rows);
+    bool canExport() const;
+    QByteArray exportArchive(AnnotationExportFormat format, const QString &order);
+    bool editingNote() const;
+
+    void cancelSavedGeometry() { ++geometryRequest; }
+
+    void resolveSavedGeometry(std::function<void(const QVector<HighlightGeometry> &)> ready);
     void locateSaved(const QString &id, std::function<void(SavedLocation)> present);
     void requestPageEdges();
     const AnnotationPageEdges *pageEdges() const;
 
     enum class SaveResult { Saved, Failed, Stale };
-    // A USB release abandons preparation before the normal save-wait notification.
-    void prepareSave(std::function<bool()> usbReleasing, std::function<void(bool)> prepared);
-    void save(std::function<void(SaveResult)> finished);
+    using Saved = std::function<void(SaveResult, const QString &)>;
+    void save(std::function<bool()> usbReleasing, Saved finished);
 
     struct Appearance
     {
@@ -193,6 +206,13 @@ public:
     bool finishNote(bool saved);
 
 private:
+    void savePrepared(Saved finished);
+    quint64 geometryRequest = 0;
+    ReaderMarkupRequest markupRequest;
+    quint64 savedMarkupGeneration = 0;
+    QString savedMarkupEditingId;
+    bool savedMarkupReady = false;
+    bool savedMarkupInColor = false;
     AnnotationDrag drag;
     bool turnDrag(int direction);
     void loadDragEdges();

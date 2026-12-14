@@ -211,6 +211,95 @@ AnnotationController::AnnotationController(ReaderSession &session, HighlightSess
 {
 }
 
+namespace {
+ReaderMarkupRange displayRange(const Highlight &item, bool inColor)
+{
+    return { item.start, item.end,
+             inColor ? highlightDisplayColor(item.color) : QStringLiteral("gray"),
+             highlightDisplayStyle(item.style) };
+}
+} // namespace
+
+const ReaderMarkupRequest &AnnotationController::syncMarkup()
+{
+    const quint64 generation = highlights.generation();
+    const auto &editingId = draft.editingId();
+    const auto &items = highlights.highlights();
+    const bool inColor = !items.isEmpty() && callbacks.colorDisplay();
+    const bool savedChanged = !savedMarkupReady || savedMarkupGeneration != generation
+            || savedMarkupEditingId != editingId || savedMarkupInColor != inColor;
+    const auto &start = draft.range().start;
+    const QString end = start.isEmpty() ? QString() : draft.end();
+    // A new appearance preview inherits the current request in ReaderSession::openPreview.
+    if (!savedChanged && markupRequest.draftStart == start && markupRequest.draftEnd == end)
+        return markupRequest;
+
+    if (savedChanged) {
+        QVector<ReaderMarkupRange> saved;
+        saved.reserve(items.size());
+        for (const auto &item : items) {
+            if (item.id != editingId) {
+                saved.append(displayRange(item, inColor));
+            }
+        }
+        // A note edit changes the highlight generation but keeps the displayed ranges.
+        if (markupRequest.saved != saved)
+            markupRequest.saved = std::move(saved);
+        savedMarkupReady = true;
+        savedMarkupGeneration = generation;
+        savedMarkupEditingId = editingId;
+        savedMarkupInColor = inColor;
+    }
+    markupRequest.draftStart = start;
+    markupRequest.draftEnd = end;
+    session.setMarkup(markupRequest);
+    if (auto *preview = callbacks.preview())
+        preview->setMarkup(markupRequest);
+    return markupRequest;
+}
+
+bool AnnotationController::editingNote() const
+{
+    const auto &id = draft.editingId();
+    const auto *item = id.isEmpty() ? nullptr : highlights.find(id);
+    return item && hasHighlightNote(*item);
+}
+
+// A frame without embedded markup needs a lookup for this page only.
+// A page turn or a complete frame supersedes the pending reply.
+void AnnotationController::resolveSavedGeometry(
+        std::function<void(const QVector<HighlightGeometry> &)> ready)
+{
+    const auto request = ++geometryRequest;
+    QVector<QPair<QString, QString>> ranges;
+    QVector<HighlightGeometry> groups;
+    const auto &items = highlights.highlights();
+    const auto locations = highlights.locations();
+    const bool inColor = !items.isEmpty() && callbacks.colorDisplay();
+    const int page = session.page();
+    for (int i = 0; i < items.size(); ++i) {
+        const int start = locations.pages.value(i * 2, -1);
+        const int end = locations.pages.value(i * 2 + 1, -1);
+        if (items[i].id == draft.editingId() || start < 0 || start > page || end < page)
+            continue;
+        const auto range = displayRange(items[i], inColor);
+        ranges.append(qMakePair(range.start, range.end));
+        groups.append({ {}, range.color, range.style });
+    }
+    if (ranges.isEmpty())
+        return;
+    session.rangeRectGroups(ranges,
+                            [guard = QPointer<AnnotationController>(this), request, groups,
+                             ready](QVector<QVector<QRect>> rectangles) mutable {
+                                if (!guard || guard->geometryRequest != request)
+                                    return;
+                                groups.resize(rectangles.size());
+                                for (int i = 0; i < rectangles.size(); ++i)
+                                    groups[i].rectangles = std::move(rectangles[i]);
+                                ready(groups);
+                            });
+}
+
 bool AnnotationController::hasSelection() const
 {
     return !draft.range().start.isEmpty() || !draft.editingId().isEmpty();
@@ -248,20 +337,16 @@ void AnnotationController::edit(const Highlight &item)
 void AnnotationController::locateSaved(const QString &id,
                                        std::function<void(SavedLocation)> present)
 {
-    for (const auto &item : highlights.highlights()) {
-        if (item.id != id)
-            continue;
+    if (const auto *item = highlights.find(id))
         session.annotationGeometry(
-                item.start, item.end,
-                menus.whenLocated([this, start = item.start, end = item.end,
+                item->start, item->end,
+                menus.whenLocated([this, start = item->start, end = item->end,
                                    present = std::move(present)](SavedLocation location) {
                     location.range.start = start;
                     location.range.end = end;
                     if (callbacks.interactive())
                         present(location);
                 }));
-        return;
-    }
 }
 
 void AnnotationController::requestPageEdges()
@@ -556,7 +641,7 @@ void AnnotationController::resolve(AnnotationDraft::Endpoints endpoints,
             [this](bool reversed) {
                 if (reversed && drag.active())
                     drag.swapEnd();
-                callbacks.publishMarkup();
+                syncMarkup();
             },
             [guard, epoch = draft.generation(), ready] {
                 if (!guard)
@@ -568,21 +653,28 @@ void AnnotationController::resolve(AnnotationDraft::Endpoints endpoints,
             std::move(rejected), keepStart);
 }
 
-void AnnotationController::prepareSave(std::function<bool()> usbReleasing,
-                                       std::function<void(bool)> prepared)
+void AnnotationController::save(std::function<bool()> usbReleasing, Saved finished)
 {
     pending = true;
-    draft.prepareSave([this, usbReleasing, prepared](AnnotationDraft::Prepared result, quint64) {
+    draft.prepareSave([this, usbReleasing, finished](AnnotationDraft::Prepared result, quint64) {
+        // USB release abandons preparation before the normal save-wait notification.
         if (usbReleasing())
             return;
         pending = false;
         saves::settled();
-        if (enabled && result != AnnotationDraft::Prepared::Stale)
-            prepared(result == AnnotationDraft::Prepared::Ready);
+        if (!enabled || result == AnnotationDraft::Prepared::Stale)
+            return;
+        if (result != AnnotationDraft::Prepared::Ready) {
+            finished(SaveResult::Failed, {});
+            return;
+        }
+        syncMarkup();
+        if (canSave())
+            savePrepared(finished);
     });
 }
 
-void AnnotationController::save(std::function<void(SaveResult)> finished)
+void AnnotationController::savePrepared(Saved finished)
 {
     pending = true;
     draft.invalidate();
@@ -590,22 +682,23 @@ void AnnotationController::save(std::function<void(SaveResult)> finished)
     QPointer<AnnotationController> guard(this);
     highlights.save(
             draft.range().start, draft.range().end, draft.editingId(),
-            [guard, transaction, finished](bool saved) {
+            [guard, transaction, finished](const QString &id) {
+                const bool saved = !id.isEmpty();
                 if (!guard)
                     return;
                 guard->pending = false;
                 saves::settled();
                 if (!guard->enabled || !guard->draft.finishSave(transaction, saved)) {
-                    finished(SaveResult::Stale);
+                    finished(SaveResult::Stale, {});
                     return;
                 }
                 if (!saved) {
-                    finished(SaveResult::Failed);
+                    finished(SaveResult::Failed, {});
                     return;
                 }
                 guard->selected = guard->current;
                 guard->resetAppearance();
-                finished(SaveResult::Saved);
+                finished(SaveResult::Saved, id);
             },
             draft.range().chosenEnd, draft.endpoints().endPolicy, draft.range().chosenStart,
             draft.endpoints().startPolicy,

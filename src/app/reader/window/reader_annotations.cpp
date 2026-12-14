@@ -11,7 +11,6 @@
 #include "ui/controls/text.h"
 #include "ui/style/private_text.h"
 #include <QLabel>
-#include <QSet>
 #include "reader_p.h"
 #include "app/reader/annotations/note_editor.h"
 #include "app/reader/annotations/annotation_hit_test.h"
@@ -41,18 +40,6 @@ const char *exportFormatName(AnnotationExportFormat format)
     return format == AnnotationExportFormat::Markdown ? "Markdown" : "HTML";
 }
 
-QByteArray exportFont(const EngineFontInputs &fonts)
-{
-    for (const auto &path : fonts.sources.bundled) {
-        if (!path.endsWith("/Libron-Regular.ttf"))
-            continue;
-        QFile font(path);
-        if (!font.open(QIODevice::ReadOnly))
-            return {};
-        return font.readAll();
-    }
-    return {};
-}
 } // namespace
 
 void Reader::openMarksActions()
@@ -76,8 +63,7 @@ void Reader::openMarksActions()
                                  ui::ControlIcon::Export,
                                  [this] { askExportMarks(AnnotationExportFormat::Html); }) });
         menu->setObjectName("annotationActions");
-        const bool enabled = highlights->writable() && highlights->resolved()
-                && !highlights->highlights().isEmpty();
+        const bool enabled = annotation->canExport();
         for (auto *action : menu->actions())
             action->setEnabled(enabled);
     } else {
@@ -100,27 +86,13 @@ void Reader::openMarksActions()
     annotationOverlays.showActions(*menu, rect());
 }
 
-QByteArray Reader::marksExportArchive(AnnotationExportFormat format)
-{
-    QVector<Highlight> rows;
-    return highlights->exportDetails(&rows)
-            ? annotationExportArchive(
-                      session->title(), session->author(), rows, format,
-                      QDateTime::currentDateTimeUtc(),
-                      format == AnnotationExportFormat::Html ? exportFont(session->fontInputs())
-                                                             : QByteArray(),
-                      bookmarkList.built() ? bookmarkList->sortOrder()
-                                           : preferences.value("marks_sort").toString("position"))
-            : QByteArray();
-}
-
 void Reader::askExportMarks(AnnotationExportFormat format)
 {
     if (annotationOverlays.removeDialog || (annotationExporter && annotationExporter->active())
         || session->busy() || closing() || lifecycleHidden || services.lifecycle.suspended()
         || book->deviceTransition())
         return;
-    if (!highlights->writable() || !highlights->resolved() || highlights->highlights().isEmpty())
+    if (!annotation->canExport())
         return;
     if (!annotationExporter) {
         finishMarksExport(format, false);
@@ -129,7 +101,12 @@ void Reader::askExportMarks(AnnotationExportFormat format)
     annotationExporter->start(
             { annotationExportFileName(book->identity(), session->title(), format),
               session->title(), QString::fromLatin1(exportFormatName(format)),
-              [this, format] { return marksExportArchive(format); },
+              [this, format] {
+                  const auto order = bookmarkList.built()
+                          ? bookmarkList->sortOrder()
+                          : preferences.value("marks_sort").toString("position");
+                  return annotation->exportArchive(format, order);
+              },
               [this] {
                   return !session->busy() && !closing() && !lifecycleHidden
                           && !services.lifecycle.suspended() && !book->deviceTransition();
@@ -218,7 +195,7 @@ void Reader::enterAnnotations(bool notice)
     dismissControls();
     annotation->setMode(true);
     page->setAnnotationInputEnabled(true);
-    syncMarkupRequest();
+    annotation->syncMarkup();
     syncAnnotations();
     if (changed && notice)
         showAnnotationModeNotice();
@@ -236,7 +213,7 @@ void Reader::leaveAnnotations(bool notice)
     annotation->resetAppearance();
     annotationActionAnchor = {};
     annotationShowActionsPending = annotationPageActionFailed = false;
-    syncMarkupRequest();
+    annotation->syncMarkup();
     // Discarding a selection clears draft geometry and restores any saved range
     // hidden by editing. Ordinary dismissal keeps the resolved saved marks.
     if (discardSelection) {
@@ -502,7 +479,7 @@ void Reader::clearAnnotationDraft()
     annotationActionAnchor = {};
     page->annotate({}, savedHighlightRects);
     annotationOverlays.popover.hideIfBuilt();
-    syncMarkupRequest();
+    annotation->syncMarkup();
     annotationFrame.clear();
     syncAnnotations();
     settleQuickAnnotations();
@@ -630,7 +607,7 @@ AnnotationController::DragActions Reader::annotationDragActions()
                    && annotation->draft.editingId().isEmpty()
                    && preferenceCheckValue(preferences,
                                            PreferenceCheck::ImmediatelySaveHighlight)) {
-            prepareAnnotation();
+            saveAnnotation();
         } else {
             showAnnotationActions();
         }
@@ -701,22 +678,6 @@ void Reader::selectionResolved()
     paintAnnotationDraft();
 }
 
-void Reader::prepareAnnotation(bool leave, std::function<void()> after)
-{
-    annotationOverlays.popover.hideIfBuilt();
-    annotation->prepareSave([this] { return hostLifecycle->usbReleasing(); },
-                            [this, leave, after](bool ready) {
-                                if (!ready) {
-                                    annotationShowActionsPending = true;
-                                    annotationFrame.clear();
-                                    syncAnnotations();
-                                    return;
-                                }
-                                syncMarkupRequest();
-                                saveAnnotation(leave, after);
-                            });
-}
-
 QPoint Reader::selectionLinkPoint() const
 {
     for (const auto &link : session->pageLinks()) {
@@ -760,42 +721,17 @@ void Reader::showAnnotationActions()
                                          strings::get(annotation->draft.editingId().isEmpty()
                                                               ? "annotations.mark_text"
                                                               : "annotations.apply_changes"),
-                                         [this] { prepareAnnotation(); } } };
+                                         [this] { saveAnnotation(); } } };
     const bool quickDraft = quickAnnotations() && annotation->draft.editingId().isEmpty();
-    if (annotation->draft.editingId().isEmpty()) {
-        // Add note saves the highlight first, then writes the note on it.
-        actions.append({ "annotationAddNote", ui::ControlIcon::Note,
-                         strings::get("annotations.add_note"), [this] {
-                             QSet<QString> before;
-                             for (const auto &item : highlights->highlights())
-                                 before.insert(item.id);
-                             prepareAnnotation(false, [this, before] {
-                                 syncAnnotations();
-                                 for (const auto &item : highlights->highlights())
-                                     if (!before.contains(item.id)) {
-                                         openNoteEditor(item.id);
-                                         return;
-                                     }
-                             });
-                         } });
-    }
-    if (!annotation->draft.editingId().isEmpty()) {
-        // Adjusting a saved highlight: the note action applies the new range,
-        // then opens the note, so the order matches a new selection.
-        const auto id = annotation->draft.editingId();
-        bool noted = false;
-        for (const auto &item : highlights->highlights())
-            if (item.id == id)
-                noted = hasHighlightNote(item);
-        actions.append({ noted ? "annotationEditNote" : "annotationAddNote", ui::ControlIcon::Note,
-                         strings::get(noted ? "annotations.edit_note" : "annotations.add_note"),
-                         [this, id] {
-                             prepareAnnotation(false, [this, id] {
-                                 syncAnnotations();
-                                 openNoteEditor(id);
-                             });
-                         } });
-    }
+    const bool noted = annotation->editingNote();
+    actions.append({ noted ? "annotationEditNote" : "annotationAddNote", ui::ControlIcon::Note,
+                     strings::get(noted ? "annotations.edit_note" : "annotations.add_note"),
+                     [this] {
+                         saveAnnotation([this](const QString &id) {
+                             syncAnnotations();
+                             openNoteEditor(id);
+                         });
+                     } });
     if (quickDraft) {
         // Quick annotation mode also offers the actions of an ordinary
         // selection. Both leave annotation mode first, as the hold had not
@@ -805,7 +741,7 @@ void Reader::showAnnotationActions()
                              annotationOverlays.popover.hideIfBuilt();
                              annotation->setMode(false);
                              annotation->resetAppearance();
-                             syncMarkupRequest();
+                             annotation->syncMarkup();
                              lookupSelection();
                          } });
         const auto target = selectionLinkPoint();
@@ -845,31 +781,29 @@ void Reader::syncAnnotationAppearance()
 } // namespace kobalt::reader
 
 namespace kobalt::reader {
-void Reader::saveAnnotation(bool leave, std::function<void()> after)
+void Reader::saveAnnotation(std::function<void(const QString &)> after)
 {
-    if (!annotation->canSave())
-        return;
     annotationOverlays.popover.hideIfBuilt();
-    annotation->save([this, leave, after](AnnotationController::SaveResult result) {
-        annotationShowActionsPending = result == AnnotationController::SaveResult::Failed;
-        if (result != AnnotationController::SaveResult::Saved) {
-            annotationFrame.clear();
-            syncAnnotations();
-            return;
-        }
-        page->setAnnotationHandles({});
-        annotationActionAnchor = {};
-        syncMarkupRequest();
-        annotationFrame.clear();
-        if (after && isVisible() && !lifecycleHidden && !services.lifecycle.suspended()) {
-            after();
-        } else if (leave) {
-            leaveAnnotations();
-        } else {
-            syncAnnotations();
-        }
-        settleQuickAnnotations();
-    });
+    annotation->save(
+            [this] { return hostLifecycle->usbReleasing(); },
+            [this, after](AnnotationController::SaveResult result, const QString &id) {
+                annotationShowActionsPending = result == AnnotationController::SaveResult::Failed;
+                if (result != AnnotationController::SaveResult::Saved) {
+                    annotationFrame.clear();
+                    syncAnnotations();
+                    return;
+                }
+                page->setAnnotationHandles({});
+                annotationActionAnchor = {};
+                annotation->syncMarkup();
+                annotationFrame.clear();
+                if (after && isVisible() && !lifecycleHidden && !services.lifecycle.suspended()) {
+                    after(id);
+                } else {
+                    syncAnnotations();
+                }
+                settleQuickAnnotations();
+            });
 }
 
 void Reader::updateAnnotationRects(bool showActions)
@@ -914,46 +848,6 @@ void Reader::syncAnnotationControls()
     syncPopoverExclusions();
 }
 
-void Reader::syncMarkupRequest()
-{
-    const quint64 generation = highlights->generation();
-    const auto &editingId = annotation->draft.editingId();
-    const auto &items = highlights->highlights();
-    const bool inColor = !items.isEmpty() && hasColorDisplay();
-    const bool savedChanged = !savedMarkupReady || savedMarkupGeneration != generation
-            || savedMarkupEditingId != editingId || savedMarkupInColor != inColor;
-    const auto &start = annotation->draft.range().start;
-    const QString end = start.isEmpty() ? QString() : annotation->draft.end();
-    // A new appearance preview inherits the current request in ReaderSession::openPreview.
-    if (!savedChanged && annotationRequest.draftStart == start && annotationRequest.draftEnd == end)
-        return;
-
-    if (savedChanged) {
-        QVector<ReaderMarkupRange> saved;
-        saved.reserve(items.size());
-        for (const auto &item : items) {
-            if (item.id != editingId) {
-                saved.append({ item.start, item.end,
-                               inColor ? highlightDisplayColor(item.color) : QStringLiteral("gray"),
-                               highlightDisplayStyle(item.style) });
-            }
-        }
-        // A note edit changes the highlight generation but keeps the displayed ranges.
-        if (annotationRequest.saved != saved)
-            annotationRequest.saved = std::move(saved);
-        savedMarkupReady = true;
-        savedMarkupGeneration = generation;
-        savedMarkupEditingId = editingId;
-        savedMarkupInColor = inColor;
-    }
-    annotationRequest.draftStart = start;
-    annotationRequest.draftEnd = end;
-    session->setMarkup(annotationRequest);
-    if (auto *preview = appearanceEdit.preview()) {
-        preview->setMarkup(annotationRequest);
-    }
-}
-
 void Reader::preparePresentation(std::function<void(bool)> finished)
 {
     DiagnosticOperation setup("reader-presentation-setup");
@@ -981,8 +875,7 @@ void Reader::preparePresentation(std::function<void(bool)> finished)
 void Reader::prepareAnnotationPresentation(std::function<void(bool)> finished)
 {
     DiagnosticOperation setup("reader-annotation-presentation");
-    syncMarkupRequest();
-    if (annotationRequest.saved.isEmpty()) {
+    if (annotation->syncMarkup().saved.isEmpty()) {
         finished(true);
         return;
     }
@@ -1003,7 +896,7 @@ void Reader::finishAnnotationPresentation()
     if (session->busy() || session->image().isNull()) {
         return;
     }
-    syncMarkupRequest();
+    const auto &annotationRequest = annotation->syncMarkup();
     const auto &markup = session->markup();
     if (markup.imageKey == session->image().cacheKey()
         && markup.request.saved == annotationRequest.saved) {
@@ -1070,7 +963,7 @@ void Reader::syncAnnotations()
         annotationOverlays.popover.hideIfBuilt();
     }
     annotation->frameReady();
-    syncMarkupRequest();
+    const auto &annotationRequest = annotation->syncMarkup();
     const QString tintFrame = frame + (hasColorDisplay() ? ":color" : ":mono");
     const auto imageKey = page->image.cacheKey();
     // Decoding an image changes pixels, not text geometry. Keep a pending
@@ -1090,7 +983,7 @@ void Reader::syncAnnotations()
     if ((annotationImageKey != imageKey || annotationPresentationReady || unchangedMarkup)
         && markup.imageKey == imageKey && markup.request.saved == annotationRequest.saved) {
         const bool unchangedViewport = annotationFrame == tintFrame;
-        ++savedHighlightEpoch;
+        annotation->cancelSavedGeometry();
         annotationImageKey = imageKey;
         annotationFrame = tintFrame;
         savedHighlightRects.clear();
@@ -1131,69 +1024,13 @@ void Reader::syncAnnotations()
     savedHighlightRects.clear();
     annotation->draft.hideRectangles();
     page->annotate({}, {});
-    const auto epoch = ++savedHighlightEpoch;
-    QVector<QPair<QString, QString>> ranges;
-    QVector<QString> colors, styles;
-    const auto &items = highlights->highlights();
-    const auto locations = highlights->locations();
-    for (int i = 0; i < items.size(); ++i) {
-        const int start = locations.pages.value(i * 2, -1),
-                  end = locations.pages.value(i * 2 + 1, -1);
-        if (items[i].id != annotation->draft.editingId() && start >= 0 && start <= session->page()
-            && end >= session->page()) {
-            ranges.append(qMakePair(items[i].start, items[i].end));
-            colors.append(hasColorDisplay() ? highlightDisplayColor(items[i].color)
-                                            : QString("gray"));
-            styles.append(highlightDisplayStyle(items[i].style));
-        }
-    }
-    if (ranges.isEmpty()) {
-        return;
-    }
-    QPointer<Reader> guard(this);
-    session->rangeRectGroups(ranges,
-                             [guard, epoch, colors, styles](QVector<QVector<QRect>> groups) {
-                                 if (!guard || guard->savedHighlightEpoch != epoch) {
-                                     return;
-                                 }
-                                 QVector<QRect> rects;
-                                 QVector<HighlightGeometry> tinted;
-                                 for (int i = 0; i < groups.size(); ++i) {
-                                     rects += groups[i];
-                                     tinted.append({ groups[i], colors.value(i, "gray"),
-                                                     styles.value(i, "shaded") });
-                                 }
-                                 guard->savedHighlightRects = rects;
-                                 guard->paintAnnotationDraft();
-                                 guard->page->setSavedHighlights(tinted);
-                             });
-}
-
-QVector<BookmarkRow> Reader::annotationRows() const
-{
-    QVector<BookmarkRow> rows;
-    const auto &items = highlights->highlights();
-    const auto locations = highlights->locations();
-    rows.reserve(items.size());
-    for (int i = 0; i < items.size(); ++i) {
-        const auto &item = items[i];
-        BookmarkRow row{
-            item.id, {}, {}, item.created, locations.bookPages.value(i * 2, -1), false
-        };
-        if (publisherPagesEnabled()) {
-            row.printedPage = locations.printedPages.value(i * 2);
-            row.printedEnd = locations.printedPages.value(i * 2 + 1);
-        }
-        row.endPage = locations.bookPages.value(i * 2 + 1, -1);
-        row.pagePending = session->state().contains("book_fraction")
-                && session->state().value("rough_pages").toInt() <= 0;
-        row.style = item.style;
-        row.color = item.color;
-        row.sourceOrder = locations.order.value(i * 2, -1);
-        row.hasNote = hasHighlightNote(item);
-        rows.append(row);
-    }
-    return rows;
+    annotation->resolveSavedGeometry([this](const QVector<HighlightGeometry> &groups) {
+        savedHighlightRects.clear();
+        for (const auto &group : groups)
+            savedHighlightRects += group.rectangles;
+        paintAnnotationDraft();
+        page->setSavedHighlights(groups);
+    });
 }
 
 void Reader::editAnnotation(const QString &id, bool navigate)
@@ -1205,7 +1042,7 @@ void Reader::editAnnotation(const QString &id, bool navigate)
         annotationActionsFor({ { "annotationSwitchSave", ui::ControlIcon::SaveHighlight,
                                  strings::get("annotations.save_then_edit"),
                                  [this, id, navigate] {
-                                     prepareAnnotation(false, [this, id, navigate] {
+                                     saveAnnotation([this, id, navigate](const QString &) {
                                          editAnnotation(id, navigate);
                                      });
                                  } },
@@ -1220,10 +1057,7 @@ void Reader::editAnnotation(const QString &id, bool navigate)
                 ->setEnabled(!annotation->draft.range().end.isEmpty());
         return;
     }
-    for (const auto &item : highlights->highlights()) {
-        if (item.id != id) {
-            continue;
-        }
+    if (highlights->find(id)) {
         Highlight detail;
         if (!highlights->detail(id, &detail)) {
             annotationActionsFor({}, topControls->geometry());
@@ -1231,13 +1065,13 @@ void Reader::editAnnotation(const QString &id, bool navigate)
         }
         bookmarkList.hideIfBuilt();
         enterAnnotations();
-        annotation->edit(item);
+        annotation->edit(detail);
         annotationShowActionsPending = false;
         annotationOverlays.popover.hideIfBuilt();
         if (navigate) {
-            session->goTo(item.start);
+            session->goTo(detail.start);
         }
-        syncMarkupRequest();
+        annotation->syncMarkup();
         annotationFrame.clear();
         syncAnnotations();
         return;
@@ -1273,10 +1107,7 @@ void Reader::showSavedAnnotationAt(const QString &id, SavedLocation location, bo
 {
     if (!features::enabled(preferences, features::Annotations))
         return;
-    const Highlight *item = nullptr;
-    for (const auto &row : highlights->highlights())
-        if (row.id == id)
-            item = &row;
+    const auto *item = highlights->find(id);
     if (!item)
         return;
     if (!hasHighlightNote(*item)) {
@@ -1291,7 +1122,7 @@ void Reader::showSavedAnnotationAt(const QString &id, SavedLocation location, bo
         annotationActionsFor({}, anchor);
         return;
     }
-    annotation->showAppearance(*item);
+    annotation->showAppearance(detail);
     annotationActionsFor(
             { { "annotationEditNote", ui::ControlIcon::Note, strings::get("annotations.edit_note"),
                 [this, id] { openNoteEditor(id); } },
@@ -1320,12 +1151,8 @@ void Reader::showSavedAppearance(const QString &id, SavedLocation location, bool
                                  bool colorStep)
 {
     const auto anchor = location.bounds;
-    for (const auto &item : highlights->highlights()) {
-        if (item.id == id) {
-            annotation->showAppearance(item);
-            break;
-        }
-    }
+    if (const auto *item = highlights->find(id))
+        annotation->showAppearance(*item);
     QVector<AnnotationAction> actions{
         { "annotationApply", ui::ControlIcon::SaveHighlight,
           strings::get("annotations.apply_changes"),
@@ -1469,7 +1296,7 @@ void Reader::removeAnnotation(const QString &id)
     QString excerpt = details.first().text;
     QString label;
     bool screen = false;
-    for (const auto &row : annotationRows()) {
+    for (const auto &row : annotation->rows(publisherPagesEnabled())) {
         if (row.position == id) {
             label = locationPageLabel(row.page, row.printedPage);
             screen = publisherPagesEnabled() && row.printedPage.isEmpty();

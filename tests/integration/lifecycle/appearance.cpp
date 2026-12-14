@@ -604,6 +604,18 @@ void ReaderLifecycleTests::appearanceWriteFailureRetainsDraft()
         if (discard) {
             const auto identity = host.book()->identity();
             const auto position = host.session()->state().value("position");
+            // A newer profile blocks preference edits but allows the book checkpoint.
+            QVERIFY(QDir(path).removeRecursively());
+            QVERIFY(savedFile.open(QIODevice::WriteOnly));
+            QCOMPARE(savedFile.write("{\"schema\":2}"), qint64(12));
+            savedFile.close();
+            // The first close may already have saved this position.
+            QTRY_VERIFY(!host.window()->pendingStorageSave());
+            auto prior = storage::readBookState(testPaths(), identity).object;
+            prior["position"] = "previous";
+            QVERIFY(storage::writeBookState(testPaths(), identity, prior));
+            QVERIFY(storage::readBookState(testPaths(), identity).object.value("position")
+                    != position);
             host.window()->findChild<QPushButton *>("closeSaveRetry")->click();
             QTRY_VERIFY(host.window()->findChild<QPushButton *>("closeSaveQuit"));
             host.window()->findChild<QPushButton *>("closeSaveQuit")->click();

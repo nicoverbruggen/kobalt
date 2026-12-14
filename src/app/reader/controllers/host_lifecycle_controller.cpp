@@ -678,14 +678,13 @@ void HostLifecycleController::saveExit(quint64 request)
                    { { "elapsed_ms", double(checkpointTimer.elapsed()) }, { "saved", saved } });
         attempt.timing.add("checkpoint", attempt.stage);
         attempt.stage.restart();
-        // Try to save the book even if a preference write failed. The user
-        // can then quit after a failed retry without losing a saved position.
-        if (writes.preferences.hasFailedApplied()) {
-            failExit(request, {}, SaveErrorOptions::Cause::Settings);
-            return;
-        }
         if (!saved) {
             failExit(request);
+            return;
+        }
+        // Save the book before reporting an unrelated preference failure.
+        if (writes.preferences.hasFailedApplied()) {
+            failExit(request, {}, SaveErrorOptions::Cause::Settings);
             return;
         }
         attempt.checkpointSaved = true;

@@ -1,4 +1,5 @@
 #include "kobalt_settings.h"
+#include "native_font_scale.h"
 #include "native_labels.h"
 #include "native_symbol.h"
 #include "standalone_entry.h"
@@ -17,6 +18,9 @@
 #include <QLabel>
 #include <QMargins>
 #include <QPointer>
+#include <QPainter>
+#include <QStyle>
+#include <QStyleOptionButton>
 #include <cstring>
 #include <new>
 #include <utility>
@@ -31,8 +35,18 @@ struct SettingsApi
     // TouchCheckBox is 88 bytes on 4.46. The allocation leaves room for later
     // firmware; the native destructor frees it.
     static constexpr std::size_t checkBoxAllocation = 0x200;
+    static constexpr std::size_t pagerAllocation = 0x400;
     void (*checkBox)(void *,
                      QWidget *) = symbol<decltype(checkBox)>("_ZN13TouchCheckBoxC1EP7QWidget");
+    void (*paging)(void *,
+                   QWidget *) = symbol<decltype(paging)>("_ZN15PagingContainerC1EP7QWidget");
+    void (*addWidget)(QWidget *, QWidget *) =
+            symbol<decltype(addWidget)>("_ZN15PagingContainer9addWidgetEP7QWidget");
+    void (*setPage)(QWidget *, int) = symbol<decltype(setPage)>("_ZN15PagingContainer7setPageEi");
+    void (*nextPage)(QWidget *) = symbol<decltype(nextPage)>("_ZN15PagingContainer8nextPageEv");
+    void (*prevPage)(QWidget *) = symbol<decltype(prevPage)>("_ZN15PagingContainer8prevPageEv");
+    void (*setGestureDelegate)(QWidget *, QObject *) = symbol<decltype(setGestureDelegate)>(
+            "_ZN15PagingContainer18setGestureDelegateEP7QObject");
     QWidget *(*dialog)(QWidget *, bool) =
             symbol<decltype(dialog)>("_ZN15N3DialogFactory9getDialogEP7QWidgetb");
     void (*setTitle)(QWidget *, const QString &) =
@@ -60,8 +74,10 @@ struct SettingsApi
 
     bool valid() const
     {
-        return checkBox && dialog && setTitle && setLargeTitle && enableBack && confirmation
-                && confirmationTitle && confirmationText && acceptText && rejectText;
+        return checkBox && paging && addWidget && setPage && nextPage && prevPage
+                && setGestureDelegate && dialog && setTitle && setLargeTitle && enableBack
+                && confirmation && confirmationTitle && confirmationText && acceptText
+                && rejectText;
     }
 };
 
@@ -79,6 +95,48 @@ QString onText()
     return QCoreApplication::translate("N3SettingsReadingView", "On");
 }
 
+// Nickel paints a fixed-size image in the indicator. A larger stylesheet
+// rectangle alone only adds space around it. Scale the native image inside
+// that rectangle and let the style draw the label at its usual text size.
+class LargeIndicator final : public QObject
+{
+public:
+    LargeIndicator(QCheckBox *check, qreal scale) : QObject(check), scale(scale)
+    {
+        check->ensurePolished();
+        const int size = qRound(
+                check->style()->pixelMetric(QStyle::PM_IndicatorWidth, nullptr, check) * scale);
+        check->setStyleSheet(
+                QString("QCheckBox::indicator { width: %1px; height: %1px; }").arg(size));
+        check->installEventFilter(this);
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() != QEvent::Paint)
+            return false;
+        auto *check = static_cast<QCheckBox *>(object);
+        QStyleOptionButton option;
+        option.initFrom(check);
+        option.state |= check->isChecked() ? QStyle::State_On : QStyle::State_Off;
+        option.text = check->text();
+        auto *style = check->style();
+        QPainter painter(check);
+        const auto indicator = style->subElementRect(QStyle::SE_CheckBoxIndicator, &option, check);
+        option.rect = style->subElementRect(QStyle::SE_CheckBoxContents, &option, check);
+        style->drawControl(QStyle::CE_CheckBoxLabel, &option, &painter, check);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.translate(indicator.topLeft());
+        painter.scale(scale, scale);
+        option.rect = QRect(QPoint(), indicator.size() / scale);
+        style->drawPrimitive(QStyle::PE_IndicatorCheckBox, &option, &painter, check);
+        return true;
+    }
+
+    qreal scale;
+};
+
 QCheckBox *nativeCheckBox(QWidget *parent)
 {
     void *memory = ::operator new(SettingsApi::checkBoxAllocation);
@@ -90,6 +148,9 @@ QCheckBox *nativeCheckBox(QWidget *parent)
         return nullptr;
     }
     check->setText(onText());
+    const qreal scale = nativeFontScale();
+    if (scale > 1)
+        new LargeIndicator(check, scale);
     return check;
 }
 
@@ -100,13 +161,18 @@ struct ListLook
     QString font, headingFont;
     int indent = 0;
     QMargins margins;
+    int rowWidth = 0;
 };
 
 ListLook listLook(QWidget *list)
 {
     ListLook look;
     if (auto *row = list->findChild<QLabel *>("about")) {
-        const auto font = row->font();
+        // Nickel already scaled the Settings row. Give the stylesheet its
+        // original pixel size so Kobo's Qt applies Large Print just once.
+        auto font = row->font();
+        if (font.pixelSize() > 0)
+            font.setPixelSize(qMax(1, qRound(font.pixelSize() / nativeFontScale())));
         const auto size = font.pixelSize() > 0 ? QString("%1px").arg(font.pixelSize())
                                                : QString("%1pt").arg(font.pointSizeF());
         // A stylesheet, because Nickel's own rules set the font when it
@@ -125,8 +191,11 @@ ListLook listLook(QWidget *list)
                                    .arg(qRound(QFontInfo(font).pixelSize() * 0.74))
                                    .arg(row->contentsRect().left());
     }
-    if (auto *stack = list->findChild<QWidget *>("pagingStack")) {
-        const QRect area(stack->mapTo(list, QPoint()), stack->size());
+    look.rowWidth = list->width();
+    if (auto *stack = list->findChild<QWidget *>("pagingStack"))
+        look.rowWidth = stack->width();
+    if (auto *pager = list->findChild<QWidget *>("pagingContainer")) {
+        const QRect area(pager->mapTo(list, QPoint()), pager->size());
         look.margins = QMargins(area.left(), 0, list->width() - area.right() - 1, 0);
     }
     return look;
@@ -136,6 +205,7 @@ QLabel *label(QWidget *parent, const QString &text, const ListLook &look)
 {
     auto *label = new RegularLabelVPadded(parent);
     label->setText(text);
+    label->setWordWrap(true);
     // Kobalt's own grey for unavailable settings.
     label->setStyleSheet(
             QString("RegularLabelVPadded { %1 } RegularLabelVPadded:disabled { color: #8c8c8c; }")
@@ -150,15 +220,16 @@ QLabel *heading(QWidget *parent, const QString &text, const ListLook &look)
 {
     auto *heading = new MetaDataHeaderLabel(parent);
     heading->setText(text.toUpper());
+    heading->setWordWrap(true);
     heading->setStyleSheet(look.headingFont);
     heading->setIndent(look.indent);
     return heading;
 }
 
 // What Standalone Mode changes, as a table with Off and On columns. Its
-// cells are plain labels, without the row padding of Nickel's settings, so
-// the screen still fits on one page. Each column has the width of Nickel's
-// switch, so On lines up under the switch's own On.
+// cells are plain labels, without the row padding of Nickel's settings.
+// Each value column has the width of Nickel's switch, so On lines up
+// under the switch's own On.
 QWidget *standaloneTable(QWidget *parent, const ListLook &look, int columnWidth)
 {
     auto *table = new QWidget(parent);
@@ -171,6 +242,7 @@ QWidget *standaloneTable(QWidget *parent, const ListLook &look, int columnWidth)
     // one before each value column.
     const auto cell = [table, &look](const QString &text, int row, int column) {
         auto *label = new QLabel(text, table);
+        label->setWordWrap(column == 0);
         label->setStyleSheet(look.font
                              + QString("font-style:%1;padding-top:6px;padding-bottom:6px;"
                                        "border:0 solid black;border-bottom-width:1px;"
@@ -239,13 +311,6 @@ QWidget *switchRow(QWidget *parent, const QString &text, QCheckBox *check, const
     return row;
 }
 
-QLabel *note(QWidget *parent, const QString &text, const ListLook &look)
-{
-    auto *note = label(parent, text, look);
-    note->setWordWrap(true);
-    return note;
-}
-
 QWidget *separator(QWidget *parent)
 {
     auto *line = new QWidget(parent);
@@ -256,6 +321,85 @@ QWidget *separator(QWidget *parent)
     line->setStyleSheet("#kobaltSettingsSeparator { background: black; }");
     return line;
 }
+
+// Use the same pager as Settings for gestures, the scrollbar and the page
+// count in the dialog title. Nickel measures each item before placing it.
+class SettingsPages final : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit SettingsPages(const ListLook &look) : rowWidth(look.rowWidth)
+    {
+        setObjectName("kobaltSettingsContent");
+        auto *column = new QVBoxLayout(this);
+        column->setContentsMargins(look.margins);
+        column->setSpacing(0);
+        error = label(this, strings::get("native_ui.could_not_save_reader_preference"), look);
+        error->setObjectName("kobaltSettingsError");
+        error->hide();
+        column->addWidget(error);
+        void *memory = ::operator new(SettingsApi::pagerAllocation);
+        std::memset(memory, 0, SettingsApi::pagerAllocation);
+        settingsApi().paging(memory, this);
+        pager = static_cast<QWidget *>(memory);
+        pager->setObjectName("pagingContainer");
+        column->addWidget(pager, 1);
+    }
+
+    void addRow(QWidget *widget) { rows.append(widget); }
+
+    QVBoxLayout *addSection(QLabel *title)
+    {
+        auto *section = new QWidget(this);
+        auto *column = new QVBoxLayout(section);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(0);
+        column->addWidget(title);
+        addRow(section);
+        return column;
+    }
+
+    void populate(QWidget *dialog)
+    {
+        connect(pager, SIGNAL(pagesCounted(int)), dialog, SLOT(setTotalPages(int)));
+        connect(pager, SIGNAL(pageChanged(int)), this, SLOT(pageChanged(int)));
+        connect(this, SIGNAL(currentPage(int)), dialog, SLOT(setCurrentPage(int)));
+        connect(dialog, SIGNAL(goToPage(int)), this, SLOT(goToPage(int)));
+        connect(dialog, SIGNAL(nextPage()), this, SLOT(nextPage()));
+        connect(dialog, SIGNAL(prevPage()), this, SLOT(prevPage()));
+        settingsApi().setGestureDelegate(pager, dialog);
+        for (auto *row : rows) {
+            row->ensurePolished();
+            const int height = row->heightForWidth(rowWidth);
+            if (height > 0)
+                row->setFixedHeight(height);
+            settingsApi().addWidget(pager, row);
+        }
+    }
+
+    void showError(bool shown) { error->setVisible(shown); }
+
+signals:
+    void currentPage(int page);
+
+private slots:
+
+    // The container counts from zero. The dialog counts from one.
+    void pageChanged(int index) { emit currentPage(index + 1); }
+
+    void goToPage(int page) { settingsApi().setPage(pager, page - 1); }
+
+    // Nickel exports these as ordinary methods, not Qt slots.
+    void nextPage() { settingsApi().nextPage(pager); }
+
+    void prevPage() { settingsApi().prevPage(pager); }
+
+private:
+    int rowWidth;
+    QWidget *pager;
+    QLabel *error;
+    QList<QWidget *> rows;
+};
 } // namespace
 
 // Opens Kobalt's screen from the replaced row, and owns it while it shows.
@@ -305,7 +449,8 @@ public slots:
         }
         const auto &api = settingsApi();
         auto *content = buildContent(listLook(view));
-        auto *dialog = content ? api.dialog(content, false) : nullptr;
+        // A paged dialog creates the controller that setTotalPages needs.
+        auto *dialog = content ? api.dialog(content, true) : nullptr;
         if (!dialog) {
             delete content;
             diagnostic("kobalt-settings-unavailable", qt::object({ { "reason", "factory" } }));
@@ -328,6 +473,7 @@ public slots:
         connect(dialog, SIGNAL(closeTapped()), this, SLOT(close()));
         screen = dialog;
         qApp->installEventFilter(this);
+        pages->populate(dialog);
         dialog->show();
         dialog->raise();
         diagnostic("kobalt-settings-opened");
@@ -370,26 +516,26 @@ public slots:
     void applyStandalone()
     {
         // save() restarts the device when it succeeds.
-        if (!standalone::save(pendingStandalone) && error)
-            error->show();
+        if (!standalone::save(pendingStandalone) && pages)
+            pages->showError(true);
     }
 
     void automaticToggled(bool on)
     {
         if (bindings.setAutomaticOpening && bindings.setAutomaticOpening(on)) {
-            error->hide();
+            pages->showError(false);
             return;
         }
         const qt::SignalBlocker blocked(automaticSwitch);
         automaticSwitch->setChecked(!on);
-        error->show();
+        pages->showError(true);
     }
 
 private:
     QPointer<QWidget> view, screen;
     KobaltSettingsBindings bindings;
     QPointer<QCheckBox> standaloneSwitch, automaticSwitch;
-    QPointer<QLabel> error;
+    QPointer<SettingsPages> pages;
     bool pendingStandalone = false;
 
     QWidget *settingsDialog() const
@@ -408,11 +554,8 @@ private:
 
     QWidget *buildContent(const ListLook &look)
     {
-        auto *content = new QWidget;
-        content->setObjectName("kobaltSettingsContent");
-        auto *column = new QVBoxLayout(content);
-        column->setContentsMargins(look.margins);
-        column->setSpacing(0);
+        auto *content = new SettingsPages(look);
+        pages = content;
 
         automaticSwitch = nativeCheckBox(content);
         // The setting shows only where the mode can run.
@@ -423,38 +566,39 @@ private:
             return nullptr;
         }
 
-        column->addWidget(
+        auto *integration = content->addSection(
                 heading(content, strings::get("settings.section_system_integration"), look));
         automaticSwitch->setObjectName("kobaltAutomaticOpening");
         automaticSwitch->setChecked(bindings.automaticOpening && bindings.automaticOpening());
         connect(automaticSwitch, SIGNAL(toggled(bool)), this, SLOT(automaticToggled(bool)));
         auto *automaticRow = switchRow(content, strings::get("native_ui.open_books_in_kobalt"),
                                        automaticSwitch, "kobaltAutomaticOpeningRow", look);
-        column->addWidget(automaticRow);
+        integration->addWidget(automaticRow);
         // In Standalone Mode, Nickel opens every book itself.
         if (standalone::enabled()) {
             automaticRow->setEnabled(false);
-            auto *unavailable =
-                    note(content, strings::get("settings.automatic_book_opening_standalone"), look);
+            auto *unavailable = label(
+                    content, strings::get("settings.automatic_book_opening_standalone"), look);
             unavailable->setObjectName("kobaltAutomaticOpeningUnavailable");
             unavailable->setEnabled(false);
-            column->addWidget(unavailable);
+            content->addRow(unavailable);
         }
 
         if (standaloneSupported) {
-            column->addWidget(heading(content, strings::get("settings.standalone_mode"), look));
+            auto *mode = content->addSection(
+                    heading(content, strings::get("settings.standalone_mode"), look));
             standaloneSwitch->setObjectName("kobaltStandaloneMode");
             standaloneSwitch->setChecked(standalone::saved());
             connect(standaloneSwitch, SIGNAL(toggled(bool)), this, SLOT(standaloneToggled(bool)));
-            column->addWidget(switchRow(content, strings::get("settings.standalone_mode"),
-                                        standaloneSwitch, "kobaltStandaloneModeRow", look));
-            column->addWidget(standaloneTable(content, look, standaloneSwitch->sizeHint().width()));
-            column->addWidget(note(content, strings::get("native_ui.standalone_mode_note"), look));
+            mode->addWidget(switchRow(content, strings::get("settings.standalone_mode"),
+                                      standaloneSwitch, "kobaltStandaloneModeRow", look));
+            content->addRow(standaloneTable(content, look, standaloneSwitch->sizeHint().width()));
+            content->addRow(label(content, strings::get("native_ui.standalone_mode_note"), look));
         }
 
-        column->addWidget(heading(content, strings::get("library.about"), look));
-        column->addWidget(valueRow(content, strings::get("debug.version"),
-                                   QStringLiteral(KOBALT_VERSION), "kobaltVersionRow", look));
+        auto *about = content->addSection(heading(content, strings::get("library.about"), look));
+        about->addWidget(valueRow(content, strings::get("debug.version"),
+                                  QStringLiteral(KOBALT_VERSION), "kobaltVersionRow", look));
         // The build number and commit share a row, so the screen fits on one
         // page in Standalone Mode on firmware 4. * marks uncommitted changes.
         QString commit = QString::fromLatin1(kobaltCommit);
@@ -466,19 +610,14 @@ private:
         else if (build.isEmpty())
             build = commit;
         if (!build.isEmpty()) {
-            column->addWidget(separator(content));
-            column->addWidget(valueRow(content, strings::get("native_ui.build"), build,
-                                       "kobaltBuildRow", look));
+            about->addWidget(separator(content));
+            about->addWidget(valueRow(content, strings::get("native_ui.build"), build,
+                                      "kobaltBuildRow", look));
         }
-        column->addWidget(separator(content));
-        column->addWidget(valueRow(content, strings::get("debug.qt"),
-                                   QString::fromLatin1(qVersion()), "kobaltQtRow", look));
+        about->addWidget(separator(content));
+        about->addWidget(valueRow(content, strings::get("debug.qt"),
+                                  QString::fromLatin1(qVersion()), "kobaltQtRow", look));
 
-        error = note(content, strings::get("native_ui.could_not_save_reader_preference"), look);
-        error->setObjectName("kobaltSettingsError");
-        error->hide();
-        column->addWidget(error);
-        column->addStretch(1);
         return content;
     }
 };

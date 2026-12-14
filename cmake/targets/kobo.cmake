@@ -304,11 +304,7 @@ if(KOBALT_BUILD_TESTS)
     set_tests_properties(pewter.nickel-page PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 60)
     add_executable(kobalt-settings-screen-tests ${kobo_settings_screen_test_sources})
-    if(KOBALT_QT_MAJOR EQUAL 6)
-        set_target_properties(kobalt-settings-screen-tests PROPERTIES AUTOMOC ON ENABLE_EXPORTS ON)
-    else()
-        set_target_properties(kobalt-settings-screen-tests PROPERTIES AUTOMOC OFF ENABLE_EXPORTS ON)
-    endif()
+    set_target_properties(kobalt-settings-screen-tests PROPERTIES AUTOMOC ON ENABLE_EXPORTS ON)
     target_include_directories(kobalt-settings-screen-tests PRIVATE "${KOBALT_ROOT}" "${source}"
         "${CMAKE_CURRENT_BINARY_DIR}")
     target_compile_options(kobalt-settings-screen-tests PRIVATE ${kobo_warning_options})

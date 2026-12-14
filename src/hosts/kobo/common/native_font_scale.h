@@ -2,7 +2,8 @@
 #include <QtGlobal>
 class QWidget;
 
-namespace kobalt::nickel {
+namespace kobalt {
+namespace nickel {
 // Nickel's Large Print Mode stores its scale in the application property
 // "fontScale". Kobo's Qt multiplies the pixel size of every style sheet font
 // by that value when it polishes a widget. Kobalt sizes its text and the
@@ -34,4 +35,5 @@ void allowNativeFontScale(QWidget *dialog, bool polishing);
 // Qt, and 1 when it is off. Kobalt applies it to its interface text and icons
 // instead; see ui::setLargeText.
 qreal nativeFontScale();
-} // namespace kobalt::nickel
+} // namespace nickel
+} // namespace kobalt

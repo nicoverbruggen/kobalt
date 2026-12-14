@@ -1,4 +1,7 @@
-#include "support/strings.h"
+// Qt 5.2's moc cannot parse the nested namespace in strings.h.
+#ifndef Q_MOC_RUN
+#  include "support/strings.h"
+#endif
 #include "hosts/kobo/common/kobalt_settings.h"
 #include "hosts/kobo/common/nickel_controller.h"
 #include <QApplication>
@@ -6,14 +9,14 @@
 #include <QDialog>
 #include <QLabel>
 #include <QPointer>
+#include <QStackedWidget>
+#include <QStyle>
 #include <QVBoxLayout>
 #include <cstdio>
 #include <cstdlib>
 
 // Fake Nickel settings classes under the names and signatures that
 // kobalt_settings.cpp resolves. The executable exports them (ENABLE_EXPORTS).
-// Only the Qt6 test runs moc, so only it has the signals: Qt 5.2's moc cannot
-// read the C++17 nested namespaces in Kobalt's headers.
 namespace {
 int failures = 0;
 
@@ -39,11 +42,53 @@ public:
 
 TouchCheckBox::TouchCheckBox(QWidget *parent) : QCheckBox(parent) { }
 
+// Give each group its own page. Nickel decides how many groups fit together.
+class PagingContainer : public QStackedWidget
+{
+    Q_OBJECT
+public:
+    explicit PagingContainer(QWidget *parent);
+    void addWidget(QWidget *row);
+    void setGestureDelegate(QObject *delegate);
+    QObject *gestureDelegate = nullptr;
+    void setPage(int index);
+
+    void nextPage();
+    void prevPage();
+
+signals:
+    void pagesCounted(int count);
+    void pageChanged(int index);
+};
+
+PagingContainer::PagingContainer(QWidget *parent) : QStackedWidget(parent) { }
+
+void PagingContainer::addWidget(QWidget *row)
+{
+    QStackedWidget::addWidget(row);
+    emit pagesCounted(count());
+    emit pageChanged(currentIndex());
+}
+
+void PagingContainer::setPage(int index)
+{
+    setCurrentIndex(index);
+    emit pageChanged(currentIndex());
+}
+
+void PagingContainer::nextPage()
+{
+    setPage(currentIndex() + 1);
+}
+
+void PagingContainer::prevPage()
+{
+    setPage(currentIndex() - 1);
+}
+
 class N3Dialog : public QWidget
 {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     Q_OBJECT
-#endif
 public:
     using QWidget::QWidget;
     void setTitle(const QString &title);
@@ -53,11 +98,20 @@ public:
     void setLargeTitle(const QString &title);
 #endif
     void enableBackButton(bool enabled);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    int page = 0, pages = 0;
+
+public slots:
+
+    void setTotalPages(int count) { pages = count; }
+
+    void setCurrentPage(int current) { page = current; }
+
 signals:
     void backTapped();
     void closeTapped();
-#endif
+    void nextPage();
+    void prevPage();
+    void goToPage(int page);
 };
 
 void N3Dialog::setTitle(const QString &title)
@@ -79,17 +133,24 @@ void N3Dialog::enableBackButton(bool enabled)
     backEnabled = enabled;
 }
 
+void PagingContainer::setGestureDelegate(QObject *delegate)
+{
+    gestureDelegate = delegate;
+}
+
 class N3DialogFactory
 {
 public:
     static N3Dialog *getDialog(QWidget *content, bool);
 };
 
-N3Dialog *N3DialogFactory::getDialog(QWidget *content, bool)
+N3Dialog *N3DialogFactory::getDialog(QWidget *content, bool paged)
 {
+    check(paged, "the dialog has a page controller before it receives a page count");
     auto *dialog = new N3Dialog;
     dialog->setObjectName("N3Dialog");
     auto *column = new QVBoxLayout(dialog);
+    column->setContentsMargins(0, 0, 0, 0);
     content->setParent(dialog);
     column->addWidget(content);
     createdDialog = dialog;
@@ -133,15 +194,11 @@ ConfirmationDialog *ConfirmationDialogFactory::getConfirmationDialog(QWidget *pa
 // Nickel's settings rows signal tapped(bool).
 class RegularTouchLabelVPadded : public QLabel
 {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     Q_OBJECT
-#endif
 public:
     using QLabel::QLabel;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 signals:
     void tapped(bool);
-#endif
 };
 
 // The production archive reaches the display hooks through code that the
@@ -201,6 +258,9 @@ int main(int argc, char **argv)
     column->addWidget(title);
     auto *list = new QWidget(settings);
     list->setObjectName("N3SettingsView");
+    auto *stack = new QWidget(list);
+    stack->setObjectName("pagingStack");
+    stack->setFixedWidth(944);
     auto *rows = new QVBoxLayout(list);
     auto *about = new RegularTouchLabelVPadded("About Kobo Clara Colour", list);
     about->setObjectName("about");
@@ -208,28 +268,29 @@ int main(int argc, char **argv)
     column->addWidget(list);
     root.show();
 
-    bool automatic = true;
+    bool automatic = true, saveFails = false;
     kobalt::nickel::KobaltSettingsBindings bindings;
     bindings.automaticOpening = [&automatic] { return automatic; };
-    bindings.setAutomaticOpening = [&automatic](bool on) {
+    bindings.setAutomaticOpening = [&automatic, &saveFails](bool on) {
+        if (saveFails)
+            return false;
         automatic = on;
         return true;
     };
     kobalt::nickel::installKobaltSettings(list, bindings);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QWidget unsupported;
+    auto *plain = new QLabel("About", &unsupported);
+    plain->setObjectName("about");
+    kobalt::nickel::installKobaltSettings(&unsupported, bindings);
+    check(plain->text() == QStringLiteral("About"),
+          "a row without Nickel's tap signal stays the About row");
     check(about->text() == kobalt::strings::get("native_ui.manage_kobalt"),
           "the About row reads Manage Kobalt");
     about->setText("About Kobo Clara Colour");
     kobalt::nickel::installKobaltSettings(list, bindings);
     check(about->text() == kobalt::strings::get("native_ui.manage_kobalt"),
           "installing again names the row again");
-#else
-    // Without moc, the fake row has no tapped(bool) signal.
-    check(about->text() == QStringLiteral("About Kobo Clara Colour"),
-          "a row without Nickel's tap signal stays the About row");
-#endif
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     bool nativeAbout = false;
     // Installed before Kobalt's own connection, as Nickel's is.
     QWidget otherList;
@@ -276,7 +337,82 @@ int main(int argc, char **argv)
         emit static_cast<N3Dialog *>(createdDialog)->backTapped();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     check(!shown, "Back closes Kobalt's screen");
-#endif
+
+    // Leave room for Nickel's title and margins. Kobo's Qt applies Large Print
+    // to the Settings row before Manage Kobalt copies its font.
+    settings->setGeometry(0, 0, 944, 1120);
+    app.setStyleSheet("QCheckBox { font-size: 32px; min-width: 154px; }"
+                      "QCheckBox::indicator { width: 36px; height: 36px; }"
+                      "RegularLabelVPadded { padding: 14px 0; }");
+    for (float scale : { 1.0f, 1.25f, 1.5f, 2.0f }) {
+        if (scale > 1)
+            app.setProperty("fontScale", scale);
+        about->setStyleSheet("font-size: 36px;");
+        check(about->font().pixelSize() == qRound(36 * scale), "Nickel scales the Settings row");
+        createdDialog = nullptr;
+        emit about->tapped(true);
+        check(createdDialog, "Manage Kobalt reopens after a size change");
+        if (!createdDialog)
+            return EXIT_FAILURE;
+        auto *table = createdDialog->findChild<QWidget *>("kobaltStandaloneTable");
+        auto *dialog = static_cast<N3Dialog *>(createdDialog);
+        auto *pager = dialog->findChild<PagingContainer *>();
+        auto *qt = createdDialog->findChild<QWidget *>("kobaltQtRow");
+        auto *content = createdDialog->findChild<QWidget *>("kobaltSettingsContent");
+        auto *toggle = createdDialog->findChild<QCheckBox *>("kobaltAutomaticOpening");
+        auto *error = createdDialog->findChild<QLabel *>("kobaltSettingsError");
+        if (!table || !pager || !qt || !content || !toggle || !error)
+            return EXIT_FAILURE;
+        check(toggle->isVisible() && dialog->page == 1, "the first page shows the switch");
+        check(dialog->pages == pager->count() && pager->gestureDelegate == dialog,
+              "the dialog knows the page count and accepts swipes");
+        for (auto *box : content->findChildren<QCheckBox *>()) {
+            check(box->style()->pixelMetric(QStyle::PM_IndicatorWidth, nullptr, box)
+                          == qRound(36 * scale),
+                  "the checkbox grows with the label");
+        }
+        if (scale == 2) {
+            saveFails = true;
+            toggle->click();
+            check(error->isVisible() && !toggle->isChecked(), "a failed save shows the error");
+            saveFails = false;
+            toggle->click();
+            check(!error->isVisible() && toggle->isChecked(), "a successful retry hides the error");
+        }
+        bool sawTable = false;
+
+        const auto labels = content->findChildren<QLabel *>();
+        for (int page = 1; page <= pager->count(); ++page) {
+            if (page > 1)
+                emit dialog->nextPage();
+            check(dialog->page == page, "the dialog numbers each page from one");
+            sawTable |= table->isVisible();
+            for (auto *cell : labels) {
+                if (!cell->isVisible() || cell->text().isEmpty())
+                    continue;
+                if (table->isAncestorOf(cell) || cell->inherits("RegularLabelVPadded"))
+                    check(cell->font().pixelSize() == about->font().pixelSize(),
+                          "text matches Nickel's Settings row");
+                const int needed = cell->wordWrap() ? cell->heightForWidth(cell->width())
+                                                    : cell->sizeHint().height();
+                check(cell->height() >= needed && cell->width() >= cell->minimumSizeHint().width(),
+                      "each label fits its text");
+                const QRect bounds(cell->mapTo(content, QPoint()), cell->size());
+                check(content->rect().contains(bounds), "each label is inside the page");
+            }
+        }
+        check(sawTable && qt->isVisible(), "table and version information are reachable");
+        emit dialog->prevPage();
+        check(dialog->page == dialog->pages - 1, "Back one page updates the count");
+        emit dialog->goToPage(1);
+        check(toggle->isVisible() && dialog->page == 1,
+              "the page picker returns to the first page");
+        emit dialog->backTapped();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        check(scale == 1 ? !app.property("fontScale").isValid()
+                         : app.property("fontScale").toFloat() == scale,
+              "Back leaves Nickel its own scale");
+    }
     if (failures) {
         std::fprintf(stderr, "%d Kobalt settings checks failed\n", failures);
         return EXIT_FAILURE;
@@ -285,6 +421,4 @@ int main(int argc, char **argv)
     return EXIT_SUCCESS;
 }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-#  include "settings_screen.moc"
-#endif
+#include "settings_screen.moc"

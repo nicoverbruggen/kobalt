@@ -375,6 +375,7 @@ void DesktopTests::settingsWriterPrivacy_data()
     QTest::newRow("reveal") << QString("sleep") << true << QString();
     QTest::newRow("saving-usb") << QString("usb") << false << QString();
     QTest::newRow("retry-usb") << QString("usb") << false << QString("once");
+    QTest::newRow("open-shutdown") << QString("open") << false << QString();
     QTest::newRow("retry-shutdown") << QString("shutdown") << false << QString("once");
     QTest::newRow("failed-shutdown") << QString("shutdown") << false << QString("persistent");
     QTest::newRow("failed-usb") << QString("usb") << false << QString("persistent");
@@ -428,6 +429,11 @@ void DesktopTests::settingsWriterPrivacy()
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("readingMenuSettings"));
     QVERIFY(fixture.press("readingMenuSettings"));
+    if (handoff == "open") {
+        QVERIFY(fixture.press("settingsDarkMode"));
+        QTRY_VERIFY(fixture.state().value("dark_mode").toBool());
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    }
     QVERIFY(fixture.press("settingsStyling"));
     QVERIFY(revealSettingsOption(fixture, "settingsHideNonlinearFragments"));
     auto *option = reader->findChild<QCheckBox *>("settingsHideNonlinearFragments");
@@ -440,6 +446,18 @@ void DesktopTests::settingsWriterPrivacy()
     QTRY_VERIFY(reader->flushBeforeStandby());
 
     const auto original = storage::readJson(fixture.paths.preferences());
+    if (handoff == "open") {
+        // Shutdown saves applied changes without committing the open panel's draft.
+        QVERIFY(!original.value("dark_mode").toBool());
+        const auto done = std::make_shared<bool>(false);
+        reader->prepareShutdown([done] { *done = true; }, true);
+        QTRY_VERIFY(*done);
+        const auto saved = storage::readJson(fixture.paths.preferences());
+        QCOMPARE(saved.value("dark_mode"), QJsonValue(true));
+        QCOMPARE(saved.value("hide_nonlinear_fragments"),
+                 original.value("hide_nonlinear_fragments"));
+        return;
+    }
     const bool interactive = failure == "interactive";
     if (persistent) {
         // A routine save may already have reached the new page. Seed the old

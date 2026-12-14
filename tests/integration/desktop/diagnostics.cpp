@@ -1,6 +1,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <cstdio>
 
 using namespace desktop_tests;
 
@@ -9,7 +10,6 @@ void DesktopTests::diagnostics()
     // Capture native stdout/stderr too: Qt's message handler does not see
     // libpng errors or CREngine's direct printf diagnostics.
     QProcess child;
-    child.setProcessChannelMode(QProcess::MergedChannels);
     child.start(QCoreApplication::applicationFilePath(),
                 { "startup", "libraryOnboarding", "reading:0-light", "errors", "features" });
     // Leave time to kill and reap the child before the CMake parent's limit.
@@ -18,7 +18,11 @@ void DesktopTests::diagnostics()
         child.kill();
         child.waitForFinished();
     }
-    const auto output = child.readAll();
+    const auto errors = child.readAllStandardError();
+    // The test checks stderr too. Forward it so the guard sees child violations.
+    if (qEnvironmentVariableIsSet("KOBALT_GUARD_EVIDENCE"))
+        std::fwrite(errors.constData(), 1, errors.size(), stderr);
+    const auto output = child.readAllStandardOutput() + errors;
     QVERIFY2(finished && child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0,
              output.constData());
     QVERIFY2(!output.contains("libpng error:"), output.constData());

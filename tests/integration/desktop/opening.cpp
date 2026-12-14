@@ -395,7 +395,7 @@ void DesktopTests::standaloneInterruptedProgress()
         environment.insert("TMPDIR", copy.path());
         child.setProcessEnvironment(environment);
         child.setWorkingDirectory(copy.path());
-        child.setProcessChannelMode(QProcess::MergedChannels);
+        child.setProcessChannelMode(QProcess::ForwardedErrorChannel);
         child.start(QCoreApplication::applicationFilePath(), { "standaloneInterruptedProgress" });
         const bool finished = child.waitForFinished(45000);
         if (!finished) {

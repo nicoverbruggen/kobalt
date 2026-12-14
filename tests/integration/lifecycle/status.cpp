@@ -750,7 +750,7 @@ void ReaderLifecycleTests::finishPromptPersistence()
             environment.insert("KOBALT_TEST_INTERRUPT_FINISH", "1");
         environment.insert("TMPDIR", root.path());
         child.setProcessEnvironment(environment);
-        child.setProcessChannelMode(QProcess::MergedChannels);
+        child.setProcessChannelMode(QProcess::ForwardedErrorChannel);
         child.start(QCoreApplication::applicationFilePath(), { "finishPromptPersistence" });
         QVERIFY(child.waitForFinished(60000));
         const auto output = child.readAll();

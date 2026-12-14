@@ -1,7 +1,8 @@
 add_test(NAME build.validationRecord COMMAND "${CMAKE_COMMAND}"
     "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}"
     -P "${KOBALT_ROOT}/tests/build/test-validation-record.cmake")
-set_tests_properties(build.validationRecord PROPERTIES LABELS "fast;build" TIMEOUT 60)
+set_tests_properties(build.validationRecord PROPERTIES LABELS "fast;build" TIMEOUT 60
+    ENVIRONMENT "KOBALT_TEST_CAPTURE_DIR=${CMAKE_CURRENT_BINARY_DIR}/validation-captures")
 add_test(NAME build.cachePolicy COMMAND "${CMAKE_COMMAND}"
     "-DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cache-policy-test"
     "-DPOLICY_FILE=${KOBALT_ROOT}/cmake/cache-policy.cmake"

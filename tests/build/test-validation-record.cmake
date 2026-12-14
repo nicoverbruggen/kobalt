@@ -10,6 +10,12 @@ file(COPY "${CMAKE_CURRENT_LIST_DIR}/../../cmake/validation-record.cmake" DESTIN
 file(COPY "${CMAKE_CURRENT_LIST_DIR}/../../cmake/desktop/validation-evidence.cmake"
     "${CMAKE_CURRENT_LIST_DIR}/../../cmake/desktop/run-test.cmake" DESTINATION "${root}/cmake/desktop")
 set(script "${root}/cmake/validation-record.cmake")
+# The outer run may request captures or use a local book. The nested
+# project must be able to reuse its own results in either case.
+include("${root}/cmake/desktop/validation-evidence.cmake")
+foreach(key IN LISTS kobalt_native_external_inputs)
+    unset(ENV{${key}})
+endforeach()
 unset(ENV{KOBALT_CHAPTER_MODE})
 unset(ENV{KOBALT_REVALIDATE})
 unset(ENV{KOBALT_ANNOTATIONS_SQLITE})

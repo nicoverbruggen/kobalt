@@ -628,9 +628,10 @@ static void replaceSearchInCallback(ReaderSession &session)
         require(!replaced, "A replaced search delivered another batch");
         require(first.reset && !first.done, "Expected an unfinished first search batch");
         replaced = true;
-        session.search("reader", [&](SearchBatch next) {
+        session.search("reader", [&, seen = 0](SearchBatch next) mutable {
             require(next.reset == (batches == 0), "Replacement search reset the wrong batch");
             ++batches;
+            require(++seen == batches, "Search lost callback state between batches");
             hits += next.hits.size();
             if (next.done)
                 loop.quit();

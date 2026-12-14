@@ -14,8 +14,7 @@ void ReaderSession::DocumentSearchService::interrupt()
 
 void ReaderSession::DocumentSearchService::cancel()
 {
-    query_.clear();
-    finished_ = {};
+    request_ = {};
     interrupt();
 }
 
@@ -25,21 +24,18 @@ void ReaderSession::DocumentSearchService::search(const QString &query,
                                                   bool details, SearchOptions options)
 {
     cancel();
-    options_ = options;
-    withDetails_ = details;
-    if (query.trimmed().isEmpty() || query.size() > 256 || !finished) {
+    if (query.size() > 256 || !finished)
         return;
-    }
-    scope_ = scope;
-    origin_ = origin;
-    query_ = query.trimmed();
-    finished_ = std::move(finished);
+    auto text = query.trimmed();
+    if (text.isEmpty())
+        return;
+    request_ = { std::move(text), origin, scope, details, options, std::move(finished) };
     startPending();
 }
 
 void ReaderSession::DocumentSearchService::startPending()
 {
-    if (session.running || cancelled_ || query_.isEmpty() || !finished_) {
+    if (session.running || cancelled_ || !request_) {
         return;
     }
     if (session.retiring || !session.scheduler.active() || !session.frame.error.isEmpty()) {
@@ -48,9 +44,10 @@ void ReaderSession::DocumentSearchService::startPending()
     }
     cancelled_ = std::make_shared<std::atomic_bool>(false);
     SearchCursor cursor;
-    cursor.options = options_;
+    cursor.options = request_.options;
     cursor.useWholeBook = session.frame.state.value("whole_book_ready").toBool();
-    searchNext(query_, cursor, 0, session.scheduler.revision(), cancelled_, finished_, true);
+    // Each run starts with a fresh callback. Batches pass its mutable state forward.
+    searchNext(cursor, 0, session.scheduler.revision(), cancelled_, request_.finished, true);
 }
 
 void ReaderSession::DocumentSearchService::resolveDetails(
@@ -86,7 +83,7 @@ void ReaderSession::DocumentSearchService::resolveDetails(
 
 void ReaderSession::DocumentSearchService::prepare()
 {
-    if (session.running || cancelled_ || !query_.isEmpty() || session.retiring
+    if (session.running || cancelled_ || request_ || session.retiring
         || !session.scheduler.active())
         return;
     cancelled_ = std::make_shared<std::atomic_bool>(false);
@@ -118,20 +115,18 @@ void ReaderSession::DocumentSearchService::prepareNext(quint64 job,
     });
 }
 
-void ReaderSession::DocumentSearchService::searchNext(QString query, SearchCursor cursor, int count,
-                                                      quint64 job,
+void ReaderSession::DocumentSearchService::searchNext(SearchCursor cursor, int count, quint64 job,
                                                       std::shared_ptr<std::atomic_bool> cancelled,
                                                       std::function<void(SearchBatch)> finished,
                                                       bool reset)
 {
     const auto engine = session.scheduler.engine();
     const auto lease = session.scheduler.lease();
-    const auto scope = scope_;
-    const bool details = withDetails_;
-    const auto origin = origin_;
     QPointer<ReaderSession> guard(&session);
-    EngineScheduler::enqueue([engine, guard, query, cursor, count, job, cancelled, finished, reset,
-                              lease, scope, origin, details] {
+    EngineScheduler::enqueue([engine, guard, cursor, count, job, cancelled, reset, lease,
+                              query = request_.query, scope = request_.scope,
+                              origin = request_.origin, details = request_.withDetails,
+                              finished = std::move(finished)]() mutable {
         if (cancelled->load() || !lease || lease->revoked())
             return;
         EngineJob activity;
@@ -141,24 +136,25 @@ void ReaderSession::DocumentSearchService::searchNext(QString query, SearchCurso
                 query, cursor, count ? (details ? 32 : 512) : 1, scope, origin, details,
                 [cancelled, lease] { return !cancelled->load() && !lease->revoked(); });
         result.reset = reset;
-        EngineScheduler::deliver([guard, query, count, job, cancelled, finished, result, lease] {
+        EngineScheduler::deliver([guard, count, job, cancelled, result, lease,
+                                  finished = std::move(finished)]() mutable {
             if (!guard || cancelled->load() || lease->revoked()
                 || !guard->scheduler.matches(job, lease) || guard->running)
                 return;
             // Keep the UI subscription after completion so reflow can replace
             // its anchors and details. Eager callers remain one-shot searches.
-            if (result.done && guard->searchService.withDetails_) {
-                guard->searchService.query_.clear();
-                guard->searchService.finished_ = {};
-                guard->searchService.cancelled_.reset();
+            auto &service = guard->searchService;
+            if (result.done && service.request_.withDetails) {
+                service.request_ = {};
+                service.cancelled_.reset();
             }
             finished(result);
             // The callback can replace the query or destroy the session.
             if (guard && !cancelled->load() && !lease->revoked() && !result.done
                 && guard->searchService.cancelled_ == cancelled
                 && guard->scheduler.revision() == job && !guard->running)
-                guard->searchService.searchNext(query, result.cursor, count + result.hits.size(),
-                                                job, cancelled, finished, false);
+                guard->searchService.searchNext(result.cursor, count + result.hits.size(), job,
+                                                cancelled, std::move(finished), false);
         });
     });
 }

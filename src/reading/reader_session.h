@@ -975,17 +975,26 @@ private:
 
     private:
         void prepareNext(quint64 job, std::shared_ptr<std::atomic_bool> cancelled);
-        void searchNext(QString query, SearchCursor cursor, int count, quint64 job,
+        void searchNext(SearchCursor cursor, int count, quint64 job,
                         std::shared_ptr<std::atomic_bool> cancelled,
                         std::function<void(SearchBatch)> finished, bool reset);
 
         ReaderSession &session;
         std::shared_ptr<std::atomic_bool> cancelled_;
-        QString query_, origin_;
-        SearchScope scope_ = SearchScope::Book;
-        bool withDetails_ = true;
-        SearchOptions options_;
-        std::function<void(SearchBatch)> finished_;
+
+        struct SearchRequest
+        {
+            QString query;
+            QString origin;
+            SearchScope scope;
+            bool withDetails;
+            SearchOptions options;
+            std::function<void(SearchBatch)> finished;
+
+            explicit operator bool() const { return bool(finished); }
+        };
+
+        SearchRequest request_{};
     };
 
     DocumentSearchService searchService{ *this };

@@ -149,10 +149,7 @@ public:
     bool pageIsBuilt(SettingsPage page) const;
     // Repeated requests for the same section reuse its controls and bindings.
     void ensurePage(SettingsPage page);
-    void dismissRestore();
-    void dismissStandbyConfirmation();
-    void dismissAutomaticOpeningConfirmation();
-    void dismissStandaloneModeConfirmation();
+    void dismissConfirmations();
     // Receives a confirmed choice for Open books automatically in Kobalt.
     // Turning it off asks first; turning it on applies at once.
     std::function<void(bool)> automaticOpeningChosen;
@@ -343,6 +340,10 @@ private:
     QLabel *settingsError = nullptr;
     QSet<const QWidget *> fittedPages;
     QMetaObject::Connection pageConnection;
+    void dismissRestore();
+    void dismissStandbyConfirmation();
+    void dismissAutomaticOpeningConfirmation();
+    void dismissStandaloneModeConfirmation();
     bool detached = false;
     bool connectionsShown = false;
 

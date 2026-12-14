@@ -153,6 +153,20 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     off->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
     QCOMPARE(chosen, (QList<bool>{ true, false }));
 
+    // The restart prompts belong to the window and outlive a hidden panel.
+    for (bool enabled : { false, true }) {
+        settings->show();
+        settings->settingsTabButtons[int(reader::SettingsPage::System)]->click();
+        mode->setChecked(enabled);
+        mode->click();
+        const auto prompt = enabled ? off : on;
+        QVERIFY(prompt && prompt->isVisible());
+        settings->hide();
+        QVERIFY(prompt && prompt->isHidden());
+        QCOMPARE(mode->isChecked(), enabled);
+        QCOMPARE(chosen, (QList<bool>{ true, false }));
+    }
+
     // A settings rebuild keeps the window that parents both confirmations.
     settings.reset();
     QVERIFY(!on);

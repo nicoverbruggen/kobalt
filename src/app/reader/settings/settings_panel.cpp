@@ -1859,6 +1859,14 @@ ui::ChoiceModal *SettingsPanel::standbyConfirmation()
             });
 }
 
+void SettingsPanel::dismissConfirmations()
+{
+    dismissRestore();
+    dismissStandbyConfirmation();
+    dismissAutomaticOpeningConfirmation();
+    dismissStandaloneModeConfirmation();
+}
+
 void SettingsPanel::dismissRestore()
 {
     if (restoreDialog && !restoreDialog->isHidden()) {
@@ -1911,9 +1919,7 @@ void SettingsPanel::hideEvent(QHideEvent *event)
     kosyncSchedule.dismiss();
     // The next opening starts on the section list.
     sectionOpen = false;
-    dismissRestore();
-    dismissStandbyConfirmation();
-    dismissAutomaticOpeningConfirmation();
+    dismissConfirmations();
     dismissSheet();
     if (stylingHidden)
         stylingHidden();

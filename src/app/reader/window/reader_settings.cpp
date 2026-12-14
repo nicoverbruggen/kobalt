@@ -680,10 +680,7 @@ void Reader::applySettings()
     if (closing() || !general || session->temporaryTypography() || appearanceEdit.applying())
         return;
     // Leaving an unanswered confirmation must not select or save defaults.
-    general->dismissRestore();
-    general->dismissStandbyConfirmation();
-    general->dismissAutomaticOpeningConfirmation();
-    general->dismissStandaloneModeConfirmation();
+    general->dismissConfirmations();
     if (!appearanceEdit.beginSettingsSave())
         return;
     const auto next = settingsEdit.preferencesForSave(*general, preferences, services.display,

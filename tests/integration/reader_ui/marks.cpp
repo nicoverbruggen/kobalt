@@ -464,14 +464,21 @@ void ReaderUiTests::annotationDetailsOnlyLoadVisiblePage()
                 + QStringLiteral(" A long quotation with enough words to fill two lines. ")
                           .repeated(6);
     };
-    list.annotationDetails = [&](const QStringList &ids, QVector<BookmarkRow> *details) {
+    list.annotationDetails = [&](const QStringList &ids, QVector<BookmarkRow> &details) {
         requests.append(ids);
-        for (const auto &id : ids) {
-            BookmarkRow row;
-            row.position = wrongId ? "wrong-id" : id;
+        if (details.size() != ids.size())
+            return false;
+        for (int i = 0; i < ids.size(); ++i) {
+            auto &row = details[i];
+            const auto &id = ids[i];
+            if (row.position != id || row.page != id.toInt())
+                return false;
+            if (wrongId)
+                row.position = "wrong-id";
             row.chapter = "Chapter " + id;
             row.excerpt = excerpt(id);
-            details->append(row);
+            row.style.clear();
+            row.color.clear();
         }
         return !fail;
     };
@@ -504,8 +511,7 @@ void ReaderUiTests::annotationDetailsOnlyLoadVisiblePage()
     auto *firstRow = static_cast<ui::ListRow *>(list.findChild<QWidget *>("annotation0"));
     QVERIFY(firstRow);
     QCOMPARE(firstRow->detailLabel()->text(), excerpt("0"));
-    // Hydration must preserve the compact row's appearance, not the default
-    // style and color in the returned detail record.
+    // The compact row still supplies the style and color when details omit them.
     BookmarkList full(&owner);
     full.setGeometry(list.geometry());
     auto complete = compact.first();

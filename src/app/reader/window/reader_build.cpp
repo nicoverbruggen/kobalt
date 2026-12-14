@@ -1258,7 +1258,7 @@ QWidget *Reader::buildBookmarkList()
         return bookmarks->setPin(position, name, icon);
     };
     bookmarkList->actionsRequested = [this] { openMarksActions(); };
-    bookmarkList->annotationDetails = [this](const QStringList &ids, QVector<BookmarkRow> *rows) {
+    bookmarkList->annotationDetails = [this](const QStringList &ids, QVector<BookmarkRow> &rows) {
         return annotation->loadRows(ids, rows);
     };
     bookmarkList->loadingCancelled = [session = QPointer<HighlightSession>(highlights.get())] {

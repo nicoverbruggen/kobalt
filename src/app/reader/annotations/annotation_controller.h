@@ -159,9 +159,8 @@ public:
     void frameReady();
     // Update the book and its open preview before resolving selection geometry.
     const ReaderMarkupRequest &syncMarkup();
-    QVector<BookmarkRow> rows(bool publisherPages) const;
     void showList(BookmarkList &list, bool publisherPages);
-    bool loadRows(const QStringList &ids, QVector<BookmarkRow> *rows);
+    bool loadRows(const QStringList &ids, QVector<BookmarkRow> &rows);
     bool canExport() const;
     QByteArray exportArchive(AnnotationExportFormat format, const QString &order);
     bool editingNote() const;
@@ -206,7 +205,8 @@ public:
     bool finishNote(bool saved);
 
 private:
-    void savePrepared(Saved finished);
+    QVector<BookmarkRow> rows(bool publisherPages) const;
+    void savePrepared(quint64 revision, quint64 generation, Saved finished);
     quint64 geometryRequest = 0;
     ReaderMarkupRequest markupRequest;
     quint64 savedMarkupGeneration = 0;

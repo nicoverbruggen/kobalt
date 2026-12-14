@@ -99,8 +99,8 @@ public:
     std::function<void()> back;
     std::function<void()> actionsRequested;
     std::function<void()> loadingCancelled;
-    // Return chapter/excerpt rows in the requested ID order for one visible page.
-    std::function<bool(const QStringList &, QVector<BookmarkRow> *)> annotationDetails;
+    // Fill in chapter, excerpt and note for the visible rows in ID order.
+    std::function<bool(const QStringList &, QVector<BookmarkRow> &)> annotationDetails;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -161,6 +161,6 @@ private:
     QLabel *empty, *emptyHint;
     ui::CellButton *close;
     ui::PagerBar *pager;
-    int page = 0, rows = 1;
+    int page = 0, rows = 1, lastBookPage = 0;
 };
 } // namespace kobalt

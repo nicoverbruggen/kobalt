@@ -656,32 +656,34 @@ void AnnotationController::resolve(AnnotationDraft::Endpoints endpoints,
 void AnnotationController::save(std::function<bool()> usbReleasing, Saved finished)
 {
     pending = true;
-    draft.prepareSave([this, usbReleasing, finished](AnnotationDraft::Prepared result, quint64) {
-        // USB release abandons preparation before the normal save-wait notification.
-        if (usbReleasing())
-            return;
-        pending = false;
-        saves::settled();
-        if (!enabled || result == AnnotationDraft::Prepared::Stale)
-            return;
-        if (result != AnnotationDraft::Prepared::Ready) {
-            finished(SaveResult::Failed, {});
-            return;
-        }
-        syncMarkup();
-        if (canSave())
-            savePrepared(finished);
-    });
+    draft.prepareSave(
+            [this, usbReleasing, finished, revision = session.layoutRevision(),
+             generation = highlights.generation()](AnnotationDraft::Prepared result, quint64) {
+                // USB release abandons preparation before the normal save-wait notification.
+                if (usbReleasing())
+                    return;
+                pending = false;
+                saves::settled();
+                if (!enabled || result == AnnotationDraft::Prepared::Stale)
+                    return;
+                if (result != AnnotationDraft::Prepared::Ready) {
+                    finished(SaveResult::Failed, {});
+                    return;
+                }
+                syncMarkup();
+                if (canSave())
+                    savePrepared(revision, generation, finished);
+            });
 }
 
-void AnnotationController::savePrepared(Saved finished)
+void AnnotationController::savePrepared(quint64 revision, quint64 generation, Saved finished)
 {
     pending = true;
     draft.invalidate();
     const auto transaction = draft.saveRevision();
     QPointer<AnnotationController> guard(this);
-    highlights.save(
-            draft.range().start, draft.range().end, draft.editingId(),
+    highlights.savePrepared(
+            draft.range(), revision, generation, draft.editingId(),
             [guard, transaction, finished](const QString &id) {
                 const bool saved = !id.isEmpty();
                 if (!guard)
@@ -700,8 +702,6 @@ void AnnotationController::savePrepared(Saved finished)
                 guard->resetAppearance();
                 finished(SaveResult::Saved, id);
             },
-            draft.range().chosenEnd, draft.endpoints().endPolicy, draft.range().chosenStart,
-            draft.endpoints().startPolicy,
             callbacks.colorDisplay() && (draft.editingId().isEmpty() || colorChosen) ? current.color
                                                                                      : QString(),
             draft.editingId().isEmpty() || styleChosen ? current.style : QString());
@@ -769,14 +769,15 @@ void AnnotationController::openNote(QWidget *parent, const KeyboardFactory &keyb
                                 passage, detail.note);
     editor = note;
     QPointer<AnnotationController> guard(this);
-    note->saveRequested = [guard, note, id = detail.id](const QString &text) {
+    note->saveRequested = [guard, note, detail,
+                           generation = highlights.generation()](const QString &text) {
         if (!guard || guard->editor != note)
             return;
         if (text.size() > HighlightStore::maxNoteUnits) {
             note->setError(strings::get("annotations.note_too_long"));
             return;
         }
-        const bool accepted = guard->highlights.setNote(id, text, true);
+        const bool accepted = guard->highlights.setEditorNote(detail, generation, text);
         if (!guard || guard->editor != note)
             return;
         if (!accepted)

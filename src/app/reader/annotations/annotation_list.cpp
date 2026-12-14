@@ -55,28 +55,24 @@ void AnnotationController::showList(BookmarkList &list, bool publisherPages)
     list.showAnnotations(ready ? rows(publisherPages) : QVector<BookmarkRow>(), !ready);
 }
 
-bool AnnotationController::loadRows(const QStringList &ids, QVector<BookmarkRow> *rows)
+bool AnnotationController::loadRows(const QStringList &ids, QVector<BookmarkRow> &rows)
 {
     QVector<HighlightExcerpt> excerpts;
-    if (!highlights.excerpts(ids, &excerpts))
+    if (!highlights.excerpts(ids, &excerpts) || excerpts.size() != rows.size())
         return false;
-    rows->clear();
-    rows->reserve(excerpts.size());
-    const auto locations = this->rows(false);
-    for (const auto &excerpt : excerpts) {
-        auto chapter = excerpt.chapter;
-        if (chapter.isEmpty()) {
-            for (const auto &row : locations) {
-                if (row.position != excerpt.id)
-                    continue;
-                for (const auto &link : session.chapters())
-                    if (link.page >= 0 && row.page >= link.page)
-                        chapter = link.title;
-                break;
-            }
+    for (int i = 0; i < rows.size(); ++i) {
+        auto &row = rows[i];
+        const auto &excerpt = excerpts[i];
+        if (row.position != excerpt.id)
+            return false;
+        row.excerpt = excerpt.text;
+        row.note = excerpt.note;
+        row.chapter = excerpt.chapter;
+        if (row.chapter.isEmpty() && row.page >= 0) {
+            for (const auto &link : session.chapters())
+                if (link.page >= 0 && row.page >= link.page)
+                    row.chapter = link.title;
         }
-        rows->append({ excerpt.id, chapter, excerpt.text, {}, -1, false });
-        rows->last().note = excerpt.note;
     }
     return true;
 }

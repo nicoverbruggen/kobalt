@@ -1296,12 +1296,14 @@ void Reader::removeAnnotation(const QString &id)
     QString excerpt = details.first().text;
     QString label;
     bool screen = false;
-    for (const auto &row : annotation->rows(publisherPagesEnabled())) {
-        if (row.position == id) {
-            label = locationPageLabel(row.page, row.printedPage);
-            screen = publisherPagesEnabled() && row.printedPage.isEmpty();
-            break;
-        }
+    const int index = highlights->indexOf(id);
+    if (index >= 0) {
+        const auto locations = highlights->locations();
+        const int start = index * 2;
+        const bool publisher = publisherPagesEnabled();
+        const auto printed = publisher ? locations.printedPages.value(start) : QString();
+        label = locationPageLabel(locations.bookPages.value(start, -1), printed);
+        screen = publisher && printed.isEmpty();
     }
     if (excerpt.isEmpty())
         return;

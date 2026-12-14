@@ -238,6 +238,11 @@ public:
 
     quint64 layoutRevision() const { return scheduler.layouts()->load(); }
 
+    bool canReadLayout(quint64 revision) const
+    {
+        return layoutReady_ && scheduler.active() && layoutRevision() == revision;
+    }
+
     // Milliseconds since the opening or the last new layout, which is a new
     // appearance or page size; -1 before the opening. The Book status field
     // shows how long the whole book took from there.

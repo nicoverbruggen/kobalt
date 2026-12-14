@@ -872,14 +872,17 @@ void BookmarkList::arrange()
     }
     // Keep only this list's excerpts. Sorting and reopening reuse wrapping,
     // while removed or replaced text leaves the cache with the next layout.
+    const bool lazy = annotations && bool(annotationDetails);
     QHash<QString, int> nextLineCache;
-    nextLineCache.reserve(items.size());
+    if (!lazy)
+        nextLineCache.reserve(items.size());
     itemHeights.clear();
     excerptLines.clear();
     noteLines.clear();
     int total = 0;
+    lastBookPage = 0;
     for (const auto &item : items) {
-        const bool lazy = annotations && bool(annotationDetails);
+        lastBookPage = qMax(lastBookPage, item.page);
         int count =
                 lazy ? 2 : nextLineCache.value(item.excerpt, excerptLineCache.value(item.excerpt));
         if (count == 0)
@@ -976,7 +979,6 @@ void BookmarkList::redraw()
     const int first = pageStarts.value(page, 0);
     rows = (page + 1 < pageStarts.size() ? pageStarts[page + 1] : items.size()) - first;
     const bool lazy = annotations && bool(annotationDetails);
-    QVector<BookmarkRow> details;
     bool detailsReady = !lazy;
     if (lazy) {
         // Widgets only show this page. The bounded detail cache can survive a
@@ -994,8 +996,8 @@ void BookmarkList::redraw()
                 ids.append(items[i].position);
             if (visibleDetailIds != ids) {
                 visibleDetailIds = ids;
-                visibleDetails.clear();
-                visibleDetailsReady = annotationDetails(ids, &visibleDetails)
+                visibleDetails = items.mid(first, rows);
+                visibleDetailsReady = annotationDetails(ids, visibleDetails)
                         && visibleDetails.size() == ids.size();
                 if (visibleDetailsReady) {
                     for (int i = 0; i < ids.size(); ++i)
@@ -1008,9 +1010,9 @@ void BookmarkList::redraw()
                     visibleDetails.clear();
             }
             detailsReady = visibleDetailsReady;
-            details = visibleDetails;
         }
     }
+    const auto details = visibleDetails;
     bookmarksTab->setChecked(!annotations && !words);
     annotationsTab->setChecked(annotations);
     if (wordsTab)
@@ -1020,8 +1022,9 @@ void BookmarkList::redraw()
                                                 : order == "oldest" ? "marks.sort_oldest"
                                                                     : "marks.sort_position"),
                            words || !loading);
-    const bool currentBookmarked = std::any_of(items.cbegin(), items.cend(),
-                                               [](const BookmarkRow &row) { return row.current; });
+    const bool currentBookmarked = !words && !annotations
+            && std::any_of(items.cbegin(), items.cend(),
+                           [](const BookmarkRow &row) { return row.current; });
     moreButton->setGlyph(words                       ? ui::ControlIcon::Books
                                  : annotations       ? ui::ControlIcon::ExportAction
                                  : currentBookmarked ? ui::ControlIcon::BookmarkRemove
@@ -1079,10 +1082,7 @@ void BookmarkList::redraw()
             }
         });
     }
-    int lastPage = 0;
-    for (const auto &item : items)
-        lastPage = qMax(lastPage, item.page);
-    const int numberWidth = ui::interfaceTextWidth(QString::number(lastPage + 1),
+    const int numberWidth = ui::interfaceTextWidth(QString::number(lastBookPage + 1),
                                                    ui::interfaceFont(chrome::captionText));
     int y = listTop();
     for (int row = 0; row < buttons.size(); ++row) {

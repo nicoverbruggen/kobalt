@@ -9,6 +9,7 @@ Flag suboptimal approaches before extending them: duplicated build logic, applic
 - Prefer elegant, simple solutions with a small blast radius. Fix the problem in the layer that owns it.
 - Before building a non-trivial change, compare at least two approaches by cost, blast radius and performance. Reusing existing code is not enough reason on its own.
 - Avoid duplicate work: reuse what exists, and do not build the same thing twice in different places.
+- The Kobo Qt 5 and Qt 6 adapters **must always remain separate**. Keep each implementation in its own directory, `src/hosts/kobo/nickel-qt5/` or `src/hosts/kobo/nickel-qt6/`. Duplication between them is intentional, including startup. Never propose or make a change that merges them, makes one depend on the other, or moves adapter logic into `common/`, shared helpers, templates or version switches. When both need a fix, implement and validate it independently in each adapter.
 - Keep performance in mind, especially on e-ink devices.
 - Stop and rethink when fixes pile up. If a fix causes a new problem, or a second round of fixes lands in another layer or platform, step back, re-check the design, and tell the user before continuing.
 - Do not hide symptoms with host-specific workarounds or timing tricks.

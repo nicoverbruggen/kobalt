@@ -54,8 +54,7 @@ SyncCoordinator::SyncCoordinator(Client &client, SyncNetworkFactory network, Con
             ++backgroundFailures_;
         connecting_ = authenticating_ = false;
         client_.cancel();
-        flushWaiting_ = false;
-        complete(strings::get(code));
+        complete(strings::get(code), Outcome::TimedOut);
     });
 }
 
@@ -97,12 +96,12 @@ bool SyncCoordinator::connected() const
 
 bool SyncCoordinator::finalPending() const
 {
-    return finishing_ && finishingElapsed_.elapsed() < finishBudget;
+    return finalPhase_ != FinalPhase::Idle && finishingElapsed_.elapsed() < finishBudget;
 }
 
 bool SyncCoordinator::start(Connection connection, bool retryRead)
 {
-    if (busy() || finishing_)
+    if (busy() || finalPhase_ != FinalPhase::Idle)
         return false;
     ++epoch_;
     retryRead_ = retryRead;
@@ -114,7 +113,7 @@ bool SyncCoordinator::start(Connection connection, bool retryRead)
     }
     if (connection == Connection::Existing) {
         backgroundFailures_ = 0;
-        exchange(false);
+        exchange();
         return true;
     }
     const bool interactive = connection == Connection::Interactive;
@@ -129,7 +128,7 @@ bool SyncCoordinator::start(Connection connection, bool retryRead)
             if (!guard || epoch != epoch_)
                 return;
         }
-        exchange(false, interactive);
+        exchange(interactive);
     });
     return true;
 }
@@ -137,7 +136,7 @@ bool SyncCoordinator::start(Connection connection, bool retryRead)
 bool SyncCoordinator::login(const QString &server, const QString &username, const QString &password,
                             Client::Done done, Client::ServerDetected detected)
 {
-    if (busy() || finishing_)
+    if (busy() || finalPhase_ != FinalPhase::Idle)
         return false;
     ++epoch_;
     authenticating_ = true;
@@ -199,7 +198,8 @@ void SyncCoordinator::prepareNetwork(bool interactive, Done ready)
         if (!interactive)
             backgroundFailures_ = connected ? 0 : backgroundFailures_ + 1;
         if (!connected) {
-            complete(unavailableConnection("preparation"), interactive);
+            complete(unavailableConnection("preparation"),
+                     interactive ? Outcome::InteractiveConnectionFailed : Outcome::Normal);
             return;
         }
         ready();
@@ -225,7 +225,7 @@ void SyncCoordinator::cancel(bool keepConnection)
     readerRetry_.stop();
     readerReady_ = {};
     finished_ = {};
-    finishing_ = flushWaiting_ = false;
+    finalPhase_ = FinalPhase::Idle;
     notify(EventKind::Cancelled);
 }
 
@@ -242,16 +242,16 @@ void SyncCoordinator::releaseConnection()
     network_->release();
 }
 
-void SyncCoordinator::complete(const QString &message, bool interactiveConnectionFailed)
+void SyncCoordinator::complete(const QString &message, Outcome outcome)
 {
     uploading_ = comparing_ = false;
     readerRetry_.stop();
     readerReady_ = {};
     if (context().queueSyncTime)
         client_.queueSyncTime();
-    if (flushWaiting_) {
-        flushWaiting_ = false;
-        exchange(true);
+    if (finalPhase_ == FinalPhase::WaitingForUpload && outcome != Outcome::TimedOut) {
+        finalPhase_ = FinalPhase::Exchanging;
+        exchange();
         return;
     }
     ++epoch_;
@@ -259,14 +259,14 @@ void SyncCoordinator::complete(const QString &message, bool interactiveConnectio
     if (network_)
         network_->cancel();
     connecting_ = authenticating_ = false;
-    const bool finishing = finishing_;
     deadline_.stop();
-    finishing_ = false;
+    const bool finishing = std::exchange(finalPhase_, FinalPhase::Idle) != FinalPhase::Idle;
     auto finished = std::move(finished_);
     finished_ = {};
     QPointer<SyncCoordinator> guard(this);
     const auto epoch = epoch_;
-    notify(EventKind::Completed, message, finishing, interactiveConnectionFailed);
+    notify(EventKind::Completed, message, finishing,
+           outcome == Outcome::InteractiveConnectionFailed);
     if (guard && epoch == epoch_ && finished)
         finished();
 }
@@ -302,14 +302,13 @@ void SyncCoordinator::flush(bool enabled, Done done)
     if (!guard || epoch != epoch_)
         return;
     finishingElapsed_.start();
-    finishing_ = true;
     finished_ = std::move(done);
     deadline_.start(finishBudget);
     // Aborting an older PUT cannot prove that the server stopped its write.
     // Let it finish before the final read/write exchange, under one budget.
-    flushWaiting_ = uploading_;
-    if (!flushWaiting_)
-        exchange(true);
+    finalPhase_ = uploading_ ? FinalPhase::WaitingForUpload : FinalPhase::Exchanging;
+    if (finalPhase_ == FinalPhase::Exchanging)
+        exchange();
 }
 
 void SyncCoordinator::resume()
@@ -339,8 +338,9 @@ void SyncCoordinator::whenReady(Done ready)
     }
 }
 
-void SyncCoordinator::exchange(bool finalUpload, bool interactive)
+void SyncCoordinator::exchange(bool interactive)
 {
+    const bool finalUpload = finalPhase_ == FinalPhase::Exchanging;
     const auto initial = context();
     const auto document = initial.document;
     if (document.isEmpty()) {

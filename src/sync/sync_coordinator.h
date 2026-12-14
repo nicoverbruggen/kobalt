@@ -98,6 +98,9 @@ public:
     void resetProgress() { progress_ = {}; }
 
 private:
+    enum class FinalPhase { Idle, WaitingForUpload, Exchanging };
+    enum class Outcome { Normal, InteractiveConnectionFailed, TimedOut };
+
     static constexpr int finishBudget = 2000;
     Client &client_;
     SyncNetworkFactory networkFactory_;
@@ -109,8 +112,9 @@ private:
     Reconciler progress_;
     Done readerReady_, finished_;
     quint64 epoch_ = 0;
-    bool connecting_ = false, authenticating_ = false, uploading_ = false, finishing_ = false;
-    bool flushWaiting_ = false, releaseWifi_ = false, retryRead_ = false;
+    FinalPhase finalPhase_ = FinalPhase::Idle;
+    bool connecting_ = false, authenticating_ = false, uploading_ = false;
+    bool releaseWifi_ = false, retryRead_ = false;
     bool automaticCandidate_ = false, comparing_ = false;
     QString smartJumpFrom_;
     int backgroundFailures_ = 0;
@@ -119,13 +123,13 @@ private:
     void notify(EventKind kind, const QString &message = {}, bool finalUpload = false,
                 bool interactiveConnectionFailed = false);
     void prepareNetwork(bool interactive, Done ready);
-    void exchange(bool finalUpload, bool interactive = false);
+    void exchange(bool interactive = false);
     void compare(const QByteArray &document, const Metadata &metadata, const Progress &local,
                  const Progress &remote);
     void upload(const QByteArray &document, const Metadata &metadata, const Progress &local);
     void synced();
     void whenReady(Done ready);
-    void complete(const QString &message, bool interactiveConnectionFailed = false);
+    void complete(const QString &message, Outcome outcome = Outcome::Normal);
     void cancel(bool keepConnection);
     void releaseConnection();
 };

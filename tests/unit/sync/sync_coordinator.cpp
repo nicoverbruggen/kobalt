@@ -344,7 +344,9 @@ void observerLifetime(const QString &path)
     }
 }
 
-void finalUpload(const QString &path, bool timeout)
+enum class OlderUpload { Complete, Timeout, Cancel };
+
+void finalUpload(const QString &path, OlderUpload action)
 {
     Http http;
     kosync::Client client(path, nullptr, &http);
@@ -380,7 +382,15 @@ void finalUpload(const QString &path, bool timeout)
                     && !oldUpload->isFinished() && http.replies.size() == 2 && done == 0
                     && radio->released == 0,
             "Final handoff aborted or overlapped the older upload");
-    if (timeout) {
+    if (action == OlderUpload::Cancel) {
+        owner.cancel();
+        require(!deadline->isActive() && !owner.finalPending() && !owner.busy()
+                        && oldUpload->isFinished() && radio->released == 1
+                        && http.replies.size() == 2 && done == 0 && completions.isEmpty(),
+                "Cancelled handoff started a final exchange or notified completion");
+        return;
+    }
+    if (action == OlderUpload::Timeout) {
         deadline->stop();
         QMetaObject::invokeMethod(deadline, "timeout", Qt::DirectConnection);
         require(done == 1 && !owner.finalPending() && !owner.busy() && http.replies.size() == 2
@@ -456,8 +466,9 @@ int main(int argc, char **argv)
     waitingRead(path, Coordinator::Readiness::Waiting, false);
     documentMetadata(path, account);
     observerLifetime(path);
-    finalUpload(path, false);
-    finalUpload(path, true);
+    finalUpload(path, OlderUpload::Complete);
+    finalUpload(path, OlderUpload::Timeout);
+    finalUpload(path, OlderUpload::Cancel);
     finalDuringRead(path);
     smartSync(path, account);
     kosync::overrideAccount({});

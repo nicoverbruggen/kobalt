@@ -262,10 +262,7 @@ private:
     // need, in the order that decides their stacking. `built` records the
     // time of each step.
     void buildOverlay(const std::function<void(const char *)> &built = {});
-    // The panels that are hidden while the book opens; see OverlayPiece.
-    // Each build function makes one, adopts it and wires it. It also gives
-    // the panel the state that the reader keeps for it, so a panel built late
-    // matches one built with the window.
+    // Each panel adopts its widget before connecting the book callbacks.
     QWidget *buildDictionaryPanel();
     QWidget *buildLinkPanel();
     QWidget *buildSearchPanel();
@@ -277,37 +274,20 @@ private:
     QWidget *buildAnnotationPopover();
     // Builds a panel as the window's own widgets were built: polished,
     // themed, at its place in the stacking order and placed.
-    void buildPiece(const char *operation, const std::function<QWidget *()> &build);
+    void attachPanel(const char *operation, QWidget *(Reader::*build)(), QWidget *above);
     // Gives the built panels, or only `only`, their geometry, as
     // placeOverlays() does.
     void placePieces(const QWidget *only = nullptr);
     void buildLinkReturn();
     void buildPinnedBookmarks();
-    OverlayPiece<kobalt::DictionaryPanel> dictionaryPanel{ [this] {
-        buildPiece("reader-panel-dictionary", [this] { return buildDictionaryPanel(); });
-    } };
-    OverlayPiece<kobalt::LinkPanel> linkPanel{ [this] {
-        buildPiece("reader-panel-link", [this] { return buildLinkPanel(); });
-    } };
-    OverlayPiece<kobalt::SearchPanel> searchPanel{ [this] {
-        buildPiece("reader-panel-search", [this] { return buildSearchPanel(); });
-    } };
-    OverlayPiece<ImageViewer> imageViewer{ [this] {
-        buildPiece("reader-panel-image", [this] { return buildImageViewer(); });
-    } };
-    OverlayPiece<kobalt::ChapterGraph> chapterGraph{ [this] {
-        buildPiece("reader-panel-stats", [this] { return buildChapterGraph(); });
-    } };
-    OverlayPiece<kobalt::ChoiceScreen> choices{ [this] {
-        buildPiece("reader-panel-choices", [this] { return buildChoices(); });
-    } };
-    OverlayPiece<kobalt::BookmarkList> bookmarkList{ [this] {
-        buildPiece("reader-panel-bookmarks", [this] { return buildBookmarkList(); });
-    } };
-    AnnotationController::Overlays annotationOverlays{ [this] {
-        buildPiece("reader-panel-annotation", [this] { return buildAnnotationPopover(); });
-    } };
-    // State that the panels show, kept here for a panel built later.
+    OverlayPiece<kobalt::DictionaryPanel> dictionaryPanel;
+    OverlayPiece<kobalt::LinkPanel> linkPanel;
+    OverlayPiece<kobalt::SearchPanel> searchPanel;
+    OverlayPiece<ImageViewer> imageViewer;
+    OverlayPiece<kobalt::ChapterGraph> chapterGraph;
+    OverlayPiece<kobalt::ChoiceScreen> choices;
+    OverlayPiece<kobalt::BookmarkList> bookmarkList;
+    AnnotationController::Overlays annotationOverlays;
     ui::SampleAppearance choicesFontAppearance;
     // Hides and deletes every overlay widget and clears every pointer to one.
     // Callbacks on the book layer reach the overlay only through members.
@@ -570,9 +550,7 @@ private:
     kobalt::ui::LightSwipeNotice *brightnessNotice = nullptr;
     void reopenAnnotationActions();
     OverlayManager::Inventory overlayInventory() const;
-    void overlayStack(OverlayManager::Stack &stack);
-    OverlayManager overlays{ [this] { return overlayInventory(); },
-                             [this](OverlayManager::Stack &stack) { overlayStack(stack); } };
+    OverlayManager overlays{ [this] { return overlayInventory(); } };
     QPointer<kobalt::ui::ModalOverlay> debugDialog;
     std::unique_ptr<LightGestureController> lightGestures;
     bool warmthSupported = false;

@@ -180,10 +180,31 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
     QTRY_VERIFY(fixture.visible("scrubberImage"));
     QCOMPARE(qobject_cast<QPushButton *>(fixture.widget("scrubberImage"))->text(),
              strings::get("image.zoom_suggestion"));
-    QVERIFY(fixture.press("scrubberImage"));
-    QTRY_VERIFY(fixture.visible("imageViewer"));
     auto *image = fixture.widget("imageCanvas");
     QVERIFY(image);
+    if (!screenshots && preset == 1 && !dark) {
+        // Deliver the first preview while the same viewer awaits the second one.
+        const auto first = holdEngine();
+        auto releaseFirst = qScopeGuard([first] { first->release.release(); });
+        QVERIFY(fixture.press("scrubberImage"));
+        QTRY_VERIFY(fixture.visible("imageViewer"));
+        QVERIFY(fixture.press("imageClose"));
+        QTRY_VERIFY(!fixture.visible("imageViewer"));
+        const auto second = holdEngine();
+        const auto releaseSecond = qScopeGuard([second] { second->release.release(); });
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("scrubberImage"));
+        QVERIFY(fixture.press("scrubberImage"));
+        QTRY_VERIFY(fixture.visible("imageViewer"));
+        first->release.release();
+        releaseFirst.dismiss();
+        QTRY_VERIFY(second->entered.load());
+        QCoreApplication::processEvents();
+        QVERIFY(!image->property("imageReady").toBool());
+    } else {
+        QVERIFY(fixture.press("scrubberImage"));
+        QTRY_VERIFY(fixture.visible("imageViewer"));
+    }
     QTRY_VERIFY(image->property("imageReady").toBool());
     QCOMPARE(image->property("imageSize").toSize(), QSize(600, 851));
     QCOMPARE(image->property("imageZoom").toDouble(), 1.0);

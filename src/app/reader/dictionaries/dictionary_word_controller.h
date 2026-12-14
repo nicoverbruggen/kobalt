@@ -53,8 +53,7 @@ public:
     void closeStore();
 
     void buildFeedback(QWidget &parent);
-    void stackPanel(OverlayManager::Stack &stack);
-    void stackFeedback(OverlayManager::Stack &stack) const;
+    QWidget *wordFeedback() const;
     void addFeedback(OverlayManager::Inventory &inventory) const;
     void addPanel(OverlayManager::Inventory &inventory) const;
     bool isFeedback(const QObject *object) const;

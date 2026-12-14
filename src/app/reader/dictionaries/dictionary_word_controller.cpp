@@ -183,14 +183,9 @@ void DictionaryWordController::buildFeedback(QWidget &parent)
     feedback->setObjectName("wordNotice");
 }
 
-void DictionaryWordController::stackPanel(OverlayManager::Stack &stack)
+QWidget *DictionaryWordController::wordFeedback() const
 {
-    stack.panel(dictionaryPanel);
-}
-
-void DictionaryWordController::stackFeedback(OverlayManager::Stack &stack) const
-{
-    stack.anchor(feedback.data());
+    return feedback.data();
 }
 
 void DictionaryWordController::addFeedback(OverlayManager::Inventory &inventory) const

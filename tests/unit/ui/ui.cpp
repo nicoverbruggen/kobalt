@@ -16,7 +16,7 @@
 void checkCaptionDropdown();
 
 void dismissedContent();
-void overlayStack();
+void overlayPanelVisibility();
 void featureOverlays();
 void checkSearchExcerptFit(bool privateText);
 void checkWrappedLineTint();
@@ -147,7 +147,7 @@ int main(int argc, char **argv)
     checkCaptionDropdown();
     checkLightGestures();
     dismissedContent();
-    overlayStack();
+    overlayPanelVisibility();
     featureOverlays();
     checkSearchExcerptFit(true);
     checkWrappedLineTint();

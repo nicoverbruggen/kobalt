@@ -460,8 +460,17 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     // The Sync button follows the account that buildKosync() read.
     updateKosyncToolbar();
     configureNavigation();
-    // Bind the book while the loading screen still covers the reader.
-    overlays.attachPanels();
+    // Attach bottom to top. Panels with the same anchor keep this order.
+    attachPanel("reader-panel-dictionary", &Reader::buildDictionaryPanel, topControls);
+    attachPanel("reader-panel-link", &Reader::buildLinkPanel, topControls);
+    attachPanel("reader-panel-search", &Reader::buildSearchPanel, topControls);
+    attachPanel("reader-panel-image", &Reader::buildImageViewer, topControls);
+    attachPanel("reader-panel-stats", &Reader::buildChapterGraph, navigation->bottomBar());
+    attachPanel("reader-panel-choices", &Reader::buildChoices, pinnedBookmarks);
+    auto *feedback = dictionaryWords.wordFeedback();
+    attachPanel("reader-panel-bookmarks", &Reader::buildBookmarkList,
+                feedback ? feedback : busyNotice);
+    attachPanel("reader-panel-annotation", &Reader::buildAnnotationPopover, nullptr);
     ensureAppearance();
     ensureSettings();
     step("panels");
@@ -1500,7 +1509,7 @@ kobalt::reader::FieldChooser *Reader::ensureFieldChooser()
     return fieldChooser;
 }
 
-void Reader::buildPiece(const char *operation, const std::function<QWidget *()> &build)
+void Reader::attachPanel(const char *operation, QWidget *(Reader::*build)(), QWidget *above)
 {
     DiagnosticOperation timing(operation);
     // As ensureAppearance() does: dark controls take their colors as they are
@@ -1512,14 +1521,20 @@ void Reader::buildPiece(const char *operation, const std::function<QWidget *()> 
     // The reading card's pointer is a sibling. Only new direct children
     // and their descendants need the reader's palette.
     const auto previous = findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly);
-    auto *piece = build();
+    auto *piece = (this->*build)();
     if (!builtInDarkTheme)
         ui::WidgetTheme::set(this, dark);
     piece->hide();
     for (auto *root : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
         if (!previous.contains(root))
             prepareNewWidgets(root);
-    overlays.stackPiece(*this, *piece);
+    if (above) {
+        // Restacking even a hidden panel repaints its old rectangle.
+        const auto geometry = piece->geometry();
+        piece->setGeometry(QRect());
+        piece->stackUnder(above);
+        piece->setGeometry(geometry);
+    }
     placePieces(piece);
 }
 

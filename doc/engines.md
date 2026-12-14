@@ -69,9 +69,9 @@ Most Kobo models use one processor core, including the Clara BW. KOReader’s de
 
 Each refresh costs processor time and an e-ink update. Estimate rounds publish to the session without drawing the page. A round that changes nothing that the reader shows does not refresh it. Once the page fields show numbers, the reader refreshes for them twice at most: when Calculating… changes to an estimate, and when the counts become exact. Other rounds wait for the next page turn.
 
-### Build interface parts in quiet time
+### Prepare controls before the first page
 
-The reader builds the Text and Layout panels first, then Settings, one panel at a time and only after 2 seconds without input. A panel that opens before then is built when it opens. Text preset tiles are drawn on a fixed canvas without a sample document. A tile that is drawn in the background gives way when reader work is queued, such as a chapter jump, and is drawn again after that work.
+The reader attaches the Text and Layout controls and the Display and Zen pages of Settings before the first page appears. Other Settings pages are built when needed. Text preset tiles are drawn on a fixed canvas without a sample document. A tile that is drawn in the background gives way when reader work is queued, such as a chapter jump, and is drawn again after that work.
 
 ### Nickel needs the processor too
 

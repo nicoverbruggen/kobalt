@@ -1401,8 +1401,6 @@ void Reader::rebuildOverlay(bool reopenSettings)
         menuWifi->setStatus(lastWifi.enabled, lastWifi.connected, lastWifi.strength);
     if (bluetoothReported)
         menuBluetooth->setStatus(lastBluetooth.enabled, lastBluetooth.connected);
-    // The panels over the page take the reader's state for them when they
-    // are built again; see OverlayPiece.
     syncBookmarks();
     syncAnnotationControls();
     updateLinkReturn();

@@ -178,9 +178,28 @@ void DesktopTests::timingEvents()
         QCOMPARE(shown.value("book_page").toInt(), 1);
         QVERIFY(shown.value("book_pages").toInt() > 0);
         QVERIFY(shown.value("estimated").isBool());
+        QCOMPARE(shown.value("panel_preparation").toString(), QStringLiteral("upfront"));
+        QStringList attached;
+        {
+            QMutexLocker lock(&mutex);
+            for (const auto &event : events) {
+                if (event.value("event") == "reader-shown")
+                    break;
+                const auto operation = event.value("operation").toString();
+                if (event.value("event") == "operation-end"
+                    && operation.startsWith("reader-panel-"))
+                    attached.append(operation);
+            }
+        }
+        const QStringList expected{ "reader-panel-dictionary", "reader-panel-link",
+                                    "reader-panel-search",     "reader-panel-image",
+                                    "reader-panel-stats",      "reader-panel-choices",
+                                    "reader-panel-bookmarks",  "reader-panel-annotation" };
+        QCOMPARE(attached, expected);
+        QCOMPARE(shown.value("panels_built").toInt(), int(expected.size()));
         for (const auto *field :
              { "engine_ms", "window_ms", "wait_ms", "build_ms", "build_reading_page_ms",
-               "build_kosync_ms", "theme_ms", "show_ms", "total_ms" })
+               "build_kosync_ms", "build_panels_ms", "theme_ms", "show_ms", "total_ms" })
             QVERIFY2(shown.value(QLatin1String(field)).isDouble(), field);
         const double parts = sum(shown, { "engine_ms", "window_ms", "wait_ms", "show_ms" });
         const double total = shown.value("total_ms").toDouble();
@@ -189,8 +208,8 @@ void DesktopTests::timingEvents()
                  "The opening stages do not fit its total");
         QVERIFY(sum(shown,
                     { "build_reading_page_ms", "build_toolbar_ms", "build_bottom_controls_ms",
-                      "build_menu_ms", "build_overlays_ms", "build_appearance_ms",
-                      "build_kosync_ms", "build_notices_ms", "build_annotations_ms" })
+                      "build_menu_ms", "build_overlays_ms", "build_panels_ms", "build_kosync_ms",
+                      "build_notices_ms" })
                         <= shown.value("build_ms").toDouble()
                 && shown.value("build_ms").toDouble() <= shown.value("window_ms").toDouble());
         QTest::keyClick(&fixture.window, Qt::Key_PageDown);

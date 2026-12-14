@@ -67,9 +67,9 @@ class ChapterGraph;
 struct NavigationState
 {
     QWidget *footer, *appearance;
-    // Stats is built when it first opens, so it can be null. Chapters is the
-    // open view, or while none is open the widget that the bar stacks under.
+    // Stats can be null during attachment.
     ChapterGraph *stats;
+    // The open view or the widget the bar stacks under when no view is open.
     QWidget *chapters;
     bool chaptersOpen, visible, enabled, lightAvailable;
     int active;

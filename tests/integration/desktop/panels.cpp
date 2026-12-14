@@ -8,6 +8,35 @@
 
 using namespace desktop_tests;
 
+// Check the actual sibling order before opening a panel can raise it.
+static void checkPanelStack(QWidget *reader)
+{
+    const auto &children = reader->children();
+    const auto index = [&](const char *name) {
+        return children.indexOf(reader->findChild<QWidget *>(name, Qt::FindDirectChildrenOnly));
+    };
+    int previous = -1;
+    for (const char *name :
+         { "dictionary", "linkPanel", "search", "imageViewer", "readingMenuControlsTop" }) {
+        const auto current = index(name);
+        QVERIFY2(current > previous, name);
+        previous = current;
+    }
+    QVERIFY(index("chapterGraph") >= 0);
+    QVERIFY(index("chapterGraph") < index("bottomNavigation"));
+    QVERIFY(index("bottomNavigation") < index("choices"));
+    QVERIFY(index("choices") < index("pinnedBookmarks"));
+    auto *busy = reader->findChild<QWidget *>("updatingText");
+    QVERIFY(busy);
+    while (busy->parentWidget() != reader)
+        busy = busy->parentWidget();
+    const auto feedback = index("wordNotice");
+    QCOMPARE(feedback >= 0, annotationDatabaseEnabled());
+    QVERIFY(index("bookmarkList") >= 0);
+    QVERIFY(index("bookmarkList") < (feedback >= 0 ? feedback : children.indexOf(busy)));
+    QVERIFY(children.indexOf(busy) < index("annotationPopover"));
+}
+
 // The Library prepares the real reader widgets. Search clears its book
 // when the next book takes the same panel and toolbar.
 void DesktopTests::preparedReaderPanels()
@@ -31,9 +60,27 @@ void DesktopTests::preparedReaderPanels()
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     for (const auto &path : { book, second }) {
         const int before = opened.count();
+        QPointer<QWidget> painted;
+        PaintCounter firstPage([&](QObject *object, const QRegion &) {
+            if (painted || object->objectName() != QLatin1String("readingPage"))
+                return;
+            painted = qobject_cast<QWidget *>(object->parent());
+            QVERIFY(painted);
+            checkPanelStack(painted);
+            for (const char *name :
+                 { "imageViewer", "chapterGraph", "choices", "search", "bookmarkList" }) {
+                const auto *panel = painted->findChild<QWidget *>(name, Qt::FindDirectChildrenOnly);
+                QVERIFY2(panel && panel->isHidden(), name);
+                QCOMPARE(panel->width(), painted->width());
+                QVERIFY2(panel->height() > 0, name);
+            }
+        });
+        qApp->installEventFilter(&firstPage);
         fixture.window.openBook(path);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), before + 1, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QTRY_COMPARE(painted.data(), fixture.window.readerWindow());
+        qApp->removeEventFilter(&firstPage);
         QCOMPARE(fixture.widget("readingMenuControlsTop"), toolbar.data());
         QCOMPARE(fixture.window.readerWindow()->findChild<QWidget *>("search"), search.data());
         auto *attachedChoices = fixture.window.readerWindow()->findChild<QWidget *>("choices");
@@ -141,14 +188,15 @@ void DesktopTests::preparedPanelsAfterTextSize()
                       oldBookmarks = fixture.widget("bookmarkList"),
                       oldDictionary = fixture.widget("dictionary");
     QPointer<QWidget> oldNotice = fixture.widget("wordNotice");
-    QVERIFY(oldChoices && oldBookmarks && oldDictionary && oldNotice);
+    QVERIFY(oldChoices && oldBookmarks && oldDictionary);
+    QCOMPARE(!oldNotice.isNull(), annotationDatabaseEnabled());
     const auto request = static_cast<kobalt::DictionaryPanel *>(oldDictionary.data())->requested;
     QVERIFY(request);
     QVERIFY(openTextSizeOption(fixture));
     QVERIFY(chooseTextSize(fixture, 115));
     QTRY_COMPARE(ui::textScale(), 1.15);
     QVERIFY(!oldChoices && !oldBookmarks && !oldDictionary && !oldNotice);
-    QVERIFY(fixture.widget("wordNotice"));
+    checkPanelStack(fixture.window.readerWindow());
     request(QStringLiteral("obsolete"));
     QVERIFY(!fixture.visible("dictionary"));
     QVERIFY(!fixture.visible("wordNotice"));

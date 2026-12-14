@@ -154,7 +154,6 @@ void Reader::syncPopoverExclusions()
 {
     // Handles keep their full drag area outside the card. Over the card only
     // the smaller tap targets pass presses through, so the card stays usable.
-    // A menu that is not built yet takes them when it is.
     if (!annotationOverlays.popover.built())
         return;
     const QPoint offset = page->mapTo(this, QPoint()) - annotationOverlays.popover->pos();
@@ -268,8 +267,6 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
                                   std::function<void(QString)> styleChanged, const QString &note)
 {
     annotation->menus.cancelReopen();
-    // Built before the draft paints, which sets the menu's input exclusions.
-    annotationOverlays.popover.get();
     paintAnnotationDraft();
     annotationOverlays.popover->hide();
     annotationMenu = menu;

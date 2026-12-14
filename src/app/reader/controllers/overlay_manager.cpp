@@ -5,40 +5,6 @@
 
 namespace kobalt::reader {
 
-int OverlayManager::builtPieces() const
-{
-    Stack stack;
-    order(stack);
-    return stack.built;
-}
-
-void OverlayManager::attachPanels()
-{
-    Stack stack;
-    stack.attaching = true;
-    order(stack);
-}
-
-void OverlayManager::stackPiece(QWidget &window, QWidget &piece) const
-{
-    Stack stack;
-    order(stack);
-    bool after = false;
-    for (auto *widget : stack.widgets) {
-        if (widget == &piece) {
-            after = true;
-        } else if (after && widget->parentWidget() == &window) {
-            // Restacking repaints the window where the panel lies, even
-            // while the panel is hidden. With no size it lies nowhere.
-            const auto geometry = piece.geometry();
-            piece.setGeometry(QRect());
-            piece.stackUnder(widget);
-            piece.setGeometry(geometry);
-            return;
-        }
-    }
-}
-
 bool OverlayManager::popupVisible() const
 {
     for (const auto &entry : widgets().entries)

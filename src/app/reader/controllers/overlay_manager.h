@@ -16,21 +16,15 @@ template <class T>
 class OverlayPiece
 {
 public:
-    // `build` makes the panel, calls adopt() with it first, then wires it.
-    explicit OverlayPiece(std::function<void()> build) : build(std::move(build)) { }
-
+    OverlayPiece() = default;
     OverlayPiece(const OverlayPiece &) = delete;
     OverlayPiece &operator=(const OverlayPiece &) = delete;
 
-    T *get()
+    T *operator->() const
     {
-        if (!widget)
-            build();
         Q_ASSERT(widget);
         return widget;
     }
-
-    T *operator->() { return get(); }
 
     // Null until the panel is built.
     T *built() const { return widget; }
@@ -53,12 +47,10 @@ public:
     void reset() { widget = nullptr; }
 
 private:
-    std::function<void()> build;
     T *widget = nullptr;
 };
 
-// The window supplies current pointers on demand. A lookup must never build a
-// lazy panel or keep a pointer across a rebuild.
+// Query the window each time. A rebuild replaces the overlay widgets.
 class OverlayManager final
 {
 public:
@@ -106,43 +98,7 @@ public:
         QVarLengthArray<Entry, 64> entries;
     };
 
-    // Visit panels and fixed anchors from bottom to top. This order differs
-    // from popup raising and teardown. Only attachPanels() calls get().
-    class Stack
-    {
-    public:
-        template <class T>
-        void panel(OverlayPiece<T> &piece)
-        {
-            if (attaching) {
-                piece.get();
-            } else if (auto *widget = piece.built()) {
-                ++built;
-                anchor(widget);
-            }
-        }
-
-        void anchor(QWidget *widget)
-        {
-            if (widget)
-                widgets.append(widget);
-        }
-
-    private:
-        friend class OverlayManager;
-        bool attaching = false;
-        int built = 0;
-        QVarLengthArray<QWidget *, 16> widgets;
-    };
-
-    OverlayManager(std::function<Inventory()> widgets, std::function<void(Stack &)> order)
-        : widgets(std::move(widgets)), order(std::move(order))
-    {
-    }
-
-    int builtPieces() const;
-    void attachPanels();
-    void stackPiece(QWidget &window, QWidget &piece) const;
+    explicit OverlayManager(std::function<Inventory()> widgets) : widgets(std::move(widgets)) { }
 
     bool popupVisible() const;
     bool inVisiblePopup(const QWidget *target) const;
@@ -168,7 +124,6 @@ public:
 
 private:
     std::function<Inventory()> widgets;
-    std::function<void(Stack &)> order;
     bool raising = false;
 };
 

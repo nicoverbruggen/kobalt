@@ -53,12 +53,6 @@ void NavigationController::addPanels(OverlayManager::Inventory &inventory) const
     });
 }
 
-void NavigationController::stackPanels(OverlayManager::Stack &stack)
-{
-    stack.panel(linkPanel);
-    stack.panel(searchPanel);
-}
-
 void NavigationController::detachPanels()
 {
     cancelLink();

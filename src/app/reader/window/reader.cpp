@@ -401,24 +401,6 @@ void Reader::progressTick()
     showProgressChoice();
 }
 
-void Reader::overlayStack(OverlayManager::Stack &stack)
-{
-    // A late panel goes under the first existing sibling after it. Settings
-    // and dialogs sit above this stack. Navigation owns its bottom bar.
-    dictionaryWords.stackPanel(stack);
-    navigationController.stackPanels(stack);
-    stack.panel(imageViewer);
-    stack.anchor(topControls);
-    stack.panel(chapterGraph);
-    stack.anchor(navigation ? navigation->bottomBar() : nullptr);
-    stack.panel(choices);
-    stack.anchor(pinnedBookmarks);
-    stack.panel(bookmarkList);
-    dictionaryWords.stackFeedback(stack);
-    stack.anchor(busyNotice);
-    stack.panel(annotationOverlays.popover);
-}
-
 OverlayManager::Inventory Reader::overlayInventory() const
 {
     using Role = OverlayManager::Role;
@@ -910,7 +892,13 @@ void Reader::reportShown()
         fields["show_ms"] = showing.nsecsElapsed() / 1e6;
         // Count panels already attached when the first reading page paints.
         fields["panel_preparation"] = QStringLiteral("upfront");
-        fields["panels_built"] = overlays.builtPieces();
+        int attached = 0;
+        for (auto *panel : std::initializer_list<QWidget *>{
+                     dictionaryPanel.built(), linkPanel.built(), searchPanel.built(),
+                     imageViewer.built(), chapterGraph.built(), choices.built(),
+                     bookmarkList.built(), annotationOverlays.popover.built() })
+            attached += panel != nullptr;
+        fields["panels_built"] = attached;
         fields["widgets"] = findChildren<QWidget *>().size();
         if (openingStarted.isValid())
             fields["total_ms"] = openingStarted.nsecsElapsed() / 1e6;
@@ -3000,7 +2988,6 @@ void Reader::describe(QJsonObject &state)
     state["viewport_width"] = width();
     state["viewport_height"] = height();
     state["header_text"] = page->headerText();
-    // A panel that is not built yet is on its first page.
     state["contents_page"] = choices.built() ? choices->chapterPage() : 0;
     state["font_samples"] = choices.built() ? choices->fontSamples() : QJsonObject();
     state["native_font_families"] = QJsonArray::fromStringList(pickerNativeFamilies);

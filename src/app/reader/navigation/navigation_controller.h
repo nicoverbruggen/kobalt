@@ -28,7 +28,7 @@ class PanelTiming;
 } // namespace ui
 
 namespace reader {
-// One controller per open book. The lazy slots outlive the controller.
+// One controller per open book. The panel references outlive the controller.
 // Rebuilding the controls drops search results but keeps passage history.
 class NavigationController final : public QObject
 {
@@ -62,12 +62,11 @@ public:
                          std::function<bool(const QUrl &)> open);
     QWidget *websiteDialog() const;
 
-    // The website confirmation, footer controls and lazy panels occupy
+    // The website confirmation, footer controls and panels occupy
     // different positions among the other features' widgets.
     void addLinkOverlay(OverlayManager::Inventory &inventory) const;
     void addControls(OverlayManager::Inventory &inventory) const;
     void addPanels(OverlayManager::Inventory &inventory) const;
-    void stackPanels(OverlayManager::Stack &stack);
     void detachPanels();
     void resetPanels();
 

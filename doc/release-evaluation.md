@@ -138,7 +138,7 @@ The core suite answers in a few minutes whether a change makes the main reading 
 
 The five scenarios below were added for the suite. They are opt-in, so a run without a filter, such as a release evaluation, runs the same scenarios as before and its memory metrics stay comparable with older runs:
 
-- `contents.panel` times the Contents button until the chapter list shows and the reader has settled. The reader builds the panel on the first open, so the first sample is slower than the others.
+- `contents.panel` times the Contents button until the chapter list shows and the reader has settled. The reader attaches the panel before the first page paints. The first sample includes showing the chapter list for the first time.
 - `contents.jump` times a chapter in the list until Contents has closed and the reader has settled on the page of that chapter.
 - `settings.dark-mode` times the Dark mode option in Settings until the engine has rendered the page in dark mode, the reader reports dark mode and the reader has settled. `render_ms` is the engine's render. No event marks the paint of the dark page, so the sample ends when the reader has settled. Each sample turns dark mode back off afterwards, outside the sample.
 - `settings.text-size` times Apply in the Text size dialog, one step larger, until the reader has rebuilt its controls, Settings is back and the reader has settled. `rebuild_ms` is the `reader-overlay-rebuild` operation. Each sample returns to the previous size afterwards, outside the sample.

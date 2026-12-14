@@ -289,17 +289,15 @@ void ReaderUiTests::annotationMenuCallbacks()
         QWidget window;
         window.resize(900, 1200);
         window.show();
-        reader::AnnotationController::Overlays overlays([] { QFAIL("Lookup built a popover"); });
-        reader::OverlayManager manager(
-                [&] {
-                    reader::OverlayManager::Inventory inventory;
-                    overlays.addSelection(inventory);
-                    overlays.addNotice(inventory);
-                    overlays.addPins(inventory, nullptr);
-                    overlays.addActions(inventory, nullptr);
-                    return inventory;
-                },
-                [](reader::OverlayManager::Stack &) {});
+        reader::AnnotationController::Overlays overlays;
+        reader::OverlayManager manager([&] {
+            reader::OverlayManager::Inventory inventory;
+            overlays.addSelection(inventory);
+            overlays.addNotice(inventory);
+            overlays.addPins(inventory, nullptr);
+            overlays.addActions(inventory, nullptr);
+            return inventory;
+        });
         overlays.buildNotice(window);
         overlays.showNotice(true, window.size());
         QVERIFY(manager.popupVisible() && !manager.inputBarrier()

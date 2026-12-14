@@ -12,73 +12,22 @@
 #include <QKeyEvent>
 #include "check.h"
 
-void overlayStack()
+void overlayPanelVisibility()
 {
-    using kobalt::reader::OverlayManager;
-    using kobalt::reader::OverlayPiece;
+    kobalt::reader::OverlayPiece<QWidget> panel;
     QWidget window;
-    QWidget bar(&window);
-    QWidget nested(&bar);
-    QString built;
-    OverlayPiece<QWidget> first{ [&] {
-        built += QLatin1Char('A');
-        first.adopt(new QWidget(&window));
-    } };
-    OverlayPiece<QWidget> second{ [&] {
-        built += QLatin1Char('B');
-        second.adopt(new QWidget(&window));
-    } };
-    OverlayManager overlays(
-            [&] {
-                using Role = OverlayManager::Role;
-                using Removal = OverlayManager::Removal;
-                OverlayManager::Inventory inventory;
-                inventory.add({
-                        { second.built(), Role::Panel, Removal::Controls },
-                        { first.built(), Role::Panel, Removal::Controls },
-                });
-                return inventory;
-            },
-            [&](OverlayManager::Stack &stack) {
-                stack.panel(first);
-                stack.anchor(&nested);
-                stack.panel(second);
-                stack.anchor(&bar);
-            });
-    require(!overlays.popupVisible() && !overlays.inputBarrier() && !overlays.blocksRebuild(window)
-                    && !overlays.inVisiblePopup(&bar),
-            "An unbuilt panel intercepted input or blocked a rebuild");
-    overlays.raisePopups();
-    require(overlays.builtPieces() == 0 && built.isEmpty(), "Looking up overlays built a widget");
-    auto *piece = first.get();
-    const QRect geometry(9, 11, 40, 60);
-    piece->setGeometry(geometry);
-    overlays.stackPiece(window, *piece);
-    require(!second.built() && overlays.builtPieces() == 1, "Restacking built another panel");
-    require(window.children().indexOf(piece) < window.children().indexOf(&bar)
-                    && piece->geometry() == geometry,
-            "Restacking missed the next sibling or changed panel geometry");
-    overlays.attachPanels();
-    overlays.attachPanels();
-    require(built == QStringLiteral("AB") && overlays.builtPieces() == 2,
-            "Attaching panels rebuilt a widget or counted a fixed anchor");
-    overlays.stackPiece(window, *second.built());
-    piece->raise();
-    overlays.stackPiece(window, *piece);
-    const auto &children = window.children();
-    require(children.indexOf(piece) < children.indexOf(second.built())
-                    && children.indexOf(second.built()) < children.indexOf(&bar),
-            "Restacking skipped a built panel before the fixed anchor");
-
-    auto teardown = overlays.teardown();
-    teardown.hideAndDisconnect(&window);
-    first.reset();
-    second.reset();
-    teardown.destroy();
-    require(overlays.builtPieces() == 0, "Panel count survived teardown");
-    overlays.attachPanels();
-    require(built == QStringLiteral("ABAB") && overlays.builtPieces() == 2,
-            "The rebuild lost the panel construction order");
+    QWidget child(&window);
+    require(!panel.built() && !panel.shown() && panel.hidden(), "Unattached panel was visible");
+    panel.adopt(&child);
+    child.show();
+    require(panel.is(&child) && !panel.shown() && !panel.hidden(),
+            "Hiding the parent must not explicitly hide the panel");
+    window.show();
+    require(panel.shown(), "The panel did not follow its parent");
+    panel.hideIfBuilt();
+    require(panel.hidden() && !panel.shown(), "The panel did not hide");
+    panel.reset();
+    require(!panel.built() && !panel.is(&child), "Reset kept the old panel");
 }
 
 // A feature can add a dialog and its child without changing the window or manager.
@@ -124,19 +73,17 @@ void featureOverlays()
     busy.setInputBarrier(false);
     QPointer<QWidget> prompt;
     QPointer<ModalOverlay> lower;
-    OverlayManager overlays(
-            [&] {
-                OverlayManager::Inventory inventory;
-                inventory.add({
-                        { &notice, Role::PassiveNotice, Removal::Retained },
-                        { &busy, Role::BusyNotice, Removal::Retained },
-                        { prompt.data(), Role::BookPrompt, Removal::Retained },
-                        { lower.data(), Role::Popup, Removal::Dialogs },
-                });
-                feature.addOverlays(inventory);
-                return inventory;
-            },
-            [](OverlayManager::Stack &) {});
+    OverlayManager overlays([&] {
+        OverlayManager::Inventory inventory;
+        inventory.add({
+                { &notice, Role::PassiveNotice, Removal::Retained },
+                { &busy, Role::BusyNotice, Removal::Retained },
+                { prompt.data(), Role::BookPrompt, Removal::Retained },
+                { lower.data(), Role::Popup, Removal::Dialogs },
+        });
+        feature.addOverlays(inventory);
+        return inventory;
+    });
     window.show();
     busy.show();
     require(overlays.popupVisible() && !overlays.inputBarrier() && !overlays.blocksRebuild(window),

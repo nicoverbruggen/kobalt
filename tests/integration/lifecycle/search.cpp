@@ -73,9 +73,8 @@ void ReaderLifecycleTests::searchPanelReuseDropsOldDetails()
     bool stale = false;
     QVector<SearchHit> current;
     SearchPanel panel(nullptr, {});
-    reader::OverlayPiece<LinkPanel> linkPanel([] { QFAIL("Navigation built the link panel"); });
-    reader::OverlayPiece<SearchPanel> searchPanel(
-            [] { QFAIL("Navigation built the search panel"); });
+    reader::OverlayPiece<LinkPanel> linkPanel;
+    reader::OverlayPiece<SearchPanel> searchPanel;
     reader::NavigationController navigation(
             *host.session(), [] { return false; }, linkPanel, searchPanel);
     const auto attach = [&] {

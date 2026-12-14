@@ -103,8 +103,6 @@ public:
     class Overlays
     {
     public:
-        explicit Overlays(std::function<void()> build) : popover(std::move(build)) { }
-
         OverlayPiece<ui::ModalOverlay> popover;
         QPointer<ui::ModalOverlay> removeDialog;
         QTimer noticeTimer;

@@ -876,9 +876,8 @@ void BookmarkList::arrange()
     QHash<QString, int> nextLineCache;
     if (!lazy)
         nextLineCache.reserve(items.size());
-    itemHeights.clear();
-    excerptLines.clear();
-    noteLines.clear();
+    itemLayouts.clear();
+    itemLayouts.reserve(items.size());
     int total = 0;
     lastBookPage = 0;
     for (const auto &item : items) {
@@ -897,9 +896,7 @@ void BookmarkList::arrange()
         // its text is read only for the visible page.
         const int notes = annotations && (item.hasNote || !item.note.isEmpty()) ? 2 : 0;
         const int itemHeight = this->itemHeight(count, notes);
-        excerptLines.append(count);
-        noteLines.append(notes);
-        itemHeights.append(itemHeight);
+        itemLayouts.append(ItemLayout{ itemHeight, count, notes });
         total += itemHeight;
     }
     excerptLineCache.swap(nextLineCache);
@@ -907,11 +904,11 @@ void BookmarkList::arrange()
     pageStarts = { 0 };
     int used = 0;
     for (int i = 0; i < items.size(); ++i) {
-        if (used > 0 && used + itemHeights[i] > capacity) {
+        if (used > 0 && used + itemLayouts[i].height > capacity) {
             pageStarts.append(i);
             used = 0;
         }
-        used += itemHeights[i];
+        used += itemLayouts[i].height;
     }
     page = 0;
     while (page + 1 < pageStarts.size() && pageStarts[page + 1] <= first)
@@ -1055,7 +1052,7 @@ void BookmarkList::redraw()
     pager->setPage(page, pageCount(), {}, true);
     int used = listTop();
     for (int i = first; i < first + rows; ++i)
-        used += itemHeights.value(i);
+        used += itemLayouts.value(i).height;
     pager->setBlankArea({ chrome::inset, used, width() - 2 * chrome::inset, pager->y() - used });
     while (buttons.size() < qMin(rows, int(items.size()))) {
         const int row = buttons.size();
@@ -1107,7 +1104,8 @@ void BookmarkList::redraw()
         // Rows that read their text lazily reserve two excerpt lines and two
         // note lines for pagination. Once the text is known, the row takes
         // only the lines it needs; the page keeps any space left at the end.
-        int excerptLineCount = excerptLines[index], noteLineCount = noteLines.value(index);
+        const auto &layout = itemLayouts[index];
+        int excerptLineCount = layout.excerptLines, noteLineCount = layout.noteLines;
         if (lazy && detailsReady) {
             const auto lines = [](const QString &text, const QFont &font, int width,
                                   int lineHeight) {
@@ -1128,7 +1126,7 @@ void BookmarkList::redraw()
         }
         const int itemHeight = lazy && detailsReady
                 ? this->itemHeight(excerptLineCount, noteLineCount)
-                : itemHeights[index];
+                : layout.height;
         auto *button = buttons[row];
         button->setObjectName(QString(annotations ? "annotation%1" : "bookmark%1").arg(index));
         removes[row]->setObjectName(

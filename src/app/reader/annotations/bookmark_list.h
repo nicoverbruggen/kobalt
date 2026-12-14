@@ -141,7 +141,16 @@ private:
     QPointer<ui::ModalOverlay> sortPopup;
     void openSort();
     void closeSort();
-    QVector<int> pageStarts, itemHeights, excerptLines, noteLines;
+
+    struct ItemLayout
+    {
+        int height;
+        int excerptLines;
+        int noteLines;
+    };
+
+    QVector<int> pageStarts;
+    QVector<ItemLayout> itemLayouts;
     QHash<QString, int> excerptLineCache;
     QFont excerptCacheFont;
     int excerptCacheWidth = -1, excerptCacheLineHeight = -1;

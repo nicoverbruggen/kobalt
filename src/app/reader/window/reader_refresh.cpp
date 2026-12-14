@@ -458,8 +458,8 @@ void Reader::showPageImage(const QImage &nextImage)
         page->mark({});
         page->animationDirection = isVisible() && !appearanceEdit.panelOpen()
                         && !topControls->isVisible() && !settingsVisible()
-                        && !linkReturn->isVisible() && !syncDialog && !progressSync.dialog()
-                        && !finishDialog && !services.lifecycle.suspended()
+                        && !linkReturn->isVisible() && !hasPositionDialog()
+                        && !services.lifecycle.suspended()
                         && (services.display.softwarePageAnimations
                                     ? pageTurn::selected(preferences) != pageTurn::Style::Off
                                     : preferences.value("page_animations").toBool(false))

@@ -1879,9 +1879,8 @@ void Reader::connectLightGestures()
             || book->deviceTransition() || this->session->busy() || appearanceEdit.preview()
             || settingsVisible() || topControls->isVisible() || choices.shown()
             || dictionaryPanel.shown() || searchPanel.shown() || linksActive()
-            || dictionaryWords.lookupPending() || syncDialog || progressSync.dialog()
-            || finishDialog || appearanceEdit.applyingText() || lightPopup->isVisible()
-            || exitPending())
+            || dictionaryWords.lookupPending() || hasPositionDialog()
+            || appearanceEdit.applyingText() || lightPopup->isVisible() || exitPending())
             return false;
         return lightGestures->begin(warmth);
     };

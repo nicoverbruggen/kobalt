@@ -303,12 +303,10 @@ bool Reader::progressBlocked() const
     // apply here.
     return lifecycleHidden || closeSaveError || hostLifecycle->progressBlocked()
             || bool(debugDialog) || bool(finishDialog) || bool(progressSync.dialog())
-            || bool(annotationErrorDialog) || bool(formattingWarningDialog)
-            || bool(memoryLimitWarningDialog) || bool(settingsWriteErrorDialog)
-            || book->deviceTransition() || services.lifecycle.suspended() || !isVisible()
-            || session->busy() || sheetOpen() || readingToolOpen() || appearanceEdit.applying()
-            || imageViewer.shown() || annotation->mode() || bookmarkList.shown()
-            || topControls->isVisible();
+            || hasWarningOrErrorDialog() || book->deviceTransition()
+            || services.lifecycle.suspended() || !isVisible() || session->busy() || sheetOpen()
+            || readingToolOpen() || appearanceEdit.applying() || imageViewer.shown()
+            || annotation->mode() || bookmarkList.shown() || topControls->isVisible();
 }
 
 void Reader::recoverSleepSave()
@@ -1025,8 +1023,7 @@ void Reader::syncPinnedBookmarks()
             && !menu->isVisible() && !choices.shown() && !lightPopup->isVisible()
             && !bookmarkList.shown() && !acknowledgmentsVisible() && !searchPanel.shown()
             && !dictionaryPanel.shown() && !linksActive() && !dictionaryWords.lookupPending()
-            && !syncDialog && !progressSync.dialog() && !finishDialog
-            && !(fieldChooser && fieldChooser->isVisible())
+            && !hasPositionDialog() && !(fieldChooser && fieldChooser->isVisible())
             && !(headerFooterView && headerFooterView->isVisible());
     if (!visible) {
         pinnedBookmarks->hide();

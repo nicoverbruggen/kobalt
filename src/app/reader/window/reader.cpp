@@ -171,7 +171,7 @@ void Reader::observeReading()
     book->observeReading(!topControls->isVisible() && !settingsVisible() && !choices.shown()
                          && !(imageViewer.shown()) && !dictionaryPanel.shown()
                          && !searchPanel.shown() && !linksActive() && !appearanceEdit.panelOpen()
-                         && !syncDialog && !progressSync.dialog() && !finishDialog);
+                         && !hasPositionDialog());
     if (clockTimer && book->readingActive() != wasReading) {
         startClock();
         updateMenuStatus();
@@ -556,18 +556,12 @@ void Reader::prepareFrame()
         }
         // Later paints can expose the picture again. Keep those partial
         // updates restricted to text pages.
-        platform::setPlainControls(
-                this,
-                !appearanceEdit.panelOpen() && !settingsVisible() && !choices.shown()
-                        && !chapterGraph.shown() && !linkReturn->isVisible()
-                        && !dictionaryPanel.shown() && !searchPanel.shown() && !linksActive()
-                        && !dictionaryWords.lookupPending() && !acknowledgmentsVisible()
-                        && !bookmarkList.shown() && !lightPopup->isVisible()
-                        && !busyNotice->isVisible() && !syncDialog && !progressSync.dialog()
-                        && !finishDialog && !annotationErrorDialog && !formattingWarningDialog
-                        && !memoryLimitWarningDialog && !settingsWriteErrorDialog && !closeSaveError
-                        && !services.lifecycle.suspended()
-                        && (openingBars || pageTextOnly(page->image)));
+        platform::setPlainControls(this,
+                                   !sheetOpen() && !readingToolOpen() && !linkReturn->isVisible()
+                                           && !bookmarkList.shown() && !busyNotice->isVisible()
+                                           && !hasPositionDialog() && !hasWarningOrErrorDialog()
+                                           && !closeSaveError && !services.lifecycle.suspended()
+                                           && (openingBars || pageTextOnly(page->image)));
         // These panels hold text and line controls. Changes inside them can
         // use a partial refresh; showing the whole panel keeps its policy.
         QWidget *partialPanel = nullptr;
@@ -1394,11 +1388,8 @@ void Reader::updateOrientationBlock()
         orientation->setBlocked(
                 lifecycleHidden || services.lifecycle.suspended() || topControls->isVisible()
                 || session->busy() || (imageViewer.shown()) || appearanceEdit.panelOpen()
-                || bool(syncDialog) || bool(progressSync.dialog()) || bool(finishDialog)
-                || bool(annotationErrorDialog) || bool(formattingWarningDialog)
-                || bool(memoryLimitWarningDialog) || bool(settingsWriteErrorDialog)
-                || dictionaryPanel.shown() || searchPanel.shown() || linksActive()
-                || dictionaryWords.lookupPending());
+                || hasPositionDialog() || hasWarningOrErrorDialog() || dictionaryPanel.shown()
+                || searchPanel.shown() || linksActive() || dictionaryWords.lookupPending());
 }
 
 void Reader::closeSearch()
@@ -1503,9 +1494,20 @@ bool Reader::sheetOpen() const
     return appearanceEdit.panelOpen() || settingsVisible() || choices.shown();
 }
 
+bool Reader::hasWarningOrErrorDialog() const
+{
+    return annotationErrorDialog || formattingWarningDialog || memoryLimitWarningDialog
+            || settingsWriteErrorDialog;
+}
+
+bool Reader::hasPositionDialog() const
+{
+    return syncDialog || progressSync.dialog() || finishDialog;
+}
+
 bool Reader::positionPromptOpen() const
 {
-    return syncDialog || progressSync.dialog() || finishDialog || hostLifecycle->savingForFinish();
+    return hasPositionDialog() || hostLifecycle->savingForFinish();
 }
 
 bool Reader::readingToolOpen() const
@@ -1533,7 +1535,7 @@ void Reader::updateLinkReturn()
     const bool available = navigationController.hasReturn() && !session->busy() && !lifecycleHidden
             && !closing() && !linksActive() && !dictionaryWords.lookupPending()
             && !settingsVisible() && !acknowledgmentsVisible() && !bookmarkList.shown()
-            && !lightPopup->isVisible() && !syncDialog && !progressSync.dialog() && !finishDialog
+            && !lightPopup->isVisible() && !hasPositionDialog()
             && (bottomControls->isVisible()
                 || (topControls->isVisible() && !menu->isVisible()
                     && (navigation || !chapterGraph.shown())))
@@ -1550,7 +1552,7 @@ void Reader::updateLinkReturn()
 bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
 {
     if (session->busy() || closing() || lifecycleHidden || services.lifecycle.suspended()
-        || syncDialog || progressSync.dialog() || finishDialog)
+        || hasPositionDialog())
         return false;
     const auto mode =
             direct ? preferences.value("tappable_links").toString("footnotes") : QString("all");
@@ -2087,8 +2089,8 @@ void Reader::syncNavigation()
         const bool imageSuggestion = !imageSuggestionDismissed && !annotation->mode()
                 && !imageFootnote && !session->busy() && !lifecycleHidden && !closing()
                 && !services.lifecycle.suspended() && !dictionaryWords.lookupPending()
-                && !linksActive() && !dictionaryPanel.shown() && !syncDialog
-                && !progressSync.dialog() && !finishDialog && !imageTarget.isEmpty();
+                && !linksActive() && !dictionaryPanel.shown() && !hasPositionDialog()
+                && !imageTarget.isEmpty();
         pageScrubber->setImageAction(imageSuggestion ? strings::get("image.zoom_suggestion")
                                                      : QString());
         const auto action = linkReturnAvailable
@@ -2705,9 +2707,8 @@ void Reader::turnPage(int direction, quint32 sourceTime, bool userInput, ui::Inp
     if (pageScrubber)
         pageScrubber->cancel();
     kobalt::diagnosticInput();
-    if (positionPromptOpen() || closeSaveError || annotationErrorDialog || formattingWarningDialog
-        || memoryLimitWarningDialog || settingsWriteErrorDialog || !session->canTurn() || closing()
-        || exitPending() || lifecycleHidden || services.lifecycle.suspended()
+    if (positionPromptOpen() || closeSaveError || hasWarningOrErrorDialog() || !session->canTurn()
+        || closing() || exitPending() || lifecycleHidden || services.lifecycle.suspended()
         || book->deviceTransition() || appearanceEdit.panelOpen() || appearanceEdit.applying())
         return;
     if (!pageTurnClock.isValid())

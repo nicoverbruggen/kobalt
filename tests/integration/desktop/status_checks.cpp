@@ -475,13 +475,20 @@ void checkMenuBookProgress(int preset, bool dark)
     QTRY_VERIFY(fixture.visible("menuView_minimal"));
     QVERIFY(fixture.widget("menuView_minimal")->property("checked").toBool());
     QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-settings-menu-style"));
+    const auto savedMenuView = [&fixture] {
+        return storage::readJson(fixture.paths.preferences()).value("default_menu_view");
+    };
+    const auto menuCaption = [&fixture] {
+        auto *row = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsDefaultMenuView"));
+        return row ? row->caption() : QString();
+    };
     QVERIFY(fixture.press("menuView_none"));
     QTRY_VERIFY(!fixture.visible("menuViewPopup"));
-    QTRY_COMPARE(
-            storage::readJson(fixture.paths.preferences()).value("default_menu_view").toString(),
-            QString("none"));
+    QCOMPARE(menuCaption(), strings::get("settings.menu_view_standard").toUpper());
+    QVERIFY(savedMenuView().isUndefined());
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel") && !toolbar->isVisible());
+    QCOMPARE(savedMenuView(), QJsonValue("none"));
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(strip->isVisible());
     QCOMPARE(tabs->geometry().topLeft(), strip->geometry().bottomLeft() + QPoint(0, 1));
@@ -616,11 +623,11 @@ void checkMenuBookProgress(int preset, bool dark)
     QTRY_VERIFY(fixture.widget("menuView_minimal"));
     QVERIFY(fixture.press("menuView_minimal"));
     QTRY_VERIFY(!fixture.visible("menuViewPopup"));
-    QTRY_COMPARE(
-            storage::readJson(fixture.paths.preferences()).value("default_menu_view").toString(),
-            QString("minimal"));
+    QCOMPARE(menuCaption(), strings::get("settings.menu_view_minimal").toUpper());
+    QCOMPARE(savedMenuView(), QJsonValue("none"));
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel") && !toolbar->isVisible());
+    QCOMPARE(savedMenuView(), QJsonValue("minimal"));
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(toolbar->isVisible() && tabs->isVisible() && !strip->isVisible());
     QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-menu-minimal"));

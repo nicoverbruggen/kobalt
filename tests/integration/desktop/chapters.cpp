@@ -129,6 +129,7 @@ void DesktopTests::mainTextBoundaries()
         QTRY_COMPARE(
                 labelText(fixture, "graphBookWords"),
                 strings::get("stats.volume_words").arg(strings::get("stats.words").arg("8,106")));
+        QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave());
         QCOMPARE(
                 storage::readJson(fixture.paths.preferences()).value("stats_word_scope").toString(),
                 QString("volume"));

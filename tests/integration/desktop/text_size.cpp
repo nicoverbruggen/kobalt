@@ -351,7 +351,9 @@ void DesktopTests::liveTextSizeDropped()
     QPointer<QWidget> oldClock = fixture.widget("menuClock");
     auto block = blockOverlayRebuild(reader);
     QVERIFY(chooseTextSize(fixture, 115));
+    // The writer can finish before the GUI applies the saved draft.
     QTRY_VERIFY(slightlyLargerTextSaved(fixture));
+    QTRY_VERIFY(!reader->pendingStorageSave());
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QCOMPARE(ui::textScale(), 1.0);
     // The apply can close Settings. Open it again while still blocked.
@@ -360,6 +362,7 @@ void DesktopTests::liveTextSizeDropped()
     QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(115));
     QVERIFY(chooseTextSize(fixture, 100));
     QTRY_VERIFY(!slightlyLargerTextSaved(fixture));
+    QTRY_VERIFY(!reader->pendingStorageSave());
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     block.reset();
     if (fixture.visible("settingsPanel"))

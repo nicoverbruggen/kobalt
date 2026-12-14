@@ -20,3 +20,5 @@ void SetFrontlightColor(int warmth);
 
 int QueryGSensor();
 int GetGSensorOrientation();
+int GetOrientation();
+void SetOrientation(int angle);

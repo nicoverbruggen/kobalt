@@ -1,5 +1,6 @@
 #include "platform/api/reader_orientation.h"
 #include "hosts/pocketbook/orientation.h"
+#include "hosts/pocketbook/qpa/panel_orientation.h"
 #include <QCoreApplication>
 #include <QVariant>
 #include <cstdio>
@@ -7,6 +8,7 @@
 
 namespace {
 int sensorAngle = 0;
+int panelAngle = 0;
 
 class Input final : public QObject
 {
@@ -42,6 +44,16 @@ int GetGSensorOrientation()
     return sensorAngle;
 }
 
+int GetOrientation()
+{
+    return panelAngle;
+}
+
+void SetOrientation(int angle)
+{
+    panelAngle = angle;
+}
+
 // Replay InkView events on either side of the reader's wake notification.
 int main(int argc, char **argv)
 {
@@ -74,6 +86,25 @@ int main(int argc, char **argv)
     input.send(3);
     settle();
     require(shown == Qt::InvertedPortraitOrientation, "Reader turned before sleep");
+    // InkView can turn the framebuffer itself before delivering the foreground event.
+    emit input.backgrounded();
+    rotation.freeze();
+    panelAngle = 3;
+    require(pocketbook::restorePanelOrientation(), "Clearing the panel requires a full repaint");
+    require(!pocketbook::restorePanelOrientation(), "A second foreground event keeps the frame");
+    rotation.start(shown);
+    emit sensor->foregrounded();
+    settle();
+    require(shown == Qt::InvertedPortraitOrientation && panelAngle == 0,
+            "With buttons on the left only Kobalt should apply the half turn");
+    sensorAngle = 0;
+    input.send(0);
+    settle();
+    require(shown == Qt::PortraitOrientation && panelAngle == 0,
+            "Turning the buttons back to the right needs no landscape detour");
+    sensorAngle = 3;
+    input.send(3);
+    settle();
     emit input.backgrounded();
     rotation.freeze();
     sensorAngle = 0;

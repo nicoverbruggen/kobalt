@@ -19,6 +19,7 @@
 #include <qpa/qwindowsysteminterface.h>
 #include <qpa/qplatformintegration.h>
 #include <inkview.h>
+#include "panel_orientation.h"
 
 namespace {
 // Trace the raster backing store without changing how Qt posts or coalesces
@@ -66,8 +67,7 @@ public:
     {
         qputenv("SUPPORT_EVT_ORIENTATION", "YES");
         OpenScreen();
-        if (GetOrientation() != 0)
-            SetOrientation(0);
+        pocketbook::restorePanelOrientation();
         SetPanelType(PANEL_DISABLED);
         iv_fullscreen();
         canvas.reset(GetTaskFramebuffer(GetCurrentTask()));
@@ -107,6 +107,14 @@ public:
     }
 
     std::function<void(QRect, QTransform)> remapInput;
+
+    void repaintPanel()
+    {
+        sweepTimer.stop();
+        sweep = {};
+        firstFrame = true;
+        setDirty(mGeometry);
+    }
 
     void submitPendingFrame()
     {
@@ -314,8 +322,6 @@ public:
     {
         if (requested == orientation || requested == Qt::PrimaryOrientation)
             return;
-        sweepTimer.stop();
-        sweep = {};
         const int angle = screen()->angleBetween(Qt::PortraitOrientation, requested);
         const QSize logical = angle % 180 ? panel.size().transposed() : panel.size();
         QTransform rotation;
@@ -329,8 +335,7 @@ public:
         mPhysicalSize = QSizeF(logical) * (25.4 / dpi);
         setGeometry(bounds);
         QWindowSystemInterface::handleScreenOrientationChange(screen(), requested);
-        firstFrame = true;
-        setDirty(bounds);
+        repaintPanel();
     }
 
 private:
@@ -359,6 +364,8 @@ public:
         input = std::make_unique<pocketbook::Input>(screen->geometry());
         QObject::connect(input.get(), &pocketbook::Input::beforeFirmwarePoll, screen,
                          &Screen::submitPendingFrame);
+        QObject::connect(input.get(), &pocketbook::Input::panelCleared, screen,
+                         &Screen::repaintPanel);
         screen->remapInput = [this](QRect bounds, QTransform inverse) {
             input->setGeometry(bounds, inverse);
         };

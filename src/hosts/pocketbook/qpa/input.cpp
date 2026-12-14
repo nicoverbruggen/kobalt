@@ -5,6 +5,7 @@
 #include <QVariant>
 #include <qpa/qwindowsysteminterface.h>
 #include <inkview.h>
+#include "panel_orientation.h"
 #include <dlfcn.h>
 
 namespace pocketbook {
@@ -165,8 +166,12 @@ void Input::event(int type, int first, int second)
         QWindowSystemInterface::handleApplicationStateChanged(Qt::ApplicationHidden);
         return;
     }
-    if (type == EVT_SHOW || type == EVT_FOREGROUND) {
-        QWindowSystemInterface::handleApplicationStateChanged(Qt::ApplicationActive);
+    if (type == EVT_SHOW || type == EVT_FOREGROUND || type == EVT_REPAINT) {
+        // SHOW and FOREGROUND can arrive separately while Qt is already active.
+        if (restorePanelOrientation())
+            emit panelCleared();
+        if (type != EVT_REPAINT)
+            QWindowSystemInterface::handleApplicationStateChanged(Qt::ApplicationActive);
         return;
     }
     if (type == EVT_POINTERCANCEL) {

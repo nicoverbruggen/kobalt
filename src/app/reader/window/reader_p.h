@@ -105,6 +105,10 @@
 
 class QVBoxLayout;
 
+namespace kobalt::ui {
+class NoticeModal;
+}
+
 namespace kobalt::reader {
 enum class SettingsPage;
 class SettingsPanel;
@@ -950,6 +954,8 @@ private:
     void paintPendingNow();
     void abandonReload();
     bool showNotice(const ReaderNotice &notice) override;
+    void presentNotice(ui::NoticeModal *notice, QPointer<ui::ModalOverlay> &slot,
+                       void (*afterDismiss)(Reader &) = nullptr);
     void showFormattingWarning();
     void showMemoryLimitWarning();
     bool flashAfterMenu = false, flashAfterPagePreview = false;

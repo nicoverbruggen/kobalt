@@ -223,6 +223,33 @@ void Reader::showFontDefaultDialog(const QString &face, bool instructions)
         textRefresh(widget);
 }
 
+void Reader::presentNotice(ui::NoticeModal *notice, QPointer<ui::ModalOverlay> &slot,
+                           void (*afterDismiss)(Reader &))
+{
+    const auto dismiss = [this, notice, &slot, afterDismiss] {
+        if (slot != notice)
+            return;
+        QPointer<Reader> guard(this);
+        notice->hide();
+        if (!guard || slot != notice)
+            return;
+        notice->deleteLater();
+        slot.clear();
+        if (afterDismiss)
+            afterDismiss(*this);
+        updateOrientationBlock();
+        refresh();
+    };
+    notice->dismissed = dismiss;
+    connect(notice->primaryButton(), &QPushButton::clicked, this, dismiss);
+    notice->show();
+    notice->raise();
+    notice->primaryButton()->setFocus();
+    updateOrientationBlock();
+    for (auto *widget : notice->findChildren<QWidget *>())
+        textRefresh(widget);
+}
+
 void Reader::showFormattingWarning()
 {
     if (formattingWarningDialog || closing() || lifecycleHidden || services.lifecycle.suspended()) {
@@ -237,22 +264,7 @@ void Reader::showFormattingWarning()
                                         { strings::get("common.ok"), "formattingWarningConfirm" });
     formattingWarningDialog = notice;
     notice->setObjectName("formattingWarningDialog");
-    const auto dismiss = [this, notice] {
-        notice->hide();
-        notice->deleteLater();
-        formattingWarningDialog.clear();
-        updateOrientationBlock();
-        refresh();
-    };
-    notice->dismissed = dismiss;
-    connect(notice->primaryButton(), &QPushButton::clicked, this, dismiss);
-    notice->show();
-    notice->raise();
-    notice->primaryButton()->setFocus();
-    updateOrientationBlock();
-    for (auto *widget : notice->findChildren<QWidget *>()) {
-        textRefresh(widget);
-    }
+    presentNotice(notice, formattingWarningDialog);
 }
 
 void Reader::showMemoryLimitWarning()
@@ -275,26 +287,12 @@ void Reader::showMemoryLimitWarning()
         description->setAlignment(Qt::AlignLeft);
         description->setBalancedWrapping(false);
     }
-    const auto dismiss = [this, notice] {
-        notice->hide();
-        notice->deleteLater();
-        memoryLimitWarningDialog.clear();
-        if (book && !book->memoryLimitWarningDismissed()) {
-            book->dismissMemoryLimitWarning();
-            book->queueCheckpoint();
+    presentNotice(notice, memoryLimitWarningDialog, [](Reader &reader) {
+        if (reader.book && !reader.book->memoryLimitWarningDismissed()) {
+            reader.book->dismissMemoryLimitWarning();
+            reader.book->queueCheckpoint();
         }
-        updateOrientationBlock();
-        refresh();
-    };
-    notice->dismissed = dismiss;
-    connect(notice->primaryButton(), &QPushButton::clicked, this, dismiss);
-    notice->show();
-    notice->raise();
-    notice->primaryButton()->setFocus();
-    updateOrientationBlock();
-    for (auto *widget : notice->findChildren<QWidget *>()) {
-        textRefresh(widget);
-    }
+    });
 }
 
 bool Reader::progressBlocked() const
@@ -858,21 +856,7 @@ void Reader::showSettingsWriteError()
                                        { strings::get("common.ok"), "settingsWriteErrorConfirm" });
     settingsWriteErrorDialog = notice;
     notice->setObjectName("settingsWriteError");
-    const auto dismiss = [this, notice] {
-        notice->hide();
-        notice->deleteLater();
-        settingsWriteErrorDialog.clear();
-        updateOrientationBlock();
-        refresh();
-    };
-    notice->dismissed = dismiss;
-    connect(notice->primaryButton(), &QPushButton::clicked, this, dismiss);
-    notice->show();
-    notice->raise();
-    notice->primaryButton()->setFocus();
-    updateOrientationBlock();
-    for (auto *widget : notice->findChildren<QWidget *>())
-        textRefresh(widget);
+    presentNotice(notice, settingsWriteErrorDialog);
     showReloadStep();
 }
 
@@ -951,21 +935,7 @@ void Reader::showAnnotationError(const QString &message, const QString &title, c
     annotationErrorDialog = notice;
     notice->setObjectName(name);
     notice->descriptionLabel()->setObjectName(name + "Message");
-    const auto dismiss = [this, notice] {
-        notice->hide();
-        notice->deleteLater();
-        annotationErrorDialog.clear();
-        updateOrientationBlock();
-        refresh();
-    };
-    notice->dismissed = dismiss;
-    connect(notice->primaryButton(), &QPushButton::clicked, this, dismiss);
-    notice->show();
-    notice->raise();
-    notice->primaryButton()->setFocus();
-    updateOrientationBlock();
-    for (auto *widget : notice->findChildren<QWidget *>())
-        textRefresh(widget);
+    presentNotice(notice, annotationErrorDialog);
     textRefresh(notice);
     showReloadStep();
 }

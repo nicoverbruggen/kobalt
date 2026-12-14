@@ -37,6 +37,14 @@ void formattingWarningTour(Fixture &fixture, const QString &name)
     QTRY_VERIFY(fixture.visible("formattingWarningDialog"));
     if (!name.isEmpty())
         QVERIFY(capture(fixture, name + "-formatting-warning"));
+    if (name.isEmpty()) {
+        QPointer<QWidget> first = fixture.widget("formattingWarningDialog");
+        QTest::keyClick(first, Qt::Key_Escape);
+        QVERIFY(!first || first->isHidden());
+        QTRY_VERIFY(!first);
+        QVERIFY(fixture.press("formattingWarning"));
+        QTRY_VERIFY(fixture.visible("formattingWarningDialog"));
+    }
     QVERIFY(fixture.press("formattingWarningConfirm"));
     QTRY_VERIFY(!fixture.visible("formattingWarningDialog"));
     QVERIFY(fixture.press("readingPage"));

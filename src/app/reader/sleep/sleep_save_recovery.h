@@ -15,9 +15,18 @@ public:
     SleepSaveRecovery(ReadingBook &book, std::function<void()> attention);
     quint64 begin();
 
-    bool current(quint64 request) const { return request == generation; }
+    struct Context
+    {
+        bool sleeping;
+        bool canSavePosition;
+        bool wholeVolume;
+    };
 
-    void drain(quint64 request);
+    // False if a wake, close or newer sleep interrupted this request.
+    bool save(quint64 request, const std::function<Context()> &context);
+
+    void invalidateNativePosition() { savedNativeAnchor.clear(); }
+
     void wake();
     // A newer save also retires a pending retry. Return true only to dismiss a warning.
     bool positionSaved(const QString &position, quint64 epoch);
@@ -30,6 +39,14 @@ public:
     void dismiss() { phase = Phase::Idle; }
 
 private:
+    bool current(quint64 request) const { return request == generation; }
+
+    enum class Write { Done, Retry };
+    Write saveNativeProgress(Context context);
+    void drain(quint64 request);
+    QString savedNativeAnchor;
+    int savedNativePage = -1, savedNativePages = -1, savedNativePercent = -1;
+
     enum class Phase { Idle, Draining, RetryDue, Retrying, Failed };
     ReadingBook &book;
     std::function<void()> attention;

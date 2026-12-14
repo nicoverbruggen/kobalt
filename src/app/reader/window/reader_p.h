@@ -92,7 +92,6 @@
 #include <atomic>
 #include <QElapsedTimer>
 #include <QEvent>
-#include <QFile>
 #include <QFrame>
 #include <QImage>
 #include <QJsonObject>
@@ -253,9 +252,6 @@ private:
     void updateReadingMenuTime();
     void observeReading();
     void buildHostLifecycleController();
-    void saveNativeProgress();
-    QString savedNativeAnchor;
-    int savedNativePage = -1, savedNativePages = -1, savedNativePercent = -1;
     // Construction, in this order. The book layer lasts as long as the window:
     // the page and its header, the session callbacks, timers and the light.
     // The overlay is every control above the page. Its widgets read the
@@ -517,7 +513,6 @@ private:
     ClockMinute timerMinute, displayedMinute;
     QString displayedClock;
     bool clockUsesDesktopFill = false;
-    const bool liveState = QFile::exists(book->paths().directory + "/live-state");
     QLabel *menuClock;
     MenuSessionLabel *menuSession;
     kobalt::ui::BatteryIndicator *menuBattery;
@@ -1063,13 +1058,11 @@ private:
     SleepSaveRecovery sleepSave{ *book, [this] { recoverSleepSave(); } };
     void recoverSleepSave();
     QPointer<kobalt::ui::ChoiceModal> closeSaveError;
-    std::unique_ptr<storage::RecordWriter> reportWriter;
     KosyncController progressSync{ *this, *book, preferences };
     PreferencesStore preferenceStore{ book->paths(), preferences,
                                       [this] { showSettingsWriteError(); } };
     std::unique_ptr<HostLifecycleController> hostLifecycle;
     void saveSoon();
-    bool save(bool snapshot = false, bool background = false, bool persist = true);
     void describe(QJsonObject &state);
     // True while a tap can turn the page. The main thread then must not write
     // storage or wait for another thread; see support/main_thread.h.

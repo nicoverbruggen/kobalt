@@ -137,25 +137,8 @@ void ReaderLifecycleTests::sleepScreenFollowsDecimalPercentages()
     }
 }
 
-void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline_data()
+static void openForStorageHandoff(ReaderFixture &host)
 {
-    QTest::addColumn<bool>("stalled");
-    QTest::addColumn<bool>("repairBookmark");
-    QTest::newRow("saved") << false << false;
-    QTest::newRow("deadline") << true << false;
-    QTest::newRow("last-bookmark-retry") << false << true;
-}
-
-void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline()
-{
-    QFETCH(bool, stalled);
-    QFETCH(bool, repairBookmark);
-    int releases = 0;
-    QTemporaryDir root;
-    auto paths = testPaths();
-    paths.directory = root.path();
-    ReaderFixture host(paths, testFonts, testPlaceholder);
-    CloseHost cleanup{ host };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
     host.progress = std::make_shared<test::HostProgress>();
     host.progress->current = { identity, "OEBPS/c1.xhtml", 100, 1, true };
@@ -165,51 +148,26 @@ void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline()
     host.open(textBook, nativeSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     QTRY_VERIFY(!host.session()->busy());
-    std::unique_ptr<Canvas> canvas;
-    int failedBookmarks = 0, savedBookmarks = 0;
-    QString passage;
-    const auto sql = [&](const QString &statement) {
-        return storage::profileTransaction(
-                paths.directory, [&](QSqlDatabase &db) { return QSqlQuery(db).exec(statement); });
-    };
-    const auto restore = qScopeGuard([&] {
-        if (repairBookmark) {
-            setDiagnosticObserver({});
-            pauseDiagnostics(true);
-            sql("DROP TRIGGER IF EXISTS refuse_bookmark");
-        }
-    });
-    if (repairBookmark) {
-        canvas = std::make_unique<Canvas>(host.window(), nativeSize);
-        canvas->resize(900, 900);
-        canvas->show();
-        QVERIFY(QTest::qWaitForWindowExposed(canvas.get()));
-        host.window()->checkpoint();
-        QVERIFY(host.session()->turn(1));
-        QTRY_VERIFY(!host.session()->busy());
-        QVERIFY(sql("CREATE TRIGGER refuse_bookmark BEFORE INSERT ON entries "
-                    "BEGIN SELECT RAISE(ABORT,'bookmark'); END"));
-        initializeDiagnostics(paths.directory + "/diagnostics", false);
-        pauseDiagnostics(false);
-        setDiagnosticObserver([&](const QJsonObject &event) {
-            if (event.value("event") != QLatin1String("bookmarks-saved"))
-                return;
-            if (!event.value("failed").toBool())
-                ++savedBookmarks;
-            else if (++failedBookmarks == 3)
-                // The initial write and two retries failed. Allow the last retry.
-                QVERIFY(sql("DROP TRIGGER refuse_bookmark"));
-        });
-        auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
-        QVERIFY(page);
-        QVERIFY(clickAt(*canvas, page->mapTo(canvas->surface(), page->bookmarkCorner().center())));
-        QTRY_COMPARE(failedBookmarks, 1);
-        QVERIFY(host.session()->turn(1));
-        QTRY_VERIFY(!host.session()->busy());
-        passage = host.session()->state().value("position").toString();
-        QVERIFY(!passage.isEmpty());
-        QVERIFY(storage::readBookState(paths, identity).object.value("position") != passage);
-    }
+}
+
+void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline_data()
+{
+    QTest::addColumn<bool>("stalled");
+    QTest::newRow("saved") << false;
+    QTest::newRow("deadline") << true;
+}
+
+void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline()
+{
+    QFETCH(bool, stalled);
+    int releases = 0;
+    QTemporaryDir root;
+    auto paths = testPaths();
+    paths.directory = root.path();
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    openForStorageHandoff(host);
+    QVERIFY(!QTest::currentTestFailed());
     // Holding the finish keeps Nickel's reading session open after the
     // progress write, so the save cannot end.
     host.progress->holdFinish = stalled;
@@ -235,18 +193,94 @@ void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline()
         QCOMPARE(host.progress->writeAttempts, afterRelease);
     } else {
         QTRY_COMPARE_WITH_TIMEOUT(releases, 1, 5000);
-        if (repairBookmark) {
-            QCOMPARE(failedBookmarks, 3);
-            QCOMPARE(savedBookmarks, 1);
-            QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(),
-                     passage);
-            QVERIFY(!host.window()->automation().transitionSaveFailed());
-        }
         QVERIFY2(host.progress->writeAttempts > writes,
                  "USB released the book without saving native progress");
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(!host.window()->findChild<QTimer *>("usbSaveDeadline"));
     }
+}
+
+void ReaderLifecycleTests::closeWaitsForBookmarkRetry_data()
+{
+    QTest::addColumn<bool>("usb");
+    QTest::newRow("usb") << true;
+    QTest::newRow("disposal") << false;
+}
+
+// Both handoffs must save the new passage after the last bookmark retry succeeds.
+void ReaderLifecycleTests::closeWaitsForBookmarkRetry()
+{
+    QFETCH(bool, usb);
+    int releases = 0;
+    QTemporaryDir root;
+    auto paths = testPaths();
+    paths.directory = root.path();
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    openForStorageHandoff(host);
+    QVERIFY(!QTest::currentTestFailed());
+    const auto identity = host.book()->identity();
+    int failedBookmarks = 0, savedBookmarks = 0;
+    const auto sql = [&](const QString &statement) {
+        return storage::profileTransaction(
+                paths.directory, [&](QSqlDatabase &db) { return QSqlQuery(db).exec(statement); });
+    };
+    const auto restore = qScopeGuard([&] {
+        setDiagnosticObserver({});
+        pauseDiagnostics(true);
+        sql("DROP TRIGGER IF EXISTS refuse_bookmark");
+    });
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    host.window()->checkpoint();
+    QVERIFY(host.session()->turn(1));
+    QTRY_VERIFY(!host.session()->busy());
+    QVERIFY(sql("CREATE TRIGGER refuse_bookmark BEFORE INSERT ON entries "
+                "BEGIN SELECT RAISE(ABORT,'bookmark'); END"));
+    initializeDiagnostics(paths.directory + "/diagnostics", false);
+    pauseDiagnostics(false);
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event") != QLatin1String("bookmarks-saved"))
+            return;
+        if (!event.value("failed").toBool())
+            ++savedBookmarks;
+        else if (++failedBookmarks == 3)
+            // The initial write and two retries failed. Allow the last retry.
+            QVERIFY(sql("DROP TRIGGER refuse_bookmark"));
+    });
+    auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    QVERIFY(clickAt(canvas, page->mapTo(canvas.surface(), page->bookmarkCorner().center())));
+    QTRY_COMPARE(failedBookmarks, 1);
+    QVERIFY(host.session()->turn(1));
+    QTRY_VERIFY(!host.session()->busy());
+    const auto passage = host.session()->state().value("position").toString();
+    QVERIFY(!passage.isEmpty());
+    QVERIFY(storage::readBookState(paths, identity).object.value("position") != passage);
+
+    const int writes = host.progress->writeAttempts;
+    bool saved = false;
+    if (usb) {
+        host.window()->prepareUsb([&] { ++releases; }, true);
+    } else {
+        host.window()->finishStorageSave(
+                [&](bool ok) {
+                    saved = ok;
+                    ++releases;
+                },
+                false);
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(releases, 1, 5000);
+    QCOMPARE(failedBookmarks, 3);
+    QCOMPARE(savedBookmarks, 1);
+    QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(), passage);
+    QVERIFY(!host.window()->automation().transitionSaveFailed());
+    if (usb)
+        QVERIFY(host.progress->writeAttempts > writes);
+    else
+        QVERIFY(saved);
 }
 
 void ReaderLifecycleTests::persistedSleepScreenRejectsStaleAndDamagedFrames()

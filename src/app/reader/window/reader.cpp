@@ -30,10 +30,7 @@
 #include "ui/style/metrics.h"
 #include "support/reading_density.h"
 #include "ui/panel_timing.h"
-#include "storage/profile_database.h"
-#include "storage/reader_storage.h"
 #include <QApplication>
-#include <QEventLoop>
 #include <QJsonArray>
 #include <QFontInfo>
 #include <QHideEvent>
@@ -52,7 +49,6 @@
 
 namespace kobalt::reader {
 namespace strings = kobalt::strings;
-using namespace kobalt::storage;
 namespace metrics = kobalt::ui::metrics;
 using kobalt::Choice;
 using kobalt::platform::textRefresh;
@@ -283,46 +279,14 @@ void Reader::sleepReader(bool externalScreenVisible)
     clockTimer->stop();
     if (statusTimer)
         statusTimer->stop();
-    // As Nickel does when the device sleeps, the progress transaction ends
-    // the host's reading session and saves its time. A sleep with an
-    // unchanged position writes no progress; the drain below then ends the
-    // session in a short transaction of its own. Keep the sleep interval
-    // intact so a short sleep can resume the same local session.
-    QPointer<Reader> guard(this);
-    mainthread::blocking("native sleep save");
-    QElapsedTimer saveDeadline;
-    saveDeadline.start();
-    saveNativeProgress();
-    // This result means no progress write began. Another Nickel writer can
-    // hold the database for a moment. Retry only that failure, within the
-    // sleep budget; other failures and progress conflicts keep their policy.
-    while (book->nativeSaveResult().status() == NativeSaveResult::Status::BusyBeforeWrite
-           && saveDeadline.elapsed() < 2500) {
-        QEventLoop retry;
-        QTimer::singleShot(
-                int(qBound(qint64(1), qint64(2500) - saveDeadline.elapsed(), qint64(100))), &retry,
-                &QEventLoop::quit);
-        connect(this, &QObject::destroyed, &retry, &QEventLoop::quit);
-        retry.exec(QEventLoop::ExcludeUserInputEvents);
-        if (!guard || !sleepSave.current(sleepRequest) || closing() || !lifecycleHidden)
-            return;
-        saveNativeProgress();
-    }
-    {
-        mainthread::AllowBlocking allow("native progress");
-        sleepSave.drain(sleepRequest);
-    }
-    if (!guard || !sleepSave.current(sleepRequest) || closing() || !lifecycleHidden)
+    if (!sleepSave.save(sleepRequest, [this] {
+            return SleepSaveRecovery::Context{ !closing() && lifecycleHidden,
+                                               !appearanceEdit.panelOpen() && !importingProgress
+                                                       && !syncDialog,
+                                               statsUseWholeVolume() };
+        }))
         return;
-    checkpoint();
-    // A device can stay asleep until its battery runs out, so the last sync
-    // time cannot wait for the book to close. The sleep sync below starts
-    // after this point; the coordinator queues its time.
-    progressSync.persistSyncTime();
-    // Fold waiting saves into the main profile file before a long sleep.
-    bookmarks->flush();
-    highlights->flush();
-    kobalt::storage::checkpointProfile();
+    hostLifecycle->checkpointForSleep();
     flushDiagnostics(1000);
     closeSearch();
     dismissLookup();
@@ -419,37 +383,6 @@ void Reader::wakeReader()
         if (!lifecycleHidden && isVisible())
             repaint();
     });
-}
-
-void Reader::saveNativeProgress()
-{
-    // Nickel's Volume API runs here only at lifecycle boundaries.
-    mainthread::AllowBlocking allow("native progress");
-    if (!book->canWriteNative() || session->image().isNull() || !session->error().isEmpty()
-        || appearanceEdit.panelOpen() || importingProgress || syncDialog) {
-        return;
-    }
-    const auto anchor = session->state().value("position").toString();
-    if (anchor.isEmpty()
-        || (anchor == savedNativeAnchor && session->page() == savedNativePage
-            && session->pages() == savedNativePages
-            && session->statsPercent(statsUseWholeVolume()) == savedNativePercent)) {
-        return;
-    }
-    QString error;
-    const auto location = session->savedNativePosition(&error);
-    const auto result = book->writeNative(location, error, statsUseWholeVolume());
-    if (result.status() == NativeSaveResult::Status::Conflict) {
-        return;
-    }
-    QJsonObject state;
-    book->checkpoint(&state, true);
-    if (result.saved()) {
-        savedNativeAnchor = anchor;
-        savedNativePage = session->page();
-        savedNativePages = session->pages();
-        savedNativePercent = session->statsPercent(statsUseWholeVolume());
-    }
 }
 
 void Reader::progressTick()
@@ -2431,8 +2364,7 @@ void Reader::showChapterActions(int index)
         for (const auto &action : available) {
             const auto apply = [this, action] {
                 if (action.apply()) {
-                    QJsonObject state;
-                    book->checkpoint(&state, true);
+                    book->queueCheckpoint();
                     syncChapterBoundaries();
                 }
             };
@@ -2899,7 +2831,7 @@ void Reader::recordOpening()
         progressSync.synchronize();
     // A newer synced position waits for the reader's choice. The first page
     // is on screen, so the local save is queued, not waited for.
-    save(true, true);
+    hostLifecycle->queueCheckpoint(HostLifecycleController::Report::Snapshot);
 }
 
 void Reader::prepareExit()
@@ -2988,34 +2920,6 @@ void Reader::saveSoon()
 const char *Reader::prepareForStandby()
 {
     return hostLifecycle->prepareForStandby();
-}
-
-// `snapshot` marks a close, sleep or shutdown. `background` queues the
-// checkpoint on the book's writer thread; a failure is only logged.
-bool Reader::save(bool snapshot, bool background, bool persist)
-{
-    hostLifecycle->checkpointStarted();
-    QJsonObject state = book->checkpointState();
-    // Only a save that waits for storage, such as sleep, reports a failure.
-    // Background saves are transient and only log theirs.
-    const bool saved = !persist || book->checkpoint(&state, background);
-    if (!saved && !background) {
-        page->notice = strings::get("reader.could_not_save_reading_position");
-        page->refreshContent();
-    }
-    // Routine reports are opt-in; snapshots remain available at lifecycle boundaries.
-    if (!snapshot && !liveState && !services.diagnostics.continuousStateReports)
-        return saved;
-    if (book->paths().stateReport.isEmpty())
-        return saved;
-    describe(state);
-    // Inspection reports never write or wait on the GUI thread. Pending
-    // storage saves include this queue at sleep, USB and close.
-    if (!reportWriter)
-        reportWriter = std::make_unique<storage::RecordWriter>();
-    reportWriter->post([path = book->paths().stateReport, state] { return writeJson(path, state); },
-                       {});
-    return saved;
 }
 
 // What the state report holds besides the checkpoint: the page, the

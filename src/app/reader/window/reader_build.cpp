@@ -347,13 +347,17 @@ void Reader::buildHostLifecycleController()
     callbacks.markLifecycleHidden = [this] { lifecycleHidden = true; };
     callbacks.hideReaderWindow = [this] { presentation->hideReader(this); };
     callbacks.statsUseWholeVolume = [this] { return statsUseWholeVolume(); };
-    callbacks.saveExitSnapshot = [this] { save(true, true, false); };
-    callbacks.checkpointSnapshot = [this] { return save(true); };
+    callbacks.describe = [this](QJsonObject &state) { describe(state); };
+    callbacks.showCheckpointError = [this] {
+        page->notice = strings::get("reader.could_not_save_reading_position");
+        page->refreshContent();
+    };
 
     HostLifecycleController::Writes writes{ *bookmarks,      *highlights, preferenceStore,
-                                            dictionaryWords, *annotation, annotationExporter,
-                                            reportWriter };
-    HostLifecycleController::Host host{ services.lifecycle, services.integrations.nickelSyncing,
+                                            dictionaryWords, *annotation, annotationExporter };
+    HostLifecycleController::Host host{ services.lifecycle,
+                                        services.diagnostics.continuousStateReports,
+                                        services.integrations.nickelSyncing,
                                         services.integrations.deferKosync };
     HostLifecycleController::ExitView &view = *this;
     hostLifecycle = std::make_unique<HostLifecycleController>(
@@ -698,8 +702,7 @@ QWidget *Reader::buildImageViewer()
     imageViewer.adopt(takeControl(services.display.preparedControls->image, this));
     imageViewer->rememberView = [this](QString id, QJsonObject view) {
         if (book->rememberImageView(id, view)) {
-            QJsonObject snapshot;
-            book->checkpoint(&snapshot, true);
+            book->queueCheckpoint();
         }
     };
     imageViewer->dismissed = [this](bool cleanPage) {

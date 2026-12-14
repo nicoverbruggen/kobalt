@@ -68,12 +68,12 @@ public:
         DictionaryWordController &words;
         const AnnotationController &annotation;
         const std::unique_ptr<AnnotationExporter> &exporter;
-        const std::unique_ptr<storage::RecordWriter> &report;
     };
 
     struct Host
     {
         ReaderLifecycle &lifecycle;
+        bool continuousStateReports;
         const std::function<bool()> &nickelSyncing;
         const std::function<void(const QJsonObject &)> &deferKosync;
     };
@@ -83,21 +83,23 @@ public:
         std::function<void()> closeImage, cancelPreviews, stopTimers;
         std::function<void()> markLifecycleHidden, hideReaderWindow;
         std::function<bool()> statsUseWholeVolume;
-        std::function<void()> saveExitSnapshot;
-        std::function<bool()> checkpointSnapshot;
+        std::function<void(QJsonObject &)> describe;
+        std::function<void()> showCheckpointError;
     };
 
+    ~HostLifecycleController() override;
     HostLifecycleController(ReaderWindow &window, ExitView &view, ReadingBook &book,
                             KosyncController &progressSync, const QJsonObject &preferences,
                             Writes writes, Host host, Callbacks callbacks);
+    enum class Report { IfEnabled, Snapshot };
+    void queueCheckpoint(Report report = Report::IfEnabled);
     void checkpoint();
+    void checkpointForSleep();
     const char *prepareForStandby();
     void saveSoon();
     void updateBattery(const BatteryStatus &battery);
 
     void checkpointFailed() { localSaveDue = true; }
-
-    void checkpointStarted() { localSaveDue = false; }
 
     bool pendingStorageSave() const;
 
@@ -187,16 +189,25 @@ private:
     void releaseUsbWrites(std::function<void()> finished);
     void releaseForUsb(std::function<void()> finished);
     void publishClosedBook();
+    void postReport(QJsonObject state);
     bool localStorageSavePending() const;
     void saveExit(quint64 request);
     void finishExitNative(quint64 request, const QString &location, const QString &error);
     void flushExit(quint64 request);
     void finishExitSaved(quint64 request);
+
+    struct SaveAttempt
+    {
+        int failures = 0;
+        bool retryingAnnotations = false;
+    };
+
+    static constexpr int saveAttempts = 3;
+    enum class SaveStep { Checkpoint, RetryingAnnotations, Failed };
+    SaveStep prepareCheckpoint(SaveAttempt &save);
     void saveTransition(quint64 request, const QString &location, const QString &error, bool mapped,
-                        std::function<void()> finished, int failures = 0,
-                        bool retriedAnnotations = false);
-    static constexpr int disposalSaveAttempts = 3;
-    void finishStorageData(int failures = 0, bool retriedAnnotations = false);
+                        std::function<void()> finished, SaveAttempt save);
+    void finishStorageData(SaveAttempt save);
     void completeDisposal(bool saved);
     void handleDisposalFailure();
     void resumeDisposalSave(int failures);
@@ -214,6 +225,7 @@ private:
     Writes writes;
     Host host;
     Callbacks callbacks;
+    std::unique_ptr<storage::RecordWriter> reportWriter;
     SaveWait saveWait{ this };
     OpeningSaveState openingSaveState = OpeningSaveState::Inactive;
 

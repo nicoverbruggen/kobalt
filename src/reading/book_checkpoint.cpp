@@ -1,5 +1,7 @@
 #include "reading_book.h"
 #include "appearance_settings.h"
+#include "bookmark_session.h"
+#include "highlight_session.h"
 #include "reader_session.h"
 #include "settings/text_presets.h"
 #include "storage/profile_database.h"
@@ -215,6 +217,20 @@ void ReadingBook::Persistence::resumeDeferredCheckpoints()
                 }
             },
             Qt::QueuedConnection);
+}
+
+void flushSleepCheckpoint(BookmarkSession &bookmarks, HighlightSession &highlights)
+{
+    bookmarks.flush();
+    highlights.flush();
+    storage::checkpointProfile();
+}
+
+QJsonObject ReadingBook::queueCheckpoint()
+{
+    QJsonObject snapshot;
+    checkpoint(&snapshot, true);
+    return snapshot;
 }
 
 bool ReadingBook::checkpoint(QJsonObject *snapshot, bool background)

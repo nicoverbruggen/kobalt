@@ -19,6 +19,11 @@
 
 namespace kobalt {
 class ReaderSession;
+class BookmarkSession;
+class HighlightSession;
+
+// Wait for queued annotation writes before folding the profile into its main file.
+void flushSleepCheckpoint(BookmarkSession &bookmarks, HighlightSession &highlights);
 
 // Owns the open engine facade and its local/native progress. The window decides
 // when to present a conflict; this object decides which progress may be saved.
@@ -182,6 +187,7 @@ public:
     // synchronous checkpoint first drops a queued one and waits for a running
     // one, so an older position cannot replace it.
     bool checkpoint(QJsonObject *snapshot, bool background = false);
+    QJsonObject queueCheckpoint();
     // Save the final immutable snapshot and acknowledge history without blocking
     // the GUI. A false result retains the book's state for another attempt.
     void checkpointForClose(std::function<void(bool)> done);

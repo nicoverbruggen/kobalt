@@ -32,7 +32,9 @@ void Reader::buildKosync()
     callbacks.showZenSettings = [this] { showZenSettings(); };
     callbacks.refresh = [this] { refresh(); };
     callbacks.flashAfterDismissal = [this] { requestFlash("kosync-dismiss"); };
-    callbacks.savePosition = [this] { save(true, true); };
+    callbacks.savePosition = [this] {
+        hostLifecycle->queueCheckpoint(HostLifecycleController::Report::Snapshot);
+    };
     progressSync.initialize(*page, services.integrations, services.hardware.brand,
                             services.hardware.deviceName, services.lifecycle.monotonicMilliseconds,
                             std::move(callbacks));

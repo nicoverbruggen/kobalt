@@ -1059,8 +1059,7 @@ void Reader::applySettings()
             if (services.lifecycle.sleepPrivacyChanged)
                 services.lifecycle.sleepPrivacyChanged(book->identity(), hideBook);
             if (!closing()) {
-                QJsonObject snapshot;
-                book->checkpoint(&snapshot, true);
+                book->queueCheckpoint();
             }
         }
         if (closing() || !panel || panel != general) {

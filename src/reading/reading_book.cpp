@@ -127,8 +127,7 @@ ReadingBook::ReadingBook(std::unique_ptr<ReaderSession> session, QString statePa
                    { { "previous", preservedState.value("position").toString() },
                      { "position", session_->state().value("position").toString() } },
                    DiagnosticSeverity::Warning);
-        QJsonObject snapshot;
-        checkpoint(&snapshot, true);
+        queueCheckpoint();
     }
 }
 

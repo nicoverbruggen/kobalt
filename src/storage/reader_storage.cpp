@@ -198,6 +198,11 @@ bool writeJson(const QString &path, const QJsonObject &object)
     return writeFileAtomically(path, QJsonDocument(object).toJson(), "json-write");
 }
 
+void postJson(RecordWriter &writer, const QString &path, const QJsonObject &object)
+{
+    writer.post([path, object] { return writeJson(path, object); }, {});
+}
+
 JsonRead parseJsonObject(QByteArray bytes)
 {
     // Qt can consume a literal FEFF at the start of a JSON string as a UTF-8

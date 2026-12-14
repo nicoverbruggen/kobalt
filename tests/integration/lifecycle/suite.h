@@ -106,6 +106,8 @@ private slots:
     void sleepScreenFollowsDecimalPercentages();
     void usbSavesBeforeReleaseWithinDeadline_data();
     void usbSavesBeforeReleaseWithinDeadline();
+    void closeWaitsForBookmarkRetry_data();
+    void closeWaitsForBookmarkRetry();
     void persistedSleepScreenRejectsStaleAndDamagedFrames();
     void homeSleepScreenUsesSelectedBook();
     void readerUsesSelectedSleepScreen_data();

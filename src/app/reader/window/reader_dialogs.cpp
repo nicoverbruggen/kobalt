@@ -298,8 +298,7 @@ void Reader::showMemoryLimitWarning()
         memoryLimitWarningDialog.clear();
         if (book && !book->memoryLimitWarningDismissed()) {
             book->dismissMemoryLimitWarning();
-            QJsonObject snapshot;
-            book->checkpoint(&snapshot, true);
+            book->queueCheckpoint();
         }
         updateOrientationBlock();
         refresh();
@@ -553,9 +552,9 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
             return;
         const bool importFailed = !shown.location.isEmpty() && (!located || go->isHidden());
         book->acknowledge(shown, false, importFailed);
-        savedNativeAnchor.clear();
+        sleepSave.invalidateNativePosition();
         dismissProgressChoice();
-        save(false, true);
+        hostLifecycle->queueCheckpoint();
         refresh();
         progressTick();
     });
@@ -583,9 +582,9 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
                 return;
             }
             book->acknowledge(shown, true);
-            savedNativeAnchor.clear();
+            sleepSave.invalidateNativePosition();
             dismissProgressChoice();
-            save(false, true);
+            hostLifecycle->queueCheckpoint();
         };
         if (session->goToNative(shown.location, imported)) {
             importingProgress = true;
@@ -708,7 +707,7 @@ void Reader::showFinishChoice(bool saved)
                    { { "finished", finished }, { "suppress", suppress->isChecked() } });
         dismissFinishChoice();
         updateOrientationBlock();
-        save(false, true);
+        hostLifecycle->queueCheckpoint();
         refresh();
     };
     connect(choice->secondaryButton(), &QPushButton::clicked, this, [choose] { choose(false); });
@@ -1512,8 +1511,7 @@ void Reader::openSleepEditor(sleep::Design design)
                 return;
             if (book && own != ownBefore) {
                 book->setSleepPositions(own);
-                QJsonObject snapshot;
-                book->checkpoint(&snapshot, true);
+                book->queueCheckpoint();
             }
             if (sleepEditor == guard)
                 closeSleepEditor();

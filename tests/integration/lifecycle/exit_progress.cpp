@@ -563,12 +563,14 @@ void ReaderLifecycleTests::sleepWritesPositionBeforeNativeTime_data()
     QTest::addColumn<bool>("held");
     QTest::addColumn<bool>("saved");
     QTest::addColumn<int>("contention");
-    QTest::newRow("immediate") << false << true << 0;
-    QTest::newRow("failed") << false << false << 0;
-    QTest::newRow("held") << true << true << 0;
-    QTest::newRow("held-failed") << true << false << 0;
-    QTest::newRow("busy-before-write") << false << false << 150;
-    QTest::newRow("persistent-busy") << false << false << 2800;
+    QTest::addColumn<bool>("wakeDuringRetry");
+    QTest::newRow("immediate") << false << true << 0 << false;
+    QTest::newRow("failed") << false << false << 0 << false;
+    QTest::newRow("held") << true << true << 0 << false;
+    QTest::newRow("held-failed") << true << false << 0 << false;
+    QTest::newRow("busy-before-write") << false << false << 150 << false;
+    QTest::newRow("persistent-busy") << false << false << 2800 << false;
+    QTest::newRow("wake-during-retry") << false << true << 0 << true;
 }
 
 void ReaderLifecycleTests::sleepWritesPositionBeforeNativeTime()
@@ -576,6 +578,7 @@ void ReaderLifecycleTests::sleepWritesPositionBeforeNativeTime()
     QFETCH(bool, held);
     QFETCH(bool, saved);
     QFETCH(int, contention);
+    QFETCH(bool, wakeDuringRetry);
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
@@ -600,16 +603,32 @@ void ReaderLifecycleTests::sleepWritesPositionBeforeNativeTime()
     const auto position = host.session()->state().value("position").toString();
     host.progress->holdFinish = held;
     host.progress->failFinish = !saved;
-    if (contention) {
+    if (contention || wakeDuringRetry) {
         host.progress->failWrite = true;
         host.progress->busyBeforeWrite = true;
         host.progress->writeError = "A different message for a typed busy result.";
-        QTimer::singleShot(contention, host.window(),
-                           [progress = host.progress] { progress->failWrite = false; });
+        // The retry loop is the first point where sleep processes queued events.
+        QTimer::singleShot(contention, host.window(), [&host, wakeDuringRetry] {
+            host.progress->failWrite = false;
+            if (wakeDuringRetry)
+                host.window()->wakeReader();
+        });
     }
     QElapsedTimer elapsed;
     elapsed.start();
     host.window()->sleepReader();
+    if (wakeDuringRetry) {
+        QVERIFY(!host.window()->asleep());
+        QCOMPARE(host.progress->writeAttempts, 1);
+        QCOMPARE(host.progress->finishAttempts, 0);
+        // The interrupted sleep must not suppress the next position save.
+        host.window()->sleepReader();
+        QCOMPARE(host.progress->writeAttempts, 2);
+        QCOMPARE(host.progress->writes, 1);
+        QCOMPARE(host.progress->finishAttempts, 1);
+        host.window()->wakeReader();
+        return;
+    }
     QCOMPARE(storage::readBookState(testPaths(), identity).object.value("position").toString(),
              position);
     QCOMPARE(host.progress->finishAttempts, 1);

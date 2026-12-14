@@ -16,6 +16,8 @@
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
+#include "storage/reader_storage.h"
+#include <QFile>
 #include <QPointer>
 #include <QTimer>
 #include <utility>
@@ -37,6 +39,38 @@ HostLifecycleController::HostLifecycleController(ReaderWindow &window, ExitView 
       host(host),
       callbacks(std::move(callbacks))
 {
+    if (QFile::exists(book.paths().directory + "/live-state"))
+        this->host.continuousStateReports = true;
+}
+
+HostLifecycleController::~HostLifecycleController() = default;
+
+void HostLifecycleController::postReport(QJsonObject state)
+{
+    const auto &path = book->paths().stateReport;
+    if (path.isEmpty())
+        return;
+    callbacks.describe(state);
+    if (!reportWriter)
+        reportWriter = std::make_unique<storage::RecordWriter>();
+    storage::postJson(*reportWriter, path, state);
+}
+
+void HostLifecycleController::queueCheckpoint(Report report)
+{
+    localSaveDue = false;
+    auto state = book->queueCheckpoint();
+    if (report == Report::Snapshot || host.continuousStateReports)
+        postReport(std::move(state));
+}
+
+void HostLifecycleController::checkpointForSleep()
+{
+    checkpoint();
+    // A device can stay asleep until its battery runs out. Persist the last
+    // sync time now. The sync that starts after this queues its own time.
+    progressSync.persistSyncTime();
+    flushSleepCheckpoint(writes.bookmarks, writes.highlights);
 }
 
 void HostLifecycleController::checkpoint()
@@ -59,7 +93,12 @@ void HostLifecycleController::checkpoint()
         // finds nothing left to end.
         book->drainReadingSave([](NativeActivityResult) { });
     }
-    const bool saved = callbacks.checkpointSnapshot();
+    localSaveDue = false;
+    QJsonObject state;
+    const bool saved = book->checkpoint(&state);
+    if (!saved)
+        callbacks.showCheckpointError();
+    postReport(std::move(state));
     if (saved && host.deferKosync && host.lifecycle.suspended())
         progressSync.deferOnPause(host.deferKosync);
 }
@@ -91,7 +130,7 @@ void HostLifecycleController::prepareShutdown(std::function<void()> finished, bo
         if (disposal.parked) {
             beginTransition();
             window.setEnabled(false);
-            resumeDisposalSave(disposalSaveAttempts - 1);
+            resumeDisposalSave(saveAttempts - 1);
         }
         return;
     }
@@ -221,7 +260,7 @@ void HostLifecycleController::prepareTransition(std::function<void()> finished, 
                                                      bool mapped) {
         if (!guard || request != closeRequest)
             return;
-        saveTransition(request, location, error, mapped, finished);
+        saveTransition(request, location, error, mapped, finished, {});
     };
     // Bound the engine mapping wait, not required storage acknowledgements.
     // Each request has its own deadline, so a superseded request still reports
@@ -258,8 +297,8 @@ void HostLifecycleController::releaseUsbWrites(std::function<void()> finished)
     idle &= writes.highlights.discardQueuedWrites();
     idle &= writes.preferences.discardQueued();
     idle &= writes.words.discardQueuedWrites();
-    if (writes.report)
-        idle &= writes.report->discardQueued();
+    if (reportWriter)
+        idle &= reportWriter->discardQueued();
     if (idle && (!writes.exporter || !writes.exporter->writing())) {
         finished();
         return;
@@ -267,45 +306,55 @@ void HostLifecycleController::releaseUsbWrites(std::function<void()> finished)
     saveWait.after([this, finished] { releaseUsbWrites(finished); });
 }
 
+HostLifecycleController::SaveStep HostLifecycleController::prepareCheckpoint(SaveAttempt &save)
+{
+    // Count an annotation retry only after it fails. A successful last retry
+    // still has to save the reading position, including on wake.
+    const bool failed = writes.bookmarks.hasFailedSave() || writes.highlights.hasFailedSave();
+    if (save.retryingAnnotations && failed)
+        ++save.failures;
+    if (save.failures >= saveAttempts)
+        return SaveStep::Failed;
+    if (!failed)
+        return SaveStep::Checkpoint;
+    writes.bookmarks.retryFailedSave();
+    writes.highlights.retryFailedSave();
+    save.retryingAnnotations = true;
+    return SaveStep::RetryingAnnotations;
+}
+
 void HostLifecycleController::saveTransition(quint64 request, const QString &location,
                                              const QString &error, bool mapped,
-                                             std::function<void()> finished, int failures,
-                                             bool retriedAnnotations)
+                                             std::function<void()> finished, SaveAttempt save)
 {
     if (request != closeRequest)
         return;
     const QPointer<HostLifecycleController> guard(this);
-    const auto again = [this, request, location, error, mapped,
-                        finished](int failures, bool retriedAnnotations = false) {
+    const auto resume = [this, request, location, error, mapped, finished](SaveAttempt next) {
+        saveTransition(request, location, error, mapped, finished, next);
+    };
+    if (pendingStorageSave()) {
+        saveWait.after([resume, save] { resume(save); });
+        return;
+    }
+    const auto again = [this, resume](SaveAttempt next) {
         auto *timer = new QTimer(&window);
         timer->setObjectName("transitionSaveRetry");
         timer->setSingleShot(true);
         timer->setTimerType(Qt::PreciseTimer);
-        connect(timer, &QTimer::timeout, this,
-                [this, timer, request, location, error, mapped, finished, failures,
-                 retriedAnnotations] {
-                    timer->deleteLater();
-                    saveTransition(request, location, error, mapped, finished, failures,
-                                   retriedAnnotations);
-                });
+        connect(timer, &QTimer::timeout, this, [timer, resume, next] {
+            timer->deleteLater();
+            resume(next);
+        });
         timer->start(100);
     };
-    // Waiting for an active operation does not spend or renew its retry budget.
-    if (pendingStorageSave()) {
-        saveWait.after(
-                [this, request, location, error, mapped, finished, failures, retriedAnnotations] {
-                    saveTransition(request, location, error, mapped, finished, failures,
-                                   retriedAnnotations);
-                });
-        return;
-    }
     if (writes.preferences.hasFailedDraft()) {
         failedTransitionSave = true;
         if (!allowFailedTransition && !closeWithoutSaving) {
             transitionSaveError(
                     [this, again] {
                         writes.preferences.retryFailedDraft();
-                        again(0);
+                        again({});
                     },
                     [this, finished] {
                         writes.preferences.abandonFailedDraft();
@@ -317,14 +366,14 @@ void HostLifecycleController::saveTransition(quint64 request, const QString &loc
         // A failed Settings edit must not skip the book and native checkpoints.
         writes.preferences.abandonFailedDraft();
     }
-    // A successful last annotation retry must still checkpoint the book.
-    const bool annotationsFailed =
-            writes.bookmarks.hasFailedSave() || writes.highlights.hasFailedSave();
-    if (retriedAnnotations && annotationsFailed)
-        ++failures;
-    if (failures >= 3) {
+    const auto step = prepareCheckpoint(save);
+    if (step == SaveStep::RetryingAnnotations) {
+        again(save);
+        return;
+    }
+    if (step == SaveStep::Failed) {
         failedTransitionSave = true;
-        kobalt::diagnostic("shutdown-save-failed", { { "attempts", failures } },
+        kobalt::diagnostic("shutdown-save-failed", { { "attempts", save.failures } },
                            kobalt::DiagnosticSeverity::Error);
         if (allowFailedTransition || closeWithoutSaving) {
             closeWithoutSaving = true;
@@ -333,18 +382,12 @@ void HostLifecycleController::saveTransition(quint64 request, const QString &loc
             transitionSaveError(
                     [this, again] {
                         book->retryFailedReadingSave();
-                        again(0);
+                        again({});
                     },
                     finished);
         return;
     }
-    const auto retry = [again, failures] { again(failures + 1); };
-    if (annotationsFailed) {
-        writes.bookmarks.retryFailedSave();
-        writes.highlights.retryFailedSave();
-        again(failures, true);
-        return;
-    }
+    const auto retry = [again, save] { again({ save.failures + 1 }); };
     book->checkpointForClose([this, guard, request, location, error, mapped, finished,
                               retry](bool saved) {
         if (!guard || request != closeRequest)
@@ -725,7 +768,9 @@ void HostLifecycleController::finishExitNative(quint64 request, const QString &l
 
 void HostLifecycleController::flushExit(quint64 request)
 {
-    callbacks.saveExitSnapshot();
+    // The verified exit checkpoint is already durable.
+    localSaveDue = false;
+    postReport(book->checkpointState());
     const QPointer<HostLifecycleController> guard(this);
     progressSync.flushForClose([guard, request] {
         if (guard)
@@ -820,7 +865,7 @@ bool HostLifecycleController::localStorageSavePending() const
     return (writes.exporter && writes.exporter->writing())
             || writes.preferences.appliedWritesPending() || book->savesPending()
             || writes.bookmarks.saving() || writes.highlights.saving() || writes.annotation.saving()
-            || (writes.report && !writes.report->idle());
+            || (reportWriter && !reportWriter->idle());
 }
 
 void HostLifecycleController::finishStorageSave(std::function<void(bool)> finished,
@@ -841,7 +886,7 @@ void HostLifecycleController::finishStorageSave(std::function<void(bool)> finish
         if (!guard)
             return;
     }
-    finishStorageData();
+    finishStorageData({});
 }
 
 void HostLifecycleController::revokeNativeReading()
@@ -874,7 +919,7 @@ void HostLifecycleController::setOpeningSaveState(OpeningSaveState next)
         return;
     if (previous == OpeningSaveState::Sleeping
         && (next == OpeningSaveState::Awake || next == OpeningSaveState::Required))
-        resumeDisposalSave(disposalSaveAttempts - 1);
+        resumeDisposalSave(saveAttempts - 1);
     else
         handleDisposalFailure();
 }
@@ -885,7 +930,7 @@ void HostLifecycleController::resumeDisposalSave(int failures)
         return;
     if (!closeWithoutSaving)
         book->retryFailedReadingSave();
-    finishStorageData(failures);
+    finishStorageData({ failures });
 }
 
 void HostLifecycleController::handleDisposalFailure()
@@ -906,14 +951,12 @@ void HostLifecycleController::completeDisposal(bool saved)
     completed.release(saved);
 }
 
-void HostLifecycleController::finishStorageData(int failures, bool retriedAnnotations)
+void HostLifecycleController::finishStorageData(SaveAttempt save)
 {
     if (!disposal.release)
         return;
     if (pendingStorageSave()) {
-        saveWait.after([this, failures, retriedAnnotations] {
-            finishStorageData(failures, retriedAnnotations);
-        });
+        saveWait.after([this, save] { finishStorageData(save); });
         return;
     }
     if (closeWithoutSaving) {
@@ -923,29 +966,22 @@ void HostLifecycleController::finishStorageData(int failures, bool retriedAnnota
     writes.preferences.abandonFailedDraft();
     if (writes.preferences.draftLost())
         failedTransitionSave = true;
-    const bool annotationsFailed =
-            writes.bookmarks.hasFailedSave() || writes.highlights.hasFailedSave();
-    if (retriedAnnotations && annotationsFailed)
-        ++failures;
-    if (failures >= disposalSaveAttempts) {
+    const auto step = prepareCheckpoint(save);
+    if (step == SaveStep::RetryingAnnotations) {
+        qt::later(100, this, [this, save] { finishStorageData(save); });
+        return;
+    }
+    if (step == SaveStep::Failed) {
         failedTransitionSave = true;
-        kobalt::diagnostic("disposal-save-failed", { { "attempts", failures } },
+        kobalt::diagnostic("disposal-save-failed", { { "attempts", save.failures } },
                            kobalt::DiagnosticSeverity::Error);
         disposal.parked = true;
         handleDisposalFailure();
         return;
     }
-    const auto retry = [this, failures] {
-        kobalt::qt::later(100, this, [this, failures] { finishStorageData(failures + 1); });
+    const auto retry = [this, save] {
+        qt::later(100, this, [this, save] { finishStorageData({ save.failures + 1 }); });
     };
-    if (annotationsFailed) {
-        writes.bookmarks.retryFailedSave();
-        writes.highlights.retryFailedSave();
-        // A repaired annotation still needs the checkpoint and native finish
-        // from this attempt, including the single retry after wake.
-        qt::later(100, this, [this, failures] { finishStorageData(failures, true); });
-        return;
-    }
     const QPointer<HostLifecycleController> guard(this);
     book->checkpointForClose([this, guard, retry](bool saved) {
         if (!guard || !disposal.release)

@@ -37,6 +37,9 @@ bool writeFileAtomically(const QString &path, const QByteArray &bytes, const cha
                          QFileDevice::Permissions permissions = {});
 bool writeJson(const QString &path, const QJsonObject &object);
 
+class RecordWriter;
+void postJson(RecordWriter &writer, const QString &path, const QJsonObject &object);
+
 enum class ReadStatus { Ok, Missing, Unreadable, TooLarge, Invalid, Unsupported, DatabaseError };
 
 struct JsonRead

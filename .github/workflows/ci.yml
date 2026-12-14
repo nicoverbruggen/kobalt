@@ -92,7 +92,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/dependency-cache
-          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake', 'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt', 'cmake/targets/desktop.cmake', 'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake', 'tests/**/CMakeLists.txt', 'tests/**/*.cmake', 'tools/ci/native-tests.sh') }}
+          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake', 'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt', 'cmake/targets/desktop.cmake', 'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake', 'tools/ci/native-tests.sh') }}
       - name: Cache native compilation
         uses: actions/cache@v5
         with:
@@ -164,7 +164,21 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/dependency-cache
-          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake', 'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt', 'cmake/targets/kobo.cmake', 'cmake/targets/kindle.cmake', 'cmake/targets/pocketbook.cmake', 'cmake/standalone.cmake', 'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake', 'tools/ci/build.sh', 'cmake/kobo/**/*.cmake', 'platforms/kobo/**/*.cmake', 'platforms/kobo/CMake*', 'cmake/kobo/build.sh', 'cmake/kindle/**/*.cmake', 'cmake/kindle/build*.sh', 'cmake/pocketbook/**/*.cmake', 'cmake/pocketbook/build*.sh') }}
+          key: >-
+            deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{
+              hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake',
+                'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt',
+                'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake',
+                'cmake/build-container.sh', 'tools/ci/build.sh') }}-${{
+              startsWith(matrix.target, 'qt') &&
+                hashFiles('cmake/targets/kobo.cmake', 'cmake/kobo/build.sh', 'cmake/kobo/sources.cmake',
+                  'platforms/kobo/CMakeLists.txt', format('platforms/kobo/toolchains/{0}.cmake', matrix.target),
+                  'tools/ci/diagnostics.sh') ||
+              matrix.target == 'kindle' &&
+                hashFiles('cmake/targets/kindle.cmake', 'cmake/standalone.cmake',
+                  'cmake/kindle/build*.sh', 'cmake/kindle/target.sh') ||
+                hashFiles('cmake/targets/pocketbook.cmake', 'cmake/standalone.cmake',
+                  'cmake/pocketbook/build*.sh') }}
       - name: Build and verify reader package
         env:
           TARGET: ${{ matrix.target }}

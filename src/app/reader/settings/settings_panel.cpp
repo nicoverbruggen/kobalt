@@ -72,13 +72,24 @@ struct Subpage
 {
     SettingsPage page, parent;
     const char *button;
+    const char *titleKey;
 };
 
 constexpr Subpage subpages[] = {
-    { SettingsPage::Theming, SettingsPage::System, "settingsTheming" },
-    { SettingsPage::Nitpicks, SettingsPage::System, "settingsNitpicks" },
-    { SettingsPage::Normalization, SettingsPage::Styling, "settingsBeautifierSettings" },
+    { SettingsPage::Theming, SettingsPage::System, "settingsTheming", "settings.theming" },
+    { SettingsPage::Nitpicks, SettingsPage::System, "settingsNitpicks",
+      "settings.section_nitpicks" },
+    { SettingsPage::Normalization, SettingsPage::Styling, "settingsBeautifierSettings",
+      "reader.book_beautifier" },
 };
+
+const Subpage *subpageFor(SettingsPage page)
+{
+    for (const auto &subpage : subpages)
+        if (subpage.page == page)
+            return &subpage;
+    return nullptr;
+}
 
 struct FeatureOption
 {
@@ -203,14 +214,9 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     backButton->hide();
     headingRows->addWidget(backButton);
     connect(backButton, &QPushButton::clicked, this, [this] {
-        if (settingsPages->currentIndex() == int(SettingsPage::Theming)
-            || settingsPages->currentIndex() == int(SettingsPage::Nitpicks) || zen) {
-            settingsPages->setCurrentIndex(int(zen ? SettingsPage::Zen : SettingsPage::System));
-            showOptionsPage(returnOptionPage);
-            return;
-        }
-        if (settingsPages->currentIndex() == int(SettingsPage::Normalization)) {
-            settingsPages->setCurrentIndex(int(SettingsPage::Styling));
+        const auto *subpage = subpageFor(currentPage());
+        if (zen || subpage) {
+            settingsPages->setCurrentIndex(int(zen ? SettingsPage::Zen : subpage->parent));
             showOptionsPage(returnOptionPage);
             return;
         }
@@ -336,9 +342,9 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsError->hide();
     generalRows->addWidget(settingsError);
     connect(settingsPages, &QStackedWidget::currentChanged, this, [this](int index) {
-        if (isVisible() && (!listMode || sectionOpen || zen || index >= int(SettingsPage::Theming)))
+        if (isVisible() && (!listMode || sectionOpen || zen || subpageFor(SettingsPage(index))))
             ensurePage(SettingsPage(index));
-        // Zen and the System subpages have no tab.
+        // Zen and subpages have no tab.
         if (index < settingsTabButtons.size())
             settingsTabButtons[index]->setChecked(true);
         optionPage = 0;
@@ -802,10 +808,10 @@ int SettingsPanel::fitContent(QSize availableSize)
     // About, opened from it, has a back cell, as an opened section has.
     const bool zenPageShown = zen && settingsPages->currentIndex() == int(SettingsPage::Zen);
     const bool sectionShown = zen ? !zenPageShown : listMode && sectionOpen;
-    const bool theming = settingsPages->currentIndex() == int(SettingsPage::Theming);
-    const bool nitpicks = settingsPages->currentIndex() == int(SettingsPage::Nitpicks);
-    const bool normalization = settingsPages->currentIndex() == int(SettingsPage::Normalization);
-    const bool subpage = theming || nitpicks || normalization;
+    const auto page = currentPage();
+    const auto *subpage = subpageFor(page);
+    const bool theming = page == SettingsPage::Theming;
+    const bool normalization = page == SettingsPage::Normalization;
     const bool showList = !subpage && !zen && listMode && !sectionOpen;
     const bool rail = !subpage && !zen && !listMode;
     tabRail->setVisible(rail || showList);
@@ -814,9 +820,7 @@ int SettingsPanel::fitContent(QSize availableSize)
     closeButton->setVisible(!sectionShown || subpage);
     searchButton->setVisible(!zen && bool(inputs.keyboard));
     connectionsButton->setVisible(connectionsShown && !sectionShown && !subpage);
-    settingsTitle->setText(theming                 ? strings::get("settings.theming")
-                                   : nitpicks      ? strings::get("settings.section_nitpicks")
-                                   : normalization ? strings::get("reader.book_beautifier")
+    settingsTitle->setText(subpage ? strings::get(subpage->titleKey)
                                    : sectionShown
                                    ? settingsTabButtons[settingsPages->currentIndex()]->label
                                    : strings::get("settings.title"));
@@ -1041,11 +1045,9 @@ void SettingsPanel::revealSetting(SettingsPage page, const QString &name)
 {
     sectionOpen = listMode;
     // Visit the parent first so Back returns to the row that opens the subpage.
-    for (const auto &subpage : subpages) {
-        if (subpage.page != page)
-            continue;
-        selectPage(subpage.parent);
-        showOptionsPageWith(settingsPages->currentWidget()->findChild<QWidget *>(subpage.button));
+    if (const auto *subpage = subpageFor(page)) {
+        selectPage(subpage->parent);
+        showOptionsPageWith(settingsPages->currentWidget()->findChild<QWidget *>(subpage->button));
         returnOptionPage = optionPage;
     }
     const bool same = currentPage() == page;

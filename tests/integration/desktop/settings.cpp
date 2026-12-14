@@ -82,6 +82,8 @@ void DesktopTests::settingsSearch()
     QTRY_VERIFY(onPage("settingsHeaderFooterWeight"));
     QCOMPARE(fixture.widget("settingsSearchMark")->parentWidget(),
              fixture.widget("settingsHeaderFooterWeight"));
+    QVERIFY(fixture.press("settingsBack"));
+    QTRY_VERIFY(onPage("settingsTheming"));
     QVERIFY(fixture.press("settingsSearch"));
     query->setText("dakr mode");
     QCOMPARE(first->text(), strings::get("settings.dark_mode"));

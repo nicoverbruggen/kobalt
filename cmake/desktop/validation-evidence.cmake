@@ -18,7 +18,13 @@ set(kobalt_native_external_inputs
     KOBALT_USERSTYLE_CAPTURE KOBALT_VIEWPORT_VIDEO KOBALT_WIFI_CAPTURE_DIR)
 
 function(kobalt_native_options variants chapter out)
-    kobalt_test_options("${variants}" coverage)
+    if(variants STREQUAL "1")
+        set(coverage "variants=all")
+    elseif(variants STREQUAL "" OR variants STREQUAL "0")
+        set(coverage "variants=representative")
+    else()
+        message(FATAL_ERROR "KOBALT_TEST_ALL_VARIANTS must be 0 or 1")
+    endif()
     if(chapter STREQUAL "")
         set(chapter 0)
     endif()
@@ -43,7 +49,7 @@ function(kobalt_native_options variants chapter out)
             KOBALT_TEST_PROGRESS_STAGE KOBALT_TEST_SHARD KOBALT_TEST_SHARDS
             ${kobalt_native_external_inputs})
         if(DEFINED assigned_${key} OR DEFINED exported_${key} OR DEFINED ENV{${key}})
-            kobalt_hook_variable(value "${key}")
+            kobalt_validation_setting(value "${key}")
             string(SHA256 hash "${value}")
             string(APPEND runtime "${key}=${hash} ")
             # An external fixture can change at the same path. A capture

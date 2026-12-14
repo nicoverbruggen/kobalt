@@ -155,6 +155,14 @@ protected:
 class PowerScreenTests : public QObject
 {
     Q_OBJECT
+
+    static void turn(Qt::ScreenOrientation orientation)
+    {
+        QWindowSystemInterface::handleScreenOrientationChange(QGuiApplication::primaryScreen(),
+                                                              orientation);
+        QWindowSystemInterface::flushWindowSystemEvents();
+    }
+
 private slots:
 
     void openingFontsDeliverOnlyToCurrentRequest()
@@ -477,10 +485,6 @@ private slots:
         const auto resetDevice = qScopeGuard([device] { device->claraColour = false; });
         auto *screen = QGuiApplication::primaryScreen();
         const auto original = screen->orientation();
-        const auto turn = [screen](Qt::ScreenOrientation orientation) {
-            QWindowSystemInterface::handleScreenOrientationChange(screen, orientation);
-            QWindowSystemInterface::flushWindowSystemEvents();
-        };
         const auto restore = qScopeGuard([&] { turn(original); });
         turn(Qt::ScreenOrientation(reading));
         QCOMPARE(screen->orientation(), Qt::ScreenOrientation(reading));
@@ -871,6 +875,80 @@ private slots:
         owner.refreshBook();
         QTRY_VERIFY(owner.bookReady("nickel-book"));
         QVERIFY(!owner.prepareHomeScreen());
+    }
+
+    void homeSleepKeepsPortraitDirection_data()
+    {
+        QTest::addColumn<bool>("privateBook");
+        QTest::newRow("book") << false;
+        QTest::newRow("private-book") << true;
+    }
+
+    // Nickel can turn its power view upright between sleep and power-off.
+    void homeSleepKeepsPortraitDirection()
+    {
+        using namespace kobalt;
+        QFETCH(bool, privateBook);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const storage::Paths paths{ directory.path() };
+        QVERIFY(storage::writeBookState(
+                paths, "book",
+                { { "book", "book" }, { "hide_book_on_sleep_screen", privateBook } }));
+        QJsonObject preferences;
+        sleep::setDesign(preferences, sleep::Design::Seal);
+        QVERIFY(storage::writePreferences(paths.preferences(), preferences));
+        nickel::selectedPowerBook = { { "ContentID", "book" }, { "ReadStatus", 1 } };
+        nickel::HomeSleepScreen owner(paths, nullptr);
+        owner.refreshBook();
+        QTRY_VERIFY(owner.bookReady("book"));
+
+        auto *screen = QGuiApplication::primaryScreen();
+        const auto original = screen->orientation();
+        const auto restore = qScopeGuard([&] { turn(original); });
+        MainWindowView window;
+        window.resize(screen->size());
+        AbstractPowerView power(&window);
+        power.setGeometry(window.rect());
+        window.show();
+        power.show();
+        const auto present = [&] {
+            owner.present();
+            auto *frame = power.findChild<QWidget *>("sleepFrame");
+            return frame ? frame->grab().toImage() : QImage();
+        };
+        const auto capture = [&](bool off) {
+            return owner.prepareHomeScreen(off) ? present() : QImage();
+        };
+        turn(Qt::PortraitOrientation);
+        const auto asleep = capture(false);
+        const auto off = capture(true);
+        QVERIFY(!asleep.isNull() && !off.isNull());
+        owner.clear();
+
+        turn(Qt::InvertedPortraitOrientation);
+        QCOMPARE(screen->orientation(), Qt::InvertedPortraitOrientation);
+        QCOMPARE(capture(false), asleep);
+        turn(Qt::PortraitOrientation);
+        const auto inverted = QTransform().rotate(180);
+        owner.clearFrame(); // Cancelled wake.
+        QCOMPARE(capture(false), asleep.transformed(inverted));
+        QCOMPARE(capture(true), off.transformed(inverted));
+        owner.clear();
+        QCOMPARE(capture(false), asleep);
+        owner.clear();
+        turn(Qt::InvertedPortraitOrientation);
+        QCOMPARE(capture(true), off);
+        for (auto orientation : { Qt::InvertedPortraitOrientation, Qt::LandscapeOrientation,
+                                  Qt::InvertedLandscapeOrientation }) {
+            owner.clear();
+            turn(orientation);
+            QVERIFY(owner.prepareHomeScreen());
+            turn(Qt::PortraitOrientation);
+            QCOMPARE(present(),
+                     orientation == Qt::InvertedPortraitOrientation ? asleep.transformed(inverted)
+                                                                    : asleep);
+        }
     }
 
     void browserBookAndNickelPowerBook()
@@ -1486,12 +1564,8 @@ private slots:
         QFETCH(bool, landscape);
         auto *display = QGuiApplication::primaryScreen();
         const auto original = display->orientation();
-        const auto orient = [display](Qt::ScreenOrientation value) {
-            QWindowSystemInterface::handleScreenOrientationChange(display, value);
-            QWindowSystemInterface::flushWindowSystemEvents();
-        };
-        const auto restore = qScopeGuard([&] { orient(original); });
-        orient(landscape ? Qt::LandscapeOrientation : Qt::PortraitOrientation);
+        const auto restore = qScopeGuard([&] { turn(original); });
+        turn(landscape ? Qt::LandscapeOrientation : Qt::PortraitOrientation);
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         MainWindowView window;
@@ -1526,10 +1600,6 @@ private slots:
         using namespace kobalt;
         auto *screen = QGuiApplication::primaryScreen();
         const auto original = screen->orientation();
-        const auto turn = [screen](Qt::ScreenOrientation orientation) {
-            QWindowSystemInterface::handleScreenOrientationChange(screen, orientation);
-            QWindowSystemInterface::flushWindowSystemEvents();
-        };
         const auto restore = qScopeGuard([&] { turn(original); });
         turn(Qt::PortraitOrientation);
         MainWindowView window;

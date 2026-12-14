@@ -480,7 +480,6 @@ bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &requestedI
         book.percent = details.percent;
     }
     sleep::Snapshot shot;
-    shot.orientation = Qt::PortraitOrientation;
     shot.dark = preferences.object.value("dark_mode").toBool(false);
     shot.design = look.design;
     shot.tile = look.tile;
@@ -628,6 +627,13 @@ void HomeSleepScreen::setFontSource(ReaderEnvironment &environment, std::functio
 
 void HomeSleepScreen::composeHome()
 {
+    // Nickel can turn its power view upright. Keep the original direction
+    // through a cancelled wake or a later power-off.
+    if (homeOrientation == Qt::PrimaryOrientation) {
+        const auto *screen = QGuiApplication::primaryScreen();
+        homeOrientation = screen ? screen->orientation() : Qt::PortraitOrientation;
+    }
+    snapshot.orientation = homeOrientation;
     reader::portraitSleepSnapshot(snapshot);
     if (prepareFonts && prepareFonts())
         fontBackdrop = snapshot;
@@ -671,6 +677,7 @@ void HomeSleepScreen::present()
 void HomeSleepScreen::clear()
 {
     statusChosen = false;
+    homeOrientation = Qt::PrimaryOrientation;
     clearFrame();
 }
 

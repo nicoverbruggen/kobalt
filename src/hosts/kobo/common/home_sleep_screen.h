@@ -73,7 +73,7 @@ public:
     void present();
     // Drop the overlay while a sleep or tentative wake is in progress.
     void clearFrame();
-    // A completed wake or a different owner ends the current random status.
+    // A completed wake or a different owner ends the current status and orientation.
     void clear();
     // Waits for the background write of a remembered screen.
     void finishSave();
@@ -109,6 +109,7 @@ private:
     sleep::Design statusPick(const QJsonObject &preferences, bool powerOff);
     sleep::Design lastStatus = sleep::Design::Stock;
     bool statusChosen = false;
+    Qt::ScreenOrientation homeOrientation = Qt::PrimaryOrientation;
     void composeHome();
     void compose();
     std::unique_ptr<WindowPresentation> presentation;

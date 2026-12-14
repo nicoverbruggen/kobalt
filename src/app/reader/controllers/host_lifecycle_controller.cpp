@@ -1051,10 +1051,11 @@ const char *HostLifecycleController::prepareForStandby()
         return "exit-sync";
     if (!window.asleep() && progressSync.completingNotice())
         return "sync-notice";
-    // Let background saves finish their storage syncs before standby.
-    if ((writes.exporter && writes.exporter->writing()) || book->savesPending()
-        || book->readingSavePending() || writes.bookmarks.saving() || writes.highlights.saving()
-        || kobalt::storage::profileCheckpointPending())
+    // The preference writer can be idle while its GUI callback still
+    // needs to submit the next edit.
+    if (writes.preferences.appliedWritesPending() || (writes.exporter && writes.exporter->writing())
+        || book->savesPending() || book->readingSavePending() || writes.bookmarks.saving()
+        || writes.highlights.saving() || kobalt::storage::profileCheckpointPending())
         return "reader-save";
     if (lowBattery && localSaveDue && !book->activitySaveCoolingDown() && !closing()
         && !savingExit() && !window.asleep()) {

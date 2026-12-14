@@ -65,6 +65,12 @@ void DesktopTests::standbyWaitsForQueuedWrites()
     QVERIFY2(!reader->flushBeforeStandby(),
              qPrintable("Standby was allowed while a " + write + " was being written"));
     release.release();
+    if (write == "setting") {
+        // The writer is idle, but the GUI has not handled the result yet.
+        QVERIFY(storage::drainWriterThread());
+        QVERIFY(reader->pendingStorageSave());
+        QVERIFY(!reader->flushBeforeStandby());
+    }
     QTRY_VERIFY(reader->flushBeforeStandby());
     if (write == "setting") {
         QVERIFY(storage::readJson(fixture.paths.preferences()).value("dark_mode").toBool());

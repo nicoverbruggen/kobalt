@@ -177,18 +177,22 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
         }
         sortSheet->open();
     });
-    pager->onTurn(this, [this](int direction) {
-        pages->setPage(pager->turnTarget(direction));
-        rebuild(true);
-    });
     pages->openRequested = [this](const QString &key) { openListedBook(key); };
     pages->holdRequested = [this](const QString &key) { showBookMenu(key); };
-    pages->turnRequested = [this](int direction) {
-        if (pages->pageCount() > 1) {
-            pages->setPage(pager->turnTarget(direction));
+    const auto turn = [this](int direction) {
+        if (pages->pageCount() <= 1)
+            return;
+        pages->setPage(pager->turnTarget(direction));
+        // A scanner update may have arrived since the last throttled redraw.
+        if (refreshPending) {
             rebuild(true);
+            return;
         }
+        pager->setPage(pages->currentPage(), pages->pageCount(), {}, true);
+        pages->update();
     };
+    pages->turnRequested = turn;
+    pager->onTurn(this, turn);
     setDark(false);
     rebuild(false);
 }
@@ -310,6 +314,7 @@ void LibraryView::refresh()
     }
     // During a scan, books arrive one by one. Redraw once a second at most.
     if (scanning) {
+        refreshPending = true;
         if (!throttle->isActive())
             throttle->start();
         return;
@@ -476,6 +481,8 @@ void LibraryView::setSearching(bool value)
 
 void LibraryView::rebuild(bool keepPage)
 {
+    throttle->stop();
+    refreshPending = false;
     DiagnosticOperation timing("library-list-layout");
     const auto &settings = index.settings;
     const bool noLibrary = index.visibleCount() == 0 && !scanning

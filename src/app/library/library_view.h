@@ -121,6 +121,7 @@ private:
     void openWord(const SavedWord &word);
     ui::ModalOverlay *overlay = nullptr;
     QTimer *throttle;
+    bool refreshPending = false;
     bool scanning = false, searching = false, dark = false;
     int found = 0;
     void arrange(bool showPager);

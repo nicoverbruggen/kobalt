@@ -9,6 +9,7 @@
 #include "hosts/standalone/canvas.h"
 #include "hosts/standalone/start_screen.h"
 #include "hosts/standalone/window_geometry.h"
+#include "support/diagnostics.h"
 #include "support/strings.h"
 #include "tests/support/host_presentation.h"
 #include "ui/controls/buttons/button.h"
@@ -147,6 +148,69 @@ void ReaderUiTests::libraryPressKeepsBookIdentity()
     view.refresh();
     QTest::mouseClick(pages, Qt::LeftButton, Qt::NoModifier, row);
     QCOMPARE(opened.last(), first.key);
+
+    // Count catalogue rebuilds separately from repaints. A scanner update
+    // must cost one rebuild even if several turns arrive before its timeout.
+    QTemporaryDir diagnostics;
+    QVERIFY(diagnostics.isValid());
+    initializeDiagnostics(diagnostics.path(), false);
+    pauseDiagnostics(false);
+    int rebuilds = 0;
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event") == "operation-start"
+            && event.value("operation") == "library-list-layout")
+            ++rebuilds;
+    });
+    const auto stop = qScopeGuard([] {
+        setDiagnosticObserver({});
+        pauseDiagnostics(true);
+    });
+    view.setScanning(false, 0);
+    index.restrictedFolder.clear();
+    index.books.clear();
+    for (int i = 0; i < 2000; ++i) {
+        library::Book book;
+        book.key = QString::number(i);
+        book.title = QString("Book %1").arg(i);
+        index.books.insert(book.key, book);
+    }
+    view.refresh();
+    auto *counter = view.findChild<QLabel *>("libraryPage");
+    QVERIFY(counter && counter->isVisible());
+    const auto initial = counter->text();
+    QVERIFY(rebuilds > 0);
+    rebuilds = 0;
+    for (int i = 0; i < 12; ++i) {
+        view.pageButton(1);
+        QVERIFY(counter->text() != initial);
+        view.pageButton(-1);
+        QCOMPARE(counter->text(), initial);
+    }
+    QCOMPARE(rebuilds, 0);
+    // A turn uses the displayed snapshot until the scanner signals a change.
+    view.setScanning(true, 2000);
+    view.refresh();
+    view.pageButton(1);
+    const auto kept = index.books.first();
+    index.books.clear();
+    index.books.insert(kept.key, kept);
+    view.pageButton(-1);
+    QCOMPARE(counter->text(), initial);
+    view.setScanning(true, 2001);
+    view.pageButton(1);
+    QCOMPARE(rebuilds, 1);
+    QVERIFY(counter->isVisible());
+    QVERIFY(counter->text() != initial);
+    QTest::mousePress(pages, Qt::LeftButton, Qt::NoModifier, row);
+    view.setScanning(true, 1);
+    view.refresh();
+    view.pageButton(1);
+    QCOMPARE(rebuilds, 2);
+    QVERIFY(!counter->isVisible());
+    pages->grab();
+    const int count = opened.size();
+    QTest::mouseRelease(pages, Qt::LeftButton, Qt::NoModifier, row);
+    QCOMPARE(opened.size(), count);
 }
 
 // Checks the Library action buttons and More menu: frames, labels in each state, icons, accessible names, dismissal and callbacks.

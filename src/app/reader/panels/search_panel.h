@@ -86,9 +86,17 @@ private:
     int visibleFirst = -1, visibleCount = 0;
     quint64 detailsEpoch = 0;
     void clearDetails();
-    QVector<QPushButton *> buttons;
-    QVector<ui::WholeLineLabel *> labels;
-    QVector<QLabel *> metadata;
+
+    struct ResultRow
+    {
+        QPushButton *button;
+        QLabel *metadata;
+        ui::WholeLineLabel *label;
+        QString renderedStart;
+        QSize renderedSize;
+    };
+
+    QVector<ResultRow> resultRows;
     int resultPage = 0, pageSize = 1, resultPageCount = 1;
     int firstResult = 0;
     QString restoreStart;
@@ -99,8 +107,6 @@ private:
     QElapsedTimer firstMatchTimer;
     QString pendingStatus;
     int rowHeight = 0, measuredWidth = 0;
-    QVector<QString> renderedStarts;
-    QVector<QSize> renderedSizes;
     QFont excerptFont() const;
     QString locationLabel(int page, const QString &printed) const;
     QString caption(const SearchHit &hit, const QString &label) const;

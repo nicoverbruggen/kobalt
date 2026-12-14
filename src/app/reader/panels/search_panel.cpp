@@ -515,7 +515,8 @@ void SearchPanel::clearDetails()
 
 void SearchPanel::invalidateRows()
 {
-    renderedStarts.fill(QString());
+    for (auto &row : resultRows)
+        row.renderedStart.clear();
 }
 
 QFont SearchPanel::excerptFont() const
@@ -575,7 +576,6 @@ void SearchPanel::run(bool restorePage)
     QGuiApplication::inputMethod()->hide();
     updates.stop();
     pendingStatus.clear();
-    invalidateRows();
     rowHeight = 0;
     previousQuery.clear();
     previousScope = searchScope;
@@ -608,7 +608,6 @@ void SearchPanel::append(const SearchBatch &batch, int totalPages)
         closePopup();
         updates.stop();
         pendingStatus.clear();
-        invalidateRows();
         clearDetails();
         rememberFirstResult();
         hits.clear();
@@ -707,12 +706,9 @@ void SearchPanel::releaseBook()
     originalLocation->clear();
     status->setText(strings::get("search_panel.search_this_book"));
     // The result rows hold book text in both their labels and accessibility names.
-    qDeleteAll(buttons);
-    buttons.clear();
-    metadata.clear();
-    labels.clear();
-    renderedStarts.clear();
-    renderedSizes.clear();
+    for (const auto &row : resultRows)
+        delete row.button;
+    resultRows.clear();
     empty->clear();
     hint->clear();
     scopeStatus->clear();
@@ -892,20 +888,16 @@ void SearchPanel::redraw(bool refreshDetails)
     // Create each row when it has a match to show.
     const int firstVisible = resultPage * pageSize;
     const int countVisible = qMin(pageSize, shownCount - firstVisible);
-    while (buttons.size() < countVisible) {
-        const int row = buttons.size();
-        renderedStarts.append(QString());
-        renderedSizes.append(QSize());
+    while (resultRows.size() < countVisible) {
+        const int row = resultRows.size();
         auto *button = new ui::Button(this);
         // Results can arrive while the keyboard or scope picker is open.
         button->stackUnder(pager);
-        buttons.append(button);
         auto *meta = new ui::PrivateTextLabel(button);
-        metadata.append(meta);
         ui::captionLabel(meta);
         meta->setAttribute(Qt::WA_TransparentForMouseEvents);
         auto *label = new ui::WholeLineLabel(button);
-        labels.append(label);
+        resultRows.append(ResultRow{ button, meta, label, {}, {} });
         label->setWordWrap(true);
         label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
         label->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -964,48 +956,49 @@ void SearchPanel::redraw(bool refreshDetails)
             visibleHits = requestedHits;
         }
     }
-    for (int row = 0; row < buttons.size(); ++row) {
+    for (int row = 0; row < resultRows.size(); ++row) {
+        auto &result = resultRows[row];
         const int index = resultPage * pageSize + row;
         const bool visible = row < pageSize && index < shownCount;
         if (!visible) {
-            buttons[row]->hide();
+            result.button->hide();
             continue;
         }
-        buttons[row]->setObjectName(QString("searchResult%1").arg(index));
-        buttons[row]->setGeometry(0, listTop + row * visibleRowHeight, width(), visibleRowHeight);
-        buttons[row]->show();
+        result.button->setObjectName(QString("searchResult%1").arg(index));
+        result.button->setGeometry(0, listTop + row * visibleRowHeight, width(), visibleRowHeight);
+        result.button->show();
         // An estimated page label can arrive before the excerpt, and a
         // resolved excerpt can be opened before its book page is known.
         const bool ready = row < visibleHits.size() && !visibleHits[row].text.isEmpty();
-        buttons[row]->setEnabled(ready);
+        result.button->setEnabled(ready);
         if (!ready) {
-            metadata[row]->clear();
-            labels[row]->clear();
-            buttons[row]->setAccessibleName({});
+            result.metadata->clear();
+            result.label->clear();
+            result.button->setAccessibleName({});
             continue;
         }
         const auto &hit = visibleHits[row];
-        metadata[row]->setGeometry(chrome::inset, metrics::search::captionTop, textWidth,
-                                   metrics::search::excerptTop - metrics::search::captionTop
-                                           - chrome::textGap);
-        labels[row]->setGeometry(chrome::inset, metrics::search::excerptTop, textWidth,
-                                 visibleRowHeight - metrics::search::excerptTop
-                                         - metrics::search::rowBottom);
-        if (ui::ownLook(labels[row]).family != excerptLook.family)
-            ui::setTreeLook(labels[row], excerptLook);
-        if (renderedStarts[row] == hit.start && renderedSizes[row] == labels[row]->size())
+        result.metadata->setGeometry(chrome::inset, metrics::search::captionTop, textWidth,
+                                     metrics::search::excerptTop - metrics::search::captionTop
+                                             - chrome::textGap);
+        result.label->setGeometry(chrome::inset, metrics::search::excerptTop, textWidth,
+                                  visibleRowHeight - metrics::search::excerptTop
+                                          - metrics::search::rowBottom);
+        if (ui::ownLook(result.label).family != excerptLook.family)
+            ui::setTreeLook(result.label, excerptLook);
+        if (result.renderedStart == hit.start && result.renderedSize == result.label->size())
             continue;
-        renderedStarts[row] = hit.start;
-        renderedSizes[row] = labels[row]->size();
+        result.renderedStart = hit.start;
+        result.renderedSize = result.label->size();
         const auto label = locationLabel(hit.page, hit.printedPage);
-        metadata[row]->setText(
-                ui::elideInterfaceText(caption(hit, label), metadata[row]->font(), textWidth));
+        result.metadata->setText(
+                ui::elideInterfaceText(caption(hit, label), result.metadata->font(), textWidth));
         {
             DiagnosticOperation timing("search-excerpt-fit");
-            labels[row]->setText(ui::fitSearchExcerpt(hit.before, hit.text, hit.after, font,
-                                                      labels[row]->size()));
+            result.label->setText(ui::fitSearchExcerpt(hit.before, hit.text, hit.after, font,
+                                                       result.label->size()));
         }
-        buttons[row]->setAccessibleName(
+        result.button->setAccessibleName(
                 !label.isEmpty() || hit.chapter.isEmpty()
                         ? strings::get(useScreens && hit.printedPage.isEmpty()
                                                ? "search_panel.screen_detail"

@@ -463,7 +463,6 @@ private:
     void showFontDefaultDialog(const QString &face, bool instructions);
     void buildNotices();
     void connectLightGestures();
-    // A warmth level as a percentage of the light's warmth range.
     void connectPageInput();
     void tapPage(QPoint point, quint32 sourceTime, bool checkLinks = true);
     // The phases of refresh(), in this order.
@@ -667,7 +666,6 @@ private:
     void closeSearch();
     void openSearch(const QString &query = {}, bool resume = false);
     QPointer<kobalt::ui::ModalOverlay> fontDefaultDialog, settingsSheet;
-    // False when the family is too large to stay in memory as an interface font.
     void openThemingChoice(ThemingPage::Row row);
     void markThemeCustom();
 

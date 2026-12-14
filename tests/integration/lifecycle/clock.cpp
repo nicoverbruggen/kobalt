@@ -477,7 +477,9 @@ void ReaderLifecycleTests::headerFooterSlotOptions()
     QVERIFY(press("headerFooterOptionsDone"));
     QTRY_VERIFY(page->chrome.uppercase[0] && page->chrome.alignToMargin[0]
                 && page->chrome.greyscale[0]);
+    QTRY_VERIFY(!reader->pendingStorageSave());
     const auto layout = storage::readJson(paths.preferences()).value(customKey).toObject();
+    QCOMPARE(layout.value("uppercase").toArray().at(0).toBool(), true);
     QCOMPARE(layout.value("align_to_margin").toArray().at(0).toBool(), true);
     QCOMPARE(layout.value("greyscale").toArray().at(0).toBool(), true);
     QVERIFY(!page->chrome.greyscale[1] && !page->chrome.alignToMargin[2]);

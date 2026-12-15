@@ -19,6 +19,7 @@
 #include <QImage>
 #include <QTemporaryDir>
 #include <QtEndian>
+#include <algorithm>
 #include <zlib.h>
 #include "check.h"
 
@@ -1095,6 +1096,48 @@ int main(int argc, char **argv)
         const auto progress = savedProgress(
                 QJsonObject{ { "percent", 42 }, { "finished_position", "/body/p[3]" } });
         require(progress.percent == 42 && progress.finished, "Saved reader progress was not read");
+    }
+    // QMap yields key order, so permute the fields assigned to those keys.
+    for (const auto sort : { Sort::Title, Sort::Author, Sort::Series }) {
+        const QStringList expected{ "٢", "10", "a" };
+        int permutation[]{ 0, 1, 2 };
+        do {
+            Index index;
+            for (int i = 0; i < 3; ++i) {
+                const auto name = expected[permutation[i]];
+                const auto key = QString::number(i);
+                auto item = book(key, sort == Sort::Title ? name : key, name, 1);
+                item.series = name;
+                index.books.insert(item.key, item);
+            }
+            QStringList ordered;
+            for (const auto *item : arrange(index, { sort, false, {} }))
+                ordered.append(item->author);
+            require(ordered == expected,
+                    "Mixed decimal digits and letters changed order with input order");
+        } while (std::next_permutation(permutation, permutation + 3));
+    }
+    {
+        Index index;
+        auto first = book("a", "٠۲", "Ann ٢", 1);
+        auto second = book("b", "2", "Ann 02", 1);
+        first.series = "٠2";
+        first.seriesIndex = 3;
+        second.series = "2";
+        second.seriesIndex = 1;
+        index.books.insert(first.key, first);
+        index.books.insert(second.key, second);
+        for (const auto sort : { Sort::Title, Sort::Author })
+            require(titles(arrange(index, { sort, false, {} })) == (QStringList{ "٠۲", "2" }),
+                    "Equal numbers did not fall back to the book key");
+        require(titles(arrange(index, { Sort::Series, false, {} })) == (QStringList{ "2", "٠۲" }),
+                "Equal series numbers did not fall back to series position");
+        require(titles(arrange(index, { Sort::Title, false, "۲" })) == QStringList{ "٠۲" },
+                "Numeric sorting changed search or display text");
+        index.books["a"].title = QStringLiteral("\U000104A2"); // Osmanya digit two
+        index.books["b"].title = "10";
+        require(arrange(index, { Sort::Title, false, {} }).first()->key == "a",
+                "A decimal digit outside the BMP sorted after ten");
     }
     std::puts("library checks passed");
     return 0;

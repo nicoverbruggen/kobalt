@@ -235,6 +235,8 @@ void Reader::presentNotice(ui::NoticeModal *notice, QPointer<ui::ModalOverlay> &
             return;
         notice->deleteLater();
         slot.clear();
+        if (imageViewer.shown())
+            imageInputTarget()->setFocus();
         if (afterDismiss)
             afterDismiss(*this);
         updateOrientationBlock();
@@ -899,7 +901,7 @@ void Reader::showUpdateOffer(const QString &version, std::function<void()> insta
         annotationErrorDialog.clear();
         choice->deleteLater();
         if (imageViewer.shown())
-            imageViewer->setFocus();
+            imageInputTarget()->setFocus();
         updateOrientationBlock();
         refresh();
     };

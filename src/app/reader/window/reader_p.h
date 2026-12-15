@@ -813,6 +813,7 @@ private:
     void selectPanel(int index);
     void openPanel(int index);
     void resumeAppearanceApply();
+    QWidget *imageInputTarget() const;
     void openImagePreview(QPoint point, const QString &resource = {});
     void showChapters(ContentsList mode = ContentsList::Chapters);
     void syncChapterBoundaries();

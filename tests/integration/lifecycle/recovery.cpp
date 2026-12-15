@@ -56,6 +56,8 @@ void ReaderLifecycleTests::automaticUpdateOnOpen_data()
     QTest::newRow("update-now") << true << true << QStringLiteral("2026-11-23") << 1;
     QTest::newRow("viewer-not-now") << true << true << QStringLiteral("2026-11-23") << 1;
     QTest::newRow("viewer-update-now") << true << true << QStringLiteral("2026-11-23") << 1;
+    QTest::newRow("viewer-error-first") << true << true << QStringLiteral("2026-11-23") << 1;
+    QTest::newRow("viewer-error-last") << true << true << QStringLiteral("2026-11-23") << 1;
     QTest::newRow("viewer-suspended") << true << true << QStringLiteral("2026-11-23") << 1;
 }
 
@@ -111,17 +113,26 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     QTRY_VERIFY(acceptTrial);
     QCOMPARE(checks, 0);
+    const QByteArray scenario(QTest::currentDataTag());
+    const bool failWrite = scenario.startsWith("viewer-error-");
+    if (failWrite)
+        QVERIFY(storage::writeJson(paths.preferences(), { { "schema", 2 } }));
+    const auto restore = qScopeGuard([&] {
+        if (failWrite)
+            storage::writeJson(paths.preferences(), prefs);
+    });
     acceptTrial();
     if (!requests)
         QTRY_VERIFY(host.window()->findChild<QWidget *>("firstPagePainted"));
     QTRY_COMPARE(checks, requests);
     if (requests) {
-        QTRY_COMPARE(storage::readPreferences(paths.preferences())
-                             .object.value("last_automatic_update_check")
-                             .toString(),
-                     QStringLiteral("2026-11-24"));
+        if (!failWrite) {
+            QTRY_COMPARE(storage::readPreferences(paths.preferences())
+                                 .object.value("last_automatic_update_check")
+                                 .toString(),
+                         QStringLiteral("2026-11-24"));
+        }
         QVERIFY(pending);
-        const QByteArray scenario(QTest::currentDataTag());
         ImageViewer *viewer = nullptr;
         if (scenario.startsWith("viewer-")) {
             viewer =
@@ -131,6 +142,17 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
             viewer->open();
             QVERIFY(viewer->isVisible());
         }
+        const auto confirm = [&] {
+            return host.window()->findChild<QPushButton *>("settingsWriteErrorConfirm");
+        };
+        const auto dismissError = [&] {
+            QTRY_VERIFY(confirm() && confirm()->isVisible());
+            QVERIFY(click(canvas, confirm()));
+            QTRY_VERIFY(!confirm());
+            QCOMPARE(storage::readJson(paths.preferences()).value("schema").toInt(), 2);
+        };
+        if (scenario == "viewer-error-first")
+            QTRY_VERIFY(confirm() && confirm()->isVisible());
         suspended = scenario == "viewer-suspended";
         pending("v1.2.3", [&] { ++installs; });
         QPointer<QWidget> choice = host.window()->findChild<QWidget *>("automaticUpdateAvailable");
@@ -141,6 +163,8 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
             QVERIFY(viewer && viewer->isVisible());
             return;
         }
+        if (scenario == "viewer-error-last")
+            dismissError();
         QVERIFY(choice && choice->isVisible());
         QCOMPARE(installs, 0);
         const bool accept = scenario.endsWith("update-now");
@@ -150,15 +174,18 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
         QVERIFY(!choice || !choice->isVisible());
         QCOMPARE(installs, int(accept));
         QCOMPARE(checks, 1);
+        if (scenario == "viewer-error-first")
+            dismissError();
         if (viewer) {
             QVERIFY(viewer->isVisible());
             QCOMPARE(host.window()->focusWidget(), viewer);
             viewer->closeImage();
             QCOMPARE(installs, int(accept));
         }
-        QVERIFY(storage::readPreferences(paths.preferences())
-                        .object.value("automatic_update_checks")
-                        .toBool());
+        if (!failWrite)
+            QVERIFY(storage::readPreferences(paths.preferences())
+                            .object.value("automatic_update_checks")
+                            .toBool());
     } else {
         QCOMPARE(installs, 0);
     }

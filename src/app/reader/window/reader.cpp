@@ -584,6 +584,19 @@ bool Reader::takesPageKeys() const
     return modal == this || (!isWindow() && !modal && !platform::coveredInWindow(this));
 }
 
+QWidget *Reader::imageInputTarget() const
+{
+    // A settings error and an update offer can arrive in either order. Qt
+    // moves a raised widget to the end of its parent's list of children.
+    const auto &stack = children();
+    for (int i = stack.size() - 1; i >= 0 && stack[i] != imageViewer.built(); --i) {
+        auto *modal = dynamic_cast<ui::ModalOverlay *>(stack[i]);
+        if (modal && modal->isVisible() && modal->inputBarrier())
+            return modal;
+    }
+    return imageViewer.built();
+}
+
 bool Reader::eventFilter(QObject *watched, QEvent *event)
 {
     // The overlay's pointers are being replaced; see rebuildOverlay().
@@ -736,10 +749,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     }
     if (controlInput && imageViewer.shown()) {
         auto *target = qobject_cast<QWidget *>(watched);
-        // A delayed update offer can cover an already open image.
-        QWidget *front = annotationErrorDialog && annotationErrorDialog->isVisible()
-                ? static_cast<QWidget *>(annotationErrorDialog.data())
-                : imageViewer.built();
+        auto *front = imageInputTarget();
         if (target && (target == this || isAncestorOf(target)) && target != front
             && !front->isAncestorOf(target)) {
             event->accept();

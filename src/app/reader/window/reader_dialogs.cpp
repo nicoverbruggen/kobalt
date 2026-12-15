@@ -43,6 +43,18 @@ namespace metrics = kobalt::ui::metrics;
 using kobalt::platform::textRefresh;
 using kobalt::ui::makeButton;
 
+namespace {
+void showFocusedDialog(const QPointer<ui::ModalOverlay> &dialog)
+{
+    for (auto *widget : dialog->findChildren<QWidget *>())
+        textRefresh(widget);
+    textRefresh(dialog);
+    dialog->show();
+    dialog->raise();
+    dialog->setFocus();
+}
+} // namespace
+
 void Reader::askCacheEviction(bool allBooks)
 {
     if (evictionDialog || closing() || exitPending())
@@ -78,12 +90,7 @@ void Reader::askCacheEviction(bool allBooks)
     choice->dismissed = [finish] { finish(false); };
     connect(choice->secondaryButton(), &QPushButton::clicked, this, [finish] { finish(false); });
     connect(choice->primaryButton(), &QPushButton::clicked, this, [finish] { finish(true); });
-    for (auto *widget : evictionDialog->findChildren<QWidget *>())
-        textRefresh(widget);
-    textRefresh(evictionDialog);
-    evictionDialog->show();
-    evictionDialog->raise();
-    evictionDialog->setFocus();
+    showFocusedDialog(evictionDialog);
 }
 
 void Reader::confirmCustomReplace(const std::function<void()> &proceed,
@@ -127,12 +134,7 @@ void Reader::confirmCustomReplace(const std::function<void()> &proceed,
     connect(choice->primaryButton(), &QPushButton::clicked, this, [finish] { finish(true); });
     // A tap outside the card keeps the layout, as Cancel does.
     choice->dismissed = [finish] { finish(false); };
-    for (auto *widget : customReplaceDialog->findChildren<QWidget *>())
-        textRefresh(widget);
-    textRefresh(customReplaceDialog);
-    customReplaceDialog->show();
-    customReplaceDialog->raise();
-    customReplaceDialog->setFocus();
+    showFocusedDialog(customReplaceDialog);
 }
 
 void Reader::showFontDefaultDialog(const QString &face, bool instructions)
@@ -578,12 +580,7 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
             keep->setEnabled(false);
         }
     });
-    for (auto *widget : syncDialog->findChildren<QWidget *>())
-        textRefresh(widget);
-    textRefresh(syncDialog);
-    syncDialog->show();
-    syncDialog->raise();
-    syncDialog->setFocus();
+    showFocusedDialog(syncDialog);
     // The comparison can end without a choice. Paint only once there is one.
     showReloadStep();
 }
@@ -649,12 +646,7 @@ void Reader::showProgressDebug()
     card->fitToWidth(
             qMin<int>(metrics::notice::cardWidth, width() - 2 * metrics::notice::sideClearance));
     dialog->centerCard();
-    for (auto *widget : dialog->findChildren<QWidget *>())
-        textRefresh(widget);
-    textRefresh(dialog);
-    dialog->show();
-    dialog->raise();
-    dialog->setFocus();
+    showFocusedDialog(debugDialog);
 }
 
 void Reader::showFinishChoice(bool saved)
@@ -698,12 +690,7 @@ void Reader::showFinishChoice(bool saved)
     };
     connect(choice->secondaryButton(), &QPushButton::clicked, this, [choose] { choose(false); });
     connect(choice->primaryButton(), &QPushButton::clicked, this, [choose] { choose(true); });
-    for (auto *widget : finishDialog->findChildren<QWidget *>())
-        textRefresh(widget);
-    textRefresh(finishDialog);
-    finishDialog->show();
-    finishDialog->raise();
-    finishDialog->setFocus();
+    showFocusedDialog(finishDialog);
     updateOrientationBlock();
     showReloadStep();
 }
@@ -791,12 +778,7 @@ void Reader::askRemoveBookmark(const QString &position)
     };
     connect(choice->secondaryButton(), &QPushButton::clicked, this, [finish] { finish(false); });
     connect(choice->primaryButton(), &QPushButton::clicked, this, [finish] { finish(true); });
-    for (auto *widget : annotationOverlays.removeDialog->findChildren<QWidget *>())
-        textRefresh(widget);
-    textRefresh(annotationOverlays.removeDialog);
-    annotationOverlays.removeDialog->show();
-    annotationOverlays.removeDialog->raise();
-    annotationOverlays.removeDialog->setFocus();
+    showFocusedDialog(annotationOverlays.removeDialog);
 }
 
 void Reader::openBookmarks()
@@ -1634,13 +1616,7 @@ void Reader::openSessionTimeout()
         closeSleepScreen();
     };
     ui::fitChoiceSheet(sleepPopup, choices);
-    for (auto *widget : sleepPopup->findChildren<QWidget *>()) {
-        textRefresh(widget);
-    }
-    textRefresh(sleepPopup);
-    sleepPopup->show();
-    sleepPopup->raise();
-    sleepPopup->setFocus();
+    showFocusedDialog(sleepPopup);
 }
 
 namespace {
@@ -1779,12 +1755,7 @@ void Reader::openTapZones()
                 closePopup(tapZonesPopup);
             });
     tapZonesPopup->dismissed = [this] { closePopup(tapZonesPopup); };
-    for (auto *widget : tapZonesPopup->findChildren<QWidget *>())
-        textRefresh(widget);
-    textRefresh(tapZonesPopup);
-    tapZonesPopup->show();
-    tapZonesPopup->raise();
-    tapZonesPopup->setFocus();
+    showFocusedDialog(tapZonesPopup);
 }
 
 void Reader::openPageNavigation()
@@ -1868,12 +1839,7 @@ void Reader::openPageNavigation()
                                 this->width() - 2 * metrics::notice::sideClearance);
     card->fitToWidth(width);
     pageNavigationPopup->centerCard();
-    for (auto *widget : pageNavigationPopup->findChildren<QWidget *>())
-        textRefresh(widget);
-    textRefresh(pageNavigationPopup);
-    pageNavigationPopup->show();
-    pageNavigationPopup->raise();
-    pageNavigationPopup->setFocus();
+    showFocusedDialog(pageNavigationPopup);
 }
 
 void Reader::openChapterGroups()

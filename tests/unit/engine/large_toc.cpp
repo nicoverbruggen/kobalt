@@ -39,6 +39,26 @@ int main(int argc, char **argv)
                                 && chapterLinks[i].depth == (i % 10 == 0 ? 0 : 1)
                                 && !chapterLinks[i].position.isEmpty(),
                         "Chapter layout lost a title, destination or hierarchy");
+            // A full contents list must not evict bookmarks from the source index.
+            if (count == 10000) {
+                while (model.refinePageEstimate()) { }
+                QStringList positions;
+                for (const auto &link : chapterLinks)
+                    positions.append(link.position);
+                const QVector<int> indices{ 0, 1, count / 2, count - 1 };
+                QStringList sample;
+                for (int i : indices)
+                    sample.append(positions[i]);
+                const auto reference = model.bookPages(sample);
+                const auto usage = ReaderSourceIndexProbe::usage(model);
+                const auto pages = model.bookPages(positions);
+                require(pages.size() == count && pages.first() > 0, "Missing song pages");
+                for (int i = 0; i < indices.size(); ++i)
+                    require(pages[indices[i]] == reference.value(i),
+                            "Indexed song page differs from its individual destination");
+                require(ReaderSourceIndexProbe::usage(model) == usage,
+                        "The contents filled the bookmark index with song destinations");
+            }
             require(model.prepareFullDocument({}) == Engine::FullDocument::Ready
                             && model.setChapterMode(false, {}, {}),
                     "Cannot adopt the whole songbook for page and cache checks");

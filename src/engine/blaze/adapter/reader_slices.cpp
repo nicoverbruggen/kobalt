@@ -880,12 +880,9 @@ int EngineDocument::spineItemText() const
 #endif
 }
 
-int EngineDocument::textBefore(const QString &position) const
+namespace {
+int textBeforePointer(const ldomXPointer &pointer)
 {
-    if (!engine_)
-        return -1;
-    const auto pointer =
-            engine_->getDocument()->createXPointer(Utf8ToUnicode(position.toUtf8().constData()));
     auto *target = pointer.getNode();
     auto *fragment = target;
     while (fragment && !fragment->isNodeName("DocFragment"))
@@ -899,7 +896,7 @@ int EngineDocument::textBefore(const QString &position) const
 #ifdef KOBLAZE_TEXT_LENGTHS
     // The engine remembers the text of each node. Counting it again for
     // every position takes longer than the layout of a slice.
-    auto *document = engine_->getDocument();
+    auto *document = body->getDocument();
     if (target != fragment && target != body) {
         count = document->koblazeTextBefore(body, target);
         if (count < 0)
@@ -914,6 +911,15 @@ int EngineDocument::textBefore(const QString &position) const
         count += qBound(0, pointer.getOffset(), int(target->getText().length()));
 #endif
     return count;
+}
+} // namespace
+
+int EngineDocument::textBefore(const QString &position) const
+{
+    if (!engine_)
+        return -1;
+    return textBeforePointer(
+            engine_->getDocument()->createXPointer(Utf8ToUnicode(position.toUtf8().constData())));
 }
 
 int EngineDocument::estimatedBookPage(const QString &position) const
@@ -1681,6 +1687,23 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
         return result;
     auto &map = pageMap();
     const bool known = map.complete() && map.total() > 0;
+    // Contents and the Stats graph already have pages and DOM positions for this
+    // layout. Resolving their paths again can evict the entire bookmark index.
+    // Only the local pages are reusable. The book estimate can change between turns.
+    const ChapterIndex *chapters = nullptr;
+    if (known && !rangeEndpoints) {
+        for (const auto *index : { &contentsIndex_, &graphIndex_ }) {
+            if (index->positions && index->links.size() == positions.size()
+                && index->layout == layoutSignature()
+                && std::equal(positions.cbegin(), positions.cend(), index->links.cbegin(),
+                              [](const QString &position, const ChapterLink &link) {
+                                  return position == link.position;
+                              })) {
+                chapters = index;
+                break;
+            }
+        }
+    }
     const int last = qMax(1, qRound(map.total()));
     const auto items = spineLocationNames();
     // The pages of the spine items of the window, for a unit of several.
@@ -1724,9 +1747,11 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
         // its part, then the pages of the layout.
         double pages = -1;
         if (item >= windowFirst_ && item <= windowLast_) {
-            const int page = pagesOf({ position }).value(0, -1);
+            const int page =
+                    chapters ? chapters->links[i].page : pagesOf({ position }).value(0, -1);
             if (slices()) {
-                const int before = textBefore(position);
+                const int before = chapters ? textBeforePointer(chapters->positions->at(i))
+                                            : textBefore(position);
                 const int characters = qMax(1, spineItemText());
                 if (exclusive && before == 0 && item > 0)
                     pages = qRound(map.pagesBefore(item)) - 1;

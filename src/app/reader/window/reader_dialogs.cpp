@@ -898,6 +898,8 @@ void Reader::showUpdateOffer(const QString &version, std::function<void()> insta
         choice->hide();
         annotationErrorDialog.clear();
         choice->deleteLater();
+        if (imageViewer.shown())
+            imageViewer->setFocus();
         updateOrientationBlock();
         refresh();
     };

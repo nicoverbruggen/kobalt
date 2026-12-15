@@ -736,8 +736,12 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     }
     if (controlInput && imageViewer.shown()) {
         auto *target = qobject_cast<QWidget *>(watched);
-        if (target && (target == this || isAncestorOf(target)) && !imageViewer.is(target)
-            && !imageViewer->isAncestorOf(target)) {
+        // A delayed update offer can cover an already open image.
+        QWidget *front = annotationErrorDialog && annotationErrorDialog->isVisible()
+                ? static_cast<QWidget *>(annotationErrorDialog.data())
+                : imageViewer.built();
+        if (target && (target == this || isAncestorOf(target)) && target != front
+            && !front->isAncestorOf(target)) {
             event->accept();
             return true;
         }

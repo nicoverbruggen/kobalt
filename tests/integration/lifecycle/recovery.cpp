@@ -54,6 +54,9 @@ void ReaderLifecycleTests::automaticUpdateOnOpen_data()
     QTest::newRow("already-checked") << true << true << QStringLiteral("2026-11-24") << 0;
     QTest::newRow("not-now") << true << true << QStringLiteral("2026-11-23") << 1;
     QTest::newRow("update-now") << true << true << QStringLiteral("2026-11-23") << 1;
+    QTest::newRow("viewer-not-now") << true << true << QStringLiteral("2026-11-23") << 1;
+    QTest::newRow("viewer-update-now") << true << true << QStringLiteral("2026-11-23") << 1;
+    QTest::newRow("viewer-suspended") << true << true << QStringLiteral("2026-11-23") << 1;
 }
 
 // Check that a connected reader only checks once a day after opt-in and never installs automatically.
@@ -73,8 +76,11 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
     CloseHost cleanup{ host };
     std::function<void()> acceptTrial;
     int checks = 0;
-    bool installed = false;
+    UpdateOffer pending;
+    int installs = 0;
+    bool suspended = false;
     host.configureServices = [&](ReaderHostServices &services) {
+        services.lifecycle.suspended = [&] { return suspended; };
         services.lifecycle.firstPagePainted = [&](std::function<void()> done) {
             acceptTrial = done;
         };
@@ -92,7 +98,7 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
             ++checks;
             QCOMPARE(channel, UpdateChannel::Nightly);
             QCOMPARE(mode, UpdateCheckMode::Automatic);
-            offer("v1.2.3", [&] { installed = true; });
+            pending = std::move(offer);
         };
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -114,21 +120,47 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
                              .object.value("last_automatic_update_check")
                              .toString(),
                      QStringLiteral("2026-11-24"));
-        auto *choice = host.window()->findChild<QWidget *>("automaticUpdateAvailable");
+        QVERIFY(pending);
+        const QByteArray scenario(QTest::currentDataTag());
+        ImageViewer *viewer = nullptr;
+        if (scenario.startsWith("viewer-")) {
+            viewer =
+                    dynamic_cast<ImageViewer *>(host.window()->findChild<QWidget *>("imageViewer"));
+            QVERIFY(viewer);
+            viewer->setGeometry(host.window()->rect());
+            viewer->open();
+            QVERIFY(viewer->isVisible());
+        }
+        suspended = scenario == "viewer-suspended";
+        pending("v1.2.3", [&] { ++installs; });
+        QPointer<QWidget> choice = host.window()->findChild<QWidget *>("automaticUpdateAvailable");
+        if (suspended) {
+            suspended = false;
+            QVERIFY(!choice);
+            QCOMPARE(installs, 0);
+            QVERIFY(viewer && viewer->isVisible());
+            return;
+        }
         QVERIFY(choice && choice->isVisible());
-        QVERIFY(!installed);
-        const bool accept = QByteArray(QTest::currentDataTag()) == "update-now";
+        QCOMPARE(installs, 0);
+        const bool accept = scenario.endsWith("update-now");
         auto *action = choice->findChild<QPushButton *>(accept ? "updateNow" : "updateNotNow");
         QVERIFY(action);
-        action->click();
-        QCOMPARE(installed, accept);
+        QVERIFY(click(canvas, action));
+        QVERIFY(!choice || !choice->isVisible());
+        QCOMPARE(installs, int(accept));
         QCOMPARE(checks, 1);
-        QVERIFY(!choice->isVisible());
+        if (viewer) {
+            QVERIFY(viewer->isVisible());
+            QCOMPARE(host.window()->focusWidget(), viewer);
+            viewer->closeImage();
+            QCOMPARE(installs, int(accept));
+        }
         QVERIFY(storage::readPreferences(paths.preferences())
                         .object.value("automatic_update_checks")
                         .toBool());
     } else {
-        QVERIFY(!installed);
+        QCOMPARE(installs, 0);
     }
 }
 

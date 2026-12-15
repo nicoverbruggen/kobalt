@@ -1,5 +1,6 @@
 #include "reader_page_layout.h"
 #include "stop_point.h"
+#include <fb2def.h>
 #include <lvdocview.h>
 #include <QString>
 #include <vector>
@@ -22,11 +23,12 @@ ldomNode *leadingImage(ldomNode *root)
         }
         if (!node->isElement())
             continue;
-        if (node->isNodeName("img") || node->isNodeName("svg"))
+        const auto tag = node->getNodeId();
+        if (tag == el_img || tag == el_svg)
             return node;
-        if (node->isNodeName("head") || node->isNodeName("style") || node->isNodeName("script"))
+        if (tag == el_head || tag == el_style || tag == el_script)
             continue;
-        if (node->isNodeName("hr") || node->isNodeName("br"))
+        if (tag == el_hr || tag == el_br)
             return nullptr;
         for (int i = node->getChildCount() - 1; i >= 0; --i)
             pending.push_back(node->getChildNode(i));
@@ -149,7 +151,7 @@ void markChapterLeadingImages(LVDocView *view)
         if (node->hasAttribute(fullPageAttribute)) {
             node->setAttributeValue(0, fullPageAttribute, U"");
         }
-        if (node->isNodeName("body"))
+        if (node->getNodeId() == el_body)
             bodies.push_back(node);
         for (int i = node->getChildCount() - 1; i >= 0; --i)
             pending.push_back(node->getChildNode(i));

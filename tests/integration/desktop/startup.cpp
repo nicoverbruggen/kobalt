@@ -121,6 +121,38 @@ void DesktopTests::reading()
     QCOMPARE(fixture.state().value("position").toString(), position);
 }
 
+// Live polling must not write the explicit checkpoint report.
+void DesktopTests::pollingWithoutCheckpoint()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    auto *reader = fixture.window.readerWindow();
+    QVERIFY(reader);
+    QTRY_VERIFY(!reader->automation().inspect().value("busy").toBool());
+    reader->checkpoint();
+    QVERIFY(storage::drainWriterThread());
+    QVERIFY(storage::readJson(fixture.paths.stateReport).contains("page"));
+    QVERIFY(QFile::remove(fixture.paths.stateReport));
+    QSemaphore entered, release;
+    storage::RecordWriter blocker;
+    const auto unblock = qScopeGuard([&] { release.release(); });
+    blocker.post(
+            [&] {
+                entered.release();
+                return release.tryAcquire(1, 5000);
+            },
+            {});
+    QVERIFY(entered.tryAcquire(1, 5000));
+    QCOMPARE(fixture.state().value("page"), reader->automation().inspect().value("page"));
+    QVERIFY(!blocker.idle());
+    release.release();
+    QVERIFY(storage::drainWriterThread());
+    QVERIFY(!QFile::exists(fixture.paths.stateReport));
+}
+
 // Checks that a book marked finished in the Library reopens at the start and then resumes normally.
 void DesktopTests::restartFinishedBooks()
 {

@@ -575,18 +575,7 @@ struct Fixture
         auto *reader = window.readerWindow();
         if (!reader)
             return storage::readJson(paths.stateReport);
-        reader->checkpoint();
-        // The writer thread renames each new report over the last one. In a
-        // folder that a container shares from the host, a read during that
-        // rename can find no file, so read again until the report is there.
-        QElapsedTimer waited;
-        waited.start();
-        auto report = storage::readJson(paths.stateReport);
-        while (report.isEmpty() && waited.elapsed() < 1000) {
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
-            report = storage::readJson(paths.stateReport);
-        }
-        return report;
+        return reader->automation().inspect();
     }
 
     bool turnPage(int direction)

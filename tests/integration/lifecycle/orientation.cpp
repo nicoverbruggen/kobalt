@@ -230,6 +230,7 @@ void ReaderLifecycleTests::exactRotationLock()
 
     QVERIFY(click(canvas, window->findChild<QPushButton *>("navigationLayout")));
     QTRY_VERIFY(!lock->isVisible());
+    QTRY_VERIFY(!window->pendingStorageSave());
     const auto savedRotation = storage::readJson(testPaths().preferences());
     QCOMPARE(savedRotation.value("locked_orientation").toInt(),
              int(Qt::InvertedPortraitOrientation));
@@ -260,6 +261,7 @@ void ReaderLifecycleTests::exactRotationLock()
     QTRY_VERIFY(!lock->isVisible());
     QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
     QTRY_COMPARE(shown, Qt::LandscapeOrientation);
+    QTRY_VERIFY(!window->pendingStorageSave());
     const auto unlocked = storage::readJson(testPaths().preferences());
     QCOMPARE(unlocked.value("locked_orientation").toInt(-1), int(Qt::PrimaryOrientation));
     QVERIFY(unlocked.value("auto_rotate").toBool());

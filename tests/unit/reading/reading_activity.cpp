@@ -254,6 +254,14 @@ void shortSessions()
     ActivityRecords records;
     records.sessions = { session("a", today, 8, 10), session("b", today, 9, 1) };
     const auto summary = activity::summarize(records, today);
+    require(summary.averageSession == 10 * minute, "Short openings changed the average");
+    auto mixed = records;
+    mixed.hidden.insert("a");
+    mixed.sessions.append(session("b", today, 10, 4));
+    mixed.sessions.append(session("a", today.addDays(1), 8, 24));
+    require(activity::summarize(mixed, today).averageSession == 7 * minute,
+            "The average must include hidden sessions and exclude future ones");
+    require(activity::summarize({}, today).averageSession == 0, "Empty session average");
     require(summary.todayMilliseconds == 11 * minute, "A short session lost its time");
     require(summary.sessions == 1 && summary.todaySessions == 1 && summary.todayBooks == 1,
             "A short session counted as a session");

@@ -228,6 +228,7 @@ Summary summarize(const ActivityRecords &records, const QDate &today,
     QSet<QString> todayBooks, allBooks, monthBooks, bestDayBooks;
     QMap<QDate, QHash<QString, BookTotal>> months;
     QHash<QString, BookTotal> hiddenBooks;
+    qint64 sessionTime = 0;
     const auto latest = latestSessions(records, today);
     const auto groupFor = bookGroups(latest);
     for (const auto &session : records.sessions) {
@@ -265,6 +266,7 @@ Summary summarize(const ActivityRecords &records, const QDate &today,
         if (!counted)
             continue;
         ++summary.sessions;
+        sessionTime += session.milliseconds;
         allBooks.insert(group);
         if (readToday)
             ++summary.todaySessions;
@@ -278,10 +280,6 @@ Summary summarize(const ActivityRecords &records, const QDate &today,
     summary.books = allBooks.size();
     summary.booksThisMonth = monthBooks.size();
     summary.bestDayBooks = bestDayBooks.size();
-    qint64 sessionTime = 0;
-    for (const auto &session : records.sessions)
-        if (countsAsSession(session) && localDate(session.started) <= today)
-            sessionTime += session.milliseconds;
     summary.averageSession = summary.sessions ? sessionTime / summary.sessions : 0;
 
     for (auto it = months.cend(); it != months.cbegin();) {

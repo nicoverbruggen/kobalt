@@ -13,10 +13,41 @@
 
 using namespace kobalt;
 
+// Exercise gaps, mixed tags, backward jumps and duplicate targets in a long sibling list.
+static void checkChapterPaths()
+{
+    auto book = test::songbook(80);
+    book["songs.xhtml"].replace("<p id='song", "<hr/><p id='song");
+    book["songs.xhtml"].replace("<body>", "<body><h2 id='heading'>Songs</h2>");
+    auto &toc = book["toc.ncx"];
+    toc.replace("#song2'", "#song10'");
+    toc.replace("#song4'", "#song3'");
+    toc.replace("#song5'", "#heading'");
+    QTemporaryDir directory;
+    require(test::writeBook(directory.path(), "mixed.epub", book), "Cannot write mixed songbook");
+    QFile file(directory.filePath("mixed.epub"));
+    require(file.open(QIODevice::ReadOnly), "Cannot read mixed songbook");
+    EngineDocument model(test::readerFonts());
+    QString error;
+    require(model.open(file.readAll(), QSize(600, 800), {}, &error), qPrintable(error));
+    const auto links = model.chapters();
+    auto *view = static_cast<LVDocView *>(
+            const_cast<void *>(ReaderSourceIndexProbe::currentView(model)));
+    auto *group = view->getDocument()->getToc()->getChild(0);
+    require(links.size() == 80 && group && group->getChildCount() == 9, "Missing mixed entries");
+    for (int i = 0; i < 10; ++i) {
+        auto pointer = (i ? group->getChild(i - 1) : group)->getXPointer();
+        require(!pointer.isNull()
+                        && ReaderSourceIndexProbe::cre(links[i].position) == pointer.toString(),
+                "Batched chapter path differs from the individual path");
+    }
+}
+
 // Checks total TOC boundaries, hierarchy, exact titles and layout/cache refresh.
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkChapterPaths();
     for (int count : { 1025, 1023, 1024, 9999, 10000, 10001 }) {
         QTemporaryDir directory;
         require(directory.isValid(), "Cannot create songbook directory");

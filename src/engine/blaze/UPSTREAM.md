@@ -138,9 +138,11 @@ Upstream `LVStyleSheet::push()` copies every selector chain with `dup()`, and `p
 
 **Summary:** a walk over the children of a large parent is linear, not quadratic.
 
-Looking up the index of a child scans the child list from the start. Blaze first tries the entries beside the last result for the same parent. It still compares each entry, so a wrong guess only costs the normal scan. This matters for flat books, where one chapter body holds thousands of paragraphs. We did not measure it on its own.
+Looking up the index of a child scans the child list from the start. Blaze first tries the entries beside the last result for the same parent. It still compares each entry, so a wrong guess only costs the normal scan. Lists with at least 64 children have a separate hint so that a lookup in a short list of ancestors does not displace it.
 
-**Code:** `findChildIndex` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+When building the table of contents, Blaze also keeps the number of matching elements before the last direct child in a long list. For a later child with the same parent and tag, the normalized XPointer resumes counting there. The scan still descends into boxing nodes. A backward jump starts from the beginning. The cursor lasts for one pass over the unchanged document.
+
+**Code:** `findChildIndex`, `LVTocItem::getPath` and `ldomXPointer::toStringV2` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
 **Upstream:** present upstream.
 

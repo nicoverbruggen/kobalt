@@ -2840,6 +2840,7 @@ QVector<ChapterLink> EngineDocument::tocChapters(ChapterPositions *positions) co
     QVector<ChapterLink> result;
     if (!engine_)
         return result;
+    ldomXPointer::PathCursor cursor;
     std::function<void(LVTocItem *, int)> visit = [&](LVTocItem *item, int depth) {
         if (!item || depth > 32 || result.size() >= maximumChapterEntries)
             return;
@@ -2854,8 +2855,8 @@ QVector<ChapterLink> EngineDocument::tocChapters(ChapterPositions *positions) co
             if (image.isEmpty() && source_ && !pointer.isNull() && !child->getChildCount())
                 image = chapterImage(*source_, pointer.getNode());
             result.append({ qstring(child->getName()),
-                            pointer.isNull() ? QString() : qstring(child->getPath()), start, depth,
-                            0, image });
+                            pointer.isNull() ? QString() : qstring(child->getPath(&cursor)), start,
+                            depth, 0, image });
             if (positions)
                 positions->append(ldomXPointerEx(pointer));
             visit(child, depth + 1);

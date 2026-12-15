@@ -12257,10 +12257,13 @@ lString32 ldomXPointer::toStringV1()
     return path;
 }
 
+// Blaze: reserve the TOC cursor and a separate child lookup hint for long lists.
+static constexpr int longChildList = 64;
+
 template<typename T>
-static int getElementIndex(ldomNode* parent, ldomNode *targetNode, T predicat, int& count)
+static int getElementIndex(ldomNode* parent, ldomNode *targetNode, T predicat, int& count, int first = 0)
 {
-    for ( int i=0; i<parent->getChildCount(); i++ ) {
+    for ( int i=first; i<parent->getChildCount(); i++ ) {
         ldomNode * node = parent->getChildNode( i );
         if( isBoxingNode(node) && targetNode != node ) {
             int index = getElementIndex(node, targetNode, predicat, count);
@@ -12275,7 +12278,7 @@ static int getElementIndex(ldomNode* parent, ldomNode *targetNode, T predicat, i
 }
 
 // Using names, new, without boxing elements, so: normalized
-lString32 ldomXPointer::toStringV2()
+lString32 ldomXPointer::toStringV2( PathCursor * cursor )
 {
     lString32 path;
     if ( isNull() )
@@ -12319,7 +12322,25 @@ lString32 ldomXPointer::toStringV2()
             bool explicitFirstIndex = getDocument()->getDOMVersionRequested() >= 20260812;
             int count = 0;
             ldomNodeIdPredicate predicat(p->getNodeId());
-            int index = getElementIndex(parent, p, predicat, count);
+            // Blaze: resume counting at the previous direct child. Its raw slot
+            // and its ordinal can differ because of other tags and boxing nodes.
+            int first = 0;
+            int child = -1;
+            if ( cursor && parent->getChildCount() >= longChildList
+                    && p->getParentNode() == parent && !isBoxingNode(p) ) {
+                child = p->getNodeIndex();
+                if ( parent == cursor->parent && p->getNodeId() == cursor->tag && child >= cursor->child ) {
+                    first = cursor->child;
+                    count = cursor->before;
+                }
+            }
+            int index = getElementIndex(parent, p, predicat, count, first);
+            if ( child >= 0 && index > 0 ) {
+                cursor->parent = parent;
+                cursor->tag = p->getNodeId();
+                cursor->child = child;
+                cursor->before = index - 1;
+            }
             if ( !explicitFirstIndex && count == 1 ) {
                 // We're first, but see if we have following siblings with the
                 // same element name, so we can have "div[1]" instead of "div"
@@ -20706,12 +20727,18 @@ void ldomNode::destroy()
 // the whole list. This keeps sibling walks linear in long lists.
 static int findChildIndex( const ldomNode * parent, const lInt32 * children, int count, lUInt32 dataIndex )
 {
-    static thread_local const ldomNode * lastParent = NULL;
-    static thread_local int lastIndex = 0;
-    if ( parent == lastParent ) {
-        for ( int i = lastIndex - 1; i <= lastIndex + 1; i++ ) {
+    // Blaze: looking up a short list of ancestors must not displace the
+    // previous paragraph in a long chapter.
+    struct Hint {
+        const ldomNode * parent = NULL;
+        int index = 0;
+    };
+    static thread_local Hint hints[2];
+    Hint & hint = hints[count >= longChildList];
+    if ( parent == hint.parent ) {
+        for ( int i = hint.index - 1; i <= hint.index + 1; i++ ) {
             if ( i >= 0 && i < count && (children[i] & 0xFFFFFFF1) == dataIndex ) {
-                lastIndex = i;
+                hint.index = i;
                 return i;
             }
         }
@@ -20719,8 +20746,8 @@ static int findChildIndex( const ldomNode * parent, const lInt32 * children, int
     for ( int i=0; i<count; i++ ) {
         if ( (children[i] & 0xFFFFFFF1) == dataIndex ) {
             // found
-            lastParent = parent;
-            lastIndex = i;
+            hint.parent = parent;
+            hint.index = i;
             return i;
         }
     }
@@ -24032,10 +24059,10 @@ ldomXPointer LVTocItem::getXPointer()
 }
 
 /// returns position path
-lString32 LVTocItem::getPath()
+lString32 LVTocItem::getPath( ldomXPointer::PathCursor * cursor )
 {
     if ( _path.empty() && !_position.isNull())
-        _path = _position.toString();
+        _path = _position.toString(XPATH_USE_NAMES, cursor);
     return _path;
 }
 

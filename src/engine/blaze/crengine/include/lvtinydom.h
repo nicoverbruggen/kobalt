@@ -1865,18 +1865,25 @@ public:
     /// returns coordinates of pointer inside formatted document
     lvPoint toPoint( bool extended=false ) const;
 //#endif
+    // Blaze: reuse the preceding sibling count during one read-only TOC walk.
+    struct PathCursor {
+        ldomNode * parent = NULL;
+        lUInt16 tag = 0;
+        int child = 0;
+        int before = 0;
+    };
     /// converts to string
-    lString32 toString( XPointerMode mode = XPATH_USE_NAMES) {
+    lString32 toString( XPointerMode mode = XPATH_USE_NAMES, PathCursor * cursor = NULL ) {
         if( XPATH_USE_NAMES==mode ) {
             tinyNodeCollection* doc = (tinyNodeCollection*)_data->getDocument();
             if ( doc != NULL && doc->getDOMVersionRequested() >= DOM_VERSION_WITH_NORMALIZED_XPOINTERS )
-                return toStringV2();
+                return toStringV2(cursor);
             return toStringV1();
         }
         return toStringV2AsIndexes();
     }
     lString32 toStringV1(); // Using names, old, with boxing elements (non-normalized)
-    lString32 toStringV2(); // Using names, new, without boxing elements, so: normalized
+    lString32 toStringV2( PathCursor * cursor = NULL ); // Using names, new, without boxing elements, so: normalized
     lString32 toStringV2AsIndexes(); // Without element names, normalized (not used)
 
     /// returns XPath node text
@@ -2556,7 +2563,7 @@ public:
     /// we'll know the xpointer only later, mostly always the same xpointer as its first child)
     void setXPointer(ldomXPointer xp) { _position = xp; }
     /// returns position path
-    lString32 getPath();
+    lString32 getPath( ldomXPointer::PathCursor * cursor = NULL ); // Blaze: one cursor per TOC walk
     /// returns Y position
     int getY();
     /// returns page number

@@ -410,7 +410,7 @@ void Reader::showSaveError(HostLifecycleController::SaveError error)
     notice->primaryButton()->setFocus();
     for (auto *widget : notice->findChildren<QWidget *>())
         textRefresh(widget);
-    if (!transition)
+    if (!transition || switchSavePrompt)
         showReloadStep();
 }
 

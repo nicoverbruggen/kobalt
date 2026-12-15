@@ -34,7 +34,7 @@ void DesktopTests::startup()
 void DesktopTests::libraryDirectSwitch_data()
 {
     QTest::addColumn<QString>("replacement");
-    for (const auto *name : { "success", "failure", "superseded", "reopen" })
+    for (const auto *name : { "success", "failure", "superseded", "reopen", "reload" })
         QTest::newRow(name) << QString::fromLatin1(name);
 }
 
@@ -69,6 +69,15 @@ void DesktopTests::libraryDirectSwitch()
     const int percent = fixture.state().value("percent").toInt();
     QVERIFY(percent > before);
     const auto position = fixture.state().value("position");
+    auto *frame = fixture.window.findChild<QLabel *>("desktopReloadFrame");
+    QVERIFY(frame);
+    if (replacement == "reload") {
+        auto *size = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
+        QVERIFY(size);
+        size->setCurrentIndex(size->findData(size->currentData().toInt() == 125 ? 100 : 125));
+        QVERIFY(frame->isVisible());
+        QVERIFY(old->reloadRequested());
+    }
     fixture.window.openBook(other);
     if (replacement == "superseded")
         fixture.window.openBook(last);
@@ -87,6 +96,8 @@ void DesktopTests::libraryDirectSwitch()
             button->click();
     });
     QVERIFY(canvas && canvas->isVisible());
+    QVERIFY(!frame->isVisible());
+    QVERIFY(old->updatesEnabled());
     QVERIFY(fixture.click(retry()));
     QTRY_VERIFY(!old);
     if (replacement == "failure") {

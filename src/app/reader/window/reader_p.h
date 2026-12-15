@@ -273,12 +273,9 @@ private:
     // Bookmarks, with the saved words views that cover it.
     QWidget *buildBookmarkList();
     QWidget *buildAnnotationPopover();
-    // Builds a panel as the window's own widgets were built: polished,
-    // themed, at its place in the stacking order and placed.
+    // Polish, theme and stack each panel before sizing them together.
     void attachPanel(const char *operation, QWidget *(Reader::*build)(), QWidget *above);
-    // Gives the built panels, or only `only`, their geometry, as
-    // placeOverlays() does.
-    void placePieces(const QWidget *only = nullptr);
+    void placePieces();
     void buildPinnedBookmarks();
     OverlayPiece<kobalt::DictionaryPanel> dictionaryPanel;
     OverlayPiece<kobalt::LinkPanel> linkPanel;

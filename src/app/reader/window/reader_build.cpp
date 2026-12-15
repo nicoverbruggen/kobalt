@@ -467,6 +467,7 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     attachPanel("reader-panel-bookmarks", &Reader::buildBookmarkList,
                 feedback ? feedback : busyNotice);
     attachPanel("reader-panel-annotation", &Reader::buildAnnotationPopover, nullptr);
+    placePieces();
     ensureAppearance();
     ensureSettings();
     step("panels");
@@ -1448,7 +1449,6 @@ void Reader::attachPanel(const char *operation, QWidget *(Reader::*build)(), QWi
         piece->stackUnder(above);
         piece->setGeometry(geometry);
     }
-    placePieces(piece);
 }
 
 void Reader::ensureAppearance()

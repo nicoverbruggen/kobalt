@@ -1281,25 +1281,24 @@ void Reader::placeOverlays()
         closeSaveError->setGeometry(rect());
 }
 
-void Reader::placePieces(const QWidget *only)
+void Reader::placePieces()
 {
-    const auto placing = [only](const QWidget *piece) { return piece && (!only || piece == only); };
     const auto safe = safeArea();
     // Full-screen views start below the camera band, as the menu does.
     const auto safeRect = rect().adjusted(0, safe.top, 0, -safe.bottom);
-    if (placing(imageViewer.built()))
+    if (imageViewer.built())
         imageViewer->setGeometry(safeRect);
-    if (placing(chapterGraph.built())) {
+    if (chapterGraph.built()) {
         if (navigation)
             chapterGraph->setAvailableHeight(navigation->contentBottom(size())
                                              - navigation->toolbarHeight());
         chapterGraph->resize(width(), chapterGraph->height());
     }
-    if (placing(choices.built()))
+    if (choices.built())
         choices->setGeometry(rect());
-    if (placing(searchPanel.built()))
+    if (searchPanel.built())
         searchPanel->setGeometry(safeRect);
-    if (placing(bookmarkList.built())) {
+    if (bookmarkList.built()) {
         const int bookmarkTop = navigation ? navigation->statusHeight() : 0;
         bookmarkList->setGeometry(0, bookmarkTop, width(),
                                   (navigation ? navigation->contentBottom(size()) : height())

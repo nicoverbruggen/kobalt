@@ -1,41 +1,32 @@
-#include "ui/controls/panel.h"
-#include "ui/controls/buttons/cell_button.h"
 #include "field_chooser.h"
-#include "ui/controls/indicators/battery_indicator.h"
+#include "app/reader/settings/header_footer_style.h"
 #include "app/reader/settings/settings_panel.h"
-#include "app/reader/views/reading_page.h"
+#include "support/strings.h"
+#include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/options/described_option.h"
 #include "ui/controls/options/radio_list.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/rows/list_header.h"
-#include "ui/controls/labels/interface_label.h"
-#include "ui/controls/text.h"
-#include "ui/dialogs/modal_overlay.h"
 #include "ui/dialogs/modal_action.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/dialogs/popup_card.h"
 #include "ui/style/fonts.h"
+#include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
-#include "ui/style/look.h"
+#include "ui/style/scale.h"
 #include "ui/style/theme.h"
-#include "support/percentage_text.h"
-#include "ui/style/qt_font.h"
-#include "support/strings.h"
-
+#include <QCheckBox>
+#include <QLabel>
 #include <QPainter>
-#include <QResizeEvent>
-#include <QtMath>
+#include <QPalette>
+#include <QPushButton>
 #include <QVBoxLayout>
-
-#include "app/reader/settings/header_footer_style.h"
 
 namespace kobalt::reader {
 namespace metrics = ui::metrics;
 namespace headerFooterMetrics = metrics::headerFooter;
-using headerfooter::Content;
 using headerfooter::Field;
-using headerfooter::Layout;
-using headerfooter::Preset;
-using ui::px;
 
 namespace {
 // The bar that takes the place of the header's action row, as in Chapters:

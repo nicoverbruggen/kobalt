@@ -1,68 +1,34 @@
-#include "ui/controls/panel.h"
 #include "activity_view.h"
 #include "activity_calendar.h"
-#include "app/reader/activity/charts/week_bars.h"
-#include "app/reader/activity/charts/hour_bars.h"
-#include "app/reader/activity/charts/badges.h"
-#include "app/reader/activity/charts/book_chart.h"
-#include "activity_page.h"
 #include "activity_style.h"
-#include "stats_cell.h"
-#include "platform/api/display_refresh.h"
-#include "support/percentage_text.h"
+#include "pages/activity_book_page.h"
+#include "pages/activity_books.h"
+#include "pages/activity_milestones.h"
+#include "pages/activity_overview.h"
+#include "pages/activity_records_page.h"
+#include "reading/reading_activity.h"
 #include "support/strings.h"
-#include "ui/controls/buttons/button.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/icons.h"
-#include "ui/controls/page_heading.h"
-#include "ui/controls/paging.h"
-#include "ui/controls/rows/list_header.h"
 #include "ui/controls/labels/interface_label.h"
+#include "ui/controls/page_heading.h"
+#include "ui/controls/panel.h"
 #include "ui/style/fonts.h"
+#include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
-#include "ui/style/look.h"
-#include "ui/style/theme.h"
-#include <QUrl>
-#include <QDateTime>
+#include <QDate>
+#include <QHash>
 #include <QLocale>
-#include <QMap>
-#include <QPainter>
-#include <QRegularExpression>
-#include <QResizeEvent>
-#include <QSet>
-#include <algorithm>
-#include "app/reader/activity/pages/activity_overview.h"
-#include "app/reader/activity/pages/activity_books.h"
-#include "app/reader/activity/pages/activity_records_page.h"
-#include "app/reader/activity/pages/activity_milestones.h"
-#include "app/reader/activity/pages/activity_book_page.h"
-#include "app/reader/activity/pages/activity_page_layout.h"
+#include <QPushButton>
+#include <QStringList>
+#include <QUrl>
+#include <utility>
 
 namespace kobalt {
 namespace chrome = ui::metrics::chrome;
-namespace chapters = ui::metrics::chapters;
-namespace sizes = ui::metrics::activity;
 
-using activity_ui::Badges;
-using activity_ui::BookChart;
-using activity_ui::day;
-using activity_ui::drawCaption;
-using activity_ui::drawText;
-using activity_ui::duration;
 using activity_ui::english;
-using activity_ui::hour;
-using activity_ui::HourBars;
-using activity_ui::levelColor;
-using activity_ui::minute;
-using activity_ui::plural;
-using activity_ui::WeekBars;
-
-using activity_ui::authorCaption;
-using activity_ui::clock;
-using activity_ui::drawFigure;
-using activity_ui::prepareRows;
-using activity_ui::rowHeight;
 
 ActivityView::ActivityView(QWidget *parent, bool colorDisplay) : ui::Panel(parent)
 {

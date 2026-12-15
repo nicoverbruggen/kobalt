@@ -1,22 +1,13 @@
 #pragma once
-#include "ui/controls/buttons/button.h"
-#include "ui/controls/buttons/cell_button.h"
-#include "ui/controls/panel.h"
-#include "reading/header_footer.h"
 #include "app/reader/views/reading_page.h"
+#include "reading/header_footer.h"
+#include <QSize>
 #include <QVector>
+#include <QWidget>
 #include <array>
 #include <functional>
 
-namespace kobalt::ui {
-class DescribedOption;
-class ListHeader;
-class RadioList;
-class PagerBar;
-class ModalOverlay;
-} // namespace kobalt::ui
-class QLabel;
-class QVBoxLayout;
+class QPushButton;
 
 namespace kobalt::reader {
 using SlotContents = std::array<headerfooter::Content, headerfooter::slotCount>;

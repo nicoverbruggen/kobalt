@@ -1,38 +1,22 @@
-#include "ui/controls/buttons/button.h"
 #include "preset_card.h"
-#include "ui/controls/indicators/battery_indicator.h"
-#include "app/reader/settings/settings_panel.h"
-#include "app/reader/views/reading_page.h"
-#include "ui/controls/icons.h"
-#include "ui/controls/options/described_option.h"
-#include "ui/controls/options/radio_list.h"
-#include "ui/controls/paging.h"
-#include "ui/controls/rows/list_header.h"
-#include "ui/controls/labels/interface_label.h"
-#include "ui/controls/text.h"
-#include "ui/dialogs/modal_overlay.h"
-#include "ui/dialogs/modal_action.h"
-#include "ui/style/fonts.h"
-#include "ui/style/private_text.h"
-#include "ui/style/look.h"
-#include "ui/style/theme.h"
-#include "support/percentage_text.h"
-#include "ui/style/qt_font.h"
+#include "reading/header_footer.h"
 #include "support/strings.h"
-
+#include "ui/style/fonts.h"
+#include "ui/style/metrics.h"
+#include "ui/style/private_text.h"
+#include "ui/style/theme.h"
+#include <QFont>
 #include <QPainter>
-#include <QResizeEvent>
-#include <QtMath>
-#include <QVBoxLayout>
+#include <QPalette>
+#include <QRect>
+#include <QSizePolicy>
 
 namespace kobalt::reader {
 namespace metrics = ui::metrics;
 namespace headerFooterMetrics = metrics::headerFooter;
-using headerfooter::Content;
 using headerfooter::Field;
 using headerfooter::Layout;
 using headerfooter::Preset;
-using ui::px;
 
 namespace {
 // How much of a miniature's width a field takes, as a short or long dash.

@@ -1,22 +1,7 @@
 #pragma once
+#include "settings/header_footer_layout.h"
 #include "ui/controls/buttons/button.h"
-#include "ui/controls/buttons/cell_button.h"
-#include "ui/controls/panel.h"
-#include "reading/header_footer.h"
-#include "app/reader/views/reading_page.h"
-#include <QVector>
-#include <array>
-#include <functional>
-
-namespace kobalt::ui {
-class DescribedOption;
-class ListHeader;
-class RadioList;
-class PagerBar;
-class ModalOverlay;
-} // namespace kobalt::ui
-class QLabel;
-class QVBoxLayout;
+#include <QSize>
 
 namespace kobalt::reader {
 // A preset as a miniature page with its name below. A selected card has a

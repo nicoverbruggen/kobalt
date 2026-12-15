@@ -1,7 +1,9 @@
 #pragma once
 #include "reading/header_footer.h"
 #include "ui/style/private_text.h"
+
 class QLabel;
+class QWidget;
 
 namespace kobalt::reader {
 constexpr auto stripDigits = ui::TextDigits::Tabular;

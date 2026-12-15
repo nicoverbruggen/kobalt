@@ -1,25 +1,19 @@
 #pragma once
-#include "ui/controls/buttons/button.h"
-#include "ui/controls/buttons/cell_button.h"
+#include "text_preset_view.h"
 #include "ui/controls/panel.h"
-#include "ui/style/font_preview.h"
-
 #include <QHash>
 #include <QImage>
-#include <QTimer>
+#include <QSize>
+#include <QStringList>
 #include <QVector>
 #include <functional>
 
 class QLabel;
 
 namespace kobalt::ui {
-class CellButton;
 class ListHeader;
 class PagerBar;
-struct ThemeColors;
 } // namespace kobalt::ui
-
-#include "text_preset_view.h"
 
 namespace kobalt::reader {
 // All presets: a full-screen grid of large previews, six to a page or three

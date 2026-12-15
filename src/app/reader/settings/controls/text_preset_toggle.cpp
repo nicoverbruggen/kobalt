@@ -1,25 +1,18 @@
-#include "ui/controls/buttons/button.h"
 #include "text_preset_toggle.h"
-
-#include "support/reading_density.h"
 #include "support/strings.h"
 #include "ui/controls/icons.h"
-#include "ui/controls/page_heading.h"
-#include "ui/controls/paging.h"
 #include "ui/controls/rows/list_header.h"
-#include "ui/controls/text.h"
 #include "ui/style/fonts.h"
+#include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include "ui/style/scale.h"
-#include "ui/style/look.h"
 #include "ui/style/theme.h"
-
-#include <QEvent>
-#include <QHBoxLayout>
-#include <QMouseEvent>
+#include <QFont>
+#include <QLabel>
 #include <QPainter>
-#include <QVBoxLayout>
+#include <QRect>
+#include <QSizePolicy>
 
 namespace kobalt::reader {
 namespace metrics = ui::metrics;

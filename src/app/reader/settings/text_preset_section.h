@@ -1,27 +1,15 @@
 #pragma once
+#include "controls/text_preset_card.h"
+#include "controls/text_preset_toggle.h"
+#include "text_preset_view.h"
 #include "ui/controls/buttons/button.h"
-#include "ui/controls/buttons/cell_button.h"
-#include "ui/controls/panel.h"
-#include "ui/style/font_preview.h"
-
-#include <QHash>
-#include <QImage>
-#include <QTimer>
 #include <QVector>
+#include <QWidget>
 #include <functional>
 
-class QLabel;
-
 namespace kobalt::ui {
-class CellButton;
 class ListHeader;
-class PagerBar;
-struct ThemeColors;
 } // namespace kobalt::ui
-
-#include "text_preset_view.h"
-#include "app/reader/settings/controls/text_preset_toggle.h"
-#include "app/reader/settings/controls/text_preset_card.h"
 
 namespace kobalt::reader {
 // The top of the Text panel: the Text presets bar, and when open, the cards

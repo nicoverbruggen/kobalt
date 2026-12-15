@@ -1,22 +1,19 @@
 #pragma once
-#include "ui/controls/buttons/button.h"
-#include "ui/controls/buttons/cell_button.h"
-#include "ui/controls/panel.h"
 #include "reading/header_footer.h"
-#include "app/reader/views/reading_page.h"
+#include "ui/controls/panel.h"
 #include <QVector>
-#include <array>
 #include <functional>
+
+class QLabel;
+class QPushButton;
 
 namespace kobalt::ui {
 class DescribedOption;
 class ListHeader;
-class RadioList;
-class PagerBar;
 class ModalOverlay;
+class PagerBar;
+class RadioList;
 } // namespace kobalt::ui
-class QLabel;
-class QVBoxLayout;
 
 namespace kobalt::reader {
 // One slot's choices, from Nothing to Time left in book, each with what it

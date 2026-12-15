@@ -64,6 +64,22 @@ The reader once checked Nickel's state every 250 ms. That poll is gone; the minu
 
 Closing, sleep, USB and shutdown wait for pending saves without a poll. Each save reports its end with `saves::settled()` (`src/support/save_wait.h`): the profile writer thread after each write, the bookmark and annotation saves, the book's activity and appearance saves, the annotation export and, on Kobo, the reading-time save on Nickel's event thread. The waiting step then checks its own condition again, from the event loop. A `SaveWait` also has one fallback timer of one second (`saveWaitFallback`). It runs the same check, so a save that does not report delays the step but cannot stall it. No timer runs while nothing waits.
 
+### Battery use on Kobo
+
+The Kobo coordinator tracks battery use while Nickel runs, even on Home with Debug mode off. Home and the reader share one gauge reading per battery or plug notification. It also reads the gauge at startup, on wake, on USB export and return, on shutdown and when the user checks Battery information. The history reply reuses the reading from the screen refresh unless the archive and the reading fall in different UTC hours. Screen changes and sleep entry use the last reading. Tracking adds no timer, page turn work, standby callback or reason to keep the device awake.
+
+- Kobalt includes its reader, settings and standalone Library. The existing application event filter follows Nickel's show and hide events after a single startup check. It recognizes Home screen (`HomePageView`), Built-in reader (`ReadingView`) and Store (`WebStoreView`, `StoreView` or `DiscoverView`) by class or object name. Other covers the remaining Nickel screens, including unrecognized views on different firmware. Sleep covers the whole sleep screen interval, including time suspended.
+- The graph keeps the last 256 changes in a fixed buffer in memory. It records battery level changes while awake, power transitions and the start and end of sleep. Repeated notifications at the same level add no points. The graph starts again when Nickel restarts. Kobalt saves the corresponding observations to [battery history](storage.md#battery-history) in batches.
+- The first valid awake reading sets a baseline. Kobalt checks for unsaved changes on battery and power notifications, activity changes (including book close), the existing reader progress check, wake and return from USB. Activity changes and progress checks reuse the last battery level.
+- A batch is due after 15 minutes, even at the same percentage. A failed attempt or a switch from battery to external power shortens this to five minutes. Time since the baseline or last attempt includes sleep. Only an awake event can start a batch. No alarm runs when a batch becomes due. A normal shutdown or reboot can save sooner within the existing shutdown deadline.
+- One worker handles saves and requests from Battery information. It has no idle timeout or standby blocker. Saves have no completion callback. Sleep and USB cancel queued work. Sleep does not wait for a read or a write. USB waits for open storage handles to close before export. The updater waits for an active battery transaction before it copies the profile.
+- A commit covers only the observations in its snapshot. Later changes stay in memory, as do changes from failed saves. A crash can lose changes since the last commit. If more than 256 graph changes accumulate between saves, only the most recent 256 samples survive in memory. Activity totals and hourly history are independent of this limit.
+- Standby counts the difference between elapsed time on `CLOCK_BOOTTIME` and `CLOCK_MONOTONIC` outside sleep. Differences of one millisecond or less count as rounding.
+- Nickel reports whole percentage points. Kobalt assigns a drop to one activity if it accounts for at least 95% of the time since the previous drop or initial reading. Otherwise the drop goes to Mixed use. A temporary rise on battery power does not count again when the level falls.
+- Charging includes time on external power at full charge. During USB export, Kobalt keeps tracking confirmed charging in memory until unplug or remount. If Nickel does not report external power, the graph shows a gap. Kobalt excludes changes across power transitions, missing readings, invalid clocks and USB storage export from drain estimates.
+- On the next event, Kobalt splits observed time on battery across UTC hours in a fixed buffer. It spreads each drop over the time since the previous drop. If the wall clock moves backwards or differs from elapsed time by more than two seconds, Kobalt skips that interval in the hourly history. A drop that spans the correction still counts towards activity totals but does not affect the hourly drain. Kobalt combines parts of the same UTC hour across restarts and limits each estimate to the hours and minutes in its window. No work runs at the hour boundary.
+- To estimate the reading time within the remaining charge, Kobalt multiplies the projected runtime by the share of observed time with a book open in Kobalt or the built-in reader. This includes standby between page turns and excludes sleep, charging and time in Kobalt's reading menu. The activity lists still count standby separately.
+
 ## What a page turn does not do
 
 A page turn paints the new page and then lets the rest follow from the event loop. That second pass leaves out work whose result nothing shows:
@@ -173,12 +189,13 @@ Writing to storage costs power and time on a Kobo, most on devices with an SD ca
 | What | When | How |
 | --- | --- | --- |
 | Reading position, reading history, reading speed (`kobalt.sqlite`) | A batch after page turns, at most once every 5 minutes (once a minute at 5% battery or less). Unchanged rows are skipped. | Profile writer thread, `synchronous=NORMAL` |
+| Battery history (`battery.sqlite`) | On [existing power events](#battery-use-on-kobo) when a batch is due | Separate battery worker |
 | Bookmarks, highlights and notes (`kobalt.sqlite`) | At each edit | Profile writer thread, `synchronous=NORMAL` |
 | Reader settings (`settings.json`) | When a setting or the appearance changes | `QSaveFile`, profile writer thread |
 | Diagnostic log (`diagnostics/events.jsonl`) | In normal mode, as in release builds, a page turn adds nothing; only failed renders and failed page animations are logged. Verbose mode adds per-turn timing lines. Routine lines are appended 30 seconds after the last one, at most 60 seconds after the first. Warnings, errors and verbose mode use 1 and 5 seconds. | Diagnostic thread, no sync unless the batch has a warning or error |
 | Nickel's database | Nothing on a page turn; Nickel's `pageTurned` event stays in Nickel's memory | |
 
-While the reader sits idle, Kobalt writes nothing to its database or settings files. Only diagnostic events, if any, are appended.
+While the reader sits idle, Kobalt leaves `kobalt.sqlite` and settings files alone. Diagnostic events and battery notifications can still produce writes.
 
 ### At lifecycle boundaries
 
@@ -188,6 +205,7 @@ While the reader sits idle, Kobalt writes nothing to its database or settings fi
 | Sleep | A durable checkpoint of book state, speed, history and layout (`synchronous=FULL`), the reading history, Nickel's progress (skipped when the position is unchanged; on firmware 4 it includes the current KEPUB chapter's row) and reading time, the diagnostic log with a sync, and a passive WAL checkpoint |
 | Close, USB and power-off | The same as sleep, plus the sleep-screen image (`cache/sleep-screen.png`), the CREngine document cache (`.cache/*.cr3`) when it is missing or stale, and closing `kobalt.sqlite` with `wal_checkpoint(TRUNCATE)` and `journal_mode=DELETE`. Close also writes the book's recent-book row in Nickel's `Activity` table; see [Sync data](sync-data.md) |
 | At 5% battery or less, before standby | A durable batch and a passive checkpoint |
+| Power-off or reboot | After closing `kobalt.sqlite`, the profile writer saves the last battery batch to `battery.sqlite`. The shutdown deadline still applies. |
 
 ### SQLite settings
 

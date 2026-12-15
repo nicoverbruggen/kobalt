@@ -485,6 +485,12 @@ Geometry geometry(ControlIcon icon, bool sideButtons)
         path.cubicTo(159.1, 160.03, 161.58, 167.41, 166.53, 172.24);
         path.cubicTo(171.49, 177.08, 177.89, 179.5, 185.75, 179.5);
         path.closeSubpath();
+    } else if (icon == ControlIcon::Battery) {
+        result.stroke = 4;
+        path.addRoundedRect(QRectF(5, 17, 47, 30), 4, 4);
+        line(59, 27, 59, 37);
+        for (int x : { 14, 23, 32 })
+            line(x, 25, x, 39);
     } else if (icon == ControlIcon::DeviceRotate) {
         result.canvas = 256;
         result.filled = true;
@@ -1268,9 +1274,10 @@ QIcon controlIcon(ControlIcon icon, QColor color, bool sideButtons)
             && icon != ControlIcon::WordsSaved && icon != ControlIcon::DeviceRotate
             && icon != ControlIcon::ZoomIn && icon != ControlIcon::ZoomOut
             && icon != ControlIcon::LockOpen && icon != ControlIcon::Camera
-            && icon != ControlIcon::Power && icon != ControlIcon::ExpandPanel
-            && icon != ControlIcon::CollapsePanel && icon != ControlIcon::WikipediaSearch
-            && icon != ControlIcon::BoldSquare && icon != ControlIcon::SearchOptions
+            && icon != ControlIcon::Power && icon != ControlIcon::Battery
+            && icon != ControlIcon::ExpandPanel && icon != ControlIcon::CollapsePanel
+            && icon != ControlIcon::WikipediaSearch && icon != ControlIcon::BoldSquare
+            && icon != ControlIcon::SearchOptions
             && (icon < ControlIcon::Lotus || icon > ControlIcon::Gauge)
             && (icon < ControlIcon::SearchChapter || icon > ControlIcon::SearchAfter)
             && (icon < ControlIcon::ClockCountdown || icon > ControlIcon::TextTSlash)

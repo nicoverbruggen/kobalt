@@ -1282,6 +1282,65 @@
 "debug.cores_value" = "%1 of %2 online";
 "debug.storage" = "Free storage";
 "debug.storage_value" = "%1 free, caches %2";
+"settings.battery_information" = "Battery information";
+"settings.battery_information_description" = "See what uses your battery and how long it might last.";
+"debug.battery_since_start" = "Since startup";
+"debug.battery_since_unplug" = "Since unplugging";
+"debug.battery_history" = "Overall battery usage";
+"debug.battery_timeline" = "Battery use over time";
+"debug.battery_now" = "Now";
+/* Argument: elapsed time */
+"debug.battery_ago" = "%1 ago";
+"debug.battery_used" = "Used";
+"debug.battery_per_hour" = "Per hour";
+"debug.battery_home" = "Home screen";
+"debug.battery_builtin" = "Built-in reader";
+"debug.battery_store" = "Store";
+"debug.battery_other" = "Other";
+"debug.battery_estimates" = "Battery estimates";
+"debug.battery_estimate_intro" = "If you use your Kobo like you did over the last…";
+"debug.battery_observed" = "On battery";
+/* Average daily battery drain. Argument: %1 percentage */
+"debug.battery_daily" = "%1 per day";
+/* Remaining time on this charge. Argument: %1 duration */
+"debug.battery_left" = "%1 left";
+/* Reading time within the remaining charge. Argument: %1 duration */
+"debug.battery_reading_left" = "%1 of reading";
+"debug.battery_day" = "48 hours";
+"debug.battery_week" = "7 days";
+"debug.battery_month" = "30 days";
+/* Forecast detail title. Argument: %1 time period */
+"debug.battery_period" = "Last %1";
+/* Days and hours of battery use. Arguments: %1, %2 */
+"debug.battery_days" = "%1d %2h";
+/* Hours of battery use. Argument: %1 hours */
+"debug.battery_hours" = "%1h";
+"debug.battery_standby" = "Standby";
+"debug.battery_sleep" = "Sleep";
+"debug.battery_mixed" = "Mixed use";
+"debug.battery_empty" = "Waiting for more readings";
+"debug.battery_kobalt_detail" = "Time spent in Kobalt, including its reader, Library and settings. Standby and sleep count separately.";
+"debug.battery_home_detail" = "Time on your Kobo's Home screen, including time spent browsing recent books and recommendations.";
+"debug.battery_builtin_detail" = "Time in Kobo's built-in reader. Books you open with Kobalt count under Kobalt.";
+"debug.battery_store_detail" = "Time browsing the Kobo Store or Discover. If Kobalt can't identify a store screen, it counts under Other.";
+"debug.battery_other_detail" = "Time in other parts of Kobo's interface, such as My Books and Settings. This also includes screens Kobalt can't identify.";
+"debug.battery_standby_detail" = "Your Kobo can pause between page turns while the page stays visible. One clock keeps running and another pauses. Kobalt compares them the next time it gets a reading, without waking your Kobo.";
+"debug.battery_sleep_detail" = "Time from entering the sleep screen until waking up. This includes any standby during sleep, so it only counts once.";
+"debug.battery_mixed_detail" = "Kobo reports whole percentages. If no single activity accounts for at least 95% of the time between drops, Kobalt counts the drop here. The time still counts under each activity.";
+/* Arguments: %1 time period, %2 total time left, %3 reading time */
+"debug.battery_estimate_detail" = "If you use your Kobo like you did over the last %1, you have about %2 left. That includes %3 of reading.";
+/* Arguments: %1 time period, %2 total time left */
+"debug.battery_runtime_detail" = "If you use your Kobo like you did over the last %1, you have about %2 left. Kobalt needs more reading time to estimate how much of that you'll spend reading.";
+"debug.battery_estimate_empty" = "Not enough time has elapsed for accurate estimates.";
+"debug.battery_reading_detail" = "Reading includes time with a book open in either reader, even during standby between page turns. Sleep and charging don't count as reading.";
+/* Arguments: %1 duration on battery, %2 average percentage per day */
+"debug.battery_observations" = "%1 on battery · %2 per day";
+"debug.battery_overall" = "Overall";
+"debug.battery_previous" = "Previous sessions";
+/* Battery use in one period. Arguments: %1 period, %2 percentage, %3 duration */
+"debug.battery_period_usage" = "%1 · %2 used in %3";
+/* Battery use without an activity duration. Arguments: %1 period, %2 percentage */
+"debug.battery_period_drop" = "%1 · %2 used";
 "debug.unknown" = "Unknown";
 "debug.section_radios" = "Simulated radios";
 "debug.radio_host" = "Radio host";

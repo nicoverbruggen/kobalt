@@ -388,8 +388,10 @@ private slots:
         profilePath = profile.path();
         kobalt::NativeLifecycle lifecycle(nullptr);
         QVERIFY(lifecycle.connected());
-        lifecycle.prepareShutdown = [](kobalt::NativeLifecycle::Shutdown, std::function<void()>) {
-        };
+        lifecycle.prepareShutdown = [](kobalt::NativeLifecycle::Shutdown,
+                                       std::function<void()> ready) { ready(); };
+        std::atomic_int saves{ 0 };
+        lifecycle.saveBatteryHistory = [&](const std::atomic_bool &) { ++saves; };
         QSemaphore started, release;
         std::atomic_bool timedOut{ false };
         kobalt::storage::RecordWriter writer;
@@ -414,6 +416,8 @@ private slots:
         const bool workStillActive = !writer.idle();
         release.release();
         QVERIFY(writer.flush(5000));
+        QVERIFY(kobalt::storage::drainWriterThread());
+        QCOMPARE(saves.load(), 0);
         QVERIFY(!timedOut);
         QVERIFY2(workStillActive, "The deadline waited for the running write");
         QVERIFY(!kobalt::storage::profileTransaction(profilePath,

@@ -604,8 +604,59 @@ void HomeSleepScreen::persistPowerOff(const QString &identity)
     shutdownBackdrop = {};
 }
 
+BatteryTracker::State HomeSleepScreen::activity() const
+{
+    using State = BatteryTracker::State;
+    if (readerView)
+        return State::BuiltIn;
+    if (storeView)
+        return State::Store;
+    return homeView ? State::Home : State::Other;
+}
+
+void HomeSleepScreen::trackView(QWidget *widget, bool visible)
+{
+    const auto previous = activity();
+    if (!visible) {
+        if (readerView == widget)
+            readerView.clear();
+        if (homeView == widget)
+            homeView.clear();
+        if (storeView == widget)
+            storeView.clear();
+    } else {
+        const auto object = widget->objectName();
+        const auto matches = [&](const char *name) {
+            return widget->inherits(name) || object == QLatin1String(name);
+        };
+        if (matches("ReadingView"))
+            readerView = widget;
+        else if (matches("HomePageView"))
+            homeView = widget;
+        else if (matches("WebStoreView") || matches("StoreView") || matches("DiscoverView"))
+            storeView = widget;
+    }
+    if (activityChanged && previous != activity())
+        activityChanged();
+}
+
+void HomeSleepScreen::observeActivity(std::function<void()> changed)
+{
+    // Seed once if Nickel already has a page open. Follow its own view events
+    // thereafter, without querying a controller or polling the widget tree.
+    for (auto *window : QApplication::topLevelWidgets())
+        if (window->isVisible() && window->inherits("MainWindowView"))
+            for (auto *view : window->findChildren<QWidget *>())
+                if (view->isVisible())
+                    trackView(view, true);
+    activityChanged = std::move(changed);
+}
+
 bool HomeSleepScreen::eventFilter(QObject *object, QEvent *event)
 {
+    if (activityChanged && (event->type() == QEvent::Show || event->type() == QEvent::Hide)
+        && object->isWidgetType())
+        trackView(static_cast<QWidget *>(object), event->type() == QEvent::Show);
     if (poweredOff && event->type() == QEvent::Show && object->inherits("AbstractPowerView"))
         present();
     return false;
@@ -694,9 +745,13 @@ void HomeSleepScreen::clearFrame()
 
 void HomeSleepScreen::updateBattery()
 {
-    if (snapshot.image.isNull() || poweredOff)
+    if (poweredOff || (snapshot.image.isNull() && !batteryChanged))
         return;
     const auto battery = nativeReaderBattery();
+    if (batteryChanged)
+        batteryChanged(battery);
+    if (snapshot.image.isNull())
+        return;
     // The sleep screen only shows the percentage while charging or fully charged.
     if (battery.charging == paintedBattery.charging
         && battery.fullyCharged == paintedBattery.fullyCharged

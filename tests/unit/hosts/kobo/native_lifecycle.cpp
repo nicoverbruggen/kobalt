@@ -1,6 +1,8 @@
 #include "hosts/kobo/common/last_boot.h"
 #include "hosts/kobo/common/startup_recovery.h"
 #include "hosts/kobo/common/native_lifecycle.h"
+#include "hosts/kobo/common/native_ui.h"
+#include "hosts/kobo/common/reader_environment.h"
 #include "hosts/kobo/common/standby_input.h"
 #include "engine/engine_activity.h"
 #include "storage/profile_database.h"
@@ -21,14 +23,83 @@ extern "C" void kobalt_power_off(void *, bool);
 #include <QFileInfo>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QSemaphore>
 #include <QSqlQuery>
 #include <QVector>
 #include <atomic>
 #include <memory>
 #include <new>
+#include <thread>
 
 // Nickel's exported managers and signals, resolved by the production adapter.
+class PlugManager : public QObject
+{
+    Q_OBJECT
+public:
+    static PlugManager *sharedInstance();
+signals:
+    void plugged();
+    void unplugged();
+    void ac_plugged();
+    void ac_unplugged();
+};
+
+PlugManager *PlugManager::sharedInstance()
+{
+    static PlugManager plug;
+    return &plug;
+}
+
+struct HardwareInterface
+{
+    bool isCharging();
+};
+
+bool HardwareInterface::isCharging()
+{
+    return false;
+}
+
+struct HardwareFactory
+{
+    static QObject *sharedInstance();
+};
+
+static int gaugeQueries;
+
+QObject *HardwareFactory::sharedInstance()
+{
+    ++gaugeQueries;
+    return nullptr;
+}
+
+static void sharedBatteryNotification()
+{
+    QObject home;
+    auto *plug = PlugManager::sharedInstance();
+    int delivered = 0;
+    const auto read = [&] {
+        ++delivered;
+        kobalt::nativeReaderBattery();
+    };
+    kobalt::observeNativeBattery(&home, read);
+    {
+        QObject reader;
+        kobalt::observeNativeBattery(&reader, read);
+        gaugeQueries = 0;
+        emit plug->plugged();
+        require(!delivered, "Read before Nickel finished the plug notification");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        require(delivered == 2 && gaugeQueries == 1, "Duplicate battery gauge read");
+    }
+    emit plug->unplugged();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    require(delivered == 3 && gaugeQueries == 2, "Unplug lost or delivered to a closed reader");
+    kobalt::nativeReaderBattery();
+    require(gaugeQueries == 3, "A manual read reused an obsolete notification");
+}
+
 class N3PowerWorkflowManager : public QObject
 {
     Q_OBJECT
@@ -212,6 +283,7 @@ static void lastSuccessfulBoot()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    sharedBatteryNotification();
     lastSuccessfulBoot();
     QTemporaryDir root;
     profile = root.path();
@@ -303,10 +375,16 @@ int main(int argc, char **argv)
     require(observedPower.value("standby_request").toBool()
                     && observedPower.value("standby_resume").toBool(),
             "Standby signal capabilities were not recorded");
+    int samples = 0;
+    lifecycle.batterySnapshot = [&](QJsonObject &fields) {
+        ++samples;
+        fields["battery_usage"] = samples;
+    };
     emit standby->aboutToSuspend(nullptr);
     kobalt_suspend_device(standby, QStringLiteral("123"));
     kobalt_suspend_device_with_alarm(standby, QStringLiteral("123"));
     emit standby->resumed();
+    require(samples == 0, "Standby must not sample the battery");
     require(requested == 1 && resumed == 1 && suspendStarts == 2 && suspendEnds == 2,
             "Standby transitions or paired suspend operation records were lost");
     kobalt::setDiagnosticObserver({});
@@ -318,6 +396,68 @@ int main(int argc, char **argv)
     require(!kobalt::NativeLifecycle::canSuspend(), "Standby interrupted an opening book");
     opening = false;
     require(kobalt::NativeLifecycle::canSuspend(), "A finished opening kept the device awake");
+
+    // A slow battery commit can suspend with the device. Only USB export
+    // must wait for the worker to close its database handle.
+    {
+        using kobalt::nickel::ReaderEnvironment;
+        QSemaphore entered, release;
+        std::thread worker([&] {
+            require(ReaderEnvironment::tryBatteryStorageWork([&] {
+                        entered.release();
+                        return release.tryAcquire(1, 5000);
+                    }),
+                    "Battery work stalled or could not start");
+        });
+        require(entered.tryAcquire(1, 5000), "No battery storage permit");
+        require(kobalt::NativeLifecycle::canSuspend(), "Battery storage refused standby");
+        QEventLoop delivered;
+        bool ready = false;
+        ReaderEnvironment::afterStockStorageWork([&] {
+            ready = true;
+            delivered.quit();
+        });
+        require(!ready, "USB exported storage with an open battery handle");
+        release.release();
+        worker.join();
+        QTimer::singleShot(5000, &delivered, &QEventLoop::quit);
+        delivered.exec();
+        require(ready, "USB did not resume after battery storage closed");
+    }
+
+    // The updater must drain an admitted battery transaction and prevent
+    // another one until the rollback snapshot is complete.
+    {
+        using kobalt::nickel::ReaderEnvironment;
+        QSemaphore writing, finishWrite, starting, copying, finishCopy;
+        std::atomic_bool active{ false };
+        std::thread writer([&] {
+            require(ReaderEnvironment::tryBatteryStorageWork([&] {
+                        active = true;
+                        writing.release();
+                        const bool done = finishWrite.tryAcquire(1, 5000);
+                        active = false;
+                        return done;
+                    }),
+                    "Battery transaction did not finish");
+        });
+        require(writing.tryAcquire(1, 5000), "No battery transaction");
+        std::thread backup([&] {
+            starting.release();
+            const auto lock = ReaderEnvironment::lockForProfileCopy();
+            require(!active, "Update copied an active battery transaction");
+            copying.release();
+            require(finishCopy.tryAcquire(1, 5000), "Update did not release profile");
+        });
+        require(starting.tryAcquire(1, 5000), "Update worker failed to start");
+        finishWrite.release();
+        require(copying.tryAcquire(1, 5000), "Backup failed to drain battery work");
+        require(!ReaderEnvironment::tryBatteryStorageWork([] { return true; }),
+                "Battery job started during rollback backup");
+        finishCopy.release();
+        writer.join();
+        backup.join();
+    }
 
     {
         QList<QJsonObject> events;
@@ -393,6 +533,7 @@ int main(int argc, char **argv)
     }
 
     auto *power = N3PowerWorkflowManager::sharedInstance();
+    require(samples == 0, "A standby check or refusal sampled the battery");
     int sleepHandoffs = 0;
     lifecycle.sleepViewReady = [&] { ++sleepHandoffs; };
     const auto wake = [&] {
@@ -468,6 +609,14 @@ int main(int argc, char **argv)
     // The sleep-screen transition precedes the separate hardware suspend gate.
     {
         auto save = std::make_unique<kobalt::EngineDrain>();
+        const auto previousSamples = samples;
+        int snapshots = 0;
+        kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
+            const auto name = event.value("event").toString();
+            if ((name == "sleep-start" || name == "sleep-end")
+                && event.value("battery_usage").toInt() > previousSamples)
+                ++snapshots;
+        });
         power->asleep = power->visible = true;
         emit power->aboutToSleep();
         QCoreApplication::processEvents();
@@ -477,6 +626,9 @@ int main(int argc, char **argv)
         save.reset();
         require(kobalt::NativeLifecycle::canSuspend(), "Finished save held sleep awake");
         wake();
+        require(samples == previousSamples + 2, "Expected one sample on sleep and one on wake");
+        kobalt::setDiagnosticObserver({});
+        require(snapshots == 2, "Battery readings were missing from sleep diagnostics");
     }
     // A failed reader save can wait in memory only while Nickel owns sleep.
     {
@@ -790,6 +942,14 @@ int main(int argc, char **argv)
     require(enteredSnapshot.tryAcquire(1, 5000), "Snapshot did not start");
     kobalt::NativeLifecycle::interceptUsb(usb);
     const auto abandoned = drains.takeLast();
+    std::atomic_int saves{ 0 };
+    int reportedSaves = -1;
+    lifecycle.batteryWriteStats = [&](QJsonObject &) { reportedSaves = saves.load(); };
+    lifecycle.saveBatteryHistory = [&](const std::atomic_bool &) {
+        require(QThread::currentThread() != QCoreApplication::instance()->thread(),
+                "Battery history blocked the GUI thread");
+        ++saves;
+    };
     lifecycle.prepareShutdown = [](kobalt::NativeLifecycle::Shutdown, std::function<void()> ready) {
         ready();
     };
@@ -798,6 +958,7 @@ int main(int argc, char **argv)
     power->visible = true;
     kobalt_power_off(power, false);
     require(!shutdowns, "Power-off interrupted snapshot storage");
+    require(saves == 0, "Battery history ran before the shutdown drain");
     kobalt::NativeLifecycle::disconnected();
     abandoned();
     require(!shutdowns, "An abandoned USB completion continued power-off");
@@ -814,6 +975,8 @@ int main(int argc, char **argv)
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     require(sleepHandoffs == 3, "A queued sleep handoff crossed power-off");
     require(shutdowns == 1 && !available(), "USB cancellation reopened storage during shutdown");
+    require(saves == 1, "Shutdown did not save battery history once");
+    require(reportedSaves == 1, "Shutdown timing omitted the final battery save");
     require(!kobalt::NativeLifecycle::nativeSessionSaveAllowed(),
             "USB cancellation reopened native saves during shutdown");
     kobalt::storage::reopenProfile();
@@ -832,6 +995,10 @@ int main(int argc, char **argv)
     kobalt::NativeLifecycle late(nullptr);
     require(late.storageBlocked() && !kobalt::NativeLifecycle::nativeSessionSaveAllowed(),
             "USB completion or a new coordinator reopened storage during stock power-off");
+
+    // The USB drain starts the engine worker. Its join runs on aboutToQuit.
+    QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    return app.exec();
 }
 
 #include "native_lifecycle.moc"

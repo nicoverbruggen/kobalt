@@ -70,8 +70,13 @@ function(kobalt_regressions group)
             target_link_libraries(kobalt-${name}-tests PRIVATE Qt6::Core)
             target_compile_definitions(kobalt-${name}-tests PRIVATE KOBALT_READER_HARDWARE)
             set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC ON ENABLE_EXPORTS ON)
+        elseif(check STREQUAL "battery_tracker")
+            target_sources(kobalt-${name}-tests PRIVATE "${source}/hosts/kobo/common/battery_tracker.cpp"
+                "${source}/hosts/kobo/common/battery_history.cpp")
+            target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Sql)
         elseif(check STREQUAL "native_lifecycle")
             target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/src/hosts/kobo/common/native_lifecycle.cpp"
+                "${KOBALT_ROOT}/src/hosts/kobo/common/native_battery.cpp"
                 "${KOBALT_ROOT}/src/hosts/kobo/common/standby_input.cpp"
                 "${KOBALT_ROOT}/src/hosts/kobo/common/startup_recovery.c"
                 "${KOBALT_ROOT}/src/hosts/kobo/common/screensaver_compatibility.cpp"
@@ -267,7 +272,7 @@ kobalt_regressions(platform
     hosts/kobo/nickel_account hosts/kobo/nickel_authorization hosts/kobo/nickel_session_calls
     hosts/kobo/nickel_session_volume hosts/kobo/nickel_book_menu hosts/kobo/nickel_font_scale
     hosts/kobo/native_progress hosts/kobo/native_sync_network hosts/kobo/native_dialog_overlay
-    hosts/kobo/native_lifecycle hosts/kobo/standby_input hosts/kobo/standby_diagnostics
+    hosts/kobo/native_lifecycle hosts/kobo/standby_input hosts/kobo/standby_diagnostics hosts/kobo/battery_tracker
     hosts/kobo/usb_removal hosts/kobo/page_transition_native hosts/kobo/page_animation)
 kobalt_regressions(engine
     engine/epub_compatibility engine/large_toc engine/ncx_time_estimates engine/vertical_spacing

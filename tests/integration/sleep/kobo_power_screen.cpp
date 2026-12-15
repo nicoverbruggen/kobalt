@@ -92,6 +92,13 @@ class MainWindowView : public QWidget
     Q_OBJECT
 };
 
+class ReadingView : public QWidget
+{
+    Q_OBJECT
+public:
+    using QWidget::QWidget;
+};
+
 class AbstractPowerView : public QWidget
 {
     Q_OBJECT
@@ -164,6 +171,37 @@ class PowerScreenTests : public QObject
     }
 
 private slots:
+
+    void batteryFollowsNickelViews()
+    {
+        using State = kobalt::nickel::BatteryTracker::State;
+        MainWindowView window;
+        QWidget home(&window);
+        home.setObjectName("HomePageView");
+        window.show();
+        QTemporaryDir directory;
+        kobalt::nickel::HomeSleepScreen screen({ directory.path() }, nullptr);
+        int changes = 0;
+        screen.observeActivity([&] { ++changes; });
+        QVERIFY(screen.activity() == State::Home);
+        ReadingView reader(&window);
+        reader.show();
+        QVERIFY(screen.activity() == State::BuiltIn);
+        home.hide();
+        QWidget controls(&reader);
+        controls.show();
+        QCOMPARE(changes, 1);
+        reader.hide();
+        QVERIFY(screen.activity() == State::Other);
+        QWidget store(&window);
+        store.setObjectName("WebStoreView");
+        store.show();
+        QVERIFY(screen.activity() == State::Store);
+        store.hide();
+        home.show();
+        QVERIFY(screen.activity() == State::Home);
+        QCOMPARE(changes, 5);
+    }
 
     void openingFontsDeliverOnlyToCurrentRequest()
     {

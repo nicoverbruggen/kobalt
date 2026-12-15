@@ -8,6 +8,8 @@
 #include "render/sleep_frame.h"
 #include "platform/api/window_presentation.h"
 #include <QObject>
+#include <QPointer>
+#include "battery_tracker.h"
 #include <functional>
 #include <memory>
 
@@ -39,6 +41,9 @@ class HomeSleepScreen final : public QObject
 {
 public:
     explicit HomeSleepScreen(storage::Paths paths, QObject *parent);
+    std::function<void(NativeBatteryStatus)> batteryChanged;
+    void observeActivity(std::function<void()> changed);
+    BatteryTracker::State activity() const;
     void remember(const sleep::Snapshot &, const QString &identity);
     void forget();
     void prepare(bool enabled, bool powerOff = false);
@@ -84,6 +89,9 @@ public:
 private:
     bool eventFilter(QObject *, QEvent *) override;
     void updateBattery();
+    void trackView(QWidget *widget, bool visible);
+    QPointer<QWidget> homeView, readerView, storeView;
+    std::function<void()> activityChanged;
     void privateFrame(bool powerOff, bool libraryLogo, const QJsonObject &bookState,
                       const QJsonObject &preferences, sleep::Snapshot source);
     QTimer bookChanges;

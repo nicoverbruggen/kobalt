@@ -307,10 +307,18 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
                            strings::get("settings.save_words_description"));
     saveWordsOption->setLeadingIcon(ui::ControlIcon::Bookmark);
     systemRows->addWidget(saveWordsOption);
-    // Power savings will also hold the Wi-Fi and Bluetooth power savers.
-    if (inputs.readerStandbySupported) {
+    if (router.battery || inputs.readerStandbySupported)
         section(systemPage, systemRows, "settingsSystemPowerHeading",
                 strings::get("settings.section_power_savings"));
+    if (router.battery) {
+        auto *battery = listAction(systemPage, systemRows, "settingsBatteryInformation",
+                                   strings::get("settings.battery_information"), router.battery);
+        battery->setDescription(strings::get("settings.battery_information_description"),
+                                ui::CaptionButton::DescriptionStyle::Compact);
+        battery->setIconVisible(true);
+        ui::buttonIcon(battery, ui::ControlIcon::Battery);
+    }
+    if (inputs.readerStandbySupported) {
         disableStandbyOption =
                 settingsOption(systemPage, "settingsDisableReaderStandby",
                                strings::get("settings.disable_reader_standby"),

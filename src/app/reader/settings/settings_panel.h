@@ -16,6 +16,7 @@
 #include "ui/dialogs/modal_action.h"
 #include "ui/dialogs/modal_content.h"
 #include "ui/dialogs/choice_modal.h"
+#include "app/reader/settings/pages/battery_view.h"
 #include "app/reader/settings/pages/debug_page.h"
 #include "app/reader/settings/pages/defaults_page.h"
 #include "app/reader/settings/pages/dictionaries_page.h"
@@ -70,7 +71,8 @@ enum class SettingsPage {
     Theming,
     Nitpicks,
     // Book normalization, opened from Styling.
-    Normalization
+    Normalization,
+    Battery
 };
 
 struct SettingsPanelInputs
@@ -108,6 +110,7 @@ struct SettingsPanelInputs
     DefaultsPage::Actions defaults;
     std::function<void(DictionariesPage &)> bindDictionaries;
     std::function<void(DebugPage &)> bindDebug;
+    std::function<void(BatteryView &)> bindBattery;
     std::function<void(DisplayPage &)> bindDisplay;
     std::function<void(SystemPage &)> bindSystem;
     std::function<void(ThemingPage &)> bindTheming;
@@ -263,6 +266,8 @@ public:
     void detachSystemPage()
     {
         inputs.bindSystem = {};
+        inputs.bindBattery = {};
+        batteryView.detach();
         systemPage.actions = {};
         automaticOpeningChosen = {};
         standaloneModeChosen = {};
@@ -368,7 +373,7 @@ private:
                             std::function<void(int, int, bool)> paragraphChosen = {});
     QWidget *tabRail = nullptr, *optionsColumn = nullptr;
     enum class PageState { Empty, Building, Ready };
-    std::array<PageState, int(SettingsPage::Normalization) + 1> pageStates{};
+    std::array<PageState, int(SettingsPage::Battery) + 1> pageStates{};
     SettingsPanelInputs inputs;
     std::function<void(SettingsPage)> bindPage;
     void pageReady(SettingsPage page);
@@ -377,6 +382,7 @@ private:
     void buildAbout();
     DictionariesPage *dictionaries = nullptr;
     DebugPage debugPage;
+    BatteryView batteryView;
     void showRadioHosts(SimulatedRadios current, DebugPage::RadioChosen chosen);
     bool zen = false;
     ui::Panel *heading = nullptr;

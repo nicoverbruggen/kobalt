@@ -1,18 +1,33 @@
 #include "native_ui.h"
 #include "native_symbol.h"
+#include <QCoreApplication>
 #include <QObject>
+#include <QPointer>
+#include <QScopedValueRollback>
 #include <dlfcn.h>
 #include <utility>
 
 namespace kobalt {
 namespace {
+// Home and the open book handle the same notification on the GUI thread.
+// Share only their synchronous reads. A later manual read always calls Nickel.
+struct Notification
+{
+    NativeBatteryStatus status;
+    bool sampled = false;
+};
+
+Notification *current = nullptr;
+
 class BatteryNotifications final : public QObject
 {
     Q_OBJECT
 public:
-    BatteryNotifications(QObject *context, std::function<void()> changed)
-        : QObject(context), changed(std::move(changed))
+    explicit BatteryNotifications(QObject *parent) : QObject(parent) { }
+
+    void observe()
     {
+        const auto queued = Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection);
         const auto hardware = reinterpret_cast<QObject *(*)()>(
                 dlsym(RTLD_DEFAULT, "_ZN15HardwareFactory14sharedInstanceEv"));
         const auto plug = reinterpret_cast<QObject *(*)()>(
@@ -20,27 +35,32 @@ public:
         // Queue notifications until Nickel has finished updating its state.
         // These signals also run while the native charging screen is visible.
         if (auto *object = hardware ? hardware() : nullptr) {
-            connect(object, SIGNAL(battery_level(int)), this, SLOT(notify()), Qt::QueuedConnection);
-            connect(object, SIGNAL(battery_changed()), this, SLOT(notify()), Qt::QueuedConnection);
+            connect(object, SIGNAL(battery_level(int)), this, SLOT(notify()), queued);
+            connect(object, SIGNAL(battery_changed()), this, SLOT(notify()), queued);
         }
         if (auto *object = plug ? plug() : nullptr) {
-            connect(object, SIGNAL(plugged()), this, SLOT(notify()), Qt::QueuedConnection);
-            connect(object, SIGNAL(unplugged()), this, SLOT(notify()), Qt::QueuedConnection);
-            connect(object, SIGNAL(ac_plugged()), this, SLOT(notify()), Qt::QueuedConnection);
-            connect(object, SIGNAL(ac_unplugged()), this, SLOT(notify()), Qt::QueuedConnection);
+            connect(object, SIGNAL(plugged()), this, SLOT(notify()), queued);
+            connect(object, SIGNAL(unplugged()), this, SLOT(notify()), queued);
+            connect(object, SIGNAL(ac_plugged()), this, SLOT(notify()), queued);
+            connect(object, SIGNAL(ac_unplugged()), this, SLOT(notify()), queued);
         }
     }
 
+signals:
+    void changed();
+
 private slots:
 
-    void notify() { changed(); }
-
-private:
-    std::function<void()> changed;
+    void notify()
+    {
+        Notification notification;
+        QScopedValueRollback<Notification *> scope(current);
+        current = &notification;
+        emit changed();
+    }
 };
-} // namespace
 
-NativeBatteryStatus nativeReaderBattery()
+NativeBatteryStatus readBattery()
 {
     static const auto hardware = symbol<void *(*)()>("_ZN15HardwareFactory14sharedInstanceEv");
     static const auto charging = symbol<bool (*)(void *)>("_ZN17HardwareInterface10isChargingEv");
@@ -91,11 +111,29 @@ NativeBatteryStatus nativeReaderBattery()
     return {};
 }
 
+} // namespace
+
+NativeBatteryStatus nativeReaderBattery()
+{
+    if (!current)
+        return readBattery();
+    if (!current->sampled) {
+        current->status = readBattery();
+        current->sampled = true;
+    }
+    return current->status;
+}
+
 void observeNativeBattery(QObject *context, std::function<void()> changed)
 {
-    if (context && changed) {
-        new BatteryNotifications(context, std::move(changed));
-    }
+    if (!context || !changed)
+        return;
+    static QPointer<BatteryNotifications> notifications;
+    if (!notifications)
+        notifications = new BatteryNotifications(QCoreApplication::instance());
+    notifications->observe();
+    QObject::connect(notifications.data(), &BatteryNotifications::changed, context,
+                     std::move(changed));
 }
 } // namespace kobalt
 

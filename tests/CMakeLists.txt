@@ -24,6 +24,7 @@ set_property(SOURCE
     "${KOBALT_ROOT}/tests/integration/sleep/kobo_power_screen.cpp" "${KOBALT_ROOT}/tests/integration/sleep/kobo_shutdown.cpp"
     "${KOBALT_ROOT}/tests/unit/ui/ui.cpp"
     "${KOBALT_ROOT}/tests/unit/app/reader/window/opening_fonts.cpp"
+    "${KOBALT_ROOT}/tests/unit/hosts/kobo/native_lifecycle.cpp"
     APPEND PROPERTY COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
 
 include("${CMAKE_CURRENT_LIST_DIR}/integration/desktop/tests.cmake")

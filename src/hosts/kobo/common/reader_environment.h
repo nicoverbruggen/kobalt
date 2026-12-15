@@ -132,27 +132,50 @@ struct ReaderEnvironment
         return (!stockStorage || verificationForStorage(stockStorage())) && assets.available();
     }
 
+    // Yield to boot or update work, but never hold up a later font read or
+    // profile write. USB export and update backups need closed handles.
+    static bool tryBatteryStorageWork(const std::function<bool()> &operation)
+    {
+        std::unique_lock<std::mutex> stock(stockStorageWork(), std::try_to_lock);
+        if (!stock.owns_lock())
+            return false;
+        std::unique_lock<std::mutex> battery(batteryStorageWork(), std::try_to_lock);
+        stock.unlock();
+        return battery.owns_lock() && operation();
+    }
+
     // Called after the stock workflow revokes storage. Workers check availability
-    // under the same lock before touching files.
+    // under their respective locks before touching files.
     static void afterStockStorageWork(std::function<void()> finished)
     {
-        std::unique_lock<std::mutex> lock(stockStorageWork(), std::try_to_lock);
-        if (lock.owns_lock()) {
-            lock.unlock();
+        std::unique_lock<std::mutex> stock(stockStorageWork(), std::defer_lock);
+        std::unique_lock<std::mutex> battery(batteryStorageWork(), std::defer_lock);
+        if (std::try_lock(stock, battery) == -1) {
+            battery.unlock();
+            stock.unlock();
             finished();
             return;
         }
-        qt::invoke(engineWorker(), [finished] {
-            finishStockStorageWork();
-            qt::invoke(qApp, finished, Qt::QueuedConnection);
-        }, Qt::QueuedConnection);
+        qt::invoke(
+                engineWorker(),
+                [finished] {
+                    finishStockStorageWork();
+                    qt::invoke(qApp, finished, Qt::QueuedConnection);
+                },
+                Qt::QueuedConnection);
     }
 
-    static void finishStockStorageWork()
+    // A battery job releases the stock lock once admitted. Drain that job
+    // before copying userdata, then keep the stock lock to exclude new jobs.
+    static std::unique_lock<std::mutex> lockForProfileCopy()
     {
         mainthread::blocking("stock storage work");
-        std::lock_guard<std::mutex> finished(stockStorageWork());
+        std::unique_lock<std::mutex> stock(stockStorageWork());
+        std::lock_guard<std::mutex> battery(batteryStorageWork());
+        return stock;
     }
+
+    static void finishStockStorageWork() { lockForProfileCopy(); }
 
     // USB calls this only after draining the engine and releasing storage.
     // A cancelled USB cleanup must not invalidate an otherwise usable bundle.
@@ -301,7 +324,10 @@ struct ReaderEnvironment
             update::Result result;
             {
                 mainthread::blocking("Kobo update transaction");
-                std::lock_guard<std::mutex> lock(stockStorageWork());
+                const auto lock =
+                        op == update::Operation::Update || op == update::Operation::Prepare
+                        ? lockForProfileCopy()
+                        : std::unique_lock<std::mutex>(stockStorageWork());
                 const auto available = [storage, permit] {
                     return permit && (!storage || storage() == permit);
                 };
@@ -439,6 +465,12 @@ struct ReaderEnvironment
     }
 
 private:
+    static std::mutex &batteryStorageWork()
+    {
+        static std::mutex mutex;
+        return mutex;
+    }
+
     static std::mutex &stockStorageWork()
     {
         static std::mutex mutex;

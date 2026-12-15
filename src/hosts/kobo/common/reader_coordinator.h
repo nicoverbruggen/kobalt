@@ -2,6 +2,7 @@
 #include "app/reader_interface.h"
 #include "platform/api/reader_update.h"
 #include "home_navigation.h"
+#include "battery_tracker.h"
 #include "native_dialog_overlay.h"
 #include "nickel_page.h"
 #include "engine/blaze/adapter/engine_document.h"
@@ -31,6 +32,7 @@ class SourceLease;
 enum class ReaderBookRoute;
 
 namespace nickel {
+
 // Nickel can request standby before a reader exists or after its window closes.
 inline std::function<const char *()> readerStandbyCheck(ReaderWindow *reader)
 {
@@ -40,6 +42,7 @@ inline std::function<const char *()> readerStandbyCheck(ReaderWindow *reader)
 }
 
 struct ReaderEnvironment;
+class BatteryHistory;
 class HomeSleepScreen;
 class LibrarySession;
 // Every accepted native opening invalidates a closed reader snapshot.
@@ -135,6 +138,12 @@ private:
     ReaderEnvironment &environment_;
     CoordinatorBindings bindings_;
     kobalt::NativeLifecycle *lifecycle;
+    std::unique_ptr<BatteryTracker> battery;
+    std::shared_ptr<BatteryHistory> batteryHistory;
+    bool readerVisible = false, pageVisible = false;
+    void observeBattery(NativeBatteryStatus status);
+    void sampleBattery(NativeBatteryStatus status);
+    void provideBatteryReport(ReaderHostServices &services);
     kobalt::NativeAuthorization *authorization;
     QVector<std::function<void()>> cleanupCallbacks;
     QTimer timer;

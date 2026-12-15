@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
+#include <atomic>
 #include <functional>
 
 namespace kobalt {
@@ -102,6 +103,12 @@ public:
     // Saves the reader before Nickel shuts down. Nickel continues when the
     // continuation runs or after shutdownSaveMilliseconds, whichever is first.
     std::function<void(Shutdown, std::function<void()>)> prepareShutdown;
+    // Sample only on explicit sleep, wake and shutdown. Never on a standby request.
+    std::function<void(QJsonObject &)> batterySnapshot;
+    // Read counters without taking another sample or scheduling any work.
+    std::function<void(QJsonObject &)> batteryWriteStats;
+    // Frozen at shutdown. Runs on the profile worker after closing the database.
+    std::function<void(const std::atomic_bool &)> saveBatteryHistory;
     // A static reason keeps the device awake until reader work finishes.
     std::function<const char *()> beforeStandby;
     std::function<void()> afterStandby;
@@ -136,6 +143,7 @@ private slots:
 
 private:
     static const char *standbyBlocker();
+    void powerEvent(const char *event, QJsonObject fields);
     std::function<void()> scanDone;
     bool eventFilter(QObject *object, QEvent *event) override;
     void beginSleep(const char *source);

@@ -28,7 +28,7 @@ void checkIcons()
             icons.append(id);
         for (const auto icon :
              { ControlIcon::SearchChapter, ControlIcon::SearchBefore, ControlIcon::SearchAfter,
-               ControlIcon::SearchOptions, ControlIcon::DeviceRotate })
+               ControlIcon::SearchOptions, ControlIcon::DeviceRotate, ControlIcon::Battery })
             icons.append(int(icon));
         for (const int id : icons) {
             const auto black = controlIcon(ControlIcon(id))

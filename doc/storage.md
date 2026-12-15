@@ -20,6 +20,8 @@ Kobalt keeps saved reading data apart from disposable caches. Storage formats ha
 | Data | Version |
 | --- | --- |
 | Reader settings (`settings.json` on Kobo, `reader-settings.json` by default) | `schema: 1` |
+| Kobo battery history (`battery.sqlite`) | `PRAGMA user_version = 2` |
+| Legacy battery history (`battery-usage.json`) | `schema: 1` |
 | `kosync.json` | `schema: 1` for standard KOSync, `schema: 2` for Basic authentication |
 | `kobalt.sqlite` | `PRAGMA user_version = 4` |
 | Book records (`book_state`) and `profile_state` records | format 1 |
@@ -27,6 +29,24 @@ Kobalt keeps saved reading data apart from disposable caches. Storage formats ha
 | Legacy JSON bookmarks and highlights | `version: 1` |
 
 Cache versions change more often. The current values are in `cmake/cache-policy.cmake` (`rendering_version`) and in `documentCacheFormat` (parser format). See [Disposable caches](storage/caches.md).
+
+### Battery history
+
+On Kobo, `.adds/kobalt/userdata/battery.sqlite` stores device history separately from `kobalt.sqlite`. It has application ID `KBAT` and schema version 2. Each read or save opens a named SQLite connection on a worker and closes it before returning. A save uses one transaction for all tables. There is no separate application log.
+
+| Table | Contents | Retention |
+| --- | --- | --- |
+| `battery_samples` | Session ID, sequence, UTC milliseconds, percentage, activity and external power state at changes in the graph | 30 days |
+| `battery_hourly` | UTC hour start, milliseconds observed on battery, percentage points used and reading milliseconds. A missing reading duration is unknown. | 90 days including the oldest partial hour |
+| `battery_totals` | Elapsed milliseconds and percentage points per activity, including mixed use and time on external power | Lifetime |
+
+New databases use 512-byte pages to limit writes for small batches. Existing databases keep their page size. Kobalt checks retention on the first save of a session, after USB storage release and on the first save of each new UTC day. Expired rows can remain until that check. During a session, elapsed boot time limits how far the retention cutoff can advance if the wall clock jumps forward. A backward clock correction does not discard unsaved hours.
+
+The current Nickel process has a unique session ID. The first batch combines the previous totals and hours with the archive (empty session ID). Subsequent batches update only changed totals and hours and append new samples. Sample sequence numbers increase within a session and can have gaps. Only a successful commit advances the saved revision. A late percentage drop can update hours that Kobalt saved earlier. After USB storage access, Kobalt compares the retained session rows with the database and replaces only missing or changed rows. This also repairs an older copy of the same session.
+
+Opening Battery information loads previous sessions on the battery worker. A refresh in a different UTC hour reads the archive again. The query skips future hours before it selects the most recent records. Kobalt adds the current session from memory once. No table stores book identifiers. See [Battery use on Kobo](power-mechanisms.md#battery-use-on-kobo) for when Kobalt saves.
+
+If the database is missing, Battery information can still read the old JSON file. The first save imports its totals and optional hourly readings into a temporary database and renames it after the transaction commits. The JSON file stays unchanged. Kobalt ignores it once the database exists. If the legacy file is damaged, unsupported or larger than 64 KiB, Kobalt skips creation. A foreign application ID or an unsupported database version also blocks writes.
 
 ## Storage areas
 

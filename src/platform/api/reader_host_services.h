@@ -1,5 +1,6 @@
 #pragma once
 #include "reader_update.h"
+#include "battery_usage.h"
 #include "page_animation_support.h"
 #include "reader_panel_events.h"
 #include "reader_brand.h"
@@ -74,6 +75,9 @@ struct ReaderDevelopment
     }
 #endif
     bool continuousStateReports = false, detailedStateReports = false;
+    std::function<BatteryReport()> batteryReport;
+    // Reply on the GUI thread. Sleep and USB can discard the request.
+    BatteryHistoryReader batteryHistory;
     QString progressDescription;
     std::function<bool(const QString &identity)> progressAvailable;
     std::function<bool(ProgressSimulation, const ReadingProgress &)> simulateProgress;
@@ -206,6 +210,7 @@ struct ReaderHardware
 
 struct ReaderLifecycle
 {
+    std::function<void(bool visible, bool pageVisible)> readerVisible;
     std::function<void(const QString &, bool)> sleepPrivacyChanged;
     // The host asks flushBeforeStandby before suspending an active reader,
     // or previews a device that does.

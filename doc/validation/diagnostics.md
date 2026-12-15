@@ -106,6 +106,10 @@ Native position export and save events include a safe `error_code`; native saves
   - A successful supported animation emits `display-complete` after its final driver completion wait. Ordinary and passthrough refreshes keep their native behavior.
   - Input delivery timestamps are not physical sensor timestamps unless the platform supplies them.
 
+- With detailed diagnostics on Kobo, `sleep-start`, `sleep-end` and `shutdown-save-start` include `battery_usage`. It contains session totals (`ms` and `points` per activity), `mixed_points`, `charging_ms`, `percent` (−1 when unavailable), `charging` and `fully_charged`. `battery-history-save-failed` reports a failed shutdown save to [battery.sqlite](../storage.md#battery-history).
+- The same events and `shutdown-save-complete` include `battery_writes` for the current Nickel process. `attempts`, `failed` and `at_least_100_ms` count completed storage attempts, failures and attempts that took at least 100 ms. `last_us`, `max_us` and `total_us` measure elapsed microseconds on the worker, including opening, committing and closing the database. They include failures and exclude queue time and skipped jobs. Use `shutdown-save-complete` to see the final save. No timer or separate log entry runs for a write.
+  - Compare the same device with and without tracking under the same lighting and radio settings. Include idle Home, reading with pauses, explicit sleep and charging. Check suspend entry times and wake sources on MediaTek and i.MX. A simulated clock cannot establish actual power use or wake frequency.
+
 - Standby events observe the native power manager.
   - `standby-request` and `standby-resumed` observe Nickel's power-manager signals, separately from the sleep-screen workflow's `sleep-start` and `sleep-end`.
   - `power-observer` reports the available signals and optional native suspend hooks.

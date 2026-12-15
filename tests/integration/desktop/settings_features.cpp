@@ -78,6 +78,7 @@ void DesktopTests::settingsDebugMode()
     QVERIFY(openSettings());
     QVERIFY(fixture.widget("settingsDebug")->isHidden());
     QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(!fixture.widget("settingsBatteryInformation"));
     QVERIFY(revealSettingsOption(fixture, "settingsRendering"));
     QVERIFY(fixture.press("settingsRendering"));
     QTRY_VERIFY(fixture.visible("settingsRendering_hybrid"));

@@ -454,13 +454,22 @@ void NativeLifecycle::aboutToSleep()
         beginSleep("signal");
 }
 
+void NativeLifecycle::powerEvent(const char *event, QJsonObject fields)
+{
+    if (batterySnapshot)
+        batterySnapshot(fields);
+    if (batteryWriteStats)
+        batteryWriteStats(fields);
+    diagnostic(event, fields);
+}
+
 void NativeLifecycle::beginSleep(const char *source)
 {
     wakeRetry.stop();
     asleep = true;
     sleepHandoffPending = true;
     engineActivity().pause(!draining && !storageBlocked());
-    diagnostic("sleep-start", { { "source", QString::fromLatin1(source) } });
+    powerEvent("sleep-start", qt::object({ { "source", QString::fromLatin1(source) } }));
     savingBeforeSleep = true;
     if (sleep) {
         sleep();
@@ -514,7 +523,7 @@ void NativeLifecycle::finishWake()
         return;
     }
     engineActivity().pause(false);
-    diagnostic("sleep-end");
+    powerEvent("sleep-end", {});
     if (wake) {
         wake();
     }
@@ -631,9 +640,9 @@ bool NativeLifecycle::interceptShutdown(QObject *manager, Shutdown mode)
     active->pendingGadget.clear();
     active->pendingWorkflow.clear();
     engineActivity().pause(false);
-    diagnostic("shutdown-save-start",
-               qt::object({ { "reboot", mode == Shutdown::Reboot },
-                            { "battery_low", mode == Shutdown::BatteryLow } }));
+    active->powerEvent("shutdown-save-start",
+                       qt::object({ { "reboot", mode == Shutdown::Reboot },
+                                    { "battery_low", mode == Shutdown::BatteryLow } }));
     QPointer<QObject> guard(manager);
     const auto lifecycle = active;
     const auto request = active->generation;
@@ -643,11 +652,11 @@ bool NativeLifecycle::interceptShutdown(QObject *manager, Shutdown mode)
     deadline->setTimerType(Qt::PreciseTimer);
     // Callback copies share one handoff. Consume it before calling Nickel,
     // whose shutdown path can reenter this hook while the manager still lives.
-    const auto handedOff = std::make_shared<bool>(false);
+    const auto handedOff = std::make_shared<std::atomic_bool>(false);
     const auto handOff = [guard, lifecycle, mode, handedOff, request,
                           timer = QPointer<QTimer>(deadline)](bool late) {
         if (!guard || !lifecycle || lifecycle != active || request != lifecycle->generation
-            || std::exchange(*handedOff, true))
+            || handedOff->exchange(true))
             return;
         if (timer)
             timer->deleteLater();
@@ -658,7 +667,10 @@ bool NativeLifecycle::interceptShutdown(QObject *manager, Shutdown mode)
             diagnostic("shutdown-save-deadline", {}, DiagnosticSeverity::Warning);
             storage::blockProfile();
         } else {
-            diagnostic("shutdown-save-complete");
+            QJsonObject fields;
+            if (lifecycle->batteryWriteStats)
+                lifecycle->batteryWriteStats(fields);
+            diagnostic("shutdown-save-complete", fields);
         }
         // The event log is written on its own thread. Let it finish the last
         // events, briefly, before Nickel freezes its threads.
@@ -670,15 +682,17 @@ bool NativeLifecycle::interceptShutdown(QObject *manager, Shutdown mode)
     };
     QObject::connect(deadline, &QTimer::timeout, deadline, [handOff] { handOff(true); });
     deadline->start(shutdownSaveMilliseconds);
-    active->prepareShutdown(mode, [handOff, handedOff] {
-        storage::afterSleepSnapshotWork([handOff, handedOff] {
+    active->prepareShutdown(mode, [handOff, handedOff, save = active->saveBatteryHistory] {
+        storage::afterSleepSnapshotWork([handOff, handedOff, save] {
             if (*handedOff)
                 return;
             // Every reader write has ended. Close the profile on the writer,
             // after any other waiting write, so Nickel finds no open file. The
             // main thread does not wait: the deadline still applies.
             sessionStorageAvailable.store(false);
-            storage::closeProfileLater([handOff] {
+            storage::closeProfileLater([handOff, handedOff, save] {
+                if (save && !*handedOff)
+                    save(*handedOff);
                 // The lifecycle can be destroyed while the writer finishes.
                 // Check its guard in handOff on the GUI thread.
                 qt::invoke(

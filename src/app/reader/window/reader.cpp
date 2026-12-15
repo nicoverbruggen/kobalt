@@ -141,6 +141,8 @@ void Reader::updateReadingMenuTime()
     // Hiding the whole window for sleep does not dismiss its menus.
     const bool menuOpen = (topControls && topControls->isVisibleTo(this))
             || (general && general->isVisibleTo(this));
+    if (services.lifecycle.readerVisible && isVisible())
+        services.lifecycle.readerVisible(true, !menuOpen);
     book->setReadingMenuPaused(
             menuOpen
             && preferenceCheckValue(preferences, PreferenceCheck::IgnoreInactiveReadingTime));
@@ -994,6 +996,8 @@ void Reader::findLink(QVector<kobalt::PageLink> links, int index, QString label,
 
 void Reader::showEvent(QShowEvent *event)
 {
+    if (services.lifecycle.readerVisible)
+        updateReadingMenuTime();
     kobalt::diagnostic("reader-visible");
     // The first show ends the opening once the page has painted.
     if (!shownOnce) {
@@ -1049,6 +1053,8 @@ void Reader::showEvent(QShowEvent *event)
 
 void Reader::hideEvent(QHideEvent *event)
 {
+    if (services.lifecycle.readerVisible)
+        services.lifecycle.readerVisible(false, false);
     cancelRotation();
     if (imageViewer.shown())
         imageViewer->closeImage();

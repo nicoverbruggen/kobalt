@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "battery_history.h"
 #include "clocks.h"
 #include "reading/appearance_settings.h"
 #include "reader_coordinator.h"
@@ -44,6 +45,7 @@
 #include "hosts/kobo/display/screen_density.h"
 #include <NickelHook.h>
 #include <QDir>
+#include <QDateTime>
 #include <QApplication>
 #include <QFile>
 #include <QFileInfo>
@@ -181,6 +183,64 @@ bool ReaderCoordinator::benchmarkCommand(const QString &identity, int command, i
 ReaderCoordinator::ReadingRun::ReadingRun() = default;
 ReaderCoordinator::ReadingRun::~ReadingRun() = default;
 
+void ReaderCoordinator::observeBattery(NativeBatteryStatus status)
+{
+    static const auto boot = bootTimeClock();
+    timespec now{};
+    const auto monotonic = clock_gettime(CLOCK_MONOTONIC, &now) == 0
+            ? qint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000
+            : qint64(-1);
+    const bool usb = lifecycle->storageBlocked();
+    const auto state = lifecycle->sleepRequested() ? BatteryTracker::State::Sleep
+            : usb                                  ? BatteryTracker::State::Other
+            : pageVisible                          ? BatteryTracker::State::Reading
+            : readerVisible || (libraryPage && libraryPage->shown()) ? BatteryTracker::State::Kobalt
+                                                                     : homeSleep->activity();
+    const BatteryTracker::Sample sample{ status, boot ? boot() : -1, monotonic, state,
+                                         QDateTime::currentMSecsSinceEpoch() };
+    if (usb)
+        battery->observeUsb(sample);
+    else
+        battery->observe(sample);
+}
+
+void ReaderCoordinator::sampleBattery(NativeBatteryStatus status)
+{
+    observeBattery(status);
+    if (!lifecycle->blocked())
+        batteryHistory->consider(*battery);
+}
+
+void ReaderCoordinator::provideBatteryReport(ReaderHostServices &services)
+{
+    if (!battery)
+        return;
+    const QPointer<ReaderCoordinator> guard(this);
+    services.lifecycle.readerVisible = [guard](bool visible, bool page) {
+        if (guard && guard->homeSleep
+            && (guard->readerVisible != visible || guard->pageVisible != page)) {
+            guard->readerVisible = visible;
+            guard->pageVisible = page;
+            guard->sampleBattery(guard->battery->lastStatus());
+        }
+    };
+    services.diagnostics.batteryReport = [guard] {
+        if (!guard)
+            return BatteryReport{};
+        // A save here could contend with the same screen's history read.
+        guard->observeBattery(nativeReaderBattery());
+        return guard->battery->report();
+    };
+    services.diagnostics.batteryHistory = [guard](BatteryHistoryReply reply) {
+        if (!guard || guard->lifecycle->blocked())
+            return;
+        guard->batteryHistory->requestPrevious([guard, reply](bool available, BatteryUsage usage) {
+            if (guard && !guard->lifecycle->blocked())
+                reply(available, std::move(usage));
+        });
+    };
+}
+
 bool ReaderCoordinator::readerOwnsPowerScreen() const
 {
     // A detached reader can still owe a save. Home draws its privacy screen.
@@ -197,6 +257,44 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
 {
     activeCoordinator = this;
     homeSleep = std::make_unique<HomeSleepScreen>(environment_.paths, this);
+    if (readerBrand() == ReaderBrand::Kobo) {
+        battery = std::make_unique<BatteryTracker>();
+        batteryHistory = std::make_shared<BatteryHistory>(
+                environment_.paths.directory, [](const BatteryHistory::Operation &operation) {
+                    return ReaderEnvironment::tryBatteryStorageWork([&] {
+                        return NativeLifecycle::nativeSessionSaveAllowed() && operation();
+                    });
+                });
+        homeSleep->observeActivity([this] {
+            // Only the activity changed. Do not query hardware on navigation.
+            if (!readerVisible && !(libraryPage && libraryPage->shown())
+                && !lifecycle->sleepRequested())
+                sampleBattery(battery->lastStatus());
+        });
+        sampleBattery(nativeReaderBattery());
+        homeSleep->batteryChanged = [this](NativeBatteryStatus status) { sampleBattery(status); };
+        lifecycle->batteryWriteStats = [history = batteryHistory](QJsonObject &fields) {
+            if (diagnosticsActive())
+                fields["battery_writes"] = history->writeDiagnostics();
+        };
+        lifecycle->batterySnapshot = [this](QJsonObject &fields) {
+            if (lifecycle->blocked())
+                batteryHistory->pause();
+            sampleBattery(lifecycle->sleepRequested() && !lifecycle->shuttingDown()
+                                  ? battery->lastStatus()
+                                  : nativeReaderBattery());
+            if (diagnosticsActive())
+                fields["battery_usage"] = battery->diagnosticFields();
+            if (lifecycle->shuttingDown() && !lifecycle->storageBlocked()) {
+                lifecycle->saveBatteryHistory = [history = batteryHistory,
+                                                 snapshot = batteryHistory->capture(*battery)](
+                                                        const std::atomic_bool &cancelled) {
+                    if (!history->finish(snapshot, &cancelled))
+                        diagnostic("battery-history-save-failed", {}, DiagnosticSeverity::Warning);
+                };
+            }
+        };
+    }
     authorization->revoked = [this](kobalt::NativeAuthorization::Reason) {
         const QPointer<ReaderWindow> reader = run.reader;
         if (reader)
@@ -323,6 +421,8 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         }
     };
     lifecycle->prepareUsb = [this](std::function<void()> ready) {
+        if (batteryHistory)
+            batteryHistory->pause();
         homeSleep->clear();
         homeNavigation.cancel();
         authorization->setBlocked(true);
@@ -335,6 +435,10 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         // finishWake resumes an awake reader once Nickel's views are clear.
     };
     lifecycle->storageReleased = [this] {
+        if (battery) {
+            batteryHistory->storageReleased();
+            sampleBattery(nativeReaderBattery());
+        }
         homeSleep->releaseBooks();
         environment_.invalidateAssets();
         // The files can change while the computer has the storage.
@@ -342,6 +446,8 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         preparedControls.reset();
     };
     lifecycle->storageRestored = [this] {
+        if (battery)
+            sampleBattery(nativeReaderBattery());
         homeSleep->restoreBooks();
 #ifdef KOBALT_READER_HARDWARE
         if (startupReady)
@@ -561,6 +667,10 @@ void ReaderCoordinator::poll()
                 return;
             run.reader->wakeReader();
         }
+        // Share the reader's existing progress tick. A quiet gauge need not
+        // leave a long reading session unsaved. Do not query the hardware.
+        if (battery && !hide && !lifecycle->blocked())
+            sampleBattery(battery->lastStatus());
         if (run.reader)
             run.reader->progressTick();
     } else if (busy && kobalt::NativeLifecycle::suspended())
@@ -609,6 +719,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.baseline, run.diskBaseline, QString(), kobalt::ReadingHistory::UtcClock(),
             nickel::bootTimeClock());
     auto services = readerHostServices();
+    provideBatteryReport(services);
     services.display.preparedControls = preparedControls;
 #ifdef KOBALT_SCENARIO_PLAYER
     services.diagnostics.sleepOverride = scenarioSleep;
@@ -994,7 +1105,10 @@ void ReaderCoordinator::cancelPreload()
     diagnostic("book-preload-cancelled");
 }
 
-ReaderCoordinator::~ReaderCoordinator() = default;
+ReaderCoordinator::~ReaderCoordinator()
+{
+    // The reader can destroy the borrowed light after Home has gone away.
+}
 } // namespace kobalt::nickel
 
 namespace kobalt::nickel {
@@ -1010,7 +1124,8 @@ bool ReaderCoordinator::loadInterfaceFonts()
 namespace {
 // Shows Kobalt's content as a page of Nickel's view stack, where the firmware
 // has the functions for it. Returns false otherwise.
-bool showAsPage(std::unique_ptr<nickel::NickelPage> &slot, QWidget *content)
+bool showAsPage(std::unique_ptr<nickel::NickelPage> &slot, QWidget *content,
+                const std::function<void()> &changed = {})
 {
     if (!nickel::NickelPage::available())
         return false;
@@ -1020,7 +1135,9 @@ bool showAsPage(std::unique_ptr<nickel::NickelPage> &slot, QWidget *content)
     // so the content returns with one clean refresh. Firmware 6 calls this
     // before it shows the page, so paint once Nickel is done.
     auto appeared = std::make_shared<bool>(false);
-    const auto appearing = [shown, appeared] {
+    const auto appearing = [shown, appeared, changed] {
+        if (changed)
+            changed();
         if (!std::exchange(*appeared, true) || !shown)
             return;
         platform::requestScreenCleanup(shown);
@@ -1033,7 +1150,7 @@ bool showAsPage(std::unique_ptr<nickel::NickelPage> &slot, QWidget *content)
     // USB connect. The content then leaves the page, and Kobalt's own
     // transition closes it.
     auto page = std::make_unique<nickel::NickelPage>();
-    if (!page->push(content, { appearing, {}, {} }))
+    if (!page->push(content, { appearing, changed, changed }))
         return false;
     slot = std::move(page);
     return true;
@@ -1108,6 +1225,7 @@ void ReaderCoordinator::openLibrary()
     loadInterfaceFonts();
     auto services = [this] {
         auto services = readerHostServices();
+        provideBatteryReport(services);
         services.lifecycle.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
             homeSleep->setPrivacy(identity, hidden);
         };
@@ -1178,11 +1296,16 @@ void ReaderCoordinator::openLibrary()
         return reader ? reader->prepareForStandby() : nullptr;
     };
     kobalt::diagnostic("standalone-library-opened");
-    if (!showAsPage(libraryPage, library)) {
+    const auto changed = [this, guard = QPointer<HomeSleepScreen>(homeSleep.get())] {
+        if (guard && battery && libraryPage)
+            sampleBattery(battery->lastStatus());
+    };
+    if (!showAsPage(libraryPage, library, changed)) {
         kobalt::diagnostic("standalone-library-push-failed", {},
                            kobalt::DiagnosticSeverity::Warning);
         closeLibrary();
-    }
+    } else if (battery)
+        sampleBattery(battery->lastStatus());
 }
 
 void ReaderCoordinator::closeLibrary()
@@ -1191,6 +1314,8 @@ void ReaderCoordinator::closeLibrary()
         return;
     // Nickel shows its view under the page again, such as the Kobalt tab.
     libraryPage.reset();
+    if (battery)
+        sampleBattery(battery->lastStatus());
     library->deleteLater();
     homeSleep->setLibrarySource({});
 }

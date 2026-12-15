@@ -23,7 +23,7 @@ public:
 
     struct Router
     {
-        std::function<void()> hiddenFeatures, theming, nitpicks, confirmStandby;
+        std::function<void()> hiddenFeatures, theming, nitpicks, battery, confirmStandby;
         std::function<void(bool)> automaticOpening, confirmStandalone, showDebug;
     };
 

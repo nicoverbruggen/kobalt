@@ -1,7 +1,9 @@
 #include "ui/controls/buttons/caption_button.h"
+#include "platform/api/battery_usage.h"
 #include "suite.h"
 
 #include "fixture.h"
+#include <QTimer>
 
 using namespace desktop_tests;
 
@@ -270,7 +272,100 @@ void ScreenshotTests::standbySettings()
 {
     QFETCH(int, preset);
     QFETCH(bool, dark);
-    Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
+    bool pageVisible = false;
+    int historyDays = 30;
+    bool historyReady = false;
+    int historyReads = 0;
+    bool staleReply = false;
+    int reports = 0;
+    Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.lifecycle.readerVisible = [&](bool visible, bool page) {
+            pageVisible = visible && page;
+        };
+        services.hardware.battery = [] { return BatteryStatus{ 73, false, false }; };
+        services.diagnostics.batteryReport = [&] {
+            ++reports;
+            BatteryReport report;
+            report.percent = 73;
+            report.unplugged = true;
+            report.current.reading = { 12240000, 14 };
+            report.current.home = { 1320000, 4 };
+            report.current.builtIn = { 900000, 0 };
+            report.current.store = { 180000, 0 };
+            report.current.other = { 120000, 0 };
+            report.current.standby = { 29520000, 3 };
+            report.current.sleep = { 130080000, 5 };
+            report.current.mixedPoints = 1;
+            report.session = report.current;
+            report.session.chargingMilliseconds = 9420000;
+            constexpr auto h = BatteryUsage::hour;
+            // Move the previous sessions outside all windows for the shorter histories.
+            const int end = historyDays == 30 ? 720 : 1440;
+            report.session.until = end * h;
+            const int hours = historyDays == 7 ? 168 : historyDays ? 48 : 12;
+            for (int i = 1; i <= hours; ++i)
+                report.session.hours.append(BatteryUsage::Hour{ (end - i) * h, h,
+                                                                i > 48           ? .25
+                                                                        : i > 24 ? .625
+                                                                                 : .5,
+                                                                h / 5 });
+            if (historyDays == 30)
+                report.session.hours.append(BatteryUsage::Hour{ 671 * h, 26 * 60000, 0, 0 });
+            using Interval = BatteryPoint::Interval;
+            const auto point = [&](int minute, int percent, Interval interval = Interval::Awake,
+                                   bool charging = false) {
+                report.timeline.append(
+                        BatteryPoint{ minute * 60000LL, percent, interval, charging });
+            };
+            point(-157, 76, Interval::Unknown, true);
+            point(-90, 91, Interval::Awake, true);
+            point(-20, 100, Interval::Awake, true);
+            point(0, 100);
+            point(65, 98);
+            point(105, 95);
+            point(190, 94);
+            point(910, 92, Interval::Sleep);
+            point(943, 89);
+            point(1050, 88);
+            point(1170, 86);
+            point(1890, 84, Interval::Sleep);
+            point(1950, 83);
+            point(2050, 79);
+            point(2778, 78, Interval::Sleep);
+            point(2870, 76);
+            point(2906, 73);
+            return report;
+        };
+        services.diagnostics.batteryHistory = [&](BatteryHistoryReply reply) {
+            ++historyReads;
+            if (!historyReady) {
+                reply(false, {});
+                return;
+            }
+            BatteryUsage prior;
+            prior.reading = { 72000000, 84 };
+            prior.home = { 14160000, 18 };
+            prior.builtIn = { 28800000, 24 };
+            prior.store = { 5400000, 4 };
+            prior.other = { 8400000, 6 };
+            constexpr auto h = BatteryUsage::hour;
+            // A read already in flight can finish after the clock changes.
+            prior.until = (historyDays == 30 && !staleReply ? 720 : 1440) * h;
+            staleReply = false;
+            prior.chargingMilliseconds = 3 * h;
+            for (int i = 0; i < 329; ++i)
+                prior.hours.append(BatteryUsage::Hour{ i * h, h, 104. / 329, h / 12 });
+            // Fourteen days on battery, then 2 h 37 min charging before the current run.
+            for (int i = 332; i <= 668; ++i) {
+                const auto observed = i == 332 ? 3 * 60000 : i == 668 ? 57 * 60000 : h;
+                const double points = i < 552 ? 65. * observed / (219 * h + 3 * 60000)
+                                              : 30. * observed / (116 * h + 57 * 60000);
+                prior.hours.append(BatteryUsage::Hour{ i * h, observed, points, observed / 12 });
+            }
+            prior.standby = { 152400000, 26 };
+            prior.sleep = { 2112840000, 37 };
+            QTimer::singleShot(0, qApp, [reply, prior] { reply(true, prior); });
+        };
         services.integrations.automaticBookOpening = [] { return true; };
         services.integrations.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) {
             done(true);
@@ -282,7 +377,9 @@ void ScreenshotTests::standbySettings()
     fixture.window.openBook(book);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(pageVisible);
     QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!pageVisible);
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(fixture.press("settingsSystem"));
     const auto name = screenshotVariant(preset, dark);
@@ -313,12 +410,160 @@ void ScreenshotTests::standbySettings()
     initializeDiagnostics(logs.path());
     pauseDiagnostics(false);
     const auto drainLog = qScopeGuard([] { pauseDiagnostics(true); });
+    // A search should find the System row without opening Battery information or Debug.
+    QVERIFY(fixture.widget("settingsDebug")->isHidden());
+    QVERIFY(revealSettingsOption(fixture, "settingsBatteryInformation"));
+    auto *battery = fixture.widget("settingsBatteryInformation");
+    QCOMPARE(battery->accessibleDescription(),
+             strings::get("settings.battery_information_description"));
+    QVERIFY(battery->y() < fixture.widget("settingsDisableReaderStandby")->y());
+    if (fixture.visible("settingsBack"))
+        QVERIFY(fixture.press("settingsBack"));
+    QVERIFY(fixture.press("settingsSearch"));
+    auto *query = qobject_cast<QLineEdit *>(fixture.widget("settingsSearchQuery"));
+    QVERIFY(query);
+    query->setText("battery information");
+    QTRY_VERIFY(fixture.visible("settingsSearchResult0"));
+    QVERIFY(fixture.press("settingsSearchResult0"));
+    QTRY_VERIFY(fixture.visible("settingsSearchMark"));
+    QCOMPARE(fixture.widget("settingsSearchMark")->parentWidget(), battery);
+    QCOMPARE(fixture.widget("settingsSearchMark")->height(), battery->height());
+    QVERIFY(!fixture.widget("batteryTimeline"));
+    QVERIFY(!fixture.widget("settingsDebugClearLog"));
+    QVERIFY(capture(fixture, name + "-settings-battery-match"));
+    QVERIFY(fixture.press("settingsBatteryInformation"));
+    QTRY_VERIFY(fixture.visible("batteryTimeline"));
+    QVERIFY(fixture.visible("settingsSearch"));
+    QVERIFY(!fixture.visible("settingsSearchMark"));
+    const auto caption = [&](const char *name) {
+        return fixture.widget(name)->accessibleDescription();
+    };
+    QCOMPARE(caption("batteryTimeline"), QString("73%"));
+    QVERIFY(caption("batteryReading").endsWith("4.12%"));
+    QVERIFY(caption("batteryStandby").endsWith("0.37%"));
+    QVERIFY(caption("batteryOther").endsWith("–"));
+    QVERIFY(!caption("batteryTotalReading").contains("98%"));
+    QVERIFY(!fixture.widget("batteryComparison"));
+    if (name == "six-inch-light")
+        QCOMPARE(fixture.widget("settingsOptionsPage")->property("text").toString(),
+                 QString("1 of 3"));
+    historyReady = true;
+    const int beforeRefresh = reports;
+    QVERIFY(fixture.press("batteryTimeline"));
+    QTRY_VERIFY(caption("batteryTotalReading").contains("98%"));
+    QCOMPARE(reports, beforeRefresh + 1);
+    const auto initialReads = historyReads;
+    historyDays = 0;
+    QVERIFY(fixture.press("batteryTimeline"));
+    QTRY_COMPARE(historyReads, initialReads + 1);
+    QTRY_VERIFY(caption("batteryTotalReading").contains("98%"));
+    QTRY_VERIFY(fixture.visible("batteryEstimateWaiting"));
+    QVERIFY(fixture.widget("batteryEstimateWaiting")
+                    ->property("text")
+                    .toString()
+                    .contains("Not enough time has elapsed for accurate estimates."));
+    QVERIFY(!fixture.visible("batteryDay") && !fixture.visible("batteryWeek")
+            && !fixture.visible("batteryMonth"));
+    QVERIFY(capture(fixture, name + "-settings-battery-waiting"));
+    historyDays = 2;
+    QVERIFY(fixture.press("batteryTimeline"));
+    QTRY_VERIFY(fixture.visible("batteryDay"));
+    QVERIFY(fixture.visible("batteryEstimateWaiting") && !fixture.visible("batteryWeek")
+            && !fixture.visible("batteryMonth"));
+    QVERIFY(capture(fixture, name + "-settings-battery-partial"));
+    historyDays = 7;
+    QVERIFY(fixture.press("batteryTimeline"));
+    QTRY_VERIFY(fixture.visible("batteryWeek"));
+    QVERIFY(fixture.visible("batteryDay") && !fixture.visible("batteryMonth"));
+    QCOMPARE(fixture.widget("batteryEstimateWaiting")->accessibleName(), QString("30 days"));
+    QCOMPARE(historyReads, initialReads + 1);
+    staleReply = true;
+    historyDays = 30;
+    QVERIFY(fixture.press("batteryTimeline"));
+    QTRY_VERIFY(!fixture.visible("batteryEstimateWaiting"));
+    QCOMPARE(historyReads, initialReads + 3);
+    QVERIFY(caption("batteryDay").contains("13.5%"));
+    QVERIFY(caption("batteryDay").contains("5d 10h left"));
+    QVERIFY(caption("batteryDay").contains("26h of reading"));
+    QTRY_VERIFY(caption("batteryWeek").contains("8.3%"));
+    QVERIFY(caption("batteryMonth").contains("7.6%"));
+    const auto *day = fixture.widget("batteryDay");
+    const auto *week = fixture.widget("batteryWeek");
+    const auto *month = fixture.widget("batteryMonth");
+    QCOMPARE(day->y(), week->y());
+    QCOMPARE(week->y(), month->y());
+    QVERIFY(day->x() < week->x() && week->x() < month->x());
+    QCOMPARE(fixture.widget("batteryBuiltIn")->property("text").toString(),
+             QString("Built-in reader"));
+    // Standby used more than Home overall, but less since unplugging.
+    const auto ordered = [&](std::initializer_list<const char *> names) {
+        int previous = -1;
+        for (const auto *name : names) {
+            const auto *row = fixture.widget(name);
+            if (!row || row->y() <= previous)
+                return false;
+            previous = row->y();
+        }
+        return true;
+    };
+    QTRY_VERIFY(ordered({ "batteryTotalReading", "batteryTotalSleep", "batteryTotalStandby",
+                          "batteryTotalBuiltIn", "batteryTotalHome", "batteryTotalOther",
+                          "batteryTotalStore", "batteryTotalMixed" }));
+    QTRY_VERIFY(ordered({ "batteryReading", "batterySleep", "batteryHome", "batteryStandby",
+                          "batteryBuiltIn", "batteryStore", "batteryOther", "batteryMixed" }));
+    QVERIFY(fixture.visible("settingsOptionsNext"));
+    capturePages(fixture, name + "-settings-battery", "settingsOptions");
+    QVERIFY(revealSettingsOption(fixture, "batteryDay"));
+    QVERIFY(fixture.press("batteryDay"));
+    QTRY_VERIFY(fixture.visible("batteryDetailClose"));
+    QCOMPARE(fixture.widget("batteryDetailTitle")->property("text").toString(),
+             QString("Last 48 hours"));
+    const auto estimate = fixture.widget("batteryDetailText")->property("text").toString();
+    QVERIFY(estimate.contains("over the last 48 hours, you have about 5d 10h left"));
+    QVERIFY(estimate.contains("26h of reading"));
+    QVERIFY(estimate.contains("48 h on battery · 13.5% per day"));
+    QVERIFY(capture(fixture, name + "-settings-battery-estimate"));
+    QVERIFY(fixture.press("batteryDetailClose"));
+    QTRY_VERIFY(!fixture.widget("batteryDetail"));
+    for (const auto *cell : { "batteryWeek", "batteryMonth" }) {
+        QVERIFY(fixture.press(cell));
+        QTRY_VERIFY(fixture.visible("batteryDetailClose"));
+        QCOMPARE(fixture.widget("batteryDetailTitle")->property("text"),
+                 fixture.widget(cell)->property("text"));
+        QVERIFY(fixture.press("batteryDetailClose"));
+        QTRY_VERIFY(!fixture.widget("batteryDetail"));
+    }
+    for (const auto *row : { "batteryTotalStandby", "batteryStandby" }) {
+        QVERIFY(revealSettingsOption(fixture, row));
+        const int before = reports;
+        QVERIFY(fixture.press(row));
+        QTRY_VERIFY(fixture.visible("batteryDetailClose"));
+        QCOMPARE(reports, before);
+        QCOMPARE(fixture.widget("batteryDetailTitle")->property("text").toString(),
+                 QString("Standby"));
+        const auto text = fixture.widget("batteryDetailText")->property("text").toString();
+        QVERIFY(text.contains("clock"));
+        QVERIFY(text.contains("Since unplugging · 3%"));
+        QVERIFY(text.contains("Previous sessions · 26%"));
+        QVERIFY(text.contains("Overall · 29%"));
+        if (QString::fromLatin1(row) == "batteryStandby")
+            QVERIFY(capture(fixture, name + "-settings-battery-standby"));
+        QVERIFY(fixture.press("batteryDetailClose"));
+        QTRY_VERIFY(!fixture.widget("batteryDetail"));
+    }
+    QVERIFY(fixture.press("settingsBack"));
+    QTRY_VERIFY(fixture.visible("settingsBatteryInformation"));
+    QVERIFY(!fixture.visible("settingsSearchMark"));
+    QVERIFY(fixture.widget("settingsDebug")->isHidden());
+    QVERIFY(capture(fixture, name + "-settings-power-savings"));
+
     QFile previous(diagnosticLogPath() + ".previous");
     QVERIFY(previous.open(QIODevice::WriteOnly));
     QVERIFY(previous.resize(1000000));
     previous.close();
 
     // System > Developer > Debug mode shows the Debug tab.
+    QVERIFY(fixture.widget("settingsDebug")->isHidden());
     QVERIFY(revealSettingsOption(fixture, "settingsDebugMode"));
     QVERIFY(fixture.press("settingsDebugMode"));
     // A phone lists the sections: the tab shows once the list is back.

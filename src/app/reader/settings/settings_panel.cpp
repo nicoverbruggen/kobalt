@@ -21,6 +21,7 @@
 #include "ui/dialogs/modal_action.h"
 #include "ui/dialogs/modal_content.h"
 #include "ui/dialogs/choice_modal.h"
+#include "ui/dialogs/notice_modal.h"
 #include "ui/style/theme.h"
 #include "ui/panel_timing.h"
 #include "settings_panel.h"
@@ -81,6 +82,8 @@ constexpr Subpage subpages[] = {
       "settings.section_nitpicks" },
     { SettingsPage::Normalization, SettingsPage::Styling, "settingsBeautifierSettings",
       "reader.book_beautifier" },
+    { SettingsPage::Battery, SettingsPage::System, "settingsBatteryInformation",
+      "settings.battery_information" },
 };
 
 const Subpage *subpageFor(SettingsPage page)
@@ -335,7 +338,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsTabs->removeWidget(settingsTabButtons[int(SettingsPage::Kosync)]);
     settingsTabs->insertWidget(int(SettingsPage::About),
                                settingsTabButtons[int(SettingsPage::Kosync)], 1);
-    for (int index = 0; index <= int(SettingsPage::Normalization); ++index)
+    for (int index = 0; index <= int(SettingsPage::Battery); ++index)
         settingsPages->addWidget(new QWidget(settingsPages));
     settingsError = new ui::InterfaceLabel(this);
     settingsError->setWordWrap(true);
@@ -344,6 +347,8 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     connect(settingsPages, &QStackedWidget::currentChanged, this, [this](int index) {
         if (isVisible() && (!listMode || sectionOpen || zen || subpageFor(SettingsPage(index))))
             ensurePage(SettingsPage(index));
+        if (index == int(SettingsPage::Battery))
+            batteryView.refresh();
         // Zen and subpages have no tab.
         if (index < settingsTabButtons.size())
             settingsTabButtons[index]->setChecked(true);
@@ -512,6 +517,29 @@ void SettingsPanel::ensurePage(SettingsPage page)
     case SettingsPage::Normalization:
         normalizationPage.build(content, optionsViewport, widgetCreated);
         break;
+    case SettingsPage::Battery:
+        batteryView.build(content, [this](const BatteryView::Notice &notice) {
+            if (sheet)
+                return;
+            auto *detail = new ui::NoticeModal(
+                    parentWidget(), { notice.description, notice.title, {}, "batteryDetailTitle" },
+                    { strings::get("common.ok"), "batteryDetailClose" });
+            detail->setObjectName("batteryDetail");
+            detail->descriptionLabel()->setObjectName("batteryDetailText");
+            sheet = detail;
+            detail->setGeometry(parentWidget()->rect());
+            const auto dismiss = [panel = QPointer<SettingsPanel>(this), detail] {
+                if (panel && panel->sheet == detail)
+                    panel->dismissSheet();
+            };
+            detail->dismissed = dismiss;
+            connect(detail->primaryButton(), &QAbstractButton::clicked, this, dismiss);
+            if (widgetCreated)
+                widgetCreated(detail);
+            presentSheet();
+            detail->primaryButton()->setFocus();
+        });
+        break;
     }
     if (content != placeholder) {
         // Preserve the selected section and send only its original currentChanged.
@@ -593,6 +621,8 @@ void SettingsPanel::pageReady(SettingsPage page)
         inputs.bindDictionaries(*dictionaries);
     if (page == SettingsPage::Debug && inputs.bindDebug)
         inputs.bindDebug(debugPage);
+    if (page == SettingsPage::Battery && inputs.bindBattery)
+        inputs.bindBattery(batteryView);
     if (page == SettingsPage::Styling && inputs.bindStyling)
         inputs.bindStyling(stylingPage);
     if (page == SettingsPage::Nitpicks)
@@ -636,6 +666,11 @@ void SettingsPanel::buildSystem(QWidget *page)
         returnOptionPage = optionPage;
         settingsPages->setCurrentIndex(int(SettingsPage::Nitpicks));
     };
+    if (inputs.bindBattery)
+        router.battery = [this] {
+            returnOptionPage = optionPage;
+            settingsPages->setCurrentIndex(int(SettingsPage::Battery));
+        };
     router.confirmStandby = [this] {
         auto *dialog = standbyConfirmation();
         showConfirmation(dialog);
@@ -817,6 +852,7 @@ int SettingsPanel::fitContent(QSize availableSize)
     const auto *subpage = subpageFor(page);
     const bool theming = page == SettingsPage::Theming;
     const bool normalization = page == SettingsPage::Normalization;
+    const bool battery = page == SettingsPage::Battery;
     const bool showList = !subpage && !zen && listMode && !sectionOpen;
     const bool rail = !subpage && !zen && !listMode;
     tabRail->setVisible(rail || showList);
@@ -865,6 +901,8 @@ int SettingsPanel::fitContent(QSize availableSize)
     optionsClip->move(0, presetHeight);
     const int availableHeight =
             qMax(1, availableSize.height() - headingHeight - leaveHeight - presetHeight);
+    if (battery)
+        batteryView.fit(availableHeight - optionsPager->height());
     const int contentHeight = dictionaries ? availableHeight : measure(contentWidth);
     const bool overflow = contentHeight > availableHeight;
     const int panelHeight = availableHeight;
@@ -885,6 +923,11 @@ int SettingsPanel::fitContent(QSize availableSize)
             auto *row = item->widget();
             const auto geometry = item->geometry().translated(content->pos());
             if (row && dynamic_cast<ui::ListHeader *>(row)) {
+                if (battery && occupied && batteryView.startsPage(row)) {
+                    optionPages.append({ start, geometry.top() });
+                    start = geometry.top();
+                    occupied = false;
+                }
                 if (sectionStart < 0)
                     sectionStart = geometry.top();
                 continue;
@@ -1027,6 +1070,9 @@ void SettingsPanel::openSearch()
         search->addPage(page, tab->label, settingsPages->widget(i));
     }
     for (const auto &subpage : subpages) {
+        // Only the System row is searchable. The graph and activity rows are live data.
+        if (subpage.page == SettingsPage::Battery)
+            continue;
         ensurePage(subpage.page);
         auto *parent = settingsPages->widget(int(subpage.parent));
         auto *button = parent->findChild<QAbstractButton *>(subpage.button);

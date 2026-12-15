@@ -1568,6 +1568,8 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.brand = services.hardware.brand;
     settingsInputs.readerStandbySupported = services.lifecycle.readerStandbySupported;
     settingsInputs.debugProgressAvailable = bool(services.diagnostics.simulateProgress);
+    if (services.diagnostics.batteryReport)
+        settingsInputs.bindBattery = [this](BatteryView &view) { view.bind(services.diagnostics); };
     settingsInputs.radioSimulation = services.diagnostics.simulatedRadios
             && services.diagnostics.simulateRadios && services.diagnostics.slowRadioChanges
             && services.diagnostics.setSlowRadioChanges;

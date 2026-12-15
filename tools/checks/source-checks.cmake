@@ -80,13 +80,12 @@ endforeach()
 # "reader_*" names pass refresh intent and roles between the reader, the
 # platform adapters and the tests through Qt properties. A typo reads as false
 # and fails silently, so every name must be listed.
-kobalt_scan("${ROOT}" "${all_sources}" "\"(reader_[A-Za-z0-9_]+)\"" hits)
+kobalt_scan("${ROOT}" "${all_sources}" "\"(reader_[A-Za-z0-9_]+)\"" hits ALL_QUOTED)
 kobalt_check_names("unlisted reader_ name" "${hits}" "${LISTS}/reader-properties.allow" problems MEANINGS)
-# Check separately because the name scan captures only the first name on a line.
-kobalt_scan("${ROOT}" "${all_sources}" "\"(reader_dark|reader_native_colors)\"" theme_hits)
-foreach(hit IN LISTS theme_hits)
+foreach(hit IN LISTS hits)
     string(REGEX MATCH "^([^|]+)\\|[^|]+\\|([0-9]+)\\|(.*)$" ignored "${hit}")
-    if(NOT CMAKE_MATCH_1 STREQUAL "src/ui/style/widget_theme.h")
+    if((CMAKE_MATCH_3 STREQUAL "reader_dark" OR CMAKE_MATCH_3 STREQUAL "reader_native_colors")
+            AND NOT CMAKE_MATCH_1 STREQUAL "src/ui/style/widget_theme.h")
         list(APPEND problems "use WidgetTheme for ${CMAKE_MATCH_3} at ${CMAKE_MATCH_1}:${CMAKE_MATCH_2}")
     endif()
 endforeach()

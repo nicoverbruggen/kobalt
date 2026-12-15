@@ -38,7 +38,8 @@ endfunction()
 
 # Finds the lines in SOURCES that match PATTERN, outside line comments. Each
 # hit in OUT is `path|function|line|capture`: the enclosing function, the line
-# number and the first group of PATTERN. A function definition starts in the
+# number and the first group of PATTERN. ALL_QUOTED records every matching
+# quoted name on a line without its quotes. A function definition starts in the
 # first column, as the checked-in .clang-format lays it out.
 function(kobalt_scan root sources pattern out)
     set(hits)
@@ -66,7 +67,15 @@ function(kobalt_scan root sources pattern out)
             if(line MATCHES "^[ \t]*(//|\\*|/\\*)" OR NOT line MATCHES "${pattern}")
                 continue()
             endif()
-            list(APPEND hits "${source}|${function}|${number}|${CMAKE_MATCH_1}")
+            if("ALL_QUOTED" IN_LIST ARGN)
+                string(REGEX MATCHALL "${pattern}" names "${line}")
+                foreach(name IN LISTS names)
+                    string(REPLACE "\"" "" name "${name}")
+                    list(APPEND hits "${source}|${function}|${number}|${name}")
+                endforeach()
+            else()
+                list(APPEND hits "${source}|${function}|${number}|${CMAKE_MATCH_1}")
+            endif()
         endforeach()
     endforeach()
     set(${out} "${hits}" PARENT_SCOPE)

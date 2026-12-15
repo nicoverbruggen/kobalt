@@ -190,6 +190,8 @@ file(WRITE "${scratch}/src/ui/theme.cpp" [=[
 widget->setProperty("reader_dark", false);
 frame->property("reader_native_colors");
 copyProperties(widget, { "reader_planted", "reader_dark" });
+copyProperties(widget, { "reader_planted", "reader_second_typo" });
+copyProperties(widget, { "reader_dark", "reader_native_colors" });
 ]=])
 set(empty "${scratch}/empty")
 foreach(list IN ITEMS storage-io blocking-reasons blocking-forwarders reader-properties short-timers
@@ -260,6 +262,9 @@ foreach(expected IN ITEMS
         "use WidgetTheme for reader_dark at src/ui/theme.cpp:1"
         "use WidgetTheme for reader_native_colors at src/ui/theme.cpp:2"
         "use WidgetTheme for reader_dark at src/ui/theme.cpp:3"
+        "unlisted reader_ name: `reader_second_typo` at src/ui/theme.cpp:4"
+        "use WidgetTheme for reader_dark at src/ui/theme.cpp:5"
+        "use WidgetTheme for reader_native_colors at src/ui/theme.cpp:5"
         "support includes external path platform/api/display.h at src/support/helper.h:1"
         "support includes external path QtGui/QFont at src/support/helper.h:2"
         "support includes external path support/../model/chapter.h at src/support/helper.h:3"
@@ -368,6 +373,7 @@ auto field = keyboardEditorBounds(window);
 auto native = nativeKeyboardEditor(editor);
 ]=])
 file(WRITE "${scratch}/src/ui/theme.cpp" [=[
+copyProperties(widget, { "reader_planted", "reader_tool_probe" });
 WidgetTheme::setDark(widget, false);
 auto theme = WidgetTheme::local(widget);
 WidgetTheme::set(widget, WidgetTheme::Mode::Inherit);

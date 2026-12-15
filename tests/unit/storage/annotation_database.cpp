@@ -800,6 +800,21 @@ void compactHighlights()
     unloaded();
     require(full.load(), "Cannot reopen adjusted record");
     verifyHighlight(full.highlights()[0], first);
+    // A moved compact edit must keep its full payload beside a new row.
+    auto added = highlight();
+    added.id = "inserted-id";
+    rows = compact.highlights();
+    rows[0].color = "yellow";
+    compact.setHighlights({ rows[1], added, rows[0] });
+    require(compact.save() && full.load() && full.highlights().size() == 3,
+            "Mixed compact reorder, insertion and edit failed");
+    first.color = "yellow";
+    verifyHighlight(full.highlights()[0], second);
+    verifyHighlight(full.highlights()[1], added);
+    verifyHighlight(full.highlights()[2], first);
+    rows = compact.highlights();
+    compact.setHighlights({ rows[2], rows[0] });
+    require(compact.save(), "Cannot restore compact order");
     // A malformed payload is not read just to delete its compact row.
     sql(root.path(),
         "UPDATE entries SET text='bad cached byte count' WHERE kind=1 AND id='second-id'");

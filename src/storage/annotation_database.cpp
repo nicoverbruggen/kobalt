@@ -640,8 +640,15 @@ void saveRows(const AnnotationBook &book, int kind, const QVector<Highlight> &ro
         for (int i = 0; i < rows.size(); ++i)
             next.ordinals.append(i);
     }
-    QVector<int> changed, moved;
-    QHash<int, Highlight> changedRows;
+
+    struct ChangedRow
+    {
+        int index;
+        Highlight row;
+    };
+
+    QVector<ChangedRow> changed;
+    QVector<int> moved;
     Connection c;
     c.open(book.root, book.database);
     c.begin();
@@ -670,8 +677,7 @@ void saveRows(const AnnotationBook &book, int kind, const QVector<Highlight> &ro
             }
             validate({ full }, kind);
             next.rowBytes.insert(h.id, rowBytes(full, kind));
-            changedRows.insert(i, full);
-            changed.append(i);
+            changed.append({ i, std::move(full) });
         }
     }
     const qint64 bytes = totalBytes(next.rowBytes, kind);
@@ -702,9 +708,9 @@ void saveRows(const AnnotationBook &book, int kind, const QVector<Highlight> &ro
         }
     QSqlQuery insert(c.db);
     prepareInsert(insert);
-    for (int i : changed)
-        insertRow(insert, book, kind, changedRows.value(i), next.ordinals[i],
-                  next.rowBytes.value(rows[i].id));
+    for (const auto &change : changed)
+        insertRow(insert, book, kind, change.row, next.ordinals[change.index],
+                  next.rowBytes.value(change.row.id));
     QSqlQuery reorder(c.db);
     check(reorder.prepare(
                   "UPDATE entries SET ordinal=? WHERE book=? AND kind=? AND id=CAST(? AS TEXT)"),

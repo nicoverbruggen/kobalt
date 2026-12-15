@@ -5,6 +5,9 @@
 
 namespace kobalt::headerfooter {
 namespace {
+constexpr const char *slotNames[slotCount] = { "top_left",    "top_center",    "top_right",
+                                               "bottom_left", "bottom_center", "bottom_right" };
+
 QString savedSize(int size, bool enabled)
 {
     if (!enabled)
@@ -26,6 +29,14 @@ void readSize(const QJsonObject &object, const char *legacyKey, const char *pixe
     const double value = pixels.toDouble(-1);
     if (pixels.isDouble() && value >= smallSize && value <= maximumSize && value == int(value))
         size = int(value);
+}
+
+void readTextSettings(const QJsonObject &object, Layout &layout)
+{
+    layout.stripPadding =
+            qBound(0, object.value("strip_padding").toInt(layout.stripPadding), maximumExtraHeight);
+    readSize(object, "header_size", "header_font_size", layout.headerSize, layout.headerEnabled);
+    readSize(object, "footer_size", "footer_font_size", layout.footerSize, layout.footerEnabled);
 }
 
 bool anything(const Layout &layout, int first)
@@ -195,21 +206,11 @@ Field field(const QString &value)
 
 QJsonObject toJson(const Layout &layout)
 {
-    QJsonObject object;
-    static const char *const names[slotCount] = { "top_left",    "top_center",    "top_right",
-                                                  "bottom_left", "bottom_center", "bottom_right" };
+    auto object = textSettings(layout);
     for (int slot = 0; slot < slotCount; ++slot)
-        object[names[slot]] = fieldValue(layout.slotFields[slot]);
-    object["header_size"] = savedSize(layout.headerSize, layout.headerEnabled);
-    object["footer_size"] = savedSize(layout.footerSize, layout.footerEnabled);
-    object["strip_padding"] = layout.stripPadding;
-    object["header_font_size"] = layout.headerSize;
-    object["footer_font_size"] = layout.footerSize;
-    QJsonArray uppercase;
-    for (const bool value : layout.uppercase)
-        uppercase.append(value);
-    object["uppercase"] = uppercase;
-    for (const auto &entry : { std::make_pair("align_to_margin", &layout.alignToMargin),
+        object[slotNames[slot]] = fieldValue(layout.slotFields[slot]);
+    for (const auto &entry : { std::make_pair("uppercase", &layout.uppercase),
+                               std::make_pair("align_to_margin", &layout.alignToMargin),
                                std::make_pair("greyscale", &layout.greyscale) }) {
         QJsonArray flags;
         for (bool value : *entry.second)
@@ -227,27 +228,21 @@ QJsonObject toJson(const Layout &layout)
 Layout fromJson(const QJsonObject &object, const Layout &fallback)
 {
     auto layout = fallback;
-    static const char *const names[slotCount] = { "top_left",    "top_center",    "top_right",
-                                                  "bottom_left", "bottom_center", "bottom_right" };
-    for (int slot = 0; slot < slotCount; ++slot)
-        if (object.value(names[slot]).isString())
-            layout.slotFields[slot] = field(object.value(names[slot]).toString());
-    layout.stripPadding =
-            qBound(0, object.value("strip_padding").toInt(layout.stripPadding), maximumExtraHeight);
-    readSize(object, "header_size", "header_font_size", layout.headerSize, layout.headerEnabled);
-    readSize(object, "footer_size", "footer_font_size", layout.footerSize, layout.footerEnabled);
-    // One value per slot. A single value applies to every slot.
+    readTextSettings(object, layout);
+    // Older layouts used one uppercase flag for all slots.
     const auto uppercase = object.value("uppercase");
     if (uppercase.isBool())
         layout.uppercase.fill(uppercase.toBool());
-    else if (uppercase.isArray())
-        for (int slot = 0; slot < slotCount && slot < uppercase.toArray().size(); ++slot)
-            if (uppercase.toArray().at(slot).isBool())
-                layout.uppercase[slot] = uppercase.toArray().at(slot).toBool();
+    const auto upperFlags = uppercase.toArray();
     const auto alignToMargin = object.value("align_to_margin").toArray();
     const auto greyscale = object.value("greyscale").toArray();
     for (int slot = 0; slot < slotCount; ++slot) {
+        const auto value = object.value(slotNames[slot]);
+        if (value.isString())
+            layout.slotFields[slot] = field(value.toString());
         auto options = layout.slotOptions(slot);
+        if (slot < upperFlags.size())
+            options.uppercase = upperFlags.at(slot).toBool(options.uppercase);
         if (slot < alignToMargin.size())
             options.alignToMargin = alignToMargin.at(slot).toBool(options.alignToMargin);
         if (slot < greyscale.size())
@@ -342,14 +337,7 @@ Selection select(const QJsonObject &preferences, bool phone)
         selection.preset = Preset::Phone;
         selection.layout = presetLayout(Preset::Phone);
     }
-    const auto text = preferences.value(textKey).toObject();
-    selection.layout.stripPadding =
-            qBound(0, text.value("strip_padding").toInt(selection.layout.stripPadding),
-                   maximumExtraHeight);
-    readSize(text, "header_size", "header_font_size", selection.layout.headerSize,
-             selection.layout.headerEnabled);
-    readSize(text, "footer_size", "footer_font_size", selection.layout.footerSize,
-             selection.layout.footerEnabled);
+    readTextSettings(preferences.value(textKey).toObject(), selection.layout);
     return selection;
 }
 } // namespace kobalt::headerfooter

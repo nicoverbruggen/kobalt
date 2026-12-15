@@ -81,6 +81,15 @@ int main()
     auto lower = fromJson(qt::object({ { "uppercase", false } }), standard);
     require(!lower.uppercase[0] && !lower.uppercase[5],
             "A single uppercase value did not apply to every slot");
+    const auto mixed = fromJson(qt::object({ { "uppercase", qt::array({ true, "invalid", false }) },
+                                             { "align_to_margin", qt::array({ true, true, true }) },
+                                             { "greyscale", qt::array({ false, true }) } }),
+                                a);
+    require(mixed.uppercase[0] && mixed.uppercase[1] && !mixed.uppercase[2] && mixed.uppercase[3]
+                    && mixed.alignToMargin[0] && !mixed.alignToMargin[1] && mixed.alignToMargin[2]
+                    && !mixed.greyscale[0] && mixed.greyscale[1] && !mixed.greyscale[2]
+                    && fromJson(toJson(mixed), standard) == mixed,
+            "Partial slot flags lost defaults or allowed margin alignment in the center");
     const auto partial =
             fromJson(qt::object({ { "top_left", "author" }, { "footer_size", "huge" } }), standard);
     require(partial.slotFields[0] == Field::Author && partial.slotFields[1] == Field::Chapter

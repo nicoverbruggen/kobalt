@@ -55,6 +55,7 @@ Parser format changes:
 | 23 | The book's computed line height in stored styles, for text inside floats |
 | 24 | Leading image markers that omit body padding before a forced page break |
 | 25 | Separate EPUB head stylesheets in source order, with their media conditions |
+| 26 | Prose and paragraph markers inside chapter wrappers such as Vellum's `element-with-heading` |
 
 On opening an older parsed cache, Kobalt updates the optional Gutenberg page-note markers to version 2. Lists and block quotes can continue a labeled note. Source text, IDs and positions do not change.
 

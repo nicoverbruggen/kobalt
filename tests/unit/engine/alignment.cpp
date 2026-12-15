@@ -23,9 +23,41 @@ static QRect bounds(const QImage &image, int channel)
     return result;
 }
 
+// Vellum puts the heading and the chapter text inside the same wrapper.
+static void vellumAlignment()
+{
+    const auto render = [](const QByteArray &alignment, const QString &setting) {
+        QByteArray content =
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>"
+                "p{text-align:justify}h1,.heading p,.chapter-heading{text-align:right}"
+                "</style></head><body>"
+                "<div class='element element-bodymatter element-container-single "
+                "element-type-chapter element-with-heading'>"
+                "<div class='heading'><h1>Chapter One</h1><p>Monday</p></div>"
+                "<p class='chapter-heading'>The harbour</p>"
+                "<div class='text'><p class='subsq'>The wind had changed during the night. "
+                "By the time the boats came in, the tide was high enough to cover the steps "
+                "that led from the old quay to the water.</p></div></div></body></html>";
+        content.replace("justify", alignment);
+        const auto data = kobalt::test::epub({ { "c.xhtml", content } }, { "Alignment" });
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        QString error;
+        require(model.openResources(kobalt::test::memoryResources(data),
+                                    kobalt::test::resourceSizes(data), QSize(800, 1400),
+                                    kobalt::qt::object({ { "text_alignment", setting } }), &error),
+                qPrintable(error));
+        return model.image(0);
+    };
+    const auto left = render("left", "publisher");
+    require(left != render("justify", "publisher"), "Vellum fixture needs a justified line");
+    require(render("justify", "left") == left,
+            "Left alignment must change Vellum prose and preserve the publisher's headings");
+}
+
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    vellumAlignment();
     const QByteArray content =
             "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>"
             "body{margin:0}h2{font-size:32px;text-align:center}p{margin:12px 0;text-indent:0}"

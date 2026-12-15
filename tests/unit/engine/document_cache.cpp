@@ -645,7 +645,10 @@ int main(int argc, char **argv)
                         != kobalt::documentCacheChecksum(policy, 1, 24),
                 "A cache that merged EPUB head stylesheets still matches");
         require(kobalt::documentCacheChecksum(policy, 1)
-                        == kobalt::documentCacheChecksum(policy, 1, 25),
+                        != kobalt::documentCacheChecksum(policy, 1, 25),
+                "A cache that treated a whole Vellum chapter as a heading still matches");
+        require(kobalt::documentCacheChecksum(policy, 1)
+                        == kobalt::documentCacheChecksum(policy, 1, 26),
                 "The document cache did not use its declared format version");
         require(kobalt::documentCacheChecksum(policy, 1, 16)
                         != kobalt::documentCacheChecksum(policy, 1, 15),

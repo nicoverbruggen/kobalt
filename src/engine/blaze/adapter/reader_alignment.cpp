@@ -45,9 +45,10 @@ bool heading(ldomNode *node, lUInt16 tag, const lString32 &type)
             if (tokens.contains(value))
                 return true;
     }
-    // EPUBs also commonly encode headings as paragraphs with named classes.
+    // Vellum's "element-with-heading" wraps the whole chapter. A separate
+    // "heading" or "chapter-heading" class still identifies a heading.
     static const QRegularExpression headingClass(
-            "(?:^|[\\s_-])(?:title|subtitle|heading)(?:$|[\\s_-])",
+            "(?:^|[\\s_-])(?:title|subtitle|(?<!\\bwith-)heading)(?:$|[\\s_-])",
             QRegularExpression::CaseInsensitiveOption);
     const auto &classes = node->getAttributeValue(attr_class);
     return !classes.empty() && headingClass.match(text(classes)).hasMatch();

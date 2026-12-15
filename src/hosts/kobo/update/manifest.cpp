@@ -62,7 +62,8 @@ bool newerPackage(const QString &tag, int offered, const QString &installed, int
     return newerRelease(tag, installed) || (offered && tag == installed && !current);
 }
 
-bool readManifest(const QByteArray &bytes, const QString &tag, int qtMajor, QJsonObject &files)
+bool readManifest(const QByteArray &bytes, const QString &tag, int qtMajor, QJsonObject &files,
+                  int *buildNumber)
 {
     const auto root = QJsonDocument::fromJson(bytes).object();
     files = root.value("files").toObject();
@@ -79,6 +80,8 @@ bool readManifest(const QByteArray &bytes, const QString &tag, int qtMajor, QJso
             || !sha.match(entry.value("sha256").toString()).hasMatch())
             return false;
     }
+    if (buildNumber)
+        *buildNumber = packageBuildNumber(root);
     return true;
 }
 } // namespace kobalt::update

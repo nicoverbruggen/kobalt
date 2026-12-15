@@ -2,7 +2,6 @@
 #include "publication/zip_directory.h"
 #include "publication/zip_resource.h"
 #include <QDir>
-#include <QJsonDocument>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QSet>
@@ -46,9 +45,9 @@ bool stagePackage(QIODevice &archive, const QString &releases, const Package &re
     while (manifest.valid() && !manifest.finished())
         bytes += manifest.next();
     QJsonObject files;
-    if (!manifest.valid() || !readManifest(bytes, release.tag, QT_VERSION >> 16, files))
+    int number = 0;
+    if (!manifest.valid() || !readManifest(bytes, release.tag, QT_VERSION >> 16, files, &number))
         return false;
-    const int number = packageBuildNumber(QJsonDocument::fromJson(bytes).object());
     // A legacy feed can omit the number even when the archive has one.
     if (number < 0 || (release.buildNumber && number != release.buildNumber)
         || (installedBuild && number && number <= installedBuild))

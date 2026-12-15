@@ -16,5 +16,6 @@ struct Package
 int packageBuildNumber(const QJsonObject &metadata);
 bool newerPackage(const QString &tag, int offered, const QString &installed, int current);
 bool newerRelease(const QString &tag, const QString &installed);
-bool readManifest(const QByteArray &bytes, const QString &tag, int qtMajor, QJsonObject &files);
+bool readManifest(const QByteArray &bytes, const QString &tag, int qtMajor, QJsonObject &files,
+                  int *buildNumber = nullptr);
 } // namespace kobalt::update

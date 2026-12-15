@@ -26,7 +26,8 @@ bool permitted(const QString &path)
 } // namespace
 
 bool stagePackage(QIODevice &archive, const QString &releases, const Package &release,
-                  QString &error, const Progress &progress, const std::function<bool()> &available)
+                  int installedBuild, QString &error, const Progress &progress,
+                  const std::function<bool()> &available)
 {
     error = QStringLiteral("Could not stage the Kobo package");
     const QString prefix = QStringLiteral(".adds/kobalt/releases/current/package/");
@@ -48,7 +49,9 @@ bool stagePackage(QIODevice &archive, const QString &releases, const Package &re
     if (!manifest.valid() || !readManifest(bytes, release.tag, QT_VERSION >> 16, files))
         return false;
     const int number = packageBuildNumber(QJsonDocument::fromJson(bytes).object());
-    if (number < 0 || (release.buildNumber && number != release.buildNumber))
+    // A legacy feed can omit the number even when the archive has one.
+    if (number < 0 || (release.buildNumber && number != release.buildNumber)
+        || (installedBuild && number && number <= installedBuild))
         return false;
     qint64 remaining = 512 * 1024 * 1024;
     qint64 total = 0;

@@ -238,6 +238,7 @@ bool Download::check(const QString &installed, Package &release, QString &error,
                 bool valid = false;
                 const int number = match.hasMatch() ? match.captured(1).toInt(&valid) : 0;
                 if ((match.hasMatch() && (!valid || number > 2100000000))
+                    || !newerPackage(tag, number, installed, installedBuild)
                     || !newerPackage(tag, number, candidate, candidateBuild))
                     continue;
                 candidateBuild = number;

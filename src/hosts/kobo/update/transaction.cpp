@@ -306,8 +306,8 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
         return false;
     }
     if (!discard(incoming)
-        || !kobalt::update::stagePackage(archive, QFile::decodeName(releases), release, error,
-                                         progress, available)) {
+        || !kobalt::update::stagePackage(archive, QFile::decodeName(releases), release,
+                                         installedBuild, error, progress, available)) {
         result.detail = error;
         return false;
     }

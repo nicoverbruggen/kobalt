@@ -48,11 +48,12 @@ int main(int argc, char **argv)
     using kobalt::UpdateChannel;
     const bool nightly = args.value(4) == "--nightly";
     const bool stable = args.value(4) == "--check-stable";
+    const auto installedBuild = qgetenv("KOBALT_TEST_INSTALLED_BUILD").toInt();
     if (!client.check(args[3], release, error,
                       stable            ? UpdateChannel::Stable
                               : nightly ? UpdateChannel::Nightly
                                         : UpdateChannel::Beta,
-                      qgetenv("KOBALT_TEST_INSTALLED_BUILD").toInt())) {
+                      installedBuild)) {
         fprintf(stderr, "%s\n", qPrintable(error));
         return 1;
     }
@@ -85,7 +86,7 @@ int main(int argc, char **argv)
         return 1;
     }
     if (args.size() == 5 && !nightly
-        && !kobalt::update::stagePackage(file, args[4], release, error, progress)) {
+        && !kobalt::update::stagePackage(file, args[4], release, installedBuild, error, progress)) {
         fprintf(stderr, "%s\n", qPrintable(error));
         return 1;
     }

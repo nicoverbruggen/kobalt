@@ -26,9 +26,10 @@ const server = createServer((req, res) => {
         const policy = req.url.includes('/nightly/') ? nightly : github;
         return res.end(JSON.stringify(noUpdates ? {source: 'none'} : policy));
     }
-    if (req.url === '/releases?per_page=30&page=1') {
+    if (req.url.startsWith('/releases?per_page=30&page=')) {
+        const offset = (Number(new URL(req.url, 'http://localhost').searchParams.get('page')) - 1) * 30;
         releaseChecks++;
-        return res.end(JSON.stringify(entries));
+        return res.end(JSON.stringify(entries.slice(offset, offset + 30)));
     }
     payloadRequests++;
     const bytes = files.get(req.url);
@@ -77,6 +78,19 @@ try {
     for (const lane of [5, 6])
         assert.equal(await check(lane), tag + ' Kobalt-qt' + lane + '.zip');
     assert.equal(await check(6, 'v1.0-beta.9', ['--check-stable']), 'current');
+    const originalEntries = entries;
+    const installedNightly = 'v1.0-nightly.300';
+    const older = { ...release, assets: assets.map(asset => ({ ...asset, label: 'Build 299' })) };
+    const legacy = { ...release, tag_name: 'v1.0-beta.5' };
+    for (const asset of assets)
+        files.set('/download/' + legacy.tag_name + '/' + asset.name,
+                  files.get('/download/' + tag + '/' + asset.name));
+    for (const [first, last] of [[legacy, older], [older, legacy]]) {
+        entries = [first, ...Array(29).fill({ draft: true }), last];
+        for (const lane of [5, 6])
+            assert.equal(await check(lane, installedNightly, [], 300), legacy.tag_name + ' Kobalt-qt' + lane + '.zip');
+    }
+    entries = originalEntries;
     entries.push({ ...release, tag_name: 'v1.0', prerelease: false });
     assert.equal(await check(6, 'v1.0-beta.9', ['--check-stable']), 'v1.0');
     entries.pop();
@@ -129,17 +143,28 @@ try {
     const pkg = join(dir, '.adds/kobalt/releases/current');
     const manifestPath = join(pkg, 'manifest.json');
     const original = JSON.parse(await readFile(manifestPath, 'utf8'));
-    const invalid = async () => {
+    const stageArchive = async (build = 0, eligible = false) => {
         const name = 'Kobalt-qt6.zip';
         const path = join(dir, name);
         await run('cmake', ['-E', 'tar', 'cf', path, '--format=zip', '.adds'], { cwd: dir });
         const data = await readFile(path);
         files.set(base + '6.zip', data);
         entries = [{ ...release, assets: [{ name, size: data.length, digest: 'sha256:' + hash(data) }] }];
-        const stage = await mkdtemp(join(dir, 'invalid-'));
-        await assert.rejects(check(6, 'v1.0-beta.9', [stage]), /Could not stage/);
+        const stage = await mkdtemp(join(dir, 'stage-'));
+        const result = check(6, 'v1.0-beta.9', [stage], build);
+        if (eligible) {
+            assert.equal(await result, tag + ' ' + name);
+            assert.equal(await readFile(join(stage, 'incoming/version'), 'utf8'), tag);
+            return;
+        }
+        await assert.rejects(result, /Could not stage/);
         await assert.rejects(readFile(join(stage, 'incoming/version')), { code: 'ENOENT' });
     };
+    const invalid = () => stageArchive();
+    for (const buildNumber of [299, 300, 301]) {
+        await writeFile(manifestPath, JSON.stringify({ ...original, buildNumber }));
+        await stageArchive(300, buildNumber > 300);
+    }
     await rm(manifestPath);
     await invalid();
     await writeFile(manifestPath, JSON.stringify({ ...original, tag: 'v1.0-beta.99' }));

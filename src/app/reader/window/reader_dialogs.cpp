@@ -1310,7 +1310,9 @@ void Reader::openSleepScreen()
     };
     sleepGallery->unavailable = [this](sleep::Design design) {
         if (design == sleep::Design::Overlay)
-            showSleepOverlayHelp();
+            showSleepHelp("sleepOverlayHelp", SleepGallery::label(design),
+                          strings::get("settings.sleep_overlay_description"),
+                          "sleepOverlayHelpHint");
     };
     sleepGallery->closed = [this] { closeSleepScreen(); };
     sleepGallery->customize = [this](sleep::Design design) {
@@ -1378,7 +1380,10 @@ void Reader::openSleepEditor(sleep::Design design)
     // List the choices before the first paint. Only a visible wallpaper needs decoding.
     if (!setup.arrange)
         requestWallpapers({}, {});
-    editor->help = [this] { showSleepWallpaperHelp(); };
+    editor->help = [this] {
+        showSleepHelp("sleepWallpaperHelp", strings::get("sleep.wallpaper_help_title"),
+                      strings::get("sleep.wallpaper_help"));
+    };
     editor->done = [this, guard] {
         if (!guard)
             return;
@@ -1567,46 +1572,17 @@ void Reader::editSleepGreeting()
         textRefresh(widget);
 }
 
-void Reader::showSleepOverlayHelp()
+void Reader::showSleepHelp(const QString &name, const QString &title, const QString &description,
+                           const QString &hintName)
 {
     if (sleepPopup)
         return;
-    // The card only explains, so it closes with one button like other notices.
-    // A tap on the card itself keeps it open.
-    auto *notice = new ui::NoticeModal(this,
-                                       { strings::get("settings.sleep_overlay_description"),
-                                         SleepGallery::label(sleep::Design::Overlay),
-                                         {},
-                                         "sleepOverlayHelpTitle" },
-                                       { strings::get("common.ok"), "sleepOverlayHelpClose" });
+    auto *notice = new ui::NoticeModal(this, { description, title, {}, name + "Title" },
+                                       { strings::get("common.ok"), name + "Close" });
     sleepPopup = notice;
-    notice->setObjectName("sleepOverlayHelpPopup");
-    notice->descriptionLabel()->setObjectName("sleepOverlayHelpHint");
-    notice->setGeometry(rect());
-    notice->dismissed = [this] { closePopup(sleepPopup); };
-    connect(notice->primaryButton(), &QPushButton::clicked, this,
-            [this] { closePopup(sleepPopup); });
-    for (auto *widget : notice->findChildren<QWidget *>())
-        textRefresh(widget);
-    textRefresh(notice);
-    notice->show();
-    notice->raise();
-    notice->primaryButton()->setFocus();
-}
-
-void Reader::showSleepWallpaperHelp()
-{
-    if (sleepPopup)
-        return;
-    // The same explaining card as the PNG help, above the Custom editor.
-    auto *notice = new ui::NoticeModal(this,
-                                       { strings::get("sleep.wallpaper_help"),
-                                         strings::get("sleep.wallpaper_help_title"),
-                                         {},
-                                         "sleepWallpaperHelpTitle" },
-                                       { strings::get("common.ok"), "sleepWallpaperHelpClose" });
-    sleepPopup = notice;
-    notice->setObjectName("sleepWallpaperHelpPopup");
+    notice->setObjectName(name + "Popup");
+    if (!hintName.isEmpty())
+        notice->descriptionLabel()->setObjectName(hintName);
     notice->setGeometry(rect());
     notice->dismissed = [this] { closePopup(sleepPopup); };
     connect(notice->primaryButton(), &QPushButton::clicked, this,
@@ -1621,46 +1597,28 @@ void Reader::showSleepWallpaperHelp()
 
 void Reader::openSessionTimeout()
 {
-    QVector<SleepOption> options;
-    int current = 0;
-    for (const auto minutes : sessionTimeout::choices) {
-        if (minutes == sessionTimeout::minutes(preferences))
-            current = options.size();
-        options.append({ QString::number(minutes), sessionTimeoutLabel(minutes),
-                         minutes == 0 ? strings::get("settings.session_timeout_never_description")
-                                      : QString() });
-    }
-    openSleepChoice(
-            "settingsSessionTimeout", "settingsSessionTimeout_",
-            strings::get("settings.session_timeout"), options, current,
-            [this](int index) {
-                auto next = preferences;
-                next[sessionTimeout::preferenceKey] = sessionTimeout::choices[index];
-                applySleepPreferences(next);
-            },
-            strings::get("settings.session_timeout_description"));
-}
-
-void Reader::openSleepChoice(const QString &name, const QString &optionPrefix,
-                             const QString &heading, const QVector<SleepOption> &options,
-                             int current, std::function<void(int)> chosen,
-                             const QString &description)
-{
-    if (sleepPopup) {
+    if (sleepPopup)
         return;
-    }
-    const auto sheet =
-            ui::makeChoiceSheet(this, name, heading, description, name + "Title", name + "Hint");
+    const auto sheet = ui::makeChoiceSheet(
+            this, "settingsSessionTimeout", strings::get("settings.session_timeout"),
+            strings::get("settings.session_timeout_description"), "settingsSessionTimeoutTitle",
+            "settingsSessionTimeoutHint");
     sleepPopup = sheet.overlay;
     sleepPopup->dismissed = [this] { closeSleepScreen(); };
     auto *choices = sheet.list;
     choices->setUniformRows(false);
-    for (const auto &option : options)
-        choices->add(optionPrefix + option.value, option.label, option.explanation)
-                ->setEnabled(option.enabled);
-    choices->setCurrent(current);
-    choices->chosen = [this, chosen = std::move(chosen)](int index) {
-        chosen(index);
+    const int current = sessionTimeout::minutes(preferences);
+    for (const int minutes : sessionTimeout::choices) {
+        const auto hint = minutes == 0 ? strings::get("settings.session_timeout_never_description")
+                                       : QString();
+        auto *row = choices->add("settingsSessionTimeout_" + QString::number(minutes),
+                                 sessionTimeoutLabel(minutes), hint);
+        row->setChecked(minutes == current);
+    }
+    choices->chosen = [this](int index) {
+        auto next = preferences;
+        next[sessionTimeout::preferenceKey] = sessionTimeout::choices[index];
+        applySleepPreferences(next);
         closeSleepScreen();
     };
     ui::fitChoiceSheet(sleepPopup, choices);

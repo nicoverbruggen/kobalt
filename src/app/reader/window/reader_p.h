@@ -758,27 +758,16 @@ private:
     // The Custom editor, or the arrange page of a design whose status moves.
     void openSleepEditor(sleep::Design design);
     void closeSleepEditor();
-    void showSleepWallpaperHelp();
     // Each status design's place for the open book.
     QHash<int, sleep::Place> sleepPlaces() const;
     void showSleepScreen();
     void openSleepScreen();
-    void showSleepOverlayHelp();
+    void showSleepHelp(const QString &name, const QString &title, const QString &description,
+                       const QString &hintName = {});
     void editSleepGreeting();
     TextPresetsController textPresets;
     QRect readingPanelBounds() const;
     void openSessionTimeout();
-
-    struct SleepOption
-    {
-        QString value, label, explanation;
-        bool enabled = true;
-    };
-
-    // Sleep and session choices share one popup.
-    void openSleepChoice(const QString &name, const QString &optionPrefix, const QString &heading,
-                         const QVector<SleepOption> &options, int current,
-                         std::function<void(int)> chosen, const QString &description = {});
     void applySleepPreferences(const QJsonObject &next);
     void closeSleepScreen();
 

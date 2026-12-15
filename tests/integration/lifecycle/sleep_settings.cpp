@@ -309,6 +309,9 @@ void ReaderLifecycleTests::sleepSettingsShowWhereToAddPngs()
     const auto text = strings::get("settings.sleep_overlay_description");
     QVERIFY(text.contains(".adds/kobalt/screensaver"));
     QVERIFY(text.contains(".adds/screensaver"));
+    auto *hint = help->findChild<QLabel *>("sleepOverlayHelpHint");
+    QVERIFY(hint && hint->isVisible());
+    QCOMPARE(hint->text(), text);
     if (!capture.isEmpty())
         QVERIFY(host.window()->grab().save(capture + "/sleep-overlay-help.png"));
     // The card has no other action, so its button closes it. A tap on the

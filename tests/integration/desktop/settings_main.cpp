@@ -4,6 +4,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <QCheckBox>
 
 using namespace desktop_tests;
 
@@ -42,9 +43,19 @@ void DesktopTests::settings()
     auto *timeout = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsSessionTimeout"));
     QVERIFY(timeout);
     QCOMPARE(timeout->caption(), strings::get("settings.session_timeout_15").toUpper());
+    int currentMinutes = 15;
     for (const int minutes : { 60, 240, 360, 720, 0, 15 }) {
         QVERIFY(fixture.press("settingsSessionTimeout"));
         QTRY_VERIFY(fixture.visible("settingsSessionTimeoutPopup"));
+        auto *popup = fixture.widget("settingsSessionTimeoutPopup");
+        auto *current = popup->findChild<QCheckBox *>(
+                QString("settingsSessionTimeout_%1").arg(currentMinutes));
+        QVERIFY(current && current->isChecked());
+        auto *never = popup->findChild<QCheckBox *>("settingsSessionTimeout_0");
+        QVERIFY(never && never->isEnabled());
+        QCOMPARE(never->accessibleDescription(),
+                 strings::get("settings.session_timeout_never_description"));
+        currentMinutes = minutes;
         QVERIFY(fixture.press(qPrintable(QString("settingsSessionTimeout_%1").arg(minutes))));
         QTRY_VERIFY(!fixture.visible("settingsSessionTimeoutPopup"));
         QCOMPARE(storage::readJson(fixture.paths.preferences()).value("session_timeout_minutes"),

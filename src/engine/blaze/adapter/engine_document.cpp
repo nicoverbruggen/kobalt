@@ -2620,11 +2620,10 @@ ldomXPointerEx EngineDocument::chapterOpeningHeading(const ChapterLink &link,
             break;
         const auto title = link.title.simplified();
         if (title.isEmpty()
-            || title.compare(qstring(node->getText()).simplified(), Qt::CaseInsensitive) != 0
-            || heading.toPoint().y < 0 || target.toPoint().y < 0)
+            || title.compare(qstring(node->getText()).simplified(), Qt::CaseInsensitive) != 0)
             break;
-        const int column = engine_->getBookmarkPage(heading, true);
-        if (column >= 0 && column == engine_->getBookmarkPage(target, true)) {
+        const int column = engine_->placedColumn(heading);
+        if (column >= 0 && column == engine_->placedColumn(target)) {
             const ldomXPointerEx first(engine_->getPageBookmark(column, true, true));
             if (!first.isNull() && heading.isPathPrefixOf(first)) {
                 // A line crossing the column top can precede its first bookmark.
@@ -2847,10 +2846,9 @@ QVector<ChapterLink> EngineDocument::tocChapters(ChapterPositions *positions) co
         for (int i = 0; i < item->getChildCount() && result.size() < maximumChapterEntries; ++i) {
             auto *child = item->getChild(i);
             auto pointer = child->getXPointer();
-            const int start =
-                    pointer.isNull() || !inWindow(pointer.getNode()) || pointer.toPoint().y < 0
-                    ? -1
-                    : engine_->getBookmarkPage(pointer);
+            const int start = !pointer.isNull() && inWindow(pointer.getNode())
+                    ? engine_->placedPage(pointer)
+                    : -1;
             auto image = qstring(child->getLabelImage());
             if (image.isEmpty() && source_ && !pointer.isNull() && !child->getChildCount())
                 image = chapterImage(*source_, pointer.getNode());
@@ -2896,9 +2894,8 @@ QVector<ChapterLink> EngineDocument::chapterPages(QVector<ChapterLink> links,
         return {};
     for (auto &link : links) {
         auto pointer = engine_->getDocument()->createXPointer(cre(link.position));
-        link.page = pointer.isNull() || !inWindow(pointer.getNode()) || pointer.toPoint().y < 0
-                ? -1
-                : engine_->getBookmarkPage(pointer);
+        link.page = !pointer.isNull() && inWindow(pointer.getNode()) ? engine_->placedPage(pointer)
+                                                                     : -1;
         positions->append(ldomXPointerEx(pointer));
     }
     return links;
@@ -2947,8 +2944,7 @@ int EngineDocument::chapterEndPage(const QVector<ChapterLink> &links, int next) 
     // A chapter starting in the second column or below earlier text
     // shares its first screen with the preceding chapter.
     const bool shared = engine_->firstColumn(screen) != column
-            || (position.prevVisibleChar() && position.toPoint().y >= 0
-                && engine_->getBookmarkPage(position, true) == column);
+            || (position.prevVisibleChar() && engine_->placedColumn(position) == column);
     return screen + shared;
 }
 

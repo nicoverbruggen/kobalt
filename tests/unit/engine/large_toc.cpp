@@ -129,6 +129,10 @@ int main(int argc, char **argv)
                     "TOC lost a title, destination, hierarchy or stable order");
         }
         for (int i : { 0, 1022, qMin(1024, expected - 1), expected / 2, expected - 1 }) {
+            const auto page =
+                    ReaderSourceIndexProbe::pages(model, { links[i].position }, false, nullptr);
+            require(page.value(0, -1) == links[i].page,
+                    "Chapter page differs from the engine's linear page lookup");
             require(model.goTo(links[i].position), "Cannot jump to song");
             require(model.chapterTitle(links[i].position) == links[i].title,
                     "Wrong title at an exact song destination");

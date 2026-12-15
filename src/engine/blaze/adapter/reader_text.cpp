@@ -342,7 +342,7 @@ QVector<int> EngineDocument::pagesOf(const QStringList &positions, bool rangeEnd
                         ? qMin(spineItemText(),
                                sliceForcedEnd_ > 0 ? sliceForcedEnd_ : sliceFirst_ + sliceReach())
                         : sliceEnd_;
-                const int before = textBefore(qstring(pointer.toString()));
+                const int before = textBefore(pointer);
                 // The layout holds each block that starts before its end as
                 // a whole, so the text of the last block runs past the end.
                 int blockStart = before;
@@ -351,17 +351,14 @@ QVector<int> EngineDocument::pagesOf(const QStringList &positions, bool rangeEnd
                     while (block && (block->isText() || block->getRendMethod() != erm_final))
                         block = block->getParentNode();
                     if (block && !block->isNodeName("DocFragment")) {
-                        const int start = textBefore(qstring(ldomXPointer(block, 0).toString()));
+                        const int start = textBeforeBlock(block);
                         if (start >= 0)
                             blockStart = start;
                     }
                 }
                 inSlice = before >= sliceFirst_ && blockStart < end;
             }
-            const int y = inSlice && !pointer.isNull() ? pointer.toPoint().y : -1;
-            entry.page[exclusive] = y < 0
-                    ? -1
-                    : engine_->screenOfColumn(engine_->getPageList()->FindNearestPage(y, 0));
+            entry.page[exclusive] = inSlice ? engine_->placedPage(pointer) : -1;
         }
         pages.append(entry.page[exclusive]);
     }

@@ -27,6 +27,7 @@
 #include <utility>
 #include <tuple>
 
+class ldomXPointer;
 class ldomXPointerEx;
 class ldomXRange;
 struct ldomNode;
@@ -702,6 +703,8 @@ private:
     int spineItemText() const;
     // The characters of the spine item before a position, or -1.
     int textBefore(const QString &position) const;
+    static int textBefore(const ldomXPointer &pointer);
+    static int textBeforeBlock(ldomNode *block);
     // Gives the slice to the engine before a layout.
     void applySlice();
     // Lays out more of the slice until it ends at a page that starts a

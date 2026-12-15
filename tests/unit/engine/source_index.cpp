@@ -121,6 +121,11 @@ int main(int argc, char **argv)
     }
     useWholeBook(model);
     require(model.pages() > 8, "Fixture does not span enough pages");
+    const auto usageBeforeEstimate = Probe::usage(model);
+    require(!model.state().value("page_estimate").toObject().isEmpty(),
+            "The whole book did not record its spine pages");
+    require(Probe::usage(model) == usageBeforeEstimate,
+            "Recording spine pages filled the bookmark index");
     Ranges marks;
     for (int page = 0; page < model.pages(); ++page) {
         const auto hits = model.searchPage("reader", page).hits;

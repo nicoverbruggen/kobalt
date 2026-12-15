@@ -2,6 +2,7 @@
 #include "document_cache.h"
 #include "stop_point.h"
 #include "engine_document.h"
+#include "engine/engine_activity.h"
 #include "reader_locations.h"
 #include "reader_render_callback.h"
 #include "reader_source.h"
@@ -328,35 +329,25 @@ QVector<int> EngineDocument::spineItemStarts(int first, int last,
                 fragments.insert(href, node);
         }
     }
-    // The start of a spine item, as positionOf() gives it for a location
-    // without a path.
-    QStringList starts;
-    for (int i = first; i <= last; ++i) {
-        if ((i - first) % group == 0 && current && !current())
-            return {};
+    // The fragments are already resolved. Making a path for each and looking
+    // it up in the bookmark index would walk the same siblings twice.
+    QVector<int> starts(qMax(0, last - first + 1), -1);
+    for (int i = last; i >= first; --i) {
+        if ((last - i) % group == 0) {
+            engineActivity().checkpoint();
+            if (current && !current())
+                return {};
+        }
         auto *fragment = items[i].isEmpty() ? nullptr : fragments.value(items[i]);
-        starts.append(fragment && enginelocation::body(fragment)
-                              ? QString::fromUtf8(
-                                        UnicodeToUtf8(ldomXPointer(fragment, 0).toString()).c_str())
-                              : QString());
+        if (!fragment || !enginelocation::body(fragment))
+            continue;
+        int page = engine_->placedPage(ldomXPointer(fragment, 0));
+        // An empty item starts where the next one starts.
+        if (page < 0)
+            page = i < last ? starts[i - first + 1] : pages();
+        starts[i - first] = page;
     }
-    QVector<int> pages;
-    for (int from = 0; from < starts.size(); from += group) {
-        if (current && !current())
-            return {};
-        const auto part = starts.mid(from, group);
-        const auto found = pagesOf(part);
-        if (found.size() != part.size())
-            return {};
-        pages += found;
-    }
-    // A spine item without a page, such as an empty one, starts where the
-    // next one starts. It is complete with no pages.
-    for (int i = pages.size() - 1; i >= 0; --i) {
-        if (pages[i] < 0 && !starts[i].isEmpty())
-            pages[i] = i + 1 < pages.size() ? pages[i + 1] : this->pages();
-    }
-    return pages;
+    return starts;
 }
 
 QString EngineDocument::estimateKey(const QJsonObject &settings) const
@@ -522,7 +513,8 @@ QJsonObject EngineDocument::wholeBookEstimateRecord(const QJsonObject &settings)
     if (estimate.wholeKey != key || starts.size() != spineItemCount_)
         return {};
     PageEstimateRecord record;
-    const int item = qBound(0, spineItemOf(position()), spineItemCount_ - 1);
+    const int item =
+            spineItemCount_ == 1 ? 0 : qBound(0, spineItemOf(position()), spineItemCount_ - 1);
     // The part that does not change with the page is made once. A book
     // with more spine items than the record holds keeps those nearest to
     // the page.
@@ -708,7 +700,8 @@ EngineDocument::RoughPlace EngineDocument::roughPlace() const
         return place;
     }
     const auto items = spineLocationNames();
-    place.item = qBound(windowFirst_, spineItemOf(position()), windowLast_);
+    if (windowFirst_ != windowLast_)
+        place.item = qBound(windowFirst_, spineItemOf(position()), windowLast_);
     QStringList starts;
     for (const int index : { place.item, place.item + 1 }) {
         Location start;
@@ -813,9 +806,9 @@ Engine::RoughPages EngineDocument::roughPages() const
         auto &whole = *full_->engine_;
         auto exact = whole.getDocument()->createXPointer(anchor);
         // A heading hidden in the whole book has no page. Keep the page from the map.
-        const int y = exact.isNull() ? -1 : exact.toPoint().y;
-        if (y >= 0) {
-            rough.page = whole.screenOfColumn(whole.getPageList()->FindNearestPage(y, 0)) + 1;
+        const int screen = whole.placedPage(exact);
+        if (screen >= 0) {
+            rough.page = screen + 1;
             rough.pages = full_->pages();
             rough.pagesEstimated = false;
             // Turns and checkpoints follow the first column, even when reading
@@ -880,8 +873,7 @@ int EngineDocument::spineItemText() const
 #endif
 }
 
-namespace {
-int textBeforePointer(const ldomXPointer &pointer)
+int EngineDocument::textBefore(const ldomXPointer &pointer)
 {
     auto *target = pointer.getNode();
     auto *fragment = target;
@@ -912,13 +904,21 @@ int textBeforePointer(const ldomXPointer &pointer)
 #endif
     return count;
 }
-} // namespace
+
+int EngineDocument::textBeforeBlock(ldomNode *block)
+{
+    ldomXPointer origin(block, 0);
+    // A generated box needs the normalized path to reach its first source child.
+    if (block->isBoxingNode(true))
+        return textBefore(block->getDocument()->createXPointer(origin.toString()));
+    return textBefore(origin);
+}
 
 int EngineDocument::textBefore(const QString &position) const
 {
     if (!engine_)
         return -1;
-    return textBeforePointer(
+    return textBefore(
             engine_->getDocument()->createXPointer(Utf8ToUnicode(position.toUtf8().constData())));
 }
 
@@ -935,7 +935,7 @@ int EngineDocument::estimatedBookPage(const QString &position) const
     while (fragment && !fragment->isNodeName("DocFragment"))
         fragment = fragment->getParentNode();
     auto *body = fragment ? enginelocation::body(fragment) : nullptr;
-    const int before = textBefore(position);
+    const int before = textBefore(pointer);
     if (!body || before < 0)
         return -1;
     const int item = int(spineLocationNames().indexOf(enginelocation::spineHref(fragment)));
@@ -946,8 +946,7 @@ int EngineDocument::estimatedBookPage(const QString &position) const
     int characters = before;
     if (last && last->isText()) {
         ldomXPointer end(last, int(last->getText().length()));
-        characters =
-                qMax(before, textBefore(QString::fromUtf8(UnicodeToUtf8(end.toString()).c_str())));
+        characters = qMax(before, textBefore(end));
     }
     if (item < 0)
         return -1;
@@ -1072,11 +1071,10 @@ bool EngineDocument::pageStartsBlock(int page, int *before) const
     // leading space, as in `<p>\nText`, comes before it and is not shown.
     // The slice starts with the block and its space, so that the block is
     // laid out whole.
-    const int start =
-            textBefore(QString::fromUtf8(UnicodeToUtf8(ldomXPointer(block, 0).toString()).c_str()));
+    const int start = textBeforeBlock(block);
     if (start < 0)
         return false;
-    const int shown = textBefore(position);
+    const int shown = textBefore(pointer);
     if (shown < start || (shown > start && !startsAtFirstShown(block, pointer)))
         return false;
     if (earlierContentOnPage(block, page))
@@ -1750,8 +1748,8 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
             const int page =
                     chapters ? chapters->links[i].page : pagesOf({ position }).value(0, -1);
             if (slices()) {
-                const int before = chapters ? textBeforePointer(chapters->positions->at(i))
-                                            : textBefore(position);
+                const int before =
+                        chapters ? textBefore(chapters->positions->at(i)) : textBefore(position);
                 const int characters = qMax(1, spineItemText());
                 if (exclusive && before == 0 && item > 0)
                     pages = qRound(map.pagesBefore(item)) - 1;

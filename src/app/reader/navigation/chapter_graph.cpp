@@ -57,7 +57,7 @@ protected:
         const int offset = (width() - used) / 2;
         auto left = [&](int index) { return offset + (index - first) * (barWidth + gap); };
         for (int i = first; i < first + visible; ++i) {
-            const qint64 words = qMax<qint64>(0, chapters[i].words);
+            const qint64 words = qMax<qint64>(0, chapters.at(i).words);
             // Keep short chapters visible without letting the minimum exceed
             // the space left for bars on a short screen.
             const int height = qMin(chart,
@@ -423,7 +423,7 @@ void ChapterGraph::refreshCells()
     // the page lengths that the chart falls back to.
     const qint64 chapterTotal = words >= 0 && ready && error.isEmpty() && selection.current >= 0
                     && selection.current < chapters.size()
-            ? chapters[selection.current].words
+            ? chapters.at(selection.current).words
             : -1;
     chapterCell->set(p.chapterPages > 0 ? QString::number(left) : QString(),
                      p.chapterPages > 0 ? remainingScreenUnit(left, p.useScreens) : QString(), next,
@@ -525,7 +525,8 @@ int ChapterGraph::graphPages() const
 void ChapterGraph::updateChartScale()
 {
     QVector<qint64> lengths;
-    for (const auto &chapter : chapters)
+    const auto &links = chapters;
+    for (const auto &chapter : links)
         if (chapter.words > 0)
             lengths.append(chapter.words);
     std::sort(lengths.begin(), lengths.end());

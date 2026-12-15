@@ -986,27 +986,30 @@ void Reader::syncPinnedBookmarks()
     if (!pinnedBookmarks)
         return;
     const auto &items = bookmarks->bookmarks();
+    const bool canShow = !items.isEmpty() && topControls->isVisible()
+            && features::enabled(preferences, features::Bookmarks) && !session->busy()
+            && !lifecycleHidden && !closing() && !services.lifecycle.suspended()
+            && !annotation->mode() && !seekOpen && !appearanceEdit.panelOpen()
+            && !activityController.isOpen() && !settingsVisible() && !menu->isVisible()
+            && !choices.shown() && !lightPopup->isVisible() && !bookmarkList.shown()
+            && !acknowledgmentsVisible() && !searchPanel.shown() && !dictionaryPanel.shown()
+            && !linksActive() && !dictionaryWords.lookupPending() && !hasPositionDialog()
+            && !(fieldChooser && fieldChooser->isVisible())
+            && !(headerFooterView && headerFooterView->isVisible());
     QVector<int> pins;
-    for (int i = 0; i < items.size() && pins.size() < BookmarkStore::maxPins; ++i)
-        if (items[i].pinned())
-            pins.append(i);
+    if (canShow) {
+        for (int i = 0; i < items.size() && pins.size() < BookmarkStore::maxPins; ++i)
+            if (items[i].pinned())
+                pins.append(i);
+    }
+    if (pins.isEmpty()) {
+        pinnedBookmarks->hide();
+        return;
+    }
     std::stable_sort(pins.begin(), pins.end(), [this](int a, int b) {
         const int aPage = bookmarks->bookPage(a), bPage = bookmarks->bookPage(b);
         return (aPage < 0 ? INT_MAX : aPage) < (bPage < 0 ? INT_MAX : bPage);
     });
-    const bool visible = features::enabled(preferences, features::Bookmarks) && !pins.isEmpty()
-            && topControls->isVisible() && !session->busy() && !lifecycleHidden && !closing()
-            && !services.lifecycle.suspended() && !annotation->mode() && !seekOpen
-            && !appearanceEdit.panelOpen() && !activityController.isOpen() && !settingsVisible()
-            && !menu->isVisible() && !choices.shown() && !lightPopup->isVisible()
-            && !bookmarkList.shown() && !acknowledgmentsVisible() && !searchPanel.shown()
-            && !dictionaryPanel.shown() && !linksActive() && !dictionaryWords.lookupPending()
-            && !hasPositionDialog() && !(fieldChooser && fieldChooser->isVisible())
-            && !(headerFooterView && headerFooterView->isVisible());
-    if (!visible) {
-        pinnedBookmarks->hide();
-        return;
-    }
     const int padding = ui::px(12), edgeGap = ui::px(20);
     const int top = topControls->geometry().bottom() + 1;
     int bottom = navigation ? navigation->navigationTop() : height();

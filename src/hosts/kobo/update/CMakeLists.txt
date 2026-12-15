@@ -46,7 +46,15 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     add_executable(kobalt-update-probe "${root}/tests/integration/update/kobo_update.cpp")
     target_include_directories(kobalt-update-probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(kobalt-update-probe PRIVATE kobalt-update-fixture)
+    add_library(kobalt-bootstrap-fixture MODULE bootstrap.cpp)
+    target_compile_definitions(kobalt-bootstrap-fixture PRIVATE KOBALT_BOOTSTRAP_FIXTURE KOBALT_CONFIG_DIR=".")
+    target_link_libraries(kobalt-bootstrap-fixture PRIVATE kobalt-update-fixture)
+    add_library(kobalt-ready-core MODULE "${root}/tests/integration/update/ready_core.cpp")
+    target_link_libraries(kobalt-ready-core PRIVATE Qt${KOBALT_QT_MAJOR}::Core)
     find_program(node node REQUIRED)
+    add_test(NAME kobo.bootstrap-retry COMMAND "${node}" "${root}/tests/integration/update/bootstrap_retry.mjs"
+        "$<TARGET_FILE:kobalt-update-probe>" "${CMAKE_CURRENT_BINARY_DIR}"
+        "$<TARGET_FILE:kobalt-bootstrap-fixture>" "$<TARGET_FILE:kobalt-ready-core>" "qt${KOBALT_QT_MAJOR}")
     add_test(NAME kobo.update-recovery COMMAND "${node}" "${root}/tests/integration/update/kobo_update_recovery.mjs"
         "$<TARGET_FILE:kobalt-update-transaction>" "${CMAKE_CURRENT_BINARY_DIR}" "$<TARGET_FILE:kobalt-update-probe>")
     add_test(NAME kobo.profile-migration COMMAND "${node}" "${root}/tests/integration/update/kobo_profile_migration.mjs"

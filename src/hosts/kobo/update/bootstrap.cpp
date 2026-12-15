@@ -14,14 +14,21 @@
 namespace {
 // Both files are on the firmware partition. While the core starts, the system
 // plugin is outside Qt's plugin directory, so a crash cannot repeat at boot.
-constexpr char plugin[] = "/usr/local/Kobo/imageformats/libkobalt.so";
-constexpr char failsafe[] = "/usr/local/Kobo/libkobalt.so.failsafe";
+#ifdef KOBALT_BOOTSTRAP_FIXTURE
+#  define KOBALT_FIRMWARE "./firmware"
+#  define KOBALT_REBOOT "./no-reboot"
+#else
+#  define KOBALT_FIRMWARE "/usr/local/Kobo"
+#  define KOBALT_REBOOT "/sbin/reboot"
+#endif
+constexpr char plugin[] = KOBALT_FIRMWARE "/imageformats/libkobalt.so";
+constexpr char failsafe[] = KOBALT_FIRMWARE "/libkobalt.so.failsafe";
 
 // A rename changes both directories. Flush their entries without forcing
 // Nickel to flush every mounted filesystem during startup.
 void syncPluginDirectories()
 {
-    for (const char *path : { "/usr/local/Kobo/imageformats", "/usr/local/Kobo" }) {
+    for (const char *path : { KOBALT_FIRMWARE "/imageformats", KOBALT_FIRMWARE }) {
         const int fd = ::open(path, O_RDONLY | O_DIRECTORY);
         if (fd >= 0) {
             ::fsync(fd);
@@ -53,10 +60,10 @@ struct Startup
             return;
         if (!trial)
             syncPluginDirectories();
-        if (boot.state == State::Failed) {
-            removeFailsafe();
+        // No reader code ran. Leave the plugin parked for an explicit retry
+        // in Manage Mods after the storage problem is fixed.
+        if (boot.state == State::Failed)
             return;
-        }
         qputenv("KOBALT_TRIAL_TOKEN", trial ? boot.detail.toLatin1() : QByteArray());
         QString error;
         const auto load = [&] {
@@ -96,7 +103,7 @@ struct Startup
                     } else if (++checks >= 120) {
                         check.stop();
                         if (watchingTrial)
-                            QProcess::startDetached(QStringLiteral("/sbin/reboot"), QStringList());
+                            QProcess::startDetached(QStringLiteral(KOBALT_REBOOT), QStringList());
                         else
                             removeFailsafe();
                     }
@@ -108,7 +115,7 @@ struct Startup
         }
         std::fprintf(stderr, "Kobalt core startup failed: %s\n", qPrintable(error));
         if (watchingTrial)
-            QProcess::startDetached(QStringLiteral("/sbin/reboot"), QStringList());
+            QProcess::startDetached(QStringLiteral(KOBALT_REBOOT), QStringList());
         else
             removeFailsafe();
     }

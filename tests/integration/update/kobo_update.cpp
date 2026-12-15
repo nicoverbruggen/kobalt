@@ -5,6 +5,8 @@
 #include "reader_image.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QLibrary>
+#include <QTimer>
 #include <QTemporaryFile>
 #include <QTemporaryDir>
 #include <QFileInfo>
@@ -14,6 +16,16 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
+    if (args.size() == 3 && args[1] == "bootstrap") {
+        QLibrary bootstrap("./firmware/imageformats/libkobalt.so");
+        if (!bootstrap.load())
+            qFatal("%s", qPrintable(bootstrap.errorString()));
+        if (args[2] == "failed")
+            return 0;
+        // The fixture core exits the event loop when the real readiness check runs.
+        QTimer::singleShot(10000, &app, [] { qFatal("Bootstrap did not load the reader"); });
+        return app.exec();
+    }
     if (args.size() == 3 && args[1] == "interrupt-prepare") {
         using namespace kobalt::update;
         const QString root = args[2];

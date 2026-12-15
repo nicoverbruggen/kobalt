@@ -416,6 +416,19 @@ static void checkDiagnostics(QCoreApplication &app)
         qFatal("Normal log lost activity fields or wrote a resource sample");
     if (sampledMemory.contains("kobalt_rss_kib") || sampledMemory.contains("kobalt_peak_kib"))
         qFatal("Kobalt's memory share was reported before its base");
+
+    // Queue both from the worker so the regular task cannot start before the memory sample.
+    if (kobalt::sampleDiagnostics([] { }))
+        qFatal("Quiet logging accepted a detailed sample");
+    QByteArray order;
+    if (!kobalt::diagnosticTask([&] {
+            if (!kobalt::diagnosticTask([&] { order += 'T'; }))
+                qFatal("Quiet logging rejected a diagnostic task");
+            kobalt::sampleDiagnosticMemory([&](QJsonObject) { order += 'M'; });
+        })
+        || !kobalt::flushDiagnostics() || order != "MT")
+        qFatal("Memory sampling lost priority over queued diagnostic tasks");
+
     // The base is taken once; later samples report memory above it.
     kobalt::markMemoryBase();
     kobalt::markMemoryBase();

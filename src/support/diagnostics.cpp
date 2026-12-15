@@ -75,8 +75,8 @@ struct Entry
     QString path;
     QByteArray event;
     QJsonObject fields;
-    DiagnosticSeverity severity;
-    qint64 monotonic, utc;
+    DiagnosticSeverity severity = DiagnosticSeverity::Activity;
+    qint64 monotonic = 0, utc = 0;
     qint64 boot = -1;
     quintptr thread = 0;
     bool mainThread = false;
@@ -371,6 +371,18 @@ bool startWriter()
     return true;
 }
 
+// The caller holds the queue lock. Leave a rejected callback with its caller
+// so its captures are released after unlocking.
+bool enqueueTask(std::function<void()> &task)
+{
+    const bool queued = enqueue({});
+    if (queued)
+        queue.back().sample.swap(task);
+    if (startWriter())
+        wake.wakeAll();
+    return queued;
+}
+
 bool drain(int milliseconds)
 {
     if (!startWriter())
@@ -598,19 +610,8 @@ void sampleDiagnosticMemory(std::function<void(QJsonObject)> done)
     if (queue.size() < queueLimit) {
         if (queue.empty())
             firstPending = monotonicMilliseconds();
-        queue.push_front({ {},
-                           {},
-                           {},
-                           DiagnosticSeverity::Activity,
-                           0,
-                           0,
-                           -1,
-                           0,
-                           false,
-                           normalLimit,
-                           false,
-                           1,
-                           std::move(done) });
+        queue.emplace_front();
+        queue.front().memorySample.swap(done);
     }
     // Keep the owned callback queued if the worker cannot start yet.
     if (startWriter())
@@ -622,24 +623,7 @@ bool diagnosticTask(std::function<void()> task)
     QMutexLocker lock(&mutex);
     if (stopping || !task)
         return false;
-    const bool queued = enqueue(
-            { {},
-              {},
-              {},
-              DiagnosticSeverity::Activity,
-              0,
-              0,
-              -1,
-              0,
-              false,
-              normalLimit,
-              false,
-              1,
-              {},
-              std::move(task) });
-    if (startWriter())
-        wake.wakeAll();
-    return queued;
+    return enqueueTask(task);
 }
 
 void setDiagnosticsMarker(const QString &profile)
@@ -737,24 +721,7 @@ bool sampleDiagnostics(std::function<void()> sample)
     QMutexLocker lock(&mutex);
     if (stopping || !sample || paused || (!detailed && !observer) || logPath.isEmpty())
         return false;
-    const bool queued = enqueue(
-            { {},
-              {},
-              {},
-              DiagnosticSeverity::Activity,
-              0,
-              0,
-              -1,
-              0,
-              false,
-              normalLimit,
-              false,
-              1,
-              {},
-              std::move(sample) });
-    if (startWriter())
-        wake.wakeAll();
-    return queued;
+    return enqueueTask(sample);
 }
 
 void markMemoryBase()

@@ -443,11 +443,13 @@ bool PreviewStore::find(const QByteArray &key, QImage *image)
     for (int index = 0; index < entries.size(); ++index) {
         if (entries[index].key != key)
             continue;
-        auto unpackedTile = unpacked(entries[index].image);
-        if (unpackedTile.isNull())
-            return false;
+        if (image) {
+            auto tile = unpacked(entries[index].image);
+            if (tile.isNull())
+                return false;
+            *image = std::move(tile);
+        }
         entries.move(index, 0);
-        *image = std::move(unpackedTile);
         return true;
     }
     return false;

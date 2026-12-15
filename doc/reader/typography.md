@@ -78,8 +78,8 @@ New books start with the text style of the last book read.
 - The reader renders each sample in the background with the preset's font, size, line spacing and alignment. The grid scales the sample to the tile width, so the text can look larger or smaller than it does in the book. Portrait previews show a bold chapter heading above the paragraph. Landscape previews show only the paragraph.
   - A page renders each sample once and shows its samples together in one screen update.
   - Finished tiles stay in memory and in a disposable cache on storage, so they render once for a given screen size, theme, font set and sample settings, across books and restarts.
-- When a book shows its first page, the reader prepares the grid's first page: it reads the tiles from storage, or renders the missing ones one at a time while the reader is idle.
-  - Opening All then shows a complete page in one screen update. Opening All before that has finished, or turning to another page, shows the grid first and the tiles together when they are ready.
+- Opening a book draws no preset tiles. When you save a preset, the reader prepares missing previews for saved presets. An open grid prepares only its visible tiles.
+  - If all visible tiles are in memory, the grid shows them immediately. Otherwise it shows the grid first, then all the previews together in one screen update.
 - Tap a tile to apply it, or hold it for its actions: an edit cell in the menu header renames the preset, and the rows are Update from current text and Delete preset.
 - Save Current Text is always the first tile on the first page. It opens the name dialog, including when the text matches a saved preset. At the preset limit, it explains that a preset must be deleted first.
 - Settings > Defaults > Text for new books uses the same grid, with Book default and Same as last book before the presets. A phone in landscape shows two tiles side by side so the sample can show line spacing. Editing or deleting a preset does not change books that used it.

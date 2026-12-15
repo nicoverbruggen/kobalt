@@ -792,11 +792,9 @@ void TextPresetsController::drawTiles(const QVector<Preset> &presets)
     if (keys.isEmpty())
         return;
     tiles().load(keys, this, [this, previews] {
-        for (const auto &preview : previews) {
-            QImage kept;
-            if (!tiles().find(preview.tile, &kept))
+        for (const auto &preview : previews)
+            if (!tiles().find(preview.tile, nullptr))
                 drawTile(preview, [](const QImage &) { });
-        }
     });
 }
 

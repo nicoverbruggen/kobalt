@@ -48,7 +48,7 @@ public:
 
     explicit PreviewStore(QString directory);
 
-    // True with the tile in `image` when memory holds `key`.
+    // A hit marks the tile as recently used. Pass nullptr to skip unpacking it.
     bool find(const QByteArray &key, QImage *image);
     // Reads the keys that memory lacks from storage and keeps the tiles it
     // finds in memory. Then calls `done` on the GUI thread, unless `context`

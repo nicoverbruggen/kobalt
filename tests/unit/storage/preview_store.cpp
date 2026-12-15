@@ -308,6 +308,9 @@ int main(int argc, char **argv)
         store.insert("a", grey);
         store.insert("b", colour);
         QImage found;
+        require(store.find("a", nullptr) && store.find("b", nullptr)
+                        && !store.find("missing", nullptr),
+                "Presence checks must distinguish cached previews from misses");
         require(store.find("a", &found) && found == grey, "Memory lost a grey tile");
         require(store.find("b", &found) && found == colour, "Memory lost a coloured tile");
         require(store.memoryBytes() < 2 * qint64(grey.bytesPerLine()) * grey.height(),
@@ -330,6 +333,10 @@ int main(int argc, char **argv)
     for (int index = 0; index < 8; ++index)
         bounded.insert(QByteArray::number(index), large);
     require(bounded.memoryBytes() <= PreviewStore::memoryLimit, "Memory went past its limit");
+    require(bounded.find("4", nullptr), "Expected four packed tiles to fit");
+    bounded.insert("8", large);
+    require(bounded.find("4", &found) && !bounded.find("5", nullptr),
+            "Presence checks must keep the same eviction order as image reads");
     require(bounded.find("7", &found) && !bounded.find("0", &found),
             "Memory did not keep the newest tiles");
     return 0;

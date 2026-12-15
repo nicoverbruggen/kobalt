@@ -50,7 +50,8 @@ In chapter mode only the slice on the screen has a layout. The rough page number
 - A contents entry at the start of a spine item needs no read of its XHTML. An entry in the loaded spine item, outside the slice, counts from the characters of that spine item.
 - Highlight end labels use the preceding visible character because the saved end is exclusive. Saved lists keep their anchors and stay navigable while page labels are pending.
 - Reading activity and time-left calculations use whole-book progress. Fast pace observations use source positions, so repeated frames do not count as turns.
-- The same chunked XHTML measurement counts source words for the whole book. Source word prefixes split the counts at contents entries without laying out other chapters. Fast uses these counts for chapter bars and time estimates after measurement finishes. CSS-hidden source text can make them differ from Accurate's styled-document counts. Fast does not write them into Accurate's word-count cache.
+- The same chunked XHTML measurement counts source words for the whole book. To split that count by chapter, Fast reads up to 256 consecutive destinations in the same spine item per XHTML scan. This includes the loaded item because its layout can cover only part of the text.
+- Fast uses these counts for chapter bars and time estimates after measurement finishes. CSS-hidden source text can make them differ from Accurate's styled-document counts. Fast does not write them into Accurate's word-count cache.
 - Links load their target unit on demand. Missing-target classification checks the target chapter for the requested ID. Unmarked legacy notes keep the accepted guessed kind.
 - Search caches source text separately, loads matching units with cancellation, and keeps the unit origin in its cursor across background replacement.
 

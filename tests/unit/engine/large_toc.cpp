@@ -58,6 +58,19 @@ int main(int argc, char **argv)
                             "Indexed song page differs from its individual destination");
                 require(ReaderSourceIndexProbe::usage(model) == usage,
                         "The contents filled the bookmark index with song destinations");
+
+                int checks = 0;
+                require(model.wordCounts([&] { return ++checks < 20; }).total == -1
+                                && model.totalWords() == -1,
+                        "A cancelled source scan published a partial word count");
+                const auto counts = model.wordCounts();
+                require(counts.total == 16 * count && counts.chapters.size() == count,
+                        "The source scan lost songs across batches");
+                for (int i = 0; i < count; ++i)
+                    require(counts.chapters[i].firstWord == i * 16
+                                    && counts.chapters[i].words == 16,
+                            "Wrong source word interval after retry");
+                require(model.wordCounts().cached, "Repeated source count missed its cache");
             }
             require(model.prepareFullDocument({}) == Engine::FullDocument::Ready
                             && model.setChapterMode(false, {}, {}),

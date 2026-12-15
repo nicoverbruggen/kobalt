@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <fb2def.h>
 #include <lvdocview.h>
 
 #include <algorithm>
@@ -23,22 +24,24 @@ constexpr int maximumCacheBytes = 512 * 1024;
 constexpr int maximumDepth = 512;
 constexpr int chunkCharacters = 4096;
 
-bool excluded(ldomNode *node)
-{
-    return node->isNodeName("head") || node->isNodeName("script") || node->isNodeName("style")
-            || node->isNodeName("svg") || node->isNodeName("rt") || node->isNodeName("rp")
-            || node->getRendMethod() == erm_invisible
-            || (!node->getStyle().isNull() && node->getStyle()->display == css_d_none);
-}
+enum class WordBoundary { Skip, Inline, Block };
 
-bool block(ldomNode *node)
+WordBoundary wordBoundary(ldomNode *node)
 {
+    const auto tag = node->getNodeId();
+    if (tag == el_head || tag == el_script || tag == el_style || tag == el_svg || tag == el_rt
+        || tag == el_rp || node->getRendMethod() == erm_invisible)
+        return WordBoundary::Skip;
+    const auto style = node->getStyle();
+    if (!style.isNull() && style->display == css_d_none)
+        return WordBoundary::Skip;
     // The renderer wraps loose text in anonymous blocks, including inside inline flex boxes.
-    if (node->isNodeName("autoBoxing"))
-        return false;
-    return node->isNodeName("br")
-            || (!node->getStyle().isNull() && node->getStyle()->display >= css_d_block
-                && !css_is_inline_box(node->getStyle()->display));
+    if (tag == el_autoBoxing)
+        return WordBoundary::Inline;
+    if (tag == el_br
+        || (!style.isNull() && style->display >= css_d_block && !css_is_inline_box(style->display)))
+        return WordBoundary::Block;
+    return WordBoundary::Inline;
 }
 
 QByteArray encode(const DocumentWordCounts &counts)
@@ -178,6 +181,7 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
     {
         ldomNode *node;
         int child = -1;
+        bool block = false;
     };
 
     std::vector<Frame> stack{ { document->getRootNode() } };
@@ -190,9 +194,13 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
         auto &frame = stack.back();
         auto *node = frame.node;
         if (frame.child < 0) {
-            if (node->isElement() && excluded(node)) {
-                stack.pop_back();
-                continue;
+            if (node->isElement()) {
+                const auto boundary = wordBoundary(node);
+                if (boundary == WordBoundary::Skip) {
+                    stack.pop_back();
+                    continue;
+                }
+                frame.block = boundary == WordBoundary::Block;
             }
             const auto found = events.constFind(node);
             if (node->isText()) {
@@ -231,7 +239,7 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
                     }
                 }
             }
-            if (block(node)) {
+            if (frame.block) {
                 counter.boundary();
             }
             frame.child = 0;
@@ -251,7 +259,7 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
                     }
                 }
             }
-            if (block(node)) {
+            if (frame.block) {
                 counter.boundary();
             }
             stack.pop_back();
@@ -312,7 +320,8 @@ WordRange EngineDocument::mainWordRange(const QString &first, const QString &aft
             return anchor;
         };
         QVector<Prefix> prefixes;
-        if (countPrefixes(document, { pointer(first), pointer(after) }, prefixes, current, false) < 0)
+        if (countPrefixes(document, { pointer(first), pointer(after) }, prefixes, current, false)
+            < 0)
             return {};
         if (!first.isEmpty())
             begin = prefixes[0].words;
@@ -366,8 +375,8 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
             const int item = spineItemIndex(chapter.position);
             if (item < 0 || item >= map.items())
                 return {};
-            if (i >= prefetchedEnd && (item < windowFirst_ || item > windowLast_)
-                && !source_->textFractions.contains(chapter.position)) {
+            // Even in the loaded window, word offsets come from the source XHTML.
+            if (i >= prefetchedEnd && !source_->textFractions.contains(chapter.position)) {
                 prefetchedEnd = cacheChapterTextFractions(
                         item, i, chapters.size(),
                         [&](int n) -> const QString & { return chapters.at(n).position; }, current);

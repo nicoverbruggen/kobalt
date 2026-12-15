@@ -20736,7 +20736,9 @@ static int findChildIndex( const ldomNode * parent, const lInt32 * children, int
     static thread_local Hint hints[2];
     Hint & hint = hints[count >= longChildList];
     if ( parent == hint.parent ) {
-        for ( int i = hint.index - 1; i <= hint.index + 1; i++ ) {
+        // Blaze: a rule or an unlinked paragraph can separate two TOC targets.
+        const int reach = count >= longChildList ? 2 : 1;
+        for ( int i = hint.index - reach; i <= hint.index + reach; i++ ) {
             if ( i >= 0 && i < count && (children[i] & 0xFFFFFFF1) == dataIndex ) {
                 hint.index = i;
                 return i;

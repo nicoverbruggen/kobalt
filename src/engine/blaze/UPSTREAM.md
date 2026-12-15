@@ -138,7 +138,7 @@ Upstream `LVStyleSheet::push()` copies every selector chain with `dup()`, and `p
 
 **Summary:** a walk over the children of a large parent is linear, not quadratic.
 
-Looking up the index of a child scans the child list from the start. Blaze first tries the entries beside the last result for the same parent. It still compares each entry, so a wrong guess only costs the normal scan. Lists with at least 64 children have a separate hint so that a lookup in a short list of ancestors does not displace it.
+Before scanning from the start, Blaze checks the last child index for the same parent and its immediate neighbors. In lists of at least 64 children, it checks two slots on either side. This covers chapter targets separated by a rule or an unlinked paragraph. Long lists have a separate hint so that a lookup in a short list of ancestors does not displace it.
 
 When building the table of contents, Blaze also keeps the number of matching elements before the last direct child in a long list. For a later child with the same parent and tag, the normalized XPointer resumes counting there. The scan still descends into boxing nodes. A backward jump starts from the beginning. The cursor lasts for one pass over the unchanged document.
 

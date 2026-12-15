@@ -20,6 +20,12 @@ static void checkChapterPaths()
     book["songs.xhtml"].replace("<p id='song", "<hr/><p id='song");
     book["songs.xhtml"].replace("<body>", "<body><h2 id='heading'>Songs</h2>");
     auto &toc = book["toc.ncx"];
+    for (int i : { 6, 8, 10 }) {
+        const auto number = QByteArray::number(i);
+        const auto target = "<p id='song" + number + "'>";
+        book["songs.xhtml"].replace(target, "<h2 id='title" + number + "'>Title</h2>" + target);
+        toc.replace("#song" + number + "'", "#title" + number + "'");
+    }
     toc.replace("#song2'", "#song10'");
     toc.replace("#song4'", "#song3'");
     toc.replace("#song5'", "#heading'");

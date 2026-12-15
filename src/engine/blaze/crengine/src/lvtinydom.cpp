@@ -12278,7 +12278,7 @@ static int getElementIndex(ldomNode* parent, ldomNode *targetNode, T predicat, i
 }
 
 // Using names, new, without boxing elements, so: normalized
-lString32 ldomXPointer::toStringV2( PathCursor * cursor )
+lString32 ldomXPointer::toStringV2( PathCursor * paths )
 {
     lString32 path;
     if ( isNull() )
@@ -12326,8 +12326,10 @@ lString32 ldomXPointer::toStringV2( PathCursor * cursor )
             // and its ordinal can differ because of other tags and boxing nodes.
             int first = 0;
             int child = -1;
-            if ( cursor && parent->getChildCount() >= longChildList
+            PathCursor::Entry * cursor = NULL;
+            if ( paths && parent->getChildCount() >= longChildList
                     && p->getParentNode() == parent && !isBoxingNode(p) ) {
+                cursor = &paths->forTag(parent, p->getNodeId());
                 child = p->getNodeIndex();
                 if ( parent == cursor->parent && p->getNodeId() == cursor->tag && child >= cursor->child ) {
                     first = cursor->child;

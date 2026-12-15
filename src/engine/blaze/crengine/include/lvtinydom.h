@@ -1865,12 +1865,23 @@ public:
     /// returns coordinates of pointer inside formatted document
     lvPoint toPoint( bool extended=false ) const;
 //#endif
-    // Blaze: reuse the preceding sibling count during one read-only TOC walk.
+    // Blaze: keep both counts when TOC targets alternate between two tags.
+    // The cursor belongs to one read-only walk of the document.
     struct PathCursor {
-        ldomNode * parent = NULL;
-        lUInt16 tag = 0;
-        int child = 0;
-        int before = 0;
+        struct Entry {
+            ldomNode * parent = NULL;
+            lUInt16 tag = 0;
+            int child = 0;
+            int before = 0;
+        };
+        Entry entries[2];
+        int last = 0;
+
+        Entry & forTag( ldomNode * parent, lUInt16 tag ) {
+            if ( entries[last].parent != parent || entries[last].tag != tag )
+                last = 1 - last;
+            return entries[last];
+        }
     };
     /// converts to string
     lString32 toString( XPointerMode mode = XPATH_USE_NAMES, PathCursor * cursor = NULL ) {

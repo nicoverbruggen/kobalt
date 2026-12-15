@@ -30,6 +30,7 @@
 #include <QFile>
 #include <QUrl>
 #include <functional>
+#include <random>
 
 using namespace kobalt;
 
@@ -1159,6 +1160,117 @@ static void hybridDrainReleasesResources(const QString &path)
     renderingMode::setOverride(-1);
 }
 
+struct TurnPage
+{
+    QString start, chapter;
+    QImage image;
+
+    explicit TurnPage(const ReaderSession &reader)
+        : start(reader.pageStart()), chapter(reader.chapterTitle()), image(reader.image())
+    {
+        require(!start.isEmpty() && !image.isNull(), "Missing reference passage or page image");
+    }
+
+    bool matches(const ReaderSession &reader) const
+    {
+        return start == reader.pageStart() && chapter == reader.chapterTitle()
+                && image == reader.image();
+    }
+};
+
+enum class PendingTurn { Keep, Replace, Cancel };
+
+// Only the first and last directions in a burst survive. The first frame's
+// callback can still replace or cancel the last direction before dispatch.
+static int checkTurnBurst(ReaderSession &reader, const QVector<TurnPage> &pages, int start,
+                          const QVector<int> &burst, PendingTurn action, bool adopting)
+{
+    const auto layout = reader.layoutRevision();
+    const int first = start + burst.first();
+    const int pending = action == PendingTurn::Replace ? -burst.last() : burst.last();
+    const int expectedFrames = action == PendingTurn::Cancel ? 1 : 2;
+    const int last = action == PendingTurn::Cancel ? first : first + pending;
+    require(pages.at(start).matches(reader), "Burst started on the wrong page");
+    if (adopting)
+        require(reader.state().contains("book_fraction") && ReaderLocationProbe::pending(reader),
+                "The first turn must start in a chapter with the whole book ready");
+    QEventLoop finished;
+    auto render = reader.renderId();
+    int frames = 0;
+    reader.updated = [&] {
+        if (reader.busy() || reader.renderId() == render)
+            return;
+        render = reader.renderId();
+        ++frames;
+        require(frames <= expectedFrames && reader.error().isEmpty(),
+                "Unexpected buffered turn frame");
+        if (adopting) {
+            require(!reader.state().contains("book_fraction"),
+                    "Buffered turns must use the adopted whole book");
+            require(reader.layoutRevision() == layout + 1,
+                    "Buffered turns must adopt the whole book exactly once");
+        }
+        require(reader.turnDirection() == (frames == 1 ? burst.first() : pending),
+                "Buffered turn went in the wrong direction");
+        require(pages.at(frames == 1 ? first : last).matches(reader),
+                "Buffered turn changed the passage, chapter or pixels");
+        if (frames == 1) {
+            require(reader.hasPendingTurn(), "The first frame lost the buffered direction");
+            if (action == PendingTurn::Cancel)
+                reader.cancelPendingTurn();
+            else if (action == PendingTurn::Replace)
+                require(reader.turn(pending) && !reader.busy() && reader.hasPendingTurn(),
+                        "A replacement must stay buffered until the callback returns");
+        }
+        if (frames == expectedFrames) {
+            require(!reader.hasPendingTurn(), "The last frame left a turn pending");
+            finished.quit();
+        }
+    };
+    for (int direction : burst)
+        require(reader.turn(direction), "Cannot queue the turn burst");
+    finished.exec();
+    // Keep observing while the worker returns to the GUI so a stray turn
+    // cannot pass as a successful cancellation.
+    ReaderSession::drain([&] { finished.quit(); });
+    finished.exec();
+    reader.updated = {};
+    require(!reader.busy() && !reader.hasPendingTurn() && frames == expectedFrames,
+            "The turn burst did not settle on its last frame");
+    return last;
+}
+
+// Replay short bursts on the three pages visited by the whole-book reference.
+// The seed controls input order, including edits from the first frame callback.
+static void seededTurnBursts(ReaderSession &reader, const QVector<TurnPage> &pages)
+{
+    constexpr unsigned seed = 17391;
+    std::mt19937 random(seed);
+    const auto direction = [&] { return random() % 2 ? 1 : -1; };
+    int start = 2;
+    for (int round = 0; round < 8; ++round) {
+        // From either end, turn towards the middle so either pending direction fits.
+        // From the middle, cancel the pending turn on arrival at the end.
+        const int towardsMiddle = start == 0 ? 1 : -1;
+        QVector<int> burst{ start == 1 ? direction() : towardsMiddle };
+        const int queued = 1 + random() % 5;
+        for (int i = 0; i < queued; ++i)
+            burst.append(direction());
+        auto action = random() % 2 ? PendingTurn::Keep : PendingTurn::Replace;
+        if (start == 1 || random() % 4 == 0)
+            action = PendingTurn::Cancel;
+        QByteArray trace;
+        for (int step : burst)
+            trace += step > 0 ? '+' : '-';
+        const char *edit = action == PendingTurn::Keep ? "keep"
+                : action == PendingTurn::Replace       ? "replace"
+                                                       : "cancel";
+        std::printf("Turn seed %u, round %d: %s, %s\n", seed, round, trace.constData(), edit);
+        std::fflush(stdout);
+        start = checkTurnBurst(reader, pages, start, burst, action, false);
+    }
+}
+
 int run(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
@@ -1444,11 +1556,26 @@ int run(int argc, char **argv)
         hybridFontEdits(path, server.serverPort());
         ReaderSession::drain([&] { opened.quit(); });
         opened.exec();
-        // A stale ready notification must not turn into a synchronous whole
-        // book load when its first frame is superseded by another request.
-        for (const int scenario : { 0, 1, 2, 3, 4, 5, 6, 7 }) {
-            const bool prepared = scenario != 0;
-            const bool refuse = scenario == 2;
+        // Exercise navigation and appearance changes as Hybrid adopts the whole book.
+        enum class Handoff {
+            Stale,
+            Supersede,
+            Refuse,
+            Edit,
+            Jump,
+            Reverse,
+            Replace,
+            Cancel,
+            Rotate,
+            RetryJump
+        };
+        for (const auto scenario :
+             { Handoff::Stale, Handoff::Supersede, Handoff::Refuse, Handoff::Edit, Handoff::Jump,
+               Handoff::Reverse, Handoff::Replace, Handoff::Cancel, Handoff::Rotate,
+               Handoff::RetryJump }) {
+            const bool prepared = scenario != Handoff::Stale;
+            const bool buffered = scenario == Handoff::Reverse || scenario == Handoff::Replace
+                    || scenario == Handoff::Cancel;
             auto fast =
                     std::make_unique<ReaderSession>(test::readerFonts(), test::readerPlaceholder());
             auto probePositions = firstPositions;
@@ -1493,18 +1620,30 @@ int run(int argc, char **argv)
                                                fast->state().value("font_pixels").toInt() + 2 } })),
                         {}, ReaderSession::hybridChapterMode);
                 rendered.exec();
-                if (scenario == 4 || scenario == 5 || scenario == 7) {
+                if (buffered || scenario == Handoff::Jump || scenario == Handoff::RetryJump) {
                     require(fast->goToChapter(1), "Cannot open a later chapter for the page jump");
                     rendered.exec();
                 }
-                const auto nextChapter = fast->chapterTitle();
-                const auto nextChapterImage = fast->image();
-                // Leave the last page of chapter one visible when the count finishes.
-                const QVector<int> directions =
-                        scenario == 5 ? QVector<int>{ -1, 1, -1 } : QVector<int>{ 1, 1, 1, 1 };
-                for (int direction : directions) {
+                const auto readPage = [&](int direction) {
                     require(fast->turn(direction), "Cannot read on before the full build");
                     rendered.exec();
+                };
+                QVector<TurnPage> pages;
+                if (buffered) {
+                    // Visit both possible destinations before the third turn starts the
+                    // whole-book count on the last page of the preceding chapter.
+                    pages.append(TurnPage(*fast));
+                    readPage(1);
+                    pages.append(TurnPage(*fast));
+                    readPage(-1);
+                    readPage(-1);
+                    pages.prepend(TurnPage(*fast));
+                    require(pages[0].chapter != pages[1].chapter && pages[0].image != pages[1].image
+                                    && pages[1].start != pages[2].start,
+                            "The handoff needs three distinct pages across a chapter boundary");
+                } else {
+                    for (int i = 0; i < 4; ++i)
+                        readPage(1);
                 }
                 QEventLoop ready;
                 QTimer poll;
@@ -1516,7 +1655,7 @@ int run(int argc, char **argv)
                 if (!ReaderLocationProbe::pending(*fast))
                     ready.exec();
                 poll.stop();
-                if (refuse) {
+                if (scenario == Handoff::Refuse) {
                     QEventLoop damaged;
                     kobalt::qt::invoke(
                             engineWorker(),
@@ -1540,7 +1679,7 @@ int run(int argc, char **argv)
                         require(fast->layoutRevision() == layout,
                                 "Refusing the prepared document must keep chapter lookups valid");
                     }
-                } else if (scenario == 6) {
+                } else if (scenario == Handoff::Rotate) {
                     const auto anchor = fast->state().value("position");
                     const QSize landscape(900, 758);
                     fast->resize(landscape);
@@ -1549,37 +1688,14 @@ int run(int argc, char **argv)
                                     && fast->state().value("position") == anchor
                                     && fast->state().contains("book_fraction"),
                             "Rotating with a prepared count must keep the chapter at the new viewport");
-                } else if (scenario == 5) {
-                    const auto chapterLayout = fast->layoutRevision();
-                    const auto previousChapter = fast->chapterTitle();
-                    const auto previousImage = fast->image();
-                    require(previousChapter != nextChapter && previousImage != nextChapterImage,
-                            "The handoff must start on the preceding chapter's last page");
-                    QStringList titles;
-                    QVector<QImage> images;
-                    QVector<int> turns;
-                    fast->updated = [&] {
-                        if (fast->busy())
-                            return;
-                        require(!fast->state().contains("book_fraction") && fast->error().isEmpty(),
-                                "Both buffered frames must use the adopted whole book");
-                        require(fast->layoutRevision() == chapterLayout + 1,
-                                "Adoption and the buffered reversal must change the layout only once");
-                        titles.append(fast->chapterTitle());
-                        images.append(fast->image());
-                        turns.append(fast->turnDirection());
-                        if (titles.size() == 2)
-                            rendered.quit();
-                    };
-                    require(fast->turn(1) && fast->turn(-1),
-                            "Cannot buffer a reverse turn while the whole book is being adopted");
-                    rendered.exec();
-                    require((titles == QStringList{ nextChapter, previousChapter }
-                             && images == QVector<QImage>{ nextChapterImage, previousImage }
-                             && turns == QVector<int>{ 1, -1 }),
-                            "A buffered reversal must cross the chapter boundary and return to the same page");
-                    fast->updated = {};
-                } else if (scenario == 7) {
+                } else if (buffered) {
+                    auto action = PendingTurn::Keep;
+                    if (scenario == Handoff::Cancel)
+                        action = PendingTurn::Cancel;
+                    else if (scenario == Handoff::Replace)
+                        action = PendingTurn::Replace;
+                    checkTurnBurst(*fast, pages, 0, { 1, -1 }, action, true);
+                } else if (scenario == Handoff::RetryJump) {
                     const int localPage = fast->page() - 1;
                     const auto expected = fast->state().value("position");
                     require(fast->go(fast->page()) && !fast->go(localPage),
@@ -1594,7 +1710,7 @@ int run(int argc, char **argv)
                     rendered.exec();
                     require(fast->page() == wholePage,
                             "The retried page jump must reach its target");
-                } else if (scenario == 4) {
+                } else if (scenario == Handoff::Jump) {
                     const int target = fast->page() - 1;
                     QImage expectedImage;
                     QString expected;
@@ -1620,7 +1736,7 @@ int run(int argc, char **argv)
                     require(!fast->state().contains("book_fraction") && actual == expected
                                     && fast->image() == expectedImage,
                             "A page jump during adoption must resolve the chapter-local page");
-                } else if (scenario == 3) {
+                } else if (scenario == Handoff::Edit) {
                     const int pixels = fast->state().value("font_pixels").toInt() + 2;
                     const auto preparedRevision = ReaderLocationProbe::revision(*fast);
                     adoptingDocument = [&] {
@@ -1676,6 +1792,8 @@ int run(int argc, char **argv)
                             "A superseded full frame reopened a chapter after an appearance edit");
                 }
             } else {
+                // Superseding the first frame after a stale ready notification
+                // must not force a synchronous whole-book load.
                 ReaderLocationProbe::offer(*fast, ReaderLocationProbe::revision(*fast));
                 require(fast->go(0) && fast->goTo(fast->chapters().first().position),
                         "Cannot supersede the stale-ready frame");
@@ -2265,7 +2383,12 @@ int run(int argc, char **argv)
             };
             step(-1);
             const auto before = step(-1);
-            const QStringList expected{ step(1), step(1) };
+            QVector<TurnPage> pages{ TurnPage(reference) };
+            QStringList expected;
+            for (int i = 0; i < 2; ++i) {
+                expected.append(step(1));
+                pages.append(TurnPage(reference));
+            }
             require(!before.isEmpty() && before != expected.first()
                             && expected.first() != expected.last()
                             && reference.page() == nextChapterPage,
@@ -2284,6 +2407,9 @@ int run(int argc, char **argv)
             finishBurst([&] { return shown.size() >= 2; });
             require(shown == expected && boundaryCalls == 0,
                     "Buffered turns did not display both passages across the chapter boundary");
+            seededTurnBursts(*session, pages);
+            require(boundaryCalls == 0,
+                    "A turn inside the reference pages reported a book boundary");
             session->updated = [&] {
                 if (!session->busy())
                     rendered.quit();

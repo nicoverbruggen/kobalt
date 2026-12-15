@@ -48,7 +48,7 @@ struct Book
     bool hidden = false;
     QString displayTitle() const;
     Status status() const;
-    QJsonObject json() const;
+    const char *storedMark() const;
     static Book fromJson(const QJsonObject &value);
     static Book fromDatabaseRow(const QSqlQuery &row);
 
@@ -63,6 +63,8 @@ struct Settings
     CoverSize coverSize = CoverSize::Medium;
     bool hideFinished = false;
     bool checkAtStart = true;
+    QJsonObject json() const;
+    static Settings fromJson(const QJsonObject &options);
 };
 
 // One Store save. Book changes and removals are keyed by source.
@@ -86,9 +88,7 @@ public:
     QMap<QString, Book> books;
     Settings settings;
 
-    bool load(const QString &path);
     bool restore(const QJsonObject &legacy);
-    bool save(const QString &path) const;
     bool loadDatabase(const QString &directory);
     bool saveDatabase(const QString &directory) const;
     bool hasFolder(const QString &key) const;

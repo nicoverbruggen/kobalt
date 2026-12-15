@@ -709,28 +709,31 @@ int main(int argc, char **argv)
 
 #ifndef KOBALT_TEST_NO_LIBRARY
     QTemporaryDir catalogue;
-    library::Index index;
-    index.addFolder({ "/invented", "Invented books" });
-    library::Book book;
-    book.key = "/invented/river.epub";
-    book.folder = "/invented";
-    book.name = "river.epub";
-    book.title = "The Copper River";
-    book.author = "Robin Example";
-    book.seriesIndex = 2.5;
-    book.opened = 1792849147000;
-    book.percent = 43;
-    book.mark = library::Book::Mark::Finished;
-    index.books.insert(book.key, book);
-    index.settings.sort = library::Sort::Author;
-    index.settings.hideFinished = true;
-    require(index.save(catalogue.path() + "/library.json"), "Legacy catalogue fixture");
+    const QByteArray legacyCatalogue = R"({"schema":1,
+        "folders":[{"key":"/invented","label":"Invented books"}],
+        "books":[{"key":"/invented/river.epub","folder":"/invented","name":"river.epub",
+                  "title":"The Copper River","author":"Robin Example","series_index":2.5,
+                  "opened":1792849147000,"percent":43,"mark":"finished"}],
+        "settings":{"sort":"author","hide_finished":true,"view":"list","cover_size":"small",
+                    "check_at_start":false}})";
+    write(catalogue.filePath("library.json"), legacyCatalogue);
     library::Index imported;
-    require(imported.loadDatabase(catalogue.path())
-                    && imported.books.value(book.key).json() == book.json()
+    require(imported.loadDatabase(catalogue.path()), "Import legacy catalogue");
+    const auto book = imported.books.value("/invented/river.epub");
+    require(book.key == "/invented/river.epub" && book.folder == "/invented"
+                    && book.name == "river.epub" && book.title == "The Copper River"
+                    && book.author == "Robin Example" && book.seriesIndex == 2.5
+                    && book.opened == 1792849147000 && book.percent == 43
+                    && book.mark == library::Book::Mark::Finished && !book.finished && !book.hidden
+                    && book.cover.isEmpty() && book.series.isEmpty() && book.size == 0
+                    && book.modified == 0 && book.added == 0 && book.metadata == 0
                     && imported.settings.sort == library::Sort::Author
-                    && imported.settings.hideFinished
-                    && !QFile::exists(catalogue.path() + "/library.json"),
+                    && imported.settings.hideFinished && !imported.settings.checkAtStart
+                    && imported.settings.coverSize == library::CoverSize::Small
+                    && imported.settings.view == library::View::List
+                    && !QFile::exists(catalogue.path() + "/library.json")
+                    && bytes(catalogue.filePath("migration-backup/library.json"))
+                            == legacyCatalogue,
             "Catalogue import changed books or preferences");
     imported.books[book.key].percent = 81;
     require(imported.saveDatabase(catalogue.path()), "Save catalogue update");

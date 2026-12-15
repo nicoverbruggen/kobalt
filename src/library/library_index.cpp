@@ -1,15 +1,11 @@
 #include "library_index.h"
 #include "support/qt_compat.h"
 #include "book_metadata.h"
-#include "storage/reader_storage.h"
-#include <QFileInfo>
 #include <QJsonArray>
 #include <QSet>
 
 namespace kobalt::library {
 namespace {
-// About 2 KiB per book leaves room for several thousand books.
-constexpr qint64 indexLimit = 16 * 1024 * 1024;
 const char *const views[] = { "list", "grid", "home" };
 const char *const sorts[] = { "opened", "added", "title", "author", "series" };
 const char *const marks[] = { "", "finished", "unread" };
@@ -45,37 +41,9 @@ Status Book::status() const
     return opened > 0 ? Status::Reading : Status::New;
 }
 
-QJsonObject Book::json() const
+const char *Book::storedMark() const
 {
-    QJsonObject value = qt::object({ { "key", key },
-                                     { "name", name },
-                                     { "size", double(size) },
-                                     { "modified", double(modified) },
-                                     { "added", double(added) } });
-    const auto text = [&value](const char *field, const QString &content) {
-        if (!content.isEmpty())
-            value[field] = content;
-    };
-    text("folder", folder);
-    text("title", title);
-    text("author", author);
-    text("cover", cover);
-    text("series", series);
-    if (seriesIndex > 0)
-        value["series_index"] = seriesIndex;
-    if (metadata)
-        value["metadata"] = metadata;
-    if (opened)
-        value["opened"] = double(opened);
-    if (percent)
-        value["percent"] = percent;
-    if (finished)
-        value["finished"] = true;
-    if (mark != Mark::None)
-        value["mark"] = QLatin1String(marks[int(mark)]);
-    if (hidden)
-        value["hidden"] = true;
-    return value;
+    return marks[int(mark)];
 }
 
 Book Book::fromJson(const QJsonObject &value)
@@ -111,14 +79,24 @@ void Book::normalizeStoredFields(const QString &storedMark)
         cover.clear();
 }
 
-bool Index::load(const QString &path)
+Settings Settings::fromJson(const QJsonObject &options)
 {
-    const auto read = storage::readJsonFile(path, indexLimit);
-    if (read.status == storage::ReadStatus::Missing)
-        return true;
-    if (read.status != storage::ReadStatus::Ok)
-        return false;
-    return restore(read.object);
+    Settings result;
+    result.view = named(options.value("view").toString(), views, result.view);
+    result.sort = named(options.value("sort").toString(), sorts, result.sort);
+    result.hideFinished = options.value("hide_finished").toBool(result.hideFinished);
+    result.coverSize = named(options.value("cover_size").toString(), coverSizes, result.coverSize);
+    result.checkAtStart = options.value("check_at_start").toBool(result.checkAtStart);
+    return result;
+}
+
+QJsonObject Settings::json() const
+{
+    return qt::object({ { "view", QLatin1String(views[int(view)]) },
+                        { "sort", QLatin1String(sorts[int(sort)]) },
+                        { "hide_finished", hideFinished },
+                        { "cover_size", QLatin1String(coverSizes[int(coverSize)]) },
+                        { "check_at_start", checkAtStart } });
 }
 
 bool Index::restore(const QJsonObject &root)
@@ -142,34 +120,8 @@ bool Index::restore(const QJsonObject &root)
             return false;
         books.insert(book.key, book);
     }
-    const auto options = root.value("settings").toObject();
-    settings.view = named(options.value("view").toString(), views, View::Grid);
-    settings.sort = named(options.value("sort").toString(), sorts, Sort::Opened);
-    settings.hideFinished = options.value("hide_finished").toBool(false);
-    settings.coverSize =
-            named(options.value("cover_size").toString(), coverSizes, CoverSize::Medium);
-    settings.checkAtStart = options.value("check_at_start").toBool(true);
+    settings = Settings::fromJson(root.value("settings").toObject());
     return true;
-}
-
-bool Index::save(const QString &path) const
-{
-    QJsonArray folderList, bookList;
-    for (const auto &folder : folders)
-        folderList.append(qt::object({ { "key", folder.key }, { "label", folder.label } }));
-    for (const auto &book : books)
-        bookList.append(book.json());
-    const QJsonObject options =
-            qt::object({ { "view", QLatin1String(views[int(settings.view)]) },
-                         { "sort", QLatin1String(sorts[int(settings.sort)]) },
-                         { "hide_finished", settings.hideFinished },
-                         { "cover_size", QLatin1String(coverSizes[int(settings.coverSize)]) },
-                         { "check_at_start", settings.checkAtStart } });
-    return storage::writeJson(path,
-                              qt::object({ { "schema", 1 },
-                                           { "folders", folderList },
-                                           { "books", bookList },
-                                           { "settings", options } }));
 }
 
 bool Index::hasFolder(const QString &key) const

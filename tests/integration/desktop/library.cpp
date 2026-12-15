@@ -234,11 +234,8 @@ void DesktopTests::library()
     QVERIFY(start);
     const auto libraryBooks = [&fixture] {
         library::Index index;
-        QJsonArray books;
-        if (index.loadDatabase(fixture.directory.path()))
-            for (const auto &book : index.books)
-                books.append(book.json());
-        return books;
+        index.loadDatabase(fixture.directory.path());
+        return index.books;
     };
     QVERIFY(start->libraryShown());
     QTRY_COMPARE(start->library()->size(), QSize(1072, 1448));
@@ -251,7 +248,7 @@ void DesktopTests::library()
     QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 30000);
     QVERIFY(start->libraryShown());
     QTRY_VERIFY_WITH_TIMEOUT(libraryBooks().size() == 1, 5000);
-    QVERIFY(libraryBooks().first().toObject().value("opened").toDouble() > 0);
+    QVERIFY(libraryBooks().first().opened > 0);
     fixture.window.openBook(book);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     fixture.window.readerWindow()->close();
@@ -259,7 +256,7 @@ void DesktopTests::library()
     QCOMPARE(libraryBooks().size(), 1);
     // Its cover is saved and the cover grid draws it. The library itself and
     // the drawing for a missing cover are gray; the fixture's cover is tan.
-    const auto cover = libraryBooks().first().toObject().value("cover").toString();
+    const auto cover = libraryBooks().first().cover;
     QVERIFY(!cover.isEmpty());
     QVERIFY(!QImage(fixture.directory.path() + "/library-covers/" + cover).isNull());
     const auto pages = start->library()

@@ -6,6 +6,7 @@
 #include "library/scanner.h"
 #include "storage/record_writer.h"
 #include "storage/profile_database.h"
+#include "storage/reader_storage.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include <QSqlQuery>
@@ -171,6 +172,16 @@ QStringList titles(const QVector<const Book *> &books)
     for (const auto *item : books)
         result.append(item->displayTitle());
     return result;
+}
+
+bool sameBook(const Book &a, const Book &b)
+{
+    return a.key == b.key && a.folder == b.folder && a.name == b.name && a.title == b.title
+            && a.author == b.author && a.cover == b.cover && a.series == b.series
+            && a.seriesIndex == b.seriesIndex && a.size == b.size && a.modified == b.modified
+            && a.added == b.added && a.opened == b.opened && a.metadata == b.metadata
+            && a.percent == b.percent && a.finished == b.finished && a.mark == b.mark
+            && a.hidden == b.hidden;
 }
 
 void checkFixedLibrary(const QTemporaryDir &root)
@@ -394,7 +405,10 @@ int main(int argc, char **argv)
     QTemporaryDir root;
     require(root.isValid(), "No temporary folder");
     {
+        const auto directory = root.filePath("round-trip");
         Index index;
+        require(index.loadDatabase(directory) && index.books.isEmpty(),
+                "A missing index was not an empty library");
         index.addFolder({ "/books", "Books" });
         require(!index.addFolder({ "/books", "Renamed" })
                         && index.folders.first().label == "Renamed",
@@ -417,10 +431,9 @@ int main(int argc, char **argv)
         index.settings.hideFinished = true;
         index.settings.coverSize = CoverSize::Small;
         index.settings.checkAtStart = false;
-        const auto path = root.filePath("library.json");
-        require(index.save(path), "The index was not saved");
+        require(index.saveDatabase(directory), "The index was not saved");
         Index loaded;
-        require(loaded.load(path), "The index was not loaded");
+        require(loaded.loadDatabase(directory), "The index was not loaded");
         const auto again = loaded.books.value(first.key);
         require(again.title == "A" && again.opened == 20 && again.percent == 40 && again.finished
                         && again.mark == Book::Mark::Unread && again.cover == "abc.png"
@@ -436,11 +449,9 @@ int main(int argc, char **argv)
                         && loaded.settings.coverSize == CoverSize::Small
                         && Settings{}.coverSize == CoverSize::Medium,
                 "Settings did not survive saving");
-        Index missing;
-        require(missing.load(root.filePath("none.json")) && missing.books.isEmpty(),
-                "A missing index was not an empty library");
-        write(root.filePath("broken.json"), "{");
-        require(!missing.load(root.filePath("broken.json")), "A damaged index was accepted");
+        const auto damaged = root.filePath("broken");
+        write(damaged + "/library.json", "{");
+        require(!Index{}.loadDatabase(damaged), "A damaged index was accepted");
 
         const QVector<Entry> listing{ { "/books/a.epub", "/books", "a.epub", 5, 6 },
                                       { "/books/new.epub", "/books", "new.epub", 1, 1 } };
@@ -727,18 +738,18 @@ int main(int argc, char **argv)
     }
     {
         const auto directory = root.filePath("book-batch");
-        Index legacy;
-        auto first = book("a", "First", "", 11);
-        auto last = book("z", "Last", "Author", 22, 33, true);
+        const auto first = book("a", "First", "", 11);
+        const auto last = book("z", "Last", "Author", 22, 33, true);
         const auto removed = book("old", "Removed", "Other", 44);
-        for (const auto &entry : { first, last, removed })
-            legacy.books.insert(entry.key, entry);
-        require(QDir().mkpath(directory) && legacy.save(directory + "/library.json"),
-                "Could not create the legacy Library batch");
+        write(directory + "/library.json", R"({"schema":1,"folders":[],"books":[
+            {"key":"a","name":"a.epub","title":"First","added":11},
+            {"key":"old","name":"old.epub","title":"Removed","author":"Other","added":44},
+            {"key":"z","name":"z.epub","title":"Last","author":"Author","added":22,
+             "opened":33,"finished":true}]})");
         Index index;
         require(index.loadDatabase(directory) && index.books.size() == 3
-                        && index.books.value(first.key).json() == first.json()
-                        && index.books.value(last.key).json() == last.json(),
+                        && sameBook(index.books.value(first.key), first)
+                        && sameBook(index.books.value(last.key), last),
                 "Import reused another book's values");
         index.removeBook(removed.key);
         index.books[first.key].title = "Changed first";
@@ -754,8 +765,8 @@ int main(int argc, char **argv)
         Index saved;
         require(!index.saveDatabase(directory) && saved.loadDatabase(directory)
                         && saved.books.size() == 3 && saved.books.contains(removed.key)
-                        && saved.books.value(first.key).json() == first.json()
-                        && saved.books.value(last.key).json() == last.json(),
+                        && sameBook(saved.books.value(first.key), first)
+                        && sameBook(saved.books.value(last.key), last),
                 "A failed book write committed part of the batch");
         require(kobalt::storage::profileTransaction(directory,
                                                     [](QSqlDatabase &db) {
@@ -765,10 +776,65 @@ int main(int argc, char **argv)
                 "Could not clear the Library write failure");
         require(index.saveDatabase(directory) && saved.loadDatabase(directory)
                         && saved.books.size() == 2 && !saved.books.contains(removed.key)
-                        && saved.books.value(first.key).json()
-                                == index.books.value(first.key).json()
-                        && saved.books.value(last.key).json() == index.books.value(last.key).json(),
+                        && sameBook(saved.books.value(first.key), index.books.value(first.key))
+                        && sameBook(saved.books.value(last.key), index.books.value(last.key)),
                 "Retry lost a book change or restored a removed book");
+    }
+    {
+        const auto directory = root.filePath("bound-fields");
+        const auto path = directory + "/reader-settings.json";
+        write(path, R"({"schema":1,"library":{"extra":42,"view":"future","sort":"future",
+                    "cover_size":"future"}})");
+        Index index;
+        require(index.loadDatabase(directory) && index.settings.view == View::Grid
+                        && index.settings.sort == Sort::Opened
+                        && index.settings.coverSize == CoverSize::Medium
+                        && index.settings.checkAtStart && !index.settings.hideFinished,
+                "Unknown preferences did not use Library defaults");
+        const auto text = QChar(0xfeff) + QString("é") + QChar(0) + "tail";
+        auto entry = book(text + "key", text + "title", text + "author", 123, 456, true);
+        entry.folder = text + "folder";
+        entry.cover = text + "cover";
+        entry.series = text + "series";
+        entry.seriesIndex = 2.5;
+        entry.size = 4500000000LL;
+        entry.modified = 987;
+        entry.metadata = 4;
+        entry.percent = 59;
+        entry.mark = Book::Mark::Finished;
+        entry.hidden = true;
+        index.addFolder({ entry.folder, "Shelf" });
+        index.books.insert(entry.key, entry);
+        Book empty;
+        empty.key = "empty";
+        empty.seriesIndex = -1;
+        index.books.insert(empty.key, empty);
+        index.settings.view = View::Home;
+        index.settings.sort = Sort::Series;
+        index.settings.coverSize = CoverSize::Large;
+        require(index.saveDatabase(directory), "Could not write Library fields");
+        empty.seriesIndex = 0;
+        Index saved;
+        require(saved.loadDatabase(directory) && sameBook(saved.books.value(entry.key), entry)
+                        && sameBook(saved.books.value(empty.key), empty)
+                        && saved.settings.view == View::Home && saved.settings.sort == Sort::Series
+                        && saved.settings.coverSize == CoverSize::Large
+                        && kobalt::storage::readJson(path)
+                                        .value("library")
+                                        .toObject()
+                                        .value("extra")
+                                        .toInt()
+                                == 42,
+                "Binding changed Library fields or unknown preferences");
+        require(kobalt::storage::profileTransaction(
+                        directory,
+                        [](QSqlDatabase &db) {
+                            return QSqlQuery(db).exec(
+                                    "CREATE TEMP TRIGGER reject_repeat BEFORE INSERT ON library_books "
+                                    "BEGIN SELECT RAISE(ABORT,'unchanged book'); END");
+                        })
+                        && saved.saveDatabase(directory),
+                "The second set of bindings did not match the stored row");
     }
     {
         const auto folder = root.filePath("folder-writes");

@@ -488,8 +488,9 @@ void LibraryView::rebuild(bool keepPage)
     if (folderPage && folderPage->isVisible())
         folderPage->refresh();
     const auto &settings = index.settings;
-    const bool noLibrary = index.visibleCount() == 0 && !scanning
-            && (fixedBookFolder.isEmpty() ? index.folders.isEmpty() : !searching);
+    const bool noLibrary = !scanning
+            && (fixedBookFolder.isEmpty() ? index.folders.isEmpty() : !searching)
+            && index.visibleCount() == 0;
     const auto text = searching ? query->text() : QString();
     pages->rebuild(index, text, keepPage);
     for (int i = 0; i < modes.size(); ++i)

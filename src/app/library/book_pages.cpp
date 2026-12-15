@@ -104,8 +104,9 @@ void BookPages::rebuild(const Index &index, const QString &text, bool keepPage)
     coverSize = home ? CoverSize::Large : settings.coverSize;
     // Home shows books in progress, most recently opened first.
     view = home ? View::Grid : settings.view;
-    const auto ordered = library::arrange(
-            index, { home ? Sort::Opened : settings.sort, !home && settings.hideFinished, text });
+    const bool hideFinished = !home && settings.hideFinished;
+    const auto ordered =
+            library::arrange(index, { home ? Sort::Opened : settings.sort, hideFinished, text });
     // The scanner can change the index before the next throttled redraw.
     books.clear();
     books.reserve(ordered.size());
@@ -115,11 +116,11 @@ void BookPages::rebuild(const Index &index, const QString &text, bool keepPage)
     if (!keepPage)
         page = 0;
     dirty = true;
-    emptyText = !books.isEmpty()                            ? QString()
-            : !text.trimmed().isEmpty()                     ? strings::get("library.no_matches")
-            : home && index.visibleCount()                  ? strings::get("library.home_empty")
-            : settings.hideFinished && index.visibleCount() ? strings::get("library.nothing_shown")
-                                                            : strings::get("library.empty_folders");
+    emptyText = !books.isEmpty()                   ? QString()
+            : !text.trimmed().isEmpty()            ? strings::get("library.no_matches")
+            : home && !ordered.isEmpty()           ? strings::get("library.home_empty")
+            : hideFinished && index.visibleCount() ? strings::get("library.nothing_shown")
+                                                   : strings::get("library.empty_folders");
 }
 
 bool BookPages::listNeedsPager(QSize screen, int availableHeight) const

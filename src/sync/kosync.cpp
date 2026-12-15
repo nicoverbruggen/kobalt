@@ -256,8 +256,11 @@ void Client::cancel()
 }
 
 namespace {
-bool writeAccountFile(const QString &path, const QByteArray &bytes)
+bool writeAccountFile(const QString &path, const QJsonObject &object)
 {
+    const auto bytes = QJsonDocument(object).toJson(QJsonDocument::Compact);
+    if (bytes.size() > storage::maxJsonBytes)
+        return false;
     // Kobo profiles live on FAT, which cannot enforce Unix owner permissions.
     // Private desktop and Android profiles apply them when supported.
     return storage::writeFileAtomically(path, bytes, "kosync-account-write",
@@ -316,7 +319,7 @@ bool writeAccount(const QString &path, const Account &account)
         object["last_sync"] = account.lastSync.toUTC().toString(Qt::ISODate);
     else
         object.remove("last_sync");
-    return writeAccountFile(path, QJsonDocument(object).toJson(QJsonDocument::Compact));
+    return writeAccountFile(path, object);
 }
 } // namespace
 
@@ -447,7 +450,7 @@ std::function<bool()> Client::syncTimeWrite() const
         if (existing.isValid() && existing >= stamp)
             return true;
         object["last_sync"] = stamp.toUTC().toString(Qt::ISODate);
-        return writeAccountFile(path, QJsonDocument(object).toJson());
+        return writeAccountFile(path, object);
     };
 }
 
@@ -546,8 +549,7 @@ void Client::queueServerSystem()
             || !object.value("server_system").toString().isEmpty())
             return true;
         object["server_system"] = system;
-        const auto bytes = QJsonDocument(object).toJson(QJsonDocument::Compact);
-        return bytes.size() <= storage::maxJsonBytes && writeAccountFile(path, bytes);
+        return writeAccountFile(path, object);
     });
 }
 

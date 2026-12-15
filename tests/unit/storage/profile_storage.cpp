@@ -450,6 +450,30 @@ int main(int argc, char **argv)
             "Settings cleanup lost intent");
     require(storage::readJson(paths.preferences()) == clean.object,
             "Clean settings were not persisted");
+    // Only the final compact UTF-8 bytes decide if a settings file fits.
+    {
+        const auto path = paths.directory + "/bounded-preferences.json";
+        auto object = clean.object;
+        const auto fill = [&] {
+            object["padding"] = QString::fromUtf8("é");
+            const auto used = QJsonDocument(object).toJson(QJsonDocument::Compact).size();
+            object["padding"] =
+                    object["padding"].toString() + QString(storage::maxJsonBytes - used, 'x');
+            return QJsonDocument(object).toJson(QJsonDocument::Compact);
+        };
+        const auto exact = fill();
+        require(exact.size() == storage::maxJsonBytes && storage::writePreferences(path, object)
+                        && storage::readPreferencesOnly(path).object == object,
+                "A full compact settings file must survive reload");
+        object["padding"] = object["padding"].toString() + 'x';
+        require(!storage::writePreferences(path, object) && bytes(path) == exact,
+                "An oversized preference edit replaced the old settings");
+        object = {};
+        const auto legacy = fill();
+        write(path, legacy);
+        require(storage::readPreferences(path).status == ReadStatus::Ok && bytes(path) == legacy,
+                "A growing settings migration replaced a readable legacy file");
+    }
     const auto known = qt::object({ { "old", true }, { "choice", 1 } });
     auto withNewField = known;
     withNewField["future"] = 7;

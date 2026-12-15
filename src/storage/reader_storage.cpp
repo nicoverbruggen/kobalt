@@ -589,6 +589,15 @@ JsonRead normalizePreferences(const JsonRead &read)
     return { clean, ReadStatus::Ok };
 }
 
+bool writeSettingsFile(const QString &path, const QJsonObject &object)
+{
+    const QJsonDocument document(object);
+    auto bytes = document.toJson();
+    if (bytes.size() > maxJsonBytes)
+        bytes = document.toJson(QJsonDocument::Compact);
+    return bytes.size() <= maxJsonBytes && writeFileAtomically(path, bytes, "json-write");
+}
+
 bool savePreferences(const QString &path, const QJsonObject &object)
 {
     if (object.contains("schema") && object.value("schema").toDouble(-1) != 1)
@@ -596,7 +605,7 @@ bool savePreferences(const QString &path, const QJsonObject &object)
     auto clean = appearance::cleanPreferences(object);
     clean[sleepDefaultsMigrated] = true;
     clean["schema"] = 1;
-    return writeJson(path, clean);
+    return writeSettingsFile(path, clean);
 }
 } // namespace
 
@@ -617,7 +626,7 @@ JsonRead readPreferences(const QString &path)
                 diagnostic("settings-cleanup-unsaved", {}, DiagnosticSeverity::Error);
             return clean;
         }
-        if (!writeJson(path, clean.object))
+        if (!writeSettingsFile(path, clean.object))
             diagnostic("settings-cleanup-unsaved", {}, DiagnosticSeverity::Error);
     }
     return clean;

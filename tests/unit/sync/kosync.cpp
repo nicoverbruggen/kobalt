@@ -1262,6 +1262,29 @@ int main(int argc, char **argv)
     require(!client.lastSync().isValid(), "login alone does not count as a progress sync");
     require(client.recordSyncSuccess(), "successful progress exchange records a timestamp");
     const auto synced = client.lastSync();
+    // Account edits and deferred timestamps must fit the account reader's byte limit.
+    {
+        const auto bounded = directory.path() + "/bounded.json";
+        auto object = storage::readJson(path);
+        object["extra"] = QString::fromUtf8("é");
+        const auto used = QJsonDocument(object).toJson(QJsonDocument::Compact).size();
+        object["extra"] = object["extra"].toString() + QString(storage::maxJsonBytes - used, 'x');
+        const auto full = QJsonDocument(object).toJson(QJsonDocument::Compact);
+        save(bounded, full);
+        kosync::Client limited(bounded);
+        require(full.size() == storage::maxJsonBytes && limited.signedIn()
+                        && !limited.setDeviceName(QString(128, 'x'))
+                        && storage::readJson(bounded) == object,
+                "An oversized account edit must leave the account intact");
+        require(limited.recordSyncSuccess() && !limited.persistSyncTime()
+                        && storage::readJson(bounded) == object,
+                "A timestamp must not make an account unreadable");
+        object["extra"] = object["extra"].toString().chopped(64);
+        save(bounded, QJsonDocument(object).toJson(QJsonDocument::Compact));
+        require(limited.persistSyncTime() && kosync::Client(bounded).lastSync().isValid()
+                        && storage::readJson(bounded)["extra"] == object["extra"],
+                "A retried timestamp must fit in compact form and retain unknown fields");
+    }
     require(!kosync::Client(path).lastSync().isValid(), "sync time stays in memory while reading");
     require(client.persistSyncTime(), "closing persists the informational timestamp");
     require(kosync::Client(path).customDeviceName() == "Manual reader"

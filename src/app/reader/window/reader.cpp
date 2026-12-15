@@ -2208,7 +2208,6 @@ void Reader::showControls()
     if (opening)
         topControls->raise();
     updateLinkReturn();
-    syncNavigation();
     if (!appearanceEdit.panelDestination() && !zenMode()) {
         switch (pageNavigation::menuView(preferences)) {
         case pageNavigation::MenuView::Seek:

@@ -150,12 +150,16 @@ void DesktopTests::timingEvents()
 {
     QTemporaryDir logs;
     QVERIFY(logs.isValid());
-    kobalt::initializeDiagnostics(logs.path());
+    kobalt::initializeDiagnostics(logs.path(), false);
     QMutex mutex;
     QVector<QJsonObject> events;
     kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
         QMutexLocker lock(&mutex);
         events.append(event);
+    });
+    const auto stop = qScopeGuard([] {
+        kobalt::setDiagnosticObserver({});
+        kobalt::pauseDiagnostics(true);
     });
     const auto find = [&](const char *name) {
         QMutexLocker lock(&mutex);
@@ -174,6 +178,13 @@ void DesktopTests::timingEvents()
         Fixture fixture;
         fixture.window.openBook(book);
         QTRY_VERIFY_WITH_TIMEOUT(!find("reader-shown").isEmpty(), 30000);
+        QVERIFY(!fixture.window.readerWindow()->openingDiagnostics);
+        // Check the log without closing the reader or forcing a flush.
+        const auto logged = [&] {
+            QFile file(logs.filePath("events.jsonl"));
+            return file.open(QIODevice::ReadOnly) && file.readAll().contains("reader-shown");
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(logged(), 3000);
         const auto shown = find("reader-shown");
         QCOMPARE(shown.value("book_page").toInt(), 1);
         QVERIFY(shown.value("book_pages").toInt() > 0);
@@ -223,6 +234,4 @@ void DesktopTests::timingEvents()
             QVERIFY2(closed.value(QLatin1String(field)).isDouble(), field);
         QVERIFY(closed.value("sync_ms").toDouble() <= closed.value("total_ms").toDouble());
     }
-    kobalt::setDiagnosticObserver({});
-    kobalt::pauseDiagnostics(true);
 }

@@ -95,6 +95,8 @@ std::thread *writer = nullptr;
 thread_local bool onWriter = false;
 bool stopping = false, writing = false, forceFlush = false;
 bool writerStartDeferred = false;
+int activeOpenings = 0;
+bool openingFinished = false;
 qint64 firstPending = 0, lastInput = 0;
 void addMemory(QJsonObject &fields);
 
@@ -251,23 +253,27 @@ bool startWriter()
                     });
             const auto quiet = urgent ? quietMilliseconds : routineQuietMilliseconds;
             const auto longest = urgent ? maximumDelay : routineMaximumDelay;
-            const auto delay =
-                    std::min(firstPending + longest, std::max(firstPending, lastInput) + quiet)
-                    - now;
+            // A stalled opening must reach the log even if the user keeps
+            // tapping. Batch bursts of font and progress events together.
+            const auto deadline = activeOpenings
+                    ? firstPending + quietMilliseconds
+                    : std::min(firstPending + longest, std::max(firstPending, lastInput) + quiet);
+            const auto delay = deadline - now;
             const bool sampling = std::any_of(queue.begin(), queue.end(), [](const Entry &entry) {
                 return bool(entry.memorySample) || bool(entry.sample);
             });
-            if (!forceFlush && !sampling && delay > 0) {
+            if (!forceFlush && !openingFinished && !sampling && delay > 0) {
                 wake.wait(&mutex, static_cast<unsigned long>(delay));
                 continue;
             }
             std::deque<Entry> batch;
             batch.swap(queue);
             const bool sync = syncing
-                    && (forceFlush
+                    && (activeOpenings || openingFinished || forceFlush
                         || std::any_of(batch.begin(), batch.end(), [](const Entry &entry) {
                                return entry.severity != DiagnosticSeverity::Activity;
                            }));
+            openingFinished = false;
             const bool sample = now - lastMemory >= 1000;
             const bool writeSample = detailed;
             writing = true;
@@ -594,6 +600,26 @@ void initializeDiagnostics(const QString &directory, bool verbose)
     fields["log_limit_bytes"] = double(verbose ? verboseLimit : normalLimit);
     fields["log_history_files"] = verbose ? verboseHistory : 1;
     diagnostic("startup", fields);
+}
+
+OpeningDiagnostics::OpeningDiagnostics()
+{
+    QMutexLocker lock(&mutex);
+    ++activeOpenings;
+    if (!queue.empty())
+        wake.wakeAll();
+}
+
+OpeningDiagnostics::~OpeningDiagnostics()
+{
+    QMutexLocker lock(&mutex);
+    --activeOpenings;
+    // The writer syncs any batch it already took. Request an immediate sync
+    // for the pending batch without keeping forceFlush set during reading.
+    if (!queue.empty()) {
+        openingFinished = true;
+        wake.wakeAll();
+    }
 }
 
 void diagnosticInput()

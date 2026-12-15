@@ -765,6 +765,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     NativeFontScaleScope building;
     auto *reader = run.interface->createWindow(std::move(book), run.orientation.get(),
                                                std::move(services));
+    reader->openingDiagnostics = std::move(run.openingDiagnostics);
     ignoreNativeFontScale(reader);
     if (host) {
         *pageContent = reader;

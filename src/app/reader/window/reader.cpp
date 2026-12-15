@@ -912,6 +912,7 @@ void Reader::reportShown()
         fields["estimated"] = session->bookPagesEstimated();
     }
     kobalt::diagnostic("reader-shown", fields, false);
+    openingDiagnostics.reset();
 }
 
 void Reader::locateText(const QString &text, std::function<void(QPoint)> found)

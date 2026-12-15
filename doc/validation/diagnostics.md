@@ -75,6 +75,8 @@ Native position export and save events include a safe `error_code`; native saves
   - CPU frequency, when available, is sampled on the logging worker with its own `sample_monotonic_ms`; it is not the frequency at the original tap.
 
 - Opening spans separate setup, waiting and first paint.
+  - Normal and detailed logs use the [opening batch policy](../validation.md#main-thread-guard) until the first reading page paints (`reader-shown`). The earlier `opening-first-frame` marks the loading screen.
+  - On Kobo, the `opening-step` values `interface-fonts`, `route`, `publication` and `book-state` mark completed steps between the loading screen and the native progress read. The engine worker logs `open-start` when it starts the opening job.
   - Opening diagnostics split synchronous presentation setup (`reader-presentation-setup`) from its total asynchronous wait (`reader-presentation-wait`).
   - A nested span, `reader-annotation-presentation`, covers annotation preparation.
   - After the wait, `reader-show` covers the first show with its polish and layout, and `reader-first-paints` covers the deferred paints just before the opening view closes. Where Nickel shows the reader as a page, the page is pushed empty before the reader window is built (`nickel-page-opened`), and the reader is built as its child: a reader that moved into the page after it was built had every widget polished again at each move. That push is part of `window_ms`. `reader-presentation-wait` ends after the annotations are prepared.

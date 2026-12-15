@@ -190,6 +190,7 @@ void ReaderController::begin(BookOpen book)
     mainthread::AllowBlocking allow("library opening");
     phase = Phase::Opening;
     openingStarted.start();
+    openingDiagnostics = std::make_unique<OpeningDiagnostics>();
     markMemoryBase();
     retirementNotified = false;
     if (storageFailed)
@@ -368,6 +369,7 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
                 creating.start();
                 auto *window = createReaderWindow(std::move(book), &guard->orientation,
                                                   std::move(services));
+                window->openingDiagnostics = std::move(guard->openingDiagnostics);
                 window->setAttribute(Qt::WA_DeleteOnClose, false);
                 window->reloadInterrupted = [guard] {
                     if (guard)
@@ -558,6 +560,7 @@ void ReaderController::release()
         delete window;
     }
     opening.reset();
+    openingDiagnostics.reset();
     QPointer<ReaderController> guard(this);
     ReaderSession::drain([guard] {
         if (!guard)

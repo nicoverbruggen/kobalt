@@ -170,6 +170,7 @@ private:
         std::shared_ptr<kobalt::SourceLease> sourceLease;
         QByteArray expectedHash;
         QString identity, filePath, statePath;
+        std::unique_ptr<OpeningDiagnostics> openingDiagnostics;
         QElapsedTimer openingTimer;
         QJsonObject openingTimings;
         qint64 layoutStarted = 0;

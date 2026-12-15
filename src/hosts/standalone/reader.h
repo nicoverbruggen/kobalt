@@ -152,6 +152,7 @@ private:
     ReaderNotice recoveryNotice;
     bool retirementNotified = false;
     // When the current opening began, and the stages of the current close.
+    std::unique_ptr<OpeningDiagnostics> openingDiagnostics;
     QElapsedTimer openingStarted;
     ActionTiming closing;
     void notifyRetirement();

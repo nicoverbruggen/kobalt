@@ -3,6 +3,7 @@
 #include "render/sleep_frame.h"
 #include "reader_automation.h"
 #include "reader_timing.h"
+#include "support/diagnostics.h"
 #include <functional>
 #include <memory>
 
@@ -35,6 +36,8 @@ class ReaderWindow : public QWidget, private ReaderAutomation
 {
 public:
     using QWidget::QWidget;
+    // The host transfers the pending open here when it creates the reader.
+    std::unique_ptr<OpeningDiagnostics> openingDiagnostics;
     std::function<void(std::unique_ptr<ReaderSession>)> finished;
     // A close from closeForReload() needs the screen again, for one of its
     // choices or because it was abandoned. A host that covers the reader

@@ -62,6 +62,7 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening)
         return false;
     if (!readerBookFormatSupported(request->volume()))
         return false;
+    run.openingDiagnostics = std::make_unique<OpeningDiagnostics>();
     // A preload that is still running gives way to the book that was tapped.
     // One that finished is the kept book in run.session.
     cancelPreload();
@@ -214,6 +215,7 @@ void ReaderCoordinator::returnToNickel()
 {
     auto fallback = std::move(run.opening);
     release();
+    run.openingDiagnostics.reset();
     if (fallback && !lifecycle->blocked() && !lifecycle->draining && !NativeLifecycle::suspended())
         fallback->openStock();
 }
@@ -233,6 +235,7 @@ void ReaderCoordinator::missingAssets(bool assetsReady)
     if (!run.fallbackAlert) {
         kobalt::diagnostic("assets-alert-unavailable", {}, kobalt::DiagnosticSeverity::Warning);
         status("stock");
+        run.openingDiagnostics.reset();
         if (fallback && !lifecycle->blocked() && !lifecycle->draining
             && !kobalt::NativeLifecycle::suspended()) {
             fallback->openStock();
@@ -250,6 +253,7 @@ void ReaderCoordinator::missingAssets(bool assetsReady)
         }
     });
     status("assets-unavailable");
+    run.openingDiagnostics.reset();
 }
 
 void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonObject preferences)
@@ -303,6 +307,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
     if (fontsChanged) {
         run.loading->refreshFonts();
     }
+    run.openingStep("interface-fonts");
     QString identity, path;
     const auto route = candidate == kobalt::ReaderBookRoute::Direct
             ? kobalt::readerBookRoute(run.opening->volume(), &identity, &path)
@@ -318,6 +323,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
         fail(strings::get(
                 "reader_controller.native_publication_does_not_match_the_opening_request"));
     } else {
+        run.openingStep("route");
         run.orientation = std::make_unique<kobalt::ReaderOrientation>(
                 kobalt::nativeOrientationSensor(), kobalt::turnReaderScreen,
                 kobalt::ownReaderRotation, kobalt::NativeLifecycle::pinScreenActive);
@@ -384,6 +390,7 @@ void ReaderCoordinator::cancelOpening()
     }
     release();
     status("cancelled");
+    run.openingDiagnostics.reset();
 }
 
 void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback state,
@@ -403,6 +410,7 @@ void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback stat
         view->window()->disconnect(this);
     release(false);
     status("stock", reason);
+    run.openingDiagnostics.reset();
     run.loading = std::move(view);
     if (fallback && run.loading && !lifecycle->blocked() && !lifecycle->draining
         && !kobalt::NativeLifecycle::suspended()) {
@@ -474,6 +482,7 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
                 "reader_controller.native_publication_does_not_match_the_opening_request"));
         return;
     }
+    run.openingStep("publication");
     run.openingTimings["prepare_ms"] = run.openingTimer.elapsed();
     run.layoutStarted = run.openingTimer.elapsed();
     const auto stored =
@@ -483,6 +492,7 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
         fail(strings::get("error.saved_data_unavailable"));
         return;
     }
+    run.openingStep("book-state");
     auto saved = stored.object;
     if (saved.value("book").toString() != run.identity)
         saved = {};

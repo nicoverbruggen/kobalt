@@ -88,6 +88,7 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
                                    kobalt::DiagnosticSeverity::Error);
             if (reader == guard->heldSave)
                 guard->heldSave.clear();
+            guard->run.openingDiagnostics = std::move(reader->openingDiagnostics);
             guard->releaseReaderPage();
             delete reader.data();
             if (guard)
@@ -112,6 +113,7 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
         run.sourceLease.reset();
         QFile::remove(activePath);
         status(finalStatus);
+        run.openingDiagnostics.reset();
         kobalt::releaseResourceConnections([this] {
             disposingForUsb = saveBeforeUsb = false;
             lifecycle->draining = false;

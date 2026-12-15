@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <QThread>
@@ -84,6 +85,65 @@ static void checkRecoveryWarning(const QString &log)
                 || entry.value("main_thread").toBool(true)))
             qFatal("Wrong severity, recovery file count or thread");
     }
+}
+
+// A stalled opening must reach storage without a GUI event loop or a close.
+static void checkOpeningDiagnostics()
+{
+    QTemporaryDir logs;
+    if (!logs.isValid())
+        qFatal("Could not create opening log directory");
+    kobalt::initializeDiagnostics(logs.path(), false);
+    const auto path = logs.filePath("events.jsonl");
+    if (!kobalt::flushDiagnostics())
+        qFatal("Could not prepare opening diagnostics");
+    const auto waitForBatch = [](int timeout) {
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (!kobalt::diagnosticWriterIdle() && elapsed.elapsed() < timeout) {
+            kobalt::diagnosticInput();
+            QThread::msleep(10);
+        }
+        if (!kobalt::diagnosticWriterIdle())
+            qFatal("Opening diagnostics waited for idle input or a lifecycle flush");
+    };
+    const int before = syncCalls.load();
+    {
+        kobalt::OpeningDiagnostics opening;
+        for (int i = 0; i < 12; ++i)
+            kobalt::diagnostic("opening-step", { { "step", i } });
+        waitForBatch(3000);
+        if (syncCalls.load() != before + 1 || read(path).count("opening-step") != 12)
+            qFatal("Opening events were not synced in one batch");
+        std::thread engine([] { kobalt::diagnostic("open-start"); });
+        engine.join();
+        waitForBatch(3000);
+        if (syncCalls.load() != before + 2 || !read(path).contains("open-start"))
+            qFatal("The next opening batch did not reach storage");
+        kobalt::diagnostic("reader-shown");
+    }
+    waitForBatch(3000);
+    if (syncCalls.load() != before + 3 || !read(path).contains("reader-shown"))
+        qFatal("First paint did not sync the last opening batch");
+
+    // Hold the worker through cancellation. Ending the scope must never wait
+    // for the pending write, even when the worker is already busy.
+    QSemaphore started, resume;
+    if (!kobalt::diagnosticTask([&] {
+            started.release();
+            if (!resume.tryAcquire(1, 3000))
+                qFatal("Opening waited for the diagnostic worker");
+        })
+        || !started.tryAcquire(1, 3000))
+        qFatal("Diagnostic worker did not start");
+    {
+        kobalt::OpeningDiagnostics opening;
+        kobalt::diagnostic("opening-failed");
+    }
+    resume.release();
+    waitForBatch(3000);
+    if (syncCalls.load() != before + 4 || !read(path).contains("opening-failed"))
+        qFatal("Abandoning the opening lost its diagnostics");
 }
 
 static void checkDiagnostics(QCoreApplication &app)
@@ -220,6 +280,7 @@ static void checkDiagnostics(QCoreApplication &app)
     kobalt::flushDiagnostics();
     if (read(target) != "sentinel")
         qFatal("Logging failure damaged file");
+    checkOpeningDiagnostics();
     const int beforeNormal = syncCalls.load();
     QTemporaryDir quiet;
     kobalt::initializeDiagnostics(quiet.path(), false);

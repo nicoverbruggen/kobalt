@@ -231,9 +231,10 @@ cmake -DPRESET=mac -P cmake/validation-record.cmake
 
 - Guarded operations report themselves. They include profile database calls, synchronous record writes and flushes, JSON, bookmark, highlight, sleep-snapshot, dictionary and annotation-export files, and Nickel progress and reading-time writes on Kobo.
 - Diagnostic timing and durability follow the event type.
-  - Normal diagnostics retain events in worker-written batches without a sync for an activity-only batch. A warning, an error or a lifecycle flush requests a sync. JSON serialization runs on the logging thread.
+  - The logging worker serializes events and writes them in batches. Warnings, errors and lifecycle flushes request a storage sync.
+  - During a foreground book opening, the worker syncs each pending batch within one second of its first event, even with input. First page paint, cancellation or failure requests an immediate sync of the remaining events. The caller never waits for this sync. Background preloads do not start this policy.
   - Only detailed mode writes memory samples and expensive timing fields to the log. Normal mode still takes one resource sample per written batch on the logging thread. The sample refreshes the crash report's resource snapshot and raises a `memory-pressure` warning when less than 16 MiB is available, at most once a minute.
-  - In normal mode, a batch of routine activity is written 30 seconds after the last event, and at most 60 seconds after the first.
+  - Outside opening, the worker writes routine activity in normal mode without a sync. It waits 30 seconds from the first event or the most recent input, whichever is later, up to 60 seconds from the first event.
   - Warnings, errors and detailed mode keep a one-second quiet time and a five-second maximum.
   - Sleep, close, USB and power-off flush at once.
   - These targets hold while the writer is available; worker stalls, failed writes and power-loss durability have no such bound.

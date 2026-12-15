@@ -49,6 +49,17 @@ QString diagnosticLogPath();
 // callbacks stay queued for the next submission or flush if startup fails.
 bool diagnosticTask(std::function<void()> task);
 
+// The host starts this scope for a foreground open. The reader releases it
+// after logging the first page paint. Abandoning the open ends it too.
+class OpeningDiagnostics
+{
+public:
+    OpeningDiagnostics();
+    ~OpeningDiagnostics();
+    OpeningDiagnostics(const OpeningDiagnostics &) = delete;
+    OpeningDiagnostics &operator=(const OpeningDiagnostics &) = delete;
+};
+
 // Start/end records survive an unfinished operation. They enqueue only small
 // fields; JSON formatting and file writes stay on the diagnostic worker.
 class DiagnosticOperation
@@ -66,13 +77,13 @@ private:
     QElapsedTimer elapsed;
 };
 enum class DiagnosticSeverity { Activity, Warning, Error };
-// Normal activity is written in unsynced batches. Warnings, errors and
-// explicit lifecycle flushes sync the batch. Formatting runs on the worker.
+// The worker formats and writes batches. Opening, warnings, errors and
+// explicit lifecycle flushes also request a storage sync.
 void diagnostic(const char *event, QJsonObject fields, DiagnosticSeverity severity);
 // Compatibility for callers that selected per-event durability. Storage now
 // syncs whole batches; this flag does not imply severity.
 void diagnostic(const char *event, QJsonObject fields = {}, bool durable = true);
-// Defers a pending batch until input is quiet, with a five-second maximum.
+// Defers ordinary batches during input. Opening batches ignore input.
 void diagnosticInput();
 // Call after an open, database or network call fails. When the error says the
 // process or system ran out of file descriptors (EMFILE or ENFILE), logs an
@@ -98,7 +109,7 @@ void markMemoryBase();
 // `milliseconds` pass first. A negative value waits without a limit. For tests and tools
 // that read the file and lifecycle boundaries where input is blocked.
 bool flushDiagnostics(int milliseconds = -1);
-// Whether warning, error and lifecycle batches sync storage. Normal
+// Whether opening, warning, error and lifecycle batches sync storage. Normal
 // evaluation uses the same policy as reading. Legacy baselines may opt out.
 void setDiagnosticsSync(bool enabled);
 // Resource measurements observe events in memory. Returns the previous file policy.

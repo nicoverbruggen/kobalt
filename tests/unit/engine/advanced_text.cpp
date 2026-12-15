@@ -6,6 +6,8 @@
 #include <QSet>
 #include <QTemporaryDir>
 #include <array>
+#include <lvfntman.h>
+#include <lvtextfm.h>
 
 namespace {
 void open(kobalt::EngineDocument &model, const QByteArray &body, const QByteArray &css = {},
@@ -72,6 +74,39 @@ QList<int> wrappedParagraphLines(kobalt::EngineDocument &model, const QByteArray
     return result;
 }
 
+// Pagination can group plain words. It must keep the line boxes and link starts used at draw time.
+void lightFormatting()
+{
+    auto font = fontMan->GetFont(28, 400, false, css_ff_serif, lString8("Libron"));
+    require(!font.isNull(), "Missing text layout font");
+    LFormattedText light, full;
+    light.requestLightFormatting();
+    for (auto *text : { &light, &full }) {
+        text->setStrut(font->getHeight(), font->getBaseline());
+        text->setMaxAddedLetterSpacingPercent(15);
+        text->AddSourceLine(U"One two three four five six seven eight nine ten eleven twelve ", 0,
+                            0, 0, font.get(), nullptr, LTEXT_ALIGN_WIDTH, 42);
+        text->AddSourceLine(U"read more", 0, 0, 0, font.get(), nullptr, LTEXT_IS_LINK, 54, -5);
+        text->Format(320, 640);
+    }
+    require(light.GetLineCount() > 1 && light.GetLineCount() == full.GetLineCount(),
+            "Light formatting changed wrapping");
+    require(light.GetLineInfo(0)->word_count == 1 && full.GetLineInfo(0)->word_count > 1,
+            "Only light formatting should group plain words");
+    bool link = false;
+    for (int i = 0; i < full.GetLineCount(); ++i) {
+        const auto *a = light.GetLineInfo(i), *b = full.GetLineInfo(i);
+        require(a->y == b->y && a->height == b->height && a->baseline == b->baseline,
+                "Light formatting moved a line");
+        for (int w = 0; w < a->word_count; ++w)
+            if (a->words[w].flags & LTEXT_WORD_IS_LINK_START) {
+                require(!link && a->words[w].src_text_index == 1, "Wrong link in light formatting");
+                link = true;
+            }
+    }
+    require(link, "Light formatting lost the link");
+}
+
 void oversizedKeepTogetherParagraph()
 {
     const QByteArray text =
@@ -117,6 +152,7 @@ int main(int argc, char **argv)
             + "</p>";
     EngineDocument model(kobalt::test::readerFonts());
     open(model, prose, {}, { { "text_alignment", "justify" } });
+    lightFormatting();
     const auto original = model.image(0);
     const auto anchor = model.position();
     const int pages = model.pages();

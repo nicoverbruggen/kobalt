@@ -204,6 +204,20 @@ The document keeps the break decisions of recent paragraphs, keyed by text, lang
 
 **Upstream:** present upstream.
 
+### Light formatting places a plain line as one word
+
+**Summary:** during pagination, a line of plain text from one source fragment needs only one height and baseline calculation.
+
+Blaze groups the words after line breaking. It keeps the word boundaries for links, mixed styles, bidirectional text, CJK, preformatted text, ignored characters and breaks that may require measuring a split ligature. Drawing formats the line again with all its words.
+
+Light formatting also skips the backward scan of each word that counts glyphs for letter spacing. Only alignment needs the count. Lines that need alignment for inline boxes still get it.
+
+On a Mac, median pagination time for War and Peace fell from 185 ms to 174 ms over 36 cold opens per build. Skipping the glyph count alone gave no clear gain.
+
+**Code:** `addLineHorizontal` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+
+**Upstream:** present upstream. We found the extra work by reading the pinned source.
+
 ### List items are numbered once
 
 **Summary:** numbering a list is linear, not quadratic.

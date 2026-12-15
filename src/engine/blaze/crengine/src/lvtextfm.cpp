@@ -4140,7 +4140,24 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
         // Used when LTEXT_FIT_GLYPHS and preceeding or following word is an image or inline box
         int prev_word_overflow = 0;
         bool prev_word_is_object = false;
-        for ( int i=start; i<=end; i++ ) { // loop thru each char
+        // Blaze: A line of ordinary text from one fragment has the same height
+        // and baseline for every word. Line breaking is done. In light formatting
+        // we can place the run once, as the last word. Drawing splits it again.
+        bool single_run = light_formatting && start < end && !fmt->m_has_bidi
+                && !fmt->m_has_cjk && !fmt->m_has_multiple_scripts
+                && !(lastSrc->flags & (LTEXT_SRC_IS_OBJECT | LTEXT_IS_LINK | LTEXT_FLAG_PREFORMATTED))
+                && !(fmt->m_flags[start] & LCHAR_IS_CLUSTER_TAIL)
+                && !(fmt->m_flags[end-1] & LCHAR_ALLOW_HYPH_WRAP_AFTER);
+        if ( single_run ) {
+            for ( int j=start; j<end; j++ ) {
+                if ( fmt->m_srcs[j] != lastSrc ||
+                        (fmt->m_flags[j] & (LCHAR_IS_TO_IGNORE | LCHAR_IS_COLLAPSED_SPACE)) ) {
+                    single_run = false;
+                    break;
+                }
+            }
+        }
+        for ( int i=single_run ? end : start; i<=end; i++ ) {
             src_text_fragment_t * newSrc = i<end ? fmt->m_srcs[i] : NULL;
             if ( i<end ) {
                 isSpace = (fmt->m_flags[i] & LCHAR_IS_SPACE)!=0; // current char is a space
@@ -4623,35 +4640,36 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                     if ( trustDirection)
                         word->flags |= LTEXT_WORD_DIRECTION_KNOWN;
 
-                    // We need to compute how many glyphs can have letter_spacing added, that
-                    // might be done in alignLine() (or not). We have to do it now even if
-                    // not used, as we won't have that information anymore in alignLine().
                     word->added_letter_spacing = 0;
-                    word->distinct_glyphs = word->t.len; // start with all chars are distinct glyphs
-                    bool seen_non_space = false;
-                    int tailing_spaces = 0;
-                    for ( int j=i-1; j >= wstart; j-- ) {
-                        if ( fmt->m_flags[j] & LCHAR_LOCKED_SPACING ) {
-                            // A single char flagged with this makes the whole word non tweakable
-                            word->distinct_glyphs = 0;
-                            tailing_spaces = 0; // prevent tailing spaces correction
-                            break;
+                    // Blaze: Only alignLineHorizontal needs the glyph count. Light
+                    // formatting skips alignment and the line is rebuilt for drawing.
+                    word->distinct_glyphs = word->t.len;
+                    if ( !light_formatting ) {
+                        bool seen_non_space = false;
+                        int tailing_spaces = 0;
+                        for ( int j=i-1; j >= wstart; j-- ) {
+                            if ( fmt->m_flags[j] & LCHAR_LOCKED_SPACING ) {
+                                // A single char flagged with this makes the whole word non tweakable
+                                word->distinct_glyphs = 0;
+                                tailing_spaces = 0; // prevent tailing spaces correction
+                                break;
+                            }
+                            if ( !seen_non_space && (fmt->m_flags[j] & LCHAR_IS_SPACE) ) {
+                                // We'd rather not include the space that ends most words.
+                                word->distinct_glyphs--;
+                                // But some words can be made of a single space, that we'd rather
+                                // not ignore when adjusting spacing.
+                                tailing_spaces++;
+                                continue;
+                            }
+                            seen_non_space = true;
+                            if ( fmt->m_flags[j] & (LCHAR_IS_CLUSTER_TAIL|LCHAR_IS_COLLAPSED_SPACE|LCHAR_IS_TO_IGNORE) ) {
+                                word->distinct_glyphs--;
+                            }
                         }
-                        if ( !seen_non_space && (fmt->m_flags[j] & LCHAR_IS_SPACE) ) {
-                            // We'd rather not include the space that ends most words.
-                            word->distinct_glyphs--;
-                            // But some words can be made of a single space, that we'd rather
-                            // not ignore when adjusting spacing.
-                            tailing_spaces++;
-                            continue;
+                        if ( !seen_non_space && tailing_spaces ) {
+                            word->distinct_glyphs += tailing_spaces;
                         }
-                        seen_non_space = true;
-                        if ( fmt->m_flags[j] & (LCHAR_IS_CLUSTER_TAIL|LCHAR_IS_COLLAPSED_SPACE|LCHAR_IS_TO_IGNORE) ) {
-                            word->distinct_glyphs--;
-                        }
-                    }
-                    if ( !seen_non_space && tailing_spaces ) {
-                        word->distinct_glyphs += tailing_spaces;
                     }
 
                     if ( i - wstart == 1 && (fmt->m_flags[wstart] & LCHAR_IS_CJK) ) {

@@ -177,14 +177,6 @@ int Index::visibleCount() const
     return count;
 }
 
-int Index::folderBooks(const QString &folder) const
-{
-    int count = 0;
-    for (const auto &book : books)
-        count += !book.hidden && book.folder == folder;
-    return count;
-}
-
 Index::Plan Index::plan(const QString &folder, const QVector<Entry> &files,
                         const QString &subtree) const
 {

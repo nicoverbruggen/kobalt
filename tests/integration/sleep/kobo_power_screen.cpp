@@ -1005,6 +1005,50 @@ private slots:
         QVERIFY(owner.prepareHomeScreen(true));
     }
 
+    void librarySleepSelection()
+    {
+        using namespace kobalt;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const storage::Paths paths{ directory.path() };
+        QJsonObject preferences;
+        sleep::setDesign(preferences, sleep::Design::Stock);
+        QVERIFY(storage::writePreferences(paths.preferences(), preferences));
+        QVERIFY(storage::writeBookState(paths, "public", { { "book", "public" } }));
+        QVERIFY(storage::writeBookState(
+                paths, "private",
+                { { "book", "private" }, { "hide_book_on_sleep_screen", true } }));
+        nickel::selectedPowerBook = { { "ContentID", "native" } };
+        QString current = "private";
+        nickel::HomeSleepScreen owner(paths, nullptr);
+        nickel::LibrarySleepSource library;
+        library.identity = [&] { return current; };
+        owner.setLibrarySource(library);
+        QTRY_VERIFY(owner.bookReady("private") && owner.bookReady("native"));
+        QVERIFY(owner.prepareHomeScreen());
+        current = "public";
+        owner.refreshBook();
+        // Sleep before the queued read is delivered must use the private fallback.
+        QVERIFY(!owner.bookReady("public"));
+        QVERIFY(owner.prepareHomeScreen());
+        QTRY_VERIFY(owner.bookReady("public"));
+        QVERIFY(!owner.prepareHomeScreen());
+        owner.setPrivacy(current, true);
+        QVERIFY(owner.prepareHomeScreen());
+        owner.releaseBooks();
+        QVERIFY(!owner.bookReady(current));
+        owner.restoreBooks();
+        QTRY_VERIFY(owner.bookReady(current));
+        QVERIFY(!owner.prepareHomeScreen());
+        owner.pauseBookUpdates(true);
+        current = "private";
+        owner.refreshBook();
+        QVERIFY(!owner.bookReady(current));
+        owner.pauseBookUpdates(false);
+        QTRY_VERIFY(owner.bookReady(current));
+        QVERIFY(owner.prepareHomeScreen());
+    }
+
     void homeSleepWhileProfileWriterIsBusy()
     {
         using namespace kobalt;

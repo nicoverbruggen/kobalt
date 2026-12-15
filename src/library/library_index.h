@@ -99,7 +99,6 @@ public:
     // Removes one book. Returns its cover file name, if any.
     QString removeBook(const QString &key);
     int visibleCount() const;
-    int folderBooks(const QString &folder) const;
 
     // Compares a folder's current listing with the index. Unchanged books keep
     // their metadata, new or changed files and books read by an older

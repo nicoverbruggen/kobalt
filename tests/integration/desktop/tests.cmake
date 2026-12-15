@@ -181,7 +181,7 @@ register_desktop_tests(fast
     annotationTwoFingerTapConsumesWholeSequence annotationRightClickRejectsChords)
 register_desktop_tests(integration
     library libraryTextInheritance libraryGridRows libraryHold libraryScanningCaption
-    libraryAtStart)
+    libraryAtStart libraryScanWork)
 
 add_test(NAME desktop.primaryViews COMMAND "${CMAKE_COMMAND}"
     "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-desktop-tests>" "-DTEST_ARGUMENTS=--light-tests"

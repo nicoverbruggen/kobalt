@@ -39,7 +39,7 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
             if (!book.hidden && inScope(book.key))
                 fixed->books.insert(book.key, book);
         if (changed)
-            changed();
+            changed(Change::Books);
     };
     scanner.listed = [this](const QString &folder, const QStringList &removed) {
         if (removedFolders.contains(folder))
@@ -65,8 +65,13 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
             }
             return;
         }
+        auto change = Change::Scan;
         if (known != data.books.constEnd()) {
             // A changed file keeps its place in the library and its progress.
+            // New books have no opening date. Only a visibility change can
+            // remove a row or restore an earlier sleep-screen selection.
+            if (known->hidden != book.hidden && (book.hidden || known->opened > 0))
+                change = Change::Books;
             retireCover(known->cover);
             book.added = known->added;
             book.opened = known->opened;
@@ -77,13 +82,13 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
             book.added = now();
         data.books.insert(book.key, book);
         readCount += !book.hidden;
-        touchBook(book.key);
+        touchBook(book.key, change);
     };
     scanner.finished = [this] {
         if (std::exchange(rescan, false))
             scan();
         else if (changed)
-            changed();
+            changed(Change::Scan);
     };
 }
 
@@ -144,7 +149,8 @@ void Store::scan(bool onOpen)
     if (fixed) {
         const auto &root = fixed->folders.first();
         const bool known = data.hasFolder(root.key);
-        if (fixed->restrictedFolder.isEmpty()) {
+        const bool retireShelf = fixed->restrictedFolder.isEmpty();
+        if (retireShelf) {
             // A rescan can switch to a private collection. Retire global
             // rows and actions while the worker checks the preferred folder.
             fixed->books.clear();
@@ -158,7 +164,7 @@ void Store::scan(bool onOpen)
         scanner.start(data, fixed->folders, {}, preferredFolder,
                       onOpen && known && !data.settings.checkAtStart);
         if (changed)
-            changed();
+            changed(retireShelf ? Change::Books : Change::Scan);
         return;
     }
     bool removed = false;
@@ -181,7 +187,7 @@ void Store::scan(bool onOpen)
         return;
     scanner.start(data, data.folders, outdated);
     if (changed)
-        changed();
+        changed(Change::Scan);
 }
 
 void Store::addFolder(const Folder &folder)
@@ -312,7 +318,7 @@ void Store::setSettings(const Settings &settings)
     if (fixed)
         fixed->settings = settings;
     settingsRevision = ++revision;
-    touch();
+    touch(Change::Settings);
 }
 
 void Store::finishScan()
@@ -400,7 +406,7 @@ void Store::queueSave()
         diagnostic("library-save-failed", {}, kobalt::DiagnosticSeverity::Error);
 }
 
-void Store::touchBook(const QString &key)
+void Store::touchBook(const QString &key, Change change)
 {
     if (fixed) {
         const auto book = data.books.constFind(key);
@@ -410,14 +416,14 @@ void Store::touchBook(const QString &key)
             fixed->books.remove(key);
     }
     dirtyBooks.insert(key, ++revision);
-    touch();
+    touch(change);
 }
 
-void Store::touch()
+void Store::touch(Change change)
 {
     saving.start();
     if (changed)
-        changed();
+        changed(change);
 }
 
 SavedProgress savedProgress(const QJsonObject &state)

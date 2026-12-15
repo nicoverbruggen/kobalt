@@ -291,11 +291,10 @@ QWidget *LibraryView::buildEmpty()
     return scroll;
 }
 
-void LibraryView::refresh()
+void LibraryView::refresh(bool value, int count, bool immediate)
 {
-    pages->invalidateLayout();
-    if (folderPage && folderPage->isVisible())
-        folderPage->refresh();
+    scanning = value;
+    found = count;
     // A rescan can change which books the Library is allowed to show.
     // Discard the old rows and their actions before the next tap.
     if (displayedFolder != index.restrictedFolder) {
@@ -313,7 +312,7 @@ void LibraryView::refresh()
         return;
     }
     // During a scan, books arrive one by one. Redraw once a second at most.
-    if (scanning) {
+    if (scanning && !immediate) {
         refreshPending = true;
         if (!throttle->isActive())
             throttle->start();
@@ -438,10 +437,12 @@ void LibraryView::closeOverlay()
 
 void LibraryView::applySettings(const Settings &settings)
 {
+    // The host updates the index and refreshes the view synchronously.
+    pages->setPage(0);
     if (settingsChanged)
         settingsChanged(settings);
-    pages->setPage(0);
-    rebuild(false);
+    else
+        rebuild(false);
 }
 
 void LibraryView::hideSearchKeyboard()
@@ -484,6 +485,8 @@ void LibraryView::rebuild(bool keepPage)
     throttle->stop();
     refreshPending = false;
     DiagnosticOperation timing("library-list-layout");
+    if (folderPage && folderPage->isVisible())
+        folderPage->refresh();
     const auto &settings = index.settings;
     const bool noLibrary = index.visibleCount() == 0 && !scanning
             && (fixedBookFolder.isEmpty() ? index.folders.isEmpty() : !searching);

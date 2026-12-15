@@ -49,7 +49,10 @@ public:
     void setProgress(const QString &key, int percent, bool finished);
     void setSettings(const Settings &settings);
     void save();
-    std::function<void()> changed;
+    // Scan progress can wait for the next redraw. A removal, shelf switch or
+    // user edit must replace the visible rows before the next tap.
+    enum class Change { Scan, Books, Settings };
+    std::function<void(Change)> changed;
     // Share a new book's decoded shelf thumbnail before the host opens it.
     std::function<void(const Book &, const QImage &)> coverAdded;
 
@@ -73,8 +76,8 @@ private:
     int readCount = 0;
     bool rescan = false;
     bool ready = false;
-    void touchBook(const QString &key);
-    void touch();
+    void touchBook(const QString &key, Change change = Change::Books);
+    void touch(Change change = Change::Books);
     void queueSave();
     void retireCover(const QString &name);
 };

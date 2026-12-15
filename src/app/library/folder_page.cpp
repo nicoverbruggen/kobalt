@@ -16,6 +16,7 @@
 #include "ui/controls/labels/interface_label.h"
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
+#include <QHash>
 #include <QPainter>
 #include <QVBoxLayout>
 #include "library_action_button.h"
@@ -102,6 +103,10 @@ void FolderPage::refresh()
         remove->setObjectName(QString("libraryFolderRemove%1").arg(position));
         rows.append(row);
     }
+    QHash<QString, int> counts;
+    for (const auto &book : index.books)
+        if (!book.hidden)
+            ++counts[book.folder];
     for (int i = 0; i < rows.size(); ++i) {
         if (i >= index.folders.size()) {
             rows[i]->hide();
@@ -110,7 +115,7 @@ void FolderPage::refresh()
         rows[i]->setTitle(index.folders[i].label);
         rows[i]->setDetail(index.folders[i].key.startsWith('/') ? index.folders[i].key : QString());
         rows[i]->setAccessory(
-                ui::ListRow::Caption{ QString::number(index.folderBooks(index.folders[i].key)) });
+                ui::ListRow::Caption{ QString::number(counts.value(index.folders[i].key)) });
     }
     check->setChecked(index.settings.checkAtStart);
     arrange();

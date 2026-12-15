@@ -41,7 +41,11 @@ public:
     ~LibraryView() override;
     // Call after the index changes. While scanning, the view redraws at most
     // once a second, which keeps e-paper refreshes down.
-    void refresh();
+    void refresh(bool scanning, int found, bool immediate);
+
+    void refresh() { refresh(scanning, found, false); }
+
+    // Update the caption without invalidating the displayed book snapshot.
     void setScanning(bool scanning, int found);
     void cacheCover(const Book &book, const QImage &image);
     QImage cachedCover(const QString &key, bool readFile = false) const;

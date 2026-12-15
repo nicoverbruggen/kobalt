@@ -37,6 +37,12 @@ StartScreen::StartScreen(PresentationFactory presentation, library::Store &store
     setObjectName("androidStart");
     qApp->installEventFilter(this);
     showLibrary();
+    store.changed = [this](library::Store::Change change) {
+        view->refresh(this->store.scanning(), this->store.found(),
+                      change != library::Store::Change::Scan);
+        if (change == library::Store::Change::Books)
+            emit booksChanged();
+    };
 }
 
 bool StartScreen::dismissModal()
@@ -85,10 +91,6 @@ void StartScreen::buildLibrary()
     store.coverAdded = [this](const library::Book &book, const QImage &image) {
         view->cacheCover(book, image);
     };
-    store.changed = [this] {
-        view->setScanning(store.scanning(), store.found());
-        view->refresh();
-    };
     view->singleBooksAreCopies = singleBooksAreCopies;
     view->resourceFolderLabels = resourceFolderLabels;
     view->chooseResourceFolder = chooseResourceFolder;
@@ -132,6 +134,8 @@ void StartScreen::applyTextSize()
     view = nullptr;
     buildLibrary();
     view->setReaderPreferences(preferences);
+    if (store.scanning())
+        view->setScanning(true, store.found());
 }
 
 void StartScreen::setResourceFolders(std::function<QStringList()> labels,
@@ -235,8 +239,7 @@ void StartScreen::showLibrary()
     setCurrentWidget(canvas);
     releaseOpening();
     fitLibrary();
-    view->setScanning(store.scanning(), store.found());
-    view->refresh();
+    view->refresh(store.scanning(), store.found(), false);
     if (!store.available())
         view->showNotice(strings::get("library.open_failed"),
                          strings::get("error.saved_data_unavailable"));

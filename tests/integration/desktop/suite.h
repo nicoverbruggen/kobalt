@@ -60,6 +60,7 @@ private slots:
     void libraryTextInheritance();
     void libraryGridRows();
     void libraryScanningCaption();
+    void libraryScanWork();
     void libraryHold();
     void settingsKeepIndependentMargins();
     void settingsKeepPendingLibrarySort();

@@ -51,7 +51,8 @@ void DesktopTests::libraryProgressOnClose()
     });
     library::Store store(paths.directory, std::make_shared<library::LocalSource>());
     QVERIFY(store.addBook(key));
-    store.changed = [&] {
+    store.changed = [&](library::Store::Change change) {
+        QCOMPARE(change, library::Store::Change::Books);
         ++changes;
         QVERIFY(openedKey.isEmpty());
     };
@@ -78,6 +79,110 @@ void DesktopTests::libraryProgressOnClose()
     QCOMPARE(changes, 2);
     QCOMPARE(store.index().books.value(key).percent, 12);
     QVERIFY(!store.index().books.value(key).finished);
+}
+
+// Measure synchronous Store notifications separately from paints and the scan timer.
+void DesktopTests::libraryScanWork()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    library::Index seed;
+    QVERIFY(seed.loadDatabase(directory.path()));
+    const auto incoming = directory.filePath("incoming");
+    seed.addFolder({ incoming, "Incoming" });
+    QVERIFY(writeBook(incoming, "0.epub", test::epub({ { "book.xhtml", "<p>Page</p>" } })));
+    for (int i = 1; i < 64; ++i)
+        QVERIFY(QFile::copy(incoming + "/0.epub", incoming + QString("/%1.epub").arg(i)));
+    // Unavailable folders keep their cached books. Every folder has one hidden book.
+    for (int i = 0; i < 16; ++i) {
+        const auto folder = directory.filePath(QString("offline-%1").arg(i));
+        seed.addFolder({ folder, QString::number(i) });
+        for (int j = 0; j < 128; ++j) {
+            library::Book entry;
+            entry.folder = folder;
+            entry.key = folder + '/' + QString::number(j);
+            entry.title = "Book " + QString::number(j);
+            entry.hidden = j == 0;
+            entry.added = i * 128 + j;
+            seed.books.insert(entry.key, entry);
+        }
+    }
+    QVERIFY(seed.saveDatabase(directory.path()));
+    library::Store store(directory.path(), std::make_shared<library::LocalSource>());
+    standalone::StartScreen start(desktop::readerHostServices().display.presentation, store);
+    start.resize(1072, 1448);
+    start.show();
+    auto *view = start.library();
+    QTRY_VERIFY(view->isVisible());
+    auto *counter = view->findChild<QLabel *>("libraryPage");
+    QVERIFY(counter && counter->isVisible());
+    const auto initial = counter->text();
+    view->pageButton(1);
+    QVERIFY(counter->text() != initial);
+
+    QTemporaryDir logs;
+    QVERIFY(logs.isValid());
+    initializeDiagnostics(logs.path(), false);
+    pauseDiagnostics(false);
+    const bool writes = setDiagnosticFileWrites(false);
+    int layouts = 0;
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event") == "operation-start"
+            && event.value("operation") == "library-list-layout")
+            ++layouts;
+    });
+    const auto stop = qScopeGuard([writes] {
+        setDiagnosticObserver({});
+        setDiagnosticFileWrites(writes);
+        pauseDiagnostics(true);
+    });
+    QElapsedTimer elapsed;
+    elapsed.start();
+    view->findChild<QPushButton *>("libraryViewGrid")->click();
+    qInfo("Library settings: layouts=%d us=%lld", layouts,
+          static_cast<long long>(elapsed.nsecsElapsed() / 1000));
+    QCOMPARE(layouts, 1);
+    QCOMPARE(counter->text(), initial);
+
+    view->findChild<QPushButton *>("libraryMore")->click();
+    view->findChild<QPushButton *>("libraryMoreFolders")->click();
+    const auto count = [view](int i) {
+        auto *row = dynamic_cast<ui::ListRow *>(
+                view->findChild<QWidget *>(QString("libraryFolder%1").arg(i)));
+        return row && row->accessoryValue().caption()
+                ? row->accessoryValue().caption()->text.toInt()
+                : -1;
+    };
+    QCOMPARE(count(0), 0);
+    QCOMPARE(count(1), 127);
+    const auto update = store.changed;
+    int scanLayouts = 0;
+    qint64 nanoseconds = 0;
+    store.changed = [&](library::Store::Change change) {
+        const auto before = count(0);
+        layouts = 0;
+        elapsed.restart();
+        update(change);
+        nanoseconds += elapsed.nsecsElapsed();
+        scanLayouts += layouts;
+        if (store.scanning())
+            QCOMPARE(count(0), before);
+    };
+    store.scan();
+    QTRY_VERIFY_WITH_TIMEOUT(!store.scanning(), 10000);
+    store.changed = update;
+    qInfo("Library scan: books=%d accepted=%d folders=%d layouts=%d us=%lld",
+          int(seed.books.size()), store.found(), int(seed.folders.size()), scanLayouts,
+          static_cast<long long>(nanoseconds / 1000));
+    QCOMPARE(store.found(), 64);
+    QCOMPARE(count(0), 64);
+    QCOMPARE(count(1), 127);
+    store.scan();
+    store.removeFolder(incoming);
+    QCOMPARE(count(0), 127);
+    QTRY_VERIFY_WITH_TIMEOUT(!store.scanning(), 10000);
+    QCOMPARE(store.index().visibleCount(), 16 * 127);
+    QCOMPARE(scanLayouts, 1);
 }
 
 // Checks a first start without an index: no intro screen or root Back, the single-book picker and a first-folder scan.

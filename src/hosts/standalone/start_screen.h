@@ -91,6 +91,8 @@ public:
                             std::function<void(int, bool)> choose);
 signals:
     void exitRequested();
+    // Independent of the Library view, which a text-size change replaces.
+    void booksChanged();
     // From the library: open one of its books, add a folder, or open and add
     // a single book.
     void bookRequested(QString key);

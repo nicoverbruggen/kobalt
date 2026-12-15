@@ -112,12 +112,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     start = new standalone::StartScreen(hostServices.display.presentation, store,
                                         hostServices.display.textScale, stack, this->root,
                                         QGraphicsItem::NoCache);
-    const auto updateLibrary = store.changed;
-    store.changed = [this, updateLibrary] {
-        if (updateLibrary)
-            updateLibrary();
-        emit booksChanged();
-    };
+    connect(start, &standalone::StartScreen::booksChanged, this, &LibrarySession::booksChanged);
     start->setLibraryExitAction([this] { finish([this] { emit exited(); }); });
     // The Library is embedded in a graphics proxy. Keep Nickel's keys on the
     // canvas itself so Nickel can paint them and receive touches directly.
@@ -225,10 +220,9 @@ QString LibrarySession::lastBookIdentity() const
 
 const library::Book *LibrarySession::bookFor(const QString &identity) const
 {
-    for (const auto &book : store.index().books)
-        if (contentId(book.key) == identity)
-            return &book;
-    return nullptr;
+    const auto &books = store.index().books;
+    const auto found = books.constFind(localReaderBookPath(identity));
+    return found == books.constEnd() ? nullptr : &found.value();
 }
 
 bool LibrarySession::bookDetails(const QString &identity, QString *title, QString *author,

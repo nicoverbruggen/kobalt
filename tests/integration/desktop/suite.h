@@ -67,6 +67,7 @@ private slots:
     void reading_data();
     void reading();
     void pollingWithoutCheckpoint();
+    void hostileCaptureSets();
     void restartFinishedBooks();
     void formattingWarning();
     void memoryLimitWarning();

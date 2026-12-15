@@ -130,7 +130,7 @@ inline QStringList hostileDifferences(const QString &reference, const QString &h
             problems.append(file + ": no normal capture");
             continue;
         }
-        if (sums.value(file) == value.toObject()["sha256"].toString())
+        if (sums.take(file) == value.toObject()["sha256"].toString())
             continue;
         const QImage normal = QImage(reference + '/' + file).convertToFormat(QImage::Format_ARGB32);
         QImage marked = QImage(hostile + '/' + file).convertToFormat(QImage::Format_ARGB32);
@@ -170,6 +170,8 @@ inline QStringList hostileDifferences(const QString &reference, const QString &h
                                 .arg(bounds.width())
                                 .arg(bounds.height()));
     }
+    for (auto it = sums.cbegin(); it != sums.cend(); ++it)
+        problems.append(it.key() + ": no hostile capture");
     return problems;
 }
 } // namespace kobalt::test

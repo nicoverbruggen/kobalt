@@ -6,7 +6,7 @@
 # `light`, `fast` and `integration` must not appear in one because the lane
 # presets filter on them.
 set(kobalt_test_areas
-    "gallery:^(build\\.screenshotBooks|desktop\\.(gallery.*|phoneFrame|primaryViews))$"
+    "gallery:^(build\\.screenshotBooks|desktop\\.(gallery.*|hostileCaptureSets|phoneFrame|primaryViews))$"
     "evaluation:^(build\\.(loadLock|eval-device-outcomes)|desktop\\.(scenarioCacheRemoval|scenarioResultFile|timingEvents|fastLocateText|deviceChecks)|platform\\.scenario-sleep|lifecycle\\.(benchmarkNoticeAfterRun|benchmarkChapterNavigation))$"
     "kosync:^(platform[.](kindle|pocketbook)-network|lifecycle\\.(kosync.*|wifi.*)|desktop\\.(fastKosyncChoice|kosyncChoice|syncChoiceView)|model\\.(kosync|sync-coordinator)|component\\.kosync-ui|platform\\.native-sync-network)$"
     "keyboard:^ui\\.widgetKeyboard.*$"

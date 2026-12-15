@@ -496,6 +496,34 @@ void ScreenshotTests::chapterGraphLengths()
     QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-stats-word-scope"));
 }
 
+// Dense mode can open on the selected chapter. Capture from the first page
+// and restore the selection's page for the following scene.
+static void captureGraph(Fixture &fixture, ChapterGraph *graph, const QString &name)
+{
+    const int original = graph->graphPage();
+    const int pages = graph->graphPages();
+    QVERIFY(pages > 0);
+    QVERIFY(fixture.widget("graphPage") && fixture.widget("graphNext"));
+    const auto backTo = [&](int page) {
+        while (graph->graphPage() > page) {
+            const int before = graph->graphPage();
+            QVERIFY(fixture.press("graphPrevious"));
+            QTRY_COMPARE(graph->graphPage(), before - 1);
+        }
+        QCOMPARE(graph->graphPage(), page);
+    };
+    backTo(0);
+    for (int page = 0; page < pages; ++page) {
+        if (page)
+            QVERIFY(fixture.press("graphNext"));
+        QTRY_COMPARE(graph->graphPage(), page);
+        QCOMPARE(graph->graphPages(), pages);
+        QVERIFY(capture(fixture, page ? name + '-' + QString::number(page + 1) : name));
+    }
+    QVERIFY(!fixture.widget("graphNext")->isEnabled());
+    backTo(original);
+}
+
 void ScreenshotTests::chapterGraphBook_data()
 {
     screenshotVariants();
@@ -579,7 +607,7 @@ void ScreenshotTests::chapterGraphBook()
     QVERIFY((mode->accessibleName() == strings::get("chapter_graph.show_wider_bars")));
     QCOMPARE(fixture.state().value("position"), position);
     checkStatsPins(fixture, 1);
-    capturePages(fixture, name + "-stats-book-compact", "readingMenuGraph");
+    captureGraph(fixture, graph, name + "-stats-book-compact");
     QVERIFY(fixture.press("graphMode"));
     QTRY_VERIFY(mode->isEnabled());
     QVERIFY(!(mode->accessibleName() == strings::get("chapter_graph.show_wider_bars")));
@@ -631,7 +659,7 @@ void ScreenshotTests::publications()
         QTRY_VERIFY(graph->graphPages() >= 2);
         QTRY_VERIFY(
                 storage::readJson(fixture.paths.preferences()).value("dense_stats_chart").toBool());
-        capturePages(fixture, name + "-graph", "readingMenuGraph");
+        captureGraph(fixture, graph, name + "-graph");
     } else if (publication == "maths") {
         // Search through the real panel for the pinned equation passage.
         QVERIFY(fixture.press("readingPage"));

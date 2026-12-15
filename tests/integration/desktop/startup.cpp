@@ -153,6 +153,22 @@ void DesktopTests::pollingWithoutCheckpoint()
     QVERIFY(!QFile::exists(fixture.paths.stateReport));
 }
 
+// Reject missing captures in either direction.
+void DesktopTests::hostileCaptureSets()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QJsonObject a{ { "file", "a.png" }, { "sha256", "a" } };
+    const QJsonObject b{ { "file", "b.png" }, { "sha256", "b" } };
+    QVERIFY(storage::writeJson(dir.filePath("manifest.json"), { { "images", QJsonArray{ a } } }));
+    const auto compare = [&](const QJsonArray &images) {
+        return test::hostileDifferences(dir.path(), dir.filePath("hostile"), images);
+    };
+    QVERIFY(compare({ a }).isEmpty());
+    QCOMPARE(compare({ a, b }), QStringList{ "b.png: no normal capture" });
+    QCOMPARE(compare({}), QStringList{ "a.png: no hostile capture" });
+}
+
 // Checks that a book marked finished in the Library reopens at the start and then resumes normally.
 void DesktopTests::restartFinishedBooks()
 {

@@ -88,8 +88,7 @@ fi
             ctest --test-dir "/work/build/kobo-$1" --output-on-failure
             echo "Adapter tests: $((SECONDS - started)) seconds"
         else
-            cmake --build --preset "$1" --parallel "$2"
-            cmake --build --preset "$1" --target check-package
+            cmake --build --preset "$1" --target check-package --parallel "$2"
             echo "Build and package: $((SECONDS - started)) seconds"
         fi
     ' kobalt-build "$target" "$jobs" "$commit" "$modified" "$sdk_id" "$diagnostics" "$mode"

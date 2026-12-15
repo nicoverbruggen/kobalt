@@ -116,7 +116,8 @@ struct Startup
         std::fprintf(stderr, "Kobalt core startup failed: %s\n", qPrintable(error));
         if (watchingTrial)
             QProcess::startDetached(QStringLiteral(KOBALT_REBOOT), QStringList());
-        else
+        // A failed private copy also precedes any reader code. Keep Retry available.
+        else if (uninstall || copy)
             removeFailsafe();
     }
 

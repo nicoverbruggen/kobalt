@@ -189,6 +189,11 @@ void DesktopTests::refreshPreview()
     picker->setCurrentIndex(1);
     QCOMPARE(picker->currentText(), QString("Fake Kaleido"));
     QTRY_VERIFY(flash->isVisible());
+    // Submit the profile's own repaint and its queued capture before comparing
+    // the retained frame with the cleanup that the next page turn requests.
+    flash->parentWidget()->repaint();
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(settled());
     const auto old = frame();
     QVERIFY(fixture.turnPage(1));
     QTRY_VERIFY(!settled());

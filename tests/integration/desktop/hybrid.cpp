@@ -498,13 +498,21 @@ void DesktopTests::hybridReopensCounted()
         else
             qputenv("KOBALT_CHAPTER_PAGES", previousPages);
     });
-    bool ready = false;
+    // The worker finishes the layout before it prepares the next turn.
+    // Turning on the first notification can cancel that preparation.
+    const auto ready = std::make_shared<std::atomic_bool>(false);
+    const auto prepared = std::make_shared<std::atomic_int>(0);
     QTemporaryDir logs;
     QVERIFY(logs.isValid());
     initializeDiagnostics(logs.path());
     pauseDiagnostics(false);
-    setDiagnosticObserver([&](const QJsonObject &event) {
-        ready = ready || event.value("event") == QLatin1String("full-document-ready");
+    setDiagnosticObserver([ready, prepared](const QJsonObject &event) {
+        if (event.value("event") == QLatin1String("full-document-ready"))
+            *ready = true;
+        if (event.value("event") == QLatin1String("engine-work-end")
+            && event.value("work") == QLatin1String("Whole-book turn")
+            && event.value("completed").toBool())
+            ++*prepared;
     });
     const auto quietLog = qScopeGuard([] {
         setDiagnosticObserver({});
@@ -528,9 +536,10 @@ void DesktopTests::hybridReopensCounted()
     // Into the middle of a chapter of more than one slice.
     for (int turn = 0; turn < 8; ++turn)
         QVERIFY(turnOne());
-    QTRY_VERIFY_WITH_TIMEOUT(ready, 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready->load(), 15000);
     bool whole = false;
     for (int turn = 0; turn < 3 && !whole; ++turn) {
+        QTRY_VERIFY_WITH_TIMEOUT(prepared->load() > turn, 10000);
         QVERIFY(turnOne());
         whole = !fixture.state().contains("book_fraction");
     }

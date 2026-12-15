@@ -112,6 +112,82 @@ void DesktopTests::libraryDirectSwitch()
     QTRY_COMPARE(recorded(), percent);
 }
 
+// Retry the same update setting without leaving the dialog after storage recovers.
+void DesktopTests::libraryUpdateRetry()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    QVERIFY(start && start->libraryShown());
+    auto *view = start->library();
+    const auto path = fixture.paths.preferences();
+    QTRY_VERIFY(view->isVisible() && view->width() > 600);
+    const auto &preference = view->updatePreference;
+    preference.setAutomatic(true);
+    preference.write(UpdateChannel::Beta);
+    QVERIFY(storage::drainWriterThread());
+    const auto saved = [&] { return storage::readPreferences(path).object; };
+    QVERIFY(saved().value("automatic_update_checks").toBool());
+    QCOMPARE(saved().value("update_channel").toString(), QString("beta"));
+    const auto select = [view](const char *name) {
+        auto *button = view->findChild<QAbstractButton *>(name);
+        QTRY_VERIFY2(button && button->isVisible(), name);
+        button->click();
+    };
+    const auto update = [&] {
+        select("libraryMore");
+        select("libraryMoreAbout");
+        select("manageUpdates");
+    };
+    for (const bool automatic : { true, false }) {
+        update();
+        const auto choose = [&] {
+            select(automatic ? "automaticUpdateChecks" : "updateChannels");
+            select(automatic ? "automaticUpdatesOff" : "updateNightly");
+        };
+        BlockedFile block(path);
+        QVERIFY(block.active());
+        choose();
+        QTRY_VERIFY(view->findChild<QPushButton *>("libraryNoticeOk"));
+        QVERIFY(block.restore());
+        QCOMPARE(preference.automatic(), automatic);
+        QCOMPARE(preference.read(), UpdateChannel::Beta);
+        select("libraryNoticeOk");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        choose();
+        QVERIFY(storage::drainWriterThread());
+        QVERIFY(!saved().value("automatic_update_checks").toBool(true));
+        QCOMPARE(saved().value("update_channel").toString(),
+                 automatic ? QString("beta") : QString("nightly"));
+        select("closeUpdateSettings");
+        QVERIFY(start->dismissModal());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+    // A successful retry supersedes an earlier failure before either callback runs.
+    {
+        BlockedFile block(path);
+        QVERIFY(block.active());
+        preference.setAutomatic(true);
+        QVERIFY(storage::drainWriterThread());
+        QVERIFY(block.restore());
+        preference.setAutomatic(false);
+        QVERIFY(storage::drainWriterThread());
+        QCoreApplication::sendPostedEvents(start);
+        QVERIFY(!preference.automatic());
+        QVERIFY(!view->findChild<QPushButton *>("libraryNoticeOk"));
+    }
+    // A run of failures must restore the last saved value, not an earlier draft.
+    BlockedFile block(path);
+    QVERIFY(block.active());
+    preference.write(UpdateChannel::Beta);
+    preference.write(UpdateChannel::Nightly);
+    preference.write(UpdateChannel::Beta);
+    QVERIFY(storage::drainWriterThread());
+    QVERIFY(block.restore());
+    QTRY_VERIFY(view->findChild<QPushButton *>("libraryNoticeOk"));
+    QCOMPARE(preference.read(), UpdateChannel::Nightly);
+}
+
 // A second close must neither read the book again nor update the Library twice.
 void DesktopTests::libraryProgressOnClose()
 {

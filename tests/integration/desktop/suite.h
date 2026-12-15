@@ -57,6 +57,7 @@ private slots:
     void libraryOnboarding();
     void libraryDirectSwitch_data();
     void libraryDirectSwitch();
+    void libraryUpdateRetry();
     void libraryProgressOnClose();
     void library();
     void libraryTextInheritance();

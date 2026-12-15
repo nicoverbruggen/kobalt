@@ -174,7 +174,7 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
     picker.list->chosen = [this, picker, channels, channelRow, preference](int index) {
         picker.overlay->dismissed();
         const auto channel = channels.at(index);
-        if (channel == selectedChannel)
+        if (channel == selectedChannel && (!preference.read || preference.read() == channel))
             return;
         selectedChannel = channel;
         channelRow->setCaption(picker.list->options().at(index)->text().toUpper());

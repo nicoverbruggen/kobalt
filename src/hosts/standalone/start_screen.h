@@ -3,6 +3,8 @@
 #include "app/reader_interface.h"
 #include "platform/api/keyboard_controller.h"
 #include <QGraphicsItem>
+#include <QHash>
+#include <QJsonValue>
 #include <QStackedWidget>
 #include <functional>
 
@@ -124,7 +126,16 @@ private:
     std::function<void()> libraryExitAction, openPocketBookIntegration;
     CheckForUpdate updateCheck;
     UpdateChannelPreference updatePreference;
+
+    struct UpdateEdit
+    {
+        QJsonValue confirmed;
+        int pending = 0;
+    };
+
+    QHash<QString, UpdateEdit> updateEdits;
     std::unique_ptr<storage::RecordWriter> preferenceWrites;
+    void saveUpdatePreference(const QString &key, const QJsonValue &value);
     std::function<QStringList()> resourceFolderLabels;
     std::function<void(int, bool)> chooseResourceFolder;
     // The text scale the library was built with.

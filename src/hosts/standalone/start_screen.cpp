@@ -172,30 +172,48 @@ void StartScreen::setUpdates(CheckForUpdate check)
         preferenceWrites =
                 std::make_unique<storage::RecordWriter>(storage::RecordWriter::Delivery::All);
     setUpdates(std::move(check),
-               updatePreferencesFor(
-                       [this] { return library()->readerPreferences(); },
-                       [this](QString key, QJsonValue value) {
-                           auto preferences = library()->readerPreferences();
-                           preferences.insert(key, value);
-                           library()->setReaderPreferences(preferences);
-                           const QString path =
-                                   storage::Paths{ store.profileDirectory() }.preferences();
-                           preferenceWrites->post(
-                                   [path, key, value] {
-                                       return storage::updatePreferences(
-                                               path, {}, qt::object({ { key, value } }));
-                                   },
-                                   [this](bool ok) {
-                                       if (!ok)
-                                           qt::invoke(
-                                                   this,
-                                                   [this] {
-                                                       showLibraryError(QStringLiteral(
-                                                               "Could not save update settings."));
-                                                   },
-                                                   Qt::QueuedConnection);
-                                   });
-                       }));
+               updatePreferencesFor([this] { return library()->readerPreferences(); },
+                                    [this](const QString &key, const QJsonValue &value) {
+                                        saveUpdatePreference(key, value);
+                                    }));
+}
+
+void StartScreen::saveUpdatePreference(const QString &key, const QJsonValue &value)
+{
+    auto preferences = library()->readerPreferences();
+    auto &edit = updateEdits[key];
+    if (edit.pending++ == 0)
+        edit.confirmed = preferences.value(key);
+    preferences.insert(key, value);
+    library()->setReaderPreferences(preferences);
+    const auto path = storage::Paths{ store.profileDirectory() }.preferences();
+    preferenceWrites->post(
+            [path, key, value] {
+                return storage::updatePreferences(path, {}, qt::object({ { key, value } }));
+            },
+            [this, key, value](bool ok) {
+                qt::invoke(
+                        this,
+                        [this, key, value, ok] {
+                            // Delivery::All completes in order. Only the last edit can roll back the UI.
+                            auto &completed = updateEdits[key];
+                            if (ok)
+                                completed.confirmed = value;
+                            if (--completed.pending)
+                                return;
+                            const auto confirmed = updateEdits.take(key).confirmed;
+                            if (ok)
+                                return;
+                            auto cached = library()->readerPreferences();
+                            if (cached.value(key) == value) {
+                                cached.insert(key, confirmed);
+                                library()->setReaderPreferences(cached);
+                            }
+                            library()->showNotice(strings::get("about.manage_updates"),
+                                                  strings::get("about.update_save_failed"));
+                        },
+                        Qt::QueuedConnection);
+            });
 }
 
 void StartScreen::setLibraryExitAction(std::function<void()> action,

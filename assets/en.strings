@@ -317,6 +317,7 @@
 "about.update_cancelled" = "Update cancelled. Open your book and try again.";
 "about.manage_updates_button" = "Manage updates…";
 "about.manage_updates" = "Manage updates";
+"about.update_save_failed" = "Could not save update settings. Try again.";
 "about.automatic_updates" = "Automatically check for updates";
 "about.daily" = "Daily";
 "about.automatic_updates_off_detail" = "Only check when you tap “Check for updates now”.";

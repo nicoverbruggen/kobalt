@@ -24,12 +24,16 @@ public:
     void setBook(const QString &key, const ActivityRecords &records, const QDate &now,
                  const ActivityOpenBook &open);
 
+    void setProgress(const ActivityOpenBook &open, const ActivityRecords &records);
+
+    const QVector<ActivitySession> &bookSessions() const { return sessions; }
+
 protected:
     void resizeEvent(QResizeEvent *) override;
 
 private:
     QString book;
-    QDate today;
+    QDate today, finish;
     activity::BookTotal total;
     QVector<ActivitySession> sessions;
     QMap<QDate, qint64> days;

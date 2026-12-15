@@ -311,6 +311,17 @@ void DesktopTests::activityChartLabels()
         todayVisible = plot.copy(left, top, todayLabel.width(), lineHeight) == todayLabel;
     QVERIFY2(todayVisible, "Today must fit before the projected finish date.");
 
+    // A page mapping arrives separately from the estimate. The chart must
+    // switch back to progress without losing the projected date.
+    QCOMPARE(view.bookSessions(key, today).size(), 2);
+    QCOMPARE(view.bookSessions(key, today.addDays(-1)).size(), 1);
+    auto unmapped = open;
+    unmapped.ranges.clear();
+    view.setOpenBook(unmapped);
+    QVERIFY(!chart->accessibleDescription().contains("23 Nov 2026"));
+    view.setOpenBook(open);
+    QVERIFY(chart->accessibleDescription().contains("23 Nov 2026"));
+
     // A sparse history keeps the duration and offers a hint until the progress threshold.
     auto *timeLeft = view.findChild<QLabel *>("activityBookLastFigure");
     QVERIFY(timeLeft);
@@ -329,6 +340,7 @@ void DesktopTests::activityChartLabels()
     QVERIFY(!chart->accessibleDescription().contains("Projected finish"));
     records.sessions.removeFirst();
     view.setRecords(records, activity::summarize(records, today));
+    QCOMPARE(view.bookSessions(key, today).size(), 1);
     QCOMPARE(chart->accessibleDescription().count("22 Nov"), 1);
     view.resize(1100, 720);
     QVERIFY(chart->accessibleDescription().contains(hint));
@@ -351,6 +363,30 @@ void DesktopTests::activityChartLabels()
     QCOMPARE(laterPlot.copy(laterRight - laterLabel.width(), laterTop, laterLabel.width(),
                             lineHeight),
              laterLabel);
+
+    // Keep the session page across a delayed mapping and a same-book reload.
+    for (int i = 1; i < 32; ++i) {
+        auto extra = records.sessions.first();
+        extra.started =
+                QDateTime(today.addDays(-1), QTime(0, 0)).toMSecsSinceEpoch() + i * sessionTime;
+        extra.observed = extra.started + sessionTime;
+        records.sessions.insert(i - 1, extra);
+    }
+    view.setRecords(records, activity::summarize(records, today));
+    view.setOpenBook(unmapped);
+    auto *counter = view.findChild<QLabel *>("activitySessionsPage");
+    auto *next = view.findChild<QAbstractButton *>("activitySessionsNext");
+    QVERIFY(counter && next && next->isEnabled());
+    const auto firstPage = counter->text();
+    next->click();
+    const auto secondPage = counter->text();
+    QVERIFY(secondPage != firstPage);
+    view.setOpenBook(open);
+    QCOMPARE(counter->text(), secondPage);
+    view.setRecords(records, activity::summarize(records, today));
+    QCOMPARE(counter->text(), secondPage);
+    view.openBook(key);
+    QCOMPARE(counter->text(), firstPage);
 }
 
 // Deleting a book's activity removes it from Books and its time from the

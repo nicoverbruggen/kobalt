@@ -306,8 +306,16 @@ void ActivityView::setRecords(ActivityRecords value, activity::Summary computed)
 void ActivityView::setOpenBook(const ActivityOpenBook &book)
 {
     openBookData = book;
-    if (detail == Detail::Book && bookKey == book.book)
-        bookPage->setBook(bookKey, records, summary.today, openBookData);
+    if (bookOpen(book.book))
+        bookPage->setProgress(openBookData, records);
+}
+
+QVector<ActivitySession> ActivityView::bookSessions(const QString &key, const QDate &date) const
+{
+    // The date can change between loading the history and mapping the book.
+    if (bookOpen(key) && date == summary.today)
+        return bookPage->bookSessions();
+    return activity::bookSessions(records, key, date);
 }
 
 void ActivityView::setCurrentBook(const QString &book)

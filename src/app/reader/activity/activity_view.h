@@ -37,6 +37,7 @@ public:
     void setOverview(activity::Summary summary, bool empty);
     void setRecords(ActivityRecords records, activity::Summary summary);
     void setOpenBook(const ActivityOpenBook &book);
+    QVector<ActivitySession> bookSessions(const QString &key, const QDate &date) const;
     // The book open in the reader. Its activity cannot be deleted while it
     // is open: the reader is still writing it.
     void setCurrentBook(const QString &book);

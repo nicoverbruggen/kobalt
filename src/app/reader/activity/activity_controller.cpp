@@ -396,7 +396,7 @@ void ActivityController::mapBook(const QString &key)
     const auto request = ++bookRequest;
     if (!isOpen() || key != currentBookKey())
         return;
-    const auto sessions = activity::bookSessions(panel->data(), key, currentDate());
+    const auto sessions = panel->bookSessions(key, currentDate());
     QStringList positions;
     QVector<qint64> starts;
     for (const auto &item : sessions) {

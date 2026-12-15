@@ -192,15 +192,13 @@ void ActivityBookPage::setBook(const QString &key, const ActivityRecords &record
                                const ActivityOpenBook &open)
 {
     // A reload of the same book keeps the page of sessions in view.
-    const bool same = key == book;
+    if (key != book)
+        page = 0;
     book = key;
     today = now;
     total = activity::bookTotal(records, key, now);
     sessions = activity::bookSessions(records, key, now);
     days = activity::bookDays(records, key, now);
-    extras = open.book == key ? open : ActivityOpenBook{};
-    const int percent = extras.percent >= 0 ? extras.percent : total.percent;
-    heading->setBook(total.title, total.author, percent, total.finished);
     setDuration(timeCell, total.milliseconds,
                 total.first ? strings::get("activity.started")
                                       .arg(day(activity::localDate(total.first), true))
@@ -209,11 +207,25 @@ void ActivityBookPage::setBook(const QString &key, const ActivityRecords &record
                       total.sessions ? strings::get("activity.average")
                                                .arg(duration(total.milliseconds / total.sessions))
                                      : QString());
-    const bool showRemaining = !total.finished && extras.remainingMilliseconds > 0;
-    const QDate finish = showRemaining
-            ? activity::bookFinishDate(activity::bookDays(records, key, now, true), now,
-                                       extras.percent, extras.remainingMilliseconds)
-            : QDate();
+    setBand(sessionsBand, strings::get("activity.sessions"), QString::number(sessions.size()));
+    extras = {};
+    setProgress(open.book == key ? open : ActivityOpenBook{}, records);
+}
+
+void ActivityBookPage::setProgress(const ActivityOpenBook &open, const ActivityRecords &records)
+{
+    const bool showRemaining = !total.finished && open.remainingMilliseconds > 0;
+    // Page ranges arrive after the estimate. Only a new estimate or a
+    // records reload needs the forecast days, which include short openings.
+    if (!showRemaining)
+        finish = {};
+    else if (open.percent != extras.percent
+             || open.remainingMilliseconds != extras.remainingMilliseconds)
+        finish = activity::bookFinishDate(activity::bookDays(records, book, today, true), today,
+                                          open.percent, open.remainingMilliseconds);
+    extras = open;
+    const int percent = extras.percent >= 0 ? extras.percent : total.percent;
+    heading->setBook(total.title, total.author, percent, total.finished);
     if (showRemaining) {
         lastCell->caption->setText(strings::get("activity.to_finish"));
         const qint64 minutes = qMax<qint64>(1, (extras.remainingMilliseconds + 30000) / minute);
@@ -239,10 +251,12 @@ void ActivityBookPage::setBook(const QString &key, const ActivityRecords &record
     if (!extras.ranges.isEmpty()) {
         QMap<QDate, int> ends;
         // Sessions are newest first; the last one of each day sets its end.
-        for (int index = sessions.size() - 1; index >= 0; --index)
-            if (extras.ranges.contains(sessions[index].started))
-                ends[activity::localDate(sessions[index].started)] =
-                        extras.ranges.value(sessions[index].started).second;
+        for (int index = sessions.size() - 1; index >= 0; --index) {
+            const auto started = sessions.at(index).started;
+            const auto range = extras.ranges.constFind(started);
+            if (range != extras.ranges.cend())
+                ends[activity::localDate(started)] = range.value().second;
+        }
         for (auto it = ends.cbegin(); it != ends.cend(); ++it)
             progress.append({ it.key(), it.value() });
     }
@@ -256,9 +270,8 @@ void ActivityBookPage::setBook(const QString &key, const ActivityRecords &record
         setBand(chartBand, strings::get("activity.time_per_day"));
         chart->setDays(days, today, hint);
     }
-    setBand(sessionsBand, strings::get("activity.sessions"), QString::number(sessions.size()));
     arrange();
-    showSessions(same ? page : 0);
+    showSessions(page);
 }
 
 void ActivityBookPage::resizeEvent(QResizeEvent *)
@@ -334,7 +347,7 @@ void ActivityBookPage::showSessions(int target)
          ++index) {
         if (used == rows.size())
             rows.append(new SessionRow(this));
-        const auto &session = sessions[index];
+        const auto &session = sessions.at(index);
         const auto date = activity::localDate(session.started);
         const auto when = date == today
                 ? strings::get("activity.today_at").arg(clock(session.started))

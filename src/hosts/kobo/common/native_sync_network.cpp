@@ -166,7 +166,8 @@ void NativeSyncNetwork::check()
 
 void NativeSyncNetwork::failed()
 {
-    finish(connected());
+    if (waiting)
+        finish(connected());
 }
 
 void NativeSyncNetwork::cancelled()
@@ -176,6 +177,8 @@ void NativeSyncNetwork::cancelled()
 
 void NativeSyncNetwork::finish(bool ready)
 {
+    if (!waiting)
+        return;
     diagnostic("kosync-network-finished",
                qt::object({ { "ready", ready }, { "owned", requested } }));
     poll.stop();

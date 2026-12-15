@@ -417,6 +417,13 @@ int main(int argc, char **argv)
         result = connected;
     };
     kobalt::NativeSyncNetwork::Clock::time_point now{};
+    int idleProbes = 0;
+    auto observer = bindings;
+    observer.ready = [&] {
+        ++idleProbes;
+        return ready;
+    };
+    kobalt::NativeSyncNetwork idle(observer);
     kobalt::NativeSyncNetwork network(bindings, [&] { return now; });
     network.prepare(false, done);
     require(replies == 1 && result && requests == 0,
@@ -597,6 +604,8 @@ int main(int argc, char **argv)
     emit workflow.connectionCancelled();
     require(replies == 9 && !result,
             "explicit native cancellation wins even if an address became available");
+    require(idleProbes == 0 && !kobalt::NativeSyncNetwork::preparing(),
+            "a shared workflow must not probe idle controllers or leave a pending request");
 }
 
 #include "native_sync_network.moc"

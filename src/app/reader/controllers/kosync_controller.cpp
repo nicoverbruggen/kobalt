@@ -276,14 +276,15 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                 const bool hidden = lifecycle.hidden || state.suspended
                         || (!surface.isVisible() && !openingNotice);
                 const bool waiting = book.pendingProgress() || book.deviceTransition()
-                        || lifecycle.closing || session->busy() || session->temporaryTypography()
-                        || lifecycle.savingExit;
+                        || lifecycle.closing || session->busy() || session->hasPendingTurn()
+                        || session->temporaryTypography() || lifecycle.savingExit;
                 state.readiness = hidden ? Coordinator::Readiness::Hidden
                         : waiting        ? Coordinator::Readiness::Waiting
                                          : Coordinator::Readiness::Ready;
                 state.finalWriteAllowed = !book.pendingProgress() && !book.deviceTransition();
                 state.queueSyncTime = lifecycle.hidden && !lifecycle.closing;
                 state.waitEvidence = qt::object({ { "model_busy", session->busy() },
+                                                  { "pending_turn", session->hasPendingTurn() },
                                                   { "hidden", !surface.isVisible() },
                                                   { "suspended", state.suspended },
                                                   { "pending_progress", book.pendingProgress() },
@@ -798,9 +799,10 @@ bool KosyncController::choiceReady() const
 {
     return features::enabled(preferences, features::Kosync) && coordinator->pendingProgress()
             && !positionFailed && !promptDeferred && callbacks.lifecycle().active()
-            && surface.isVisible() && !session->busy() && !callbacks.suspended()
-            && !book.deviceTransition() && !book.pendingProgress() && !callbacks.menuVisible()
-            && !callbacks.settingsVisible() && !callbacks.choiceBlocked();
+            && surface.isVisible() && !session->busy() && !session->hasPendingTurn()
+            && !callbacks.suspended() && !book.deviceTransition() && !book.pendingProgress()
+            && !callbacks.menuVisible() && !callbacks.settingsVisible()
+            && !callbacks.choiceBlocked();
 }
 
 bool KosyncController::smartJumpPending() const

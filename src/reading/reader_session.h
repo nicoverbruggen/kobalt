@@ -217,6 +217,10 @@ public:
     // Keep at most one turn behind the current turn. The latest direction wins.
     bool turn(int direction);
     bool canTurn() const;
+
+    // The current frame can be ready before the buffered turn starts.
+    bool hasPendingTurn() const { return navigator.hasPendingTurn(); }
+
     void cancelPendingTurn();
     // Suspend optional work for the next Hybrid turn while the reader is closing.
     void pauseHybridTurnPreparation(bool paused);

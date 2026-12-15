@@ -1106,6 +1106,133 @@ void ReaderLifecycleTests::kosyncFailure()
     QVERIFY(status->height() >= status->heightForWidth(status->width()));
 }
 
+void ReaderLifecycleTests::kosyncBufferedTurn_data()
+{
+    QTest::addColumn<QString>("decision");
+    for (const auto *name : { "keep", "resume", "dismiss", "matched", "boundary" })
+        QTest::newRow(name) << QString::fromLatin1(name);
+}
+
+// A periodic reply must wait for the last accepted turn before comparing positions.
+void ReaderLifecycleTests::kosyncBufferedTurn()
+{
+    QFETCH(QString, decision);
+    const auto paths = testPaths();
+    QVERIFY(storage::writeJson(paths.syncAccount(),
+                               { { "schema", 1 },
+                                 { "server", "https://fixture.invalid" },
+                                 { "username", "reader" },
+                                 { "key", QString(32, 'a') },
+                                 { "device_id", "local" },
+                                 { "automatic", true },
+                                 { "sync_on_open", false },
+                                 { "sync_on_close", false },
+                                 { "sync_interval_minutes", 15 } }));
+    auto http = std::make_shared<KosyncHttpState>();
+    qint64 clock = 0;
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    host.configureServices = [&](ReaderHostServices &services) {
+        services.lifecycle.monotonicMilliseconds = [&] { return clock; };
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+    };
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(textBook, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    auto *session = host.session();
+    QTRY_VERIFY(!session->busy());
+    QVERIFY(session->go(6));
+    QTRY_VERIFY(!session->busy() && session->page() == 6);
+    const auto position = [&] { return session->state().value("position").toString(); };
+    const auto remote = position();
+    const int remotePage = session->bookPage();
+    QVERIFY(!remote.isEmpty());
+    http->readBody = QJsonDocument(QJsonObject{ { "progress", remote },
+                                                { "percentage", 0.1 },
+                                                { "device", "Other" },
+                                                { "device_id", "remote" } })
+                             .toJson(QJsonDocument::Compact);
+    http->hold = true;
+    clock += 15 * 60000;
+    const bool boundary = decision == "boundary";
+    const int start = boundary ? 1 : decision == "matched" ? 4 : 2;
+    QVERIFY(session->go(start));
+    QTRY_VERIFY(!session->busy() && session->page() == start);
+    QTRY_COMPARE(http->held.size(), 1);
+
+    // Polling can miss a choice that opens before the next queued turn runs.
+    struct ChoiceShown final : QObject
+    {
+        ReaderSession *session = nullptr;
+        int page = -1;
+
+        bool eventFilter(QObject *object, QEvent *event) override
+        {
+            if (page < 0 && event->type() == QEvent::Show && object->objectName() == "kosyncChoice")
+                page = session->page();
+            return false;
+        }
+    } shown;
+
+    shown.session = session;
+    qApp->installEventFilter(&shown);
+    const auto gate = std::make_shared<QSemaphore>();
+    const auto release = qScopeGuard([gate] { gate->release(); });
+    qt::invoke(engineWorker(), [gate] { gate->acquire(); }, Qt::QueuedConnection);
+    const int direction = boundary ? -1 : 1;
+    QVERIFY(session->turn(direction));
+    QVERIFY(session->busy());
+    QVERIFY(session->turn(direction));
+    http->hold = false;
+    http->held.takeFirst()->finish();
+    auto *deadline = host.window()->findChild<QTimer *>("kosyncDeadline");
+    QVERIFY(deadline && deadline->isActive());
+    QCOMPARE(shown.page, -1);
+    gate->release();
+
+    // A buffered turn past the first page leaves the reader on that page.
+    const int finalPage = boundary ? 0 : start + 2;
+    QTRY_VERIFY(!session->busy() && session->page() == finalPage);
+    QTRY_VERIFY(!deadline->isActive());
+    QCOMPARE(http->requests, 1);
+    QCOMPARE(http->uploads, 0);
+    if (decision == "matched") {
+        QCOMPARE(position(), remote);
+        QCOMPARE(shown.page, -1);
+        return;
+    }
+    QTRY_VERIFY(shown.page >= 0);
+    QCOMPARE(shown.page, finalPage);
+    const auto local = position();
+    auto *choice =
+            dynamic_cast<ui::ChoiceModal *>(host.window()->findChild<QWidget *>("kosyncChoice"));
+    QVERIFY(choice && choice->isVisible());
+    QTRY_VERIFY(choice->primaryButton()->isEnabled());
+    auto *view = dynamic_cast<reader::SyncChoiceView *>(
+            choice->findChild<QWidget *>("kosyncChoiceView"));
+    QVERIFY(view && view->isVisible());
+    QCOMPARE(view->jump().here, session->bookPage());
+    QCOMPARE(view->jump().synced, remotePage);
+    QCOMPARE(choice->titleLabel()->text(), strings::get("kosync.ahead_title"));
+    test::skipPageTurnWindow();
+    host.window()->pageButton(1);
+    QVERIFY(!session->busy());
+    QCOMPARE(position(), local);
+
+    if (decision == "dismiss")
+        QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, 4)));
+    else
+        QVERIFY(click(canvas,
+                      decision == "resume" ? choice->primaryButton() : choice->secondaryButton()));
+    QTRY_VERIFY(!panelVisible(host.window(), "kosyncChoice"));
+    QTRY_VERIFY(!session->busy());
+    QCOMPARE(position(), decision == "resume" ? remote : local);
+    QCOMPARE(http->uploads, 0);
+}
+
 // A response received under a native dialog resumes when the host releases input.
 void ReaderLifecycleTests::kosyncDialogResume()
 {

@@ -203,6 +203,8 @@ private slots:
     void kosyncFailure_data();
     void kosyncFailure();
     void kosyncDialogResume();
+    void kosyncBufferedTurn_data();
+    void kosyncBufferedTurn();
     void kosyncManualConnection_data();
     void kosyncManualConnection();
     void kosyncNetwork_data();

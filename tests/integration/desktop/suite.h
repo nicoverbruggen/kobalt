@@ -55,6 +55,8 @@ private slots:
     void timingEvents();
     void startup();
     void libraryOnboarding();
+    void libraryDirectSwitch_data();
+    void libraryDirectSwitch();
     void libraryProgressOnClose();
     void library();
     void libraryTextInheritance();

@@ -653,8 +653,13 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     connect(&controller, &standalone::ReaderController::openingCover, start,
             &standalone::StartScreen::setCover);
     connect(&controller, &standalone::ReaderController::opened, this, [this] {
-        if (!openedKey.isEmpty())
+        // A direct switch skips closed(). The previous book has now drained.
+        if (openedKey != controller.path() || !start->libraryShown())
+            standalone::recordLibraryProgress(controller, store, openedKey);
+        if (store.index().books.contains(controller.path())) {
+            openedKey = controller.path();
             store.setOpened(openedKey);
+        }
         refreshSimulation->readerOpened();
         auto *reader = controller.window();
         canvas->setContent(reader, renderingDpi != 0, renderingDpi ? renderingDpi / 300.0 : 1.0);
@@ -1075,14 +1080,12 @@ void Window::openBook(const QString &path, const QString &position)
 {
     const auto absolute = QFileInfo(path).absoluteFilePath();
     if (closing || powerState != PowerState::Awake
-        || (controller.window() && controller.path() == absolute))
+        || (controller.reading() && controller.path() == absolute))
         return;
-    standalone::recordLibraryProgress(controller, store, openedKey);
     const bool restart = store.index().books.value(absolute).status() == library::Status::Finished;
     // Every entry point, including Finder and drag-and-drop, joins the library.
-    if (store.index().books.contains(absolute) || store.addBook(absolute)) {
-        openedKey = absolute;
-    }
+    if (!store.index().books.contains(absolute))
+        store.addBook(absolute);
     failed = false;
     sizeCanvas();
     setPreviewControlsEnabled(false);
@@ -1092,7 +1095,17 @@ void Window::openBook(const QString &path, const QString &position)
     if (!controller.idle())
         start->library()->setReaderPreferences(controller.preferences());
     start->showOpening(absolute);
-    stack->setCurrentWidget(start);
+    auto *reader = controller.window();
+    if (!reader || !reader->switchSavePrompt) {
+        stack->setCurrentWidget(start);
+        if (reader)
+            reader->switchSavePrompt = [this](bool visible) {
+                if (visible)
+                    stack->setCurrentWidget(canvas);
+                else
+                    stack->setCurrentWidget(start);
+            };
+    }
     controller.open(absolute, pixels(), {}, restart, position, start->openingThumbnail());
 }
 

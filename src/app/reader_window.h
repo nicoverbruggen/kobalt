@@ -40,6 +40,8 @@ public:
     // choices or because it was abandoned. A host that covers the reader
     // during a reload removes the cover.
     std::function<void()> reloadInterrupted;
+    // A replacement book's loader must yield to the old book's save prompt.
+    std::function<void(bool)> switchSavePrompt;
     virtual bool readyForPresentation() const = 0;
 
     // Owned by this window for its lifetime. A canvas may outlive the reader.

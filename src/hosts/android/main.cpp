@@ -281,6 +281,9 @@ public:
         connect(&controller, &standalone::ReaderController::openingCover, start,
                 &standalone::StartScreen::setCover);
         connect(&controller, &standalone::ReaderController::opened, this, [this, readerRefresh] {
+            standalone::recordLibraryProgress(controller, store, openedKey, openedPath);
+            openedPath = controller.path();
+            openedKey = controller.sourceKey();
             if (!openedKey.isEmpty())
                 store.setOpened(openedKey);
             auto *reader = controller.window();
@@ -354,6 +357,8 @@ private:
     standalone::StartScreen *start;
     // The library entry of the book being read, and the local file it opened.
     QString openedKey, openedPath;
+    // The latest requested file may still be waiting for the loader to paint.
+    QString openingPath;
     standalone::WidgetCanvas *canvas;
     standalone::SurfaceHandoff surfaceHandoff{ *this };
     android::CanvasRefresh *libraryRefresh = nullptr;
@@ -485,41 +490,49 @@ private:
     {
         if (closing)
             return;
-        standalone::recordLibraryProgress(controller, store, openedKey, openedPath);
         if (path.isEmpty()) {
             // The activity could not copy a library book; it said why.
             start->showLibrary();
             return;
         }
-        const bool openingPrepared = !selection.key.isEmpty();
-        if (openingPrepared) {
-            openedKey = selection.key;
-        } else {
+        if (controller.reading() && controller.path() == path)
+            return;
+        QString key = selection.key;
+        const bool openingPrepared = !key.isEmpty();
+        if (!openingPrepared) {
             // Document picking and Android Open With use the same library path.
-            const auto key = QFileInfo(path).absoluteFilePath();
+            key = QFileInfo(path).absoluteFilePath();
             if (!store.index().books.contains(key))
                 store.addBook(path);
-            openedKey = store.index().books.contains(key) ? key : QString();
+            if (!store.index().books.contains(key))
+                key.clear();
         }
-        openedPath = path;
-        const bool restart =
-                store.index().books.value(openedKey).status() == library::Status::Finished;
-        if (controller.window() && controller.path() == path)
-            return;
+        openingPath = path;
+        const bool restart = store.index().books.value(key).status() == library::Status::Finished;
         failedOpening = false;
         android::setPageButtonsAvailable(false);
         openingHandoff.stop();
         libraryHandoff.stop();
         // Reuse the loading screen shown while the Library prepared its copy.
         if (!openingPrepared)
-            showOpening(openedKey);
-        layout->setCurrentWidget(start);
+            showOpening(key);
+        auto *reader = controller.window();
+        if (!reader || !reader->switchSavePrompt) {
+            layout->setCurrentWidget(start);
+            if (reader)
+                reader->switchSavePrompt = [this](bool visible) {
+                    if (visible)
+                        layout->setCurrentWidget(canvas);
+                    else
+                        layout->setCurrentWidget(start);
+                };
+        }
         // Keep the canvas laid out behind the opaque loader as insets change.
         layout->setStackingMode(QStackedLayout::StackAll);
         setReadingMode(true);
         layout->activate();
-        auto open = [this, path, key = openedKey, restart, selection] {
-            if (!closing && openedPath == path)
+        auto open = [this, path, key, restart, selection] {
+            if (!closing && openingPath == path)
                 controller.open(path, pixels(), key, restart, selection.position,
                                 start->openingThumbnail());
         };

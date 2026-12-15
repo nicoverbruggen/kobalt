@@ -11,9 +11,14 @@ inline void recordLibraryProgress(const ReaderController &controller, library::S
 {
     if (openedKey.isEmpty())
         return;
-    const auto progress = library::savedProgress(controller.savedState(openedPath));
-    // setProgress notifies the Library immediately. Consume the key first.
-    store.setProgress(std::exchange(openedKey, {}), progress.percent, progress.finished);
+    const auto state = controller.savedState(openedPath);
+    // setProgress notifies the Library immediately. Consume the key first,
+    // even if the record is unavailable and the last known progress must stay.
+    const auto key = std::exchange(openedKey, {});
+    if (state.isEmpty())
+        return;
+    const auto progress = library::savedProgress(state);
+    store.setProgress(key, progress.percent, progress.finished);
 }
 
 inline void recordLibraryProgress(const ReaderController &controller, library::Store &store,

@@ -30,6 +30,88 @@ void DesktopTests::startup()
     QVERIFY(!start->findChild<QWidget *>("androidIntro"));
 }
 
+// Switch while the final checkpoint fails. Retry must be reachable through the canvas.
+void DesktopTests::libraryDirectSwitch_data()
+{
+    QTest::addColumn<QString>("replacement");
+    for (const auto *name : { "success", "failure", "superseded", "reopen" })
+        QTest::newRow(name) << QString::fromLatin1(name);
+}
+
+void DesktopTests::libraryDirectSwitch()
+{
+    QFETCH(QString, replacement);
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    const auto first = QFileInfo(book).absoluteFilePath();
+    const auto other = fixture.directory.filePath("other.epub");
+    const auto last = fixture.directory.filePath("last.epub");
+    if (replacement != "failure")
+        QVERIFY(QFile::copy(book, other));
+    if (replacement == "superseded")
+        QVERIFY(QFile::copy(book, last));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    QSignalSpy failed(&fixture.window, &desktop::Window::bookFailed);
+    fixture.window.openBook(first);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QPointer<ReaderWindow> old = fixture.window.readerWindow();
+    QVERIFY(old);
+    const auto sql = [&](const QString &statement) {
+        return storage::profileTransaction(fixture.paths.directory, [&](QSqlDatabase &db) {
+            return QSqlQuery(db).exec(statement);
+        });
+    };
+    QVERIFY(sql("CREATE TRIGGER refuse_switch BEFORE UPDATE ON book_state "
+                "BEGIN SELECT RAISE(ABORT,'test'); END"));
+    const auto cleanup = qScopeGuard([&] { sql("DROP TRIGGER IF EXISTS refuse_switch"); });
+    const auto before = fixture.state().value("percent").toInt();
+    openPrologueBody(fixture);
+    const int percent = fixture.state().value("percent").toInt();
+    QVERIFY(percent > before);
+    const auto position = fixture.state().value("position");
+    fixture.window.openBook(other);
+    if (replacement == "superseded")
+        fixture.window.openBook(last);
+    if (replacement == "reopen")
+        fixture.window.openBook(first);
+    const auto retry = [&] {
+        return old ? old->findChild<QPushButton *>("closeSaveRetry") : nullptr;
+    };
+    QTRY_VERIFY(retry() && retry()->isVisible());
+    QCOMPARE(opened.count(), 1);
+    QCOMPARE(failed.count(), 0);
+    QVERIFY(sql("DROP TRIGGER refuse_switch"));
+    auto *canvas = fixture.window.findChild<QGraphicsView *>();
+    const auto finish = qScopeGuard([&] {
+        if (auto *button = retry(); button && button->isVisible())
+            button->click();
+    });
+    QVERIFY(canvas && canvas->isVisible());
+    QVERIFY(fixture.click(retry()));
+    QTRY_VERIFY(!old);
+    if (replacement == "failure") {
+        QTRY_COMPARE(failed.count(), 1);
+        QTRY_VERIFY(fixture.window.idle());
+        QCOMPARE(opened.count(), 1);
+    } else {
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+        const auto expected = replacement == "reopen" ? first
+                : replacement == "superseded"         ? last
+                                                      : other;
+        QCOMPARE(fixture.state().value("book").toString(),
+                 QUrl::fromLocalFile(expected).toString());
+        if (replacement == "reopen")
+            QCOMPARE(fixture.state().value("position"), position);
+        QCOMPARE(failed.count(), 0);
+    }
+    const auto recorded = [&] {
+        library::Index index;
+        index.loadDatabase(fixture.directory.path());
+        return index.books.value(first).percent;
+    };
+    QTRY_COMPARE(recorded(), percent);
+}
+
 // A second close must neither read the book again nor update the Library twice.
 void DesktopTests::libraryProgressOnClose()
 {
@@ -79,6 +161,23 @@ void DesktopTests::libraryProgressOnClose()
     QCOMPARE(changes, 2);
     QCOMPARE(store.index().books.value(key).percent, 12);
     QVERIFY(!store.index().books.value(key).finished);
+
+    // A cached book with a newer record format cannot open or report progress.
+    store.changed = {};
+    store.setProgress(key, 63, false);
+    QVERIFY(QFile::copy(book, cached));
+    QVERIFY(storage::profileTransaction(paths.directory, [](QSqlDatabase &db) {
+        return QSqlQuery(db).exec("UPDATE book_state SET format=2");
+    }));
+    QSignalSpy failed(&controller, &standalone::ReaderController::failed);
+    controller.open(cached, QSize(600, 800), key);
+    QTRY_VERIFY(controller.idle());
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(storage::readBookState(paths, identity).status, storage::ReadStatus::Unsupported);
+    openedKey = key;
+    standalone::recordLibraryProgress(controller, store, openedKey, cached);
+    QVERIFY(openedKey.isEmpty());
+    QCOMPARE(store.index().books.value(key).percent, 63);
 }
 
 // Measure synchronous Store notifications separately from paints and the scan timer.

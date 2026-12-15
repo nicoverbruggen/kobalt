@@ -384,8 +384,11 @@ void Reader::showSaveError(HostLifecycleController::SaveError error)
         if (!guard || !dialog || closeSaveError.data() != dialog.data())
             return;
         dismissSaveError();
-        if (transition)
+        if (transition) {
             setEnabled(false);
+            if (switchSavePrompt)
+                switchSavePrompt(false);
+        }
         answer(choice);
     };
     connect(notice->primaryButton(), &QPushButton::clicked, this,
@@ -395,6 +398,8 @@ void Reader::showSaveError(HostLifecycleController::SaveError error)
                 [respond] { respond(Answer::Quit); });
     if (transition) {
         notice->secondaryButton()->hide();
+        if (switchSavePrompt)
+            switchSavePrompt(true);
         presentation->showReader(this, false);
     } else {
         notice->dismissed = [respond] { respond(Answer::KeepReading); };

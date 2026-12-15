@@ -82,6 +82,8 @@ public:
 
     const QString &path() const { return current; }
 
+    const QString &sourceKey() const { return currentSourceKey; }
+
     // How a book file is named in saved data. By default a file URL; Kobo's
     // Standalone Mode uses Nickel's ContentID, so both modes share a book's data.
     void setIdentity(std::function<QString(const QString &path)> identity)

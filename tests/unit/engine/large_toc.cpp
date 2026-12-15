@@ -2,6 +2,7 @@
 #include <QFileInfo>
 #include "engine/blaze/adapter/engine_document.h"
 #include "platform/api/position_codec.h"
+#include "reading/opening_job.h"
 #include "book_fixtures.h"
 #include "check.h"
 #include "reader_inputs.h"
@@ -47,6 +48,28 @@ static void checkChapterPaths()
                         && ReaderSourceIndexProbe::cre(links[i].position) == pointer.toString(),
                 "Batched chapter path differs from the individual path");
     }
+    if (!model.partOfBook())
+        return;
+
+    // A native graph can share all destinations or diverge only at the end.
+    while (model.refinePageEstimate()) { }
+    auto graph = links;
+    graph.last().words = 37;
+    graph.last().title = "Graph end";
+    model.setChapters(links, graph);
+    ReaderFrame frame;
+    captureChapters(frame, model);
+    require(frame.chapters.last().page > frame.chapters.first().page
+                    && frame.chapterGraph.last().page == frame.chapters.last().page
+                    && frame.chapterGraph.last().words == 37
+                    && frame.chapterGraph.last().title == "Graph end",
+            "The graph lost its own metadata or a shared page");
+    graph.last().position = links.first().position;
+    model.setChapters(links, graph);
+    captureChapters(frame, model);
+    require(frame.chapterGraph.last().page == frame.chapters.first().page
+                    && frame.chapterGraph.last().page != frame.chapters.last().page,
+            "The graph reused a page for a different destination");
 }
 
 // Checks total TOC boundaries, hierarchy, exact titles and layout/cache refresh.

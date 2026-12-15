@@ -29,6 +29,7 @@
 #include <QPointer>
 #include <QRegion>
 #include <QTimer>
+#include <algorithm>
 #include <utility>
 
 namespace kobalt {
@@ -126,7 +127,20 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
                 links[i].page = pages.value(i, 0) > 0 ? pages[i] - 1 : -1;
         };
         bookPages(result.chapters);
-        bookPages(result.chapterGraph);
+        // Word counts often add weights to the same destinations. Native
+        // contents can differ, so compare the positions in order first.
+        const auto &contents = result.chapters;
+        auto &graph = result.chapterGraph;
+        if (contents.size() == graph.size()
+            && std::equal(contents.cbegin(), contents.cend(), graph.cbegin(),
+                          [](const ChapterLink &a, const ChapterLink &b) {
+                              return a.position == b.position;
+                          })) {
+            for (int i = 0; i < graph.size(); ++i)
+                graph[i].page = contents[i].page;
+        } else {
+            bookPages(graph);
+        }
     }
     auto hints = engine.mainTextHints(true);
     bool deferred = false;

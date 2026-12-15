@@ -87,8 +87,11 @@ try {
                   files.get('/download/' + tag + '/' + asset.name));
     for (const [first, last] of [[legacy, older], [older, legacy]]) {
         entries = [first, ...Array(29).fill({ draft: true }), last];
-        for (const lane of [5, 6])
+        for (const lane of [5, 6]) {
             assert.equal(await check(lane, installedNightly, [], 300), legacy.tag_name + ' Kobalt-qt' + lane + '.zip');
+            // Both are eligible against build 298. The higher tag wins in either order.
+            assert.equal(await check(lane, installedNightly, [], 298), tag + ' Kobalt-qt' + lane + '.zip');
+        }
     }
     entries = originalEntries;
     entries.push({ ...release, tag_name: 'v1.0', prerelease: false });

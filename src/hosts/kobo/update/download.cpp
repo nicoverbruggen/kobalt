@@ -196,8 +196,6 @@ bool Download::check(const QString &installed, Package &release, QString &error,
         error = QStringLiteral("Invalid update channel response");
         return false;
     }
-    QString candidate = installed;
-    int candidateBuild = installedBuild;
     // Include published betas. GitHub's /latest endpoint excludes prereleases.
     for (int page = 1; page <= 100; ++page) {
         QUrl url = releases;
@@ -239,10 +237,9 @@ bool Download::check(const QString &installed, Package &release, QString &error,
                 const int number = match.hasMatch() ? match.captured(1).toInt(&valid) : 0;
                 if ((match.hasMatch() && (!valid || number > 2100000000))
                     || !newerPackage(tag, number, installed, installedBuild)
-                    || !newerPackage(tag, number, candidate, candidateBuild))
+                    || (release.size > 0
+                        && !newerPackage(tag, number, release.tag, release.buildNumber)))
                     continue;
-                candidateBuild = number;
-                candidate = tag;
                 release = { tag, name, hash, qint64(size), number };
             }
         }

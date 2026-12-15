@@ -181,8 +181,7 @@ void DesktopTests::bookmarkMerge()
     QTRY_COMPARE(fixture.state().value("bookmark_count").toInt(), 1);
     QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), 1);
     QTRY_VERIFY(fixture.state().value("bookmarked").toBool());
-    QTRY_VERIFY(!fixture.visible("readingMenuControlsTop")
-                && fixture.widget("readingMenuGraph")->isEnabled());
+    QTRY_VERIFY(fixture.readingReady());
     QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
     QTRY_COMPARE(fixture.state().value("bookmark_count").toInt(), 0);
     QTRY_VERIFY(fixture.stored("bookmarks.json", "bookmarks").isEmpty());

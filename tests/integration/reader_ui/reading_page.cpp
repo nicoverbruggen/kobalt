@@ -1,3 +1,4 @@
+#include <QPushButton>
 #include "reader_ui.h"
 #include "platform/api/reader_refresh.h"
 #include "app/reader/settings/controls/slot_map.h"

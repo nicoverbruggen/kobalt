@@ -10,7 +10,6 @@
 #include "ui/panel_timing.h"
 #include "ui/style/metrics.h"
 #include <QPointer>
-#include <QPushButton>
 #include <utility>
 
 namespace kobalt::reader {
@@ -39,8 +38,6 @@ void NavigationController::addControls(OverlayManager::Inventory &inventory) con
 {
     inventory.add({
             { attachedScrubber.data(), OverlayManager::Role::Control,
-              OverlayManager::Removal::Controls },
-            { returnButton.data(), OverlayManager::Role::Control,
               OverlayManager::Removal::Controls },
     });
 }
@@ -399,12 +396,6 @@ void NavigationController::stay()
         linkHistory.clear();
 }
 
-QString NavigationController::returnCaption() const
-{
-    return strings::get(returnToSearchResults ? "search_panel.back_to_results"
-                                              : "reader.return_to_passage");
-}
-
 void NavigationController::refreshReturnPage()
 {
     auto &visit = linkHistory.last();
@@ -482,26 +473,22 @@ void NavigationController::updatePrintedPages(const QHash<QString, QString> &lab
         searchOrigin.printedPage = labels.value(searchOrigin.position);
 }
 
-void NavigationController::attachReturn(QPushButton &button, std::function<void()> openSearch,
-                                        std::function<void()> dismiss,
-                                        std::function<void()> refresh)
+void NavigationController::returnToOrigin(const std::function<void()> &openSearch,
+                                          const std::function<void()> &dismiss,
+                                          const std::function<void()> &refresh)
 {
-    returnButton = &button;
-    returnConnection =
-            connect(&button, &QPushButton::clicked, this, [this, openSearch, dismiss, refresh] {
-                if (session.busy() || inactive())
-                    return;
-                if (returnToSearchResults) {
-                    openSearch();
-                    return;
-                }
-                if (linkHistory.isEmpty())
-                    return;
-                dismiss();
-                returningFromLink = true;
-                session.goTo(linkHistory.last().position);
-                refresh();
-            });
+    if (!attachedScrubber || session.busy() || inactive())
+        return;
+    if (returnToSearchResults) {
+        openSearch();
+        return;
+    }
+    if (linkHistory.isEmpty())
+        return;
+    dismiss();
+    returningFromLink = true;
+    session.goTo(linkHistory.last().position);
+    refresh();
 }
 
 void NavigationController::attachScrubber(ui::PageScrubber &control, ReadingPage &page,
@@ -581,8 +568,6 @@ void NavigationController::attachScrubber(ui::PageScrubber &control, ReadingPage
 void NavigationController::detachControls()
 {
     session.cancelPagePreview();
-    disconnect(returnConnection);
-    returnButton.clear();
     if (!attachedScrubber)
         return;
     auto &control = *attachedScrubber;

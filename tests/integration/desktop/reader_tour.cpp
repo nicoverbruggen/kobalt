@@ -229,11 +229,7 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
     }
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     QVERIFY(page);
-    // Model idleness precedes the UI's appearance-apply continuation. The
-    // toolbar disappears and Graph is enabled when reading accepts input.
-    QTRY_VERIFY_WITH_TIMEOUT(!fixture.visible("readingMenuControlsTop")
-                                     && fixture.widget("readingMenuGraph")->isEnabled(),
-                             30000);
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.readingReady(), 30000);
     QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
     QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("bookmarked").toBool(), 3000);
     QVERIFY(scene("bookmarked"));

@@ -822,8 +822,7 @@ void Reader::updateAnnotationRects(bool showActions)
 
 bool Reader::annotationMenuSelectionEnabled() const
 {
-    return annotation->mode() && topControls->isVisible()
-            && (navigation || bottomControls->isVisible()) && !settingsVisible()
+    return annotation->mode() && topControls->isVisible() && navigation && !settingsVisible()
             && !appearanceEdit.panelOpen() && !choices.shown() && !chapterGraph.shown()
             && !bookmarkList.shown() && !searchPanel.shown() && !dictionaryPanel.shown()
             && !lightPopup->isVisible();

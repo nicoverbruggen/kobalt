@@ -105,11 +105,6 @@ Reader::~Reader()
         topControls->hide();
         topControls->setParent(prepared.holder.get());
         prepared.toolbar = toolbarComposition;
-        prepared.topActions = std::move(topActions);
-        prepared.lightButton = toolbarButtons.light;
-        prepared.typeButton = toolbarButtons.typography;
-        prepared.layoutButton = toolbarButtons.layout;
-        prepared.graphButton = toolbarButtons.graph;
         if (searchPanel.built() && !prepared.search) {
             prepared.search = searchPanel.built();
             navigationController.releaseSearch(*prepared.search);
@@ -145,7 +140,6 @@ void Reader::updateReadingMenuTime()
 {
     // Hiding the whole window for sleep does not dismiss its menus.
     const bool menuOpen = (topControls && topControls->isVisibleTo(this))
-            || (bottomControls && bottomControls->isVisibleTo(this))
             || (general && general->isVisibleTo(this));
     book->setReadingMenuPaused(
             menuOpen
@@ -473,7 +467,6 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { linkDiscovery, Role::Control, Removal::Controls },
             { menu, Role::Control, Removal::Controls },
             { topControls, Role::Control, Removal::Controls },
-            { bottomControls, Role::Control, Removal::Controls },
     });
     navigationController.addControls(inventory);
     inventory.add({
@@ -557,10 +550,10 @@ void Reader::prepareFrame()
         // Later paints can expose the picture again. Keep those partial
         // updates restricted to text pages.
         platform::setPlainControls(this,
-                                   !sheetOpen() && !readingToolOpen() && !linkReturn->isVisible()
-                                           && !bookmarkList.shown() && !busyNotice->isVisible()
-                                           && !hasPositionDialog() && !hasWarningOrErrorDialog()
-                                           && !closeSaveError && !services.lifecycle.suspended()
+                                   !sheetOpen() && !readingToolOpen() && !bookmarkList.shown()
+                                           && !busyNotice->isVisible() && !hasPositionDialog()
+                                           && !hasWarningOrErrorDialog() && !closeSaveError
+                                           && !services.lifecycle.suspended()
                                            && (openingBars || pageTextOnly(page->image)));
         // These panels hold text and line controls. Changes inside them can
         // use a partial refresh; showing the whole panel keeps its policy.
@@ -663,13 +656,13 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
         dictionaryWords.closeWordPages();
     }
     if ((type == QEvent::ShowToParent || type == QEvent::HideToParent)
-        && (watched == topControls || watched == bottomControls || watched == general)) {
+        && (watched == topControls || watched == general)) {
         updateReadingMenuTime();
     }
     // A show event arrives before the first paint of the shown control.
     if (controlsStale && type == QEvent::Show
-        && (watched == topControls || watched == bottomControls || watched == menu
-            || watched == general || choices.is(watched) || chapterGraph.is(watched)))
+        && (watched == topControls || watched == menu || watched == general || choices.is(watched)
+            || chapterGraph.is(watched)))
         syncStaleControls();
     if (type == QEvent::Show
         && (watched == topControls || watched == general || choices.is(watched)
@@ -839,7 +832,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
                         && QRect(button->mapToGlobal(QPoint()), button->size())
                                    .contains(point.toPoint());
             };
-            if (!openingMenu(toolbarButtons.light) && !openingMenu(toolbarButtons.settings)
+            if (!openingMenu(toolbarComposition.settings)
                 && !QRect(choices->mapToGlobal(QPoint()), choices->size())
                             .contains(point.toPoint())) {
                 dismissing = true;
@@ -1248,7 +1241,6 @@ void Reader::placeOverlays()
     topControls->setGeometry(0, 0, width(),
                              navigation ? navigation->toolbarHeight()
                                         : metrics::panel::toolbarHeight);
-    bottomControls->setGeometry(metrics::panel::footer(size()));
     fitAppearance();
     placePieces();
     fitSettings();
@@ -1527,25 +1519,17 @@ void Reader::dismissLinks()
 
 void Reader::updateLinkReturn()
 {
-    if (!linkReturn)
+    if (!pageScrubber)
         return;
     // Cancelling reveal can restore the controls used by the Return action.
     if (revealingLinks)
         syncLinkDiscovery();
-    const bool available = navigationController.hasReturn() && !session->busy() && !lifecycleHidden
+    linkReturnAvailable = navigationController.hasReturn() && !session->busy() && !lifecycleHidden
             && !closing() && !linksActive() && !dictionaryWords.lookupPending()
             && !settingsVisible() && !acknowledgmentsVisible() && !bookmarkList.shown()
-            && !lightPopup->isVisible() && !hasPositionDialog()
-            && (bottomControls->isVisible()
-                || (topControls->isVisible() && !menu->isVisible()
-                    && (navigation || !chapterGraph.shown())))
-            && !choices.shown() && !searchPanel.shown() && !dictionaryPanel.shown();
-    linkReturnAvailable = available;
-    linkReturn->setText(navigationController.returnCaption());
-    linkReturn->setVisible(available);
-    const int footerHeight = metrics::panel::footerHeight
-            + (available ? metrics::links::returnHeight + metrics::panel::footerGap : 0);
-    bottomControls->setGeometry(0, height() - footerHeight, width(), footerHeight);
+            && !lightPopup->isVisible() && !hasPositionDialog() && topControls->isVisible()
+            && !menu->isVisible() && (navigation || !chapterGraph.shown()) && !choices.shown()
+            && !searchPanel.shown() && !dictionaryPanel.shown();
     syncNavigation();
 }
 
@@ -1813,8 +1797,15 @@ void Reader::configureNavigation()
     for (auto *panel :
          { static_cast<kobalt::ui::Panel *>(menu), static_cast<kobalt::ui::Panel *>(lightPopup) })
         panel->setEdges(navigation->panelEdge());
-    navigation->returnRequested = [this] { linkReturn->click(); };
-    navigation->stayRequested = [this] {
+    navigation->returnRequested = pageScrubber->returnRequested = [this] {
+        navigationController.returnToOrigin([this] { openSearch({}, true); },
+                                            [this] {
+                                                dismissLookup();
+                                                dismissControls();
+                                            },
+                                            [this] { refresh(); });
+    };
+    navigation->stayRequested = pageScrubber->stayRequested = [this] {
         navigationController.stay();
         updateLinkReturn();
     };
@@ -1911,10 +1902,8 @@ void Reader::hideRevealedLinks(bool restoreControls)
         return;
     if (linkDiscovery)
         linkDiscovery->hide();
-    if (restoreControls && !lifecycleHidden && !closing()) {
+    if (restoreControls && !lifecycleHidden && !closing())
         topControls->show();
-        bottomControls->show();
-    }
     revealingLinks = false;
     revealedPosition.clear();
     page->revealLinks({});
@@ -1927,7 +1916,6 @@ void Reader::showRevealedLinks()
     revealedPosition = session->state().value("position").toString();
     // Reveal mode must expose links beneath the ordinary toolbars too.
     topControls->hide();
-    bottomControls->hide();
     syncNavigation();
 }
 
@@ -2115,7 +2103,7 @@ void Reader::syncNavigation()
         }
         navigation->update(
                 size(),
-                { bottomControls, menu, chapterGraph.built(),
+                { menu, chapterGraph.built(),
                   // Closed, the bar stacks under it. Before Contents is built,
                   // that is the place Contents will take: under the pins.
                   cover                          ? cover
@@ -2125,8 +2113,8 @@ void Reader::syncNavigation()
                   cover || chapters || bookmarkList.shown(),
                   topControls->isVisible() && !searchPanel.shown() && !acknowledgmentsVisible(),
                   !session->busy() && !appearanceEdit.applying(),
-                  services.hardware.lightAvailable(), active, action.text, topActions, general,
-                  lightPopup, action.note, action.compact, action.chapter, seekOpen && !zen,
+                  services.hardware.lightAvailable(), active, action.text, general, lightPopup,
+                  action.note, action.compact, action.chapter, seekOpen && !zen,
                   zen ? -1
                           : menuStyle == pageNavigation::MenuView::Seek && navigateAvailable()
                           ? int(Nav::Seek)
@@ -2179,8 +2167,7 @@ void Reader::syncNavigation()
 
 void Reader::showControls()
 {
-    const bool topVisible = topControls->isVisible();
-    const bool opening = !topVisible && !bottomControls->isVisible();
+    const bool opening = !topControls->isVisible();
     kobalt::ui::PanelTiming timing("menu");
     services.display.panelEvents.mark("menu-enter");
     session->cancelPendingTurn();
@@ -2199,20 +2186,14 @@ void Reader::showControls()
         }
     }
     dismissLinks();
-    linkReturn->hide();
     updateMenuStatus();
     services.display.panelEvents.mark("status-ready");
     if (orientation)
         orientation->setBlocked(true);
     platform::requestRefresh(page, platform::RefreshIntent::ReadingPage);
     topControls->show();
-    bottomControls->show();
-    if (!topVisible) {
+    if (opening)
         topControls->raise();
-    }
-    if (!navigation) {
-        bottomControls->raise();
-    }
     updateLinkReturn();
     syncNavigation();
     if (!appearanceEdit.panelDestination() && !zenMode()) {
@@ -2278,7 +2259,6 @@ void Reader::dismissControls(bool returnToPage)
         general->hide();
     menu->hide();
     topControls->hide();
-    bottomControls->hide();
     appearanceEdit.discard();
     refresh();
 }
@@ -2470,7 +2450,6 @@ void Reader::showChapters(ContentsList mode)
     };
     choosingTypography = false;
     menu->hide();
-    bottomControls->hide();
     // Open at the size navigation gives the list, so the current chapter's page stays in view.
     const int top = navigation ? navigation->statusHeight() : 0;
     choices->setGeometry(0, top, width(),
@@ -2519,7 +2498,6 @@ void Reader::openGraph()
         general->hide();
     choices.hideIfBuilt();
     topControls->show();
-    bottomControls->hide();
     const bool showActivity = activityController.available(preferences);
     if (showActivity)
         chapterGraph->activityRequested = [this] {
@@ -2973,7 +2951,8 @@ void Reader::describe(QJsonObject &state)
     state["menu_clock_font"] = QFontInfo(menuClock->font()).family();
     state["menu_battery_font"] = QFontInfo(menuBattery->font()).family();
     state["ui_icon_set"] = QStringLiteral("Phosphor");
-    state["typography_button_font"] = QFontInfo(toolbarButtons.typography->font()).family();
+    // Keep reporting the toolbar's interface font. The Text tab uses a book font sample.
+    state["typography_button_font"] = QFontInfo(toolbarComposition.settings->font()).family();
     state["benchmark_typography"] = session->temporaryTypography();
     state["display_settings"] = preferences;
     state["header_text_pixels"] = page->headerTextPixels();
@@ -3002,6 +2981,7 @@ void Reader::describe(QJsonObject &state)
                                         ? panels->currentIndex() == 0 ? "typography" : "layout"
                                         : "");
     state["appearance_panel_open"] = appearanceEdit.panelOpen();
+    state["appearance_applying"] = appearanceEdit.applying();
     state["preview_ready"] = appearanceEdit.ready();
     state["preview_queued"] = appearanceEdit.queued();
     state["preview_busy"] = appearanceEdit.preview() && appearanceEdit.preview()->busy();

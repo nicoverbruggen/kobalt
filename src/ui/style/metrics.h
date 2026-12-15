@@ -48,7 +48,7 @@ inline constexpr Px sliderFillHeight{ 4 };
 inline constexpr Px sliderMarkerTop{ 3 }, sliderMarkerHeight{ 8 }, sliderMarkerWidth{ 2 };
 inline constexpr Px iconCanvas{ 64 }, actionInkSize{ 52 }, closeInkSize{ 44 }, iconSize{ 48 },
         chapterIconSize{ 44 };
-inline constexpr Px iconButtonWidth{ 72 }, typographyButtonWidth{ 72 }, buttonRadius{ 0 };
+inline constexpr Px iconButtonWidth{ 72 }, buttonRadius{ 0 };
 inline constexpr Px toolbarButtonSize{ 68 };
 inline constexpr Px elidingIconGap{ 16 };
 inline constexpr Px outlinedHeight{ 54 }, outlinedVerticalPadding{ 8 },
@@ -56,14 +56,12 @@ inline constexpr Px outlinedHeight{ 54 }, outlinedVerticalPadding{ 8 },
 } // namespace control
 
 namespace panel {
-inline constexpr PxMargins toolbarMargins{ 16, 12, 16, 12 },
-        footerMargins{ spacing::gutter, Px{ 16 }, spacing::gutter, Px{ 16 } };
+inline constexpr PxMargins toolbarMargins{ 16, 12, 16, 12 };
 inline constexpr PxMargins margins{ 32, 32, 32, 32 }, rowsMargins{ 16, 0, 16, 0 };
 inline constexpr PxMargins contentMargins{ margins.left() + rowsMargins.left(), spacing::section,
                                            margins.right() + rowsMargins.right(),
                                            spacing::section };
-inline constexpr Px gap{ 8 }, toolbarGap{ 18 }, footerGap{ 18 }, toolbarHeight{ 152 },
-        footerHeight{ 280 };
+inline constexpr Px gap{ 8 }, toolbarGap{ 18 }, toolbarHeight{ 152 };
 inline constexpr Px exitLabelExtraRight{ 6 };
 inline constexpr PxMargins statusMargins{ 12, 0, 15, 0 };
 // The status line's text and the boxes around it grow with large text. The
@@ -82,11 +80,6 @@ inline constexpr qreal batteryStroke = 1.5;
 inline QRect toolbar(const QSize &size)
 {
     return { 0, 0, size.width(), toolbarHeight };
-}
-
-inline QRect footer(const QSize &size)
-{
-    return { 0, size.height() - footerHeight, size.width(), footerHeight };
 }
 } // namespace panel
 
@@ -447,7 +440,7 @@ inline constexpr Px choiceHeight{ 72 };
 } // namespace lookup
 
 namespace links {
-inline constexpr Px returnWidth{ 400 }, returnHeight{ 120 }, popupWidth{ 440 }, actionHeight{ 96 };
+inline constexpr Px returnHeight{ 120 }, popupWidth{ 440 }, actionHeight{ 96 };
 // Space between the two labels in the link reveal hint.
 inline constexpr Px hintGap{ 24 };
 // Revealed links: a tint and an outline around each link rectangle. Stacked

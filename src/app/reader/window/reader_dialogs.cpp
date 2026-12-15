@@ -820,7 +820,6 @@ void Reader::openBookmarks()
     chapterGraph.hideIfBuilt();
     choices.hideIfBuilt();
     menu->hide();
-    bottomControls->hide();
     const int top = navigation ? navigation->statusHeight() : 0;
     bookmarkList->setGeometry(0, top, width(),
                               (navigation ? navigation->contentBottom(size()) : height()) - top);
@@ -1001,9 +1000,7 @@ void Reader::syncPinnedBookmarks()
     }
     const int padding = ui::px(12), edgeGap = ui::px(20);
     const int top = topControls->geometry().bottom() + 1;
-    int bottom = navigation               ? navigation->navigationTop()
-            : bottomControls->isVisible() ? bottomControls->y()
-                                          : height();
+    int bottom = navigation ? navigation->navigationTop() : height();
     // A short screen, such as a phone in landscape, cannot stack every
     // shortcut at a usable size. Add columns instead of shrinking below
     // the buttons' minimum size, including with large interface text.

@@ -11,7 +11,6 @@
 #include <functional>
 #include <memory>
 
-class QPushButton;
 class QUrl;
 
 namespace kobalt {
@@ -62,7 +61,7 @@ public:
                          std::function<bool(const QUrl &)> open);
     QWidget *websiteDialog() const;
 
-    // The website confirmation, footer controls and panels occupy
+    // The website confirmation, scrubber and panels occupy
     // different positions among the other features' widgets.
     void addLinkOverlay(OverlayManager::Inventory &inventory) const;
     void addControls(OverlayManager::Inventory &inventory) const;
@@ -70,12 +69,10 @@ public:
     void detachPanels();
     void resetPanels();
 
-    void attachReturn(QPushButton &button, std::function<void()> openSearch,
-                      std::function<void()> dismiss, std::function<void()> refresh);
     void attachScrubber(ui::PageScrubber &scrubber, ReadingPage &page,
                         std::function<QStringList()> bookmarkPositions,
                         std::function<void(bool jumped)> accepted);
-    // Call before the window discards the return button and scrubber. In-flight
+    // Call before the window discards the scrubber. In-flight
     // previews keep a guarded pointer to the original scrubber only.
     void detachControls();
 
@@ -109,8 +106,9 @@ public:
 
     bool hasReturn() const { return returnToSearchResults || !linkHistory.isEmpty(); }
 
+    void returnToOrigin(const std::function<void()> &openSearch,
+                        const std::function<void()> &dismiss, const std::function<void()> &refresh);
     void stay();
-    QString returnCaption() const;
 
     struct ReturnAction
     {
@@ -128,8 +126,6 @@ private:
     OverlayPiece<SearchPanel> &searchPanel;
     QPointer<WebsiteDialog> website;
     QPointer<ui::PageScrubber> attachedScrubber;
-    QPointer<QPushButton> returnButton;
-    QMetaObject::Connection returnConnection;
     const std::function<bool()> inactive;
     // The engine worker polls only this token, never the controller or its widgets.
     std::shared_ptr<std::atomic<quint64>> linkEpoch = std::make_shared<std::atomic<quint64>>(0);

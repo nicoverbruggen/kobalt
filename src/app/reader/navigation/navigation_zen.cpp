@@ -128,8 +128,7 @@ void Navigation::resetZenToolbar()
     }
 }
 
-void Navigation::placeZenToolbar(QSize size, const QVector<QWidget *> &actions,
-                                 const NavigationState &state)
+void Navigation::placeZenToolbar(QSize size, const NavigationState &state)
 {
     // The back arrow, reading stats and Settings in a centered group, below a
     // status line with the Zen mark, the clock and a low battery. The other
@@ -139,7 +138,7 @@ void Navigation::placeZenToolbar(QSize size, const QVector<QWidget *> &actions,
                           (size.width() - 2 * (int(chrome::zenRule) + int(chrome::inset))) / 3);
     const int groupWidth = 3 * cell, left = (size.width() - groupWidth) / 2;
     for (auto *action : actions)
-        if (action && action != settings)
+        if (action != settings)
             action->hide();
     settings->setFixedWidth(cell);
     settings->setGeometry(left + 2 * cell, statusHeight(), cell, chrome::actionHeight);

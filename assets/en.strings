@@ -818,12 +818,8 @@
 "reader.brightness" = "Brightness %1";
 "reader.brightness_and_warmth" = "Brightness and warmth";
 "reader.built_in_fonts" = "System Fonts";
-"reader.chapter_lengths" = "Chapter lengths";
 /* Arguments: %1, %2 */
 "reader.chapter_position" = "%1 · %2";
-"reader.contents" = "Contents";
-/* Arguments: %1 */
-"reader.contents_detail" = "Contents: %1";
 "reader.could_not_change_dark_mode" = "Could not change dark mode";
 "reader.could_not_save_reader_settings" = "Could not save reader settings";
 "reader.settings_write_error" = "Disk Write Error";
@@ -939,7 +935,6 @@
 "reader.strip_size_value" = "%1 px";
 "reader.the_orientation_sensor_is_unavailable" = "The orientation sensor is unavailable";
 "reader.the_simulation_failed_no_successful_update_was_reported" = "The simulation failed. No successful update was reported.";
-"reader.typography" = "Typography";
 "reader.untitled_chapter" = "Untitled chapter";
 /* Arguments: %1 */
 "reader.warmth" = "Warmth %1";

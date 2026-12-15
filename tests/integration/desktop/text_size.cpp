@@ -183,7 +183,8 @@ void DesktopTests::liveTextSizeRepeated()
     const auto paper = fixture.window.readerWindow()->palette().color(QPalette::Window);
     QCOMPARE(paper.lightness() < 128, dark);
     QCOMPARE(fixture.widget("readingMenuControlsTop")->palette().color(QPalette::Window), paper);
-    QCOMPARE(fixture.widget("readingMenuControlsBottom")->palette().color(QPalette::Window), paper);
+    QVERIFY(fixture.visible("bottomNavigation"));
+    QCOMPARE(fixture.widget("bottomNavigation")->palette().color(QPalette::Window), paper);
     // Text.
     QVERIFY(openMenu());
     QVERIFY(fixture.press("navigationText"));

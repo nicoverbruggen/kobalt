@@ -16,6 +16,7 @@
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include <QWidget>
+#include <array>
 #include <functional>
 #include <QVector>
 
@@ -35,29 +36,20 @@ class CaptionButton;
 class PageScrubber;
 } // namespace ui
 
-struct ToolbarButtons
-{
-    QPushButton *light = nullptr, *typography = nullptr, *layout = nullptr, *settings = nullptr,
-                *graph = nullptr, *chapter = nullptr;
-    void setChapter(const QString &title);
-    void setAvailability(bool busy, bool applying, bool lightAvailable);
-    void setSelection(bool lightOpen, bool settingsOpen, bool appearanceOpen, bool typographyOpen,
-                      bool graphOpen);
-};
-
 struct ToolbarComposition
 {
     ui::Panel *panel = nullptr;
     QLayout *rows = nullptr;
     reader::ReturnButton *exitAction = nullptr;
-    QPushButton *settings = nullptr, *bookmarks = nullptr, *annotate = nullptr;
+    ui::Button *settings = nullptr, *bookmarks = nullptr, *annotate = nullptr;
     QLabel *clock = nullptr, *session = nullptr;
     ui::BatteryIndicator *battery = nullptr;
     ui::BluetoothIndicator *bluetooth = nullptr;
     ui::WifiIndicator *wifi = nullptr;
-    QPushButton *formattingWarning = nullptr;
-    QPushButton *memoryLimitWarning = nullptr;
-    QPushButton *search = nullptr, *sync = nullptr;
+    ui::Button *formattingWarning = nullptr;
+    ui::Button *memoryLimitWarning = nullptr;
+    ui::Button *search = nullptr, *sync = nullptr;
+    static void prepareAction(ui::Button &button);
     void setBookmarks(const QString &title, bool bookmarksShown);
     void showActions(bool settingsOpen, bool zen, bool showAnnotate, bool showBookmarks,
                      bool showFormattingWarning, bool showMemoryWarning);
@@ -66,7 +58,7 @@ class ChapterGraph;
 
 struct NavigationState
 {
-    QWidget *footer, *appearance;
+    QWidget *appearance;
     // Stats can be null during attachment.
     ChapterGraph *stats;
     // The open view or the widget the bar stacks under when no view is open.
@@ -74,7 +66,6 @@ struct NavigationState
     bool chaptersOpen, visible, enabled, lightAvailable;
     int active;
     QString returnLabel;
-    QVector<QWidget *> topActions;
     // The Settings panel, or null before Settings first opens.
     QWidget *settings, *light;
     QString returnNote, compactReturnLabel, returnChapter;
@@ -185,9 +176,8 @@ private:
     void buildZenToolbar();
     void resetZenToolbar();
     void placeZenBar(QSize size, int height, bool zenView);
-    void placeStandardToolbar(QSize size, const QVector<QWidget *> &actions);
-    void placeZenToolbar(QSize size, const QVector<QWidget *> &actions,
-                         const NavigationState &state);
+    void placeStandardToolbar(QSize size);
+    void placeZenToolbar(QSize size, const NavigationState &state);
 
     // A radio's status icon shows while the radio is on, except while
     // Settings is open: its heading shows both radios.
@@ -207,6 +197,7 @@ private:
     QLayout *toolbarRows;
     ReturnButton *exitAction;
     QWidget *rules, *settings, *bookmarks, *annotate, *upperEdge, *lowerEdge;
+    const std::array<ui::Button *, 7> actions;
     MenuProgressStrip *progressStrip;
     // Paper beside Zen mode's bottom group while Chapters or Bookmarks fills
     // the screen above it.
@@ -215,18 +206,6 @@ private:
     ui::BatteryIndicator *battery;
     ui::BluetoothIndicator *bluetooth;
     ui::WifiIndicator *wifi;
-    QPushButton *formattingWarning;
-    QPushButton *memoryLimitWarning;
-    QPushButton *search, *sync;
-    ui::Look searchLook, syncLook;
-    ui::ButtonPaintMode syncPaint = ui::ButtonPaintMode::Native;
-    ui::ButtonPaintMode searchPaint = ui::ButtonPaintMode::Native;
-    ui::Look sessionLook, settingsLook, bookmarksLook, annotateLook, formattingWarningLook,
-            memoryLimitWarningLook;
-    ui::ButtonPaintMode annotatePaint = ui::ButtonPaintMode::Native;
-    ui::ButtonPaintMode settingsPaint = ui::ButtonPaintMode::Native,
-                        bookmarksPaint = ui::ButtonPaintMode::Native,
-                        formattingWarningPaint = ui::ButtonPaintMode::Native,
-                        memoryLimitWarningPaint = ui::ButtonPaintMode::Native;
+    ui::Look sessionLook;
 };
 } // namespace kobalt::reader

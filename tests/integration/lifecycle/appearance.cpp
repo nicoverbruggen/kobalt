@@ -434,7 +434,7 @@ void ReaderLifecycleTests::overflowClosesCurrentPanel()
     QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("readingMenuSettings")));
     QTRY_VERIFY(host.window()->findChild<QWidget *>("settingsPanel")->isVisible());
     for (const auto *name : { "readingMenuPanel", "choices", "lightPanel", "chapterGraph",
-                              "bookmarkList", "search", "readingMenuControlsBottom" }) {
+                              "bookmarkList", "search", "bottomNavigation" }) {
         auto *panel = host.window()->findChild<QWidget *>(name);
         QVERIFY(panel);
         QVERIFY2(!panel->isVisible(), name);

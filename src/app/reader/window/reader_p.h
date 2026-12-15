@@ -138,9 +138,6 @@ struct PreparedControls
     WordPage *wordPage = nullptr;
     ui::PageScrubber *scrubber = nullptr;
     ToolbarComposition toolbar;
-    QVector<QWidget *> topActions;
-    QPushButton *lightButton = nullptr, *typeButton = nullptr, *layoutButton = nullptr,
-                *graphButton = nullptr;
     int density = ui::density();
     qreal scale = ui::textScale();
     qreal iconScale = ui::detail::iconScale;
@@ -282,7 +279,6 @@ private:
     // Gives the built panels, or only `only`, their geometry, as
     // placeOverlays() does.
     void placePieces(const QWidget *only = nullptr);
-    void buildLinkReturn();
     void buildPinnedBookmarks();
     OverlayPiece<kobalt::DictionaryPanel> dictionaryPanel;
     OverlayPiece<kobalt::LinkPanel> linkPanel;
@@ -397,7 +393,7 @@ private:
     void buildSleepController();
     SleepController::State sleepState() const;
     void buildToolbar();
-    void buildBottomControls();
+    void buildScrubber();
     kobalt::reader::AppearanceLayout buildMenu();
     void buildAppearance(const kobalt::reader::AppearanceLayout &layout);
     // Bind the prepared Text and Layout controls to the current book.
@@ -506,17 +502,11 @@ private:
     kobalt::ReadingPage *page = nullptr;
     ChapterHeader *header;
     AppearanceSheet *menu = nullptr;
-    QFrame *bottomControls = nullptr;
     kobalt::ui::Panel *topControls = nullptr;
     kobalt::ui::Panel *pinnedBookmarks = nullptr;
     QVector<kobalt::ui::CellButton *> pinnedButtons;
     kobalt::ToolbarComposition toolbarComposition;
-
-    // Toolbar buttons whose state follows the reader. buildToolbar() makes
-    // them once; a recomposition moves and hides them and never rebuilds them.
-    ToolbarButtons toolbarButtons;
     std::unique_ptr<kobalt::reader::Navigation> navigation;
-    QVector<QWidget *> topActions;
     SettingsPanel *general = nullptr;
     SettingsDraft settingsEdit;
     ControlsPage *builtControls() const;
@@ -684,7 +674,6 @@ private:
         *session, [this] { return closing() || lifecycleHidden || services.lifecycle.suspended(); },
         linkPanel, searchPanel
     };
-    QPushButton *linkReturn = nullptr;
     bool linkReturnAvailable = false;
     QString imageSuggestionPosition;
     bool imageSuggestionDismissed = false;

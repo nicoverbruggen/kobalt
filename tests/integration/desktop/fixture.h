@@ -578,6 +578,15 @@ struct Fixture
         return reader->automation().inspect();
     }
 
+    // Applying a preview can still block page input after the session goes idle.
+    bool readingReady()
+    {
+        const auto current = state();
+        return !current.value("busy").toBool(true)
+                && !current.value("appearance_applying").toBool(true)
+                && !visible("readingMenuControlsTop");
+    }
+
     bool turnPage(int direction)
     {
         auto *reader = window.readerWindow();

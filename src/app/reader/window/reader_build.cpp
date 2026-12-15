@@ -7,8 +7,6 @@
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/text.h"
 #include "ui/controls/buttons/button.h"
-#include "ui/controls/buttons/back_button.h"
-#include "ui/controls/buttons/eliding_button.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/sliders/setting_slider.h"
@@ -59,7 +57,6 @@ namespace metrics = kobalt::ui::metrics;
 using kobalt::Choice;
 using kobalt::ChoiceScreen;
 using kobalt::platform::textRefresh;
-using kobalt::ui::buttonIcon;
 using kobalt::ui::ControlIcon;
 using kobalt::ui::makeButton;
 using kobalt::ui::SettingSlider;
@@ -78,7 +75,7 @@ kobalt::ui::Button *iconButton(QWidget *parent, QBoxLayout *layout, const char *
     button->setAccessibleName(label);
     button->setToolTip(label);
     kobalt::ui::iconAction(button, icon, label);
-    button->setFixedWidth(metrics::control::iconButtonWidth);
+    ToolbarComposition::prepareAction(*button);
     return button;
 }
 } // namespace
@@ -445,10 +442,9 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     };
     prepareControls(services.display.preparedControls, services.display, services.hardware,
                     services.integrations, orientation->automaticAvailable());
-    buildLinkReturn();
     buildToolbar();
     step("toolbar");
-    buildBottomControls();
+    buildScrubber();
     step("bottom_controls");
     appearanceLayout = buildMenu();
     step("menu");
@@ -476,7 +472,6 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     step("panels");
     menu->hide();
     topControls->hide();
-    bottomControls->hide();
 }
 
 void Reader::tearDownOverlay()
@@ -529,17 +524,14 @@ void Reader::tearDownOverlay()
     choosingTypography = false;
     // The menu and its bars.
     topControls = nullptr;
-    bottomControls = nullptr;
     toolbarComposition = {};
-    toolbarButtons = {};
-    topActions.clear();
     menuClock = nullptr;
     menuSession = nullptr;
     menuBattery = nullptr;
     menuBluetooth = nullptr;
     menuWifi = nullptr;
     pageScrubber = nullptr;
-    linkReturn = nullptr;
+    linkReturnAvailable = false;
     lightPopup = nullptr;
     activityController.detach();
     chapterGraph.reset();
@@ -662,22 +654,6 @@ QWidget *Reader::buildLinkPanel()
     };
     linkPanel->navigate = [this](const QString &target) { goToPassage(target); };
     return linkPanel.built();
-}
-
-void Reader::buildLinkReturn()
-{
-    linkReturn = new kobalt::ui::BackButton(strings::get("reader.return_to_passage"), this);
-    linkReturn->setObjectName("linkReturn");
-    ui::setLook(linkReturn, ui::looks::outlined().minimumHeight(0).padded(0));
-    linkReturn->setFixedSize(metrics::links::returnWidth, metrics::links::returnHeight);
-    linkReturn->hide();
-    navigationController.attachReturn(
-            *linkReturn, [this] { openSearch({}, true); },
-            [this] {
-                dismissLookup();
-                dismissControls();
-            },
-            [this] { refresh(); });
 }
 
 QWidget *Reader::buildSearchPanel()
@@ -851,15 +827,6 @@ static void prepareToolbar(PreparedControls &controls)
     top->addWidget(back);
     back->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     top->addStretch(1);
-    controls.lightButton =
-            iconButton(topControls, top, "readingMenuLight",
-                       strings::get("reader.brightness_and_warmth"), ControlIcon::Light);
-    controls.typeButton = iconButton(topControls, top, "readingMenuTypography",
-                                     strings::get("reader.typography"), ControlIcon::Typography);
-    controls.layoutButton = iconButton(topControls, top, "readingMenuLayout",
-                                       strings::get("reader.page_layout"), ControlIcon::Layout);
-    controls.graphButton = iconButton(topControls, top, "readingMenuGraph",
-                                      strings::get("reader.chapter_lengths"), ControlIcon::Graph);
     toolbarComposition.search = iconButton(topControls, top, "readingMenuSearchOpen",
                                            strings::get("reader.search_book"), ControlIcon::Search);
     toolbarComposition.sync = iconButton(topControls, top, "readingMenuKosyncManual",
@@ -879,31 +846,12 @@ static void prepareToolbar(PreparedControls &controls)
     toolbarComposition.settings =
             iconButton(topControls, top, "readingMenuSettings",
                        strings::get("reader.reader_settings"), ControlIcon::Settings);
-    controls.lightButton->setCheckable(true);
-    controls.typeButton->setCheckable(true);
-    controls.layoutButton->setCheckable(true);
-    controls.graphButton->setCheckable(true);
     toolbarComposition.annotate->setCheckable(true);
     toolbarComposition.settings->setCheckable(true);
-    controls.typeButton->setFixedWidth(metrics::control::typographyButtonWidth);
     toolbarComposition.sync->hide();
     toolbarComposition.clock = menuClock;
     toolbarComposition.session = menuSession;
     toolbarComposition.battery = menuBattery;
-    controls.topActions = { controls.lightButton, controls.typeButton, controls.layoutButton,
-                            controls.graphButton };
-    for (auto *button :
-         { controls.lightButton, controls.typeButton, controls.layoutButton, controls.graphButton,
-           toolbarComposition.search, toolbarComposition.sync, toolbarComposition.bookmarks,
-           toolbarComposition.annotate, toolbarComposition.formattingWarning,
-           toolbarComposition.memoryLimitWarning, toolbarComposition.settings }) {
-        if (auto *action = dynamic_cast<kobalt::ui::Button *>(button))
-            action->setPaintMode(kobalt::ui::ButtonPaintMode::ToolbarSquare);
-        button->setFixedSize(metrics::control::toolbarButtonSize,
-                             metrics::control::toolbarButtonSize);
-        // Toolbar squares paint their icons; their label size never shows.
-        ui::setLook(button, ui::Look().bare());
-    }
 }
 
 // A hidden widget belongs to the host until a book needs it. Once bound, its
@@ -1048,20 +996,12 @@ void Reader::buildToolbar()
     menuBattery = toolbarComposition.battery;
     menuBluetooth = toolbarComposition.bluetooth;
     menuWifi = toolbarComposition.wifi;
-    topActions = std::move(prepared.topActions);
-    auto *back = toolbarComposition.exitAction;
-    auto *lightButton = prepared.lightButton;
-    toolbarButtons = { lightButton, prepared.typeButton, prepared.layoutButton,
-                       toolbarComposition.settings, prepared.graphButton };
     updateMenuStatus();
-    connect(back, &QPushButton::clicked, this, [this] { close(); });
-    connect(lightButton, &QPushButton::clicked, this, [this] { toggleLight(); });
-    lightButton->setEnabled(services.hardware.lightAvailable());
+    connect(toolbarComposition.exitAction, &QPushButton::clicked, this, [this] { close(); });
     lightPopup = new kobalt::LightPanel(*light, this);
     applyEdgeLight();
     lightPopup->darkModeChanged = [this](bool enabled) { applyDarkMode(enabled); };
-    lightPopup->changed = [lightButton, this] {
-        lightButton->setChecked(lightPopup->isVisible());
+    lightPopup->changed = [this] {
         if (navigation && lightPopup->isVisible())
             navigation->stackPanel(lightPopup);
         syncNavigation();
@@ -1071,9 +1011,6 @@ void Reader::buildToolbar()
         return navigation ? navigation->contentBottom(size()) - navigation->toolbarHeight()
                           : height() - 2 * int(metrics::panel::toolbarHeight);
     };
-    connect(prepared.typeButton, &QPushButton::clicked, this, [this] { selectPanel(0); });
-    connect(prepared.layoutButton, &QPushButton::clicked, this, [this] { selectPanel(1); });
-    connect(prepared.graphButton, &QPushButton::clicked, this, [this] { toggleGraph(); });
     connect(toolbarComposition.search, &QPushButton::clicked, this,
             [this] { activateNavigation(kobalt::NavigationDestination::Search); });
     connect(toolbarComposition.sync, &QPushButton::clicked, this,
@@ -1113,24 +1050,12 @@ void Reader::buildToolbar()
                     != renderingMode::Mode::Fast);
 }
 
-void Reader::buildBottomControls()
+void Reader::buildScrubber()
 {
-    bottomControls = new kobalt::ui::Panel(this, Qt::TopEdge);
-    bottomControls->setObjectName("readingMenuControlsBottom");
-    auto *bottom = new QVBoxLayout(bottomControls);
-    bottom->setContentsMargins(metrics::panel::footerMargins);
-    bottom->setSpacing(metrics::panel::footerGap);
-    bottom->addWidget(linkReturn, 0, Qt::AlignLeft);
     pageScrubber = takeControl(services.display.preparedControls->scrubber, this);
     pageScrubber->setPreviewDismissible(false);
     bookSlider = pageScrubber->slider();
     pageScrubber->linksRequested = [this] { showRevealedLinks(); };
-    pageScrubber->returnRequested = [this] { linkReturn->click(); };
-    pageScrubber->stayRequested = [this] {
-        if (navigation && navigation->stayRequested) {
-            navigation->stayRequested();
-        }
-    };
     pageScrubber->imageRequested = [this] {
         const auto target = pageSingleImage(page->image);
         if (!target.isEmpty() && page->imageHeld)
@@ -1161,18 +1086,6 @@ void Reader::buildBottomControls()
         session->cancelPagePreview();
         seekOpen = false;
     };
-    auto *footer = new QHBoxLayout;
-    bottom->addLayout(footer);
-    auto *chapters = new kobalt::ui::ElidingButton(strings::get("reader.contents"), bottomControls);
-    chapters->setObjectName("readingMenuChapters");
-    footer->addWidget(chapters, 1);
-    connect(chapters, &QPushButton::clicked, this, [this] { showChapters(); });
-    toolbarButtons.chapter = chapters;
-    chapters->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    ui::setLook(chapters, ui::Look().leftAligned().strong());
-    buttonIcon(chapters, ControlIcon::Chapters);
-    chapters->setIconSize(
-            QSize(metrics::control::chapterIconSize, metrics::control::chapterIconSize));
 }
 
 kobalt::reader::AppearanceLayout Reader::buildMenu()

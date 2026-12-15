@@ -314,7 +314,6 @@ void Reader::finishDeferredSettingsHide()
     if (general)
         general->hide();
     topControls->hide();
-    bottomControls->hide();
 }
 
 void Reader::dismissAppearance(AppearanceController::Dismissal reason, bool returnToReading)
@@ -333,10 +332,9 @@ void Reader::dismissAppearance(AppearanceController::Dismissal reason, bool retu
         if (general)
             general->hide();
     }
-    if (returnToReading) {
+    if (returnToReading)
         topControls->hide();
-        bottomControls->hide();
-    } else
+    else
         showControls();
 }
 
@@ -457,8 +455,7 @@ void Reader::showPageImage(const QImage &nextImage)
         // Clear them without cancelling the gesture that edits the preview.
         page->mark({});
         page->animationDirection = isVisible() && !appearanceEdit.panelOpen()
-                        && !topControls->isVisible() && !settingsVisible()
-                        && !linkReturn->isVisible() && !hasPositionDialog()
+                        && !topControls->isVisible() && !settingsVisible() && !hasPositionDialog()
                         && !services.lifecycle.suspended()
                         && (services.display.softwarePageAnimations
                                     ? pageTurn::selected(preferences) != pageTurn::Style::Off
@@ -555,8 +552,7 @@ void Reader::syncAppearanceControls(bool pickingFont)
 
 bool Reader::controlsHidden() const
 {
-    return !topControls->isVisible() && !bottomControls->isVisible() && !menu->isVisible()
-            && !sheetOpen() && !chapterGraph.shown();
+    return !topControls->isVisible() && !menu->isVisible() && !sheetOpen() && !chapterGraph.shown();
 }
 
 void Reader::syncStaleControls()
@@ -626,21 +622,15 @@ void Reader::syncReadingControls()
                               session->lastMainPage(), secondaryNumberStyle());
     }
     pageScrubber->setEnabled(!session->busy());
-    const auto chapter = session->chapterTitle().isEmpty() ? strings::get("reader.contents")
-                                                           : session->chapterTitle();
-    toolbarButtons.setChapter(chapter);
     page->progressFraction = session->mainProgress();
     page->progressTicks = session->chapterTicks();
     appearanceEdit.syncLayout();
     refreshRenderNotice();
     const bool settingsOpen = settingsVisible();
-    toolbarButtons.setAvailability(session->busy(), appearanceEdit.applying(),
-                                   services.hardware.lightAvailable());
-    toolbarButtons.setSelection(
-            lightPopup->isVisible() || appearanceEdit.destination() == AppearanceDestination::Light,
-            settingsOpen, appearanceEdit.panelOpen(),
-            panels->currentIndex() == int(AppearancePage::Typography),
-            chapterGraph.shown() || appearanceEdit.destination() == AppearanceDestination::Stats);
+    // Keep Settings enabled during application to avoid repainting it twice.
+    // Its click handler ignores taps until the edit finishes.
+    toolbarComposition.settings->setEnabled(!session->busy() || appearanceEdit.applying());
+    toolbarComposition.settings->setChecked(settingsOpen);
     const bool bookmarksShown = features::enabled(preferences, features::Bookmarks);
     const bool annotationsShown = features::enabled(preferences, features::Annotations);
     const bool wordsShown = dictionaryWords.wordsEnabled();

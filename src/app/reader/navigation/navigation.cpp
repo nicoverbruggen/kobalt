@@ -23,30 +23,13 @@
 #include "zen_view_base.h"
 
 namespace kobalt {
-void ToolbarButtons::setChapter(const QString &title)
+void ToolbarComposition::prepareAction(ui::Button &button)
 {
-    chapter->setText(title);
-    chapter->setAccessibleName(strings::get("reader.contents_detail").arg(title));
-}
-
-void ToolbarButtons::setAvailability(bool busy, bool applying, bool lightAvailable)
-{
-    light->setEnabled(lightAvailable && !busy && !applying);
-    typography->setEnabled(!busy);
-    layout->setEnabled(!busy);
-    // Settings can wait for an opening preview. Its handler ignores taps during application.
-    settings->setEnabled(!busy || applying);
-    graph->setEnabled(!busy && !applying);
-}
-
-void ToolbarButtons::setSelection(bool lightOpen, bool settingsOpen, bool appearanceOpen,
-                                  bool typographyOpen, bool graphOpen)
-{
-    light->setChecked(lightOpen);
-    typography->setChecked(!settingsOpen && appearanceOpen && typographyOpen);
-    layout->setChecked(!settingsOpen && appearanceOpen && !typographyOpen);
-    settings->setChecked(settingsOpen);
-    graph->setChecked(graphOpen);
+    // The host keeps square buttons until the next Reader attaches the toolbar.
+    button.setPaintMode(ui::ButtonPaintMode::ToolbarSquare);
+    button.setFixedSize(ui::metrics::control::toolbarButtonSize,
+                        ui::metrics::control::toolbarButtonSize);
+    ui::setLook(&button, ui::Look().bare());
 }
 
 void ToolbarComposition::setBookmarks(const QString &title, bool bookmarksShown)
@@ -56,10 +39,9 @@ void ToolbarComposition::setBookmarks(const QString &title, bool bookmarksShown)
         bookmarks->setToolTip(title);
         // Change only the icon. ui::iconAction would also reset the toolbar
         // button to the outlined action style.
-        if (auto *button = dynamic_cast<ui::Button *>(bookmarks))
-            button->setIconConfiguration(
-                    { bookmarksShown ? ui::ControlIcon::Bookmark : ui::ControlIcon::Note,
-                      ui::IconRendition::Action });
+        bookmarks->setIconConfiguration(
+                { bookmarksShown ? ui::ControlIcon::Bookmark : ui::ControlIcon::Note,
+                  ui::IconRendition::Action });
     }
 }
 
@@ -149,15 +131,18 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
       settings(controls.settings),
       bookmarks(controls.bookmarks),
       annotate(controls.annotate),
+      actions{ controls.settings,
+               controls.bookmarks,
+               controls.annotate,
+               controls.search,
+               controls.sync,
+               controls.formattingWarning,
+               controls.memoryLimitWarning },
       clock(controls.clock),
       session(controls.session),
       battery(controls.battery),
       bluetooth(controls.bluetooth),
-      wifi(controls.wifi),
-      formattingWarning(controls.formattingWarning),
-      memoryLimitWarning(controls.memoryLimitWarning),
-      search(controls.search),
-      sync(controls.sync)
+      wifi(controls.wifi)
 {
     zenViewBase = new ZenViewBase(parent);
     zenViewBase->setObjectName("zenViewBase");
@@ -172,65 +157,11 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
     rules->lower();
     buildZenToolbar();
     sessionLook = ui::ownLook(session);
-    settingsLook = ui::ownLook(settings);
-    bookmarksLook = ui::ownLook(bookmarks);
     ui::setTreeLook(session, ui::looks::font(chrome::countText).slanted());
-    ui::setLook(settings, ui::Look().unedged().padded(0));
-    settings->setFixedSize(chrome::cellWidth, chrome::actionHeight);
-    if (auto *button = dynamic_cast<ui::Button *>(settings)) {
-        settingsPaint = button->paintMode();
+    for (auto *button : actions) {
+        ui::setLook(button, ui::Look().unedged().padded(0));
+        button->setFixedSize(chrome::cellWidth, chrome::actionHeight);
         button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
-    }
-    ui::setLook(bookmarks, ui::Look().unedged().padded(0));
-    bookmarks->setFixedSize(chrome::cellWidth, chrome::actionHeight);
-    if (auto *button = dynamic_cast<ui::Button *>(bookmarks)) {
-        bookmarksPaint = button->paintMode();
-        button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
-    }
-    if (search) {
-        searchLook = ui::ownLook(search);
-        ui::setLook(search, ui::Look().unedged().padded(0));
-        search->setFixedSize(chrome::cellWidth, chrome::actionHeight);
-        if (auto *button = dynamic_cast<ui::Button *>(search)) {
-            searchPaint = button->paintMode();
-            button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
-        }
-    }
-    if (sync) {
-        syncLook = ui::ownLook(sync);
-        ui::setLook(sync, ui::Look().unedged().padded(0));
-        sync->setFixedSize(chrome::cellWidth, chrome::actionHeight);
-        if (auto *button = dynamic_cast<ui::Button *>(sync)) {
-            syncPaint = button->paintMode();
-            button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
-        }
-    }
-    if (annotate) {
-        annotateLook = ui::ownLook(annotate);
-        ui::setLook(annotate, ui::Look().unedged().padded(0));
-        annotate->setFixedSize(chrome::cellWidth, chrome::actionHeight);
-        if (auto *button = dynamic_cast<ui::Button *>(annotate)) {
-            annotatePaint = button->paintMode();
-            button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
-        }
-    }
-    if (formattingWarning) {
-        formattingWarningLook = ui::ownLook(formattingWarning);
-        formattingWarning->setFixedSize(chrome::cellWidth, chrome::actionHeight);
-        ui::setLook(formattingWarning, ui::Look().unedged().padded(0));
-        if (auto *button = dynamic_cast<ui::Button *>(formattingWarning)) {
-            formattingWarningPaint = button->paintMode();
-            button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
-        }
-    }
-    if (memoryLimitWarning) {
-        memoryLimitWarningLook = ui::ownLook(memoryLimitWarning);
-        memoryLimitWarning->setFixedSize(chrome::cellWidth, chrome::actionHeight);
-        ui::setLook(memoryLimitWarning, ui::Look().unedged().padded(0));
-        if (auto *button = dynamic_cast<ui::Button *>(memoryLimitWarning)) {
-            memoryLimitWarningPaint = button->paintMode();
-            button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
-        }
     }
     bar->activated = [this](NavigationDestination destination) {
         if (activated)
@@ -257,56 +188,9 @@ Navigation::~Navigation()
     delete lowerEdge;
     delete progressStrip;
     delete zenViewBase;
-    if (auto *button = dynamic_cast<ui::Button *>(settings))
-        button->setPaintMode(settingsPaint);
-    if (auto *button = dynamic_cast<ui::Button *>(bookmarks))
-        button->setPaintMode(bookmarksPaint);
-    if (formattingWarning) {
-        if (auto *button = dynamic_cast<ui::Button *>(formattingWarning)) {
-            button->setPaintMode(formattingWarningPaint);
-        }
-        ui::setLook(formattingWarning, formattingWarningLook);
-        formattingWarning->setFixedSize(ui::metrics::control::toolbarButtonSize,
-                                        ui::metrics::control::toolbarButtonSize);
-    }
-    if (memoryLimitWarning) {
-        if (auto *button = dynamic_cast<ui::Button *>(memoryLimitWarning)) {
-            button->setPaintMode(memoryLimitWarningPaint);
-        }
-        ui::setLook(memoryLimitWarning, memoryLimitWarningLook);
-        memoryLimitWarning->setFixedSize(ui::metrics::control::toolbarButtonSize,
-                                         ui::metrics::control::toolbarButtonSize);
-    }
-    if (annotate) {
-        ui::setLook(annotate, annotateLook);
-        annotate->setFixedSize(ui::metrics::control::toolbarButtonSize,
-                               ui::metrics::control::toolbarButtonSize);
-        if (auto *button = dynamic_cast<ui::Button *>(annotate)) {
-            button->setPaintMode(annotatePaint);
-        }
-    }
-    if (search) {
-        ui::setLook(search, searchLook);
-        search->setFixedSize(ui::metrics::control::toolbarButtonSize,
-                             ui::metrics::control::toolbarButtonSize);
-        if (auto *button = dynamic_cast<ui::Button *>(search)) {
-            button->setPaintMode(searchPaint);
-        }
-    }
+    for (auto *button : actions)
+        ToolbarComposition::prepareAction(*button);
     ui::setLook(session, sessionLook);
-    if (sync) {
-        ui::setLook(sync, syncLook);
-        sync->setFixedSize(ui::metrics::control::toolbarButtonSize,
-                           ui::metrics::control::toolbarButtonSize);
-        if (auto *button = dynamic_cast<ui::Button *>(sync))
-            button->setPaintMode(syncPaint);
-    }
-    ui::setLook(settings, settingsLook);
-    ui::setLook(bookmarks, bookmarksLook);
-    settings->setFixedSize(ui::metrics::control::toolbarButtonSize,
-                           ui::metrics::control::toolbarButtonSize);
-    bookmarks->setFixedSize(ui::metrics::control::toolbarButtonSize,
-                            ui::metrics::control::toolbarButtonSize);
     toolbar->setEdges(Qt::BottomEdge);
     toolbarRows->setEnabled(true);
     toolbarRows->invalidate();
@@ -329,7 +213,7 @@ void Navigation::stackPanel(QWidget *panel) const
     panel->stackUnder(upperEdge);
 }
 
-void Navigation::placeStandardToolbar(QSize size, const QVector<QWidget *> &actions)
+void Navigation::placeStandardToolbar(QSize size)
 {
     // Undo Zen mode's top group first, so the exit caption counts below.
     resetZenToolbar();
@@ -338,7 +222,7 @@ void Navigation::placeStandardToolbar(QSize size, const QVector<QWidget *> &acti
     settings->setFixedWidth(chrome::cellWidth);
     int rightActions = 0;
     for (auto *action : actions)
-        if (action && !action->isHidden())
+        if (!action->isHidden())
             ++rightActions;
     // A large interface scale can leave too little room for the exit caption.
     // The arrow then keeps a cell of its own, as each action does.
@@ -386,7 +270,7 @@ void Navigation::placeStandardToolbar(QSize size, const QVector<QWidget *> &acti
     updateSessionGeometry();
     int actionRight = size.width();
     for (auto *action : actions) {
-        if (!action || action->isHidden())
+        if (action->isHidden())
             continue;
         actionRight -= chrome::cellWidth;
         action->setGeometry(actionRight, statusHeight(), chrome::cellWidth, chrome::actionHeight);
@@ -407,20 +291,15 @@ void Navigation::update(QSize size, const NavigationState &state)
     zenTop = state.zen && !state.chaptersOpen && !settingsOpen && !state.searchOpen;
     zenStatsShown = zenTop && state.zenStats;
     const bool progressShown = state.visible && state.bookProgress >= 0;
-    state.footer->hide();
     toolbar->setGeometry(0, 0, size.width(), toolbarHeight());
     rules->setProperty("status_height", statusHeight());
     rules->setGeometry(toolbar->rect());
     rules->show();
     rules->raise();
-    const QVector<QWidget *> actions{ settings, bookmarks,         annotate,          search,
-                                      sync,     formattingWarning, memoryLimitWarning };
     if (zenTop)
-        placeZenToolbar(size, actions, state);
+        placeZenToolbar(size, state);
     else
-        placeStandardToolbar(size, actions);
-    for (auto *action : state.topActions)
-        action->hide();
+        placeStandardToolbar(size);
     const bool scrubberShown = scrubber
             && (state.scrubberVisible || state.active == int(NavigationDestination::Seek)
                 || scrubber->hasActions())
@@ -433,8 +312,8 @@ void Navigation::update(QSize size, const NavigationState &state)
                         statsOpen && size.width() > size.height(), state.compactReturnLabel,
                         state.returnChapter);
     bar->setZen(state.zen, state.showAnnotate, state.bookmarksEnabled, state.annotating,
-                state.bookmarksOpen, annotate && annotate->isEnabled(),
-                bookmarks && bookmarks->isEnabled(), state.annotationsOnly);
+                state.bookmarksOpen, annotate->isEnabled(), bookmarks->isEnabled(),
+                state.annotationsOnly);
     // Under Chapters and Bookmarks the Zen tabs attach to the view.
     const bool zenView = state.zen && state.chaptersOpen && !settingsOpen;
     bar->setZenAttached(zenView);

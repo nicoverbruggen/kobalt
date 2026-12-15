@@ -1,3 +1,4 @@
+#include "ui/controls/buttons/button.h"
 #include "ui/controls/indicators/wifi_indicator.h"
 #include "ui/controls/indicators/bluetooth_indicator.h"
 #include "ui/controls/page_scrubber.h"
@@ -52,6 +53,21 @@ void DesktopTests::preparedReaderPanels()
     const QPointer<QWidget> toolbar = holder->findChild<QWidget *>("readingMenuControlsTop");
     const QPointer<QWidget> choices = holder->findChild<QWidget *>("choices");
     QVERIFY(search && toolbar && choices);
+    const auto checkActions = [&](ui::ButtonPaintMode mode, QSize size) {
+        for (const char *name :
+             { "readingMenuSettings", "readingMenuBookmarks", "readingMenuAnnotate",
+               "readingMenuSearchOpen", "readingMenuKosyncManual", "formattingWarning",
+               "memoryLimitWarning" }) {
+            auto *action = dynamic_cast<ui::Button *>(toolbar->findChild<QPushButton *>(name));
+            QVERIFY2(action, name);
+            QCOMPARE(action->paintMode(), mode);
+            QCOMPARE(action->size(), size);
+            QVERIFY2(!action->accessibleName().isEmpty(), name);
+        }
+    };
+    checkActions(
+            ui::ButtonPaintMode::ToolbarSquare,
+            { ui::metrics::control::toolbarButtonSize, ui::metrics::control::toolbarButtonSize });
     QVERIFY(holder->findChild<QWidget *>("appearanceFont"));
     QVERIFY(holder->findChild<QWidget *>("settingsZenSettings"));
 
@@ -88,6 +104,8 @@ void DesktopTests::preparedReaderPanels()
         if (before == 0)
             QCOMPARE(attachedChoices, choices.data());
         QVERIFY(fixture.press("readingPage"));
+        checkActions(ui::ButtonPaintMode::ToolbarCell,
+                     { ui::metrics::chrome::cellWidth, ui::metrics::chrome::actionHeight });
         QVERIFY(fixture.press("readingMenuSearchOpen"));
         QCOMPARE(fixture.widget("search"), search.data());
         auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
@@ -309,7 +327,8 @@ void DesktopTests::liveTextSizeReplayedState()
     QTRY_VERIFY(fixture.visible("pinnedBookmark0"));
     QVERIFY(!fixture.visible("scrubberReturn"));
     QVERIFY(!fixture.visible("navigationLinkReturn"));
-    QVERIFY(!fixture.visible("linkReturn"));
+    QVERIFY(!fixture.visible("scrubberStay"));
+    QVERIFY(!fixture.visible("navigationLinkStay"));
     QCOMPARE(fixture.window.readerWindow(), reader.data());
     QCOMPARE(opened.count(), 1);
 }

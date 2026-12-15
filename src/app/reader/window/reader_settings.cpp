@@ -455,7 +455,6 @@ void Reader::openSettings()
     topControls->show();
     if (showingTopControls)
         topControls->raise();
-    bottomControls->hide();
     choices.hideIfBuilt();
     general->clearMessage();
     showMenuGesture();
@@ -1132,7 +1131,6 @@ void Reader::openPanel(int index)
     if (general)
         general->hide();
     choices.hideIfBuilt();
-    bottomControls->hide();
     topControls->show();
     // Finish layout while hidden so showing the panel does not invalidate
     // its previous position in the reading area. Include variable-font rows.

@@ -17,6 +17,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
+#include <algorithm>
 #include <utility>
 
 namespace kobalt::library {
@@ -104,23 +105,30 @@ void BookPages::rebuild(const Index &index, const QString &text, bool keepPage)
     coverSize = home ? CoverSize::Large : settings.coverSize;
     // Home shows books in progress, most recently opened first.
     view = home ? View::Grid : settings.view;
-    const bool hideFinished = !home && settings.hideFinished;
+    const auto filter = home        ? Filter::Reading
+            : settings.hideFinished ? Filter::HideFinished
+                                    : Filter::All;
     const auto ordered =
-            library::arrange(index, { home ? Sort::Opened : settings.sort, hideFinished, text });
+            library::arrange(index, { home ? Sort::Opened : settings.sort, filter, text });
     // The scanner can change the index before the next throttled redraw.
     books.clear();
     books.reserve(ordered.size());
     for (const auto *book : ordered)
-        if (!home || book->status() == Status::Reading)
-            books.append(*book);
+        books.append(*book);
     if (!keepPage)
         page = 0;
     dirty = true;
-    emptyText = !books.isEmpty()                   ? QString()
-            : !text.trimmed().isEmpty()            ? strings::get("library.no_matches")
-            : home && !ordered.isEmpty()           ? strings::get("library.home_empty")
-            : hideFinished && index.visibleCount() ? strings::get("library.nothing_shown")
-                                                   : strings::get("library.empty_folders");
+    if (!books.isEmpty())
+        emptyText.clear();
+    else if (!text.trimmed().isEmpty())
+        emptyText = strings::get("library.no_matches");
+    else if (filter != Filter::All
+             && std::any_of(index.books.cbegin(), index.books.cend(),
+                            [](const Book &book) { return !book.hidden; }))
+        emptyText =
+                home ? strings::get("library.home_empty") : strings::get("library.nothing_shown");
+    else
+        emptyText = strings::get("library.empty_folders");
 }
 
 bool BookPages::listNeedsPager(QSize screen, int availableHeight) const

@@ -497,25 +497,42 @@ int main(int argc, char **argv)
         hidden.hidden = true;
         index.books.insert(hidden.key, hidden);
 
-        auto opened = arrange(index, { Sort::Opened, false, {} });
+        auto opened = arrange(index, { Sort::Opened, Filter::All, {} });
         require(titles(opened)
                         == QStringList({ "Persuasion", "Dracula", "Emma", "Émile", "Book 10",
                                          "Book 9", "1984" }),
                 "Recently opened did not put opened books first, then the newest additions");
-        require(titles(arrange(index, { Sort::Title, false, {} }))
+        require(titles(arrange(index, { Sort::Title, Filter::All, {} }))
                         == QStringList({ "1984", "Book 9", "Book 10", "Dracula", "Émile", "Emma",
                                          "Persuasion" }),
                 "Titles did not sort with numbers and accents");
-        require(titles(arrange(index, { Sort::Author, false, {} }))
+        require(titles(arrange(index, { Sort::Author, Filter::All, {} }))
                         == QStringList({ "Emma", "Persuasion", "1984", "Émile", "Dracula", "Book 9",
                                          "Book 10" }),
                 "Authors did not sort by surname, with unknown authors last");
-        require(titles(arrange(index, { Sort::Opened, false, "emile" })) == QStringList{ "Émile" },
+        require(titles(arrange(index, { Sort::Opened, Filter::All, "emile" }))
+                        == QStringList{ "Émile" },
                 "Search did not ignore accents");
-        require(titles(arrange(index, { Sort::Opened, false, "AUSTEN" })).size() == 2,
+        require(titles(arrange(index, { Sort::Opened, Filter::All, "AUSTEN" })).size() == 2,
                 "Search did not match authors");
-        require(!titles(arrange(index, { Sort::Opened, true, {} })).contains("Emma"),
+        require(!titles(arrange(index, { Sort::Opened, Filter::HideFinished, {} }))
+                         .contains("Emma"),
                 "Hide finished kept a finished book");
+
+        auto home = index;
+        home.books["8"].opened = 400;
+        home.books["1"].opened = 500;
+        home.books["1"].mark = Book::Mark::Unread;
+        require(titles(arrange(home, { Sort::Opened, Filter::Reading, {} }))
+                        == QStringList({ "Persuasion", "Dracula" }),
+                "Home must keep only visible in-progress books in opened order");
+        require(titles(arrange(home, { Sort::Opened, Filter::Reading, "austen" }))
+                        == QStringList{ "Persuasion" },
+                "Home search included a finished book");
+        home.books["2"].mark = Book::Mark::Finished;
+        home.books["4"].mark = Book::Mark::Unread;
+        require(arrange(home, { Sort::Opened, Filter::Reading, {} }).isEmpty(),
+                "Home kept a book marked finished or unread");
 
         auto series = index;
         series.books["2"].series = "Austen";
@@ -523,10 +540,10 @@ int main(int argc, char **argv)
         series.books["3"].series = "Austen";
         series.books["3"].seriesIndex = 10;
         series.books["4"].series = "Gothic";
-        require(titles(arrange(series, { Sort::Series, false, {} })).mid(0, 3)
+        require(titles(arrange(series, { Sort::Series, Filter::All, {} })).mid(0, 3)
                         == QStringList({ "Persuasion", "Emma", "Dracula" }),
                 "Series did not sort by name, then by position");
-        require(titles(arrange(series, { Sort::Opened, false, "gothic" }))
+        require(titles(arrange(series, { Sort::Opened, Filter::All, "gothic" }))
                         == QStringList{ "Dracula" },
                 "Search did not match series");
 
@@ -1111,7 +1128,7 @@ int main(int argc, char **argv)
                 index.books.insert(item.key, item);
             }
             QStringList ordered;
-            for (const auto *item : arrange(index, { sort, false, {} }))
+            for (const auto *item : arrange(index, { sort, Filter::All, {} }))
                 ordered.append(item->author);
             require(ordered == expected,
                     "Mixed decimal digits and letters changed order with input order");
@@ -1128,15 +1145,16 @@ int main(int argc, char **argv)
         index.books.insert(first.key, first);
         index.books.insert(second.key, second);
         for (const auto sort : { Sort::Title, Sort::Author })
-            require(titles(arrange(index, { sort, false, {} })) == (QStringList{ "٠۲", "2" }),
+            require(titles(arrange(index, { sort, Filter::All, {} })) == (QStringList{ "٠۲", "2" }),
                     "Equal numbers did not fall back to the book key");
-        require(titles(arrange(index, { Sort::Series, false, {} })) == (QStringList{ "2", "٠۲" }),
+        require(titles(arrange(index, { Sort::Series, Filter::All, {} }))
+                        == (QStringList{ "2", "٠۲" }),
                 "Equal series numbers did not fall back to series position");
-        require(titles(arrange(index, { Sort::Title, false, "۲" })) == QStringList{ "٠۲" },
+        require(titles(arrange(index, { Sort::Title, Filter::All, "۲" })) == QStringList{ "٠۲" },
                 "Numeric sorting changed search or display text");
         index.books["a"].title = QStringLiteral("\U000104A2"); // Osmanya digit two
         index.books["b"].title = "10";
-        require(arrange(index, { Sort::Title, false, {} }).first()->key == "a",
+        require(arrange(index, { Sort::Title, Filter::All, {} }).first()->key == "a",
                 "A decimal digit outside the BMP sorted after ten");
     }
     std::puts("library checks passed");

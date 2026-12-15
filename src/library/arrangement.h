@@ -2,10 +2,12 @@
 #include "library_index.h"
 
 namespace kobalt::library {
+enum class Filter { All, HideFinished, Reading };
+
 struct Query
 {
     Sort sort = Sort::Opened;
-    bool hideFinished = false;
+    Filter filter = Filter::All;
     QString text;
 };
 

@@ -627,7 +627,7 @@ void ReaderUiTests::libraryListFillsPage()
     view.resize(ui::px(1480), ui::px(720));
     QCoreApplication::processEvents();
     QCOMPARE(counter->text(), strings::get("navigation.page_count").arg(1).arg(10));
-    const auto sorted = library::arrange(index, { index.settings.sort, false, {} });
+    const auto sorted = library::arrange(index, { index.settings.sort, library::Filter::All, {} });
     for (int page = 0; page < 2; ++page) {
         for (int i = 0; i < 4; ++i) {
             opened.clear();

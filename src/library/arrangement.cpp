@@ -99,7 +99,8 @@ QVector<const Book *> arrange(const Index &index, const Query &query)
     QVector<const Book *> result;
     const auto needle = searchKey(query.text.trimmed());
     for (const auto &book : index.books) {
-        if (book.hidden || (query.hideFinished && book.status() == Status::Finished))
+        if (book.hidden || (query.filter == Filter::Reading && book.status() != Status::Reading)
+            || (query.filter == Filter::HideFinished && book.status() == Status::Finished))
             continue;
         if (!needle.isEmpty() && !searchKey(book.displayTitle()).contains(needle)
             && !searchKey(book.author).contains(needle) && !searchKey(book.series).contains(needle))

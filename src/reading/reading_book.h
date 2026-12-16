@@ -13,7 +13,7 @@
 #include <QElapsedTimer>
 #include <QJsonObject>
 #include <QJsonArray>
-#include <future>
+#include <atomic>
 #include <memory>
 #include <utility>
 
@@ -257,9 +257,8 @@ private:
     std::unique_ptr<ReadingHistory> history;
     // Other openings on this local date, loaded off the GUI thread.
     // The current opening is counted from memory to avoid checkpoint races.
-    std::future<qint64> todayReading;
+    std::shared_ptr<std::atomic<qint64>> todayReading;
     QString todayReadingDate;
-    qint64 todayReadingFinished = -1;
     NativeSaveResult nativeWriteback;
     QJsonObject nativeFailure;
     QString acceptedFinishedAnchor;

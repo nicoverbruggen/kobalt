@@ -1587,6 +1587,33 @@ int main(int argc, char **argv)
                 "Legacy diagnostic backend wrote session history");
         qputenv("KOBALT_ANNOTATIONS_SQLITE", "1");
     }
+    {
+        auto session = open();
+        const auto hash = session->sourceHash();
+        qint64 utc = QDateTime(QDate(2026, 3, 10), QTime(12, 0)).toMSecsSinceEpoch();
+        ReadingHistory prior(paths.directory, "prior", hash, {}, "Prior", {}, [&] { return utc; });
+        prior.start(0, "start");
+        utc += 60000;
+        prior.stop(60000, "end");
+        require(prior.save(), "Cannot save prior reading");
+        ReadingBook book(std::move(session), paths.bookState("today"), paths, "today", hash,
+                         nullptr, {}, {}, {}, [&] { return utc; });
+        storage::RecordWriter blocker;
+        QSemaphore release;
+        require(blocker.tryPost([&] { return release.tryAcquire(1, 5000); }),
+                "Cannot hold the profile worker");
+        book.loadTodayReading();
+        require(book.readingDayMilliseconds() == 0, "Today waited for the profile worker");
+        utc += 86400000;
+        book.loadTodayReading();
+        release.release();
+        storage::drainWriterThread();
+        require(book.readingDayMilliseconds() == 0, "Yesterday's queued total leaked into today");
+        utc -= 86400000;
+        book.reloadTodayReading();
+        storage::drainWriterThread();
+        require(book.readingDayMilliseconds() == 60000, "Profile queue did not load prior reading");
+    }
     for (const auto minutes : sessionTimeout::choices) {
         auto session = open(QSize(400, 600));
         const auto hash = session->sourceHash();

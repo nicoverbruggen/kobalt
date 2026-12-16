@@ -147,7 +147,7 @@ The Stats caption reads recent days on the writer thread. It reads earlier days 
 - `reading-day:<ISO date>:<opening UUID>` holds one opening's active milliseconds for one local date. Newer records also hold the book key.
 - `reading-hours:<session UUID>:<ISO date>` holds active milliseconds per local hour.
 - The reader writes both in the same transaction as the session. A repeated save replaces the opening's total and does not add to it. Unchanged totals are not rewritten.
-- The reader loads other openings off the GUI thread and adds its own total from memory, so queued saves cannot count time twice.
+- The reader queues the total for other openings on the profile worker and adds its own total from memory, so queued saves cannot count time twice. While the read is pending or unavailable, the Today widget counts only the current opening.
 - Local dates keep 23-hour and 25-hour daylight-saving days. Midnight splits the time without a new session.
 - Older builds keep these records but do not update them. Totals from before daily records existed cannot be rebuilt exactly.
 - Deleting a book's activity deletes its sessions and subtracts their time from `reading-day` records. Records with a book key are removed by that key.

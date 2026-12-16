@@ -181,6 +181,8 @@ register_desktop_tests(fast
     annotationTwoFingerTapConsumesWholeSequence annotationRightClickRejectsChords)
 register_desktop_tests(integration
     library libraryTextInheritance libraryGridRows libraryHold libraryScanningCaption
+    librarySearch libraryBookStatus libraryRemoveBook libraryMissingBook libraryFolderRescan
+    libraryDrop libraryWordPassage
     libraryAtStart libraryScanWork)
 
 add_test(NAME desktop.primaryViews COMMAND "${CMAKE_COMMAND}"

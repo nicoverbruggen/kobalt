@@ -140,9 +140,11 @@ void DesktopTests::libraryUpdateRetry()
     const auto saved = [&] { return storage::readPreferences(path).object; };
     QVERIFY(saved().value("automatic_update_checks").toBool());
     QCOMPARE(saved().value("update_channel").toString(), QString("beta"));
-    const auto select = [view](const char *name) {
-        auto *button = view->findChild<QAbstractButton *>(name);
+    const auto select = [start](const char *name, bool checked = false) {
+        auto *button = start->library()->findChild<QAbstractButton *>(name);
         QTRY_VERIFY2(button && button->isVisible(), name);
+        if (checked)
+            QVERIFY2(button->isChecked(), name);
         button->click();
     };
     const auto update = [&] {
@@ -197,6 +199,48 @@ void DesktopTests::libraryUpdateRetry()
     QVERIFY(block.restore());
     QTRY_VERIFY(view->findChild<QPushButton *>("libraryNoticeOk"));
     QCOMPARE(preference.read(), UpdateChannel::Nightly);
+    select("libraryNoticeOk");
+    QTRY_VERIFY(!view->findChild<QWidget *>("libraryNoticeOk"));
+
+    // Both About screens must pick up changes made in the other one.
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsAbout"));
+    QVERIFY(revealSettingsOption(fixture, "manageUpdates"));
+    QVERIFY(fixture.press("manageUpdates"));
+    QTRY_VERIFY(fixture.visible("updateChannels"));
+    QVERIFY(fixture.press("updateChannels"));
+    QTRY_VERIFY(fixture.visible("updateNightly"));
+    QVERIFY(fixture.widget("updateNightly")->property("checked").toBool());
+    QVERIFY(fixture.press("updateBeta"));
+    QTRY_VERIFY(fixture.visible("automaticUpdateChecks"));
+    QVERIFY(fixture.press("automaticUpdateChecks"));
+    QTRY_VERIFY(fixture.visible("automaticUpdatesOff"));
+    QVERIFY(fixture.widget("automaticUpdatesOff")->property("checked").toBool());
+    QVERIFY(fixture.press("automaticUpdatesDaily"));
+    QTRY_VERIFY(fixture.visible("closeUpdateSettings"));
+    QVERIFY(fixture.press("closeUpdateSettings"));
+    QTRY_VERIFY(!fixture.visible("updateSettings"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(fixture.readingReady());
+    QTRY_COMPARE(saved().value("update_channel").toString(), QString("beta"));
+    QTRY_VERIFY(saved().value("automatic_update_checks").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuReturn"));
+    QVERIFY(fixture.press("readingMenuReturn"));
+    QTRY_VERIFY(fixture.window.idle() && start->libraryShown());
+    update();
+    select("updateChannels");
+    select("updateBeta", true);
+    select("automaticUpdateChecks");
+    select("automaticUpdatesDaily", true);
+    select("closeUpdateSettings");
+    QVERIFY(start->dismissModal());
 }
 
 // A second close must neither read the book again nor update the Library twice.
@@ -955,6 +999,47 @@ void DesktopTests::settingsKeepPendingLibrarySort()
 
 void DesktopTests::libraryAtStart()
 {
+    // A damaged legacy catalogue still needs to be recoverable after dismissal and restart.
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const storage::Paths paths{ directory.path() };
+    QVERIFY(storage::writePreferences(paths.preferences(), { { "dark_mode", true } }));
+    QFile legacy(directory.filePath("library.json"));
+    const QByteArray damaged = "{ damaged";
+    QVERIFY(legacy.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+    QCOMPARE(legacy.write(damaged), damaged.size());
+    legacy.close();
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        {
+            library::Store store(directory.path(), std::make_shared<library::LocalSource>());
+            standalone::StartScreen start(desktop::readerHostServices().display.presentation, store,
+                                          [] { return 1.0; });
+            start.resize(640, 800);
+            start.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&start));
+            auto *view = start.library();
+            auto *ok = view->findChild<QPushButton *>("libraryNoticeOk");
+            QVERIFY(ok && ok->isVisible());
+            const auto labels = view->findChildren<QLabel *>();
+            QVERIFY(std::any_of(labels.cbegin(), labels.cend(), [](const QLabel *label) {
+                return label->isVisible()
+                        && label->text() == strings::get("error.saved_data_unavailable");
+            }));
+            ok->click();
+            QTRY_VERIFY(!view->findChild<QWidget *>("libraryNoticeOk"));
+            QVERIFY(start.libraryShown() && !start.dismissModal());
+            QSignalSpy requested(&start, &standalone::StartScreen::libraryOpenRequested);
+            auto *open = view->findChild<QPushButton *>("libraryOpenBook");
+            QVERIFY(open && open->isVisible());
+            open->click();
+            QTRY_COMPARE(requested.count(), 1);
+        }
+        QVERIFY(legacy.open(QIODevice::ReadOnly));
+        QCOMPARE(legacy.readAll(), damaged);
+        legacy.close();
+        QVERIFY(storage::readPreferences(paths.preferences()).object.value("dark_mode").toBool());
+    }
+
     // Once there is a library, a fresh start opens on it.
     Fixture fixture(false, false, true, false);
     QVERIFY(fixture.prepared);

@@ -42,6 +42,7 @@ target_sources(kobalt-desktop-tests PRIVATE
     input.cpp
     interface_scale.cpp
     library.cpp
+    library_actions.cpp
     light.cpp
     links.cpp
     main.cpp

@@ -65,6 +65,13 @@ private slots:
     void libraryScanningCaption();
     void libraryScanWork();
     void libraryHold();
+    void librarySearch();
+    void libraryBookStatus();
+    void libraryRemoveBook();
+    void libraryMissingBook();
+    void libraryFolderRescan();
+    void libraryDrop();
+    void libraryWordPassage();
     void settingsKeepIndependentMargins();
     void settingsKeepPendingLibrarySort();
     void libraryAtStart();

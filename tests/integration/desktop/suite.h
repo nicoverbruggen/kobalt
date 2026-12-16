@@ -363,6 +363,7 @@ private slots:
     void largeInterfaceScaleLongExit();
     void navigation_data();
     void navigation();
+    void navigationInterrupted();
     void annotationTwoFingerTapConsumesWholeSequence();
     void annotationRightClickRejectsChords();
     void stylesheet();

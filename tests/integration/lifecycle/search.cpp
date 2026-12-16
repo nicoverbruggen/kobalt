@@ -331,6 +331,27 @@ void ReaderLifecycleTests::searchScopesAndPagination()
     QVERIFY(!last->accessibleName().isEmpty());
     QCOMPARE(host.window()->findChild<QLabel *>("searchPage")->text(),
              strings::get("search_panel.result_pages").arg(lastPage).arg(lastPage));
+    // Cancel a different page number, then clear the query and resume the same results page.
+    const auto finalExcerpt = last->accessibleName();
+    const auto pageCaption = panel->findChild<QLabel *>("searchPage")->text();
+    QTRY_VERIFY(!panel->findChild<QWidget *>("searchPageDialog"));
+    QVERIFY(click(canvas, jump));
+    QVERIFY(click(canvas, panel->findChild<QPushButton *>("searchPageKey0")));
+    QCOMPARE(panel->findChild<QLineEdit *>("searchPageNumber")->text(), QString("1"));
+    QVERIFY(click(canvas, panel->findChild<QPushButton *>("searchPageCancel")));
+    QTRY_VERIFY(!panel->findChild<QWidget *>("searchPageDialog"));
+    QCOMPARE(panel->findChild<QLabel *>("searchPage")->text(), pageCaption);
+    QVERIFY(last->isVisible() && last->accessibleName() == finalExcerpt);
+    QVERIFY(click(canvas, panel->findChild<QPushButton *>("searchClear")));
+    QVERIFY(query->text().isEmpty());
+    QVERIFY(!original->isVisible() && !panel->findChild<QLabel *>("searchPage")->isVisible());
+    QVERIFY(click(canvas, panel->findChild<QPushButton *>("searchPreviousResults")));
+    QCOMPARE(query->text(), QString("e"));
+    QCOMPARE(panel->findChild<QLabel *>("searchPage")->text(), pageCaption);
+    last = panel->findChild<QPushButton *>(QString("searchResult%1").arg(referenceCount - 1));
+    QVERIFY(last && last->isVisible());
+    QTRY_COMPARE(last->accessibleName(), finalExcerpt);
+    QTRY_VERIFY(last->isEnabled());
     // A delayed reply for the previous results page cannot replace the current rows.
     const auto resolve = panel->detailsRequested;
     QVector<std::function<void()>> replies;

@@ -129,9 +129,21 @@ void DesktopTests::links_data()
 void DesktopTests::links()
 {
     QFETCH(bool, dark);
-    Fixture fixture(dark);
+    QVector<QUrl> urls;
+    QVector<BrowserMode> modes;
+    Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.integrations.browserAvailable = [] { return true; };
+        services.integrations.openBrowser = [&](const QUrl &url, QWidget *, BrowserMode mode) {
+            urls.append(url);
+            modes.append(mode);
+            return urls.size() == 2;
+        };
+    });
     QVERIFY(fixture.prepared);
-    QVERIFY(writeBook(fixture.directory.path(), "links.epub", test::linkBook()));
+    auto content = test::linkBook();
+    content["OEBPS/first.xhtml"].replace("https://example.org/book",
+                                         "https://example.org/a%20book?name=A%26B&amp;part=2#note");
+    QVERIFY(writeBook(fixture.directory.path(), "links.epub", content));
     const auto path = fixture.directory.path() + "/links.epub";
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(path);
@@ -233,10 +245,25 @@ void DesktopTests::links()
     QTRY_VERIFY(fixture.visible("browserConfirmation"));
     QVERIFY(!fixture.widget("linkActions"));
     QCOMPARE(fixture.state().value("position"), origin);
-    // Cancel through the actual reader. External browser dispatch is
-    // checked separately by the component's controlled browser service.
+    // Cancel never calls the host. A failed launch leaves the confirmation available for retry.
     QVERIFY(fixture.press("linkNo"));
     QTRY_VERIFY(!fixture.visible("browserConfirmation"));
+    QCOMPARE(fixture.state().value("position"), origin);
+    QVERIFY(urls.isEmpty());
+    QVERIFY(fixture.hold(page, website));
+    QTRY_VERIFY(fixture.visible("browserConfirmation"));
+    // The hidden footnote panel also has a linkOpen button.
+    auto *confirm = fixture.widget("browserConfirmation")->findChild<QPushButton *>("linkOpen");
+    QVERIFY(confirm && fixture.click(confirm));
+    QTRY_VERIFY(fixture.visible("browserError"));
+    QCOMPARE(urls.size(), 1);
+    QCOMPARE(urls.first().toEncoded(),
+             QByteArray("https://example.org/a%20book?name=A%26B&part=2#note"));
+    QVERIFY(fixture.click(confirm));
+    QTRY_VERIFY(!fixture.visible("browserConfirmation"));
+    QCOMPARE(urls.size(), 2);
+    QCOMPARE(urls.last(), urls.first());
+    QCOMPARE(modes, (QVector<BrowserMode>{ BrowserMode::Modal, BrowserMode::Modal }));
     QCOMPARE(fixture.state().value("position"), origin);
 }
 

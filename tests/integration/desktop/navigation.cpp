@@ -5,21 +5,144 @@
 
 using namespace desktop_tests;
 
+// Sleep and exit discard an unconfirmed Navigate preview, even after its image is ready.
+void DesktopTests::navigationInterrupted()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto *power = fixture.window.findChild<QPushButton *>("desktopPowerButton");
+    QVERIFY(power);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    openPrologueBody(fixture);
+    const auto origin = fixture.state().value("position");
+    QVERIFY(fixture.turnPage(1));
+    const auto next = fixture.state().value("position");
+    QVERIFY(fixture.turnPage(-1));
+    QCOMPARE(fixture.state().value("position"), origin);
+    for (const bool sleep : { true, false }) {
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationSeek"));
+        QVERIFY(fixture.press("navigationSeek"));
+        auto *scrubber = dynamic_cast<ui::PageScrubber *>(fixture.widget("pageScrubber"));
+        QVERIFY(scrubber);
+        QTRY_VERIFY(scrubber->previewReady());
+        const auto initial = scrubber->selectedPage();
+        auto *slider = scrubber->slider();
+        QVERIFY(fixture.click(slider, { slider->width() * 3 / 4, slider->height() / 2 }));
+        QTRY_VERIFY(scrubber->selectedPage() != initial && scrubber->previewReady());
+        QCOMPARE(fixture.state().value("position"), origin);
+        if (sleep) {
+            power->click();
+            QTRY_VERIFY(fixture.window.readerWindow()->isHidden());
+            QVERIFY(!scrubber->selecting());
+            QTRY_VERIFY(power->isEnabled());
+            power->click();
+            QTRY_VERIFY(fixture.window.readerWindow()->isVisible());
+            if (fixture.visible("readingMenuControlsTop"))
+                QVERIFY(fixture.press("readingPage"));
+        } else {
+            QVERIFY(fixture.press("readingMenuReturn"));
+            QTRY_VERIFY(fixture.window.idle());
+            fixture.window.openBook(book);
+            QTRY_COMPARE(opened.count(), 2);
+        }
+        QTRY_VERIFY(fixture.readingReady());
+        QCOMPARE(fixture.state().value("position"), origin);
+        QVERIFY(!fixture.visible("bookPosition"));
+        QVERIFY(fixture.turnPage(1));
+        QCOMPARE(fixture.state().value("position"), next);
+        QVERIFY(fixture.turnPage(-1));
+        QCOMPARE(fixture.state().value("position"), origin);
+    }
+}
+
+// Panning the magnified range changes the candidate but does not commit the jump.
+static void zoomedNavigation()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QByteArray chapter = "<html xmlns='http://www.w3.org/1999/xhtml'><body>";
+    for (int page = 1; page <= 160; ++page)
+        chapter +=
+                "<p style='page-break-after:always'>Passage " + QByteArray::number(page) + "</p>";
+    chapter += "</body></html>";
+    QVERIFY(writeBook(fixture.directory.path(), "map.epub",
+                      test::epub({ { "map.xhtml", chapter } }, { "Map", "en" })));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(fixture.directory.filePath("map.epub"));
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    const auto origin = fixture.state().value("position");
+    const int initial = fixture.state().value("page").toInt();
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationSeek"));
+    QVERIFY(fixture.press("navigationSeek"));
+    QTRY_VERIFY(fixture.visible("scrubberOverviewToggle"));
+    auto *scrubber = dynamic_cast<ui::PageScrubber *>(fixture.widget("pageScrubber"));
+    QVERIFY(scrubber);
+    QTRY_VERIFY(scrubber->previewReady());
+    auto *slider = scrubber->slider();
+    const int last = slider->maximum();
+    QVERIFY(fixture.press("scrubberOverviewToggle"));
+    QTRY_VERIFY(fixture.visible("scrubberZoomIn"));
+    QVERIFY(fixture.press("scrubberZoomIn"));
+    QTRY_VERIFY(scrubber->previewReady() && slider->maximum() < last);
+    auto *map = dynamic_cast<ui::RangeOverview *>(fixture.widget("scrubberOverview"));
+    const int span = slider->maximum() - slider->minimum();
+    for (const bool accept : { false, true }) {
+        QCOMPARE(scrubber->selectedPage(), initial);
+        QVERIFY(map && map->isVisible() && map->isEnabled());
+        QCOMPARE(slider->maximum() - slider->minimum(), span);
+        const auto start = map->windowBounds().center();
+        QVERIFY(fixture.drag(map, start, { map->width() - 2, start.y() }));
+        QTRY_VERIFY(scrubber->previewReady() && slider->maximum() == last);
+        QCOMPARE(slider->minimum(), last - span);
+        const auto destination = last - span + initial;
+        QCOMPARE(scrubber->selectedPage(), destination);
+        QCOMPARE(fixture.state().value("position"), origin);
+        if (!accept) {
+            QVERIFY(fixture.press("navigationSeek"));
+            QTRY_VERIFY(!scrubber->selecting());
+            QCOMPARE(fixture.state().value("position"), origin);
+            // Cancel recenters the range but keeps the map open and zoomed.
+            QVERIFY(fixture.press("navigationSeek"));
+            QTRY_VERIFY(scrubber->previewReady());
+            continue;
+        }
+        QVERIFY(fixture.click(scrubber, scrubber->previewBounds().center()));
+        QTRY_VERIFY(fixture.readingReady());
+        QCOMPARE(fixture.state().value("page").toInt(), destination);
+        QVERIFY(fixture.state().value("position") != origin);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("scrubberReturn"));
+        QVERIFY(fixture.press("scrubberReturn"));
+        QTRY_VERIFY(fixture.readingReady() && fixture.state().value("position") == origin);
+    }
+}
+
 // Checks Navigate swipes, thumbnail taps, book boundaries, cancelled sequences and page-button preview movement.
 void DesktopTests::navigation_data()
 {
     QTest::addColumn<bool>("dark");
     QTest::addColumn<bool>("defaultNavigate");
-    QTest::newRow("light") << false << false;
-    QTest::newRow("dark") << true << false;
-    QTest::newRow("default-navigate-light") << false << true;
-    QTest::newRow("default-navigate-dark") << true << true;
+    QTest::addColumn<bool>("zoom");
+    QTest::newRow("light") << false << false << false;
+    QTest::newRow("dark") << true << false << false;
+    QTest::newRow("default-navigate-light") << false << true << false;
+    QTest::newRow("default-navigate-dark") << true << true << false;
+    QTest::newRow("zoom-and-pan") << false << false << true;
 }
 
 void DesktopTests::navigation()
 {
     QFETCH(bool, dark);
     QFETCH(bool, defaultNavigate);
+    QFETCH(bool, zoom);
+    if (zoom)
+        return zoomedNavigation();
     Fixture fixture(dark);
     QVERIFY(fixture.prepared);
     auto preferences = storage::readJson(fixture.paths.preferences());

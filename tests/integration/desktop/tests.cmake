@@ -163,7 +163,7 @@ register_desktop_tests(integration
     preparedReaderPanels preparedPanelsOpen preparedPanelsAfterTextSize)
 register_desktop_tests(fast abandonedReload)
 register_desktop_tests(integration
-    deviceEmulation refreshPreview navigation swipeChoices pageSwipes menuGesture
+    deviceEmulation refreshPreview navigation navigationInterrupted swipeChoices pageSwipes menuGesture
     menuGestureTapZones buttonMapping buttonMappingActions buttonMappingFollowsRotation
     buttonMappingUnavailable largeToc chapterGroups)
 register_desktop_tests(fast contentsReturn returnAfterReflow navigationPageLabels)

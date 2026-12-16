@@ -151,7 +151,8 @@ On 4.38.23852, 4.45.23697, 4.45.23792, 4.46.23836 and 4.46.23852 the return addr
 
 The reader skips a verified reconnect and logs `wifi-power-saver` with `moment` set to `nickel-connection` only under these conditions.
 
-- The request runs on the GUI thread while the reader is visible, accepts input and has no browser open over it.
+- The request runs on the GUI thread. The current reader accepts input or was visible and eligible at sleep entry. Nickel can request this reconnect before the reader takes input again.
+- Closing, a cancelled wake, storage handoff, PIN entry, a browser over the reader or an active updater leaves the reconnect to Nickel.
 - The opening rules apply, except that Wi-Fi must already be off. The reader's Bluetooth observer must confirm that Bluetooth is off.
 - No connection or sync is pending. Sign in and Sync now can still connect.
 

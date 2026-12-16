@@ -201,7 +201,7 @@ struct ReaderHardware
     std::function<void(QObject *context, WifiPowerMoment moment, std::function<void(bool)> done)>
             turnOffWifi;
     // Optional: the host can skip its automatic reconnect after wake when
-    // the visible reader agrees. Call `holding` on the GUI thread. Other
+    // the current or returning reader agrees. Call `holding` on the GUI thread. Other
     // connection requests pass through. Deleting the owner ends the hold.
     std::function<void(QObject *owner, std::function<bool()> holding)> holdWifiOff;
 };

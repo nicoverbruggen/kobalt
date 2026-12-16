@@ -247,6 +247,8 @@ void Reader::sleepReader(bool externalScreenVisible)
         pageScrubber->cancel();
     if (lifecycleHidden || closing())
         return;
+    // Nickel may request its automatic reconnect before wakeReader shows us.
+    wifiHeldBeforeSleep = isVisible() && !exitPending() && wifiPowerSaverApplies();
     // Sleep takes over the save. Its eventual reply must not resume the old Exit on wake.
     const auto sleepRequest = sleepSave.begin();
     hostLifecycle->cancelExit(HostLifecycleController::Cancellation::Sleep);
@@ -302,6 +304,7 @@ void Reader::prepareWake()
 
 void Reader::cancelWake()
 {
+    wifiHeldBeforeSleep = false;
     if (lifecycleHidden && !isVisible())
         presentation->resumeBackground();
 }
@@ -331,6 +334,7 @@ void Reader::sleepViewReady()
 
 void Reader::wakeReader()
 {
+    wifiHeldBeforeSleep = false;
     sleepController->removePrivateFrame();
     cancelWifiPowerAtSleep();
     progressSync.beginWake();

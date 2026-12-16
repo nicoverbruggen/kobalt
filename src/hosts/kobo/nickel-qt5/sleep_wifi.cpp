@@ -57,7 +57,8 @@ bool skipWakeReconnect(quintptr caller, quintptr verifiedReturn, BluetoothPower 
 {
     // The Thumb link register can include the instruction set bit.
     return verifiedReturn && (caller & ~quintptr(1)) == verifiedReturn
-            && bluetooth == BluetoothPower::Off && !api.wifiOn() && !api.busy();
+            && bluetooth == BluetoothPower::Off && !UpdateWifiUse::active() && !api.wifiOn()
+            && !api.busy();
 }
 
 void WifiPowerRequest::start(NativeWifiPowerBindings api, WifiPowerMoment moment,
@@ -133,8 +134,18 @@ void configureWifiPower(ReaderHostServices &services)
     if (wake) {
         services.hardware.holdWifiOff = [api](QObject *owner, std::function<bool()> holding) {
             holdNativeWifiOff(owner, [owner, holding, api](quintptr caller) {
-                return holding()
-                        && skipWakeReconnect(caller, wake, observedBluetoothPower(owner), api);
+                if ((caller & ~quintptr(1)) != wake)
+                    return false;
+                const bool eligible = holding() && !NativeLifecycle::deviceSleeping()
+                        && !NativeLifecycle::pinScreenActive();
+                const auto bluetooth = observedBluetoothPower(owner);
+                const bool held = eligible && skipWakeReconnect(caller, wake, bluetooth, api);
+                diagnostic("wake-reconnect",
+                           { { "eligible", eligible },
+                             { "bluetooth", int(bluetooth) },
+                             { "held", held } },
+                           false);
+                return held;
             });
         };
     }

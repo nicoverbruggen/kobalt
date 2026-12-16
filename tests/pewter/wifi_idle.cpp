@@ -150,6 +150,11 @@ static void wakeReconnect()
     check(!skipWakeReconnect(0x201, 0x100, off, api), "scheduled sync must pass through");
     check(skipWakeReconnect(0x101, 0x100, off, api), "verified Thumb wake must stay offline");
     check(skipWakeReconnect(0x100, 0x100, off, api), "normalized wake address must match");
+    {
+        UpdateWifiUse update;
+        check(!skipWakeReconnect(0x101, 0x100, off, api), "keep the updater connected");
+    }
+    check(skipWakeReconnect(0x101, 0x100, off, api), "finished update left a Wi-Fi veto");
     for (auto power : { BluetoothPower::On, BluetoothPower::Unknown })
         check(!skipWakeReconnect(0x101, 0x100, power, api), "Bluetooth must be known off");
     up = true;

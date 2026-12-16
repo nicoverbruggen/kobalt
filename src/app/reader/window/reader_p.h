@@ -482,6 +482,7 @@ private:
     // A progress check found the reader busy. refresh() repeats it once free.
     bool progressCheckDeferred = false;
     bool lifecycleHidden = false;
+    bool wifiHeldBeforeSleep = false;
     ui::Panel *exitPaper = nullptr;
     bool sleepNeedsImageCleanup = true;
     QTimer *clockTimer = nullptr;

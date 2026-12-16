@@ -238,6 +238,10 @@ void ReaderLifecycleTests::wifiPowerSaver()
                 };
         services.hardware.turnOffWifi = [&](QObject *, WifiPowerMoment moment,
                                             std::function<void(bool)> done) {
+            if (moment == WifiPowerMoment::Sleep) {
+                done(true);
+                return;
+            }
             ++requests;
             QCOMPARE(moment, WifiPowerMoment::Opening);
             answer = std::move(done);
@@ -303,6 +307,15 @@ void ReaderLifecycleTests::wifiPowerSaver()
         wifi->click();
         QTRY_COMPARE(switches, QList<bool>({ true, true, false }));
         QVERIFY(holding());
+    }
+    if (account == "none") {
+        host.window()->sleepReader();
+        host.window()->sleepViewReady();
+        QCOMPARE(holding(), expected);
+        host.window()->cancelWake();
+        QVERIFY(!holding());
+        host.window()->wakeReader();
+        QTRY_COMPARE(holding(), expected);
     }
     // Hiding the graphics view alone leaves its proxy widget visible.
     host.window()->hide();

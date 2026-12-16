@@ -332,7 +332,10 @@ void Reader::buildHostLifecycleController()
         if (statusTimer)
             statusTimer->stop();
     };
-    callbacks.markLifecycleHidden = [this] { lifecycleHidden = true; };
+    callbacks.markLifecycleHidden = [this] {
+        wifiHeldBeforeSleep = false;
+        lifecycleHidden = true;
+    };
     callbacks.hideReaderWindow = [this] { presentation->hideReader(this); };
     callbacks.statsUseWholeVolume = [this] { return statsUseWholeVolume(); };
     callbacks.describe = [this](QJsonObject &state) { describe(state); };
@@ -414,8 +417,11 @@ void Reader::startDeviceObservers()
         });
     // Let the host skip its automatic reconnect after waking into this book.
     if (services.hardware.holdWifiOff)
-        services.hardware.holdWifiOff(this,
-                                      [this] { return takesInput() && wifiPowerSaverApplies(); });
+        services.hardware.holdWifiOff(this, [this] {
+            const bool returning = lifecycleHidden && wifiHeldBeforeSleep && !applicationQuitting
+                    && !closing() && !exitPending();
+            return (returning || takesInput()) && wifiPowerSaverApplies();
+        });
     if (services.hardware.observeWifi)
         services.hardware.observeWifi(this, [this](WifiStatus state) {
             radioConnections().wifiChanged(state);

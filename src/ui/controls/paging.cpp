@@ -53,12 +53,23 @@ class PageSwipes final : public QObject
 public:
     explicit PageSwipes(QWidget *pager) : QObject(pager), pager(pager)
     {
-        qApp->installEventFilter(this);
+        pager->installEventFilter(this);
     }
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        // A reader keeps several pagers in hidden panels. Only visible ones
+        // need to see input on other widgets in the application.
+        if (object == pager) {
+            if (event->type() == QEvent::Show)
+                qApp->installEventFilter(this);
+            else if (event->type() == QEvent::Hide) {
+                target.clear();
+                qApp->removeEventFilter(this);
+            }
+            return false;
+        }
         // An application-wide filter: check the event type first.
         switch (event->type()) {
         case QEvent::TouchCancel:

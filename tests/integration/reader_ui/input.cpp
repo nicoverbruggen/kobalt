@@ -268,6 +268,17 @@ void ReaderUiTests::pagedSwipesRespectControls()
     row.setPreservesHold(true);
     drag(&child, { -300, 0 }, 700);
     QCOMPARE(outerTurns.count(), 2);
+
+    // Hiding and reopening the pager cancels the gesture in progress.
+    inner.show();
+    pointerEvent(&child, QEvent::MouseButtonPress, 1000, { 700, 50 });
+    inner.hide();
+    inner.show();
+    pointerEvent(&child, QEvent::MouseButtonRelease, 1100, { 400, 50 });
+    QCOMPARE(innerTurns.count(), 1);
+    drag(&child, { -300, 0 });
+    QCOMPARE(innerTurns.count(), 2);
+    QCOMPARE(outerTurns.count(), 2);
 }
 
 // Checks font-cell swipes, default-font holds and delayed held drags, without selecting a font during a swipe.

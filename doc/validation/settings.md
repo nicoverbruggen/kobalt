@@ -17,8 +17,8 @@ These checks cover Settings drafts, apply and persistence, appearance previews, 
   - A saving USB handoff, shutdown or reader disposal waits for a submitted Settings edit. The writer retries a failed edit twice. The book checkpoint uses the new sleep privacy choice only if the global write succeeds. A permanent failure still allows the book position to save. An interactive close offers Retry. USB discard and the USB deadline cancel queued edits.
   - Restore defaults keeps custom interface fonts and weights active until the write succeeds, including after a failed close and retry. The verbose `interface-fonts-applied` event distinguishes the successful restore from closing unchanged Settings.
   - Opening books automatically uses a host reader choice. Turning it off asks for confirmation. Cancelling or closing Settings without an answer keeps it on and writes nothing. Turning it on applies immediately. The gallery captures the confirmation.
-- Rendering checks remove the test runner's Accurate pin to exercise the default and transitions at the same reading position.
-  - Without a saved choice, the book opens as Fast. Choosing Accurate saves the preference when Settings closes. The check reopens at the same position and checks it again after switching back to Fast.
+- Rendering checks remove the test runner's Accurate override so the reader uses Hybrid by default.
+  - The reader saves the choice when Settings closes. Switching to Accurate and back to Hybrid preserves the reading position each time the book reopens.
   - Model checks cover invalid values and precedence among the override, `KOBALT_CHAPTER_MODE` and the preference. Profile checks cover the `rendering_mode` round trip and files without the key.
   - Set `KOBALT_RENDERING_CAPTURES` to an absolute directory to save the six-inch System page and its Rendering choices at 100% and 125% interface text. The gallery also includes those choices.
 - Debug mode controls the Debug tab, the Faster choice and the performance fields in the header and footer picker. Turning it off returns Faster to Hybrid. Closing Settings saves `debug_mode`.

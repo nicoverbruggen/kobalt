@@ -607,8 +607,7 @@ void DesktopTests::settingsOpeningCover()
     }
 }
 
-// The six-inch reader in the light theme, at 100% and at 150% interface
-// text. The "-large" tag makes the Fixture pick 150%.
+// The six-inch light theme uses 100% interface text in "1-light" and 125% in "1-large".
 void DesktopTests::settingsRendering_data()
 {
     QTest::addColumn<int>("preset");
@@ -616,10 +615,7 @@ void DesktopTests::settingsRendering_data()
     QTest::newRow("1-large") << 1;
 }
 
-// Rendering is Fast without a saved choice. A new choice is saved when
-// Settings closes and applies to the open book, which keeps the reading
-// position in both directions. KOBALT_RENDERING_CAPTURES names a folder
-// for the System page with the row, and with its choices open.
+// Checks that switching from the default Hybrid to Accurate and back preserves the reading position.
 void DesktopTests::settingsRendering()
 {
     QFETCH(int, preset);

@@ -132,32 +132,12 @@ void DesktopTests::fastSavedLists()
     for (int chapter = 2; chapter <= 8; ++chapter)
         QVERIFY(jumpChapter(chapter));
     if (adoptWhole) {
-        std::atomic_bool ready{ false };
-        QTemporaryDir logs;
-        QVERIFY(logs.isValid());
-        initializeDiagnostics(logs.path());
-        pauseDiagnostics(false);
-        setDiagnosticObserver([&](const QJsonObject &event) {
-            if (event.value("event") == QLatin1String("full-document-ready"))
-                ready.store(true);
-        });
-        const auto quietLog = qScopeGuard([] {
-            setDiagnosticObserver({});
-            pauseDiagnostics(true);
-        });
         renderingMode::setBuildQuietMilliseconds(0);
         QVERIFY(fixture.turnPage(1));
-        QTRY_VERIFY_WITH_TIMEOUT(ready.load(), 15000);
-        // The worker reports the prepared book before the reader offers
-        // the switch, and a turn that comes too early stays in the
-        // chapter. Turn back and forth until a turn adopts it; a slow
-        // machine can need more turns than a fast one.
-        QElapsedTimer adoption;
-        adoption.start();
-        for (int direction = -1;
-             fixture.state().contains("book_fraction") && adoption.elapsed() < 30000;
-             direction = -direction)
-            QVERIFY(fixture.turnPage(direction));
+        // Wait for the reader to offer the switch. Repeated turns after
+        // the worker finishes can interrupt publication of the layout.
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_ready").toBool(), 30000);
+        QVERIFY(fixture.turnPage(-1));
         QVERIFY(!fixture.state().contains("book_fraction"));
     } else {
         // Destroy all engine documents. Reopening in the distant

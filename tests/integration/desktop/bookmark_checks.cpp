@@ -604,11 +604,13 @@ void checkPinnedBookmarks(int preset, bool dark)
     for (int shortcut : { 2, 4 }) {
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("pinnedBookmarks"));
+        // Hybrid can still be resolving the pins in the new layout.
+        const auto name = QString("pinnedBookmark%1").arg(shortcut).toLatin1();
+        QTRY_VERIFY(fixture.visible(name.constData())
+                    && fixture.widget(name.constData())->isEnabled());
         const auto destination =
-                fixture.widget(QString("pinnedBookmark%1").arg(shortcut).toLatin1().constData())
-                        ->property("bookmark_position")
-                        .toString();
-        QVERIFY(fixture.press(QString("pinnedBookmark%1").arg(shortcut).toLatin1().constData()));
+                fixture.widget(name.constData())->property("bookmark_position").toString();
+        QVERIFY(fixture.press(name.constData()));
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QTRY_COMPARE(fixture.state().value("position").toString(), destination);
     }

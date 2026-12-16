@@ -85,11 +85,16 @@ void DesktopTests::standaloneCloseDuringSaveFailure()
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     storage::Paths paths{ directory.path() };
+    bool readerVisible = false, pageVisible = false;
     standalone::ReaderController controller(
             paths, fixtureFonts(), fixturePlaceholder(),
-            [] {
+            [&] {
                 auto services = desktop::readerHostServices();
                 services.lifecycle.suspended = [] { return false; };
+                services.lifecycle.readerVisible = [&](bool visible, bool page) {
+                    readerVisible = visible;
+                    pageVisible = page;
+                };
                 return services;
             },
             [](Qt::ScreenOrientation) {});
@@ -112,6 +117,7 @@ void DesktopTests::standaloneCloseDuringSaveFailure()
     QTRY_VERIFY_WITH_TIMEOUT(controller.reading() && controller.window()->readyForPresentation(),
                              10000);
     QPointer<ReaderWindow> reader = controller.window();
+    QVERIFY(readerVisible && pageVisible);
     reader->checkpoint();
     const auto before = controller.savedState(book).value("position").toString();
     QVERIFY(!before.isEmpty());
@@ -184,6 +190,7 @@ void DesktopTests::standaloneCloseDuringSaveFailure()
         QTRY_VERIFY(controller.idle());
     }
     QVERIFY(controller.idle());
+    QVERIFY(!readerVisible && !pageVisible);
     QCOMPARE(bounded, action.startsWith("usb"));
     QCoreApplication::processEvents();
     QCOMPARE(closed.count(), 1);

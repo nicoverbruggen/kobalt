@@ -58,6 +58,10 @@ Reader::~Reader()
 {
     // Member timers can send ChildRemoved after the lifecycle controller is gone.
     readerEventsEnabled = false;
+    // USB can retire a visible Library reader directly. QWidget hides it
+    // too late for Reader::hideEvent to end the reading interval.
+    if (services.lifecycle.readerVisible && isVisible())
+        services.lifecycle.readerVisible(false, false);
     book->onPositionSaved({});
     textSizeRebuildPending = false;
     mainthread::AllowBlocking allow("closing reader");

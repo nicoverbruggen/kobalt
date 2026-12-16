@@ -1,5 +1,6 @@
 #pragma once
 #include "usb_removal.h"
+#include "standby_diagnostics.h"
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
@@ -105,6 +106,7 @@ public:
     std::function<void(Shutdown, std::function<void()>)> prepareShutdown;
     // Sample only on explicit sleep, wake and shutdown. Never on a standby request.
     std::function<void(QJsonObject &)> batterySnapshot;
+    std::function<void(QJsonObject &)> radioSnapshot;
     // Read counters without taking another sample or scheduling any work.
     std::function<void(QJsonObject &)> batteryWriteStats;
     // Frozen at shutdown. Runs on the profile worker after closing the database.
@@ -144,6 +146,9 @@ private slots:
 private:
     static const char *standbyBlocker();
     void powerEvent(const char *event, QJsonObject fields);
+    void recordRadioState(const char *phase);
+    SleepEvidence sleepStart;
+    bool measuringSleep = false;
     std::function<void()> scanDone;
     bool eventFilter(QObject *object, QEvent *event) override;
     void beginSleep(const char *source);

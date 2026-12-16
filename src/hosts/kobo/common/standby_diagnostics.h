@@ -22,7 +22,22 @@ public:
 
 private:
     bool active = false;
+    bool counting = false;
 };
+
+// Cumulative counters let sleep take two snapshots without resetting an
+// in-flight suspend. Only an observed "mem" write counts as a kernel attempt.
+struct SleepEvidence
+{
+    qint64 boot = -1, monotonic = -1;
+    unsigned writes = 0, failures = 0;
+    unsigned nickelRefusals = 0, kobaltRefusals = 0;
+
+    static SleepEvidence snapshot();
+    QJsonObject since(const SleepEvidence &start) const;
+};
+
+void recordStandbyRefusal(bool nickel);
 
 quint64 activePowerWrite();
 void initializeStandbyDiagnostics();

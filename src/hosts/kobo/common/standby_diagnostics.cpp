@@ -71,6 +71,9 @@ struct Trace
 };
 
 thread_local Trace trace;
+thread_local bool countingSuspend = false;
+std::atomic<unsigned> suspendWrites{ 0 }, failedWrites{ 0 };
+std::atomic<unsigned> nickelVetoes{ 0 }, kobaltVetoes{ 0 };
 std::atomic<quint64> writingAttempt{ 0 };
 std::atomic<unsigned> pendingSamples{ 0 };
 std::atomic<bool> evidenceEnabled{ false };
@@ -320,9 +323,45 @@ extern "C" __attribute__((visibility("default"))) ssize_t kobalt_touch_read(int 
     return result;
 }
 
+void recordStandbyRefusal(bool nickel)
+{
+    (nickel ? nickelVetoes : kobaltVetoes).fetch_add(1, std::memory_order_relaxed);
+}
+
+SleepEvidence SleepEvidence::snapshot()
+{
+    const auto now = clocks();
+    return { now.boot,
+             now.monotonic,
+             suspendWrites.load(),
+             failedWrites.load(),
+             nickelVetoes.load(),
+             kobaltVetoes.load() };
+}
+
+QJsonObject SleepEvidence::since(const SleepEvidence &start) const
+{
+    QJsonObject fields;
+    fields["nickel_refusals"] = double(nickelRefusals - start.nickelRefusals);
+    fields["kobalt_refusals"] = double(kobaltRefusals - start.kobaltRefusals);
+    fields["observed_suspend_writes"] = double(writes - start.writes);
+    if (writes != start.writes)
+        fields["failed_suspend_writes"] = double(failures - start.failures);
+    if (start.boot >= 0 && boot >= start.boot) {
+        const auto elapsed = boot - start.boot;
+        fields["elapsed_ms"] = double(elapsed);
+        const auto awake = monotonic - start.monotonic;
+        if (start.monotonic >= 0 && awake >= 0 && awake <= elapsed + 1)
+            fields["suspended_ms"] = double(qMax<qint64>(0, elapsed - awake));
+    }
+    return fields;
+}
+
 PowerWriteTrace::PowerWriteTrace(const QString &path, quint64 attempt)
 {
     const PreserveErrno preserve;
+    if (!countingSuspend && path == QLatin1String("/sys/power/state"))
+        countingSuspend = counting = true;
     if (trace.active || !diagnosticsActive())
         return;
     trace = {};
@@ -333,6 +372,8 @@ PowerWriteTrace::PowerWriteTrace(const QString &path, quint64 attempt)
 
 PowerWriteTrace::~PowerWriteTrace()
 {
+    if (counting)
+        countingSuspend = false;
     if (!active)
         return;
     const int savedError = errno;
@@ -370,11 +411,24 @@ extern "C" __attribute__((visibility("default"))) ssize_t kobalt_power_write(int
                                                                              const void *bytes,
                                                                              size_t count)
 {
-    if (!trace.active)
+    if (!trace.active && !countingSuspend)
         return nativePowerWrite(fd, bytes, count);
+    const bool suspend =
+            countingSuspend && bytes && count == 3 && std::memcmp(bytes, "mem", 3) == 0;
+    const auto write = [&] {
+        const auto result = nativePowerWrite(fd, bytes, count);
+        if (suspend) {
+            suspendWrites.fetch_add(1, std::memory_order_relaxed);
+            if (result != ssize_t(count))
+                failedWrites.fetch_add(1, std::memory_order_relaxed);
+        }
+        return result;
+    };
+    if (!trace.active)
+        return write();
     if (trace.count == 8) {
         ++trace.omitted;
-        return nativePowerWrite(fd, bytes, count);
+        return write();
     }
     auto &record = trace.writes[trace.count++];
     record.fd = fd;
@@ -390,7 +444,7 @@ extern "C" __attribute__((visibility("default"))) ssize_t kobalt_power_write(int
     writingAttempt.store(trace.attempt, std::memory_order_relaxed);
     record.enter = clocks();
     errno = priorError;
-    record.result = nativePowerWrite(fd, bytes, count);
+    record.result = write();
     record.error = errno;
     record.exit = clocks();
     writingAttempt.store(0, std::memory_order_relaxed);

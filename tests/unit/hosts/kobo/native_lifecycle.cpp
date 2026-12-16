@@ -611,8 +611,27 @@ int main(int argc, char **argv)
         auto save = std::make_unique<kobalt::EngineDrain>();
         const auto previousSamples = samples;
         int snapshots = 0;
+        int summaries = 0;
+        QStringList phases;
+        bool pending = false;
+        lifecycle.sleep = [&] { pending = true; };
+        lifecycle.radioSnapshot = [&](QJsonObject &fields) {
+            fields["charging"] = false;
+            fields["final_sync_pending"] = pending;
+        };
         kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
             const auto name = event.value("event").toString();
+            if (name == "sleep-radio-state" && !event.value("charging").toBool(true)) {
+                phases.append(event.value("phase").toString());
+                require(event.value("final_sync_pending").toBool() == (phases.last() == "sleep"),
+                        "Sleep must report the final sync started by the reader");
+            }
+            if (name == "sleep-summary") {
+                ++summaries;
+                require(event.value("nickel_refusals").toInt() == 1
+                                && event.value("kobalt_refusals").toInt() >= 1,
+                        "Sleep summary must distinguish firmware and reader vetoes");
+            }
             if ((name == "sleep-start" || name == "sleep-end")
                 && event.value("battery_usage").toInt() > previousSamples)
                 ++snapshots;
@@ -621,12 +640,20 @@ int main(int argc, char **argv)
         emit power->aboutToSleep();
         QCoreApplication::processEvents();
         require(!kobalt::NativeLifecycle::canSuspend(), "Sleep suspended an accepted save");
+        require(!kobalt::NativeLifecycle::canSuspend(false), "A firmware veto was ignored");
+        pending = false;
         kobalt::engineActivity().enter();
         kobalt::engineActivity().leave();
         save.reset();
         require(kobalt::NativeLifecycle::canSuspend(), "Finished save held sleep awake");
         wake();
         require(samples == previousSamples + 2, "Expected one sample on sleep and one on wake");
+        kobalt::NativeLifecycle::disconnected();
+        QCoreApplication::processEvents();
+        lifecycle.radioSnapshot = {};
+        lifecycle.sleep = {};
+        require(summaries == 1 && phases == QStringList({ "sleep", "wake" }),
+                "USB disconnect without sleep must not fabricate another wake");
         kobalt::setDiagnosticObserver({});
         require(snapshots == 2, "Battery readings were missing from sleep diagnostics");
     }

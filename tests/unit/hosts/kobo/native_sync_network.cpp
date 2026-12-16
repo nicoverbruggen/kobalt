@@ -1,6 +1,7 @@
 #include "hosts/kobo/common/native_sync_network.h"
 #include "hosts/kobo/common/native_wifi_power.h"
 #include "support/main_thread.h"
+#include "support/diagnostics.h"
 #include "hosts/kobo/common/window_presentation.h"
 #include "hosts/kobo/common/native_ui.h"
 #include "hosts/kobo/common/native_dialog_overlay.h"
@@ -11,6 +12,9 @@
 #include <QDialog>
 #include <QPushButton>
 #include <QEventLoop>
+#include <QFile>
+#include <QJsonDocument>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QWindow>
 #include <QLabel>
@@ -75,8 +79,10 @@ static void wifiNotifications()
     WirelessStatus wireless;
     wirelessStatus = &wireless;
     std::vector<kobalt::WifiStatus> states;
+    require(!kobalt::diagnosticsActive(), "Wi-Fi test must use normal logging");
     {
         QObject context;
+        const auto snapshot = kobalt::observeWifiDiagnostics(&context);
         kobalt::observeNativeWifi(&context,
                                   [&](kobalt::WifiStatus state) { states.push_back(state); });
         require(states.size() == 1 && !states.back().enabled,
@@ -89,6 +95,14 @@ static void wifiNotifications()
         emit wireless.linkQualityForConnectedNetwork(0.8);
         require(states.back().strength == 3,
                 "native normalized link quality maps to four signal levels");
+        for (int i = 0; i < 319; ++i)
+            emit wireless.linkQualityForConnectedNetwork(1.0);
+        QJsonObject fields;
+        snapshot(fields);
+        require(states.back().strength == 4 && fields.value("wifi_connected").toBool(),
+                "quality changes must reach the indicator while the snapshot stays connected");
+        emit wireless.networkDisconnected();
+        emit wireless.networkDisconnected();
         const auto before = states.size();
         emit wireless.linkQualityForConnectedNetwork(std::numeric_limits<double>::quiet_NaN());
         require(states.size() == before, "invalid link-quality reports do not alter the indicator");
@@ -99,6 +113,21 @@ static void wifiNotifications()
     }
     const auto before = states.size();
     emit wireless.networkConnected();
+    QFile log(kobalt::diagnosticLogPath());
+    require(kobalt::flushDiagnostics() && log.open(QIODevice::ReadOnly), "Missing release log");
+    std::vector<QJsonObject> changes;
+    while (!log.atEnd()) {
+        const auto event = QJsonDocument::fromJson(log.readLine()).object();
+        require(event.value("event") != "kosync-wifi-status", "Signal reports flooded the log");
+        if (event.value("event") == "wifi-state")
+            changes.push_back(event);
+    }
+    require(changes.size() == 5 && !changes[0].value("wifi_enabled").toBool(true)
+                    && changes[1].value("wifi_connected").isNull()
+                    && changes[2].value("wifi_connected").toBool()
+                    && !changes[3].value("wifi_connected").toBool(true)
+                    && !changes[4].value("wifi_enabled").toBool(true),
+            "Release log must record only startup, enable, connect, disconnect and radio off");
     require(states.size() == before, "the Wi-Fi subscription ends with the reader context");
     wirelessStatus = nullptr;
 }
@@ -334,6 +363,11 @@ static void countNickelConnection(void *)
 // for a connection of its own or Nickel's browser is open over the reader.
 static void wifiHold()
 {
+    QStringList sources;
+    kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event").toString() == "wifi-request")
+            sources.append(event.value("source").toString());
+    });
     kobalt::nativeConnectWirelessSilently = countNickelConnection;
     kobalt_connect_wireless_silently(nullptr);
     require(nickelConnections == 1, "without a reader Nickel connects as usual");
@@ -360,6 +394,9 @@ static void wifiHold()
         kobalt::NativeSyncNetwork network(bindings);
         network.prepare(true, [](bool) { });
         require(kobalt::NativeSyncNetwork::preparing(), "a running request counts as preparing");
+        kobalt::setDiagnosticObserver({});
+        require(sources == QStringList({ "nickel-silent", "nickel-silent", "kosync" }),
+                "Only actual connection requests should be attributed to Nickel and KOSync");
         kobalt_connect_wireless_silently(nullptr);
         require(nickelConnections == 3,
                 "Nickel's dialogs may connect while Kobalt waits for a connection");
@@ -387,7 +424,10 @@ static void wifiHold()
 // Checks the Kobo connection controller, Wi-Fi release, signal levels, the power saver, the hold on Nickel's background connections and native prompts above the reader, with fake native calls.
 int main(int argc, char **argv)
 {
+    QTemporaryDir logs;
     QApplication app(argc, argv);
+    require(logs.isValid(), "Cannot create temporary diagnostics directory");
+    kobalt::initializeDiagnostics(logs.path(), false);
     wifiNotifications();
     wifiManagerLifetime();
     wifiPowerSaver();

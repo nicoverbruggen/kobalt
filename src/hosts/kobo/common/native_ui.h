@@ -11,6 +11,7 @@ class QFont;
 class QWidget;
 class QKeyEvent;
 class QObject;
+class QJsonObject;
 
 namespace kobalt {
 namespace nickel {
@@ -47,11 +48,14 @@ void observeNativeBattery(QObject *context, std::function<void()> changed);
 struct BluetoothStatus;
 void observeNativeBluetooth(QObject *context, std::function<void(BluetoothStatus)> changed);
 enum class BluetoothPower;
+BluetoothPower observedBluetoothPower(QObject *context);
 // Asks the Bluetooth stack once whether the adapter is powered. The answer
 // arrives on the GUI thread. No Bluetooth stack on the bus counts as off.
 void queryNativeBluetoothPower(QObject *context, std::function<void(BluetoothPower)> answer);
 struct WifiStatus;
 void observeNativeWifi(QObject *context, std::function<void(WifiStatus)> changed);
+// Cover Home as well as an open book. The snapshot only reads cached signal values.
+std::function<void(QJsonObject &)> observeWifiDiagnostics(QObject *context);
 // Report accepted remote page keys; retain Nickel's idle timeout for other input.
 void reportNativeBluetoothActivity(QObject *context, QKeyEvent *event);
 bool nativeReaderHasPageButtons();

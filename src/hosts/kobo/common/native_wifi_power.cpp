@@ -85,5 +85,6 @@ kobalt_connect_wireless_silently(void *workflow)
                    qt::object({ { "moment", "nickel-connection" }, { "held", true } }));
         return;
     }
+    diagnostic("wifi-request", { { "source", QStringLiteral("nickel-silent") } });
     nativeConnectWirelessSilently(workflow);
 }

@@ -99,6 +99,7 @@ int main(int argc, char **argv)
         events.push_back(event);
     });
     kobalt::nativePowerWrite = write;
+    const auto baseline = kobalt::SleepEvidence::snapshot();
     require(kobalt_power_write(42, payload, 3) == 3 && errno == EIO && calls == 1,
             "Unscoped write behavior changed");
     for (const auto outcome : { ssize_t(3), ssize_t(1), ssize_t(-1) }) {
@@ -127,6 +128,23 @@ int main(int argc, char **argv)
         }
     }
     require(calls == 14, "Record limit swallowed a native write");
+    const auto totals = kobalt::SleepEvidence::snapshot().since(baseline);
+    require(totals.value("observed_suspend_writes").toInt() == 3
+                    && totals.value("failed_suspend_writes").toInt() == 2,
+            "sleep must count only state writes, including short and interrupted failures");
+    kobalt::SleepEvidence start, end;
+    start.boot = 100;
+    start.monotonic = 80;
+    end.boot = 600100;
+    end.monotonic = 16080;
+    const auto summary = end.since(start);
+    require(summary.value("elapsed_ms").toInt() == 600000
+                    && summary.value("suspended_ms").toInt() == 584000
+                    && !summary.contains("failed_suspend_writes"),
+            "sleep summary must distinguish clock gaps from unobserved writes");
+    start.boot = -1;
+    require(!end.since(start).contains("suspended_ms"),
+            "missing boot clock must not be reported as zero suspend");
     kobalt::nativeTouchRead = read;
     kobalt::nativePowerStringToFile = power;
     for (const auto outcome : { ssize_t(4), ssize_t(1), ssize_t(0), ssize_t(-1) }) {
@@ -469,6 +487,19 @@ int main(int argc, char **argv)
                     && contextBytes.contains("2.6.35.3"),
             "Driver or kernel capabilities lost from session context");
     kobalt::setDiagnosticObserver({});
+    kobalt::setDetailedDiagnostics(false);
+    require(!kobalt::diagnosticsActive(), "Release test must run without a verbose observer");
+    const auto releaseStart = kobalt::SleepEvidence::snapshot();
+    expectedAttempt = 0;
+    result = -1;
+    {
+        kobalt::PowerWriteTrace trace("/sys/power/state", 32);
+        require(kobalt_power_write(42, payload, 3) == -1 && errno == writeError,
+                "Release counting changed the native error");
+    }
+    const auto release = kobalt::SleepEvidence::snapshot().since(releaseStart);
+    require(release.value("failed_suspend_writes").toInt() == 1,
+            "Release diagnostics dropped a failed suspend write");
     kobalt::pauseDiagnostics(true);
     require(!kobalt::sampleDiagnostics([] { }), "Paused diagnostics still sample the kernel");
     observedPowerResult = false;

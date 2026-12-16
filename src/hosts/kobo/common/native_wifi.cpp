@@ -14,8 +14,8 @@ class WifiObserver final : public QObject
 {
     Q_OBJECT
 public:
-    WifiObserver(QObject *context, std::function<void(WifiStatus)> changed)
-        : QObject(context), changed(std::move(changed))
+    WifiObserver(QObject *context, std::function<void(WifiStatus)> notify)
+        : QObject(context), changed(std::move(notify))
     {
         const auto instance = reinterpret_cast<QObject *(*)()>(
                 dlsym(RTLD_DEFAULT, "_ZN15WirelessManager14sharedInstanceEv"));
@@ -25,12 +25,15 @@ public:
             manager = instance();
         if (manager) {
             state.enabled = up(manager);
-            state.connected = state.enabled && nickel::usableLocalNetwork();
+            // Only the reader needs an interface lookup and signal strength.
+            if (changed)
+                state.connected = state.enabled && nickel::usableLocalNetwork();
             connect(manager, SIGNAL(wifiEnabled(bool)), this, SLOT(enabled(bool)));
             connect(manager, SIGNAL(networkConnected()), this, SLOT(connected()));
             connect(manager, SIGNAL(networkDisconnected()), this, SLOT(disconnected()));
-            connect(manager, SIGNAL(linkQualityForConnectedNetwork(double)), this,
-                    SLOT(quality(double)));
+            if (changed)
+                connect(manager, SIGNAL(linkQualityForConnectedNetwork(double)), this,
+                        SLOT(quality(double)));
             connect(manager, &QObject::destroyed, this, [this] {
                 state = {};
                 publish();
@@ -39,12 +42,21 @@ public:
         publish();
     }
 
+    void snapshot(QJsonObject &fields) const
+    {
+        fields["wifi_enabled"] = manager ? QJsonValue(state.enabled) : QJsonValue();
+        fields["wifi_connected"] = manager && (!state.enabled || connectionKnown)
+                ? QJsonValue(state.connected)
+                : QJsonValue();
+    }
+
 private slots:
 
     void enabled(bool value)
     {
         state.enabled = value;
         if (!value) {
+            connectionKnown = false;
             state.connected = false;
             state.strength = -1;
         }
@@ -53,6 +65,7 @@ private slots:
 
     void connected()
     {
+        connectionKnown = true;
         state.enabled = manager && up(manager);
         state.connected = state.enabled;
         state.strength = -1;
@@ -61,6 +74,7 @@ private slots:
 
     void disconnected()
     {
+        connectionKnown = true;
         state.enabled = manager && up(manager);
         state.connected = false;
         state.strength = -1;
@@ -84,20 +98,35 @@ private:
         // system. The reader may still be subscribed at that point.
         if (QCoreApplication::closingDown())
             return;
-        diagnostic("kosync-wifi-status",
-                   qt::object({ { "enabled", state.enabled },
-                                { "connected", state.connected },
-                                { "strength", state.strength } }),
-                   false);
-        changed(state);
+        if (changed) {
+            changed(state);
+            return;
+        }
+        QJsonObject fields;
+        snapshot(fields);
+        if (fields != previous) {
+            previous = fields;
+            diagnostic("wifi-state", fields, false);
+        }
     }
 
     QPointer<QObject> manager;
     bool (*up)(QObject *) = nullptr;
     WifiStatus state;
+    bool connectionKnown = false;
+    QJsonObject previous;
     std::function<void(WifiStatus)> changed;
 };
 } // namespace
+
+std::function<void(QJsonObject &)> observeWifiDiagnostics(QObject *context)
+{
+    QPointer<WifiObserver> observer = new WifiObserver(context, {});
+    return [observer](QJsonObject &fields) {
+        if (observer)
+            observer->snapshot(fields);
+    };
+}
 
 void observeNativeWifi(QObject *context, std::function<void(WifiStatus)> changed)
 {

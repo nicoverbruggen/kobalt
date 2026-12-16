@@ -272,6 +272,21 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
                 sampleBattery(battery->lastStatus());
         });
         sampleBattery(nativeReaderBattery());
+        lifecycle->radioSnapshot = [this, wifi = observeWifiDiagnostics(lifecycle),
+                                    syncing = NativeProgress::syncQuery()](QJsonObject &fields) {
+            wifi(fields);
+            auto *reader = library && library->reading() ? library->reader() : run.reader.data();
+            const auto bluetooth = observedBluetoothPower(reader);
+            fields["bluetooth_enabled"] = bluetooth == BluetoothPower::Unknown
+                    ? QJsonValue()
+                    : QJsonValue(bluetooth == BluetoothPower::On);
+            fields["nickel_syncing"] = syncing ? QJsonValue(syncing()) : QJsonValue();
+            fields["final_sync_pending"] = bool(reader && reader->pendingNetworkSync());
+            const auto status = battery->lastStatus();
+            fields["charging"] = status.charging;
+            fields["fully_charged"] = status.fullyCharged;
+            fields["percent"] = status.percent;
+        };
         homeSleep->batteryChanged = [this](NativeBatteryStatus status) { sampleBattery(status); };
         lifecycle->batteryWriteStats = [history = batteryHistory](QJsonObject &fields) {
             if (diagnosticsActive())

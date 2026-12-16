@@ -463,8 +463,23 @@ void NativeLifecycle::powerEvent(const char *event, QJsonObject fields)
     diagnostic(event, fields);
 }
 
+void NativeLifecycle::recordRadioState(const char *phase)
+{
+    if (radioSnapshot) {
+        QJsonObject radios;
+        radios["phase"] = QString::fromLatin1(phase);
+        radioSnapshot(radios);
+        diagnostic("sleep-radio-state", radios);
+    }
+}
+
 void NativeLifecycle::beginSleep(const char *source)
 {
+    const bool starting = !measuringSleep;
+    if (starting) {
+        sleepStart = SleepEvidence::snapshot();
+        measuringSleep = true;
+    }
     wakeRetry.stop();
     asleep = true;
     sleepHandoffPending = true;
@@ -475,6 +490,9 @@ void NativeLifecycle::beginSleep(const char *source)
         sleep();
     }
     savingBeforeSleep = false;
+    // The reader starts its final upload in the sleep callback.
+    if (starting)
+        recordRadioState("sleep");
     // Older NickelHook users can replace our showSleepView hook without
     // chaining it. Check once after Nickel and the add-on finish their stack.
     // A later power-view Show event schedules another check, without polling.
@@ -523,7 +541,16 @@ void NativeLifecycle::finishWake()
         return;
     }
     engineActivity().pause(false);
-    powerEvent("sleep-end", {});
+    // USB cancellation also resumes the reader, even without a sleep signal.
+    if (measuringSleep) {
+        const auto end = SleepEvidence::snapshot();
+        powerEvent("sleep-end", {});
+        recordRadioState("wake");
+        diagnostic("sleep-summary", end.since(sleepStart));
+        measuringSleep = false;
+    } else {
+        powerEvent("reader-resumed", {});
+    }
     if (wake) {
         wake();
     }
@@ -589,6 +616,8 @@ bool NativeLifecycle::canSuspend(bool nickelAllows)
 {
     // Nickel decides first. Preparing Kobalt for standby can queue a save.
     const char *reason = nickelAllows ? standbyBlocker() : "nickel";
+    if (reason)
+        recordStandbyRefusal(!nickelAllows);
     static const char *previous = nullptr;
     static quint64 attempts = 0;
     if (!diagnosticsActive()) {

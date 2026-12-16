@@ -127,6 +127,7 @@ NativeRadios nativeRadios(std::function<bool()> nickelSyncing)
             report("wifi", on, "nickel-sync");
             return false;
         }
+        diagnostic("wifi-request", { { "source", QStringLiteral("connections") }, { "on", on } });
         switchRadio("wifi-switch", [&] {
             setAirplaneMode(manager, !on);
             if (on)

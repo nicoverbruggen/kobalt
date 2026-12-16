@@ -232,13 +232,13 @@ StandbyInputScope::~StandbyInputScope()
     }
 }
 
-// Qt6 has no input guard installed. Observe its helper without introducing
-// the Qt5 veto or changing native calls when diagnostics are disabled.
+// Qt6 has no input guard. Release builds count only the suspend writes.
 extern "C" __attribute__((visibility("default"))) bool
 kobalt_observe_power_string_to_file(const QString &path, const QString &value)
 {
     const bool wakeupCheck = path == QLatin1String("/sys/power/wakeup_count");
-    if (!diagnosticsActive() || !attempt.depth
+    const bool detailed = diagnosticsActive();
+    if (!attempt.depth || (wakeupCheck && !detailed)
         || (!wakeupCheck
             && (path != QLatin1String("/sys/power/state") || value != QLatin1String("mem"))))
         return nativeDiagnosticPowerStringToFile(path, value);
@@ -247,6 +247,8 @@ kobalt_observe_power_string_to_file(const QString &path, const QString &value)
         PowerWriteTrace trace(path, attempt.id);
         saved = nativeDiagnosticPowerStringToFile(path, value);
     }
+    if (!detailed)
+        return saved;
     const int error = errno;
     auto fields = wakeupCheck ? wakeupCountFields(value) : QJsonObject();
     fields["ok"] = saved;

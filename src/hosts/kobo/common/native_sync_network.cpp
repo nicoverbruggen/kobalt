@@ -141,6 +141,10 @@ void NativeSyncNetwork::prepare(bool showUi, std::function<void(bool)> done)
         // connects it. An interactive request leaves Wi-Fi to the user.
         if (!showUi && !radioOn())
             turnedOn = true;
+        diagnostic("wifi-request",
+                   { { "source", QStringLiteral("kosync") },
+                     { "interactive", showUi },
+                     { "owned", turnedOn } });
         bindings.request(showUi);
     }
 }

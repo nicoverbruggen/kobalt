@@ -30,6 +30,18 @@ QString bluetoothServiceName()
     return QStringLiteral("org.bluez");
 }
 
+BluetoothPower adapterPower(const QDBusPendingReply<QDBusVariant> &reply)
+{
+    if (!reply.isError())
+        return reply.value().variant().toBool() ? BluetoothPower::On : BluetoothPower::Off;
+    // A stopped stack or a missing adapter cannot be powered. A timeout
+    // or another error leaves the state unknown.
+    const auto type = reply.error().type();
+    return type == QDBusError::ServiceUnknown || type == QDBusError::UnknownObject
+            ? BluetoothPower::Off
+            : BluetoothPower::Unknown;
+}
+
 QString deviceInterface()
 {
     return QStringLiteral("org.bluez.Device1");
@@ -120,11 +132,18 @@ public:
                     devices.clear();
                     // A device query from the old owner must not refill the list.
                     ++deviceGeneration;
-                    powered(false);
+                    setPower(false, owner.isEmpty());
                     if (!owner.isEmpty())
                         query();
                 });
         query();
+    }
+
+    BluetoothPower power() const
+    {
+        if (!powerKnown)
+            return BluetoothPower::Unknown;
+        return enabled ? BluetoothPower::On : BluetoothPower::Off;
     }
 
     void activity(QKeyEvent *event)
@@ -159,8 +178,12 @@ public:
 
 private slots:
 
-    void powered(bool value)
+    void powered(bool value) { setPower(value, true); }
+
+private:
+    void setPower(bool value, bool known)
     {
+        powerKnown = known;
         ++generation;
         if (enabled == value)
             return;
@@ -173,6 +196,8 @@ private slots:
             queryDevices();
         report();
     }
+
+private slots:
 
     void propertiesChanged(const QDBusMessage &message)
     {
@@ -228,7 +253,8 @@ private:
                     // A live notification is newer than this initial snapshot.
                     if (requestGeneration != generation)
                         return;
-                    powered(!reply.isError() && reply.value().variant().toBool());
+                    const auto power = adapterPower(reply);
+                    setPower(power == BluetoothPower::On, power != BluetoothPower::Unknown);
                 });
     }
 
@@ -284,12 +310,22 @@ private:
     std::function<void(BluetoothStatus)> changed;
     const QString serviceName;
     quint64 generation = 0, deviceGeneration = 0;
-    bool enabled = false, reported = false;
+    bool enabled = false, reported = false, powerKnown = false;
     QSet<QString> devices;
     BluetoothStatus last;
     QElapsedTimer lastHeartbeat;
 };
 } // namespace
+
+BluetoothPower observedBluetoothPower(QObject *context)
+{
+    if (context) {
+        if (auto *observer =
+                    context->findChild<BluetoothObserver *>(QString(), Qt::FindDirectChildrenOnly))
+            return observer->power();
+    }
+    return BluetoothPower::Unknown;
+}
 
 void observeNativeBluetooth(QObject *context, std::function<void(BluetoothStatus)> changed)
 {
@@ -314,18 +350,7 @@ void queryNativeBluetoothPower(QObject *context, std::function<void(BluetoothPow
                      [answer](QDBusPendingCallWatcher *call) {
                          const QDBusPendingReply<QDBusVariant> reply = *call;
                          call->deleteLater();
-                         if (!reply.isError()) {
-                             answer(reply.value().variant().toBool() ? BluetoothPower::On
-                                                                     : BluetoothPower::Off);
-                             return;
-                         }
-                         // A stopped stack or a missing adapter cannot be powered.
-                         // A timeout or another error leaves the state unknown.
-                         const auto type = reply.error().type();
-                         answer(type == QDBusError::ServiceUnknown
-                                                || type == QDBusError::UnknownObject
-                                        ? BluetoothPower::Off
-                                        : BluetoothPower::Unknown);
+                         answer(adapterPower(reply));
                      });
 }
 

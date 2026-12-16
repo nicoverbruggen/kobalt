@@ -1361,6 +1361,8 @@ void EngineDocument::releaseRetired()
         full_.reset();
     if (building_ && !fullDocumentStarted())
         building_.reset();
+    if (resized_ && resizedKey_ != fullDocumentKey(settingsState()))
+        resized_.reset();
 }
 
 bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, QSize size,

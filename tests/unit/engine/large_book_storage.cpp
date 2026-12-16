@@ -20,6 +20,8 @@ using namespace kobalt;
 namespace kobalt {
 struct ReaderLocationProbe
 {
+    static bool keptForResize(const EngineDocument &model) { return bool(model.resized_); }
+
     static Engine::FullDocument refuseBuildThread(EngineDocument &model)
     {
         return model.prepareFullDocumentWith({}, false, [](QThread *) { });
@@ -336,6 +338,18 @@ int main(int argc, char **argv)
             require(!model.fullDocumentFailed() && !model.fullDocumentMemoryLimited()
                             && model.fullDocumentReady(),
                     "Normal book control must complete without marking failure");
+            require(model.setChapterMode(false, {}, {})
+                            && model.setChapterMode(true, {}, { 800, 600 }),
+                    "Cannot rotate the whole book back into chapter mode");
+            model.releaseRetired();
+            require(ReaderLocationProbe::keptForResize(model),
+                    "Idle cleanup must keep a matching whole book for rotation");
+            require(model.applyAppearance(
+                            appearance::Patch({ { "font_pixels", model.fontSize() + 2 } })),
+                    "Cannot edit the rotated chapter");
+            model.releaseRetired();
+            require(!ReaderLocationProbe::keptForResize(model),
+                    "A font edit must release the old whole book before the next build");
         }
     }
 

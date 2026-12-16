@@ -23,6 +23,7 @@
 #include <lvimg.h>
 #include <lvdrawbuf.h>
 #include <lvfntman.h>
+#include <lvrend.h>
 #include "engine/blaze/extensions/lvbionic.h"
 #include <QCryptographicHash>
 #include <QColor>
@@ -3657,9 +3658,13 @@ int main(int argc, char **argv)
                 qPrintable(error));
         require(restored.weight() == alternateWeight && hash(restored.image(0)) == medium,
                 "Variable weight was lost on reopening");
+        const int restoredWeight = LVRendGetBaseFontWeight();
         require(variable.setWeight(normalWeight) && hash(variable.image(0)) != medium,
                 "Light variable weight did not render");
-        require(hash(restored.image(0)) == medium && hash(css.image(0)) == hash(styledPage),
+        require(LVRendGetBaseFontWeight() != restoredWeight && hash(restored.image(0)) == medium
+                        && LVRendGetBaseFontWeight() == restoredWeight,
+                "A page cache hit did not restore the document's variable weight");
+        require(hash(css.image(0)) == hash(styledPage),
                 "Variable preview changed another model's weight");
         require(variable.setWeight(normalWeight) && hash(variable.image(0)) == normal,
                 "Variable weight did not restore the original page");
@@ -3689,7 +3694,8 @@ int main(int argc, char **argv)
                     "Manual optical size was rejected");
             require(restored.open(styledBytes, variable.viewport(), variable.state(), &error),
                     qPrintable(error));
-            require(restored.opticalSize() == points, "Manual optical size was lost on reopening");
+            require(restored.opticalSize() == points && LVRendGetFontOpticalSize() == points,
+                    "Manual optical size was lost on reopening");
             require(!variable.setOpticalSize(points + 0.5),
                     "Optical size accepted a fractional point");
         } else

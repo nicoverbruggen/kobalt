@@ -1044,17 +1044,25 @@ void EngineDocument::activateFastShaping() const
     koblazeSetPlainJoiner(fast);
 }
 
+void EngineDocument::configureFontParameters(const FontWeightAxis &axis,
+                                             const FontOpticalSizeAxis &optical)
+{
+    // Resolve the axes once per appearance. Looking up the family for every
+    // page would normalize font names even on a page cache hit.
+    renderOpticalSize_ = optical.available() ? opticalSize_ : 0;
+    renderWeight_ = axis.available() ? (bionic_ == "off" ? axisWeight_ : axis.defaultValue) : 400;
+    if (normalizeLightWeights_ && axis.available())
+        renderWeight_ = qMax(renderWeight_, qMin(400, axis.maximum));
+    activateFontParameters();
+}
+
 void EngineDocument::activateFontParameters() const
 {
     activateFastShaping();
-    const auto axis = weightAxis();
     // CREngine shares font parameters across documents. Restore this document's
     // values before layout or drawing so previews cannot change another book.
-    LVRendSetFontOpticalSize(opticalSizeAxis().available() ? opticalSize_ : 0);
-    int baseWeight = axis.available() ? (bionic_ == "off" ? axisWeight_ : axis.defaultValue) : 400;
-    if (normalizeLightWeights_ && axis.available())
-        baseWeight = qMax(baseWeight, qMin(400, axis.maximum));
-    LVRendSetBaseFontWeight(baseWeight);
+    LVRendSetFontOpticalSize(renderOpticalSize_);
+    LVRendSetBaseFontWeight(renderWeight_);
 }
 
 void EngineDocument::configure(QSize size, const QJsonObject &settings)
@@ -1163,7 +1171,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     const auto optical = opticalSizeAxis();
     const double savedOptical = saved.value("font_optical_size").toDouble();
     opticalSize_ = normalizedOpticalSize(optical, savedOptical);
-    activateFontParameters();
+    configureFontParameters(axis, optical);
     chapterStartsSpread_ = saved.value("chapter_starts_spread").toBool(false);
     twoColumnsLandscape_ = saved.value("two_columns_landscape").toBool(false);
     columns_ = twoColumnsLandscape_ ? (size.width() > size.height() ? 2 : 1)
@@ -1737,7 +1745,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     document->setKoblazeDropBlankPages(normalizeBlankPages_);
 #endif
     normalizeBodyFontSize_ = normalizeBodyFontSize;
-    activateFontParameters();
+    configureFontParameters(axis, optical);
     hideNonlinearFragments_ = hideNonlinear;
     normalizeTextColors_ = normalizeTextColors;
     inpageFootnotes_ = inpageFootnotes;

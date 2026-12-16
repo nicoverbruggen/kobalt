@@ -872,7 +872,10 @@ private:
     bool skipOpeningIndent_ = true;
     int margin_ = defaultMarginPixels(), topMargin_ = defaultVerticalMarginPixels(margin_),
         bottomMargin_ = defaultVerticalMarginPixels(margin_);
+    void configureFontParameters(const FontWeightAxis &axis, const FontOpticalSizeAxis &optical);
     void activateFontParameters() const;
+    int renderWeight_ = 400;
+    float renderOpticalSize_ = 0;
     // Capped at the measured crossover; no full-book text allocation is needed.
     static constexpr int fastShapingMinimum = 250000;
     int shapingText_ = 0;

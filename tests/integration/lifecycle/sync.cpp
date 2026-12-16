@@ -6,38 +6,109 @@
 
 using namespace lifecycle;
 
-// Checks that missing, unusable and manual-only accounts never sync while reading, the toolbar Sync button and the Sync mode sheet.
+// Hiding KOSync cancels an outstanding periodic check without signing out.
+static void hideDuringSync(ReaderFixture &host, KosyncHttpState &http, qint64 &clock)
+{
+    QNetworkReply::NetworkError outcome = QNetworkReply::NoError;
+    Canvas canvas(host.window(), nativeSize);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(host.window()->readyForPresentation());
+    const auto turn = [&](int direction) {
+        clock += 61 * 60000;
+        QVERIFY(host.session()->turn(direction));
+        QTRY_VERIFY(!host.session()->busy());
+    };
+    const auto hide = [&](bool hidden) {
+        auto *panel = openSettings(host, "settingsSystem");
+        QVERIFY(panel);
+        auto *features = panel->findChild<QAbstractButton *>("settingsDisabledFeatures");
+        QVERIFY(features && features->isEnabled());
+        features->click();
+        auto *window = host.window();
+        auto *option = window->findChild<QCheckBox *>("settingsDisableFeature_disable_kosync");
+        QVERIFY(option && option->isEnabled());
+        QCOMPARE(option->isChecked(), !hidden);
+        option->click();
+        auto *done = window->findChild<QPushButton *>("settingsDisabledFeaturesDone");
+        auto *tab = panel->findChild<QPushButton *>("settingsKosync");
+        auto *close = panel->findChild<QPushButton *>("settingsClose");
+        QVERIFY(done && tab && close);
+        done->click();
+        QCOMPARE(tab->isHidden(), hidden);
+        close->click();
+        QTRY_VERIFY(panel->isHidden() && !host.session()->busy());
+        QTRY_VERIFY(!window->automation().closeGuardActive());
+        QTRY_VERIFY(!window->findChild<QWidget *>("settingsDisabledFeaturesPopup"));
+    };
+    // The first presented page starts the interval without a request.
+    QVERIFY(host.session()->turn(1));
+    QTRY_VERIFY(!host.session()->busy());
+    QCOMPARE(http.requests, 0);
+    http.hold = true;
+    turn(-1);
+    QTRY_COMPARE(http.held.size(), 1);
+    auto reply = http.held.takeFirst();
+    QVERIFY(reply && !reply->isFinished());
+    QObject::connect(reply, &QNetworkReply::finished, &canvas,
+                     [reply, &outcome] { outcome = reply->error(); });
+    hide(true);
+    if (QTest::currentTestFailed())
+        return;
+    QTRY_COMPARE(outcome, QNetworkReply::OperationCanceledError);
+    http.hold = false;
+    turn(1);
+    QCOMPARE(http.requests, 1);
+    QCOMPARE(http.uploads, 0);
+    QVERIFY(!host.window()->findChild<QWidget *>("kosyncChoice"));
+    QVERIFY(kosync::Client(testPaths().syncAccount()).signedIn());
+    hide(false);
+    if (QTest::currentTestFailed())
+        return;
+    auto *panel = openSettings(host, "settingsKosync");
+    QVERIFY(panel);
+    auto *sync = panel->findChild<QPushButton *>("kosyncNow");
+    QVERIFY(sync && sync->isEnabled());
+    sync->click();
+    QTRY_COMPARE(http.uploads, 1);
+    QCOMPARE(http.requests, 3);
+}
+
+// Check account availability, the toolbar Sync button and the Sync mode sheet.
 void ReaderLifecycleTests::kosyncAccountGating_data()
 {
     QTest::addColumn<QString>("account");
-    for (const auto *name :
-         { "missing", "signed-out", "not-authenticated", "malformed", "future-account",
-           "automatic-off", "logout", "feature-disabled", "feature-disabled-manual" })
+    for (const auto *name : { "missing", "signed-out", "not-authenticated", "malformed",
+                              "future-account", "automatic-off", "logout", "feature-disabled",
+                              "feature-disabled-manual", "hide-during-sync" })
         QTest::newRow(name) << QString::fromLatin1(name);
 }
 
 void ReaderLifecycleTests::kosyncAccountGating()
 {
     QFETCH(QString, account);
+    const bool hideDuringRequest = account == "hide-during-sync";
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
     QSignalSpy attempts(&server, &QTcpServer::newConnection);
     const auto paths = testPaths();
     if (account != "missing") {
         const bool authenticated = account == "automatic-off" || account == "logout"
-                || account.startsWith("feature-disabled");
-        QVERIFY(storage::writeJson(
-                paths.syncAccount(),
-                { { "schema", account == "future-account" ? 2 : 1 },
-                  { "server", QString("https://127.0.0.1:%1").arg(server.serverPort()) },
-                  { "username", account == "signed-out" ? QString() : QStringLiteral("reader") },
-                  { "key",
-                    authenticated                    ? QString(32, 'a')
-                            : account == "malformed" ? QStringLiteral("invalid")
-                                                     : QString() },
-                  { "device_id", "test-device" },
-                  { "automatic",
-                    account != "automatic-off" && account != "feature-disabled-manual" } }));
+                || account.startsWith("feature-disabled") || hideDuringRequest;
+        QJsonObject data{
+            { "schema", account == "future-account" ? 2 : 1 },
+            { "server", QString("https://127.0.0.1:%1").arg(server.serverPort()) },
+            { "username", account == "signed-out" ? QString() : QStringLiteral("reader") },
+            { "key",
+              authenticated                    ? QString(32, 'a')
+                      : account == "malformed" ? QStringLiteral("invalid")
+                                               : QString() },
+            { "device_id", "test-device" },
+            { "automatic", account != "automatic-off" && account != "feature-disabled-manual" }
+        };
+        if (hideDuringRequest)
+            data["sync_on_open"] = false;
+        QVERIFY(storage::writeJson(paths.syncAccount(), data));
     }
     if (account.startsWith("feature-disabled"))
         QVERIFY(storage::writeJson(paths.preferences(), { { "disable_kosync", true } }));
@@ -49,16 +120,17 @@ void ReaderLifecycleTests::kosyncAccountGating()
     auto network = std::make_shared<SyncNetworkState>();
     auto http = std::make_shared<KosyncHttpState>();
     int factories = 0;
-    qint64 clock = 0;
+    qint64 clock = hideDuringRequest ? 2 * 60 * 60000 : 0;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.integrations.syncNetwork = [&] {
-            ++factories;
-            return std::make_unique<TestSyncNetwork>(network);
-        };
+        if (!hideDuringRequest)
+            services.integrations.syncNetwork = [&] {
+                ++factories;
+                return std::make_unique<TestSyncNetwork>(network);
+            };
         services.lifecycle.monotonicMilliseconds = [&] { return clock; };
-        if (account == "logout")
+        if (account == "logout" || hideDuringRequest)
             services.integrations.kosyncHttp = [http] {
                 return std::make_unique<KosyncHttp>(http);
             };
@@ -69,6 +141,8 @@ void ReaderLifecycleTests::kosyncAccountGating()
     auto *manual = host.window()->findChild<QPushButton *>("readingMenuKosyncManual");
     QVERIFY(manual);
     QCOMPARE(!manual->isHidden(), account == "automatic-off");
+    if (hideDuringRequest)
+        return hideDuringSync(host, *http, clock);
     if (account == "logout") {
         network->connected = true;
         http->discoveryPage = "<title>Grimmory</title>";
@@ -867,7 +941,7 @@ void ReaderLifecycleTests::kosyncManualToolbar()
     QVERIFY(!kosync::Client(paths.syncAccount()).manualExplanation());
 }
 
-// The reader sends the book's file name and title only while Send document metadata is checked.
+// Check the device label, document matching and metadata consent on the actual uploads.
 void ReaderLifecycleTests::kosyncMetadata()
 {
     auto paths = testPaths();
@@ -892,22 +966,74 @@ void ReaderLifecycleTests::kosyncMetadata()
     canvas.show();
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     QTRY_VERIFY(!host.session()->busy());
-    host.window()->findChild<QPushButton *>("readingMenuSettings")->click();
-    host.window()->findChild<QPushButton *>("settingsKosync")->click();
-    auto *checkbox = host.window()->findChild<QCheckBox *>("kosyncMetadata");
+    auto *settings = openSettings(host, "settingsKosync");
+    QVERIFY(settings);
+    auto *sync = settings->findChild<QPushButton *>("kosyncNow");
+    QVERIFY(sync && sync->isEnabled());
+    auto *checkbox = settings->findChild<QCheckBox *>("kosyncMetadata");
     QVERIFY(checkbox && checkbox->isChecked());
-    host.window()->findChild<QPushButton *>("kosyncNow")->click();
+    auto *device =
+            dynamic_cast<ui::CaptionButton *>(settings->findChild<QWidget *>("kosyncDeviceName"));
+    QVERIFY(device);
+    const auto defaultName = device->caption();
+    QVERIFY(!defaultName.isEmpty());
+    const auto rename = [&](const QString &name) {
+        device->click();
+        QPointer<QLineEdit> input = host.window()->findChild<QLineEdit *>("kosyncInput");
+        auto *save = host.window()->findChild<QPushButton *>("kosyncEditSave");
+        QVERIFY(input && save);
+        input->setText(name);
+        save->click();
+        QTRY_VERIFY(!input);
+        QCOMPARE(device->caption(), name.isEmpty() ? defaultName : name);
+        QCOMPARE(kosync::Client(paths.syncAccount()).customDeviceName(), name);
+    };
+    const QString customName = "Travel reader";
+    rename(customName);
+    if (QTest::currentTestFailed())
+        return;
+    sync->click();
     QTRY_COMPARE(http->uploads, 1);
+    QCOMPARE(http->lastUpload.value("device").toString(), customName);
+    QCOMPARE(http->lastUpload.value("device_id").toString(), QString("fixture"));
+    const auto document = http->lastUpload.value("document").toString();
+    QVERIFY(!document.isEmpty());
+    QCOMPARE(document, QString::fromLatin1(host.session()->syncDigest()));
     const auto metadata = http->lastUpload.value("metadata").toObject();
     QCOMPARE(metadata.value("filename").toString(), QFileInfo(textBook).fileName());
     QVERIFY(!host.session()->title().isEmpty());
     QCOMPARE(metadata.value("title").toString(), host.session()->title().trimmed());
-    // Unchecking saves the choice through the reader's own handler. The
-    // checkbox is disabled until the sync has finished.
+    // The completed sync notice still blocks a new request until it closes.
+    QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
     QTRY_VERIFY(checkbox->isEnabled());
     checkbox->click();
     QVERIFY(!checkbox->isChecked());
     QCOMPARE(storage::readJson(paths.syncAccount()).value("send_metadata").toBool(true), false);
+    rename({});
+    if (QTest::currentTestFailed())
+        return;
+    QTRY_VERIFY(sync->isEnabled());
+    sync->click();
+    QTRY_COMPARE(http->uploads, 2);
+    QCOMPARE(http->lastUpload.value("document").toString(), document);
+    QCOMPARE(http->lastUpload.value("device").toString(), defaultName);
+    QCOMPARE(http->lastUpload.value("device_id").toString(), QString("fixture"));
+    QVERIFY(!http->lastUpload.contains("metadata"));
+    QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
+    auto *matching = settings->findChild<QPushButton *>("kosyncMatching");
+    QVERIFY(matching && matching->isEnabled());
+    matching->click();
+    auto *filename = host.window()->findChild<QAbstractButton *>("kosyncFilename");
+    QVERIFY(filename && !filename->isChecked());
+    filename->click();
+    QVERIFY(kosync::Client(paths.syncAccount()).filenameMatching());
+    const auto digest = QString::fromLatin1(host.session()->syncFilenameDigest());
+    QVERIFY(!digest.isEmpty() && digest != document);
+    QTRY_VERIFY(sync->isEnabled());
+    sync->click();
+    QTRY_COMPARE(http->uploads, 3);
+    QCOMPARE(http->lastUpload.value("document").toString(), digest);
+    QVERIFY(!http->lastUpload.contains("metadata"));
 }
 
 void ReaderLifecycleTests::kosyncMissingProgress_data()

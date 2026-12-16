@@ -887,6 +887,7 @@ private:
     QJsonObject desired;
     int desiredChapterMode = -1;
     bool fullDocumentPending_ = false;
+    bool adoptingFullDocument_ = false;
     QJsonObject temporaryAppearance;
     appearance::SavedInput originalAppearance;
     QSize desiredSize;

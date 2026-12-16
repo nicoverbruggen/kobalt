@@ -371,6 +371,7 @@ void ReaderSession::open(OpenRequest request, std::function<void(OpeningResult)>
                          OpeningProgress progress, std::function<void(QImage)> coverReady,
                          std::function<void()> reusing)
 {
+    adoptingFullDocument_ = false;
     openingPipeline.open(std::move(request), std::move(finished), std::move(progress),
                          std::move(coverReady), std::move(reusing));
 }
@@ -526,7 +527,9 @@ void ReaderSession::showFullDocument(quint64 job)
 {
     if (!scheduler.current(job))
         return;
-    fullDocumentPending_ = true;
+    // A layout can finish after switching to Faster. Keep its time, but
+    // only Hybrid should adopt it on the next turn.
+    fullDocumentPending_ = renderingMode::countsInBackground();
     // The layout took this long. The next turn shows it, maybe much later.
     if (layoutReadyMilliseconds_ < 0 && layoutClock_.isValid())
         layoutReadyMilliseconds_ = layoutClock_.elapsed();
@@ -589,6 +592,12 @@ void ReaderSession::requestAppearance(const appearance::Requested &settings, QSi
     const int previousMode = desiredChapterMode >= 0
             ? desiredChapterMode
             : (frame.state.contains("book_fraction") ? 1 : 0);
+    if (chapterMode >= 0) {
+        // Switching back from Faster to Hybrid can reuse a prepared layout.
+        // A reflow below cancels the switch if the layout changes.
+        fullDocumentPending_ =
+                chapterMode == hybridChapterMode && frame.state.value("whole_book_ready").toBool();
+    }
     // Hybrid rendering: another appearance or page size goes back to the
     // chapter, which is quick, and the whole book follows in the background.
     // The same appearance keeps what is shown. An automatic Hybrid edit
@@ -601,9 +610,12 @@ void ReaderSession::requestAppearance(const appearance::Requested &settings, QSi
     else if (chapterMode == hybridChapterMode
              || (chapterMode < 0 && renderingMode::countsInBackground()))
         chapterMode = next != desired || resized ? 1 : -1;
-    if (chapterMode >= 0)
-        fullDocumentPending_ = false;
-    const bool modeChanged = chapterMode >= 0 && chapterMode != previousMode;
+    // A publisher page label refresh can start adopting the whole book in
+    // the same Settings save that selects Faster. The displayed chapter
+    // no longer tells us which layout the worker will return.
+    const bool modeChanged = chapterMode >= 0
+            && (chapterMode != previousMode
+                || (chapterMode == 1 && desiredChapterMode < 0 && adoptingFullDocument_));
     if (next != desired || resized || modeChanged) {
         if (chapterMode >= 0)
             desiredChapterMode = chapterMode;
@@ -1629,6 +1641,8 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
     const bool keepLayout = navigation.keepLayout && !navigation.anchor.isEmpty();
     const bool swapToFull =
             !keepLayout && std::exchange(fullDocumentPending_, false) && desiredChapterMode < 0;
+    if (swapToFull)
+        adoptingFullDocument_ = true;
     // A ready notification is only a try. Keep it local to this job until
     // adoption succeeds, so a superseded try cannot request a full load.
     RenderLayout layout{ desired, desiredSize, desiredChapterMode, swapToFull,
@@ -1787,6 +1801,7 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
                         // Explicit mode is pending intent, not the mode of
                         // completed frames. Later requests use that frame.
                         guard->desiredChapterMode = -1;
+                        guard->adoptingFullDocument_ = false;
                         if (diagnosticsActive())
                             diagnostic("frame-ready",
                                        { { "render_id", double(job) }, { "page", guard->page() } },

@@ -47,6 +47,8 @@ struct ReaderLocationProbe
 
     static bool pending(const ReaderSession &reader) { return reader.fullDocumentPending_; }
 
+    static bool timed(const ReaderSession &reader) { return reader.layoutReadyMilliseconds_ >= 0; }
+
     // Deliver the single-shot timeout without waiting for wall time.
     static void expirePagination(ReaderSession &reader)
     {
@@ -1642,12 +1644,14 @@ int run(int argc, char **argv)
             Replace,
             Cancel,
             Rotate,
-            RetryJump
+            RetryJump,
+            Faster,
+            FasterDuringAdoption
         };
         for (const auto scenario :
              { Handoff::Stale, Handoff::Supersede, Handoff::Refuse, Handoff::Edit, Handoff::Jump,
                Handoff::Reverse, Handoff::Replace, Handoff::Cancel, Handoff::Rotate,
-               Handoff::RetryJump }) {
+               Handoff::RetryJump, Handoff::Faster, Handoff::FasterDuringAdoption }) {
             const bool prepared = scenario != Handoff::Stale;
             const bool buffered = scenario == Handoff::Reverse || scenario == Handoff::Replace
                     || scenario == Handoff::Cancel;
@@ -1665,7 +1669,7 @@ int run(int argc, char **argv)
             auto access = std::make_shared<SourceLease>();
             const int quiet = renderingMode::buildQuietMilliseconds();
             renderingMode::setBuildQuietMilliseconds(0);
-            renderingMode::setOverride(prepared ? 2 : 1);
+            renderingMode::setOverride(2);
             fast->open({ path,
                          path,
                          QSize(758, 900),
@@ -1730,7 +1734,37 @@ int run(int argc, char **argv)
                 if (!ReaderLocationProbe::pending(*fast))
                     ready.exec();
                 poll.stop();
-                if (scenario == Handoff::Refuse) {
+                if (scenario == Handoff::FasterDuringAdoption) {
+                    require(fast->go(0), "Cannot start a jump with a prepared layout");
+                    renderingMode::setOverride(1);
+                    fast->requestAppearance(fast->displayedAppearance().settings, {}, 1);
+                    rendered.exec();
+                    require(fast->error().isEmpty() && fast->state().contains("book_fraction"),
+                            "Choosing Faster must cancel an unpublished switch to the whole book");
+                    require(fast->go(0), "Cannot jump within Faster");
+                    const auto revision = ReaderLocationProbe::revision(*fast);
+                    fast->requestAppearance(fast->displayedAppearance().settings, {}, 1);
+                    require(ReaderLocationProbe::revision(*fast) == revision,
+                            "Keeping Faster must not supersede a chapter jump");
+                    rendered.exec();
+                } else if (scenario == Handoff::Faster) {
+                    renderingMode::setOverride(1);
+                    fast->requestAppearance(fast->displayedAppearance().settings, {}, 1);
+                    readPage(1);
+                    require(fast->state().contains("book_fraction"),
+                            "Choosing Faster must cancel the pending switch to the whole book");
+                    // Idle estimates can report the same prepared layout again after a turn.
+                    ReaderLocationProbe::offer(*fast, ReaderLocationProbe::revision(*fast));
+                    readPage(1);
+                    require(fast->state().contains("book_fraction"),
+                            "An estimate must not switch Faster to the whole book");
+                    renderingMode::setOverride(2);
+                    fast->requestAppearance(fast->displayedAppearance().settings, {},
+                                            ReaderSession::hybridChapterMode);
+                    readPage(1);
+                    require(!fast->state().contains("book_fraction"),
+                            "Returning to Hybrid must allow the prepared layout on the next turn");
+                } else if (scenario == Handoff::Refuse) {
                     QEventLoop damaged;
                     kobalt::qt::invoke(
                             engineWorker(),
@@ -1869,7 +1903,19 @@ int run(int argc, char **argv)
             } else {
                 // Superseding the first frame after a stale ready notification
                 // must not force a synchronous whole-book load.
+                require(!fast->state().value("whole_book_ready").toBool()
+                                && !ReaderLocationProbe::pending(*fast),
+                        "The stale notification needs a chapter without a prepared layout");
+                // If the first notification arrives in Faster, Book status still needs
+                // the completion time when the reader returns to Hybrid.
+                renderingMode::setOverride(1);
                 ReaderLocationProbe::offer(*fast, ReaderLocationProbe::revision(*fast));
+                require(ReaderLocationProbe::timed(*fast) && !ReaderLocationProbe::pending(*fast),
+                        "Faster must stop the layout clock without scheduling a switch");
+                renderingMode::setOverride(2);
+                ReaderLocationProbe::offer(*fast, ReaderLocationProbe::revision(*fast));
+                require(ReaderLocationProbe::pending(*fast),
+                        "Hybrid must receive the stale notification before the jump");
                 require(fast->go(0) && fast->goTo(fast->chapters().first().position),
                         "Cannot supersede the stale-ready frame");
                 rendered.exec();

@@ -110,11 +110,12 @@ double BatteryTracker::discharge(const Sample &sample, bool continuous)
     if (loss && lowCharge.valid())
         lowCharge.remaining =
                 qRound64(qMax(0., lowCharge.remaining - loss * lowCharge.full / 100.));
-    // A missing sample does not settle a deficit. Start a new baseline only
-    // if the counter returns below the adjusted minimum or capacity changes.
     if (charge.valid() && (!comparable || charge.remaining < lowCharge.remaining)) {
+        // A lower counter after a gap sets the next minimum but contributes
+        // no drain here. Only a different capacity starts a new baseline.
+        if (!comparable)
+            gaugeLead = qMax(0., gaugeLead);
         lowCharge = charge;
-        gaugeLead = qMax(0., gaugeLead);
     }
     return loss;
 }

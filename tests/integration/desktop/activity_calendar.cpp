@@ -498,6 +498,67 @@ void DesktopTests::activityDelete()
     QVERIFY(fixture.press("activityOverviewTab"));
     QTRY_VERIFY(fixture.visible("activityOverview"));
     QTRY_VERIFY(labelText(fixture, "activityReadingFigure") != hours);
+
+    // Two copies share a path and title. Only the older copy's sessions may be deleted.
+    const auto selectTitle = [&] {
+        if (!fixture.press("activityBooksTab"))
+            return false;
+        if (!QTest::qWaitFor([&] { return fixture.visible("activityBooks"); }))
+            return false;
+        for (int page = 0; page < 6 && fixture.visible("activityBooksPrevious")
+             && fixture.widget("activityBooksPrevious")->isEnabled();
+             ++page)
+            if (!fixture.press("activityBooksPrevious"))
+                return false;
+        for (int page = 0; page < 6; ++page) {
+            for (auto *row : fixture.widget("activityBooks")->findChildren<QPushButton *>())
+                if (row->isVisible() && row->accessibleName() == "Trevelyan's Type Tester")
+                    return fixture.click(row);
+            if (!fixture.press("activityBooksNext"))
+                return false;
+        }
+        return false;
+    };
+    const auto read = [&](ActivityRecords &records) {
+        bool ready = false;
+        ActivityRecordStore store(fixture.paths.directory);
+        store.load({}, activityToday, {}, [&](bool ok, ActivityRecords snapshot) {
+            records = std::move(snapshot);
+            ready = ok;
+        });
+        return QTest::qWaitFor([&] { return ready; });
+    };
+    ActivityRecords before, after;
+    QVERIFY(read(before));
+    const auto older = std::find_if(
+            before.sessions.cbegin(), before.sessions.cend(),
+            [](const ActivitySession &session) { return session.book == "previous-type-tester"; });
+    QVERIFY(older != before.sessions.cend() && older->milliseconds > 0);
+    const auto day = QDateTime::fromMSecsSinceEpoch(older->started).date();
+    QVERIFY(selectTitle());
+    QTRY_VERIFY(fixture.visible("activityCopy2"));
+    QVERIFY(fixture.press("activityCopy2"));
+    QTRY_VERIFY(fixture.visible("activityDeleteBook"));
+    QVERIFY(fixture.press("activityDeleteBook"));
+    QTRY_VERIFY(fixture.visible("activityConfirmDelete"));
+    QVERIFY(fixture.press("activityConfirmDelete"));
+    QTRY_VERIFY(!fixture.visible("activityBookPage"));
+    QVERIFY(fixture.press("activityClose"));
+    QTRY_VERIFY(!fixture.visible("activity"));
+    reopen();
+    QTRY_VERIFY(fixture.visible("activityOverview"));
+    QVERIFY(selectTitle());
+    QTRY_VERIFY(fixture.visible("activityBookPage"));
+    QVERIFY(!fixture.visible("activityCopies") && !fixture.visible("activityDeleteBook"));
+    QVERIFY(read(after));
+    QCOMPARE(after.days.value(day), before.days.value(day) - older->milliseconds);
+    QVERIFY(std::none_of(
+            after.sessions.cbegin(), after.sessions.cend(),
+            [&](const ActivitySession &session) { return session.book == older->book; }));
+    QVERIFY(std::any_of(after.sessions.cbegin(), after.sessions.cend(),
+                        [&](const ActivitySession &session) {
+                            return session.identity == older->identity && session.milliseconds > 0;
+                        }));
 }
 
 void DesktopTests::graphMode_data()

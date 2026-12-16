@@ -103,14 +103,19 @@ double BatteryTracker::discharge(const Sample &sample, bool continuous)
     // Discount fractional drain already counted. If the driver has proved
     // unreliable, also recover any whole-percentage deficit it left behind.
     const auto loss = qMax(0., whole - (unreliableGauge ? gaugeLead : qMax(0., gaugeLead)));
-    gaugeLead = qMax(0., gaugeLead - whole);
+    if (unreliableGauge || gaugeLead > 0.)
+        gaugeLead = qMax(0., gaugeLead - whole);
     // A counter can rebound when it returns. Lower the previous minimum
     // by the drain counted during the gap before accepting a new minimum.
     if (loss && lowCharge.valid())
         lowCharge.remaining =
                 qRound64(qMax(0., lowCharge.remaining - loss * lowCharge.full / 100.));
-    if (charge.valid() && (!comparable || charge.remaining < lowCharge.remaining))
+    // A missing sample does not settle a deficit. Start a new baseline only
+    // if the counter returns below the adjusted minimum or capacity changes.
+    if (charge.valid() && (!comparable || charge.remaining < lowCharge.remaining)) {
         lowCharge = charge;
+        gaugeLead = qMax(0., gaugeLead);
+    }
     return loss;
 }
 

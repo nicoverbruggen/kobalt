@@ -169,6 +169,21 @@ void chargeGauge()
     recovered.observe({ { 79 }, 120000, 120000, State::Reading, 120000, { 790000, 1000000 } });
     recovered.observe({ { 79 }, 180000, 180000, State::Reading, 180000, { 787500, 1000000 } });
     require(recovered.sessionUsage().used() == 1.25, "Discounted the fallback twice");
+    // A missing sample must not erase a shortfall if the counter later stalls.
+    for (const int remaining : { 795000, 799000 }) {
+        Tracker stalled;
+        const Tracker::Charge charge{ remaining, 1000000 };
+        stalled.observe({ { 80 }, 0, 0, State::Reading, 0, { 800000, 1000000 } });
+        stalled.observe({ { 79 }, 1000, 1000, State::Reading, 1000, charge });
+        stalled.observe({ { 79 }, 2000, 2000, State::Reading, 2000 });
+        stalled.observe({ { 79 }, 3000, 3000, State::Reading, 3000, charge });
+        require(qAbs(stalled.sessionUsage().used() - (800000 - remaining) / 10000.) < 1e-8,
+                "A missing reading alone must not trigger drift recovery");
+        stalled.observe({ { 78 }, 4000, 4000, State::Reading, 4000, charge });
+        require(qAbs(stalled.sessionUsage().used() - 2.) < 1e-8, "Lost drift across a gauge gap");
+        stalled.observe({ { 77 }, 5000, 5000, State::Reading, 5000, charge });
+        require(qAbs(stalled.sessionUsage().used() - 3.) < 1e-8, "Replayed recovered drift");
+    }
     Tracker drifting;
     for (int i = 0; i <= 3; ++i) {
         const auto time = i * 1000;

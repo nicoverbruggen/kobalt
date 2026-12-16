@@ -144,6 +144,31 @@ void chargeGauge()
     fallback.observe({ { 81 }, 700, 700, State::Home, 700, { 810000, 1000000 } });
     fallback.observe({ { 81 }, 800, 800, State::Home, 800, { 805000, 1000000 } });
     require(fallback.sessionUsage().used() == 2.5, "Gauge did not recover after plugging in");
+    // The percentage can catch up with the counter while it is missing.
+    for (int level : { 80, 79 }) {
+        Tracker rebound;
+        rebound.observe({ { 80 }, 0, 0, State::Reading, 0, { 800000, 1000000 } });
+        rebound.observe({ { 80 }, 60000, 60000, State::Sleep, 60000, { 795000, 1000000 } });
+        rebound.observe({ { level }, 120000, 61000, State::Reading, 120000 });
+        rebound.observe({ { level }, 180000, 121000, State::Reading, 180000, { 800000, 1000000 } });
+        rebound.observe({ { level }, 240000, 181000, State::Reading, 240000, { 795000, 1000000 } });
+        require(rebound.sessionUsage().used() == (level == 80 ? 0.5 : 1.0),
+                "Counted a rebound twice after a missing charge counter");
+        rebound.observe({ { 79 }, 300000, 241000, State::Reading, 300000, { 790000, 1000000 } });
+        require(rebound.sessionUsage().used() == 1, "Replayed or lost drain after gauge recovery");
+        rebound.observe({ { 79 }, 360000, 301000, State::Reading, 360000, { 787500, 1000000 } });
+        require(rebound.sessionUsage().used() == 1.25, "Lost the first new fractional drop");
+        rebound.observe({ { 79 }, 420000, 361000, State::Reading, 420000 });
+        rebound.observe({ { 79 }, 480000, 421000, State::Reading, 480000, { 948000, 1200000 } });
+        rebound.observe({ { 79 }, 540000, 481000, State::Reading, 540000, { 945000, 1200000 } });
+        require(rebound.sessionUsage().used() == 1.5, "Reused a minimum from a different capacity");
+    }
+    Tracker recovered;
+    recovered.observe({ { 80 }, 0, 0, State::Reading, 0, { 800000, 1000000 } });
+    recovered.observe({ { 79 }, 60000, 60000, State::Reading, 60000 });
+    recovered.observe({ { 79 }, 120000, 120000, State::Reading, 120000, { 790000, 1000000 } });
+    recovered.observe({ { 79 }, 180000, 180000, State::Reading, 180000, { 787500, 1000000 } });
+    require(recovered.sessionUsage().used() == 1.25, "Discounted the fallback twice");
     Tracker drifting;
     for (int i = 0; i <= 3; ++i) {
         const auto time = i * 1000;

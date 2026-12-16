@@ -76,7 +76,7 @@ double BatteryTracker::discharge(const Sample &sample, bool continuous)
         gaugeLead = 0;
         unreliableGauge = false;
         low = valid(s) && !powered(s) ? s.percent : -1;
-        lowCharge = low >= 0 && sample.charge.valid() ? sample.charge.remaining : -1;
+        lowCharge = low >= 0 ? sample.charge : Charge{};
         return 0;
     }
     const int whole = low < 0 ? 0 : qMax(0, low - s.percent);
@@ -84,13 +84,16 @@ double BatteryTracker::discharge(const Sample &sample, bool continuous)
         low = s.percent;
 
     const auto charge = sample.charge;
-    if (!unreliableGauge && charge.valid() && lowCharge >= 0 && charge.full == last.charge.full) {
-        const double loss = 100. * qMax<qint64>(0, lowCharge - charge.remaining) / charge.full;
+    const bool comparable = charge.valid() && lowCharge.valid() && charge.full == lowCharge.full;
+    if (!unreliableGauge && comparable && last.charge.valid()) {
+        const double loss =
+                100. * qMax<qint64>(0, lowCharge.remaining - charge.remaining) / charge.full;
         const double lead = gaugeLead + loss - whole;
         // A stuck counter can miss a series of single-point drops. Check
         // cumulative drift too. Retry a broken gauge after the next baseline.
         if (qAbs(lead) <= 2. && qAbs(loss - whole) <= 2. && (!whole || loss || lead > -1.)) {
-            lowCharge = qMin(lowCharge, charge.remaining);
+            if (loss)
+                lowCharge = charge;
             gaugeLead = lead;
             return loss;
         }
@@ -99,9 +102,15 @@ double BatteryTracker::discharge(const Sample &sample, bool continuous)
 
     // Discount fractional drain already counted. If the driver has proved
     // unreliable, also recover any whole-percentage deficit it left behind.
-    lowCharge = charge.valid() ? charge.remaining : -1;
     const auto loss = qMax(0., whole - (unreliableGauge ? gaugeLead : qMax(0., gaugeLead)));
     gaugeLead = qMax(0., gaugeLead - whole);
+    // A counter can rebound when it returns. Lower the previous minimum
+    // by the drain counted during the gap before accepting a new minimum.
+    if (loss && lowCharge.valid())
+        lowCharge.remaining =
+                qRound64(qMax(0., lowCharge.remaining - loss * lowCharge.full / 100.));
+    if (charge.valid() && (!comparable || charge.remaining < lowCharge.remaining))
+        lowCharge = charge;
     return loss;
 }
 

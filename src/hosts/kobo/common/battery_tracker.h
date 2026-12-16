@@ -76,7 +76,7 @@ private:
 
     qint64 dropStartUtc = -1, observedUntil = -1;
     int low = -1;
-    qint64 lowCharge = -1;
+    Charge lowCharge;
     double gaugeLead = 0;
     bool unreliableGauge = false;
     double discharge(const Sample &sample, bool continuous);

@@ -449,9 +449,18 @@ void DesktopTests::desktopControls()
     auto *rotate = fixture.window.findChild<QAction *>("desktopRotateDevice");
     auto *toolbar = fixture.window.findChild<QAction *>("desktopShowToolbar");
     QVERIFY(resolution && rotate && toolbar);
+    auto *dpiMenu = fixture.window.findChild<QMenu *>("desktopResolutionMenu");
+    QVERIFY(dpiMenu);
+    QCOMPARE(dpiMenu->actions().size(), resolution->count());
     const auto original = fixture.state();
     for (int index : { 0, 2, 1 }) {
-        resolution->setCurrentIndex(index);
+        if (index == 0)
+            dpiMenu->actions().at(index)->trigger();
+        else
+            resolution->setCurrentIndex(index);
+        QCOMPARE(resolution->currentIndex(), index);
+        for (auto *action : dpiMenu->actions())
+            QCOMPARE(action->isChecked(), action->data().toInt() == index);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QCOMPARE(fixture.state().value("position"), original.value("position"));
         QCOMPARE(fixture.state().value("pages"), original.value("pages"));
@@ -470,9 +479,18 @@ void DesktopTests::desktopControls()
     toolbar->trigger();
     QTRY_VERIFY(fixture.window.findChild<QWidget *>("desktopPreviewToolbar")->isVisible());
     auto *screen = fixture.window.findChild<QComboBox *>("desktopScreenPicker");
+    auto *deviceMenu = fixture.window.findChild<QMenu *>("desktopDeviceMenu");
+    QVERIFY(screen && deviceMenu);
+    QCOMPARE(deviceMenu->actions().size(), screen->count());
     QVERIFY(fixture.buildAppearance());
     for (int preset : { 3, 1 }) {
-        screen->setCurrentIndex(preset);
+        if (preset == 3)
+            deviceMenu->actions().at(preset)->trigger();
+        else
+            screen->setCurrentIndex(preset);
+        QCOMPARE(screen->currentIndex(), preset);
+        for (auto *action : deviceMenu->actions())
+            QCOMPARE(action->isChecked(), action->data().toInt() == preset);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         auto *phoneCard = fixture.widget("headerFooterPreset_phone");
         QVERIFY(phoneCard);

@@ -1,6 +1,7 @@
 #include "ui/controls/text.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/buttons/button.h"
+#include "ui/controls/options/described_option.h"
 #include "suite.h"
 #include "app/reader/settings/pages/zen_page.h"
 
@@ -119,6 +120,45 @@ void DesktopTests::settingsDebugMode()
     QTRY_VERIFY(!static_cast<ui::CaptionButton *>(fixture.widget("settingsDebugStorage"))
                          ->caption()
                          .isEmpty());
+
+    // The desktop host simulates firmware 4 turning Wi-Fi on before Bluetooth.
+    const auto chooseHost = [&](SimulatedRadios host) {
+        const auto row = QByteArray("settingsDebugRadioHost") + QByteArray::number(int(host));
+        return revealSettingsOption(fixture, "settingsDebugRadioHost")
+                && fixture.press("settingsDebugRadioHost")
+                && QTest::qWaitFor([&] { return fixture.widget(row.constData()); })
+                && fixture.reveal(fixture.widget(row.constData())) && fixture.press(row.constData())
+                && QTest::qWaitFor([&] { return !fixture.visible("settingsDebugRadioHosts"); });
+    };
+    QVERIFY(!fixture.visible("settingsConnections"));
+    QVERIFY(chooseHost(SimulatedRadios::Kobo4));
+    QTRY_VERIFY(fixture.visible("settingsConnections"));
+    QVERIFY(fixture.press("settingsConnections"));
+    QTRY_VERIFY(fixture.visible("connectionsBluetooth"));
+    auto *wifi = dynamic_cast<ui::DescribedOption *>(fixture.widget("connectionsWifi"));
+    auto *bluetooth = dynamic_cast<ui::DescribedOption *>(fixture.widget("connectionsBluetooth"));
+    QVERIFY(wifi && wifi->isChecked() && bluetooth && !bluetooth->isChecked());
+    QVERIFY(fixture.click(wifi));
+    QVERIFY(wifi->busy() && !wifi->isChecked());
+    QVERIFY(fixture.click(wifi));
+    QTRY_VERIFY(!wifi->busy() && !wifi->isChecked());
+    QCOMPARE(bluetooth->descriptionText(), strings::get("connections.bluetooth_turns_on_wifi"));
+    QVERIFY(fixture.click(bluetooth));
+    QVERIFY(wifi->busy() && bluetooth->busy());
+    QTRY_VERIFY(!wifi->busy() && wifi->isChecked());
+    QTRY_VERIFY(!bluetooth->busy() && bluetooth->isChecked());
+    QCOMPARE(wifi->descriptionText(), strings::get("connections.wifi_connected"));
+    QCOMPARE(bluetooth->descriptionText(), strings::get("connections.bluetooth_not_connected"));
+    QVERIFY(fixture.press("connectionsClose"));
+    QTRY_VERIFY(!fixture.widget("connectionsSheet"));
+    QVERIFY(chooseHost(SimulatedRadios::Kobo4WithoutBluetooth));
+    QVERIFY(fixture.press("settingsConnections"));
+    QTRY_VERIFY(fixture.visible("connectionsWifi"));
+    QVERIFY(!fixture.visible("connectionsBluetooth"));
+    QVERIFY(fixture.press("connectionsClose"));
+    QTRY_VERIFY(!fixture.widget("connectionsSheet"));
+    QVERIFY(chooseHost(SimulatedRadios::None));
+    QTRY_VERIFY(!fixture.visible("settingsConnections"));
     QVERIFY(closeSettings());
     QTRY_VERIFY(storage::readJson(fixture.paths.preferences()).value("debug_mode").toBool(false));
     QCOMPARE(storage::readJson(fixture.paths.preferences())
@@ -132,7 +172,15 @@ void DesktopTests::settingsDebugMode()
                      && fields.contains("headerFooterField_page_turn_time"),
              qPrintable(fields.join(", ")));
 
-    // Evicting the book cache asks first, then closes the book.
+    // Cancelling and evicting one book must both spare the other preview.
+    const auto preview = fixture.paths.previews() + "/" + QString(64, 'a') + ".preview";
+    const auto unrelated = fixture.paths.previews() + "/keep.preview";
+    QVERIFY(QDir().mkpath(fixture.paths.previews()));
+    for (const auto &file : { preview, unrelated }) {
+        QFile tile(file);
+        QVERIFY(tile.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+        QCOMPARE(tile.write("tile"), qint64(4));
+    }
     QVERIFY(openSettings());
     QVERIFY(fixture.press("settingsDebug"));
     QTRY_VERIFY(fixture.visible("settingsDebugEvictCache"));
@@ -144,6 +192,7 @@ void DesktopTests::settingsDebugMode()
     QVERIFY(fixture.press("cacheEvictionCancel"));
     QTRY_VERIFY(!fixture.widget("cacheEviction"));
     QVERIFY(fixture.window.readerWindow());
+    QVERIFY(QFileInfo::exists(preview));
     QVERIFY(fixture.press("settingsDebugEvictCache"));
     QTRY_VERIFY(fixture.visible("cacheEviction"));
     auto *thisBook = qobject_cast<QLabel *>(fixture.widget("cacheEvictionPrompt"));
@@ -156,6 +205,31 @@ void DesktopTests::settingsDebugMode()
     QTRY_VERIFY(fixture.visible("cacheEviction"));
     QVERIFY(fixture.press("cacheEvictionConfirm"));
     QTRY_VERIFY_WITH_TIMEOUT(!fixture.window.readerWindow(), 30000);
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(fixture.readingReady());
+    QVERIFY(QFileInfo::exists(preview));
+    openPrologueBody(fixture);
+    const auto position = fixture.state().value("position");
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page && fixture.click(page, page->bookmarkCorner().center()));
+    QTRY_VERIFY(fixture.state().value("bookmarked").toBool());
+    QVERIFY(openSettings());
+    QVERIFY(fixture.press("settingsDebug"));
+    QTRY_VERIFY(fixture.visible("settingsDebugClearCaches"));
+    QVERIFY(fixture.press("settingsDebugClearCaches"));
+    QTRY_VERIFY(fixture.visible("cacheEvictionConfirm"));
+    QVERIFY(fixture.press("cacheEvictionConfirm"));
+    QTRY_VERIFY(fixture.window.idle());
+    QTRY_VERIFY(!QFileInfo::exists(preview));
+    QVERIFY(QFileInfo::exists(unrelated));
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 3);
+    QTRY_VERIFY(fixture.readingReady());
+    QCOMPARE(fixture.state().value("position"), position);
+    QTRY_VERIFY(fixture.state().value("bookmarked").toBool());
+    QVERIFY(storage::readJson(fixture.paths.preferences()).value("debug_mode").toBool());
 }
 
 void DesktopTests::settingsFeatures()

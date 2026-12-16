@@ -2,6 +2,8 @@
 #include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
 #include "app/reader/settings/pages/zen_page.h"
+#include "app/reader/settings/settings_panel.h"
+#include <QStackedWidget>
 
 #include "fixture.h"
 
@@ -100,6 +102,20 @@ void DesktopTests::settingsSearch()
     QVERIFY(fixture.press("settingsSearchResult0"));
     QTRY_VERIFY(onPage("settingsRestorePresets"));
     QVERIFY(!fixture.visible("settingsRestorePresetsConfirmation"));
+    auto *pages = qobject_cast<QStackedWidget *>(fixture.widget("settingsPages"));
+    QVERIFY(pages);
+    auto *sync =
+            dynamic_cast<reader::KosyncPage *>(pages->widget(int(reader::SettingsPage::Kosync)));
+    QVERIFY(sync);
+    int visits = 0;
+    sync->tabOpened = [&] { ++visits; };
+    QVERIFY(fixture.press("settingsSearch"));
+    query->setText(strings::get("kosync.server"));
+    QCOMPARE(visits, 0);
+    QVERIFY(fixture.press("settingsSearchResult0"));
+    QTRY_VERIFY(onPage("kosyncServer"));
+    QCOMPARE(visits, 1);
+    sync->tabOpened = {};
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
 }

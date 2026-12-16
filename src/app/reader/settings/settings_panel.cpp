@@ -1105,6 +1105,8 @@ void SettingsPanel::revealSetting(SettingsPage page, const QString &name)
     selectPage(page);
     if (same && refitRequested)
         refitRequested();
+    if (page == SettingsPage::Kosync && kosync && kosync->tabOpened)
+        kosync->tabOpened();
     // Display can swap cells for full-width rows during the fit. The visible
     // control keeps its name, so resolve it only after the new page is laid out.
     if (name.isEmpty())

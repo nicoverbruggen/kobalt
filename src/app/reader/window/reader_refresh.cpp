@@ -97,14 +97,18 @@ void Reader::refresh()
     }
     queueTextSizeRebuild();
     recoverSleepSave();
-    // Each count starts its own clock; see cachedCountHoldMilliseconds().
-    if (const bool pending = session->paginationPending();
-        std::exchange(paginationSeen, pending) != pending) {
+    // A layout edit can defer a pending count until the next turn. Start
+    // the progress timers only when the count can run.
+    if (const bool counting = countingPages();
+        std::exchange(paginationSeen, counting) != counting) {
         syncStatusTimer();
-        if (pending)
+        if (counting) {
             paginationClock.start();
-        else if (auto *panel = searchPanel.built())
-            navigationController.refreshSearchPagination(*panel);
+        } else {
+            cachedCountShown.stop();
+            if (auto *panel = searchPanel.built(); panel && !session->paginationPending())
+                navigationController.refreshSearchPagination(*panel);
+        }
     }
     // Apply a waiting KOSync result once the visible reader has settled.
     if (isVisible() && !services.lifecycle.suspended())
@@ -831,7 +835,7 @@ void Reader::updateMenuSession()
     QString label;
     const bool counting = menuShowsPagination();
     if (const auto hold = cachedCountHoldMilliseconds();
-        hold > 0 && session->paginationPending() && !cachedCountShown.isActive())
+        hold > 0 && countingPages() && !cachedCountShown.isActive())
         cachedCountShown.start(int(hold));
     menuSession->setCountingPages(counting, publisherPagesEnabled());
     if (!counting && features::enabled(preferences, features::Stats)) {

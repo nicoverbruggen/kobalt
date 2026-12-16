@@ -37,6 +37,7 @@
 #include "app/reader/dictionaries/dictionary_panel.h"
 #include "settings/web_search.h"
 #include "settings/preferences.h"
+#include "settings/rendering_preference.h"
 #include "settings/typography.h"
 #include "support/percentage_text.h"
 #include "ui/style/qt_font.h"
@@ -82,7 +83,9 @@ constexpr Subpage subpages[] = {
       "settings.section_nitpicks" },
     { SettingsPage::Normalization, SettingsPage::Styling, "settingsBeautifierSettings",
       "reader.book_beautifier" },
-    { SettingsPage::Battery, SettingsPage::System, "settingsBatteryInformation",
+    { SettingsPage::PowerSavings, SettingsPage::System, "settingsPowerSavings",
+      "settings.section_power_savings" },
+    { SettingsPage::Battery, SettingsPage::PowerSavings, "settingsBatteryInformation",
       "settings.battery_information" },
 };
 
@@ -220,7 +223,11 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
         const auto *subpage = subpageFor(currentPage());
         if (zen || subpage) {
             settingsPages->setCurrentIndex(int(zen ? SettingsPage::Zen : subpage->parent));
-            showOptionsPage(returnOptionPage);
+            if (zen)
+                showOptionsPage(returnOptionPage);
+            else
+                showOptionsPageWith(
+                        settingsPages->currentWidget()->findChild<QWidget *>(subpage->button));
             return;
         }
         sectionOpen = false;
@@ -474,7 +481,6 @@ void SettingsPanel::ensurePage(SettingsPage page)
         break;
     case SettingsPage::Styling:
         stylingPage.build(content, [this] {
-            returnOptionPage = optionPage;
             settingsPages->setCurrentIndex(int(SettingsPage::Normalization));
         });
         break;
@@ -516,6 +522,9 @@ void SettingsPanel::ensurePage(SettingsPage page)
         break;
     case SettingsPage::Normalization:
         normalizationPage.build(content, optionsViewport, widgetCreated);
+        break;
+    case SettingsPage::PowerSavings:
+        buildPower(content);
         break;
     case SettingsPage::Battery:
         batteryView.build(content, [this](const BatteryView::Notice &notice) {
@@ -658,23 +667,10 @@ void SettingsPanel::buildSystem(QWidget *page)
 {
     SystemPage::Router router;
     router.hiddenFeatures = [this] { showDisabledFeatures(); };
-    router.theming = [this] {
-        returnOptionPage = optionPage;
-        settingsPages->setCurrentIndex(int(SettingsPage::Theming));
-    };
-    router.nitpicks = [this] {
-        returnOptionPage = optionPage;
-        settingsPages->setCurrentIndex(int(SettingsPage::Nitpicks));
-    };
-    if (inputs.bindBattery)
-        router.battery = [this] {
-            returnOptionPage = optionPage;
-            settingsPages->setCurrentIndex(int(SettingsPage::Battery));
-        };
-    router.confirmStandby = [this] {
-        auto *dialog = standbyConfirmation();
-        showConfirmation(dialog);
-        dialog->secondaryButton()->setFocus();
+    router.theming = [this] { settingsPages->setCurrentIndex(int(SettingsPage::Theming)); };
+    router.nitpicks = [this] { settingsPages->setCurrentIndex(int(SettingsPage::Nitpicks)); };
+    router.powerSavings = [this] {
+        settingsPages->setCurrentIndex(int(SettingsPage::PowerSavings));
     };
     router.automaticOpening = [this](bool on) {
         if (on) {
@@ -693,6 +689,18 @@ void SettingsPanel::buildSystem(QWidget *page)
     };
     router.showDebug = [this](bool on) { showDebug(on); };
     systemPage.build(page, inputs, router);
+}
+
+void SettingsPanel::buildPower(QWidget *page)
+{
+    std::function<void()> openBattery;
+    if (inputs.bindBattery)
+        openBattery = [this] { settingsPages->setCurrentIndex(int(SettingsPage::Battery)); };
+    systemPage.buildPower(page, inputs, openBattery, [this] {
+        auto *dialog = standbyConfirmation();
+        showConfirmation(dialog);
+        dialog->secondaryButton()->setFocus();
+    });
 }
 
 void SettingsPanel::buildAbout()
@@ -1070,7 +1078,7 @@ void SettingsPanel::openSearch()
         search->addPage(page, tab->label, settingsPages->widget(i));
     }
     for (const auto &subpage : subpages) {
-        // Only the System row is searchable. The graph and activity rows are live data.
+        // Only the Battery information button is searchable. The graph and activity rows are live data.
         if (subpage.page == SettingsPage::Battery)
             continue;
         ensurePage(subpage.page);
@@ -1095,12 +1103,6 @@ void SettingsPanel::openSearch()
 void SettingsPanel::revealSetting(SettingsPage page, const QString &name)
 {
     sectionOpen = listMode;
-    // Visit the parent first so Back returns to the row that opens the subpage.
-    if (const auto *subpage = subpageFor(page)) {
-        selectPage(subpage->parent);
-        showOptionsPageWith(settingsPages->currentWidget()->findChild<QWidget *>(subpage->button));
-        returnOptionPage = optionPage;
-    }
     const bool same = currentPage() == page;
     selectPage(page);
     if (same && refitRequested)
@@ -1395,6 +1397,29 @@ QString SettingsPanel::timeRemainingFormatLabel(const QString &format)
 {
     return strings::get(format == "approximate" ? "settings.time_remaining_approximate"
                                                 : "settings.time_remaining_detailed");
+}
+
+QString SettingsPanel::paginationLabel(const QString &mode)
+{
+    return strings::get(("settings.pagination_" + mode).toLatin1().constData());
+}
+
+void SettingsPanel::showPagination(const QString &current,
+                                   std::function<void(const QString &)> chosen)
+{
+    if (sheet)
+        return;
+    auto *choices = openChoiceSheet("settingsPagination", strings::get("settings.pagination"),
+                                    strings::get("settings.pagination_description"));
+    const auto &modes = renderingMode::paginationValues();
+    if (choices->options().isEmpty())
+        for (const auto &mode : modes)
+            choices->add("settingsPagination_" + mode, paginationLabel(mode),
+                         strings::get(("settings.pagination_" + mode + "_description")
+                                              .toLatin1()
+                                              .constData()));
+    presentChoices(qMax(0, modes.indexOf(current)),
+                   [chosen](int index) { chosen(renderingMode::paginationValues().at(index)); });
 }
 
 QString SettingsPanel::menuReadingTimeLabel(const QString &mode)

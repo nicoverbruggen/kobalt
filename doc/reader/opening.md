@@ -127,7 +127,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 - Resources are limited to 32 MiB each, and the source cache to 32 MiB in total.
   - Images above the limits show a placeholder. An optional image that cannot load shows a warning and does not stop later images from loading. Renewing the source allows another attempt. Cancellation, revoked access and changed resource bytes still stop the session.
   - Interlaced PNG images whose decoded storage exceeds 64 MiB are not rendered, including images embedded inside other resources. The parsed document, fonts and page images are outside the source-cache budget.
-- Typography changes lay out the whole book again. There is no partial reflow.
+- Exact page numbers after a typography change require a new layout of the whole book. Hybrid shows the current section first and follows [Hybrid engine pagination](settings.md) for the rest.
 - Hyphenation dictionaries cover only the languages listed above.
 - Notes and custom tap zones are not available.
 - Android and desktop reading-time estimates approximate words per page from each chapter's word count and layout. Illustrations and uneven text density can affect accuracy. Kobo uses Nickel's pace and Kobalt's source word counts.

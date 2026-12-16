@@ -607,6 +607,7 @@ private:
     // shows in a header or footer of the reading page. Without it nothing
     // wakes the reader for it.
     bool bookStatusShown() const;
+    bool countingPages() const;
     bool menuShowsPagination() const;
     // A whole book from the parsed-book cache is usually ready within
     // moments. The menu shows its count only once it has taken longer than

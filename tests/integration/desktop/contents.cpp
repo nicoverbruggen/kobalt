@@ -50,6 +50,10 @@ void DesktopTests::returnAfterReflow()
     const auto restore = qScopeGuard([quiet] { renderingMode::setBuildQuietMilliseconds(quiet); });
     Fixture fixture;
     QVERIFY(fixture.prepared);
+    // This check needs exact return labels after reflow without another page turn.
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences[renderingMode::paginationKey] = "quick";
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
     auto files = test::engineBook(false, 5, 40);
     // Short, forced pages make the saved passage's text fraction a poor page estimate.
     files["OEBPS/c4.xhtml"].replace(

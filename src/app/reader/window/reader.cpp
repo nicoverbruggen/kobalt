@@ -1474,6 +1474,7 @@ void Reader::openSeek()
     lightPopup->hide();
     chapterGraph.hideIfBuilt();
     seekOpen = true;
+    session->requestPagination(true);
     updateLinkReturn();
     pageScrubber->showCurrentPage();
 }

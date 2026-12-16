@@ -976,6 +976,10 @@
 "settings.section_developer" = "Developer";
 "settings.section_experimental" = "Experimental";
 "settings.section_power_savings" = "Power Savings";
+"settings.power_savings_description" = "Choose how Kobalt saves power while you read.";
+"settings.power_battery" = "Battery";
+"settings.power_optimizations" = "Power optimizations";
+"settings.power_standby" = "Standby";
 "settings.debug_mode" = "Debug mode";
 "settings.debug_mode_description" = "Show the Debug tab, the debug fields of the header and footer, and the Faster engine.";
 "settings.opening_cover" = "Do not show book cover while opening";
@@ -1124,7 +1128,7 @@
 "settings.never_ask_to_finish_description" = "Keep all books marked as reading when you reach the last page or close the book.";
 "settings.immediately_save_highlight" = "Immediately save highlight";
 "settings.immediately_save_highlight_description" = "Lift your finger to save with the last saved color and style.";
-"settings.section_sleep" = "Sleep and Wake";
+"settings.section_sleep" = "Sleep and Power";
 "settings.section_power" = "Power Management";
 "settings.wifi_power_saver" = "Smart Wi-Fi power saving";
 "settings.wifi_power_saver_description" = "Turns Wi-Fi off when a book opens and when the device sleeps. Wi-Fi stays on while Bluetooth is on or a sync needs it.";
@@ -2249,6 +2253,14 @@
 /* Arguments: %1 */
 "settings.menu_reading_time_preview" = "“%1”";
 "settings.menu_reading_time_off" = "Hide reading time in the status bar.";
+"settings.pagination" = "Hybrid engine pagination";
+"settings.pagination_description" = "Choose when to recalculate page numbers after you change text settings or layout.";
+"settings.pagination_default" = "Default";
+"settings.pagination_default_description" = "Wait 15 seconds or until you turn a page, whichever comes first.";
+"settings.pagination_battery_efficient" = "Battery Efficient";
+"settings.pagination_battery_efficient_description" = "Start after 60 seconds and at least 3 page turns.";
+"settings.pagination_quick" = "Quick";
+"settings.pagination_quick_description" = "Start right away.";
 "settings.time_remaining_format" = "Time remaining format";
 "settings.time_remaining_format_description" = "Applies to reading-time estimates in the header, footer and sleep screen.";
 "settings.time_remaining_detailed" = "Detailed";

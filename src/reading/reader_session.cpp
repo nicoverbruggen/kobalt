@@ -578,9 +578,6 @@ void ReaderSession::printedPageLabels(QStringList positions,
 void ReaderSession::requestAppearance(const appearance::Requested &settings, QSize size,
                                       int chapterMode)
 {
-    // While the appearance changes, a count would be thrown away.
-    navigator.resetTurnCount();
-    openingPipeline.setBackgroundCounting(false);
     auto next = desired;
     if (temporaryTypography())
         appearance::copy(next, temporaryAppearance);
@@ -744,9 +741,24 @@ bool ReaderSession::paginationPending() const
     return openingPipeline.paginationPending();
 }
 
-void ReaderSession::requestPagination()
+void ReaderSession::setPaginationTiming(renderingMode::Pagination timing)
 {
-    openingPipeline.requestPagination();
+    openingPipeline.setPaginationTiming(timing);
+}
+
+void ReaderSession::setEditingAppearance(bool editing)
+{
+    openingPipeline.setEditingAppearance(editing);
+}
+
+bool ReaderSession::paginationDeferred() const
+{
+    return openingPipeline.paginationDeferred();
+}
+
+void ReaderSession::requestPagination(bool navigate)
+{
+    openingPipeline.requestPagination(navigate);
 }
 
 void ReaderSession::cancelPendingTurn()
@@ -1295,8 +1307,8 @@ void ReaderSession::resize(QSize size)
     // another appearance does in requestAppearance(). Laying out the whole
     // book again would hold up the reader; it follows in the background.
     if (!preview_ && renderingMode::countsInBackground()) {
-        navigator.resetTurnCount();
-        openingPipeline.setBackgroundCounting(false);
+        if (!paginationDeferred())
+            openingPipeline.resetPagination();
         fullDocumentPending_ = false;
         desiredChapterMode = 1;
     }
@@ -1591,6 +1603,18 @@ void ReaderSession::request(RequestKind kind, RenderReason reason)
         dispatch();
 }
 
+// Pixel-only edits keep the page map and any grace period already in progress.
+static bool paginationChanged(const QJsonObject &before, const QJsonObject &after)
+{
+    for (const auto *key : appearance::keys) {
+        const QLatin1String name(key);
+        if (name != "dark_mode" && name != "weight_steps" && name != "normalize_text_colors"
+            && before.value(name) != after.value(name))
+            return true;
+    }
+    return false;
+}
+
 void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
 {
     running = true;
@@ -1739,6 +1763,15 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
                         if (job != guard->scheduler.revision()) {
                             guard->dispatch(false, afterFrame);
                             return;
+                        }
+                        if (!failed && !guard->preview_ && result.state.contains("book_fraction")
+                            && renderingMode::countsInBackground()) {
+                            if (result.turnDirection)
+                                guard->openingPipeline.pageTurned();
+                            else if (guard->renderProgress_.active
+                                     && guard->renderProgress_.reason != RenderReason::PageLayout
+                                     && paginationChanged(guard->frame.state, result.state))
+                                guard->openingPipeline.appearanceChanged();
                         }
                         guard->frame = result;
                         // Count only turns that reached the displayed frame. A chapter

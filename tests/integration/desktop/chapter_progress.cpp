@@ -245,6 +245,7 @@ void DesktopTests::hybridFooterAfterMarginReflow()
     QVERIFY(fixture.prepared);
     selectPreview(fixture, 1);
     auto layout = presetLayout(Preset::Default);
+    layout.slotFields[1] = Field::BookStatus;
     layout.slotFields[3] = Field::BookPage;
     layout.slotFields[4] = Field::ChapterPage;
     auto preferences = storage::readJson(fixture.paths.preferences());
@@ -318,9 +319,16 @@ void DesktopTests::hybridFooterAfterMarginReflow()
     if (!fixture.state().value("whole_book_ready").toBool())
         QCOMPARE(chapterCount(), strings::get("header_footer.calculating"));
 
+    // The strip is visible, but there is no whole-book progress to poll yet.
+    auto *timer = fixture.window.readerWindow()->findChild<QTimer *>("bookStatusTimer");
+    QVERIFY(timer && !timer->isActive());
     renderingMode::setBuildQuietMilliseconds(0);
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("navigationLayout"));
+    auto *status = fixture.widget("menuSession");
+    QVERIFY(status && status->accessibleName() != strings::get("reader.counting_pages"));
+    // Neither the unresolved chapter field nor opening the menu cancels the
+    // grace period. The count must still finish without a turn.
     QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_ready").toBool(), 30000);
     QVERIFY(fixture.press("readingPage"));
     QCOMPARE(fixture.state().value("position"), before.value("position"));

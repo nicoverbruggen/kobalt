@@ -47,6 +47,56 @@ struct ReaderLocationProbe
 
     static bool pending(const ReaderSession &reader) { return reader.fullDocumentPending_; }
 
+    // Deliver the single-shot timeout without waiting for wall time.
+    static void checkPaginationTiming()
+    {
+        using renderingMode::Pagination;
+        ReaderSession reader(test::readerFonts(), test::readerPlaceholder());
+        auto &pipeline = reader.openingPipeline;
+        auto &timer = pipeline.graceTimer_;
+        const auto expire = [&] {
+            require(timer.isActive(), "Expected an armed pagination timer");
+            timer.stop();
+            require(QMetaObject::invokeMethod(&timer, "timeout"), "Cannot deliver the deadline");
+        };
+        pipeline.appearanceChanged();
+        require(reader.paginationDeferred() && timer.interval() == 15000,
+                "Default must wait 15 seconds after a layout change");
+        reader.setEditingAppearance(true);
+        require(!timer.isActive(), "A preview must stop the grace timer");
+        reader.setEditingAppearance(false);
+        expire();
+        require(!reader.paginationDeferred(), "Default must count without a turn at the deadline");
+        pipeline.appearanceChanged();
+        pipeline.pageTurned();
+        require(!reader.paginationDeferred() && !timer.isActive(),
+                "A single turn must release Default and cancel the timer");
+
+        reader.setPaginationTiming(Pagination::BatteryEfficient);
+        pipeline.appearanceChanged();
+        require(timer.interval() == 60000, "Battery Efficient must wait a minute");
+        for (int i = 0; i < 3; ++i)
+            pipeline.pageTurned();
+        require(reader.paginationDeferred(), "Three quick turns cannot skip the minute");
+        expire();
+        require(!reader.paginationDeferred(), "Three turns and a minute must start the count");
+        pipeline.appearanceChanged();
+        pipeline.pageTurned();
+        pipeline.appearanceChanged();
+        expire();
+        pipeline.pageTurned();
+        pipeline.pageTurned();
+        require(reader.paginationDeferred() && !timer.isActive(),
+                "A new edit resets the turn count and the expired timer must not poll");
+        pipeline.pageTurned();
+        require(!reader.paginationDeferred(),
+                "The third turn after the deadline must start the count");
+        reader.setPaginationTiming(Pagination::Quick);
+        pipeline.appearanceChanged();
+        require(!reader.paginationDeferred() && !timer.isActive(),
+                "Quick must start without a timer or turn");
+    }
+
     static void checkChapterProgress()
     {
         ReaderSession reader(test::readerFonts(), test::readerPlaceholder());
@@ -1276,6 +1326,7 @@ int run(int argc, char **argv)
     QGuiApplication app(argc, argv);
     require(argc == 3, "Expected text and non-linear synthetic EPUBs");
     ReaderLocationProbe::checkChapterProgress();
+    ReaderLocationProbe::checkPaginationTiming();
     const auto path = QFileInfo(QString::fromLocal8Bit(argv[1])).absoluteFilePath();
     const auto publisherPath = QFileInfo(QString::fromLocal8Bit(argv[2])).absoluteFilePath();
     QString servedPath = path;
@@ -1630,8 +1681,8 @@ int run(int argc, char **argv)
                 };
                 QVector<TurnPage> pages;
                 if (buffered) {
-                    // Visit both possible destinations before the third turn starts the
-                    // whole-book count on the last page of the preceding chapter.
+                    // Visit both possible destinations, then return to the last
+                    // page of the preceding chapter for the handoff.
                     pages.append(TurnPage(*fast));
                     readPage(1);
                     pages.append(TurnPage(*fast));

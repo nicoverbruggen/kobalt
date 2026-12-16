@@ -182,6 +182,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     choice(secondaryNumberKey, secondaryNumberStyles());
     choice(headerfooter::percentageFormatKey, { "whole", "decimal" });
     choice(renderingMode::preferenceKey, { "hybrid", "fast", "accurate" });
+    choice(renderingMode::paginationKey, renderingMode::paginationValues());
     if (preferences.contains(sessionTimeout::preferenceKey)
         && !sessionTimeout::valid(preferences.value(sessionTimeout::preferenceKey)))
         preferences.remove(sessionTimeout::preferenceKey);

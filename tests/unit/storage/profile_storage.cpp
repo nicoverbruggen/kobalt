@@ -532,11 +532,15 @@ int main(int argc, char **argv)
                 "Rendering choice did not round-trip with the other preferences");
     }
     require(storage::writeJson(paths.preferences(),
-                               qt::object({ { "schema", 1 }, { "rendering_mode", "chapter" } })),
+                               qt::object({ { "schema", 1 },
+                                            { "rendering_mode", "chapter" },
+                                            { "hybrid_pagination", "unknown" } })),
             "Invalid rendering fixture");
-    require(!storage::readPreferences(paths.preferences())
-                     .object.contains(renderingMode::preferenceKey),
-            "Invalid Rendering value was kept");
+    const auto invalid = storage::readPreferences(paths.preferences()).object;
+    require(!invalid.contains(renderingMode::paginationKey)
+                    && renderingMode::pagination(invalid) == renderingMode::Pagination::Default,
+            "Invalid page counting choice must fall back to Default");
+    require(!invalid.contains(renderingMode::preferenceKey), "Invalid Rendering value was kept");
     write(paths.preferences(), "{\"schema\":99,\"new_option\":true}");
     const auto settingsBytes = bytes(paths.preferences());
     require(storage::readPreferences(paths.preferences()).status == ReadStatus::Unsupported

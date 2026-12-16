@@ -2,6 +2,7 @@
 #include "features.h"
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 // Rendering in Settings: Accurate lays out the whole book before it opens.
 // Hybrid opens with only the chapter on screen laid out, lays out the whole
@@ -13,6 +14,21 @@ namespace kobalt::renderingMode {
 inline constexpr auto preferenceKey = "rendering_mode";
 
 enum class Mode { Fast, Accurate, Hybrid };
+
+inline constexpr auto paginationKey = "hybrid_pagination";
+enum class Pagination { Default, BatteryEfficient, Quick };
+
+inline const QStringList &paginationValues()
+{
+    static const QStringList values{ "default", "battery_efficient", "quick" };
+    return values;
+}
+
+inline Pagination pagination(const QJsonObject &preferences)
+{
+    const int index = paginationValues().indexOf(preferences.value(paginationKey).toString());
+    return index < 0 ? Pagination::Default : Pagination(index);
+}
 
 // A missing or invalid value is Hybrid, and so is a saved "fast" outside
 // debug mode.

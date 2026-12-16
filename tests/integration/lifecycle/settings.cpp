@@ -723,10 +723,12 @@ void ReaderLifecycleTests::settingsPageBindings()
     systemDraft.wifiPowerSaver = true;
     systemDraft.debug = true;
     systemDraft.rendering = "fast";
+    systemDraft.pagination = "quick";
     systemDraft.webSearchProvider = "google";
     systemPage.setDraft(systemDraft);
     systemPage.restoreDefaults(true);
     QCOMPARE(systemPage.draft().rendering, QString("hybrid"));
+    QCOMPARE(systemPage.draft().pagination, QString("default"));
     QCOMPARE(systemPage.draft().webSearchProvider, QString("google"));
     QVERIFY(systemPage.draft().saveWords && systemPage.draft().wifiPowerSaver);
     QVERIFY(systemPage.draft().disableStandby && systemPage.draft().hideBookOnSleep);
@@ -738,7 +740,8 @@ void ReaderLifecycleTests::settingsPageBindings()
     const QJsonObject expectedSystem{
         { "turn_off_wifi_on_open", true }, { "disable_reader_standby", true },
         { "save_looked_up_words", false }, { "debug_mode", true },
-        { "rendering_mode", "fast" },      { "web_search_provider", "google" }
+        { "rendering_mode", "fast" },      { "web_search_provider", "google" },
+        { "hybrid_pagination", "quick" }
     };
     QCOMPARE(globals, expectedSystem);
     reader::SystemPage::Draft unsupported;
@@ -854,7 +857,14 @@ void ReaderLifecycleTests::settingsPageBindings()
     QVERIFY(wifi->presentation() == standby->presentation());
     auto *rows = standby->parentWidget()->layout();
     QVERIFY(rows && rows->indexOf(wifi) >= 0);
-    QCOMPARE(rows->indexOf(wifi) + 1, rows->indexOf(standby));
+    auto *pagination =
+            dynamic_cast<ui::CaptionButton *>(panel.findChild<QPushButton *>("settingsPagination"));
+    QVERIFY(pagination);
+    QCOMPARE(pagination->caption(), strings::get("settings.pagination_quick").toUpper());
+    QCOMPARE(rows->indexOf(wifi) + 1, rows->indexOf(pagination));
+    QCOMPARE(rows->indexOf(pagination) + 1,
+             rows->indexOf(panel.findChild<QWidget *>("settingsPowerStandbyHeading")));
+    QCOMPARE(rows->indexOf(pagination) + 2, rows->indexOf(standby));
     auto *saveWords = panel.findChild<QCheckBox *>("settingsSaveWords");
     auto *automatic = panel.findChild<QCheckBox *>("settingsAutomaticBookOpening");
     QVERIFY(timeout && rendering && debug && wifi && saveWords && automatic);

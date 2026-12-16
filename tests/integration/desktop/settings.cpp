@@ -71,6 +71,15 @@ void DesktopTests::settingsSearch()
     QVERIFY(!fixture.visible("settingsSearchMark"));
     QVERIFY(fixture.press("settingsSearch"));
     QVERIFY(query->text().isEmpty());
+    query->setText("hybrid engine");
+    QCOMPARE(first->text(), strings::get("settings.pagination"));
+    QVERIFY(first->accessibleDescription().contains(
+            strings::get("settings.section_power_savings")));
+    QVERIFY(fixture.press("settingsSearchResult0"));
+    QTRY_VERIFY(onPage("settingsPagination"));
+    QVERIFY(fixture.press("settingsBack"));
+    QTRY_VERIFY(onPage("settingsPowerSavings"));
+    QVERIFY(fixture.press("settingsSearch"));
     query->setText("letter spacng");
     QCOMPARE(first->text(), strings::get("settings.justification_tracking"));
     query->setText("wraper margins");
@@ -221,6 +230,7 @@ void DesktopTests::settingsPlainChecks()
         QCOMPARE(saved.value("time_remaining_format"), QJsonValue("detailed"));
         QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("whole"));
         QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("upper_roman"));
+        QCOMPARE(saved.value("hybrid_pagination"), QJsonValue("default"));
     }
 
     Fixture fixture;
@@ -234,6 +244,7 @@ void DesktopTests::settingsPlainChecks()
     prefs["menu_reading_time"] = "today";
     prefs["header_footer_percentage_format"] = "decimal";
     prefs["secondary_page_numbers"] = "prefixed";
+    prefs["hybrid_pagination"] = "quick";
     QVERIFY(storage::writeJson(fixture.paths.preferences(), prefs));
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
@@ -258,6 +269,7 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value("menu_reading_time"), QJsonValue("today"));
     QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("decimal"));
     QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("prefixed"));
+    QCOMPARE(saved.value("hybrid_pagination"), QJsonValue("quick"));
 
     // Restore resets progress options but keeps page numbering.
     QVERIFY(fixture.press("readingPage"));
@@ -279,6 +291,7 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("whole"));
     QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("prefixed"));
     QCOMPARE(saved.value("menu_reading_time"), QJsonValue("session"));
+    QCOMPARE(saved.value("hybrid_pagination"), QJsonValue("default"));
 
     // Visiting Nitpicks binds the widgets to those values and keeps capability checks.
     QVERIFY(fixture.press("readingPage"));
@@ -320,6 +333,19 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(readingTime->caption(), strings::get("activity.today").toUpper());
     QCOMPARE(storage::readJson(fixture.paths.preferences()).value("menu_reading_time"),
              QJsonValue("session"));
+    QVERIFY(fixture.press("settingsBack"));
+    QVERIFY(revealSettingsOption(fixture, "settingsPowerSavings"));
+    QVERIFY(fixture.press("settingsPowerSavings"));
+    QVERIFY(revealSettingsOption(fixture, "settingsPagination"));
+    QVERIFY(fixture.press("settingsPagination"));
+    QTRY_VERIFY(fixture.visible("settingsPaginationPopup"));
+    QVERIFY(fixture.press("settingsPagination_battery_efficient"));
+    QTRY_VERIFY(!fixture.visible("settingsPaginationPopup"));
+    auto *counting = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsPagination"));
+    QVERIFY(counting);
+    QCOMPARE(counting->caption(), strings::get("settings.pagination_battery_efficient").toUpper());
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("hybrid_pagination"),
+             QJsonValue("default"));
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
     saved = storage::readJson(fixture.paths.preferences());
@@ -328,6 +354,7 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(false));
     QCOMPARE(saved.value("never_ask_to_finish"), QJsonValue(true));
     QCOMPARE(saved.value("menu_reading_time"), QJsonValue("today"));
+    QCOMPARE(saved.value("hybrid_pagination"), QJsonValue("battery_efficient"));
 }
 
 void DesktopTests::settingsZenPage_data()

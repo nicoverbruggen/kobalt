@@ -193,10 +193,15 @@ bool Reader::bookStatusShown() const
     return false;
 }
 
+bool Reader::countingPages() const
+{
+    return session->paginationPending() && !session->paginationDeferred();
+}
+
 bool Reader::menuShowsPagination() const
 {
     return topControls && topControls->isVisible() && !zenMode() && !hideNativeStatus()
-            && session->paginationPending() && cachedCountHoldMilliseconds() == 0;
+            && countingPages() && cachedCountHoldMilliseconds() == 0;
 }
 
 qint64 Reader::cachedCountHoldMilliseconds() const
@@ -210,8 +215,8 @@ void Reader::syncStatusTimer()
 {
     const auto needed = [this] {
         const auto *website = navigationController.websiteDialog();
-        return isVisible() && !lifecycleHidden && !closing() && session->paginationPending()
-                && bookStatusShown() && !services.lifecycle.suspended() && !topControls->isVisible()
+        return isVisible() && !lifecycleHidden && !closing() && countingPages() && bookStatusShown()
+                && !services.lifecycle.suspended() && !topControls->isVisible()
                 && !settingsVisible() && !dictionaryPanel.shown() && !searchPanel.shown()
                 && !linkPanel.shown() && !(website && website->isVisible());
     };
@@ -541,6 +546,7 @@ void Reader::showSettingsPage(SettingsPage section)
         break;
     case SettingsPage::Dictionaries:
     case SettingsPage::About:
+    case SettingsPage::PowerSavings:
     case SettingsPage::Battery:
         break;
     }
@@ -746,6 +752,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
             publisherPagesEnabled() != next.value("publisher_page_numbers").toBool();
     preferences = next;
     updateReadingMenuTime();
+    session->setPaginationTiming(renderingMode::pagination(preferences));
     page->setLongPressDuration(pageNavigation::longPressDuration(preferences));
     session->setPublisherPageNumbers(publisherPagesEnabled());
     if (pageLabelsChanged) {

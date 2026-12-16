@@ -90,6 +90,16 @@ On a Kobo you also choose what happens while you read and Wi-Fi is off:
 
 - Wi-Fi uses a lot of battery on an e-reader. Kobo's software turns it on for syncs and downloads, and a few seconds after every wake, and turns it off again after a while.
 
+### Page numbers after a layout change
+
+Open **Settings → System → Power Savings → Hybrid engine pagination** to choose when Kobalt recalculates page numbers after you change the text settings or layout. You can keep reading while Kobalt shows estimated page numbers.
+
+- **Default** waits 15 seconds or until you turn a page, whichever comes first. Opening **Navigate** also ends the wait.
+- **Battery Efficient** waits until at least 60 seconds have passed and you have turned at least three pages.
+- **Quick** starts right away.
+
+If you try another layout, the wait starts again. This lets you compare fonts without recalculating the whole book after each change.
+
 ### When Wi-Fi goes off
 
 Kobo's software turns Wi-Fi off:

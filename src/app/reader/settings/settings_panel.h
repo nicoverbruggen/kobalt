@@ -72,6 +72,7 @@ enum class SettingsPage {
     Nitpicks,
     // Book normalization, opened from Styling.
     Normalization,
+    PowerSavings,
     Battery
 };
 
@@ -180,6 +181,8 @@ public:
                                 std::function<void(const QString &)> chosen);
     void showMenuReadingTime(const QString &current, std::function<void(const QString &)> chosen);
     static QString menuReadingTimeLabel(const QString &mode);
+    void showPagination(const QString &current, std::function<void(const QString &)> chosen);
+    static QString paginationLabel(const QString &mode);
     void showTimeRemainingFormats(const QString &current,
                                   std::function<void(const QString &)> chosen);
     static QString timeRemainingFormatLabel(const QString &format);
@@ -378,6 +381,7 @@ private:
     std::function<void(SettingsPage)> bindPage;
     void pageReady(SettingsPage page);
     void buildSystem(QWidget *page);
+    void buildPower(QWidget *page);
     NormalizationPage normalizationPage;
     void buildAbout();
     DictionariesPage *dictionaries = nullptr;

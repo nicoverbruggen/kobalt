@@ -6,7 +6,7 @@ System starts with System Integration, which contains Open books automatically i
 
 - Feature Visibility follows it. Do not show book cover while opening is under Nitpicks and is off by default. Select it to use the Kobalt logo while opening and reopening books. This global choice also applies to the built-in reader handoff screen. Sleep screens keep their own settings.
 
-- On Kobo, open System > Power Savings > Battery information above Disable standby. You can view battery use with Debug mode off. Tap the graph to refresh the readings. Tap an estimate for its calculation or an activity in either list to see what counts. Activity details compare the current period, totals saved before startup and overall use. The hourly history covers the whole device.
+- On Kobo, open System > Power Savings > Battery information. You can view battery use with Debug mode off. Tap the graph to refresh the readings. Tap an estimate for its calculation or an activity in either list to see what counts. Activity details compare the current period, totals saved before startup and overall use. The hourly history covers the whole device.
   - Last 24 hours plots saved and current battery levels. A single dot marks an isolated reading. Shading below the line marks sleep and charging. Charging has a stronger shade and a lightning bolt. A dotted line connects readings during sleep, including sleep while charging. Awake time on battery has no shading. Gaps in the line indicate missing readings, a restart, a clock change or USB export without confirmed charging.
   - The Battery estimates section compares the last 48 hours, 7 days and 30 days side by side. Each cell shows how long the current charge should last at that pace, how much of that time you could spend reading and the average daily drain. Tap a cell to see how much time Kobalt observed on battery.
   - Kobalt waits until each period has elapsed, with at least 75% of the time observed on battery and at least two percentage points of drain. Kobalt approximates partial hours at both ends of each period. A reading estimate also needs an hour with a book open and reading activity data for at least 75% of the period. Until then, Kobalt can show the total time left without an estimate for reading.
@@ -14,7 +14,7 @@ System starts with System Integration, which contains Open books automatically i
   - Since startup changes to Since unplugging when Kobalt sees the device leave external power. Each list sorts activities by the Used percentage for its own time period, highest first. The largest value in each list fills its bar.
   - Both lists show Kobalt, Home screen, Built-in reader, Store, Other and Sleep. Standby between page turns counts toward the visible screen. The Standby row shows that time again for reference. Only older records assign battery use to Standby. Supported devices report fractional drops. Other devices use whole percentages. A dash in Used means there was no measurable drop to assign to that activity. The hourly rate appears after at least one hour and two percentage points in that activity. [Mixed use](../power-mechanisms.md#battery-use-on-kobo) counts drops that could belong to more than one activity. Those drops count toward the daily estimates and appear below the ranked activities.
 
-- On Kobo, Disable standby is in System > Power Savings, the section after Dictionary.
+- On Kobo, open System > Power Savings > Disable standby.
   - It is off by default. Selecting it opens a confirmation that warns about reduced battery life and says it may help with intermittent freezes or missed page turns. Cancel leaves standby enabled. Confirm selects the setting; closing Settings applies and saves it.
   - Clearing the checkbox restores standby without a warning. The setting affects standby while reading, not the sleep screen, closing a book, USB export or shutdown.
 
@@ -84,9 +84,9 @@ System starts with System Integration, which contains Open books automatically i
 - Styling: Words and Letters, Paragraphs, Page Breaks, Book Beautifier and Book Content group the book-formatting choices.
 - Sync: account, book matching and sync mode. On Kobo, Kindle and PocketBook, [Automatic sync](sync.md#automatic-and-manual-sync) includes sleep and wake and the Wi-Fi choice for sync while reading.
 - System: Each row has an icon beside its title. Unsupported options remain visible and explain why they are disabled.
-  - System Integration comes first, followed by Feature Visibility, User Interface, Sleep and Wake, Dictionary, Power Savings, Experimental (only on Kobo and Tolino, with Standalone Mode) and Developer. Rendering engine is the first row in Developer.
-  - Sleep and Wake contains the sleep and power-off design, the session timeout and Hide this book while asleep.
-  - On supported Kobo firmware 4 devices, Power Savings shows Smart Wi-Fi power saving between Battery information and Disable standby.
+  - System Integration comes first, followed by Feature Visibility, User Interface, Sleep and Power, Dictionary, Experimental (only on Kobo and Tolino, with Standalone Mode) and Developer. Rendering engine is the first row in Developer.
+  - Sleep and Power contains the sleep and power-off design, the session timeout, Hide this book while asleep and Power Savings.
+  - Power Savings opens a submenu. All devices offer Hybrid engine pagination. Supported Kobo devices also show Battery information and Disable standby. On supported Kobo firmware 4 devices, Smart Wi-Fi power saving appears above Hybrid engine pagination. Back from Battery information returns to Power Savings. Back again returns to the Power Savings row in System.
   - Open Nitpicks below Theming in User Interface. Controls contains [Open reader menu](navigation.md), [Immediately save highlight](annotations.md), and [Page turn refresh strength](display.md), which appears on supported MediaTek Kobo and BOOX devices and in Desktop for testing. Progress and time remaining contains Ignore inactive reading time (on by default), [Never ask whether the book is finished](progress.md) (off by default), Reading time in status bar, Time remaining format and Progress percentages. Page numbers contains Secondary page numbers and Always display publisher provided page numbers. Startup contains Do not show book cover while opening. Typography contains Show sideloaded fonts first.
   - Under User Interface, Theming opens at full width. Back returns to the System page where you opened Theming.
   - Find Hide labels in tabs in Nitpicks at the end of Theming. It hides the bottom tab labels and centers their icons while retaining their size and accessible names.
@@ -127,6 +127,12 @@ System starts with System Integration, which contains Open books automatically i
   - Their headings have a divider above the message. Actions share a connected footer, with Cancel on the left and the primary action on the right.
   - If either label does not fit on one line, the actions become full-width stacked rows, with the primary action above Cancel. Labels can wrap with padding. Single-action notices use the full footer width.
   - Bookmark and annotation removal show the page number when available and a shortened excerpt of the saved passage.
+
+- System > Power Savings > Hybrid engine pagination controls when Hybrid counts the whole book again after a text or layout change. It applies to all books, including cached books. The current page and page estimates update without waiting.
+  - Default waits 15 seconds or until the first page turn, whichever comes first. Opening Navigate also ends this wait.
+  - Battery Efficient requires both 60 seconds and three page turns. Opening Navigate does not skip either condition.
+  - Quick starts counting as soon as the engine is free.
+  - Opening Text or Layout pauses the wait. Applying another layout starts the wait and turn count again. Opening a book and rotating the screen keep their usual behavior.
 
 - System > Nitpicks > Always display publisher provided page numbers uses the print edition’s labels for book locations. It is off by default. A screen uses its first passage. A saved or searched passage uses its own label. Before the first marker, or in a book without a page list, Kobalt uses its usual numbering. Kobalt labels its own layout numbers as screens, including chapter counters and screens remaining. Percentages still follow the reading layout.
 
@@ -201,9 +207,10 @@ System starts with System Integration, which contains Open books automatically i
   - The separate Show frontlight gesture pop-up checkbox is on by default. Turn it off to keep adjusting brightness and warmth without showing or clearing the pop-up. Successful gestures still save the level, and cancellation still restores the original level and automatic setting. This choice does not disable the gestures or change platform support.
   - The Light panel changes brightness and warmth through Nickel's own settings. Moving the warmth slider turns automatic warmth off, like Nickel's slider does. Follow the device’s warmth schedule turns it back on. The device settings control bedtime.
 
-- System > Engine contains Rendering engine.
+- System > Developer contains Rendering engine.
   - Its Hybrid and More accurate choices are layout modes of Blaze. Closing Settings after a change reloads the publication at the current reading position.
-  - Hybrid opens with the current part laid out, lays out the whole book while you read and then shows it; More accurate lays out the whole book before it opens.
+  - Hybrid opens with the current part laid out and lays out the whole book while you read. To change when it repeats this work after a text or layout change, open System > Power Savings > Hybrid engine pagination.
+  - More accurate lays out the whole book before it opens.
   - In Hybrid, the debug header gives the initial page estimate a small share of the percentage. Most of the range follows the work of laying out the whole book.
   - Faster, which never lays out the whole book, is offered only in debug mode. Turning debug mode off changes a Faster choice back to Hybrid, and a saved Faster opens as Hybrid. Saved bookmarks and annotations stay in the open session.
 

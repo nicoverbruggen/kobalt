@@ -283,6 +283,8 @@ void ScreenshotTests::standbySettings()
             pageVisible = visible && page;
         };
         services.hardware.battery = [] { return BatteryStatus{ 73, false, false }; };
+        services.hardware.turnOffWifi = [](QObject *, WifiPowerMoment,
+                                           std::function<void(bool)> done) { done(false); };
         services.diagnostics.batteryReport = [&] {
             ++reports;
             BatteryReport report;
@@ -397,6 +399,18 @@ void ScreenshotTests::standbySettings()
     QVERIFY(capture(fixture, name + "-settings-features-stats-hidden"));
     QVERIFY(fixture.press("settingsDisabledFeaturesCancel"));
 
+    QVERIFY(revealSettingsOption(fixture, "settingsPowerSavings"));
+    QVERIFY(capture(fixture, name + "-settings-power-entry"));
+    QVERIFY(fixture.press("settingsPowerSavings"));
+    QTRY_VERIFY(fixture.visible("settingsPowerOptions"));
+    capturePages(fixture, name + "-settings-power-savings", "settingsOptions");
+    QVERIFY(revealSettingsOption(fixture, "settingsWifiPowerSaver"));
+    QVERIFY(revealSettingsOption(fixture, "settingsPagination"));
+    QVERIFY(fixture.press("settingsPagination"));
+    QTRY_VERIFY(fixture.visible("settingsPaginationPopup"));
+    capturePages(fixture, name + "-settings-pagination-choices", "settingsPagination");
+    QVERIFY(fixture.press("settingsPagination_default"));
+    QTRY_VERIFY(!fixture.visible("settingsPaginationPopup"));
     QVERIFY(revealSettingsOption(fixture, "settingsDisableReaderStandby"));
     QVERIFY(fixture.press("settingsDisableReaderStandby"));
     QTRY_VERIFY(fixture.visible("settingsStandbyConfirmation"));
@@ -411,7 +425,7 @@ void ScreenshotTests::standbySettings()
     initializeDiagnostics(logs.path());
     pauseDiagnostics(false);
     const auto drainLog = qScopeGuard([] { pauseDiagnostics(true); });
-    // A search should find the System row without opening Battery information or Debug.
+    // A search should find the Power Savings row without opening Battery information or Debug.
     QVERIFY(fixture.widget("settingsDebug")->isHidden());
     QVERIFY(revealSettingsOption(fixture, "settingsBatteryInformation"));
     auto *battery = fixture.widget("settingsBatteryInformation");
@@ -558,7 +572,8 @@ void ScreenshotTests::standbySettings()
     QTRY_VERIFY(fixture.visible("settingsBatteryInformation"));
     QVERIFY(!fixture.visible("settingsSearchMark"));
     QVERIFY(fixture.widget("settingsDebug")->isHidden());
-    QVERIFY(capture(fixture, name + "-settings-power-savings"));
+    QVERIFY(fixture.press("settingsBack"));
+    QTRY_VERIFY(fixture.visible("settingsPowerSavings"));
 
     QFile previous(diagnosticLogPath() + ".previous");
     QVERIFY(previous.open(QIODevice::WriteOnly));

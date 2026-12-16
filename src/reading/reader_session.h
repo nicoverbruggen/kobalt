@@ -2,6 +2,7 @@
 #include "engine/engine.h"
 #include "model/appearance.h"
 #include "model/reader_markup_range.h"
+#include "settings/rendering_preference.h"
 #include "support/reading_density.h"
 #include "open_request.h"
 #include "navigation_target.h"
@@ -12,6 +13,7 @@
 #include <QFileInfo>
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -224,7 +226,10 @@ public:
     void cancelPendingTurn();
     // Suspend optional work for the next Hybrid turn while the reader is closing.
     void pauseHybridTurnPreparation(bool paused);
-    void requestPagination();
+    void setPaginationTiming(renderingMode::Pagination timing);
+    void setEditingAppearance(bool editing);
+    void requestPagination(bool navigate = false);
+    bool paginationDeferred() const;
     bool paginationPending() const;
     bool go(int page);
     bool goTo(const QString &anchor, bool keepLayout = false);
@@ -727,8 +732,10 @@ private:
     // callbacks access the session. Worker jobs keep their own inputs alive.
     class BookOpeningPipeline
     {
+        friend struct ReaderLocationProbe;
+
     public:
-        explicit BookOpeningPipeline(ReaderSession &owner) : session(owner) { }
+        explicit BookOpeningPipeline(ReaderSession &owner);
 
         void open(OpenRequest request, std::function<void(OpeningResult)> finished,
                   OpeningProgress progress, std::function<void(QImage)> coverReady,
@@ -737,18 +744,24 @@ private:
 
         bool preparingNeighbours() const { return *neighbourJobs > 0; }
 
-        void setBackgroundCounting(bool enabled) { background_->count.store(enabled); }
-
+        void resetPagination();
+        void appearanceChanged();
+        void pageTurned();
+        void setPaginationTiming(renderingMode::Pagination timing);
+        void setEditingAppearance(bool editing);
+        bool paginationDeferred() const;
         bool paginationPending() const;
-        void requestPagination();
+        void requestPagination(bool navigate);
         void pauseHybridTurnPreparation(bool paused);
 
     private:
         enum class HybridTurnPreparation { Allowed, Paused, Deferred };
+        enum class Build { CachedOnly, WhenQuiet, Immediate, Deferred };
 
         struct BackgroundWork
         {
-            std::atomic_bool count{ false };
+            std::atomic<Build> build{ Build::CachedOnly };
+            std::atomic_bool editing{ false };
             std::atomic<quint64> paginationGeneration{ 0 };
             std::atomic<HybridTurnPreparation> hybridTurn{ HybridTurnPreparation::Allowed };
         };
@@ -766,6 +779,13 @@ private:
                                        const std::shared_ptr<BackgroundWork> &background);
 
         ReaderSession &session;
+        // Only the GUI tracks turns and time. The worker checks the decision before
+        // starting a build, including one from a parsed book.
+        renderingMode::Pagination timing_ = renderingMode::Pagination::Default;
+        int turns_ = 0;
+        int remainingMs_ = 0;
+        QTimer graceTimer_;
+        void updateGracePeriod();
         // These flags are shared with idle work that can outlive this session.
         const std::shared_ptr<BackgroundWork> background_ = std::make_shared<BackgroundWork>();
         std::shared_ptr<std::atomic_int> neighbourJobs = std::make_shared<std::atomic_int>(0);
@@ -946,14 +966,10 @@ private:
 
         int takePendingTurn();
 
-        void resetTurnCount() { quietTurns_ = 0; }
-
     private:
         ReaderSession &session;
         NavigationTarget target_;
         int pendingTurn = 0;
-        // Page turns since the book opened or the appearance changed.
-        int quietTurns_ = 0;
         QHash<int, QString> printedScreenLabels_, printedChapterLabels_;
         quint64 printedLayout_ = 0;
         bool printedWindow_ = false;

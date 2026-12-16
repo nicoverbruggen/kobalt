@@ -1,16 +1,10 @@
 #include "reader_query.h"
 #include "opening_job.h"
 #include "header_footer.h"
-#include "rendering_mode.h"
 #include "support/diagnostics.h"
 #include "support/percentage_text.h"
 
 namespace kobalt {
-namespace {
-// Hybrid rendering starts its count after this many page turns without a
-// change of the appearance.
-constexpr int backgroundCountTurns = 3;
-} // namespace
 
 NavigationTarget ReaderSession::DocumentNavigator::takeTarget()
 {
@@ -93,10 +87,6 @@ bool ReaderSession::DocumentNavigator::turn(int direction)
     clearTarget();
     target_.delta = direction;
     session.cancelSearch();
-    // A reader who turns pages has settled on the appearance: the count of
-    // the whole book is worth its work from here on.
-    if (++quietTurns_ == backgroundCountTurns && renderingMode::countsInBackground())
-        session.openingPipeline.setBackgroundCounting(true);
     session.scheduler.advance();
     session.dispatch(true);
     return true;

@@ -171,8 +171,7 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
                                               std::function<void(QImage)> coverReady,
                                               std::function<void()> reusing)
 {
-    session.navigator.resetTurnCount();
-    background_->count.store(false);
+    resetPagination();
     session.fullDocumentPending_ = false;
     session.syncDigest_.clear();
     session.syncFilename_ =
@@ -343,10 +342,108 @@ bool ReaderSession::BookOpeningPipeline::paginationPending() const
             && !session.frame.state.value("whole_book_failed").toBool();
 }
 
-void ReaderSession::BookOpeningPipeline::requestPagination()
+ReaderSession::BookOpeningPipeline::BookOpeningPipeline(ReaderSession &owner) : session(owner)
 {
-    if (!paginationPending() || background_->count.exchange(true))
+    graceTimer_.setSingleShot(true);
+    graceTimer_.setTimerType(Qt::PreciseTimer);
+    QObject::connect(&graceTimer_, &QTimer::timeout, &session, [this] {
+        remainingMs_ = 0;
+        updateGracePeriod();
+        if (!paginationDeferred() && paginationPending() && session.scheduler.active()) {
+            resumeIdleWork(0, session.scheduler.revision());
+            if (session.updated)
+                session.updated();
+        }
+    });
+}
+
+void ReaderSession::BookOpeningPipeline::resetPagination()
+{
+    graceTimer_.stop();
+    turns_ = 0;
+    background_->build = Build::CachedOnly;
+}
+
+void ReaderSession::BookOpeningPipeline::appearanceChanged()
+{
+    resetPagination();
+    background_->build = Build::Deferred;
+    remainingMs_ = timing_ == renderingMode::Pagination::BatteryEfficient ? 60000 : 15000;
+    updateGracePeriod();
+}
+
+void ReaderSession::BookOpeningPipeline::setPaginationTiming(renderingMode::Pagination timing)
+{
+    if (timing_ == timing)
         return;
+    timing_ = timing;
+    if (background_->build == Build::Deferred) {
+        appearanceChanged();
+        if (!paginationDeferred())
+            resumeIdleWork(0, session.scheduler.revision());
+    }
+}
+
+void ReaderSession::BookOpeningPipeline::setEditingAppearance(bool editing)
+{
+    if (background_->editing.exchange(editing) == editing)
+        return;
+    if (editing) {
+        if (graceTimer_.isActive()) {
+            remainingMs_ = graceTimer_.remainingTime();
+            graceTimer_.stop();
+        }
+        return;
+    }
+    updateGracePeriod();
+    if (!paginationDeferred() && paginationPending())
+        resumeIdleWork(0, session.scheduler.revision());
+}
+
+bool ReaderSession::BookOpeningPipeline::paginationDeferred() const
+{
+    return background_->editing || background_->build == Build::Deferred;
+}
+
+void ReaderSession::BookOpeningPipeline::pageTurned()
+{
+    ++turns_;
+    if (turns_ == 3 && background_->build == Build::CachedOnly)
+        background_->build = Build::WhenQuiet;
+    updateGracePeriod();
+}
+
+void ReaderSession::BookOpeningPipeline::updateGracePeriod()
+{
+    if (background_->build != Build::Deferred || background_->editing)
+        return;
+    using renderingMode::Pagination;
+    const bool ready = timing_ == Pagination::Quick
+            || (timing_ == Pagination::Default ? turns_ > 0 || !remainingMs_
+                                               : turns_ >= 3 && !remainingMs_);
+    if (ready) {
+        graceTimer_.stop();
+        // A timeout already waited for the reader. A turn still gets the usual
+        // quiet interval before the worker opens the book.
+        background_->build =
+                timing_ == Pagination::Quick || !remainingMs_ ? Build::Immediate : Build::WhenQuiet;
+    } else if (remainingMs_ > 0 && !graceTimer_.isActive()) {
+        graceTimer_.start(remainingMs_);
+    }
+}
+
+void ReaderSession::BookOpeningPipeline::requestPagination(bool navigate)
+{
+    if (!paginationPending() || background_->editing)
+        return;
+    if (background_->build == Build::Deferred) {
+        if (!navigate || timing_ == renderingMode::Pagination::BatteryEfficient)
+            return;
+        graceTimer_.stop();
+    } else if (background_->build != Build::CachedOnly) {
+        return;
+    }
+    background_->build = navigate ? Build::Immediate : Build::WhenQuiet;
     // The initial estimate may already have finished and left the worker idle.
     resumeIdleWork(0, session.scheduler.revision());
 }
@@ -600,11 +697,13 @@ void ReaderSession::BookOpeningPipeline::refinePageEstimate(
     // the user reads, only a book that is in the parsed-book cache is
     // worth the work: it needs no parsing. It comes before the measuring:
     // it has the real pages. Without a cache file the try ends at once.
-    const bool reading = background->count.load();
+    const auto build = background->build.load();
+    const bool deferred = build == Build::Deferred || background->editing;
+    const bool reading = build == Build::WhenQuiet || build == Build::Immediate;
     // The page estimate does not wait for the whole book: a build from the
     // cache goes first only once the estimate has every spine item.
-    const bool cacheFirst =
-            !reading && renderingMode::countsInBackground() && engine->progress->estimateComplete();
+    const bool cacheFirst = !deferred && !reading && renderingMode::countsInBackground()
+            && engine->progress->estimateComplete();
     bool more = cacheFirst ? false : measure();
     if (!current())
         return;
@@ -617,7 +716,8 @@ void ReaderSession::BookOpeningPipeline::refinePageEstimate(
     // does not meet a page turn. A build that has started goes on in every
     // idle moment: it pauses within milliseconds.
     const qint64 quiet = renderingMode::buildQuietMilliseconds() - engineWorkQuietMilliseconds();
-    const bool wait = reading && quiet > 0 && !engine->fullDocumentStarted();
+    const bool wait =
+            !deferred && build == Build::WhenQuiet && quiet > 0 && !engine->fullDocumentStarted();
     // The round that finishes the count is shown before the build starts.
     // So are the counts that an earlier session saved, before a build from
     // the parsed-book cache. A started build returns before the publication
@@ -635,14 +735,15 @@ void ReaderSession::BookOpeningPipeline::refinePageEstimate(
             break;
         }
     }
-    if (!more && !wait && (reading || renderingMode::countsInBackground())) {
+    if (!more && !deferred && !wait && renderingMode::countsInBackground()) {
         BackgroundDiagnostic diagnostic("Full document", *engine, current);
         // The build can run for minutes. It parks as soon as anyone queues
         // work for the engine, not only for a page turn, and goes on after
         // that work.
         const bool hadFailed = engine->fullDocumentFailed();
         const bool hadMemoryLimited = engine->fullDocumentMemoryLimited();
-        const auto full = engine->prepareFullDocument(wanted, !reading);
+        const auto full = engine->prepareFullDocument(
+                [&] { return wanted() && !background->editing; }, !reading);
         if (!current())
             return;
         if (full == Engine::FullDocument::None
@@ -655,7 +756,8 @@ void ReaderSession::BookOpeningPipeline::refinePageEstimate(
             // step from here could put it in front. The main thread queues
             // it instead: it gets to this only after the code that
             // announced the work has queued it.
-            resumeAfterWork();
+            if (!background->editing)
+                resumeAfterWork();
             return;
         }
         if (full == Engine::FullDocument::Ready) {

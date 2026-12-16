@@ -165,9 +165,11 @@ private:
 
     void setPanelOpen(bool open)
     {
-        if (panelOpen_ != open)
-            ++panelGeneration_;
+        if (panelOpen_ == open)
+            return;
+        ++panelGeneration_;
         panelOpen_ = open;
+        session->setEditingAppearance(open);
     }
 
     // The drawn preview, with its text crop, for the frame with this image key.

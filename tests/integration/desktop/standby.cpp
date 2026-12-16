@@ -243,10 +243,18 @@ void DesktopTests::settingsStandby()
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(!fixture.widget("settingsPowerOptions"));
+    QVERIFY(revealSettingsOption(fixture, "settingsPowerSavings"));
+    QVERIFY(fixture.press("settingsPowerSavings"));
+    QVERIFY(fixture.visible("settingsPagination"));
+    QVERIFY(!fixture.widget("settingsWifiPowerSaver"));
+    QVERIFY(!fixture.widget("settingsBatteryInformation"));
     auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsDisableReaderStandby"));
     QCOMPARE(bool(option), supported);
     if (!supported) {
-        QVERIFY(fixture.widget("settingsSystemSleepHeading"));
+        QVERIFY(!fixture.widget("settingsPowerStandbyHeading"));
+        QVERIFY(!fixture.widget("settingsPowerBatteryHeading"));
+        QVERIFY(!fixture.widget("settingsPowerOptimizationsHeading"));
         QVERIFY(!fixture.widget("settingsStandbyConfirmation"));
         return;
     }
@@ -276,6 +284,8 @@ void DesktopTests::settingsStandby()
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsPowerSavings"));
+    QVERIFY(fixture.press("settingsPowerSavings"));
     QVERIFY(revealSettingsOption(fixture, "settingsDisableReaderStandby"));
     option = qobject_cast<QCheckBox *>(fixture.widget("settingsDisableReaderStandby"));
     QVERIFY(option && option->isChecked());

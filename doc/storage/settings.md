@@ -187,6 +187,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
   - Settings offers Hybrid and More accurate, and Fast only in debug mode. Without debug mode, a saved `fast` stays saved and opens as Hybrid.
   - A changed mode reopens the book on the engine worker with fresh source and resource caches. The position and session stay. That opening skips the parsed-book cache but does not delete it.
   - Older builds ignore the key and keep it.
+- `hybrid_pagination` sets [Hybrid engine pagination](../reader/settings.md) after text or layout changes. It accepts `default` (the default), `battery_efficient` or `quick`.
 - `debug_mode` is a Boolean, default false. System > Developer > Debug mode sets it. It shows the Debug tab and lets `rendering_mode` select Fast.
 - `turn_off_wifi_on_open` is a Boolean. Smart Wi-Fi power saving defaults to true on supported Kobo firmware 4 devices. Other hosts leave a saved choice alone. Earlier builds that removed this key cannot preserve an opt-out.
 

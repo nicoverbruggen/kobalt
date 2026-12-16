@@ -23,13 +23,13 @@ public:
 
     struct Router
     {
-        std::function<void()> hiddenFeatures, theming, nitpicks, battery, confirmStandby;
+        std::function<void()> hiddenFeatures, theming, nitpicks, powerSavings;
         std::function<void(bool)> automaticOpening, confirmStandalone, showDebug;
     };
 
     struct Actions
     {
-        std::function<void()> sleepScreen, sessionTimeout, webSearchProvider, rendering;
+        std::function<void()> sleepScreen, sessionTimeout, webSearchProvider, rendering, pagination;
         std::function<void(bool)> debugChanged;
     };
 
@@ -46,6 +46,7 @@ public:
         bool automaticOpening = false, standaloneMode = false, saveWords = false;
         bool hideBookOnSleep = false, wifiPowerSaver = false, disableStandby = false, debug = false;
         QString webSearchProvider, rendering;
+        QString pagination = QStringLiteral("default");
 
         // The host owns opening and standalone mode. Sleep privacy belongs to the book.
         void loadPreferences(const QJsonObject &preferences, PowerSupport power);
@@ -53,6 +54,9 @@ public:
     };
 
     void build(QWidget *page, const SettingsPanelInputs &inputs, const Router &router);
+    void buildPower(QWidget *page, const SettingsPanelInputs &inputs,
+                    const std::function<void()> &battery,
+                    const std::function<void()> &confirmStandby);
 
     // Setting Debug can refit the panel, so restore the controls only once the page is ready.
     void showDraft() { setDraft(initial); }
@@ -81,6 +85,7 @@ public:
     void showSleep(const QString &timeout, const QString &design);
 
 private:
+    void showPowerDraft();
     Draft initial;
     ui::DescribedOption *automaticOpeningOption = nullptr, *standaloneModeOption = nullptr,
                         *saveWordsOption = nullptr, *hideBookOnSleepOption = nullptr,
@@ -88,6 +93,6 @@ private:
                         *debugModeOption = nullptr;
     ui::CaptionButton *sleepScreenButton = nullptr, *sessionTimeoutButton = nullptr,
                       *disabledFeaturesButton = nullptr, *webSearchProviderButton = nullptr,
-                      *renderingButton = nullptr;
+                      *renderingButton = nullptr, *paginationButton = nullptr;
 };
 } // namespace kobalt::reader

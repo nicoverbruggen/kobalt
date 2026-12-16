@@ -259,8 +259,10 @@ void DesktopTests::menuGesture()
     auto *systemRows = nitpicks->parentWidget()->layout();
     QCOMPARE(systemRows->indexOf(nitpicks),
              systemRows->indexOf(fixture.widget("settingsTheming")) + 1);
-    QCOMPARE(systemRows->indexOf(fixture.widget("settingsSystemDictionaryHeading")),
+    QCOMPARE(systemRows->indexOf(fixture.widget("settingsPowerSavings")),
              systemRows->indexOf(fixture.widget("settingsHideBookOnSleepScreen")) + 1);
+    QCOMPARE(systemRows->indexOf(fixture.widget("settingsSystemDictionaryHeading")),
+             systemRows->indexOf(fixture.widget("settingsPowerSavings")) + 1);
     QVERIFY(revealNitpick(fixture, "settingsMenuGesture"));
     auto *entry = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsMenuGesture"));
     QVERIFY(entry && entry->isVisible());

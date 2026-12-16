@@ -1,6 +1,8 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "publication/local_resources.h"
+#include "reading/reader_session.h"
 #include <QTextStream>
 
 using namespace desktop_tests;
@@ -154,12 +156,18 @@ void DesktopTests::standaloneReopensParsedBook()
     });
     // The engine worker sends these events.
     std::atomic_int built{ 0 }, fromCache{ 0 }, wholeRenders{ 0 }, saves{ 0 }, savedBooks{ 0 };
+    std::atomic_int estimates{ 0 }, attempts{ 0 };
     QTemporaryDir logs;
     QVERIFY(logs.isValid());
     initializeDiagnostics(logs.path());
     pauseDiagnostics(false);
     setDiagnosticObserver([&](const QJsonObject &event) {
         const auto name = event.value("event").toString();
+        if (name == "engine-work-start" && event.value("work") == "Full document")
+            ++attempts;
+        if (name == "engine-work-end" && event.value("work") == "Page estimates"
+            && event.value("completed").toBool())
+            ++estimates;
         if (name == QLatin1String("full-document-ready")) {
             ++(event.value("from_cache").toBool() ? fromCache : built);
         } else if (name == QLatin1String("render-end")
@@ -251,6 +259,59 @@ void DesktopTests::standaloneReopensParsedBook()
     QCOMPARE(built.load(), 1);
     QCOMPARE(fromCache.load(), 1);
     QVERIFY(!counted);
+
+    // A cached book still needs a new layout for a different font size.
+    // Let the estimate finish and check that no build was even attempted.
+    ReaderSession reader(fixtureFonts(), fixturePlaceholder());
+    auto lease = std::make_shared<SourceLease>();
+    reader.setEditingAppearance(true);
+    bool opened = false;
+    reader.open({ book,
+                  book,
+                  QSize(600, 800),
+                  {},
+                  {},
+                  lease,
+                  localResourceFactory(book, lease),
+                  {},
+                  paths.documentCache() },
+                [&](OpeningResult result) { opened = result.ready(); });
+    QTRY_VERIFY(opened);
+    QTRY_VERIFY(reader.state().value("whole_book_cached").toBool());
+    QTRY_VERIFY(reader.state().value("rough_pages").toInt() > 0);
+    const int before = attempts.load();
+    const int rounds = estimates.load();
+    renderingMode::setBuildQuietMilliseconds(0);
+    reader.editAppearance(appearance::Patch({ { "font_pixels", reader.fontSize() + 2 } }));
+    reader.setEditingAppearance(false);
+    QTRY_VERIFY(!reader.busy());
+    QVERIFY(reader.error().isEmpty());
+    reader.requestPagination();
+    QVERIFY(reader.paginationDeferred());
+    QTRY_VERIFY(estimates > rounds);
+    QCOMPARE(attempts.load(), before);
+    QVERIFY(reader.turn(1));
+    QTRY_VERIFY(!reader.busy());
+    QVERIFY(!reader.paginationDeferred());
+    QTRY_VERIFY_WITH_TIMEOUT(reader.state().value("whole_book_ready").toBool(), 10000);
+    QCOMPARE(fromCache.load(), 2);
+
+    reader.editAppearance(appearance::Patch({ { "font_pixels", reader.fontSize() + 2 } }));
+    QTRY_VERIFY(!reader.busy());
+    QVERIFY(reader.paginationDeferred());
+    reader.requestPagination(true);
+    QVERIFY(!reader.paginationDeferred());
+    QTRY_VERIFY_WITH_TIMEOUT(reader.state().value("whole_book_ready").toBool(), 10000);
+
+    // Neither the menu nor Navigate can override the battery choice.
+    reader.setPaginationTiming(renderingMode::Pagination::BatteryEfficient);
+    reader.editAppearance(appearance::Patch({ { "font_pixels", reader.fontSize() + 2 } }));
+    QTRY_VERIFY(!reader.busy());
+    reader.requestPagination(true);
+    QVERIFY(reader.paginationDeferred());
+    renderingMode::setBuildQuietMilliseconds(60000);
+    reader.setPaginationTiming(renderingMode::Pagination::Quick);
+    QTRY_VERIFY_WITH_TIMEOUT(reader.state().value("whole_book_ready").toBool(), 10000);
 }
 
 // Compare the host opening checkpoint, the first idle page and the completed Hybrid count.

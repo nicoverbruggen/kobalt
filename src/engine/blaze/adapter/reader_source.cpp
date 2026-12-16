@@ -1355,6 +1355,12 @@ void EngineDocument::retire(std::unique_ptr<EngineDocument> old)
 void EngineDocument::releaseRetired()
 {
     retired_.clear();
+    // The next whole-book build can wait indefinitely after a font edit.
+    // Release the old layout and parked worker during ordinary idle cleanup.
+    if (full_ && !fullDocumentReady())
+        full_.reset();
+    if (building_ && !fullDocumentStarted())
+        building_.reset();
 }
 
 bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, QSize size,

@@ -41,8 +41,9 @@ KOSync while reading has no timer. When the reader shows a new position, after a
 | KOSync request retries and timeouts | 0.5, 1.5 and 3 s retries; 10 s per request | A request is in flight |
 | Host name lookup (Qt 5 only) | 25 ms | A KOSync server name is being resolved |
 | Wake retry (`NativeLifecycle`) | 25 ms for ten retries, then 250 ms | A view hide schedules an immediate retry while a native view blocks resume |
-| Book status | 5 s | The field is visible and Hybrid pagination is pending |
+| Book status | 5 s | The field is visible and Hybrid pagination is pending outside the wait after a layout change |
 | Light panel | 500 ms | The light panel is open |
+| [Hybrid engine pagination](reader/settings.md) | 15 or 60 s, once | After a layout edit. Text and Layout pause the timer. Quick uses no timer. Battery Efficient waits for any remaining turns without polling. |
 | Startup | 250 ms, at most 30 s | Kobalt waits for Nickel to finish starting |
 | Wi-Fi saver deadline | 1 s, once | A book opens or the device goes to sleep, and the saver waits for the Bluetooth answer |
 | Late Wi-Fi activation (`SleepWifi`, firmware 4) | 20 s, once per activation | Wi-Fi turns on after sleep entry. Wake, radio shutdown or Nickel's own sleep permission check cancels it |

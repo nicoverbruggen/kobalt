@@ -116,7 +116,7 @@ The reader's return control combines the arrow and optically centered title in o
 
 ## Reading status
 
-- In Hybrid, opening the reading menu lets the engine lay out the whole book at the next quiet moment. While pages are being counted, the top status row shows an hourglass next to the clock. A book that the parsed-book cache holds shows the hourglass only if loading it takes longer than 2 seconds. The indicator follows the background layout state. When the count finishes, the usual reading time returns if the session is over five minutes.
+- In Hybrid, opening the reading menu requests the whole-book layout at the next quiet moment. This request respects the [Hybrid engine pagination](settings.md) wait after a layout change. The top status row hides the hourglass during the wait and while Text or Layout is open. It shows the hourglass next to the clock during the count. A cached book has a two-second delay before the hourglass can appear. When the count finishes, the usual reading time returns if the session is over five minutes.
 - After five minutes of reading, the top menu shows whole minutes for the current session by default. In System > Nitpicks > Reading time in status bar, choose Today to count time across all books since local midnight or Off to hide the message. Hiding Stats also hides the message. By default, opening the reading menu or Settings pauses the count. Turn off Ignore inactive reading time in Nitpicks to include that time. Returning to the reading page resumes it. On Kobo and PocketBook, this count includes kernel standby while the reading page remains visible. Putting the reader to sleep or hiding the reading window pauses the count. Closing the book or entering USB storage mode resets it. Unplugging a charging cable keeps the session running.
 
 ## Battery benchmark
@@ -236,14 +236,14 @@ The reader's return control combines the arrow and optically centered title in o
   - With Hybrid, fast shows how far the background layout is: the page estimate measures the spine items up to 15%, the whole-book build goes on to 100%, and 100% waits for the next turn, which shows the whole book.
   - Fast (failed) means the build gave no usable book.
   - Full shows how long the whole book took from the opening or the last new appearance or page size, such as full (55s), with one decimal below ten seconds.
-  - A failed build also logs a `whole-book-failed` warning with the step that failed. Book status checks progress every 5 seconds while Hybrid pagination is pending and the field is visible. It stops while a panel covers it and when the count finishes or fails.
+  - A failed build also logs a `whole-book-failed` warning with the step that failed. Book status checks progress every 5 seconds while Hybrid counts pages and the field is visible. It pauses while a panel covers it or Hybrid waits after a layout change. It stops when the count finishes or fails.
   - Without the field in a strip, nothing wakes the reader for it.
 
 - With the Hybrid rendering engine, the page fields show Calculating… while the book has no page numbers, for example just after it opens or after a text change.
   - They then show the estimate as soon as every chapter is measured, marked with ~ before the total, and the exact count once the whole book is laid out.
   - Page in book uses the main-text boundaries from the same layout as the exact page count. When a book reopens, its saved total can be exact while a custom main-text boundary still needs layout. The main-text total keeps its ~ until the reader can place both boundaries.
-  - Both counts appear without a page turn, and the header and footer refresh only for those two steps. The book percentage stays visible.
-  - If the estimate cannot identify the complete chapter, a visible chapter page field starts the full count in the background without waiting for a turn or the menu. This can happen when a chapter spans several files inside the EPUB or when a file contains several chapters.
+  - The header and footer refresh as each count becomes available. The book percentage stays visible. After a layout change, Battery Efficient keeps the estimate until at least 60 seconds and three page turns have passed and the full count is ready.
+  - If the estimate cannot identify the complete chapter, a visible chapter page field requests the full count without opening the menu. This can happen when a chapter spans several files inside the EPUB or when a file contains several chapters. After a layout change the request follows [Hybrid engine pagination](settings.md).
 
 - Customize header and footer fills the space below the reader status bar. The font button beside Close selects the typeface for both strips and saves the same preference as Settings. Close returns to Layout. The desktop preview toolbar remains available.
 

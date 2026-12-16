@@ -48,17 +48,21 @@ struct ReaderLocationProbe
     static bool pending(const ReaderSession &reader) { return reader.fullDocumentPending_; }
 
     // Deliver the single-shot timeout without waiting for wall time.
+    static void expirePagination(ReaderSession &reader)
+    {
+        auto &timer = reader.openingPipeline.graceTimer_;
+        require(timer.isActive(), "Expected an armed pagination timer");
+        timer.stop();
+        require(QMetaObject::invokeMethod(&timer, "timeout"), "Cannot deliver the deadline");
+    }
+
     static void checkPaginationTiming()
     {
         using renderingMode::Pagination;
         ReaderSession reader(test::readerFonts(), test::readerPlaceholder());
         auto &pipeline = reader.openingPipeline;
         auto &timer = pipeline.graceTimer_;
-        const auto expire = [&] {
-            require(timer.isActive(), "Expected an armed pagination timer");
-            timer.stop();
-            require(QMetaObject::invokeMethod(&timer, "timeout"), "Cannot deliver the deadline");
-        };
+        const auto expire = [&] { expirePagination(reader); };
         pipeline.appearanceChanged();
         require(reader.paginationDeferred() && timer.interval() == 15000,
                 "Default must wait 15 seconds after a layout change");
@@ -408,7 +412,7 @@ static void hybridFontEdits(const QString &path, quint16 port)
     QEventLoop ready;
     QTimer poll;
     QObject::connect(&poll, &QTimer::timeout, &ready, [&] {
-        if (ReaderLocationProbe::pending(hybrid))
+        if (ReaderLocationProbe::pending(hybrid) || hybrid.wholeBookMemoryLimited())
             ready.quit();
     });
     poll.start(10);
@@ -473,6 +477,26 @@ static void hybridFontEdits(const QString &path, quint16 port)
     require(edited && hybrid.layoutStarts() == starts + 1,
             "The nested edit did not start a layout");
     rendered(hybrid);
+
+    // Let a whole-book build fail, then change the font without turning a page.
+    setMemorySampleProvider([] { return MemorySample{ 512 * 1024, 100 * 1024, 300 * 1024 }; });
+    hybrid.setPaginationTiming(renderingMode::Pagination::Quick);
+    hybrid.editAppearance(appearance::Patch({ { "font_pixels", hybrid.fontSize() + 2 } }));
+    rendered(hybrid);
+    if (!hybrid.wholeBookMemoryLimited())
+        ready.exec();
+    setMemorySampleProvider({});
+    require(hybrid.wholeBookMemoryLimited(), "Low memory did not stop the whole-book build");
+    hybrid.setPaginationTiming(renderingMode::Pagination::Default);
+    hybrid.editAppearance(appearance::Patch({ { "font_pixels", hybrid.fontSize() + 2 } }));
+    rendered(hybrid);
+    require(!hybrid.wholeBookMemoryLimited() && hybrid.paginationPending(),
+            "The previous layout's refusal must not disable the new count");
+    ReaderLocationProbe::expirePagination(hybrid);
+    if (!ReaderLocationProbe::pending(hybrid))
+        ready.exec();
+    require(hybrid.state().value("whole_book_ready").toBool(),
+            "Hybrid did not retry the new layout at the deadline");
     renderingMode::setBuildQuietMilliseconds(quiet);
     renderingMode::setOverride(-1);
 }

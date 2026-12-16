@@ -1550,7 +1550,13 @@ bool EngineDocument::style(int pixels, int spacing, const QString &face, int mar
 bool EngineDocument::applyAppearance(const appearance::Patch &patch, QSize size,
                                      OpeningProgress progress)
 {
-    return updateAppearance(patch, size, std::move(progress), AppearanceAction::Apply);
+    if (!updateAppearance(patch, size, std::move(progress), AppearanceAction::Apply))
+        return false;
+    if (!fullFailed_.isEmpty() && fullFailed_ != fullDocumentKey(settingsState())) {
+        fullFailed_.clear();
+        fullMemoryLimited_ = false;
+    }
+    return true;
 }
 
 bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size,

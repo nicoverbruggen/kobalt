@@ -50,6 +50,50 @@ void DesktopTests::pinnedBookmarks()
     checkPinnedBookmarks(preset, dark);
 }
 
+// A failed bookmark save clears the ribbon and reports the error. A second tap saves exactly once.
+void DesktopTests::bookmarkSaveRetry()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    openPrologueBody(fixture);
+    const auto position = fixture.state().value("position");
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page && !page->bookmarked);
+    const auto sql = [&](const QString &statement) {
+        return storage::profileTransaction(fixture.paths.directory, [&](QSqlDatabase &db) {
+            return QSqlQuery(db).exec(statement);
+        });
+    };
+    QVERIFY(sql("CREATE TRIGGER refuse_bookmark BEFORE INSERT ON entries "
+                "BEGIN SELECT RAISE(ABORT,'bookmark'); END"));
+    const auto cleanup = qScopeGuard([&] { sql("DROP TRIGGER IF EXISTS refuse_bookmark"); });
+    QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+    QTRY_VERIFY(fixture.visible("bookmarkErrorConfirm"));
+    QCOMPARE(labelText(fixture, "bookmarkErrorMessage"), strings::get("bookmarks.save_failed"));
+    QCOMPARE(fixture.state().value("position"), position);
+    QCOMPARE(fixture.state().value("bookmark_count").toInt(), 0);
+    QVERIFY(!page->bookmarked);
+    QVERIFY(fixture.stored("bookmarks.json", "bookmarks").isEmpty());
+    QVERIFY(fixture.press("bookmarkErrorConfirm"));
+    QTRY_VERIFY(!fixture.visible("bookmarkError"));
+    QVERIFY(sql("DROP TRIGGER refuse_bookmark"));
+    QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+    QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), 1);
+    QTRY_VERIFY(page->bookmarked);
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(fixture.readingReady());
+    QCOMPARE(fixture.state().value("position"), position);
+    QCOMPARE(fixture.state().value("bookmark_count").toInt(), 1);
+    QTRY_VERIFY(fixture.state().value("bookmarked").toBool());
+}
+
 void DesktopTests::bookmarks()
 {
     QFETCH(bool, dark);

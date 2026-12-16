@@ -83,7 +83,7 @@ register_desktop_tests(fast
     storageDiagnostics scenarioCacheRemoval scenarioResultFile timingEvents)
 register_desktop_tests(integration
     features stylesheet bookmarks pinnedBookmarks customPinnedBookmarks resourceFolders
-    bookmarkMerge annotations annotationImmediatelySaveHighlight annotationModeFeedback
+    bookmarkMerge bookmarkSaveRetry annotations annotationImmediatelySaveHighlight annotationModeFeedback
     annotationSelection annotationNotes quickAnnotations coordinateProbeSerialization
     annotationGripMenus annotationPageEndMenu annotationCrossPageDrag selectionCrossPageDrag
     annotationCrossPageOverlap annotationOverlap touchCursor touchCursorOutsideReader links

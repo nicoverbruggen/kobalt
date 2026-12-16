@@ -167,7 +167,7 @@ void DesktopTests::annotationNotes()
     QVERIFY(fixture.click(page, word));
     QTRY_VERIFY(fixture.visible("annotationEditNote"));
     const auto left = [&](const char *name) {
-        return fixture.widget(name)->mapTo(&fixture.window, QPoint()).x();
+        return fixture.widget(name)->mapTo(fixture.window.readerWindow(), QPoint()).x();
     };
     QVERIFY(left("annotationSave") < left("annotationEditNote"));
     QVERIFY(left("annotationEditNote") < left("annotationCancel"));
@@ -192,13 +192,24 @@ void DesktopTests::annotationNotes()
     auto *done = fixture.widget("noteEditor")->findChild<QPushButton *>("widgetKeyboardDone");
     QVERIFY(done && fixture.click(done));
     QTRY_VERIFY(!fixture.visible("noteEditor"));
-    QTRY_COMPARE(storedNote(), note + QStringLiteral("\nAnother line"));
+    const auto multiline = note + QStringLiteral("\nAnother line");
+    QTRY_COMPARE(storedNote(), multiline);
 
-    // Keypad Enter saves an empty note to remove it.
-    QVERIFY(fixture.selectWord(page, word));
+    // Reopening loads the note on demand. Check both the popover and the editor.
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(fixture.readingReady());
+    page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(fixture.startAnnotation(page, word));
     QTRY_VERIFY(fixture.visible("annotationEditNote"));
+    QCOMPARE(labelText(fixture, "annotationNoteText"), multiline);
     QVERIFY(fixture.press("annotationEditNote"));
     QTRY_VERIFY(fixture.visible("noteEditor") && editorText());
+    QCOMPARE(editorText()->toPlainText(), multiline);
+
+    // Keypad Enter saves an empty note to remove it.
     editorText()->clear();
     QTest::keyClick(editorText(), Qt::Key_Enter, Qt::KeypadModifier);
     QTRY_VERIFY(!fixture.visible("noteEditor"));
@@ -213,7 +224,7 @@ void DesktopTests::annotationNotes()
         fixture.window.readerWindow()->close();
         QTRY_VERIFY(fixture.window.idle());
         fixture.window.openBook(book);
-        QTRY_COMPARE(opened.count(), 2);
+        QTRY_COMPARE(opened.count(), 3);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
         QVERIFY(fixture.startAnnotation(page, word));

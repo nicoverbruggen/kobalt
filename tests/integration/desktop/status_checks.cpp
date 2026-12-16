@@ -421,6 +421,29 @@ void checkHeaderFooterSizes(int preset, bool dark)
     QCOMPARE(fixture.state().value("header_footer_preset").toString(), QString("default"));
     QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave());
     QCOMPARE(storage::readJson(fixture.paths.preferences()).value(customKey), savedCustom);
+    // Editing a preset asks before overwriting an existing custom layout.
+    QTRY_VERIFY(view->isEnabled());
+    QVERIFY(fixture.press("headerFooterProgressBar_top"));
+    QTRY_VERIFY(fixture.visible("keepCustomLayout"));
+    QVERIFY(fixture.press("keepCustomLayout"));
+    QTRY_VERIFY(!fixture.visible("replaceCustom"));
+    QVERIFY(!page->progressAtTop());
+    QCOMPARE(fixture.state().value("header_footer_preset").toString(), QString("default"));
+    QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave());
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value(customKey), savedCustom);
+    QTRY_VERIFY(view->isEnabled());
+    QVERIFY(fixture.press("headerFooterProgressBar_top"));
+    QTRY_VERIFY(fixture.visible("replaceCustomLayout"));
+    QVERIFY(fixture.press("replaceCustomLayout"));
+    QTRY_VERIFY(!fixture.visible("replaceCustom") && page->progressAtTop());
+    QTRY_COMPARE(fixture.state().value("header_footer_preset").toString(), QString("custom"));
+    QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave());
+    QCOMPARE(storage::readJson(fixture.paths.preferences())
+                     .value(customKey)
+                     .toObject()
+                     .value("progress_bar_position")
+                     .toString(),
+             QString("top"));
     QTRY_VERIFY(view->isEnabled());
     QVERIFY(selectSize(header, true));
     QTRY_COMPARE(header->value(), maximumSize);
@@ -443,6 +466,8 @@ void checkHeaderFooterSizes(int preset, bool dark)
                 && !fixture.state().value("preview_busy").toBool());
     page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     QVERIFY(!page->chrome.headerEnabled && page->chrome.footerEnabled);
+    QCOMPARE(fixture.state().value("header_footer_preset").toString(), QString("custom"));
+    QVERIFY(page->progressAtTop());
     QCOMPARE(page->chrome.headerSize, maximumSize);
     QCOMPARE(page->chrome.footerSize, maximumSize);
     QVERIFY(fixture.press("readingPage"));

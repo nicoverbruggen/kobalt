@@ -547,6 +547,32 @@ void DesktopTests::globalLayout()
     QCOMPARE(second.value("top_margin_pixels"), first.value("top_margin_pixels"));
     QCOMPARE(second.value("bottom_margin_pixels"), first.value("bottom_margin_pixels"));
     QCOMPARE(second.value("orientation").toInt(), 2);
+
+    // Customize Full in the second book. The first book must use those rules on relaunch.
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QTRY_VERIFY(fixture.visible("settingsStyling"));
+    QVERIFY(fixture.press("settingsStyling"));
+    const auto choose = [&](const char *name) {
+        return revealSettingsOption(fixture, name) && fixture.press(name);
+    };
+    QVERIFY(choose("settingsBeautifierSettings"));
+    QTRY_VERIFY(fixture.visible("settingsNormalizationOptions"));
+    QVERIFY(choose("settingsNormalizationFull"));
+    auto *wrapper = fixture.widget("settingsNormalizationWrapperMargins");
+    QVERIFY(wrapper && wrapper->isEnabled() && wrapper->property("checked").toBool());
+    QVERIFY(choose("settingsNormalizationMargins"));
+    QVERIFY(!wrapper->isEnabled());
+    QVERIFY(fixture.widget("settingsNormalizationCustom")->property("checked").toBool());
+    QVERIFY(fixture.press("settingsBack"));
+    QTRY_VERIFY(fixture.visible("settingsBeautifierSettings"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(fixture.readingReady());
+    QTRY_COMPARE(fixture.state().value("normalize_page_margins"), QJsonValue(false));
+    QCOMPARE(fixture.state().value("normalize_light_weights"), QJsonValue(true));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("book_normalization_preset"),
+                 QJsonValue("custom"));
     fixture.window.close();
     QTRY_VERIFY(fixture.window.idle());
     desktop::Window relaunched(fixture.paths, fixture.fontInputs,
@@ -565,6 +591,8 @@ void DesktopTests::globalLayout()
     QCOMPARE(state().value("font_pixels"), first.value("font_pixels"));
     QCOMPARE(state().value("margin_pixels"), first.value("margin_pixels"));
     QCOMPARE(state().value("orientation").toInt(), 2);
+    QCOMPARE(state().value("normalize_page_margins"), QJsonValue(false));
+    QCOMPARE(state().value("normalize_light_weights"), QJsonValue(true));
     relaunched.close();
     QTRY_VERIFY(relaunched.idle());
 }
@@ -742,6 +770,7 @@ void DesktopTests::columns()
     QCOMPARE(fixture.state().value("columns").toInt(), 1);
 }
 
+// Variable weight and optical size change independently and survive reopening.
 void DesktopTests::opticalSize()
 {
     Fixture fixture(false, true);
@@ -779,10 +808,30 @@ void DesktopTests::opticalSize()
                         .value("font_face")
                         .toString()
                         .contains("Amstelvar"));
+    QTRY_VERIFY(previewSettled(fixture));
+    auto *weight = qobject_cast<QSlider *>(fixture.widget("variableFontWeight"));
+    QVERIFY(weight && weight->isVisible() && weight->minimum() < weight->maximum());
+    const auto initialWeight = weight->value();
+    const auto preview = [&] { return fixture.state().value("preview_settings").toObject(); };
+    const auto thickness = preview().value("weight_steps");
     QVERIFY(fixture.press("opticalSizeMore"));
     QTRY_COMPARE(
             fixture.state().value("preview_settings").toObject().value("font_optical_size").toInt(),
             15);
+    QTRY_VERIFY(previewSettled(fixture));
+    QCOMPARE(weight->value(), initialWeight);
+    auto *sample = fixture.widget("appearancePreview");
+    QVERIFY(sample && sample->isVisible());
+    const auto before = sample->grab().toImage();
+    const bool heavier = initialWeight < weight->maximum();
+    QVERIFY(fixture.press(heavier ? "variableHeavier" : "variableLighter"));
+    QTRY_VERIFY(previewSettled(fixture) && weight->value() != initialWeight);
+    const auto changed = weight->value();
+    QCOMPARE(changed > initialWeight, heavier);
+    QCOMPARE(preview().value("font_weight").toInt(), changed);
+    QCOMPARE(preview().value("font_optical_size").toInt(), 15);
+    QCOMPARE(preview().value("weight_steps"), thickness);
+    QVERIFY(sample->grab().toImage() != before);
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QTRY_VERIFY(fixture.state()
@@ -791,6 +840,8 @@ void DesktopTests::opticalSize()
                         .contains("Amstelvar", Qt::CaseInsensitive));
     const auto selected = fixture.state();
     QCOMPARE(selected.value("font_optical_size").toInt(), 15); // Font declares a 14 pt default.
+    QCOMPARE(selected.value("font_weight").toInt(), changed);
+    QCOMPARE(selected.value("weight_steps"), thickness);
     QCOMPARE(selected.value("font_pixels").toInt(), defaultFontPixels());
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("readingMenuReturn"));
@@ -800,5 +851,7 @@ void DesktopTests::opticalSize()
     QTRY_COMPARE(opened.count(), 2);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QCOMPARE(fixture.state().value("font_optical_size"), selected.value("font_optical_size"));
+    QCOMPARE(fixture.state().value("font_weight").toInt(), changed);
+    QCOMPARE(fixture.state().value("weight_steps"), thickness);
     QCOMPARE(fixture.state().value("font_face"), selected.value("font_face"));
 }

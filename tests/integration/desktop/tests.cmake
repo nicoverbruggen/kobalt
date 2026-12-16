@@ -131,7 +131,7 @@ register_desktop_tests(fast
     settingsPausedPresetCaption themeApplyProgress settingsTextPresetTileCrop)
 register_desktop_tests(integration settingsTextPresetGallery settingsQuickTextPreset)
 register_desktop_tests(fast settingsTextPresetLatestChoice)
-register_desktop_tests(integration settingsTextPresetName)
+register_desktop_tests(integration settingsTextPresetName settingsTextPresetActions)
 register_desktop_tests(fast settingsTextPresetRebuild)
 register_desktop_tests(integration settingsTextPresetLandscape)
 register_desktop_tests(fast settingChangesLogged)

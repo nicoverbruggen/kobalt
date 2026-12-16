@@ -293,6 +293,7 @@ private slots:
     void settingsTextPresetLatestChoice_data();
     void settingsTextPresetLatestChoice();
     void settingsTextPresetName();
+    void settingsTextPresetActions();
     void settingsTextPresetRebuild();
     void settingsTextPresetLandscape_data();
     void settingsTextPresetLandscape();

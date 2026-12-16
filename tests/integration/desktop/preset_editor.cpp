@@ -96,6 +96,116 @@ void DesktopTests::settingsTextPresetName()
     QCOMPARE(saved(), order);
 }
 
+// Edit the default preset at the limit, cancel deletion, then free its slot and open a new book.
+void DesktopTests::settingsTextPresetActions()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto options = storage::readJson(fixture.paths.preferences());
+    auto full = textpresets::examples();
+    while (full.size() < textpresets::maximumCount) {
+        auto entry = full.first();
+        entry.example = false;
+        entry.id = QString("custom-%1").arg(full.size());
+        entry.name = QString("Custom %1").arg(full.size());
+        entry.halfPoints = 30;
+        full.prepend(entry);
+    }
+    const auto id = full.first().id;
+    textpresets::store(options, full);
+    options[textpresets::newBookKey] = id;
+    options[appearance::inheritTextLayoutKey] = false;
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), options));
+    const auto saved = [&] {
+        return textpresets::load(storage::readJson(fixture.paths.preferences()));
+    };
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    QCOMPARE(textpresets::capture(fixture.state()).halfPoints, 30);
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationText"));
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(fixture.visible("appearanceLarger"));
+    QVERIFY(fixture.press("appearanceLarger"));
+    QTRY_VERIFY(fixture.state().value("preview_ready").toBool()
+                && !fixture.state().value("preview_busy").toBool());
+    if (!fixture.visible("textPresetAll"))
+        QVERIFY(fixture.press("textPresetToggle"));
+    QTRY_VERIFY(fixture.visible("textPresetAll"));
+    QVERIFY(fixture.press("textPresetAll"));
+    QTRY_VERIFY(fixture.visible("textPresetGrid"));
+    auto *grid = fixture.widget("textPresetGrid");
+    const QPoint save(grid->width() / 4, grid->height() / 6);
+    const QPoint custom(3 * grid->width() / 4, grid->height() / 6);
+    const auto actions = [&] {
+        return QTest::qWaitFor([&] { return grid->isEnabled(); })
+                && fixture.holdDrag(grid, custom, custom, [&] {
+                       return QTest::qWaitFor([&] { return fixture.visible("textPresetActions"); });
+                   });
+    };
+    QVERIFY(fixture.click(grid, save));
+    QTRY_VERIFY(fixture.visible("textPresetLimitOk"));
+    QVERIFY(fixture.press("textPresetLimitOk"));
+    QTRY_VERIFY(!fixture.visible("textPresetLimit"));
+    QCOMPARE(saved(), full);
+    QVERIFY(actions());
+    QVERIFY(fixture.press("textPresetRename"));
+    QTRY_VERIFY(fixture.visible("textPresetNameInput"));
+    auto *input = qobject_cast<QLineEdit *>(fixture.widget("textPresetNameInput"));
+    QVERIFY(input);
+    QCOMPARE(input->text(), full.first().name);
+    input->setText("Evening");
+    QVERIFY(fixture.press("textPresetNameSave"));
+    QTRY_VERIFY(!fixture.visible("textPresetName"));
+    full.first().name = "Evening";
+    QTRY_COMPARE(saved(), full);
+    QVERIFY(actions());
+    QVERIFY(fixture.press("textPresetUpdateFrom"));
+    QTRY_VERIFY(!fixture.visible("textPresetActions"));
+    QTRY_COMPARE(saved().value(0).halfPoints, 31);
+    QCOMPARE(saved().first().id, id);
+    QCOMPARE(saved().first().name, QString("Evening"));
+    const auto updated = saved();
+    QCOMPARE(updated.mid(1), full.mid(1));
+    for (const bool confirm : { false, true }) {
+        QVERIFY(actions());
+        QVERIFY(fixture.press("textPresetDelete"));
+        QTRY_VERIFY(fixture.visible("textPresetDeleteDialog"));
+        QVERIFY(fixture.press(confirm ? "textPresetDeleteConfirm" : "textPresetDeleteCancel"));
+        QTRY_VERIFY(!fixture.visible("textPresetDeleteDialog"));
+        if (!confirm) {
+            QCOMPARE(saved(), updated);
+            QCOMPARE(storage::readJson(fixture.paths.preferences()).value(textpresets::newBookKey),
+                     QJsonValue(id));
+        }
+    }
+    QTRY_COMPARE(saved(), updated.mid(1));
+    QVERIFY(!storage::readJson(fixture.paths.preferences()).contains(textpresets::newBookKey));
+    QVERIFY(fixture.click(grid, save));
+    QTRY_VERIFY(fixture.visible("textPresetNameInput"));
+    QVERIFY(fixture.press("textPresetNameSave"));
+    QTRY_COMPARE(saved().size(), textpresets::maximumCount);
+    const auto restored = saved();
+    QCOMPARE(restored.mid(1), updated.mid(1));
+    QVERIFY(!restored.first().id.isEmpty());
+    for (const auto &entry : updated)
+        QVERIFY(entry.id != restored.first().id);
+    QVERIFY(fixture.press("textPresetGalleryClose"));
+    QTRY_VERIFY(!fixture.visible("textPresetGallery"));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.readingReady());
+    QCOMPARE(textpresets::capture(fixture.state()).halfPoints, 31);
+    const auto next = fixture.directory.filePath("new.epub");
+    QVERIFY(QFile::copy(book, next));
+    fixture.window.openBook(next);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(fixture.readingReady());
+    QCOMPARE(textpresets::capture(fixture.state()).halfPoints,
+             textpresets::examples().first().halfPoints);
+}
+
 // An old editor's deferred close must spare its replacement, even after a text size change.
 void DesktopTests::settingsTextPresetRebuild()
 {

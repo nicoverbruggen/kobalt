@@ -29,7 +29,16 @@ void DesktopTests::liveTextSize()
     auto *textSize = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
     auto *frame = fixture.window.findChild<QLabel *>("desktopReloadFrame");
     QVERIFY(textSize && frame);
-    textSize->setCurrentIndex(textSize->findData(125));
+    auto *menu = fixture.window.findChild<QMenu *>("desktopTextSizeMenu");
+    QVERIFY(menu);
+    QCOMPARE(menu->actions().size(), textSize->count());
+    QVERIFY(textSize->findData(125) >= 0 && textSize->findData(100) >= 0);
+    auto *larger = menu->actions().at(textSize->findData(125));
+    auto *normal = menu->actions().at(textSize->findData(100));
+    QVERIFY(normal->isChecked() && !larger->isChecked());
+    larger->trigger();
+    QCOMPARE(textSize->currentData().toInt(), 125);
+    QVERIFY(larger->isChecked() && !normal->isChecked());
     QVERIFY(frame->isVisible());
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
@@ -40,6 +49,7 @@ void DesktopTests::liveTextSize()
     QCOMPARE(fixture.state().value("position"), position);
     textSize->setCurrentIndex(textSize->findData(100));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 3, 10000);
+    QVERIFY(normal->isChecked() && !larger->isChecked());
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QCOMPARE(ui::textScale(), 1.0);
     QCOMPARE(fixture.state().value("position"), position);

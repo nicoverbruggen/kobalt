@@ -20,6 +20,11 @@ using namespace kobalt;
 namespace kobalt {
 struct ReaderLocationProbe
 {
+    static Engine::FullDocument refuseBuildThread(EngineDocument &model)
+    {
+        return model.prepareFullDocumentWith({}, false, [](QThread *) { });
+    }
+
     static ldomDocument *document(const EngineDocument &model)
     {
         return model.engine_->getDocument();
@@ -201,8 +206,23 @@ int main(int argc, char **argv)
         require(controlBytes > 100 * 1024 && controlBytes < 1024 * 1024,
                 "Control book markup size must be counted accurately");
 
-        // 1. Pre-flight refusal in Hybrid mode when available memory leaves less than 5x markup.
         setChapterModeOverride(1);
+        setMemorySampleProvider([] { return MemorySample{ 512 * 1024, 250 * 1024, 200 * 1024 }; });
+        {
+            EngineDocument model(test::readerFonts());
+            QString error;
+            require(model.openResources(test::memoryResources(controlFiles), controlSizes,
+                                        { 600, 800 }, {}, &error),
+                    qPrintable(error));
+            require(ReaderLocationProbe::refuseBuildThread(model) == Engine::FullDocument::None
+                            && model.fullDocumentFailed() && !model.fullDocumentMemoryLimited(),
+                    "A refused thread must end the build without reporting a memory measurement");
+            require(model.prepareFullDocument({}) == Engine::FullDocument::None
+                            && model.partOfBook() && model.go(1),
+                    "A refused build must leave chapter turns usable without retrying every idle tick");
+        }
+
+        // 1. Pre-flight refusal in Hybrid mode when available memory leaves less than 5x markup.
         setMemorySampleProvider([] { return MemorySample{ 512 * 1024, 103 * 1024, 300 * 1024 }; });
         {
             EngineDocument model(test::readerFonts());

@@ -27,6 +27,7 @@
 #include <utility>
 #include <tuple>
 
+class QThread;
 class ldomXPointer;
 class ldomXPointerEx;
 class ldomXRange;
@@ -580,6 +581,8 @@ private:
     // engine to each other. A page turn parks the build at its next stop
     // check, and the next quiet moment lets it go on from there, so that no
     // work is lost.
+    FullDocument prepareFullDocumentWith(const std::function<bool()> &current, bool cachedOnly,
+                                         void (*start)(QThread *));
     struct FullBuild;
     std::shared_ptr<FullBuild> building_;
     // The document of the whole book that prepareFullDocument() built, with

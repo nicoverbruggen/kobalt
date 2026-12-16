@@ -2230,6 +2230,13 @@ bool EngineDocument::wholeBookCached()
 Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<bool()> &current,
                                                          bool cachedOnly)
 {
+    return prepareFullDocumentWith(current, cachedOnly, [](QThread *thread) { thread->start(); });
+}
+
+Engine::FullDocument EngineDocument::prepareFullDocumentWith(const std::function<bool()> &current,
+                                                             bool cachedOnly,
+                                                             void (*start)(QThread *))
+{
 #if __has_include(<koblaze.h>) && defined(KOBLAZE_CANCEL_CHECK)
     if (slicePages_ <= 0 || windowFirst_ < 0 || !source_ || source_->parent || !engine_)
         return FullDocument::None;
@@ -2407,7 +2414,17 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
             state->finish(std::move(document));
         });
         build->thread->setStackSize(engineThreadStackBytes);
-        build->thread->start();
+        start(build->thread);
+        // The build waits for run() before it can exit. If Qt could not start
+        // it, nobody will signal completion to run() or the destructor.
+        if (!build->thread->isRunning()) {
+            build->finish(nullptr);
+            fullFailed_ = key;
+            diagnostic("whole-book-failed",
+                       { { "step", "build" }, { "reason", "thread-unavailable" } },
+                       DiagnosticSeverity::Warning);
+            return FullDocument::None;
+        }
         building_ = std::move(build);
     }
     // The build makes short-lived documents for the package files, also
@@ -2477,6 +2494,8 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
     progress->setBuildProgress(100);
     return FullDocument::Ready;
 #else
+    Q_UNUSED(start);
+    Q_UNUSED(cachedOnly);
     Q_UNUSED(current);
     return FullDocument::None;
 #endif

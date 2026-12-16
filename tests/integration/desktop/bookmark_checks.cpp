@@ -860,6 +860,9 @@ void checkPinnedBookmarks(int preset, bool dark)
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("chapterGraph"));
     QVERIFY(!fixture.visible("navigationLinkReturn"));
+    // The graph can appear before Hybrid resolves the pin's page after Return.
+    QTRY_VERIFY(fixture.visible("pinnedBookmark0")
+                && fixture.widget("pinnedBookmark0")->isEnabled());
     QVERIFY(fixture.press("pinnedBookmark0"));
     QTRY_COMPARE(fixture.state().value("position").toString(), destination.toString());
     QVERIFY(fixture.press("readingPage"));

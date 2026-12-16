@@ -11,12 +11,22 @@ class BatteryTracker
 public:
     enum class State { Reading, Kobalt, Home, BuiltIn, Store, Other, Sleep };
 
+    struct Charge
+    {
+        qint64 remaining = -1;
+        qint64 full = 0;
+
+        bool valid() const { return full > 0 && remaining >= 0 && remaining <= full; }
+    };
+
     struct Sample
     {
         NativeBatteryStatus battery;
         qint64 boot, monotonic;
         State state;
         qint64 utc = -1;
+        Charge charge{};
+        bool shutdown = false;
     };
 
     struct Observation
@@ -25,6 +35,7 @@ public:
         int percent;
         State state;
         bool charging;
+        BatteryPoint::Interval preceding;
     };
 
     struct Snapshot
@@ -65,14 +76,17 @@ private:
 
     qint64 dropStartUtc = -1, observedUntil = -1;
     int low = -1;
+    qint64 lowCharge = -1;
+    double gaugeLead = 0;
+    bool unreliableGauge = false;
+    double discharge(const Sample &sample, bool continuous);
     bool unplugged = false, cable = false;
     BatteryUsage current, session, sinceDrop;
     std::array<BatteryUsage::Hour, historyHours> hours{};
     std::array<qint64, historyHours> changed{};
-    void updateHours(qint64 end, qint64 observed, qint64 duration, int loss, bool reading);
+    void updateHours(qint64 end, qint64 observed, qint64 duration, double loss, bool reading);
     // Keep only changes. Repeated notifications cannot evict the earlier levels.
     static constexpr int capacity = 256;
-    std::array<BatteryPoint, capacity> points{};
     std::array<Observation, capacity> observations{};
     qint64 version = 0;
     int next = 0, count = 0;

@@ -5,16 +5,28 @@
 #include <functional>
 
 namespace kobalt {
+struct BatteryPoint
+{
+    enum class Interval { Awake, Sleep, Unknown };
+    qint64 utc;
+    int percent;
+    Interval preceding;
+    bool charging = false;
+};
+
 struct BatteryUsage
 {
     struct Period
     {
         qint64 milliseconds = 0;
-        int points = 0;
+        double points = 0;
     };
 
     Period reading, home, builtIn, store, other, standby, sleep;
-    int mixedPoints = 0;
+    double mixedPoints = 0;
+    // Standby already belongs to the foreground activity. Older records
+    // counted it separately and cannot identify the screen retroactively.
+    qint64 separateStandby = 0;
     qint64 chargingMilliseconds = 0;
 
     struct Hour
@@ -31,6 +43,7 @@ struct BatteryUsage
     // and last hours of the 30-day window are both partial.
     static constexpr int retainedHours = 30 * 24 + 2;
     QVector<Hour> hours;
+    QVector<BatteryPoint> samples;
     qint64 until = -1;
 
     struct Estimate
@@ -86,10 +99,10 @@ struct BatteryUsage
     qint64 duration() const
     {
         return reading.milliseconds + home.milliseconds + builtIn.milliseconds + store.milliseconds
-                + other.milliseconds + standby.milliseconds + sleep.milliseconds;
+                + other.milliseconds + separateStandby + sleep.milliseconds;
     }
 
-    int used() const
+    double used() const
     {
         return reading.points + home.points + builtIn.points + store.points + other.points
                 + standby.points + sleep.points + mixedPoints;
@@ -109,6 +122,7 @@ struct BatteryUsage
         append(standby, more.standby);
         append(sleep, more.sleep);
         mixedPoints += more.mixedPoints;
+        separateStandby += more.separateStandby;
         chargingMilliseconds += more.chargingMilliseconds;
     }
 
@@ -151,22 +165,48 @@ private:
 using BatteryHistoryReply = std::function<void(bool, BatteryUsage)>;
 using BatteryHistoryReader = std::function<void(BatteryHistoryReply)>;
 
-struct BatteryPoint
-{
-    enum class Interval { Awake, Sleep, Unknown };
-
-    qint64 boot;
-    int percent;
-    Interval preceding;
-    // Power state from this observation until the next, including during sleep.
-    bool charging = false;
-};
-
 struct BatteryReport
 {
     int percent = -1;
     bool charging = false, fullyCharged = false, unplugged = false;
     BatteryUsage current, session;
     QVector<BatteryPoint> timeline;
+
+    QVector<BatteryPoint> lastDay(const QVector<BatteryPoint> &saved) const
+    {
+        const auto now = session.until;
+        const auto start = now - 24 * BatteryUsage::hour;
+        QVector<BatteryPoint> result;
+        // A checkpoint can contain the beginning of the live ring. Prefer
+        // live samples from that timestamp onward, including unsaved changes.
+        const auto append = [&](BatteryPoint point) {
+            if (point.utc < 0 || point.utc > now)
+                return;
+            // A clock correction invalidates only the overlapping tail.
+            while (!result.isEmpty() && point.utc < result.last().utc)
+                result.remove(result.size() - 1);
+            if (point.utc <= start)
+                result.clear();
+            result.append(point);
+        };
+        for (const auto &point : saved)
+            if (timeline.isEmpty() || point.utc < timeline.first().utc)
+                append(point);
+        for (const auto &point : timeline)
+            append(point);
+        // Keep the crossing segment of a long sleep or flat reading.
+        if (!result.isEmpty() && result.first().utc < start) {
+            if (result.size() == 1 || result[1].preceding == BatteryPoint::Interval::Unknown)
+                result.remove(0);
+            else {
+                auto &a = result.first();
+                const auto &b = result[1];
+                a.percent +=
+                        qRound(double(b.percent - a.percent) * (start - a.utc) / (b.utc - a.utc));
+                a.utc = start;
+            }
+        }
+        return result;
+    }
 };
 } // namespace kobalt

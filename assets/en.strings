@@ -1287,7 +1287,8 @@
 "debug.battery_since_start" = "Since startup";
 "debug.battery_since_unplug" = "Since unplugging";
 "debug.battery_history" = "Overall battery usage";
-"debug.battery_timeline" = "Battery use over time";
+"debug.battery_timeline" = "Last 24 hours";
+"debug.battery_less_than" = "<%1";
 "debug.battery_now" = "Now";
 /* Argument: elapsed time */
 "debug.battery_ago" = "%1 ago";
@@ -1319,14 +1320,14 @@
 "debug.battery_sleep" = "Sleep";
 "debug.battery_mixed" = "Mixed use";
 "debug.battery_empty" = "Waiting for more readings";
-"debug.battery_kobalt_detail" = "Time spent in Kobalt, including its reader, Library and settings. Standby and sleep count separately.";
+"debug.battery_kobalt_detail" = "Time in Kobalt's reader, Library and settings includes standby while the screen stays visible. A dash means Kobalt couldn't measure a drop for this activity.";
 "debug.battery_home_detail" = "Time on your Kobo's Home screen, including time spent browsing recent books and recommendations.";
 "debug.battery_builtin_detail" = "Time in Kobo's built-in reader. Books you open with Kobalt count under Kobalt.";
 "debug.battery_store_detail" = "Time browsing the Kobo Store or Discover. If Kobalt can't identify a store screen, it counts under Other.";
 "debug.battery_other_detail" = "Time in other parts of Kobo's interface, such as My Books and Settings. This also includes screens Kobalt can't identify.";
-"debug.battery_standby_detail" = "Your Kobo can pause between page turns while the page stays visible. One clock keeps running and another pauses. Kobalt compares them the next time it gets a reading, without waking your Kobo.";
+"debug.battery_standby_detail" = "Your Kobo can pause between page turns while the page stays visible. That time and battery use count toward the screen you were using. Older records counted standby separately.";
 "debug.battery_sleep_detail" = "Time from entering the sleep screen until waking up. This includes any standby during sleep, so it only counts once.";
-"debug.battery_mixed_detail" = "Kobo reports whole percentages. If no single activity accounts for at least 95% of the time between drops, Kobalt counts the drop here. The time still counts under each activity.";
+"debug.battery_mixed_detail" = "If no single activity accounts for at least 95% of the time between battery drops, Kobalt counts the drop here. The time still counts under each activity.";
 /* Arguments: %1 time period, %2 total time left, %3 reading time */
 "debug.battery_estimate_detail" = "If you use your Kobo like you did over the last %1, you have about %2 left. That includes %3 of reading.";
 /* Arguments: %1 time period, %2 total time left */

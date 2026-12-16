@@ -143,8 +143,8 @@ private:
     std::unique_ptr<BatteryTracker> battery;
     std::shared_ptr<BatteryHistory> batteryHistory;
     bool readerVisible = false, pageVisible = false;
-    void observeBattery(NativeBatteryStatus status);
-    void sampleBattery(NativeBatteryStatus status);
+    void observeBattery(NativeBatteryStatus status, bool fresh);
+    void sampleBattery(NativeBatteryStatus status, bool fresh = false);
     void provideBatteryReport(ReaderHostServices &services);
     ReaderHostServices servicesForReader() const;
     kobalt::NativeAuthorization *authorization;

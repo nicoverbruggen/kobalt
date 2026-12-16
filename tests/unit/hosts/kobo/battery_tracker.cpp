@@ -1,4 +1,5 @@
 #include "hosts/kobo/common/battery_tracker.h"
+#include "hosts/kobo/common/battery_gauge.h"
 #include "hosts/kobo/common/battery_history.h"
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
@@ -71,6 +72,86 @@ void batteryOnly()
             "Missing battery history");
 }
 
+void chargeGauge()
+{
+    QTemporaryDir root;
+    require(root.isValid(), "No supply folder");
+    const auto path = root.path() + "/test_bat/";
+    require(QDir().mkpath(path), "Cannot create battery fixture");
+    const auto write = [&](const char *name, QByteArray value) {
+        QFile file(path + name);
+        require(file.open(QIODevice::WriteOnly) && file.write(value) == value.size(),
+                "Write gauge");
+    };
+    write("type", "Battery\n");
+    require(!nickel::BatteryGauge(root.path()).sample().valid(), "Missing charge counters");
+    write("charge_full", "1429000\n");
+    write("charge_now", "1376000\n");
+    nickel::BatteryGauge gauge(root.path());
+    Tracker tracker;
+    constexpr qint64 hour = BatteryUsage::hour;
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    tracker.observe({ { 96 }, 0, 0, State::Reading, now - hour, gauge.sample() });
+    write("charge_now", "1375000");
+    tracker.observe({ { 96 }, 60000, 45000, State::Reading, now - hour + 60000, gauge.sample() });
+    require(qAbs(tracker.sessionUsage().reading.points - 100. / 1429) < 1e-8,
+            "Lost fractional drain");
+    write("charge_now", "1376000");
+    tracker.observe({ { 96 }, 90000, 75000, State::Reading, now - hour + 90000, gauge.sample() });
+    write("charge_now", "1350000");
+    tracker.observe({ { 94 }, hour, hour - 804000, State::Home, now, gauge.sample() });
+    const auto usage = tracker.sessionUsage();
+    require(usage.reading.milliseconds == hour && usage.standby.milliseconds == 804000
+                    && usage.duration() == hour && usage.mixedPoints == 0
+                    && qAbs(usage.used() - 2600. / 1429) < 1e-8,
+            "Gauge rebound or double counting");
+    BatteryUsage previous;
+    require(History(root.path(), allow).finish(tracker.snapshot()) && reload(root.path(), previous)
+                    && qAbs(previous.reading.points - usage.used()) < 1e-8
+                    && previous.duration() == hour,
+            "Fractional drain lost after restart");
+
+    write("charge_now", "not a number");
+    tracker.observe(
+            { { 93 }, hour + 1000, hour - 803000, State::Home, now + 1000, gauge.sample() });
+    require(tracker.sessionUsage().home.points == 1, "No percentage fallback");
+    write("charge_now", "1330000");
+    tracker.observe(
+            { { 93 }, hour + 2000, hour - 802000, State::Home, now + 2000, gauge.sample() });
+    write("charge_now", "1000");
+    tracker.observe(
+            { { 92 }, hour + 3000, hour - 801000, State::Home, now + 3000, gauge.sample() });
+    require(tracker.sessionUsage().home.points == 2, "Counter reset counted as discharge");
+    Tracker fallback;
+    fallback.observe({ { 80 }, 0, 0, State::Home, 0, { 800000, 1000000 } });
+    fallback.observe({ { 80 }, 100, 100, State::Home, 100, { 795000, 1000000 } });
+    fallback.observe({ { 79 }, 200, 200, State::Home, 200 });
+    require(fallback.sessionUsage().used() == 1, "Replayed partial drain on gauge failure");
+    fallback.observe({ { 79 }, 300, 300, State::Home, 300, { 790000, 1000000 } });
+    fallback.observe({ { 78 }, 400, 400, State::Home, 400, { 790000, 1000000 } });
+    fallback.observe({ { 78 }, 500, 500, State::Home, 500, { 780000, 1000000 } });
+    require(fallback.sessionUsage().used() == 2, "Stuck gauge lost or replayed a drop");
+    fallback.observe({ { 78, true }, 600, 600, State::Home, 600, { 780000, 1000000 } });
+    fallback.observe({ { 81 }, 700, 700, State::Home, 700, { 810000, 1000000 } });
+    fallback.observe({ { 81 }, 800, 800, State::Home, 800, { 805000, 1000000 } });
+    require(fallback.sessionUsage().used() == 2.5, "Gauge did not recover after plugging in");
+    Tracker drifting;
+    for (int i = 0; i <= 3; ++i) {
+        const auto time = i * 1000;
+        drifting.observe(
+                { { 80 - i }, time, time, State::Reading, time, { 800000 - i * 1000, 1000000 } });
+        drifting.observe({ { 80 - i },
+                           time + 10,
+                           time + 10,
+                           State::Reading,
+                           time + 10,
+                           { 800000 - i * 1000, 1000000 } });
+    }
+    require(qAbs(drifting.sessionUsage().used() - 3.) < 1e-8, "Discarded drift on fallback");
+    write("charge_full", "0");
+    require(!gauge.sample().valid(), "Zero full charge");
+}
+
 void tracking()
 {
     Tracker t;
@@ -84,15 +165,15 @@ void tracking()
     t.observe({ { 89 }, 3690000, 10000, State::Other });
     t.observe({ { 88 }, 3700000, 12000, State::Other });
     const auto s = t.report().session;
-    require(s.reading.milliseconds == 3000 && s.reading.points == 1, "Reading included standby");
-    require(s.other.milliseconds == 7000 && s.other.points == 1, "Lost time on Home");
-    require(s.standby.milliseconds == 68000 && s.standby.points == 1, "Standby duration or loss");
+    require(s.reading.milliseconds == 63000 && s.reading.points == 2, "Reading lost standby");
+    require(s.other.milliseconds == 15000 && s.other.points == 2, "Lost time on Home");
+    require(s.standby.milliseconds == 68000 && s.standby.points == 0, "Standby duration or loss");
     require(s.sleep.milliseconds == 3622000 && s.sleep.points == 3, "Double counted sleep");
-    require(s.mixedPoints == 1, "Assigned a mixed drop to one state");
+    require(s.mixedPoints == 0 && s.duration() == 3700000, "Counted standby twice");
     const auto fields = t.diagnosticFields();
     require(fields.value("standby").toObject().value("ms").toInt() == 68000
                     && fields.value("percent").toInt() == 88
-                    && fields.value("mixed_points").toInt() == 1,
+                    && fields.value("mixed_points").toInt() == 0,
             "Diagnostics differ from the displayed totals");
 }
 
@@ -423,8 +504,9 @@ void clockCorrections()
     tracker.observe({ { 83 }, 3 * h, 3 * h, State::Home, 3 * h });
     require(store.finish(store.capture(tracker))
                     && sql(path, "SELECT count(*) FROM battery_hourly") == 1
-                    && sql(path, "SELECT count(*) FROM battery_samples") == 2,
-            "Clock jump deleted valid history");
+                    && sql(path, "SELECT count(*) FROM battery_samples") == 4
+                    && sql(path, "SELECT count(*) FROM battery_samples WHERE gap=1") == 3,
+            "Clock jump lost valid history or joined discontinuous readings");
     tracker.observe({ { 83, true }, 4 * h, 4 * h, State::Home, 4 * h });
     tracker.observe({ { 83, true }, 5 * h, 5 * h, State::Home, 2 * h });
     require(store.finish(store.capture(tracker)), "Failed backward checkpoint");
@@ -466,7 +548,7 @@ void readingForecast(const QString &path)
                     && qFuzzyCompare(estimate.daily, 12.) && estimate.remaining == 152 * h
                     && estimate.readingLeft == 152 * h * 10 / 48,
             "Expected two readers and page standby, excluding menus and sleep");
-    require(session.standby.milliseconds == 2 * h && session.reading.milliseconds == 7 * h,
+    require(session.standby.milliseconds == 2 * h && session.reading.milliseconds == 9 * h,
             "Reading forecast changed activity totals");
     BatteryUsage stored;
     require(History(path, allow).finish(t.snapshot()) && reload(path, stored),
@@ -505,34 +587,137 @@ void timeline()
 {
     using Interval = BatteryPoint::Interval;
     Tracker t;
-    t.observe({ { 91 }, 0, 0, State::Other });
+    t.observe({ { 91 }, 0, 0, State::Other, 0 });
     for (int i = 1; i < 500; ++i)
-        t.observe({ { 91 }, i, i, State::Reading });
+        t.observe({ { 91 }, i, i, State::Reading, i });
     const auto flat = t.report().timeline;
-    require(flat.size() == 2 && flat.first().boot == 0 && flat.last().boot == 499,
+    require(flat.size() == 2 && flat.first().utc == 0 && flat.last().utc == 499,
             "Repeated notifications displaced a flat line");
-    t.observe({ { 91 }, 500, 500, State::Sleep });
-    t.observe({ { 90 }, 1600, 600, State::Sleep });
-    t.observe({ { 89 }, 3600, 600, State::Reading });
-    t.observe({ { 88 }, 4000, 1000, State::Reading });
-    t.observe({ {}, 4100, 1100, State::Other });
-    t.observe({ { 87 }, 4200, 1200, State::Other });
-    t.observeUsb({ { 87 }, 4300, 1300, State::Other });
-    t.observe({ { 98 }, 5000, 2000, State::Other });
+    t.observe({ { 91 }, 500, 500, State::Sleep, 500 });
+    t.observe({ { 90 }, 1600, 600, State::Sleep, 1600 });
+    t.observe({ { 89 }, 3600, 600, State::Reading, 3600 });
+    t.observe({ { 88 }, 4000, 1000, State::Reading, 4000 });
+    t.observe({ {}, 4100, 1100, State::Other, 4100 });
+    t.observe({ { 87 }, 4200, 1200, State::Other, 4200 });
+    t.observeUsb({ { 87 }, 4300, 1300, State::Other, 4300 });
+    t.observe({ { 98 }, 5000, 2000, State::Other, 5000 });
     const auto plot = t.report().timeline;
-    require(plot.size() == 6 && plot[1].boot == 500 && plot[2].boot == 3600
+    require(plot.size() == 6 && plot[1].utc == 500 && plot[2].utc == 3600
                     && plot[2].preceding == Interval::Sleep && plot[2].percent == 89
                     && plot[3].preceding == Interval::Awake
                     && plot[4].preceding == Interval::Unknown
                     && plot[5].preceding == Interval::Unknown,
             "Sleep, missing samples or USB crossed a graph segment");
     for (int i = 1; i <= 500; ++i)
-        t.observe({ { 80 + i % 2 }, 5000 + i, 2000 + i, State::Other });
+        t.observe({ { 80 + i % 2 }, 5000 + i, 2000 + i, State::Other, 5000 + i });
     const auto ring = t.report().timeline;
-    require(ring.size() == 256 && ring.first().boot == 5245 && ring.last().boot == 5500,
+    require(ring.size() == 256 && ring.first().utc == 5245 && ring.last().utc == 5500,
             "Recent levels were lost or reordered on wrap");
-    t.observe({ { 77 }, 1, 1, State::Other });
+    const auto joined = t.report().lastDay({ { 500, 94, Interval::Unknown } });
+    require(joined.size() == 257 && joined[1].preceding == Interval::Unknown,
+            "Wrapped ring connected across an unknown interval");
+    t.observe({ { 77 }, 1, 1, State::Other, 1 });
     require(t.report().timeline.size() == 1, "Timeline crossed a clock reset");
+}
+
+void timelineContinuity()
+{
+    using Interval = BatteryPoint::Interval;
+    constexpr auto h = BatteryUsage::hour;
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    QTemporaryDir directory;
+    require(directory.isValid(), "No profile");
+    Tracker tracker;
+    tracker.observe({ { 80 }, 0, 0, State::Reading, now - 3 * h });
+    tracker.observe({ { 80 }, 3 * h, 3 * h, State::Reading, now, {}, true });
+    BatteryUsage previous;
+    require(History(directory.path(), allow).finish(tracker.snapshot())
+                    && reload(directory.path(), previous) && previous.samples.size() == 2
+                    && previous.samples.last().utc == now
+                    && previous.samples.last().preceding == Interval::Awake,
+            "Shutdown lost the last flat interval");
+
+    BatteryReport adjusted;
+    adjusted.session.until = now + 4 * h;
+    adjusted.timeline = { { now + h, 79, Interval::Unknown },
+                          { now + 3 * h, 78, Interval::Awake },
+                          { now + 2 * h, 77, Interval::Unknown },
+                          { now + 4 * h, 76, Interval::Awake } };
+    const auto plot = adjusted.lastDay(previous.samples);
+    require(plot.size() == 5 && plot[2].percent == 79 && plot[3].preceding == Interval::Unknown
+                    && plot[3].percent == 77,
+            "Clock correction lost earlier sessions or joined across the gap");
+}
+
+void archivedTimeline()
+{
+    using Interval = BatteryPoint::Interval;
+    constexpr auto h = BatteryUsage::hour;
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    QTemporaryDir directory;
+    require(directory.isValid(), "No profile");
+    const auto path = directory.path();
+    sql(path, "PRAGMA application_id=1262633300");
+    sql(path, "PRAGMA user_version=2");
+    sql(path,
+        "CREATE TABLE battery_totals(session TEXT,activity TEXT,elapsed_ms INTEGER,"
+        "points INTEGER,PRIMARY KEY(session,activity))");
+    sql(path,
+        "CREATE TABLE battery_hourly(session TEXT,start_ms INTEGER,observed_ms INTEGER,"
+        "points REAL,reading_ms INTEGER,PRIMARY KEY(session,start_ms))");
+    sql(path,
+        "CREATE TABLE battery_samples(session TEXT,sequence INTEGER,utc_ms INTEGER,"
+        "percent INTEGER,activity TEXT,charging INTEGER,PRIMARY KEY(session,sequence))");
+    for (const auto *key :
+         { "kobalt", "home", "built_in_reader", "store", "other", "sleep", "mixed", "charging" })
+        sql(path, QStringLiteral("INSERT INTO battery_totals VALUES('old','%1',0,0)").arg(key));
+    sql(path, "INSERT INTO battery_totals VALUES('old','standby',60000,1)");
+    sql(path,
+        QStringLiteral("INSERT INTO battery_samples VALUES('old',1,%1,95,'sleep',0),"
+                       "('old',2,%2,93,'home',1),('old',3,%3,99,'home',0),"
+                       "('future',1,%4,77,'other',0)")
+                .arg(now - 25 * h)
+                .arg(now - 23 * h)
+                .arg(now - 20 * h)
+                .arg(now + h));
+    BatteryUsage prior;
+    require(reload(path, prior) && sql(path, "PRAGMA user_version") == 2
+                    && prior.duration() == 60000 && prior.samples.size() == 3
+                    && prior.samples[1].charging,
+            "Cannot view v2 without upgrading");
+    Tracker live;
+    live.observe({ { 80 }, 0, 0, State::Reading, now - h, { 800000, 1000000 } });
+    live.observe({ { 80 }, h / 2, h / 4, State::Reading, now - h / 2, { 795000, 1000000 } });
+    live.observeUsb({ { 80 }, h / 2, h / 4, State::Reading, now - h / 2 });
+    live.observe({ { 81 }, h, h / 2, State::Home, now });
+    const auto plot = live.report().lastDay(prior.samples);
+    require(plot.size() == 5 && plot[0].utc == now - 24 * h && plot[0].percent == 94
+                    && plot[1].preceding == Interval::Sleep && plot[2].preceding == Interval::Awake
+                    && plot[3].preceding == Interval::Unknown
+                    && plot[4].preceding == Interval::Unknown,
+            "Bad window edge, reboot or USB gap");
+    sql(path,
+        "CREATE TRIGGER interrupt_upgrade BEFORE INSERT ON battery_samples "
+        "BEGIN SELECT RAISE(ABORT,'interrupted'); END");
+    require(!History(path, allow).finish(live.snapshot()) && sql(path, "PRAGMA user_version") == 2
+                    && reload(path, prior) && prior.used() == 1,
+            "Failed save changed v2 data");
+    sql(path, "DROP TRIGGER interrupt_upgrade");
+    History store(path, allow);
+    require(store.finish(live.snapshot()) && sql(path, "PRAGMA user_version") == 3
+                    && store.previous(prior) && prior.used() == 1
+                    && live.report().lastDay(prior.samples).size() == plot.size(),
+            "Replayed a checkpoint");
+    require(reload(path, prior) && prior.duration() == 60000 + h / 2 && prior.used() == 1.5
+                    && prior.standby.milliseconds == 60000 + h / 4 && prior.separateStandby == 60000
+                    && prior.samples.size() == 5
+                    && prior.samples.last().preceding == Interval::Unknown,
+            "Upgrade changed totals or connected USB readings");
+    BatteryReport next;
+    next.session.until = now + 4 * h;
+    require(next.lastDay(prior.samples).size() == 3, "Did not roll the 24-hour window forward");
+    next.session.until = now + 25 * h;
+    require(next.lastDay(prior.samples).isEmpty(), "Showed stale readings");
 }
 
 void history(const QString &path)
@@ -957,6 +1142,9 @@ int main(int argc, char **argv)
     QCoreApplication application(argc, argv);
     QTemporaryDir directory;
     require(directory.isValid(), "No temporary profile");
+    chargeGauge();
+    archivedTimeline();
+    timelineContinuity();
     tracking();
     batteryOnly();
     boundaries();

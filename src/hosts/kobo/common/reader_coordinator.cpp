@@ -1,5 +1,6 @@
 #include "diagnostics.h"
 #include "battery_history.h"
+#include "battery_gauge.h"
 #include "clocks.h"
 #include "reading/appearance_settings.h"
 #include "reader_coordinator.h"
@@ -183,30 +184,38 @@ bool ReaderCoordinator::benchmarkCommand(const QString &identity, int command, i
 ReaderCoordinator::ReadingRun::ReadingRun() = default;
 ReaderCoordinator::ReadingRun::~ReadingRun() = default;
 
-void ReaderCoordinator::observeBattery(NativeBatteryStatus status)
+void ReaderCoordinator::observeBattery(NativeBatteryStatus status, bool fresh)
 {
     static const auto boot = bootTimeClock();
-    timespec now{};
-    const auto monotonic = clock_gettime(CLOCK_MONOTONIC, &now) == 0
-            ? qint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000
-            : qint64(-1);
     const bool usb = lifecycle->storageBlocked();
     const auto state = lifecycle->sleepRequested() ? BatteryTracker::State::Sleep
             : usb                                  ? BatteryTracker::State::Other
             : pageVisible                          ? BatteryTracker::State::Reading
             : readerVisible || (libraryPage && libraryPage->shown()) ? BatteryTracker::State::Kobalt
                                                                      : homeSleep->activity();
-    const BatteryTracker::Sample sample{ status, boot ? boot() : -1, monotonic, state,
-                                         QDateTime::currentMSecsSinceEpoch() };
+    // Share the last counter on progress ticks and cached notifications.
+    // Read at a handoff so the next discharge starts on the right screen.
+    static const BatteryGauge gauge;
+    const auto &last = battery->lastSample();
+    const auto charge = fresh || state != last.state ? gauge.sample() : last.charge;
+    // Gauge IO between the clocks would look like standby.
+    timespec now{};
+    const auto monotonic = clock_gettime(CLOCK_MONOTONIC, &now) == 0
+            ? qint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000
+            : qint64(-1);
+    const BatteryTracker::Sample sample{
+        status, boot ? boot() : -1,       monotonic, state, QDateTime::currentMSecsSinceEpoch(),
+        charge, lifecycle->shuttingDown()
+    };
     if (usb)
         battery->observeUsb(sample);
     else
         battery->observe(sample);
 }
 
-void ReaderCoordinator::sampleBattery(NativeBatteryStatus status)
+void ReaderCoordinator::sampleBattery(NativeBatteryStatus status, bool fresh)
 {
-    observeBattery(status);
+    observeBattery(status, fresh);
     if (!lifecycle->blocked())
         batteryHistory->consider(*battery);
 }
@@ -236,7 +245,7 @@ void ReaderCoordinator::provideBatteryReport(ReaderHostServices &services)
         if (!guard)
             return BatteryReport{};
         // A save here could contend with the same screen's history read.
-        guard->observeBattery(nativeReaderBattery());
+        guard->observeBattery(nativeReaderBattery(), true);
         return guard->battery->report();
     };
     services.diagnostics.batteryHistory = [guard](BatteryHistoryReply reply) {
@@ -274,12 +283,12 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
                     });
                 });
         homeSleep->observeActivity([this] {
-            // Only the activity changed. Do not query hardware on navigation.
+            // Nickel's cached level is enough for the screen change.
             if (!readerVisible && !(libraryPage && libraryPage->shown())
                 && !lifecycle->sleepRequested())
                 sampleBattery(battery->lastStatus());
         });
-        sampleBattery(nativeReaderBattery());
+        sampleBattery(nativeReaderBattery(), true);
         lifecycle->radioSnapshot = [this, wifi = observeWifiDiagnostics(lifecycle),
                                     syncing = NativeProgress::syncQuery()](QJsonObject &fields) {
             wifi(fields);
@@ -295,7 +304,9 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
             fields["fully_charged"] = status.fullyCharged;
             fields["percent"] = status.percent;
         };
-        homeSleep->batteryChanged = [this](NativeBatteryStatus status) { sampleBattery(status); };
+        homeSleep->batteryChanged = [this](NativeBatteryStatus status) {
+            sampleBattery(status, true);
+        };
         lifecycle->batteryWriteStats = [history = batteryHistory](QJsonObject &fields) {
             if (diagnosticsActive())
                 fields["battery_writes"] = history->writeDiagnostics();
@@ -303,9 +314,8 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         lifecycle->batterySnapshot = [this](QJsonObject &fields) {
             if (lifecycle->blocked())
                 batteryHistory->pause();
-            sampleBattery(lifecycle->sleepRequested() && !lifecycle->shuttingDown()
-                                  ? battery->lastStatus()
-                                  : nativeReaderBattery());
+            const bool cached = lifecycle->sleepRequested() && !lifecycle->shuttingDown();
+            sampleBattery(cached ? battery->lastStatus() : nativeReaderBattery(), !cached);
             if (diagnosticsActive())
                 fields["battery_usage"] = battery->diagnosticFields();
             if (lifecycle->shuttingDown() && !lifecycle->storageBlocked()) {
@@ -460,7 +470,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     lifecycle->storageReleased = [this] {
         if (battery) {
             batteryHistory->storageReleased();
-            sampleBattery(nativeReaderBattery());
+            sampleBattery(nativeReaderBattery(), true);
         }
         homeSleep->releaseBooks();
         environment_.invalidateAssets();
@@ -470,7 +480,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     };
     lifecycle->storageRestored = [this] {
         if (battery)
-            sampleBattery(nativeReaderBattery());
+            sampleBattery(nativeReaderBattery(), true);
         homeSleep->restoreBooks();
 #ifdef KOBALT_READER_HARDWARE
         if (startupReady)

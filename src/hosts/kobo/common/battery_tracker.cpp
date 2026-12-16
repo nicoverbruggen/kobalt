@@ -43,24 +43,66 @@ void BatteryTracker::record(const Sample &sample, bool continuous)
 {
     if (!valid(sample.battery) || sample.boot < 0)
         return;
-    if (count && sample.boot < points[(next + capacity - 1) % capacity].boot)
+    if (count && sample.boot < last.boot)
         count = next = 0;
     const bool sleeping = sample.state == State::Sleep;
     const bool wasSleeping = last.state == State::Sleep;
-    if (continuous && sleeping == wasSleeping && powered(sample.battery) == powered(last.battery)
+    // Persist the end of a flat line on shutdown without adding a sample
+    // to every ordinary checkpoint.
+    if (!sample.shutdown && continuous && sleeping == wasSleeping
+        && powered(sample.battery) == powered(last.battery)
         && (sleeping || sample.battery.percent == last.battery.percent))
         return;
     using Interval = BatteryPoint::Interval;
-    points[next] = { sample.boot, sample.battery.percent,
-                     !continuous           ? Interval::Unknown
-                             : wasSleeping ? Interval::Sleep
-                                           : Interval::Awake,
-                     powered(sample.battery) };
-    observations[next] = { ++version, sample.utc, sample.battery.percent, sample.state,
-                           powered(sample.battery) };
+    observations[next] = { ++version,
+                           sample.utc,
+                           sample.battery.percent,
+                           sample.state,
+                           powered(sample.battery),
+                           !continuous           ? Interval::Unknown
+                                   : wasSleeping ? Interval::Sleep
+                                                 : Interval::Awake };
     next = (next + 1) % capacity;
     if (count < capacity)
         ++count;
+}
+
+// Keep both low-water marks so switching to the percentage fallback never
+// replays a whole discharge. A rebound on battery must not count twice.
+double BatteryTracker::discharge(const Sample &sample, bool continuous)
+{
+    const auto &s = sample.battery;
+    if (!continuous || powered(last.battery) || powered(s)) {
+        gaugeLead = 0;
+        unreliableGauge = false;
+        low = valid(s) && !powered(s) ? s.percent : -1;
+        lowCharge = low >= 0 && sample.charge.valid() ? sample.charge.remaining : -1;
+        return 0;
+    }
+    const int whole = low < 0 ? 0 : qMax(0, low - s.percent);
+    if (low < 0 || s.percent < low)
+        low = s.percent;
+
+    const auto charge = sample.charge;
+    if (!unreliableGauge && charge.valid() && lowCharge >= 0 && charge.full == last.charge.full) {
+        const double loss = 100. * qMax<qint64>(0, lowCharge - charge.remaining) / charge.full;
+        const double lead = gaugeLead + loss - whole;
+        // A stuck counter can miss a series of single-point drops. Check
+        // cumulative drift too. Retry a broken gauge after the next baseline.
+        if (qAbs(lead) <= 2. && qAbs(loss - whole) <= 2. && (!whole || loss || lead > -1.)) {
+            lowCharge = qMin(lowCharge, charge.remaining);
+            gaugeLead = lead;
+            return loss;
+        }
+        unreliableGauge = true;
+    }
+
+    // Discount fractional drain already counted. If the driver has proved
+    // unreliable, also recover any whole-percentage deficit it left behind.
+    lowCharge = charge.valid() ? charge.remaining : -1;
+    const auto loss = qMax(0., whole - (unreliableGauge ? gaugeLead : qMax(0., gaugeLead)));
+    gaugeLead = qMax(0., gaugeLead - whole);
+    return loss;
 }
 
 void BatteryTracker::observe(const Sample &sample)
@@ -74,7 +116,11 @@ void BatteryTracker::observe(const Sample &sample)
     const auto awake = sample.monotonic - before.monotonic;
     const bool continuous = before.boot >= 0 && before.monotonic >= 0 && elapsed >= 0 && awake >= 0
             && awake <= elapsed + 1 && valid(before.battery) && valid(sample.battery);
-    record(sample, continuous);
+    const auto wall = sample.utc - before.utc;
+    const bool clockValid = before.utc >= 0 && (wall > 0 || (!wall && elapsed <= 1))
+            && qAbs(wall - elapsed) <= 2000;
+    record(sample, continuous && clockValid);
+    const double loss = discharge(sample, continuous);
     last = sample;
     const auto &s = sample.battery;
     if (powered(s))
@@ -84,19 +130,10 @@ void BatteryTracker::observe(const Sample &sample)
         unplugged = true;
         cable = false;
     }
-    // A one-point rebound without a charge must not count twice on the next fall.
-    const int loss = low < 0 ? 0 : qMax(0, low - s.percent);
-    if (!valid(s) || powered(s))
-        low = -1;
-    else if (low < 0 || s.percent < low)
-        low = s.percent;
-
     if (!continuous || powered(before.battery)) {
         sinceDrop = {};
         dropStartUtc = observedUntil = sample.utc;
-        if (!continuous)
-            low = valid(s) && !powered(s) ? s.percent : -1;
-        else if (elapsed) {
+        if (continuous && elapsed) {
             session.chargingMilliseconds += elapsed;
             ++version;
         }
@@ -115,21 +152,22 @@ void BatteryTracker::observe(const Sample &sample)
                                                                                     : delta.other;
         // The clocks can round a millisecond apart. No suspend hook is needed.
         const auto suspended = elapsed - awake > 1 ? elapsed - awake : 0;
-        use.milliseconds = elapsed - suspended;
+        // The foreground screen stays visible in standby. Only the screen
+        // participates in drain attribution, even when most time is suspended.
+        use.milliseconds = elapsed;
         delta.standby.milliseconds = suspended;
     }
     // An unchanged reading (including a manual refresh or a wake) must not
-    // erase earlier time that may have contributed to the next whole point.
+    // erase earlier time that may have contributed to the next drop.
     sinceDrop.add(delta);
     const auto duration = sinceDrop.duration();
     if (elapsed || loss)
         ++version;
     // The clocks are sampled separately. A cached wake and the gauge drop
     // can share a UTC millisecond even if the boot clock advanced by one.
-    const auto wall = sample.utc - before.utc;
-    if (before.utc >= 0 && (wall > 0 || (!wall && elapsed <= 1)) && qAbs(wall - elapsed) <= 2000) {
+    if (clockValid) {
         const bool reading = before.state == State::Reading || before.state == State::BuiltIn;
-        const int points = powered(s) || dropStartUtc < 0 ? 0 : loss;
+        const double points = dropStartUtc < 0 ? 0 : loss;
         // Several gauge replies can cross a UTC hour before boot time ticks.
         // Spread the drop only up to the last interval we actually observed.
         if (elapsed && wall)
@@ -144,8 +182,7 @@ void BatteryTracker::observe(const Sample &sample)
     if (loss && !powered(s)) {
         delta.mixedPoints = loss;
         for (auto period : { &BatteryUsage::reading, &BatteryUsage::home, &BatteryUsage::builtIn,
-                             &BatteryUsage::store, &BatteryUsage::other, &BatteryUsage::standby,
-                             &BatteryUsage::sleep }) {
+                             &BatteryUsage::store, &BatteryUsage::other, &BatteryUsage::sleep }) {
             if (duration && duration - (sinceDrop.*period).milliseconds <= duration / 20) {
                 (delta.*period).points = loss;
                 delta.mixedPoints = 0;
@@ -162,7 +199,7 @@ void BatteryTracker::observe(const Sample &sample)
 }
 
 // Account for long sleeps when the next event arrives. No hourly timer.
-void BatteryTracker::updateHours(qint64 end, qint64 observed, qint64 duration, int loss,
+void BatteryTracker::updateHours(qint64 end, qint64 observed, qint64 duration, double loss,
                                  bool reading)
 {
     const auto span = loss ? duration : observed;
@@ -190,7 +227,7 @@ void BatteryTracker::updateHours(qint64 end, qint64 observed, qint64 duration, i
         // A page is still readable while the device suspends between turns.
         if (reading)
             bin.reading += part;
-        // A delayed whole point belongs to the interval since the last fall.
+        // A delayed drop belongs to the interval since the last fall.
         if (loss && bin.observed)
             bin.points += double(loss) * (stop - qMax(from, end - duration)) / duration;
         stop = from;
@@ -257,10 +294,17 @@ BatteryReport BatteryTracker::report() const
                           sessionUsage(),
                           {} };
     result.timeline.reserve(count + 1);
-    for (int i = 0; i < count; ++i)
-        result.timeline.append(points[(next + capacity - count + i) % capacity]);
-    if (count && valid(s) && last.boot > result.timeline.last().boot)
-        result.timeline.append(BatteryPoint{ last.boot, s.percent,
+    for (int i = 0; i < count; ++i) {
+        const auto &point = observations[(next + capacity - count + i) % capacity];
+        if (point.utc >= 0)
+            result.timeline.append(
+                    BatteryPoint{ point.utc, point.percent, point.preceding, point.charging });
+    }
+    // After wrap, the saved prefix need not end at the evicted predecessor.
+    if (!result.timeline.isEmpty())
+        result.timeline.first().preceding = BatteryPoint::Interval::Unknown;
+    if (!result.timeline.isEmpty() && valid(s) && last.utc > result.timeline.last().utc)
+        result.timeline.append(BatteryPoint{ last.utc, s.percent,
                                              last.state == State::Sleep
                                                      ? BatteryPoint::Interval::Sleep
                                                      : BatteryPoint::Interval::Awake,

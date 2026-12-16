@@ -37,8 +37,9 @@ public:
         setFixedHeight(px(344));
     }
 
-    void showPoints(const QVector<BatteryPoint> &values)
+    void showPoints(const QVector<BatteryPoint> &values, qint64 now)
     {
+        until = now;
         points = values;
         setAccessibleDescription(points.isEmpty() ? strings::get("debug.battery_empty")
                                                   : strings::percentage(points.last().percent));
@@ -47,18 +48,19 @@ public:
 
 private:
     QVector<BatteryPoint> points;
+    qint64 until = 0;
 
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
         const auto ink = ui::labelInk(this);
-        if (points.size() < 2 || points.last().boot - points.first().boot < activity_ui::minute) {
+        if (points.isEmpty()) {
             activity_ui::drawText(p, rect(), strings::get("debug.battery_empty"), Qt::AlignCenter,
                                   ui::interfaceFont(chrome::descriptionText), ink);
             return;
         }
 
-        const auto span = points.last().boot - points.first().boot;
+        constexpr auto span = 24 * BatteryUsage::hour;
         const auto font = ui::captionFont();
         const int label = ui::interfaceLineHeight(font);
         const int left = chrome::inset + ui::interfaceTextWidth(strings::percentage(100), font)
@@ -66,8 +68,9 @@ private:
         const int right = width() - chrome::inset;
         const int top = chrome::blockTop;
         const auto now = strings::get("debug.battery_now").toUpper();
-        const auto ago =
-                strings::get("debug.battery_ago").arg(activity_ui::shortDuration(span)).toUpper();
+        const auto ago = strings::get("debug.battery_ago")
+                                 .arg(strings::get("activity.duration_hours").arg(span / hour))
+                                 .toUpper();
         const auto widthOf = [&](const QString &s) { return ui::interfaceTextWidth(s, font); };
         const auto onBattery = strings::get("debug.battery_observed").toUpper();
         const auto charging = strings::get("sleep.charging").toUpper();
@@ -91,7 +94,7 @@ private:
         lo = qMin(90, lo / 10 * 10);
         hi = qMax(lo + 10, (hi + 9) / 10 * 10);
         const auto position = [&](BatteryPoint point) {
-            return QPointF(left + double(point.boot - points.first().boot) / span * (right - left),
+            return QPointF(left + double(point.utc - (until - span)) / span * (right - left),
                            bottom - double(point.percent - lo) / (hi - lo) * (bottom - top));
         };
         const auto paper = ui::themeColors(this).paper;
@@ -131,7 +134,7 @@ private:
             const auto end = position(points[i]);
             const QRect gap(qRound(start.x()), top, qRound(end.x()) - qRound(start.x()),
                             bottom - top);
-            const auto elapsed = points[i].boot - points[i - 1].boot;
+            const auto elapsed = points[i].utc - points[i - 1].utc;
             const auto time =
                     (elapsed % hour ? duration(elapsed)
                                     : strings::get("activity.duration_hours").arg(elapsed / hour))
@@ -399,6 +402,15 @@ private:
     }
 };
 
+static QString drainText(double points)
+{
+    if (points > 0 && points < .01)
+        return strings::get("debug.battery_less_than").arg(strings::percentage(.01, 2));
+    if (qAbs(points - qRound64(points)) < .005)
+        return strings::percentage(qRound64(points));
+    return strings::percentage(points, points < 100 ? 2 : 1);
+}
+
 // Both lists share column positions and scale bars to their own largest drop.
 class BatteryRow final : public QAbstractButton
 {
@@ -421,13 +433,13 @@ public:
         }
     }
 
-    void setUsage(BatteryUsage::Period value, int peak, bool available)
+    void setUsage(BatteryUsage::Period value, double peak, bool available)
     {
         const auto missing = QStringLiteral("–");
         elapsed = value.milliseconds;
         time = available && elapsed ? duration(elapsed).toUpper() : missing;
-        used = available ? strings::percentage(value.points) : missing;
-        rate = available && value.milliseconds >= hour && value.points >= 2
+        used = available && value.points > 0 ? drainText(value.points) : missing;
+        rate = available && peak >= 0 && value.milliseconds >= hour && value.points >= 2
                 ? strings::percentage(double(value.points) * hour / value.milliseconds, 2)
                 : missing;
         bar = !available || peak < 0 ? -1. : peak ? double(value.points) / peak : 0.;
@@ -462,8 +474,14 @@ private:
         const int contentHeight = height() - ui::metrics::control::border;
         p.setPen(ink);
         const auto cell = [&](int start, int end, const QString &value, bool title = false) {
-            const auto font = title && !heading ? ui::interfaceFont(chrome::descriptionText)
-                                                : ui::captionFont();
+            auto font = title && !heading ? ui::interfaceFont(chrome::descriptionText)
+                                          : ui::captionFont();
+            // Keep the percentage sign visible on narrow screens.
+            if (!title) {
+                while (font.pixelSize() > px(16)
+                       && ui::interfaceTextWidth(value, font) > end - start)
+                    font.setPixelSize(font.pixelSize() - 1);
+            }
             p.setFont(font);
             const QRect area(start, 0, end - start, contentHeight);
             ui::drawOpticalPrivateText(p, area, ui::elideInterfaceText(value, font, area.width()),
@@ -489,7 +507,7 @@ private:
         const bool compact =
                 elapsed && ui::interfaceTextWidth(time, ui::captionFont()) > timeEnd - timeStart;
         cell(timeStart, timeEnd, compact ? activity_ui::shortDuration(elapsed).toUpper() : time);
-        cell(timeEnd + chrome::textGap, usedEnd, used);
+        cell(timeEnd + chrome::textGap / 2, usedEnd, used);
         cell(usedEnd + chrome::textGap, inset + inner, rate);
         if (!heading)
             ui::paintOpeningIcon(
@@ -508,13 +526,15 @@ static QString activityDetail(const char *key, ActivityPeriod field, const Batte
     const auto summary = [field](const char *name, const BatteryUsage &usage) {
         if (!field)
             return strings::get("debug.battery_period_drop")
-                    .arg(strings::get(name), strings::percentage(usage.mixedPoints));
+                    .arg(strings::get(name), drainText(usage.mixedPoints));
         const auto value = usage.*field;
         const auto time = value.milliseconds < activity_ui::minute
                 ? activity_ui::chartDuration(value.milliseconds)
                 : activity_ui::compactDuration(value.milliseconds);
+        if (!value.points)
+            return strings::get(name) + QStringLiteral(" · ") + time;
         return strings::get("debug.battery_period_usage")
-                .arg(strings::get(name), strings::percentage(value.points), time);
+                .arg(strings::get(name), drainText(value.points), time);
     };
     auto body = strings::get(key) + QStringLiteral("\n\n")
             + summary(report.unplugged ? "debug.battery_since_unplug" : "debug.battery_since_start",
@@ -634,17 +654,16 @@ void BatteryView::UsageRows::show(const BatteryUsage &usage, bool available)
         BatteryUsage::Period usage;
     };
 
-    std::array<Entry, 7> entries{ { { reading, usage.reading },
+    std::array<Entry, 6> entries{ { { reading, usage.reading },
                                     { home, usage.home },
                                     { builtIn, usage.builtIn },
                                     { store, usage.store },
                                     { other, usage.other },
-                                    { standby, usage.standby },
                                     { sleep, usage.sleep } } };
     std::stable_sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
         return a.usage.points > b.usage.points;
     });
-    const int peak = entries.front().usage.points;
+    const double peak = entries.front().usage.points;
     auto *rows = static_cast<QVBoxLayout *>(heading->parentWidget()->layout());
     // Keep the section heading and the column labels above the sorted rows.
     int position = rows->indexOf(heading) + 2;
@@ -655,6 +674,8 @@ void BatteryView::UsageRows::show(const BatteryUsage &usage, bool available)
         entry.row->setUsage(entry.usage, peak, available);
         ++position;
     }
+    // Standby overlaps the ranked rows. Show legacy losses without a rate.
+    standby->setUsage(usage.standby, -1, available);
     // A drop across several activities cannot be ranked as a single activity.
     mixed->setUsage({ 0, usage.mixedPoints }, -1, available);
 }
@@ -724,7 +745,6 @@ void BatteryView::refresh()
         status += QStringLiteral(" · ")
                 + strings::get(report.fullyCharged ? "sleep.charged" : "sleep.charging");
     batteryLevel->setCaptions(strings::get("debug.battery_timeline").toUpper(), status.toUpper());
-    timeline->showPoints(report.percent < 0 ? QVector<BatteryPoint>{} : report.timeline);
     showHistory();
     const auto &usage = report.current;
     const auto used = usage.used();
@@ -732,12 +752,13 @@ void BatteryView::refresh()
             strings::get(report.unplugged ? "debug.battery_since_unplug"
                                           : "debug.battery_since_start")
                     .toUpper(),
-            strings::get("dictionaries.storage_used").arg(strings::percentage(used)).toUpper());
+            strings::get("dictionaries.storage_used").arg(drainText(used)).toUpper());
     current.show(usage, true);
 }
 
 void BatteryView::showHistory()
 {
+    timeline->showPoints(report.lastDay(previous.samples), report.session.until);
     auto accumulated = previous;
     if (historyAvailable)
         accumulated.add(report.session);

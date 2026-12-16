@@ -289,11 +289,11 @@ void ScreenshotTests::standbySettings()
             report.percent = 73;
             report.unplugged = true;
             report.current.reading = { 12240000, 14 };
-            report.current.home = { 1320000, 4 };
+            report.current.home = { 1320000, 4.15 };
             report.current.builtIn = { 900000, 0 };
             report.current.store = { 180000, 0 };
             report.current.other = { 120000, 0 };
-            report.current.standby = { 29520000, 3 };
+            report.current.standby = { 2200000, 0 };
             report.current.sleep = { 130080000, 5 };
             report.current.mixedPoints = 1;
             report.session = report.current;
@@ -312,28 +312,25 @@ void ScreenshotTests::standbySettings()
             if (historyDays == 30)
                 report.session.hours.append(BatteryUsage::Hour{ 671 * h, 26 * 60000, 0, 0 });
             using Interval = BatteryPoint::Interval;
-            const auto point = [&](int minute, int percent, Interval interval = Interval::Awake,
-                                   bool charging = false) {
-                report.timeline.append(
-                        BatteryPoint{ minute * 60000LL, percent, interval, charging });
+            const auto point = [&](int minutesAgo, int percent,
+                                   Interval interval = Interval::Awake) {
+                report.timeline.append(BatteryPoint{ report.session.until - minutesAgo * 60000LL,
+                                                     percent, interval });
             };
-            point(-157, 76, Interval::Unknown, true);
-            point(-90, 91, Interval::Awake, true);
-            point(-20, 100, Interval::Awake, true);
-            point(0, 100);
-            point(65, 98);
-            point(105, 95);
-            point(190, 94);
-            point(910, 92, Interval::Sleep);
-            point(943, 89);
-            point(1050, 88);
-            point(1170, 86);
-            point(1890, 84, Interval::Sleep);
-            point(1950, 83);
-            point(2050, 79);
-            point(2778, 78, Interval::Sleep);
-            point(2870, 76);
-            point(2906, 73);
+            point(1200, 100, Interval::Unknown);
+            point(1170, 98);
+            point(1150, 95);
+            point(1110, 94);
+            point(810, 92, Interval::Sleep);
+            point(795, 89);
+            point(750, 88);
+            point(700, 86);
+            point(400, 84, Interval::Sleep);
+            point(370, 83);
+            point(330, 79);
+            point(45, 78, Interval::Sleep);
+            point(15, 76);
+            point(0, 73);
             return report;
         };
         services.diagnostics.batteryHistory = [&](BatteryHistoryReply reply) {
@@ -351,6 +348,10 @@ void ScreenshotTests::standbySettings()
             constexpr auto h = BatteryUsage::hour;
             // A read already in flight can finish after the clock changes.
             prior.until = (historyDays == 30 && !staleReply ? 720 : 1440) * h;
+            using Interval = BatteryPoint::Interval;
+            prior.samples = { { prior.until - 25 * h, 76, Interval::Unknown, true },
+                              { prior.until - 23 * h, 91, Interval::Awake, true },
+                              { prior.until - 21 * h, 100, Interval::Awake } };
             staleReply = false;
             prior.chargingMilliseconds = 3 * h;
             for (int i = 0; i < 329; ++i)
@@ -362,7 +363,7 @@ void ScreenshotTests::standbySettings()
                                               : 30. * observed / (116 * h + 57 * 60000);
                 prior.hours.append(BatteryUsage::Hour{ i * h, observed, points, observed / 12 });
             }
-            prior.standby = { 152400000, 26 };
+            prior.standby = { 42400000, 0 };
             prior.sleep = { 2112840000, 37 };
             QTimer::singleShot(0, qApp, [reply, prior] { reply(true, prior); });
         };
@@ -440,7 +441,8 @@ void ScreenshotTests::standbySettings()
     };
     QCOMPARE(caption("batteryTimeline"), QString("73%"));
     QVERIFY(caption("batteryReading").endsWith("4.12%"));
-    QVERIFY(caption("batteryStandby").endsWith("0.37%"));
+    QVERIFY(caption("batteryHome").contains("4.15%"));
+    QVERIFY(caption("batteryStandby").endsWith("– · –"));
     QVERIFY(caption("batteryOther").endsWith("–"));
     QVERIFY(!caption("batteryTotalReading").contains("98%"));
     QVERIFY(!fixture.widget("batteryComparison"));
@@ -506,11 +508,11 @@ void ScreenshotTests::standbySettings()
         }
         return true;
     };
-    QTRY_VERIFY(ordered({ "batteryTotalReading", "batteryTotalSleep", "batteryTotalStandby",
-                          "batteryTotalBuiltIn", "batteryTotalHome", "batteryTotalOther",
-                          "batteryTotalStore", "batteryTotalMixed" }));
-    QTRY_VERIFY(ordered({ "batteryReading", "batterySleep", "batteryHome", "batteryStandby",
-                          "batteryBuiltIn", "batteryStore", "batteryOther", "batteryMixed" }));
+    QTRY_VERIFY(ordered({ "batteryTotalReading", "batteryTotalSleep", "batteryTotalBuiltIn",
+                          "batteryTotalHome", "batteryTotalOther", "batteryTotalStore",
+                          "batteryTotalStandby", "batteryTotalMixed" }));
+    QTRY_VERIFY(ordered({ "batteryReading", "batterySleep", "batteryHome", "batteryBuiltIn",
+                          "batteryStore", "batteryOther", "batteryStandby", "batteryMixed" }));
     QVERIFY(fixture.visible("settingsOptionsNext"));
     capturePages(fixture, name + "-settings-battery", "settingsOptions");
     QVERIFY(revealSettingsOption(fixture, "batteryDay"));
@@ -542,10 +544,11 @@ void ScreenshotTests::standbySettings()
         QCOMPARE(fixture.widget("batteryDetailTitle")->property("text").toString(),
                  QString("Standby"));
         const auto text = fixture.widget("batteryDetailText")->property("text").toString();
-        QVERIFY(text.contains("clock"));
-        QVERIFY(text.contains("Since unplugging · 3%"));
-        QVERIFY(text.contains("Previous sessions · 26%"));
-        QVERIFY(text.contains("Overall · 29%"));
+        QVERIFY(text.contains("stays visible"));
+        QVERIFY(text.contains("Since unplugging · "));
+        QVERIFY(text.contains("Previous sessions · "));
+        QVERIFY(text.contains("Overall · "));
+        QVERIFY(!text.contains("%"));
         if (QString::fromLatin1(row) == "batteryStandby")
             QVERIFY(capture(fixture, name + "-settings-battery-standby"));
         QVERIFY(fixture.press("batteryDetailClose"));

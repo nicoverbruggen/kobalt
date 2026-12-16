@@ -36,7 +36,7 @@ bool decode(const QJsonObject &object, BatteryUsage &history)
         result = qint64(ms);
         return true;
     };
-    const auto points = [](QJsonValue value, int &result) {
+    const auto points = [](QJsonValue value, double &result) {
         result = value.toInt(-1);
         return result >= 0 && result <= 100000000;
     };
@@ -77,6 +77,7 @@ bool decode(const QJsonObject &object, BatteryUsage &history)
             return false;
         saved.hours.append(bin);
     }
+    saved.separateStandby = saved.standby.milliseconds;
     history = saved;
     return true;
 }
@@ -130,15 +131,21 @@ QString activityName(BatteryTracker::State state)
     return {};
 }
 
+bool createTotals(QSqlQuery &q)
+{
+    return q.exec(
+            "CREATE TABLE battery_totals(session TEXT NOT NULL, activity TEXT NOT NULL,"
+            "elapsed_ms INTEGER NOT NULL CHECK(elapsed_ms BETWEEN 0 AND 100000000000000),"
+            "points REAL NOT NULL CHECK(points BETWEEN 0 AND 100000000),"
+            "separate_ms INTEGER NOT NULL DEFAULT 0 CHECK(separate_ms BETWEEN 0 AND elapsed_ms),"
+            "PRIMARY KEY(session,activity))");
+}
+
 bool createTables(QSqlDatabase &db)
 {
     QSqlQuery q(db);
     return q.exec("PRAGMA application_id=1262633300") // KBAT
-            && q.exec("PRAGMA user_version=2")
-            && q.exec("CREATE TABLE battery_totals(session TEXT NOT NULL, activity TEXT NOT NULL,"
-                      "elapsed_ms INTEGER NOT NULL CHECK(elapsed_ms BETWEEN 0 AND 100000000000000),"
-                      "points INTEGER NOT NULL CHECK(points BETWEEN 0 AND 100000000),"
-                      "PRIMARY KEY(session,activity))")
+            && q.exec("PRAGMA user_version=3") && createTotals(q)
             && q.exec("CREATE TABLE battery_hourly(session TEXT NOT NULL,start_ms INTEGER NOT NULL,"
                       "observed_ms INTEGER NOT NULL CHECK(observed_ms BETWEEN 1 AND 3600000),"
                       "points REAL NOT NULL CHECK(points BETWEEN 0 AND 100000000),"
@@ -148,21 +155,38 @@ bool createTables(QSqlDatabase &db)
                     "CREATE TABLE battery_samples(session TEXT NOT NULL,sequence INTEGER NOT NULL,"
                     "utc_ms INTEGER NOT NULL,percent INTEGER NOT NULL CHECK(percent BETWEEN 0 AND 100),"
                     "activity TEXT NOT NULL,charging INTEGER NOT NULL CHECK(charging IN (0,1)),"
+                    "gap INTEGER NOT NULL DEFAULT 0 CHECK(gap IN (0,1)),"
                     "PRIMARY KEY(session,sequence))")
             && q.exec("CREATE INDEX battery_samples_time ON battery_samples(utc_ms)");
 }
 
-bool owned(QSqlDatabase &db)
+int version(QSqlDatabase &db)
 {
     QSqlQuery q(db);
-    return q.exec("PRAGMA application_id") && q.next() && q.value(0).toInt() == 1262633300
-            && q.exec("PRAGMA user_version") && q.next() && q.value(0).toInt() == 2;
+    if (!q.exec("PRAGMA application_id") || !q.next() || q.value(0).toInt() != 1262633300
+        || !q.exec("PRAGMA user_version") || !q.next())
+        return 0;
+    return q.value(0).toInt();
+}
+
+// Upgrade on the first write, inside the checkpoint transaction. Version 2
+// cannot tell which screen was visible during its recorded standby time.
+bool upgrade(QSqlDatabase &db)
+{
+    QSqlQuery q(db);
+    return q.exec("ALTER TABLE battery_totals RENAME TO old_totals") && createTotals(q)
+            && q.exec("INSERT INTO battery_totals SELECT session,activity,elapsed_ms,points,"
+                      "CASE WHEN activity='standby' THEN elapsed_ms ELSE 0 END FROM old_totals")
+            && q.exec("DROP TABLE old_totals")
+            && q.exec(
+                    "ALTER TABLE battery_samples ADD COLUMN gap INTEGER NOT NULL DEFAULT 0 CHECK(gap IN (0,1))")
+            && q.exec("PRAGMA user_version=3");
 }
 
 // Each operation owns its Qt connection on the calling worker. Never open
 // kobalt.sqlite or leave an open handle between batches.
 bool transaction(const QString &path, bool create,
-                 const std::function<bool(QSqlDatabase &)> &operation)
+                 const std::function<bool(QSqlDatabase &, int)> &operation)
 {
     const auto name = QStringLiteral("battery-") + QUuid::createUuid().toString();
     bool success = false;
@@ -172,9 +196,11 @@ bool transaction(const QString &path, bool create,
         db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=0");
         // A checkpoint usually changes two small rows. Keep their pages and
         // rollback records small without rebuilding existing databases.
-        if (db.open() && (create ? QSqlQuery(db).exec("PRAGMA page_size=512") : owned(db))
+        if (db.open() && (!create || QSqlQuery(db).exec("PRAGMA page_size=512"))
             && db.transaction()) {
-            success = (!create || createTables(db)) && operation(db) && db.commit();
+            const int schema = create ? 3 : version(db);
+            success = (schema == 2 || schema == 3) && (!create || createTables(db))
+                    && operation(db, schema) && db.commit();
             if (!success)
                 db.rollback();
         }
@@ -184,11 +210,57 @@ bool transaction(const QString &path, bool create,
     return success;
 }
 
-bool readPrevious(QSqlDatabase &db, const QString &session, BatteryUsage &result)
+bool readSamples(QSqlDatabase &db, int schema, BatteryUsage &result)
+{
+    // Include the point before the window for a sleep that spans its edge.
+    // The view crops again on each refresh, including within this UTC hour.
+    const auto start = result.until - day;
+    QSqlQuery q(db);
+    if (!q.prepare(
+                QStringLiteral(
+                        "SELECT session,sequence,utc_ms,percent,activity,charging,%1 FROM battery_samples "
+                        "WHERE utc_ms<=? AND utc_ms>=COALESCE((SELECT MAX(utc_ms) FROM battery_samples "
+                        "WHERE utc_ms<?),?) ORDER BY utc_ms DESC,session DESC,sequence DESC LIMIT 4096")
+                        .arg(schema == 2 ? QStringLiteral("0") : QStringLiteral("gap"))))
+        return false;
+    q.addBindValue(result.until);
+    q.addBindValue(start);
+    q.addBindValue(start);
+    if (!q.exec())
+        return false;
+    using Interval = BatteryPoint::Interval;
+    QString session;
+    qint64 sequence = 0;
+    bool gap = true;
+    while (q.next()) {
+        const auto id = q.value(0).toString();
+        const auto seq = q.value(1).toLongLong();
+        const auto utc = q.value(2).toLongLong();
+        const int percent = q.value(3).toInt();
+        if (utc < 0 || percent < 0 || percent > 100)
+            return false;
+        // Descending order. The older observation owns the interval to
+        // the newer one. Never join sessions, missing data or reversed time.
+        if (!gap && id == session && seq < sequence)
+            result.samples.last().preceding = q.value(4).toString() == QLatin1String("sleep")
+                    ? Interval::Sleep
+                    : Interval::Awake;
+        result.samples.append(BatteryPoint{ utc, percent, Interval::Unknown, q.value(5).toBool() });
+        session = id;
+        sequence = seq;
+        gap = q.value(6).toBool();
+    }
+    std::reverse(result.samples.begin(), result.samples.end());
+    return !q.lastError().isValid();
+}
+
+bool readPrevious(QSqlDatabase &db, int schema, const QString &session, BatteryUsage &result)
 {
     QSqlQuery q(db);
-    if (!q.prepare("SELECT activity,SUM(elapsed_ms),SUM(points) FROM battery_totals "
-                   "WHERE session<>? GROUP BY activity"))
+    if (!q.prepare(QStringLiteral("SELECT activity,SUM(elapsed_ms),SUM(points),SUM(%1) "
+                                  "FROM battery_totals WHERE session<>? GROUP BY activity")
+                           .arg(schema == 2 ? QStringLiteral("elapsed_ms")
+                                            : QStringLiteral("separate_ms"))))
         return false;
     q.addBindValue(session);
     if (!q.exec())
@@ -196,16 +268,19 @@ bool readPrevious(QSqlDatabase &db, const QString &session, BatteryUsage &result
     int count = 0;
     while (q.next()) {
         const auto key = q.value(0).toString();
-        const auto ms = q.value(1).toLongLong(), points = q.value(2).toLongLong();
+        const auto ms = q.value(1).toLongLong();
+        const double points = q.value(2).toDouble();
+        if (key == QLatin1String("standby"))
+            result.separateStandby = q.value(3).toLongLong();
         if (ms < 0 || ms > 100000000000000LL || points < 0 || points > 100000000)
             return false;
         for (const auto &activity : activities) {
             if (key != QLatin1String(activity.name))
                 continue;
             if (activity.field)
-                result.*activity.field = { ms, int(points) };
+                result.*activity.field = { ms, points };
             else if (key == QLatin1String("mixed"))
-                result.mixedPoints = int(points);
+                result.mixedPoints = points;
             else
                 result.chargingMilliseconds = ms;
             ++count;
@@ -237,7 +312,7 @@ bool readPrevious(QSqlDatabase &db, const QString &session, BatteryUsage &result
         result.hours.append(bin);
     }
     std::reverse(result.hours.begin(), result.hours.end());
-    return !q.lastError().isValid();
+    return !q.lastError().isValid() && readSamples(db, schema, result);
 }
 
 // On the first save of a new process, fold the last session into the archive.
@@ -255,7 +330,7 @@ bool archivePrevious(QSqlDatabase &db, const QString &session, bool &reconcile)
     }
     q.finish();
     return q.exec("INSERT OR REPLACE INTO battery_totals "
-                  "SELECT '',activity,SUM(elapsed_ms),SUM(points) FROM battery_totals GROUP BY activity")
+                  "SELECT '',activity,SUM(elapsed_ms),SUM(points),SUM(separate_ms) FROM battery_totals GROUP BY activity")
             && q.exec("DELETE FROM battery_totals WHERE session<>''")
             && q.exec("INSERT OR REPLACE INTO battery_hourly "
                       "SELECT '',start_ms,MIN(3600000,SUM(observed_ms)),SUM(points),"
@@ -304,7 +379,7 @@ bool saveUsage(QSqlDatabase &db, const QString &session, const BatteryUsage &usa
         return false;
     if (!q.prepare(
                 last ? "UPDATE battery_totals SET elapsed_ms=?,points=? WHERE session=? AND activity=?"
-                     : "INSERT OR REPLACE INTO battery_totals(elapsed_ms,points,session,activity) VALUES(?,?,?,?)"))
+                     : "INSERT OR REPLACE INTO battery_totals(elapsed_ms,points,session,activity,separate_ms) VALUES(?,?,?,?,?)"))
         return false;
     for (const auto &activity : activities) {
         const auto value = period(usage, activity);
@@ -317,6 +392,8 @@ bool saveUsage(QSqlDatabase &db, const QString &session, const BatteryUsage &usa
         q.bindValue(1, value.points);
         q.bindValue(2, session);
         q.bindValue(3, QString::fromLatin1(activity.name));
+        if (!last)
+            q.bindValue(4, activity.field == &BatteryUsage::standby ? usage.separateStandby : 0);
         if (!saveRow(q, reconcile ? &existing : nullptr, 4) || (last && q.numRowsAffected() != 1))
             return false;
     }
@@ -382,10 +459,10 @@ bool saveSnapshot(QSqlDatabase &db, const QString &session,
     QSqlQuery q(db), existing(db);
     if (reconcile && !snapshot.samples.isEmpty()
         && !existing.prepare(
-                "SELECT 1 FROM battery_samples WHERE session=? AND sequence=? AND utc_ms=? AND percent=? AND activity=? AND charging=?"))
+                "SELECT 1 FROM battery_samples WHERE session=? AND sequence=? AND utc_ms=? AND percent=? AND activity=? AND charging=? AND gap=?"))
         return false;
     if (!snapshot.samples.isEmpty()
-        && !q.prepare("INSERT OR REPLACE INTO battery_samples VALUES(?,?,?,?,?,?)"))
+        && !q.prepare("INSERT OR REPLACE INTO battery_samples VALUES(?,?,?,?,?,?,?)"))
         return false;
     for (const auto &sample : snapshot.samples) {
         if (sample.sequence <= saved || sample.utc < earliest)
@@ -396,7 +473,8 @@ bool saveSnapshot(QSqlDatabase &db, const QString &session,
         q.bindValue(3, sample.percent);
         q.bindValue(4, activityName(sample.state));
         q.bindValue(5, int(sample.charging));
-        if (!saveRow(q, reconcile ? &existing : nullptr, 6))
+        q.bindValue(6, int(sample.preceding == BatteryPoint::Interval::Unknown));
+        if (!saveRow(q, reconcile ? &existing : nullptr, 7))
             return false;
     }
     // Keep retention work out of ordinary saves within a UTC day.
@@ -507,8 +585,9 @@ bool BatteryHistory::previous(BatteryUsage &usage, unsigned request)
         if (!QFileInfo::exists(path))
             return legacyHistory(directory, usage);
         BatteryUsage result;
-        if (!transaction(path, false,
-                         [&](QSqlDatabase &db) { return readPrevious(db, session, result); }))
+        if (!transaction(path, false, [&](QSqlDatabase &db, int schema) {
+                return readPrevious(db, schema, session, result);
+            }))
             return false;
         usage = std::move(result);
         return true;
@@ -581,8 +660,10 @@ bool BatteryHistory::persist(const BatteryTracker::Snapshot &snapshot)
             return false;
         staging.close();
     }
-    const bool committed =
-            transaction(create ? staging.fileName() : path, create, [&](QSqlDatabase &db) {
+    const bool committed = transaction(
+            create ? staging.fileName() : path, create, [&](QSqlDatabase &db, int schema) {
+                if (schema == 2 && !upgrade(db))
+                    return false;
                 return (previous && snapshot.revision <= previous)
                         || saveSnapshot(db, session, snapshot, previous ? &totals : nullptr,
                                         previous, create ? &legacy : nullptr);

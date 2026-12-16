@@ -93,6 +93,18 @@ try {
             assert.equal(await check(lane, installedNightly, [], 298), tag + ' Kobalt-qt' + lane + '.zip');
         }
     }
+    // Rebuilding an older tag can put tag order and build order at odds.
+    const rebuilt = { ...legacy, assets: assets.map(asset => ({ ...asset, label: 'Build 301' })) };
+    const numbered = { ...older, tag_name: 'v1.0-RC.1' };
+    const mixed = [numbered, rebuilt, release];
+    for (const first of mixed) {
+        const [second, third] = mixed.filter(item => item !== first);
+        for (const [middle, last] of [[second, third], [third, second]]) {
+            entries = [first, ...Array(28).fill({ draft: true }), middle, last];
+            for (const lane of [5, 6])
+                assert.equal(await check(lane, installedNightly, [], 298), tag + ' Kobalt-qt' + lane + '.zip');
+        }
+    }
     entries = originalEntries;
     entries.push({ ...release, tag_name: 'v1.0', prerelease: false });
     assert.equal(await check(6, 'v1.0-beta.9', ['--check-stable']), 'v1.0');

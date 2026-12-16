@@ -197,6 +197,10 @@ bool Download::check(const QString &installed, Package &release, QString &error,
         return false;
     }
     // Include published betas. GitHub's /latest endpoint excludes prereleases.
+    // A rebuild can have a higher build number but a lower version. Pick
+    // each group's winner first so a legacy asset cannot change which
+    // numbered build wins as we page through the feed.
+    Package numbered, legacy;
     for (int page = 1; page <= 100; ++page) {
         QUrl url = releases;
         url.setQuery(QStringLiteral("per_page=30&page=%1").arg(page));
@@ -236,11 +240,12 @@ bool Download::check(const QString &installed, Package &release, QString &error,
                 bool valid = false;
                 const int number = match.hasMatch() ? match.captured(1).toInt(&valid) : 0;
                 if ((match.hasMatch() && (!valid || number > 2100000000))
-                    || !newerPackage(tag, number, installed, installedBuild)
-                    || (release.size > 0
-                        && !newerPackage(tag, number, release.tag, release.buildNumber)))
+                    || !newerPackage(tag, number, installed, installedBuild))
                     continue;
-                release = { tag, name, hash, qint64(size), number };
+                auto &best = number ? numbered : legacy;
+                if (best.tag.isEmpty() || number > best.buildNumber
+                    || (number == best.buildNumber && newerRelease(tag, best.tag)))
+                    best = { tag, name, hash, qint64(size), number };
             }
         }
         if (feed.array().size() < 30)
@@ -250,6 +255,7 @@ bool Download::check(const QString &installed, Package &release, QString &error,
             return false;
         }
     }
+    release = numbered.tag.isEmpty() || newerRelease(legacy.tag, numbered.tag) ? legacy : numbered;
     if (release.tag.isEmpty())
         return true;
     verified = release;

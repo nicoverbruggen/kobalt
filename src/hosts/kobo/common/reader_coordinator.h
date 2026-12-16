@@ -63,6 +63,7 @@ struct CoordinatorBindings
     void (*setStandaloneMode)(bool, std::function<void(bool)>) = nullptr;
     // -1 clears the in-memory benchmark choice; 0 and 1 select a reader.
     bool (*setBenchmarkReader)(int) = nullptr;
+    void (*configureWifiPower)(ReaderHostServices &) = nullptr;
 };
 
 // Called by Nickel's Home key filter before it clears native navigation.
@@ -144,6 +145,7 @@ private:
     void observeBattery(NativeBatteryStatus status);
     void sampleBattery(NativeBatteryStatus status);
     void provideBatteryReport(ReaderHostServices &services);
+    ReaderHostServices servicesForReader() const;
     kobalt::NativeAuthorization *authorization;
     QVector<std::function<void()>> cleanupCallbacks;
     QTimer timer;

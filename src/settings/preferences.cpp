@@ -76,9 +76,6 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     if (preferences.contains("schema") && preferences.value("schema").toDouble(-1) != 1)
         return preferences;
     preferences.remove("kobalt_sleep_screen");
-    // Smart Wi-Fi power saving is not final yet. Until beta 7 its setting is
-    // never saved, and a saved one is removed, so the saver stays off.
-    preferences.remove(wifiPowerSaverKey);
     preferences.remove("highlight_help_seen");
     bool oldChrome = false;
     for (const auto *key : { "show_header", "show_footer", "show_clock", "show_progress_bar",

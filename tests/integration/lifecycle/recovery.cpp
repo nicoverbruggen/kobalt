@@ -77,6 +77,7 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     std::function<void()> acceptTrial;
+    int shutdowns = 0;
     int checks = 0;
     UpdateOffer pending;
     int installs = 0;
@@ -95,6 +96,11 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
         services.hardware.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
             changed({ connected, connected, -1 });
         };
+        services.hardware.turnOffWifi = [&](QObject *, WifiPowerMoment,
+                                            std::function<void(bool)> done) {
+            ++shutdowns;
+            done(connected);
+        };
         services.integrations.checkForUpdate = [&](UpdateChannel channel, UpdateCheckMode mode,
                                                    UpdateOffer offer) {
             ++checks;
@@ -107,6 +113,10 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
     host.open(textBook, nativeSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     QVERIFY(!acceptTrial);
+    bool presented = false;
+    host.window()->preparePresentation([&](bool ready) { presented = ready; });
+    QTRY_VERIFY(presented);
+    QCOMPARE(shutdowns, requests ? 0 : 1);
     Canvas canvas(host.window(), nativeSize);
     canvas.resize(900, 900);
     canvas.show();

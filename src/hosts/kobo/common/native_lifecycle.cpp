@@ -157,6 +157,12 @@ bool NativeLifecycle::stockStorageBlocked()
     return stockHandoff().blocked();
 }
 
+bool NativeLifecycle::onboardSettingsAvailable()
+{
+    return active && !active->storageBlocked() && !active->shuttingDown() && !active->removalPending
+            && nativeSessionSaveAllowed();
+}
+
 quint64 NativeLifecycle::stockStorageGeneration()
 {
     return sessionStorageAvailable.load() ? stockGeneration.load() : 0;

@@ -641,6 +641,8 @@ int main(int argc, char **argv)
         QCoreApplication::processEvents();
         require(!kobalt::NativeLifecycle::canSuspend(), "Sleep suspended an accepted save");
         require(!kobalt::NativeLifecycle::canSuspend(false), "A firmware veto was ignored");
+        require(kobalt::NativeLifecycle::onboardSettingsAvailable(),
+                "Sleep alone must permit the Wi-Fi settings check");
         pending = false;
         kobalt::engineActivity().enter();
         kobalt::engineActivity().leave();
@@ -816,12 +818,16 @@ int main(int argc, char **argv)
         const int before = assetRestores;
         kobalt::NativeLifecycle::disconnected();
         require(!available(), "Disconnect reopened exported storage");
+        require(!kobalt::NativeLifecycle::onboardSettingsAvailable(),
+                "Exported storage must block the Wi-Fi settings check");
         emit usb->doneProcessing();
         require(!available(), "An ordinary scan reopened exported storage");
         require(assetRestores == before, "An ordinary scan rechecked exported assets");
         emit usb->aboutToUnplug();
         emit usb->doneProcessing();
         require(available() && !lifecycle.blocked(), "Remount did not reopen the profile");
+        require(kobalt::NativeLifecycle::onboardSettingsAvailable(),
+                "Remount must restore the Wi-Fi settings check");
         require(kobalt::NativeLifecycle::nativeSessionSaveAllowed(),
                 "Remount left native session saves blocked");
         require(assetRestores == before + 1, "Remount did not request one asset verification");
@@ -928,6 +934,8 @@ int main(int argc, char **argv)
         cancelled();
         require(available() && lifecycle.storageBlocked(),
                 "A stale completion affected the newer USB request");
+        require(!kobalt::NativeLifecycle::onboardSettingsAvailable(),
+                "USB preparation must block the Wi-Fi settings check before export");
         require(assetReleases == releases && assetRestores == restores,
                 "A stale USB completion changed the asset gate");
         current();

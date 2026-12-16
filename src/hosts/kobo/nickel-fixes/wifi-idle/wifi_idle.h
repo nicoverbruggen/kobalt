@@ -5,12 +5,21 @@
 
 namespace kobalt {
 namespace nickel {
+struct WifiIdleState
+{
+    qint64 wifiMs = 0;
+    qint64 bluetoothMs = 0;
+    QString blocker;
+
+    bool eligible() const;
+};
+
 // The callbacks keep firmware layout access separate from retry ownership.
 struct WifiIdleBindings
 {
     std::function<qint64()> clock;
     std::function<bool(bool ignoreBluetooth)> predicate;
-    std::function<bool()> blockedByBluetooth;
+    std::function<bool(WifiIdleState &)> idleState;
     std::function<void(QObject *, std::function<void(BluetoothPower)>)> query;
     std::function<void()> retry;
 };
@@ -27,7 +36,11 @@ public slots:
     void radioChanged();
 
 private:
-    bool mayCorrect() const;
+    bool mayCorrect();
+    void retained(const QString &reason);
+    WifiIdleState previous;
+    bool havePrevious = false;
+    QString lastRetention;
     WifiIdleBindings bindings;
     qint64 radioChangedAt;
     quint64 generation = 0;

@@ -15,7 +15,7 @@ namespace kobalt {
 void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindings,
                          const char *reason, std::function<void(bool)> done)
 {
-    if (!bindings.valid() || !bindings.wifiOn() || bindings.nickelSyncing()) {
+    if (!bindings.valid() || !bindings.wifiOn() || bindings.busy()) {
         done(false);
         return;
     }
@@ -27,7 +27,7 @@ void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindin
         if (!guard || std::exchange(*answered, true))
             return;
         // Wi-Fi or Nickel's sync may have changed while the query ran.
-        if (power != BluetoothPower::Off || !bindings.wifiOn() || bindings.nickelSyncing()) {
+        if (power != BluetoothPower::Off || !bindings.wifiOn() || bindings.busy()) {
             diagnostic("wifi-power-saver-kept", qt::object({ { "bluetooth", int(power) } }));
             done(false);
             return;
@@ -41,7 +41,9 @@ void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindin
             mainthread::BlockingOperation wait("wifi-off");
             bindings.turnOff();
         }
-        done(true);
+        // Nickel can notify listeners synchronously during shutdown.
+        if (guard)
+            done(true);
     };
     qt::later(nativeWifiPowerDeadlineMs, context, [answer] { answer(BluetoothPower::Unknown); });
     bindings.bluetooth(context, answer);
@@ -51,36 +53,34 @@ void (*nativeConnectWirelessSilently)(void *);
 
 namespace {
 QPointer<QObject> holdOwner;
-std::function<bool()> holdDecision;
+std::function<bool(quintptr)> holdDecision;
 } // namespace
 
-void holdNativeWifiOff(QObject *owner, std::function<bool()> holding)
+void holdNativeWifiOff(QObject *owner, std::function<bool(quintptr)> holding)
 {
     holdOwner = owner;
     holdDecision = std::move(holding);
 }
 
-bool nativeWifiHeldOff()
+bool nativeWifiHeldOff(quintptr caller)
 {
     if (!holdOwner || !holdDecision || NativeSyncNetwork::preparing())
         return false;
     // Nickel's browser connects for the page it opens over the reader.
     if (BrowserHandoff::activeFor(qobject_cast<QWidget *>(holdOwner.data())))
         return false;
-    return holdDecision();
+    return holdDecision(caller);
 }
 } // namespace kobalt
 
-// Nickel 4.46.23852 and 6.0.279225 call this from the routine that runs after
-// every wake, before it re-enables stylus warnings and Bluetooth devices. They
-// also call it for image downloads, the browser and store, and after USB.
-// Nickel's store sync connects through connectWireless() instead, so it is
-// not affected.
+// Capture the caller here. Scheduled sync, the store and the wake routine
+// all use the same silent connection entry point.
 extern "C" __attribute__((visibility("default"))) void
 kobalt_connect_wireless_silently(void *workflow)
 {
     using namespace kobalt;
-    if (qApp && QThread::currentThread() == qApp->thread() && nativeWifiHeldOff()) {
+    const auto caller = reinterpret_cast<quintptr>(__builtin_return_address(0));
+    if (qApp && QThread::currentThread() == qApp->thread() && nativeWifiHeldOff(caller)) {
         diagnostic("wifi-power-saver",
                    qt::object({ { "moment", "nickel-connection" }, { "held", true } }));
         return;

@@ -11,13 +11,13 @@ enum class BluetoothPower { Off, On, Unknown };
 struct NativeWifiPowerBindings
 {
     std::function<bool()> wifiOn;
-    // Nickel's own store sync, which needs the connection until it ends.
-    std::function<bool()> nickelSyncing;
+    // A connection, sync or developer override needs Wi-Fi.
+    std::function<bool()> busy;
     // Answers on the GUI thread, never by waiting for the reply.
     std::function<void(QObject *context, std::function<void(BluetoothPower)> answer)> bluetooth;
     std::function<void()> turnOff;
 
-    bool valid() const { return wifiOn && nickelSyncing && bluetooth && turnOff; }
+    bool valid() const { return wifiOn && busy && bluetooth && turnOff; }
 };
 
 // How long an opened book waits for the Bluetooth answer.
@@ -34,13 +34,10 @@ void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindin
 // seconds after every wake. Kobalt's KOSync resolves the function itself and
 // does not pass through the hook.
 extern void (*nativeConnectWirelessSilently)(void *workflow);
-// Registers the reader whose `holding` decides whether Nickel's background
-// connections are skipped. A later owner replaces an earlier one.
-void holdNativeWifiOff(QObject *owner, std::function<bool()> holding);
-// Whether Nickel's next background connection is skipped: the owner holds Wi-Fi
-// off, Kobalt has no connection request of its own running, and Nickel's
-// browser is not open over the reader.
-bool nativeWifiHeldOff();
+// The owner decides which silent requests to skip by their return address.
+// The Library has its own policy. A later owner replaces an earlier one.
+void holdNativeWifiOff(QObject *owner, std::function<bool(quintptr)> holding);
+bool nativeWifiHeldOff(quintptr caller);
 } // namespace kobalt
 
 extern "C" __attribute__((visibility("default"))) void

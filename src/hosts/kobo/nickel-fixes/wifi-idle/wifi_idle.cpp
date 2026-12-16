@@ -15,7 +15,7 @@
 // timestamp, forceWifiOn setting, permission vetoes and shutdown path intact.
 // Never call radio-off here. Nickel's network activity still resets its timer.
 // Ordinary Qt requests do not emit Nickel's activity event, so KOSync reports
-// its own active/recent use. Defer new shutdown work while Kobalt takes input:
+// its own active/recent use. Defer the retry for a second after touch because
 // Nickel's shutdown routine waits for child processes on the GUI thread.
 //
 // Applicability: Qt5 build, GUI thread, exact verified predicate fingerprint,
@@ -32,6 +32,7 @@
 #include "hosts/kobo/common/native_symbol.h"
 #include "hosts/kobo/common/native_ui.h"
 #include "hosts/kobo/common/native_sync_network.h"
+#include "hosts/kobo/common/standby_input.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -39,6 +40,7 @@
 #include <QPointer>
 #include <QThread>
 #include "support/main_thread.h"
+#include "support/diagnostics.h"
 #include <cstring>
 #include <utility>
 
@@ -47,6 +49,14 @@ thread_local nfx::HeartbeatScope *nfx::HeartbeatScope::current_ = nullptr;
 namespace kobalt::nickel {
 void (*nativeAttempt)(QObject *);
 bool (*nativeWirelessIdlePredicate)(QObject *);
+constexpr qint64 wifiIdleMs = 120000;
+constexpr qint64 bluetoothIdleMs = 900000;
+
+bool WifiIdleState::eligible() const
+{
+    return blocker.isEmpty() && wifiMs >= wifiIdleMs && bluetoothMs >= 0
+            && bluetoothMs < bluetoothIdleMs;
+}
 
 WifiIdleCorrection::WifiIdleCorrection(QObject *watchdog, WifiIdleBindings api)
     : QObject(watchdog), bindings(std::move(api)), radioChangedAt(bindings.clock())
@@ -62,13 +72,51 @@ void WifiIdleCorrection::radioChanged()
 {
     invalidate();
     radioChangedAt = bindings.clock();
+    havePrevious = false;
+    lastRetention.clear();
 }
 
-bool WifiIdleCorrection::mayCorrect() const
+void WifiIdleCorrection::retained(const QString &reason)
+{
+    if (reason == lastRetention)
+        return;
+    lastRetention = reason;
+    diagnostic("wifi-retained", { { "scope", "idle-correction" }, { "reason", reason } });
+}
+
+bool WifiIdleCorrection::mayCorrect()
 {
     // Nickel seeds the Wi-Fi time as already expired. Do not turn a newly
     // enabled or reconnected radio off before it has had a full idle window.
-    return bindings.clock() - radioChangedAt >= 120000 && bindings.blockedByBluetooth();
+    if (bindings.clock() - radioChangedAt < wifiIdleMs)
+        return false;
+    WifiIdleState state;
+    if (!bindings.idleState(state))
+        return false;
+    // A visible reader can be idle. Check again after the Bluetooth reply
+    // so a tap during the query defers the retry to another battery update.
+    if (state.blocker.isEmpty() && !standbyTouchQuiet())
+        state.blocker = QStringLiteral("recent-touch");
+    // Log threshold crossings and changes of blocker, never the ticking ages alone.
+    if (!havePrevious || previous.blocker != state.blocker
+        || (previous.wifiMs >= wifiIdleMs) != (state.wifiMs >= wifiIdleMs)
+        || (previous.bluetoothMs >= bluetoothIdleMs) != (state.bluetoothMs >= bluetoothIdleMs)
+        || (previous.bluetoothMs < 0) != (state.bluetoothMs < 0)) {
+        previous = state;
+        havePrevious = true;
+        lastRetention.clear();
+        diagnostic("wifi-idle",
+                   { { "wifi_idle_ms", double(state.wifiMs) },
+                     { "bluetooth_idle_ms", double(state.bluetoothMs) },
+                     { "correction_eligible", state.eligible() } });
+        if (!state.blocker.isEmpty())
+            retained(state.blocker);
+        else if (state.wifiMs < 0 || state.bluetoothMs < 0)
+            retained(QStringLiteral("clock-changed"));
+        else if (state.wifiMs < wifiIdleMs)
+            retained(QStringLiteral("wifi-recent"));
+    }
+    return state.eligible();
 }
 
 bool WifiIdleCorrection::evaluate()
@@ -85,11 +133,24 @@ bool WifiIdleCorrection::evaluate()
         if (!guard)
             return;
         guard->pending = false;
-        if (power != BluetoothPower::Off || request != guard->generation || !guard->mayCorrect())
+        if (request != guard->generation)
             return;
+        if (power != BluetoothPower::Off) {
+            guard->retained(power == BluetoothPower::On ? QStringLiteral("bluetooth-on")
+                                                        : QStringLiteral("bluetooth-unknown"));
+            return;
+        }
+        if (!guard->mayCorrect())
+            return;
+        guard->lastRetention.clear();
         guard->retrying = true;
         const auto retry = guard->bindings.retry;
-        retry();
+        {
+            // Both firmware paths can wait for DHCP cleanup. Include Nickel's
+            // permission check in the measurement, even when it vetoes shutdown.
+            mainthread::BlockingOperation wait("nickel-wifi-idle");
+            retry();
+        }
         if (guard)
             guard->retrying = false;
     });
@@ -99,8 +160,6 @@ bool WifiIdleCorrection::evaluate()
 namespace {
 constexpr int wifiTimestampOffset = 8;
 constexpr int bluetoothTimestampOffset = 16;
-constexpr qint64 wifiIdleMs = 120000;
-constexpr qint64 bluetoothIdleMs = 900000;
 
 qint64 timestamp(QObject *watchdog, int offset)
 {
@@ -180,16 +239,22 @@ bool predicate(QObject *watchdog, bool ignoreBluetooth)
     api.predicate = [watchdog, inlineSlot](bool ignore) {
         return !inlineSlot && predicate(watchdog, ignore);
     };
-    api.blockedByBluetooth = [watchdog, radio, manager, syncManager, up, connecting, syncing] {
-        if (!radio || !manager || !syncManager || !up(radio) || connecting(manager)
-            || syncing(syncManager) || NativeSyncNetwork::preparing()
-            || kosync::networkInUse(wifiIdleMs) || mainthread::interactive())
+    api.idleState = [watchdog, radio, manager, syncManager, up, connecting,
+                     syncing](WifiIdleState &state) {
+        if (!radio || !manager || !syncManager || !up(radio))
             return false;
         const auto now = QDateTime::currentMSecsSinceEpoch();
-        const auto wifi = timestamp(watchdog, wifiTimestampOffset);
-        const auto bluetooth = timestamp(watchdog, bluetoothTimestampOffset);
-        // A backward wall-clock change keeps the stock behavior.
-        return wifi <= now - wifiIdleMs && bluetooth <= now && bluetooth > now - bluetoothIdleMs;
+        state.wifiMs = now - timestamp(watchdog, wifiTimestampOffset);
+        state.bluetoothMs = now - timestamp(watchdog, bluetoothTimestampOffset);
+        if (connecting(manager))
+            state.blocker = QStringLiteral("connecting");
+        else if (syncing(syncManager))
+            state.blocker = QStringLiteral("nickel-sync");
+        else if (NativeSyncNetwork::preparing())
+            state.blocker = QStringLiteral("connection-preparing");
+        else if (kosync::networkInUse(wifiIdleMs))
+            state.blocker = QStringLiteral("kosync-recent");
+        return true;
     };
     api.query = queryNativeBluetoothPower;
     api.retry = [watchdog, battery, inlineSlot] {
@@ -199,13 +264,9 @@ bool predicate(QObject *watchdog, bool ignoreBluetooth)
             nfx::HeartbeatScope heartbeat(
                     watchdog, reinterpret_cast<char *>(watchdog) + bluetoothTimestampOffset,
                     QDateTime::currentMSecsSinceEpoch() - bluetoothIdleMs);
-            mainthread::blocking("nickel-wifi-idle");
             inlineSlot(watchdog, 0);
             return;
         }
-        // This is Nickel's normal idle shutdown path. Its child-process waits
-        // remain visible to the main-thread diagnostic guard.
-        mainthread::blocking("nickel-wifi-idle");
         battery(watchdog, 0);
     };
     auto *fix = new WifiIdleCorrection(watchdog, std::move(api));

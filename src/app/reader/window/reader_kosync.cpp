@@ -59,14 +59,14 @@ void Reader::updateKosyncToolbar()
 
 bool Reader::wifiPowerSaverVisible() const
 {
-    // E-reader previews leave the row out, as Kobo does until beta 7.
     return bool(services.hardware.turnOffWifi);
 }
 
 bool Reader::wifiPowerSaverApplies(bool sleeping) const
 {
-    if (!services.hardware.turnOffWifi
-        || !preferences.value(appearance::wifiPowerSaverKey).toBool(false)
+    if (!services.hardware.turnOffWifi || manualWifi
+        || !preferences.value(appearance::wifiPowerSaverKey)
+                    .toBool(appearance::wifiPowerSaverDefault)
         || menuBluetooth->active())
         return false;
     // Nickel's own sync carries store books and books from services that
@@ -80,19 +80,19 @@ bool Reader::wifiPowerSaverApplies(bool sleeping) const
 
 void Reader::saveWifiPower(std::function<void()> next)
 {
-    if (!wifiPowerSaverApplies()) {
+    // The daily update check can only use an existing connection after first paint.
+    if (!wifiPowerSaverApplies() || !automaticUpdateDueDate().isEmpty()) {
         next();
         return;
     }
     QPointer<Reader> guard(this);
-    services.hardware.turnOffWifi(
-            this, "wifi-off before reader input", [guard, next](bool turnedOff) {
-                if (!guard)
-                    return;
-                diagnostic("wifi-power-saver",
-                           qt::object({ { "turned_off", turnedOff }, { "moment", "open" } }));
-                next();
-            });
+    services.hardware.turnOffWifi(this, WifiPowerMoment::Opening, [guard, next](bool turnedOff) {
+        if (!guard)
+            return;
+        diagnostic("wifi-power-saver",
+                   qt::object({ { "turned_off", turnedOff }, { "moment", "open" } }));
+        next();
+    });
 }
 
 // Nickel turns Wi-Fi off itself about 20 seconds after the sleep screen. With
@@ -105,7 +105,8 @@ void Reader::saveWifiPowerAtSleep()
     auto *request = new QObject(this);
     wifiSleepRequest = request;
     services.hardware.turnOffWifi(
-            request, "wifi-off at sleep", [request = QPointer<QObject>(request)](bool turnedOff) {
+            request, WifiPowerMoment::Sleep,
+            [request = QPointer<QObject>(request)](bool turnedOff) {
                 diagnostic("wifi-power-saver",
                            qt::object({ { "turned_off", turnedOff }, { "moment", "sleep" } }));
                 if (request)

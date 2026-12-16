@@ -117,7 +117,7 @@ The Automatic sync settings button appears only when Automatic sync is selected.
   - Opening and waking use silent reconnect, which respects disabled Wi-Fi and Nickel's battery restrictions. Automatic connection preparation shares the attempt's ten-second deadline with the progress exchange.
   - Manual connection preparation pauses its connection timeout while Nickel is asking for permission, network selection or a password. The ten-second progress-exchange deadline starts after that preparation finishes. Cancel sync stops the connection wait and cancels a native workflow started by that attempt.
   - It does not cancel a connection started by another native caller. A usable local IPv4 connection permits a custom server even if Nickel's public internet check fails. Periodic reading checks and final close/sleep attempts use an available connection without reconnecting.
-  - Kobalt does not force Wi-Fi to stay on or turn it off after syncing. Nickel retains radio power management. KOSync does not start or subscribe to Kobo's full sync.
+  - KOSync releases Wi-Fi after a silent sync if it turned the radio on. On supported Kobo firmware 4 devices, [Smart Wi-Fi power saving](../power-mechanisms.md#the-wi-fi-power-saver-rules-2-and-3) can also turn off an existing connection after the final sleep sync. KOSync does not start or subscribe to Kobo's full sync.
 
 - On Kobo Qt5, sync resolves the server separately before sending each request.
   - This avoids waiting behind an older cancelled lookup in Qt's shared DNS queue. If the first lookup fails or takes more than one second, sync tries one fresh lookup within the same ten-second deadline.

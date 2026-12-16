@@ -384,8 +384,19 @@ void Reader::buildSleepController()
 
 kobalt::reader::Connections &Reader::radioConnections()
 {
-    if (!connections)
-        connections = new kobalt::reader::Connections(this, services.hardware.radioControls());
+    if (!connections) {
+        auto controls = services.hardware.radioControls();
+        if (controls.setWifi && services.hardware.turnOffWifi) {
+            // A successful manual switch takes precedence for this book.
+            controls.setWifi = [this, set = controls.setWifi](bool on) {
+                if (!set(on))
+                    return false;
+                manualWifi = on;
+                return true;
+            };
+        }
+        connections = new kobalt::reader::Connections(this, std::move(controls));
+    }
     return *connections;
 }
 
@@ -401,11 +412,10 @@ void Reader::startDeviceObservers()
                 && !lifecycleHidden)
                 syncNavigation();
         });
-    // With the Wi-Fi power saver, the host's own background requests must not
-    // turn Wi-Fi back on while this book is open, for example after a wake.
+    // Let the host skip its automatic reconnect after waking into this book.
     if (services.hardware.holdWifiOff)
         services.hardware.holdWifiOff(this,
-                                      [this] { return !closing() && wifiPowerSaverApplies(); });
+                                      [this] { return takesInput() && wifiPowerSaverApplies(); });
     if (services.hardware.observeWifi)
         services.hardware.observeWifi(this, [this](WifiStatus state) {
             radioConnections().wifiChanged(state);
@@ -1511,17 +1521,23 @@ UpdateChannel Reader::savedUpdateChannel() const
     return updateChannelFromPreferences(preferences);
 }
 
-void Reader::checkForAutomaticUpdate()
+QString Reader::automaticUpdateDueDate() const
 {
     if (!services.integrations.checkForUpdate
         || !preferences.value("automatic_update_checks").toBool()
         || !(services.integrations.updateWifiConnected ? services.integrations.updateWifiConnected()
                                                        : wifiConnected))
-        return;
+        return {};
     const auto today = localDateTime().date().toString(Qt::ISODate);
-    const QString key = QStringLiteral("last_automatic_update_check");
-    if (preferences.value(key).toString() == today)
+    return preferences.value("last_automatic_update_check").toString() == today ? QString() : today;
+}
+
+void Reader::checkForAutomaticUpdate()
+{
+    const auto today = automaticUpdateDueDate();
+    if (today.isEmpty())
         return;
+    const QString key = QStringLiteral("last_automatic_update_check");
     preferenceStore.persistApplied(qt::object({ { key, preferences.value(key) } }),
                                    qt::object({ { key, today } }));
     const auto channel = savedUpdateChannel();

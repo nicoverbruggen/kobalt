@@ -63,6 +63,9 @@ public:
     // handed to USB or Nickel begins its final shutdown.
     static bool nativeSessionSaveAllowed();
     static bool stockStorageBlocked();
+    // GUI thread only. USB preparation can block new reads before the
+    // last queued writes finish. Sleep alone still permits settings reads.
+    static bool onboardSettingsAvailable();
     // A boot worker may read through this generation. A stock handoff retires
     // it, even when storage returns before the worker reports its result.
     // Zero means USB or shutdown currently owns storage.

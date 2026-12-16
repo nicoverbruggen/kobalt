@@ -62,7 +62,8 @@ void documentCacheMigration()
     require(QFile::link(saved, retired + "/outside"), "Create a cache symlink");
     const auto prepare = [&](const std::function<bool()> &cancelled = [] { return false; }) {
         bool ready = false;
-        storage::runOnWriterThread([&] { ready = storage::prepareDocumentCache(paths, cancelled); });
+        storage::runOnWriterThread(
+                [&] { ready = storage::prepareDocumentCache(paths, cancelled); });
         return ready;
     };
     int checks = 0;
@@ -71,7 +72,8 @@ void documentCacheMigration()
     require(prepare(), "Resume document cache migration");
     require(QFile::link(saved, retired) && prepare() && !QFileInfo(retired).isSymLink(),
             "Retire a legacy cache symlink without following it");
-    require(!QFileInfo::exists(active) && !QFileInfo::exists(retired) && bytes(saved) == "saved-data",
+    require(!QFileInfo::exists(active) && !QFileInfo::exists(retired)
+                    && bytes(saved) == "saved-data",
             "Both cache trees must retire without touching the linked file");
     require(QDir().mkpath(active), "Recreate the active cache directory");
     write(active + "/new.cr3", "current-cache");
@@ -79,7 +81,8 @@ void documentCacheMigration()
             "Restart must preserve initialized cache");
     require(QDir().mkpath(retired), "Recreate the beta 9 cache after a downgrade");
     write(retired + "/old.cr3", "beta9-downgrade");
-    require(prepare() && !QFileInfo::exists(retired) && bytes(active + "/new.cr3") == "current-cache",
+    require(prepare() && !QFileInfo::exists(retired)
+                    && bytes(active + "/new.cr3") == "current-cache",
             "Upgrade after a downgrade must only retire its obsolete cache");
     require(QDir(active).removeRecursively() && QFile::link(root.path(), active),
             "Replace the initialized cache with a symlink");
@@ -183,8 +186,10 @@ void profileIntegrityChecks(const QString &logs)
         QSqlDatabase::removeDatabase(host);
     }
     storage::reopenProfile();
-    require(storage::inspectProfileDatabase(paths.directory) == storage::ProfileDatabaseState::Corrupt
-                    && scans == 8, "Detect invalid references after USB export");
+    require(storage::inspectProfileDatabase(paths.directory)
+                            == storage::ProfileDatabaseState::Corrupt
+                    && scans == 8,
+            "Detect invalid references after USB export");
     storage::closeProfile();
     setDiagnosticObserver({});
     setDiagnosticFileWrites(writes);
@@ -488,18 +493,20 @@ int main(int argc, char **argv)
     require(storage::readJson(paths.preferences()).value("private_optional").toObject()
                     == qt::object({ { "choice", 2 }, { "future", 7 } }),
             "Editing an older settings snapshot lost a new field or restored a removed one");
-    // Until beta 7 the Wi-Fi power saver setting is never saved, and reading
-    // the settings removes a saved one.
-    require(storage::writePreferences(paths.preferences(),
-                                      qt::object({ { "turn_off_wifi_on_open", true } }))
-                    && !storage::readJson(paths.preferences()).contains("turn_off_wifi_on_open"),
-            "Wi-Fi power saver setting was saved");
+    for (bool enabled : { false, true }) {
+        require(storage::writePreferences(paths.preferences(),
+                                          qt::object({ { "turn_off_wifi_on_open", enabled } }))
+                        && storage::readPreferences(paths.preferences())
+                                        .object.value("turn_off_wifi_on_open")
+                                == QJsonValue(enabled),
+                "Wi-Fi power saver choice did not survive a reload");
+    }
     require(storage::writeJson(paths.preferences(),
-                               qt::object({ { "schema", 1 }, { "turn_off_wifi_on_open", true } })),
+                               qt::object({ { "schema", 1 }, { "turn_off_wifi_on_open", 1 } })),
             "Wi-Fi power saver fixture");
     require(!storage::readPreferences(paths.preferences()).object.contains("turn_off_wifi_on_open")
                     && !storage::readJson(paths.preferences()).contains("turn_off_wifi_on_open"),
-            "Saved Wi-Fi power saver setting was not removed");
+            "Invalid Wi-Fi power saver setting was not removed");
     // Rendering: a file from an older build has no choice and opens as Fast.
     // A saved choice survives the round trip with the other preferences.
     require(storage::writeJson(paths.preferences(),

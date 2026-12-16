@@ -9,6 +9,7 @@
 #include "hosts/kobo/common/book_menu.h"
 #include "opening_context.h"
 #include "touch_input.h"
+#include "sleep_wifi.h"
 #include "native_settings.h"
 #include "storage/reader_storage.h"
 #include "storage/preview_store.h"
@@ -423,6 +424,7 @@ public:
         }
         bindings.setAutomaticBookOpening = setAlternativeFromKobalt;
         bindings.installInput = kobalt::nickel_qt5::installTouchInput;
+        bindings.configureWifiPower = configureWifiPower;
         if (nativeHomeKeyFilter
             && dlsym(RTLD_DEFAULT, "_ZN20MainWindowController14sharedInstanceEv")
             && dlsym(RTLD_DEFAULT, "_ZN20MainWindowController5clearEP18AbstractControllerb")) {
@@ -473,6 +475,7 @@ public:
                                                   { alternativeEnabled, setAlternativeFromNickel });
         });
         controller = candidate;
+        watchSleepWifi(candidate);
         kobalt::standalone::watchNavigation(kobalt::standalone::saved(),
                                             [coordinator = QPointer<ReaderCoordinator>(candidate)] {
                                                 if (coordinator)

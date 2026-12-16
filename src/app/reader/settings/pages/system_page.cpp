@@ -24,7 +24,8 @@ void SystemPage::Draft::loadPreferences(const QJsonObject &preferences, PowerSup
     saveWords = preferences.value("save_looked_up_words").toBool(true);
     debug = features::debugMode(preferences);
     if (power.wifiPowerSaver)
-        wifiPowerSaver = preferences.value(appearance::wifiPowerSaverKey).toBool(false);
+        wifiPowerSaver = preferences.value(appearance::wifiPowerSaverKey)
+                                 .toBool(appearance::wifiPowerSaverDefault);
     if (power.readerStandby)
         disableStandby = preferences.value(appearance::disableReaderStandbyKey).toBool(false);
 }
@@ -80,7 +81,7 @@ void SystemPage::restoreDefaults(bool wifiSupported)
 {
     auto value = draft();
     if (wifiSupported)
-        value.wifiPowerSaver = false;
+        value.wifiPowerSaver = appearance::wifiPowerSaverDefault;
     value.saveWords = true;
     value.rendering = renderingMode::value(renderingMode::Mode::Hybrid);
     setDraft(value);
@@ -275,13 +276,6 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
                                               actions.sessionTimeout();
                                       });
     systemRows->addWidget(sessionTimeoutButton);
-    if (inputs.wifiPowerSaverSupported) {
-        wifiPowerSaverOption = settingsOption(
-                systemPage, "settingsWifiPowerSaver", strings::get("settings.wifi_power_saver"),
-                strings::get("settings.wifi_power_saver_description"));
-        wifiPowerSaverOption->setLeadingIcon(ui::ControlIcon::WifiHigh);
-        systemRows->addWidget(wifiPowerSaverOption);
-    }
     hideBookOnSleepOption =
             settingsOption(systemPage, "settingsHideBookOnSleepScreen",
                            strings::get("settings.hide_book_on_sleep_screen"),
@@ -307,7 +301,7 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
                            strings::get("settings.save_words_description"));
     saveWordsOption->setLeadingIcon(ui::ControlIcon::Bookmark);
     systemRows->addWidget(saveWordsOption);
-    if (router.battery || inputs.readerStandbySupported)
+    if (router.battery || inputs.readerStandbySupported || inputs.wifiPowerSaverSupported)
         section(systemPage, systemRows, "settingsSystemPowerHeading",
                 strings::get("settings.section_power_savings"));
     if (router.battery) {
@@ -317,6 +311,13 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
                                 ui::CaptionButton::DescriptionStyle::Compact);
         battery->setIconVisible(true);
         ui::buttonIcon(battery, ui::ControlIcon::Battery);
+    }
+    if (inputs.wifiPowerSaverSupported) {
+        wifiPowerSaverOption = settingsOption(
+                systemPage, "settingsWifiPowerSaver", strings::get("settings.wifi_power_saver"),
+                strings::get("settings.wifi_power_saver_description"));
+        wifiPowerSaverOption->setLeadingIcon(ui::ControlIcon::WifiHigh);
+        systemRows->addWidget(wifiPowerSaverOption);
     }
     if (inputs.readerStandbySupported) {
         disableStandbyOption =

@@ -45,6 +45,7 @@ struct BatteryStatus
 
 // Desktop builds can pretend to be one of these hosts.
 enum class SimulatedRadios { None, Kobo4, Kobo4WithoutBluetooth, Kobo6 };
+enum class WifiPowerMoment { Opening, Sleep };
 
 // A notice in the reader's usual notice card. `name` is the card's object
 // name; its message and button add `Message` and `Confirm`.
@@ -195,16 +196,13 @@ struct ReaderHardware
     // before the reader takes input. The host leaves Wi-Fi alone unless it is
     // on, Bluetooth is known to be off and the host's own sync is idle, then
     // calls done with whether it turned Wi-Fi off. Deleting the context drops
-    // the request. Turning Wi-Fi off can wait for child processes on the main
-    // thread; the host declares that wait with `reason`, a string literal.
-    std::function<void(QObject *context, const char *reason, std::function<void(bool)> done)>
+    // the request. The host checks that sleep has not ended before acting
+    // and declares the main-thread wait for this moment.
+    std::function<void(QObject *context, WifiPowerMoment moment, std::function<void(bool)> done)>
             turnOffWifi;
-    // Optional: lets the reader keep the host's own background Wi-Fi requests,
-    // such as the connection Nickel starts after every wake, from turning
-    // Wi-Fi on. The host calls `holding` on the GUI thread before such a
-    // request and skips the request when it answers true. Connections that
-    // the reader asks for itself are not affected. Deleting the owner ends
-    // the hold.
+    // Optional: the host can skip its automatic reconnect after wake when
+    // the visible reader agrees. Call `holding` on the GUI thread. Other
+    // connection requests pass through. Deleting the owner ends the hold.
     std::function<void(QObject *owner, std::function<bool()> holding)> holdWifiOff;
 };
 

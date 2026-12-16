@@ -1,42 +1,20 @@
 #include "hosts/kobo/nickel-fixes/wifi-idle/wifi_idle.h"
 #include "hosts/kobo/nickel-fixes/wifi-idle/nickelfix/connectivity/heartbeat_scope.h"
 #include "hosts/kobo/common/nickelfix.h"
+#include "hosts/kobo/common/standby_input.h"
+#include "hosts/kobo/nickel-qt5/sleep_wifi.h"
+#include "platform/api/reader_host_services.h"
+#include "support/main_thread.h"
 #include <QCoreApplication>
+#include <QJsonObject>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
+#include <QTimerEvent>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <utility>
 #include <dlfcn.h>
-#include "hosts/kobo/common/native_sync_network.h"
-
-// Dependencies outside this adapter are inert in this focused executable.
-namespace kobalt {
-namespace kosync {
-bool networkInUse(int)
-{
-    return false;
-}
-} // namespace kosync
-
-bool NativeSyncNetwork::preparing()
-{
-    return false;
-}
-
-void queryNativeBluetoothPower(QObject *, std::function<void(BluetoothPower)> answer)
-{
-    answer(BluetoothPower::Unknown);
-}
-
-namespace mainthread {
-void blocking(const char *) { }
-
-bool interactive()
-{
-    return false;
-}
-} // namespace mainthread
-} // namespace kobalt
 
 using namespace kobalt;
 using namespace kobalt::nickel;
@@ -47,6 +25,13 @@ static void check(bool value, const char *message)
         std::fprintf(stderr, "%s\n", message);
         std::exit(1);
     }
+}
+
+// The production archive includes display hooks. This test never installs them.
+extern "C" void *nh_dlhook(void *, const char *, void *)
+{
+    check(false, "the Wi-Fi idle test attempted to install a loader hook");
+    return nullptr;
 }
 
 // Independent fake watchdog: it models observed eligibility and permission
@@ -71,9 +56,14 @@ struct WirelessWatchdog : QObject
             return wifi && !forceWifi && now - wifiActivity >= 120000
                     && (ignoreBluetooth || now - bluetoothActivity >= 900000);
         };
-        api.blockedByBluetooth = [this] {
-            return wifi && !connecting && !syncing && now - wifiActivity >= 120000
-                    && now - bluetoothActivity < 900000;
+        api.idleState = [this](WifiIdleState &state) {
+            state.wifiMs = now - wifiActivity;
+            state.bluetoothMs = now - bluetoothActivity;
+            if (connecting)
+                state.blocker = QStringLiteral("connecting");
+            else if (syncing)
+                state.blocker = QStringLiteral("nickel-sync");
+            return wifi;
         };
         api.query = [this](QObject *, std::function<void(BluetoothPower)> done) {
             ++queries;
@@ -107,9 +97,183 @@ void WirelessWatchdog::onBatteryLevel(int)
     }
 }
 
+static void interruptedShutdown()
+{
+    using nickel_qt5::WifiPowerRequest;
+    QObject owner;
+    std::function<void(BluetoothPower)> reply;
+    NativeWifiPowerBindings api;
+    api.wifiOn = [] { return true; };
+    api.busy = [] { return false; };
+    api.bluetooth = [&](QObject *, std::function<void(BluetoothPower)> answer) {
+        reply = std::move(answer);
+    };
+    api.turnOff = [] { check(false, "interrupted request shut Wi-Fi off"); };
+    int replies = 0;
+    const auto done = [&](bool off) {
+        check(!off, "interrupted request reported shutdown");
+        ++replies;
+    };
+    bool asleep = false;
+    const auto sleeping = [&] { return asleep; };
+    for (auto moment : { WifiPowerMoment::Opening, WifiPowerMoment::Sleep }) {
+        asleep = moment == WifiPowerMoment::Sleep;
+        auto *request = new WifiPowerRequest(&owner);
+        request->start(api, moment, sleeping, done);
+        check(bool(reply), "expected a pending Bluetooth query");
+        request->bluetoothChanged(true);
+        std::exchange(reply, {})(BluetoothPower::Off);
+    }
+    check(replies == 2, "stale Bluetooth replies must still complete the request");
+    auto *request = new WifiPowerRequest(&owner);
+    request->start(api, WifiPowerMoment::Sleep, sleeping, done);
+    request->wake();
+    std::exchange(reply, {})(BluetoothPower::Off);
+    check(replies == 3, "native resume must invalidate the outstanding sleep request");
+    asleep = false;
+    request = new WifiPowerRequest(&owner);
+    request->start(api, WifiPowerMoment::Sleep, sleeping, done);
+    check(!reply && replies == 4, "a final sync finishing behind the PIN must skip shutdown");
+}
+
+static void wakeReconnect()
+{
+    bool up = false, busy = false;
+    NativeWifiPowerBindings api;
+    api.wifiOn = [&] { return up; };
+    api.busy = [&] { return busy; };
+    using nickel_qt5::skipWakeReconnect;
+    const auto off = BluetoothPower::Off;
+    check(!skipWakeReconnect(0, 0, off, api), "unknown firmware must allow silent requests");
+    check(!skipWakeReconnect(0x201, 0x100, off, api), "scheduled sync must pass through");
+    check(skipWakeReconnect(0x101, 0x100, off, api), "verified Thumb wake must stay offline");
+    check(skipWakeReconnect(0x100, 0x100, off, api), "normalized wake address must match");
+    for (auto power : { BluetoothPower::On, BluetoothPower::Unknown })
+        check(!skipWakeReconnect(0x101, 0x100, power, api), "Bluetooth must be known off");
+    up = true;
+    check(!skipWakeReconnect(0x101, 0x100, off, api), "leave an enabled radio alone");
+    up = false;
+    busy = true;
+    check(!skipWakeReconnect(0x101, 0x100, off, api), "a sync or override needs Wi-Fi");
+}
+
+// Deliver the one-shot timer event without making the test sleep for 20 seconds.
+static void lateSleepWifi()
+{
+    using nickel_qt5::SleepWifi;
+    bool up = false;
+    const char *blocker = nullptr;
+    int queries = 0, attempts = 0;
+    std::function<void(BluetoothPower)> reply;
+    SleepWifi::Bindings api;
+    api.wifiUp = [&] { return up; };
+    api.blocker = [&] { return blocker; };
+    api.bluetooth = [&](QObject *, std::function<void(BluetoothPower)> answer) {
+        ++queries;
+        reply = std::move(answer);
+    };
+    // Simulate a permission veto. Wi-Fi stays up and Nickel owns its retry.
+    api.attempt = [&] { ++attempts; };
+    SleepWifi watch(nullptr, api);
+    auto *timer = watch.findChild<QTimer *>();
+    check(timer && timer->isSingleShot(), "sleep fallback needs a single-shot timer");
+    const auto enable = [&] {
+        up = true;
+        watch.wifiChanged(true);
+    };
+    const auto disable = [&] {
+        up = false;
+        watch.wifiChanged(false);
+    };
+    const auto expire = [&] {
+        check(timer->isActive() && timer->interval() == 20000, "wrong sleep Wi-Fi grace period");
+        QTimerEvent event(timer->timerId());
+        QCoreApplication::sendEvent(timer, &event);
+        check(!timer->isActive(), "sleep fallback must not poll");
+    };
+    enable();
+    check(!timer->isActive(), "ordinary reading must not schedule a sleep check");
+    watch.sleep();
+    enable();
+    check(!timer->isActive(), "Nickel owns a connection already starting at sleep entry");
+    watch.wake();
+    disable();
+    watch.sleep();
+    enable();
+    watch.wake();
+    check(!timer->isActive(), "wake must cancel the pending timer");
+    watch.sleep();
+    disable();
+    enable();
+    disable();
+    check(!timer->isActive(), "radio off must cancel the pending timer");
+    enable();
+    watch.cancel();
+    check(!timer->isActive(), "Nickel's own permission check supersedes the fallback");
+    disable();
+    enable();
+    blocker = "nickel-sync";
+    expire();
+    check(queries == 0, "sync must prevent even the Bluetooth query");
+    blocker = nullptr;
+    for (auto power : { BluetoothPower::On, BluetoothPower::Unknown }) {
+        disable();
+        enable();
+        expire();
+        reply(power);
+        check(attempts == 0, "Bluetooth on or unknown must preserve Wi-Fi");
+    }
+    for (int change = 0; change < 6; ++change) {
+        disable();
+        watch.sleep();
+        enable();
+        expire();
+        auto late = std::move(reply);
+        check(bool(late), "a late activation needs a Bluetooth check");
+        if (change == 0)
+            watch.wake();
+        if (change == 1)
+            disable();
+        if (change == 2)
+            watch.bluetoothChanged(true);
+        if (change == 3)
+            blocker = "kosync";
+        if (change == 4)
+            watch.cancel();
+        if (change == 5) {
+            watch.wake();
+            watch.sleep();
+        }
+        late(BluetoothPower::Off);
+        check(attempts == 0, "stale Bluetooth answer reached the sleep permission check");
+        blocker = nullptr;
+    }
+    disable();
+    enable();
+    expire();
+    reply(BluetoothPower::Off);
+    enable();
+    check(attempts == 1 && up && !timer->isActive(),
+          "a native veto must not cause another Kobalt retry");
+}
+
 int main(int argc, char **argv)
 {
+    QTemporaryDir logs;
     QCoreApplication app(argc, argv);
+    check(logs.isValid(), "cannot create diagnostic profile");
+    setDiagnosticFileWrites(false);
+    initializeDiagnostics(logs.path(), false);
+    QList<QJsonObject> idleEvents, retainedEvents, waits;
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        const auto name = event.value("event").toString();
+        if (name == "wifi-idle")
+            idleEvents.append(event);
+        if (name == "wifi-retained")
+            retainedEvents.append(event);
+        if (name == "main-thread-wait" && event.value("operation").toString() == "nickel-wifi-idle")
+            waits.append(event);
+    });
     {
         QObject watchdog, unrelated;
         qint64 heartbeat = 123;
@@ -184,6 +348,68 @@ int main(int argc, char **argv)
         check(w.attempts == 0,
               "reconnect must invalidate an old answer and restart the idle window");
     }
+    {
+        WirelessWatchdog w;
+        idleEvents.clear();
+        retainedEvents.clear();
+        w.now += 120000;
+        w.syncing = true;
+        w.fix->evaluate();
+        w.now += 30000;
+        w.fix->evaluate();
+        check(idleEvents.size() == 1 && retainedEvents.size() == 1
+                      && idleEvents.first().value("wifi_idle_ms").toDouble() == 120000
+                      && retainedEvents.first().value("reason").toString() == "nickel-sync",
+              "unchanged sync must log one idle decision and one blocker");
+        w.syncing = false;
+        for (int i = 0; i < 3; ++i) {
+            w.fix->evaluate();
+            w.reply(BluetoothPower::On);
+        }
+        check(idleEvents.size() == 2 && idleEvents.last().value("correction_eligible").toBool()
+                      && retainedEvents.size() == 2
+                      && retainedEvents.last().value("reason").toString() == "bluetooth-on",
+              "repeated Bluetooth answers must log the new reason only once");
+        w.fix->evaluate();
+        w.fix->invalidate();
+        w.reply(BluetoothPower::Unknown);
+        check(retainedEvents.size() == 2, "stale replies must not report a new blocker");
+    }
+    {
+        WirelessWatchdog w;
+        w.now += 120000;
+        static qint64 touchClock = 10000;
+        const auto originalClock = standbyInputClock;
+        standbyInputClock = [] { return touchClock; };
+        mainthread::Interaction reading([] { return true; });
+        int reported = 0;
+        mainthread::setViolationHandler([&](const char *operation) {
+            check(QByteArray(operation) == "nickel-wifi-idle", "unexpected main-thread wait");
+            ++reported;
+        });
+        waits.clear();
+        retainedEvents.clear();
+        noteStandbyTouch();
+        touchClock += 999;
+        check(!w.fix->evaluate() && w.queries == 0 && retainedEvents.size() == 1
+                      && retainedEvents.first().value("reason").toString() == "recent-touch",
+              "touch must defer the correction while reading");
+        ++touchClock;
+        check(!w.fix->evaluate() && w.queries == 1,
+              "an idle reader can check Bluetooth after one second");
+        noteStandbyTouch();
+        w.reply(BluetoothPower::Off);
+        check(w.attempts == 0 && reported == 0 && waits.isEmpty(),
+              "a touch during the Bluetooth query must prevent a blocking retry");
+        touchClock += 1000;
+        w.fix->evaluate();
+        w.reply(BluetoothPower::Off);
+        check(w.shutdowns == 1 && reported == 1 && waits.size() == 1
+                      && waits.first().value("elapsed_ms").toDouble(-1) >= 0,
+              "the next quiet check must retry once and measure the native wait");
+        mainthread::setViolationHandler({});
+        standbyInputClock = originalClock;
+    }
     for (auto power : { BluetoothPower::On, BluetoothPower::Unknown }) {
         WirelessWatchdog w;
         w.now += 120000;
@@ -233,5 +459,9 @@ int main(int argc, char **argv)
         w.reset();
         late(BluetoothPower::Off);
     }
+    interruptedShutdown();
+    wakeReconnect();
+    lateSleepWifi();
+    setDiagnosticObserver({});
     std::puts("Wi-Fi idle correction checks passed");
 }

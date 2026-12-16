@@ -348,12 +348,11 @@ if(KOBALT_BUILD_TESTS)
         ENVIRONMENT "${test_environment}" TIMEOUT 120)
 
     if(KOBALT_QT_MAJOR EQUAL 5)
-        add_executable(kobalt-wifi-idle-tests "${KOBALT_ROOT}/tests/pewter/wifi_idle.cpp"
-            ${kobo_wifi_idle_sources})
-        set_target_properties(kobalt-wifi-idle-tests PROPERTIES ENABLE_EXPORTS ON)
+        add_executable(kobalt-wifi-idle-tests "${KOBALT_ROOT}/tests/pewter/wifi_idle.cpp")
+        set_target_properties(kobalt-wifi-idle-tests PROPERTIES AUTOMOC OFF ENABLE_EXPORTS ON)
         target_include_directories(kobalt-wifi-idle-tests PRIVATE "${KOBALT_ROOT}" "${source}")
         target_compile_options(kobalt-wifi-idle-tests PRIVATE ${kobo_warning_options})
-        target_link_libraries(kobalt-wifi-idle-tests PRIVATE Qt5::Network ${CMAKE_DL_LIBS} pthread)
+        target_link_libraries(kobalt-wifi-idle-tests PRIVATE kobalt-test-code ${kobalt_libraries})
         add_test(NAME pewter.wifi-idle COMMAND kobalt-wifi-idle-tests)
         set_tests_properties(pewter.wifi-idle PROPERTIES LABELS "pewter;kobo;qt5"
             ENVIRONMENT "${test_environment}" TIMEOUT 120)

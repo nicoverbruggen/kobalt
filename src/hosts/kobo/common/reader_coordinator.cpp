@@ -211,6 +211,14 @@ void ReaderCoordinator::sampleBattery(NativeBatteryStatus status)
         batteryHistory->consider(*battery);
 }
 
+ReaderHostServices ReaderCoordinator::servicesForReader() const
+{
+    auto services = readerHostServices();
+    if (bindings_.configureWifiPower)
+        bindings_.configureWifiPower(services);
+    return services;
+}
+
 void ReaderCoordinator::provideBatteryReport(ReaderHostServices &services)
 {
     if (!battery)
@@ -733,7 +741,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
                                               koboCloud),
             run.baseline, run.diskBaseline, QString(), kobalt::ReadingHistory::UtcClock(),
             nickel::bootTimeClock());
-    auto services = readerHostServices();
+    auto services = servicesForReader();
     provideBatteryReport(services);
     services.display.preparedControls = preparedControls;
 #ifdef KOBALT_SCENARIO_PLAYER
@@ -1240,7 +1248,7 @@ void ReaderCoordinator::openLibrary()
     }
     loadInterfaceFonts();
     auto services = [this] {
-        auto services = readerHostServices();
+        auto services = servicesForReader();
         provideBatteryReport(services);
         services.lifecycle.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
             homeSleep->setPrivacy(identity, hidden);
@@ -1284,7 +1292,7 @@ void ReaderCoordinator::openLibrary()
     // connects: nativeWifiHeldOff() lets it through. Nickel's browser marks the
     // book's reader window, not the Library, so the decision checks the book.
     // This does not depend on the Wi-Fi power saver setting.
-    holdNativeWifiOff(library, [this] {
+    holdNativeWifiOff(library, [this](quintptr) {
         return !(library && library->reading() && BrowserHandoff::activeFor(library->reader()));
     });
     connect(library, &LibrarySession::booksChanged, this, [this] { homeSleep->refreshBook(); });

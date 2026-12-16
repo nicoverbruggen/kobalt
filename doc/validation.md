@@ -257,6 +257,7 @@ cmake -DPRESET=mac -P cmake/validation-record.cmake
   - When such a sync ends at sleep, at wake before the reader is shown or at close, the wait runs under the `wifi-off at sleep` or `wifi-off while closing` scope below.
   - The Wi-Fi power saver also turns Wi-Fi off through Nickel, under the `wifi-off before reader input` or `wifi-off at sleep` scope, so its wait is an exception and not a violation.
   - Both calls still record a `main-thread-wait` with their duration.
+- On supported firmware 4 builds the guard also reports `nickel-wifi-idle` when Kobalt retries Nickel's watchdog while reading. The retry requires one second without touch. Its `main-thread-wait` measures the whole callback, including permission checks. A veto can produce a wait without a shutdown. Normal logs include waits of at least 50 ms. Enable detailed diagnostics to measure shorter waits.
 - The test executables check only work that runs inside event delivery, so a test can inspect saved data between events.
 
 The reader also names these lifecycle scopes explicitly:

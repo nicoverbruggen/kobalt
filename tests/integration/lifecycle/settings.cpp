@@ -2,6 +2,7 @@
 #include "ui/controls/rows/list_header.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "ui/controls/buttons/caption_button.h"
+#include "ui/controls/options/described_option.h"
 #include "suite.h"
 #include "app/reader/settings/settings_panel.h"
 #include "app/reader/settings/settings_check.h"
@@ -727,7 +728,7 @@ void ReaderLifecycleTests::settingsPageBindings()
     systemPage.restoreDefaults(true);
     QCOMPARE(systemPage.draft().rendering, QString("hybrid"));
     QCOMPARE(systemPage.draft().webSearchProvider, QString("google"));
-    QVERIFY(systemPage.draft().saveWords && !systemPage.draft().wifiPowerSaver);
+    QVERIFY(systemPage.draft().saveWords && systemPage.draft().wifiPowerSaver);
     QVERIFY(systemPage.draft().disableStandby && systemPage.draft().hideBookOnSleep);
     systemPage.setDraft(systemDraft);
     // Unsupported power options must leave stored values alone. Host and book
@@ -844,7 +845,16 @@ void ReaderLifecycleTests::settingsPageBindings()
     auto *timeout = panel.findChild<QPushButton *>("settingsSessionTimeout");
     auto *rendering = panel.findChild<QPushButton *>("settingsRendering");
     auto *debug = panel.findChild<QCheckBox *>("settingsDebugMode");
-    auto *wifi = panel.findChild<QCheckBox *>("settingsWifiPowerSaver");
+    auto *wifi = dynamic_cast<ui::DescribedOption *>(
+            panel.findChild<QCheckBox *>("settingsWifiPowerSaver"));
+    auto *standby = dynamic_cast<ui::DescribedOption *>(
+            panel.findChild<QCheckBox *>("settingsDisableReaderStandby"));
+    QVERIFY(wifi && standby);
+    QCOMPARE(wifi->font(), standby->font());
+    QVERIFY(wifi->presentation() == standby->presentation());
+    auto *rows = standby->parentWidget()->layout();
+    QVERIFY(rows && rows->indexOf(wifi) >= 0);
+    QCOMPARE(rows->indexOf(wifi) + 1, rows->indexOf(standby));
     auto *saveWords = panel.findChild<QCheckBox *>("settingsSaveWords");
     auto *automatic = panel.findChild<QCheckBox *>("settingsAutomaticBookOpening");
     QVERIFY(timeout && rendering && debug && wifi && saveWords && automatic);
@@ -860,8 +870,10 @@ void ReaderLifecycleTests::settingsPageBindings()
     systemPage.setAutomaticOpening(true);
     systemPage.enableAutomaticOpening(false);
     QVERIFY(automatic->isChecked() && !automatic->isEnabled());
+    wifi->click();
+    QVERIFY(!systemPage.draft().wifiPowerSaver);
     systemPage.restoreDefaults(true);
-    QVERIFY(!wifi->isChecked() && saveWords->isChecked() && automatic->isChecked());
+    QVERIFY(wifi->isChecked() && saveWords->isChecked() && automatic->isChecked());
     panel.detachSystemPage();
     rendering->click();
     QCOMPARE(renderers, 1);

@@ -30,7 +30,7 @@ These checks cover KOSync accounts, automatic and manual sync, sync moments and 
 | `lifecycle.kosyncFailure` | Failed progress reads and uploads retain the specific error, fit its guidance and keep local progress |
 | `lifecycle.kosyncManualToolbar`, `lifecycle.kosyncManualConnection` | Manual sync, its Syncing notice, and cancellation of the active request and deadline |
 | `lifecycle.kosyncDialogResume` | A successful response waits under a native dialog, then resumes without another fetch when the host releases input |
-| `lifecycle.wifiPowerSaver`, `lifecycle.wifiPowerSaverAtSleep` | When the reader asks the host to turn Wi-Fi off |
+| `lifecycle.wifiPowerSaver`, `lifecycle.wifiPowerSaverAtSleep` | Default and saved choices, manual Wi-Fi control, Bluetooth, automatic sync, final sleep sync and cancellation on wake |
 | `lifecycle.wifiStatus` | The Wi-Fi indicator in the status strip |
 
 `session.reader-session`, in [Startup and reading](reading.md), checks the sync digests and position imports of an opened book.

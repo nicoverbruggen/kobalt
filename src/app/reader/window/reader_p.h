@@ -401,6 +401,7 @@ private:
     void buildSettings(QWidget *parent);
     bool wifiConnected = false;
     UpdateChannel savedUpdateChannel() const;
+    QString automaticUpdateDueDate() const;
     void checkForAutomaticUpdate();
     void showUpdateOffer(const QString &version, std::function<void()> install);
     void prepareNewWidgets(QWidget *root);
@@ -436,6 +437,7 @@ private:
     // The power saver's request at sleep. Wake deletes it, which drops a
     // Bluetooth answer that arrives after wake.
     QPointer<QObject> wifiSleepRequest;
+    bool manualWifi = false;
     void showFontPicker();
     void showFontDefaultDialog(const QString &face, bool instructions);
     void buildNotices();

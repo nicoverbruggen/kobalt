@@ -289,7 +289,7 @@ static void wifiPowerSaver()
     std::function<void(BluetoothPower)> answer;
     kobalt::NativeWifiPowerBindings bindings;
     bindings.wifiOn = [&] { return wifi; };
-    bindings.nickelSyncing = [&] { return syncing; };
+    bindings.busy = [&] { return syncing; };
     bindings.bluetooth = [&](QObject *, std::function<void(BluetoothPower)> reply) {
         ++queries;
         answer = std::move(reply);
@@ -348,6 +348,11 @@ static void wifiPowerSaver()
             "an unanswered Bluetooth query keeps Wi-Fi on after the deadline");
     answer(BluetoothPower::Off);
     require(replies == 7 && turnedOff == 1, "a late Bluetooth answer is ignored");
+    auto *request = new QObject;
+    bindings.turnOff = [&] { delete request; };
+    kobalt::saveNativeWifiPower(request, bindings, "wifi-off at sleep", [&](bool) { ++replies; });
+    answer(BluetoothPower::Off);
+    require(replies == 7, "shutdown that deletes the request must not call its completion");
     kobalt::mainthread::setViolationHandler({});
 }
 
@@ -373,10 +378,14 @@ static void wifiHold()
     require(nickelConnections == 1, "without a reader Nickel connects as usual");
     bool holding = true;
     auto *reader = new QWidget;
-    kobalt::holdNativeWifiOff(reader, [&] { return holding; });
+    quintptr request = 0;
+    kobalt::holdNativeWifiOff(reader, [&](quintptr caller) {
+        request = caller;
+        return holding;
+    });
     kobalt_connect_wireless_silently(nullptr);
-    require(nickelConnections == 1 && kobalt::nativeWifiHeldOff(),
-            "the reader's hold skips Nickel's connection");
+    require(nickelConnections == 1 && request != 0,
+            "the hook passes the caller to the reader before skipping a connection");
     holding = false;
     kobalt_connect_wireless_silently(nullptr);
     require(nickelConnections == 2, "a reader that does not hold Wi-Fi off lets Nickel connect");
@@ -417,7 +426,7 @@ static void wifiHold()
             "a call from another thread is passed on without asking the reader");
     delete reader;
     kobalt_connect_wireless_silently(nullptr);
-    require(nickelConnections == 6 && !kobalt::nativeWifiHeldOff(),
+    require(nickelConnections == 6 && !kobalt::nativeWifiHeldOff(request),
             "a deleted reader ends the hold");
 }
 

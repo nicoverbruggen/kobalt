@@ -153,30 +153,63 @@ static void openForStorageHandoff(ReaderFixture &host)
 void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline_data()
 {
     QTest::addColumn<bool>("stalled");
-    QTest::newRow("saved") << false;
-    QTest::newRow("deadline") << true;
+    QTest::addColumn<bool>("synced");
+    QTest::newRow("saved") << false << false;
+    QTest::newRow("deadline") << true << false;
+    QTest::newRow("synced") << false << true;
 }
 
 void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline()
 {
     QFETCH(bool, stalled);
+    QFETCH(bool, synced);
     int releases = 0;
     QTemporaryDir root;
     auto paths = testPaths();
     paths.directory = root.path();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
+    if (synced) {
+        QVERIFY(storage::writeJson(paths.syncAccount(),
+                                   { { "schema", 1 },
+                                     { "server", "https://fixture.invalid" },
+                                     { "username", "reader" },
+                                     { "key", QString(32, 'a') },
+                                     { "device_id", "fixture" },
+                                     { "automatic", false } }));
+        auto http = std::make_shared<KosyncHttpState>();
+        http->readStatus = 404;
+        http->readBody = R"({"status":"not found"})";
+        http->uploadBody = R"({"status":"progress updated"})";
+        host.configureServices = [http](ReaderHostServices &services) {
+            services.integrations.kosyncHttp = [http] {
+                return std::make_unique<KosyncHttp>(http);
+            };
+        };
+    }
     openForStorageHandoff(host);
     QVERIFY(!QTest::currentTestFailed());
+    if (synced) {
+        host.window()->show();
+        QVERIFY(buildKosyncPage(host));
+        host.window()->findChild<QPushButton *>("kosyncNow")->click();
+        QTRY_VERIFY(showsSyncTime(host.window()));
+    }
     // Holding the finish keeps Nickel's reading session open after the
     // progress write, so the save cannot end.
-    host.progress->holdFinish = stalled;
+    host.progress->holdFinish = stalled || synced;
     const auto releaseNative = qScopeGuard([&] { host.progress->completeFinish(true); });
     const int writes = host.progress->writeAttempts;
     host.window()->prepareUsb([&] { ++releases; }, true);
     auto *deadline = host.window()->findChild<QTimer *>("usbSaveDeadline");
     QVERIFY(deadline && deadline->isActive());
     QCOMPARE(deadline->interval(), ReaderWindow::usbSaveMilliseconds);
+    if (synced) {
+        QTRY_VERIFY(host.progress->finishDone);
+        QCOMPARE(releases, 0);
+        QVERIFY(!kosync::Client(paths.syncAccount()).lastSync().isValid());
+        host.progress->completeFinish(true);
+    }
     if (stalled) {
         // Keep the queued reply even after USB destroys the native bridge.
         QTRY_VERIFY(host.progress->finishDone);
@@ -197,6 +230,10 @@ void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline()
                  "USB released the book without saving native progress");
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(!host.window()->findChild<QTimer *>("usbSaveDeadline"));
+        if (synced) {
+            QVERIFY(!kosync::Client::accountWritesPending());
+            QVERIFY(kosync::Client(paths.syncAccount()).lastSync().isValid());
+        }
     }
 }
 

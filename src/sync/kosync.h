@@ -92,6 +92,10 @@ public:
     // for a sync that ends while the reader sleeps. The time stays unconfirmed
     // until the next persistSyncTime(), which then only reads the file.
     void queueSyncTime();
+    // Account writes share one writer across readers. USB export must wait
+    // for a running write, but can abandon a pending timestamp or label.
+    static bool accountWritesPending();
+    static bool releaseAccountWrites();
     QJsonObject deferredAccount() const;
     void cancel();
     void pull(const QByteArray &document, std::function<void(Progress, QString)> done,

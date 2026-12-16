@@ -187,6 +187,7 @@ private:
     void runIdleSave(bool beforeStandby);
     void prepareTransition(std::function<void()> finished, bool usb);
     void releaseUsbWrites(std::function<void()> finished);
+    void finishUsbSave(std::function<void()> finished);
     void releaseForUsb(std::function<void()> finished);
     void publishClosedBook();
     void postReport(QJsonObject state);

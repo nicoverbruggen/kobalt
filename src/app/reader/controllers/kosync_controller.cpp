@@ -86,6 +86,12 @@ void KosyncController::persistSyncTime()
         client->persistSyncTime();
 }
 
+void KosyncController::queueSyncTime()
+{
+    if (client)
+        client->queueSyncTime();
+}
+
 void KosyncController::deferOnPause(const std::function<void(const QJsonObject &)> &defer)
 {
     if (!book.usesNativeCloudSync() && automatic() && client->signedIn() && !book.pendingProgress()

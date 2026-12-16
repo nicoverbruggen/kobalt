@@ -123,6 +123,7 @@ class WriterThread
 {
 public:
     enum class LaunchFailure { Throw, Report };
+
     // Never destroyed, so no writer outlives its lock at process exit.
     static WriterThread &instance()
     {
@@ -208,10 +209,11 @@ public:
         finished.wait(lock, [writer] { return !writer->running; });
     }
 
-    bool discardQueued(RecordWriter *writer)
+    bool discardQueued(RecordWriter *writer, bool stop)
     {
         std::lock_guard<std::mutex> lock(mutex);
-        writer->stopped = true;
+        if (stop)
+            writer->stopped = true;
         discardQueuedLocked(writer);
         return !writer->running;
     }
@@ -383,16 +385,21 @@ void RecordWriter::cancel()
 
 bool RecordWriter::discardQueued()
 {
-    return WriterThread::instance().discardQueued(this);
+    return WriterThread::instance().discardQueued(this, true);
+}
+
+bool RecordWriter::discardPending()
+{
+    return WriterThread::instance().discardQueued(this, false);
 }
 
 bool RecordWriter::writeNow(Write write)
 {
     mainthread::BlockingOperation blockingOperation("record-writer-write");
     bool saved = false;
-    WriterThread::instance().post(this, std::move(write),
-                                  [&saved](bool result) { saved = result; },
-                                  WriterThread::LaunchFailure::Throw);
+    WriterThread::instance().post(
+            this, std::move(write), [&saved](bool result) { saved = result; },
+            WriterThread::LaunchFailure::Throw);
     WriterThread::instance().flush(this, -1);
     return saved;
 }

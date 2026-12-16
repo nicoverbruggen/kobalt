@@ -707,6 +707,11 @@ void savedServerWriteUsesCurrentAccount()
             started.acquire();
             require(client.recordSyncSuccess(), "record a new progress timestamp");
             client.queueSyncTime();
+            require(kosync::Client::accountWritesPending() && kosync::Client::releaseAccountWrites()
+                            && !kosync::Client::accountWritesPending(),
+                    "USB can drop a queued timestamp without waiting for a different writer");
+            // The account writer must still accept work after remount.
+            client.queueSyncTime();
         }
         QEventLoop pending;
         bool found = false;

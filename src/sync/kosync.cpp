@@ -476,6 +476,16 @@ void Client::queueSyncTime()
     });
 }
 
+bool Client::accountWritesPending()
+{
+    return !accountWriter().idle();
+}
+
+bool Client::releaseAccountWrites()
+{
+    return accountWriter().discardPending();
+}
+
 QString loginError(const QString &server, const QString &username, const QString &password)
 {
     if (serverUrl(server).isEmpty())

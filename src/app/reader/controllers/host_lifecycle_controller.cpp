@@ -193,7 +193,26 @@ void HostLifecycleController::prepareUsb(std::function<void()> finished, bool sa
     };
     connect(deadline, &QTimer::timeout, this, [release] { release(true); });
     deadline->start(ReaderWindow::usbSaveMilliseconds);
-    prepareTransition([release] { release(false); }, false);
+    prepareTransition(
+            [this, release] {
+                // Give the book and reading time the full deadline. Only
+                // then spend any remaining time on the account timestamp.
+                if (!failedTransitionSave)
+                    progressSync.queueSyncTime();
+                finishUsbSave([release] { release(false); });
+            },
+            false);
+}
+
+void HostLifecycleController::finishUsbSave(std::function<void()> finished)
+{
+    if (releasingForUsb)
+        return;
+    if (kosync::Client::accountWritesPending()) {
+        saveWait.after([this, finished] { finishUsbSave(finished); });
+        return;
+    }
+    finished();
 }
 
 void HostLifecycleController::releaseForUsb(std::function<void()> finished)
@@ -293,6 +312,7 @@ void HostLifecycleController::releaseUsbWrites(std::function<void()> finished)
     // A queued write owns no storage yet. Give up those writes and release Nickel
     // once active writes and any open export destination have closed.
     bool idle = book->discardQueuedWrites();
+    idle &= kosync::Client::releaseAccountWrites();
     idle &= writes.bookmarks.discardQueuedWrites();
     idle &= writes.highlights.discardQueuedWrites();
     idle &= writes.preferences.discardQueued();

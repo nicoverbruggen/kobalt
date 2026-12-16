@@ -88,6 +88,7 @@ public:
     void disable();
     void deferOnPause(const std::function<void(const QJsonObject &)> &defer);
     void persistSyncTime();
+    void queueSyncTime();
     void dismissForSleep();
     void beginWake();
     void flushForSleep(std::function<void()> finished);

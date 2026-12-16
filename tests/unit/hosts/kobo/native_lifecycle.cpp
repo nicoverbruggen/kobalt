@@ -705,6 +705,37 @@ int main(int argc, char **argv)
         lifecycle.sleepWorkBlocker = {};
         lifecycle.wake = {};
     }
+    // Reach the slower retry interval without sleeping in the test. A hide
+    // must release the reader in one event loop pass. If the view disappears
+    // without an event, the timer must still recover the reader exactly once.
+    for (bool hide : { true, false }) {
+        power->asleep = power->visible = true;
+        emit power->aboutToSleep();
+        power->asleep = power->visible = false;
+        power->pin = true;
+        int wakeups = 0;
+        QEventLoop delivered;
+        lifecycle.wake = [&] {
+            ++wakeups;
+            delivered.quit();
+        };
+        for (int retry = 0; retry < 12; ++retry) {
+            emit power->resumingFromSleep();
+            QCoreApplication::processEvents();
+            require(lifecycle.blocked() && !wakeups, "Reader resumed under the PIN");
+        }
+        power->pin = false;
+        if (hide) {
+            QEvent hidden(QEvent::Hide);
+            QCoreApplication::sendEvent(power, &hidden);
+            QCoreApplication::processEvents();
+        } else {
+            QTimer::singleShot(5000, &delivered, &QEventLoop::quit);
+            delivered.exec();
+        }
+        require(!lifecycle.blocked() && wakeups == 1, "PIN wake delayed, lost or duplicated");
+        lifecycle.wake = {};
+    }
     // An opening must not prevent Nickel from showing its sleep screen.
     opening = true;
     for (int cycle = 0; cycle < 2; ++cycle) {

@@ -169,6 +169,7 @@ private:
     void finishUsb();
     void finishWake();
     QTimer wakeRetry;
+    int wakeChecks = 0;
     quint64 generation = 0;
     UsbRemoval usbRemoval;
     bool removalPending = false;

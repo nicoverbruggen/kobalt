@@ -296,6 +296,11 @@ bool NativeLifecycle::eventFilter(QObject *object, QEvent *event)
 {
     if (event->type() == QEvent::Show && object->inherits("AbstractPowerView"))
         queueSleepViewCheck();
+    // PIN and USB views vary by firmware. Recheck after the hide stack
+    // unwinds, even when Nickel sends no second resume signal.
+    if (event->type() == QEvent::Hide && wakeChecks && wakeRetry.isActive()
+        && wakeRetry.interval() != 0)
+        wakeRetry.start(0);
     return false;
 }
 
@@ -487,6 +492,7 @@ void NativeLifecycle::beginSleep(const char *source)
         measuringSleep = true;
     }
     wakeRetry.stop();
+    wakeChecks = 0;
     asleep = true;
     sleepHandoffPending = true;
     engineActivity().pause(!draining && !storageBlocked());
@@ -539,8 +545,12 @@ void NativeLifecycle::finishWake()
     if (suspended()) {
         // Sleep, PIN and USB views can outlast their native transition signal.
         // Retry only while awake; another sleep signal cancels the timer.
-        wakeRetry.start(25);
+        wakeRetry.start(++wakeChecks <= 10 ? 25 : 250);
         return;
+    }
+    if (wakeChecks) {
+        diagnostic("wake-retries", { { "checks", wakeChecks } }, false);
+        wakeChecks = 0;
     }
     asleep = false;
     if (storageBlocked()) {

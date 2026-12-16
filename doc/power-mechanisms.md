@@ -40,7 +40,7 @@ KOSync while reading has no timer. When the reader shows a new position, after a
 | KOSync reader retry | 100 ms, repeating | A KOSync result waits for a busy reader. While the reader is hidden or asleep it does not run; the wait resumes when the reader is shown |
 | KOSync request retries and timeouts | 0.5, 1.5 and 3 s retries; 10 s per request | A request is in flight |
 | Host name lookup (Qt 5 only) | 25 ms | A KOSync server name is being resolved |
-| Wake retry (`NativeLifecycle`) | 25 ms | After resume, while Nickel's sleep, PIN or USB view is still shown |
+| Wake retry (`NativeLifecycle`) | 25 ms for ten retries, then 250 ms | A view hide schedules an immediate retry while a native view blocks resume |
 | Light panel | 500 ms | The light panel is open |
 | Startup | 250 ms, at most 30 s | Kobalt waits for Nickel to finish starting |
 | Wi-Fi saver deadline | 1 s, once | A book opens or the device goes to sleep, and the saver waits for the Bluetooth answer |

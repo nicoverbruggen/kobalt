@@ -92,7 +92,10 @@ Reconciler::Action Reconciler::observe(const Progress &remote, const QString &po
         return Action::Choose;
     }
     observed_ = remote;
-    keptLocal_ = false;
+    // A GET is not an acknowledgement of the PUT. Retain the choice if
+    // the same remote update comes back after a failed upload.
+    if (changed || !remote.found || same)
+        keptLocal_ = false;
     if (!remote.found)
         uploaded_.clear();
     else if (same)

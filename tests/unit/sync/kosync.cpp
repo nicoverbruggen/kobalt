@@ -948,6 +948,11 @@ int main(int argc, char **argv)
                 "a later write requires a fresh comparison");
         require(sync.observe(remote, "local", "this-device", true) == Action::Upload,
                 "an explicit choice resolves an unknown order on the next tap");
+        require(sync.observe(remote, "local", "this-device", true) == Action::Upload,
+                "a failed or cancelled upload does not undo Stay here");
+        sync.uploaded("local");
+        require(sync.observe(remote, "local", "this-device", true) == Action::Compare,
+                "a successful upload consumes the choice");
     }
     {
         // CrossPoint finds the chapter only after /body/DocFragment[N]/body/.

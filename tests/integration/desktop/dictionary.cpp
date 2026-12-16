@@ -454,15 +454,94 @@ void DesktopTests::dictionaryBookSearch()
     }
 }
 
-// Checks dictionary book search for accented, astral, multiword and long terms, and no search while suspended or hidden.
+// Search from the second chapter for a passage in the first, then return and reopen.
+static void searchLiteraryBook(bool dark, const QString &language, const QString &term)
+{
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    const auto root = QStringLiteral(KOBALT_TEST_CORPUS);
+    QFile catalog(root + "/screenshot-catalog.json");
+    QVERIFY(catalog.open(QIODevice::ReadOnly));
+    const auto entries = QJsonDocument::fromJson(catalog.readAll()).array();
+    QJsonObject entry, metadata;
+    for (const auto &value : entries)
+        if (value.toObject().value("language").toString() == language)
+            entry = value.toObject();
+    QVERIFY(!entry.isEmpty());
+    const auto files = test::literaryBook(root, entry, false, metadata);
+    QVERIFY(!files.isEmpty());
+    QVERIFY(writeBook(fixture.directory.path(), "literary.epub", files));
+    const auto path = fixture.directory.filePath("literary.epub");
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(path);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    const auto beginning = fixture.state().value("position");
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationChapters"));
+    QVERIFY(fixture.press("navigationChapters"));
+    QTRY_VERIFY(fixture.visible("chapter1"));
+    QVERIFY(fixture.press("chapter1"));
+    QTRY_VERIFY(fixture.readingReady() && fixture.state().value("position") != beginning);
+    const auto origin = fixture.state().value("position");
+    const auto originPage = fixture.state().value("page").toInt();
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSearchOpen"));
+    QVERIFY(fixture.press("readingMenuSearchOpen"));
+    QTRY_VERIFY(fixture.visible("searchQuery"));
+    auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
+    QVERIFY(query);
+    query->setText(term);
+    QVERIFY(fixture.press("searchSubmit"));
+    QTRY_VERIFY(fixture.visible("searchResult0") && fixture.searchResultsReady());
+    const auto excerpt = fixture.widget("searchResult0")->accessibleName();
+    QVERIFY(excerpt.contains(term));
+    QVERIFY(fixture.press("searchResult0"));
+    QTRY_VERIFY(fixture.readingReady() && fixture.state().value("page").toInt() < originPage);
+    const auto hit = fixture.coordinateQuery(path, QRect(), [term](EngineDocument &model) {
+        const auto hits = model.searchPage(term, model.page()).hits;
+        if (hits.isEmpty())
+            return QRect();
+        return model.rangeRects(hits.first().start, hits.first().end).value(0);
+    });
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page && !hit.isEmpty() && page->image.rect().intersects(hit));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("scrubberReturn"));
+    QVERIFY(fixture.press("scrubberReturn"));
+    QTRY_VERIFY(fixture.visible("searchOriginal") && fixture.searchResultsReady());
+    QCOMPARE(query->text(), term);
+    QCOMPARE(fixture.widget("searchResult0")->accessibleName(), excerpt);
+    QVERIFY(fixture.press("searchOriginal"));
+    QTRY_VERIFY(fixture.readingReady() && fixture.state().value("position") == origin);
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(path);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(fixture.readingReady());
+    QCOMPARE(fixture.state().value("position"), origin);
+}
+
+// Check dictionary queries and following matches in pinned Cyrillic and Hebrew books.
 void DesktopTests::dictionaryBookSearchUnicode_data()
 {
-    bookmarks_data();
+    QTest::addColumn<bool>("dark");
+    QTest::addColumn<QString>("language");
+    QTest::addColumn<QString>("term");
+    QTest::newRow("light") << false << QString() << QString();
+    QTest::newRow("dark") << true << QString() << QString();
+    QTest::newRow("russian") << false << QString("ru") << QStringLiteral("репейника");
+    QTest::newRow("hebrew") << true << QString("he") << QStringLiteral("תֹהוּ");
 }
 
 void DesktopTests::dictionaryBookSearchUnicode()
 {
     QFETCH(bool, dark);
+    QFETCH(QString, language);
+    if (!language.isEmpty()) {
+        QFETCH(QString, term);
+        return searchLiteraryBook(dark, language, term);
+    }
     bool suspended = false;
     Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
         services.lifecycle.suspended = [&] { return suspended; };

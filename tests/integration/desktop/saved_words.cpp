@@ -200,7 +200,7 @@ void DesktopTests::savedWordsLayout()
     }
 }
 
-// Rotating a bookmarked book keeps the Words tab and its saved word visible.
+// The Words tab survives rotation. My Words drops a filter when its last word is removed.
 void DesktopTests::savedWordsRotation()
 {
     Fixture fixture;
@@ -228,6 +228,36 @@ void DesktopTests::savedWordsRotation()
                                      && fixture.state().value("bookmarked").toBool(),
                              15000);
     QVERIFY(fixture.visible("largeWord0"));
+    QCOMPARE(fixture.widget("largeWord0")->accessibleName(), word);
+
+    QVERIFY(fixture.press("annotationMore"));
+    QTRY_VERIFY(fixture.visible("myLargeWord0"));
+    QCOMPARE(fixture.widget("myLargeWord0")->accessibleName(), QString("legibility"));
+    QVERIFY(fixture.press("myWordsSort"));
+    QTRY_VERIFY(fixture.visible("myWordsSort_alphabetical"));
+    QVERIFY(fixture.press("myWordsSort_alphabetical"));
+    QTRY_COMPARE(fixture.widget("myLargeWord0")->accessibleName(), QString("espalier"));
+    auto *filter = qobject_cast<QAbstractButton *>(fixture.widget("wordsFilter"));
+    QVERIFY(filter && filter->isVisible());
+    QCOMPARE(filter->text(), strings::get("words.all_books"));
+    QVERIFY(fixture.press("wordsFilter"));
+    QTRY_VERIFY(fixture.visible("myWordsBook2"));
+    QVERIFY(fixture.press("myWordsBook2"));
+    QTRY_COMPARE(filter->text(), QString("The Glass Orchard"));
+    QVERIFY(!fixture.visible("myLargeWord1"));
+    QVERIFY(fixture.press("myLargeWord0"));
+    QTRY_VERIFY(fixture.visible("wordPageRemove"));
+    QVERIFY(fixture.press("wordPageRemove"));
+    QTRY_VERIFY(fixture.visible("confirmRemoveWord"));
+    QVERIFY(fixture.press("confirmRemoveWord"));
+    QTRY_COMPARE(filter->text(), strings::get("words.all_books"));
+    QTRY_VERIFY(fixture.visible("myLargeWord0") && fixture.visible("myLargeWord2"));
+    QCOMPARE(fixture.widget("myLargeWord0")->accessibleName(), QString("Kaladin"));
+    QCOMPARE(fixture.widget("myLargeWord1")->accessibleName(), QString("legibility"));
+    QCOMPARE(fixture.widget("myLargeWord2")->accessibleName(), QString("unembarrassed"));
+    QVERIFY(!fixture.visible("myLargeWord3"));
+    QVERIFY(fixture.press("myWordsBack"));
+    QTRY_VERIFY(fixture.visible("largeWord0"));
     QCOMPARE(fixture.widget("largeWord0")->accessibleName(), word);
 }
 
@@ -296,8 +326,6 @@ void DesktopTests::savedWords()
     QVERIFY(fixture.prepared);
     auto preferences = storage::readJson(fixture.paths.preferences());
     preferences["reading_cards_expanded"] = true;
-    if (switchDictionary)
-        preferences["save_looked_up_words"] = false;
     if (disabled) {
         preferences["disable_words"] = true;
         selectPreview(fixture, 3);
@@ -307,6 +335,27 @@ void DesktopTests::savedWords()
     fixture.window.openBook(book);
     QTRY_COMPARE(opened.count(), 1);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto setAutomaticSaving = [&](bool enabled) {
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsSystem"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealSettingsOption(fixture, "settingsSaveWords"));
+        auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsSaveWords"));
+        QVERIFY(option && option->isChecked() != enabled);
+        QVERIFY(fixture.press("settingsSaveWords"));
+        QCOMPARE(option->isChecked(), enabled);
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(fixture.readingReady());
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("save_looked_up_words"),
+                     QJsonValue(enabled));
+    };
+    if (switchDictionary) {
+        setAutomaticSaving(false);
+        if (QTest::currentTestFailed())
+            return;
+    }
     openPrologueBody(fixture);
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     const auto point = fixture.wordPoint();
@@ -323,6 +372,18 @@ void DesktopTests::savedWords()
         auto *selector = fixture.widget("dictionarySelect");
         QVERIFY(selector);
         QCOMPARE(selector->toolTip(), QString("fixture"));
+        QVector<SavedWord> rows;
+        const auto readWords = [&] {
+            bool loaded = false;
+            SavedWords words(fixture.paths.directory);
+            words.load({}, [&](bool ok, QVector<SavedWord> found) {
+                rows = std::move(found);
+                loaded = ok;
+            });
+            return QTest::qWaitFor([&] { return loaded; });
+        };
+        QVERIFY(readWords());
+        QVERIFY(rows.isEmpty());
         const auto database = fixture.paths.database();
         const auto permissions = QFile::permissions(database);
         QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave());
@@ -348,19 +409,61 @@ void DesktopTests::savedWords()
         QVERIFY(fixture.press("dictionaryChoice1"));
         QTRY_COMPARE(selector->toolTip(), QString("alternate"));
         QTRY_VERIFY(!fixture.visible("dictionaryChoices"));
+        QVERIFY(readWords());
+        QVERIFY(rows.isEmpty());
         QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
         QTRY_VERIFY(fixture.visible("wordNotice"));
-        bool loaded = false;
-        QVector<SavedWord> rows;
-        SavedWords words(fixture.paths.directory);
-        words.load({}, [&](bool ok, QVector<SavedWord> found) {
-            rows = std::move(found);
-            loaded = ok;
-        });
-        QTRY_VERIFY(loaded);
+        QVERIFY(readWords());
         QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().word, looked);
         QCOMPARE(rows.first().dictionary, QString("alternate"));
         QVERIFY(rows.first().definition.contains("alternate definition"));
+
+        // A fresh lookup restores this book's choice without changing another book's default.
+        const auto other = fixture.directory.filePath("other.epub");
+        QVERIFY(QFile::copy(book, other));
+        for (const auto &path : { book, other }) {
+            QVERIFY(fixture.dismissDictionary());
+            QTRY_VERIFY(!fixture.visible("dictionary"));
+            fixture.window.readerWindow()->close();
+            QTRY_VERIFY(fixture.window.idle());
+            provider = nullptr;
+            opened.clear();
+            fixture.window.openBook(path);
+            QTRY_COMPARE(opened.count(), 1);
+            QTRY_VERIFY(fixture.readingReady());
+            if (path == other) {
+                setAutomaticSaving(true);
+                if (QTest::currentTestFailed())
+                    return;
+                openPrologueBody(fixture);
+            } else {
+                QCOMPARE(fixture.state().value("position"), original);
+            }
+            // Both paths contain the same text. Use a new word so an existing save cannot pass.
+            const auto target = fixture.wordPoint(path == other ? 1 : 0);
+            QVERIFY(target.x() >= 0);
+            QVERIFY(fixture.selectWord(fixture.widget("readingPage"), target));
+            QTRY_VERIFY(fixture.visible("dictionary"));
+            QVERIFY(provider);
+            const auto expected = path == book ? QString("alternate") : QString("fixture");
+            QCOMPARE(provider->selected, expected);
+            QTRY_COMPARE(fixture.widget("dictionarySelect")->toolTip(), expected);
+            if (path == other) {
+                const auto word = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"))->text();
+                QVERIFY(!word.isEmpty() && word != looked);
+                auto *automatic = qobject_cast<QPushButton *>(fixture.widget("dictionarySave"));
+                QVERIFY(automatic);
+                QTRY_VERIFY(automatic->isChecked());
+                QVERIFY(readWords());
+                QCOMPARE(rows.size(), 2);
+                QCOMPARE(rows.first().word, word);
+                QCOMPARE(rows.first().dictionary, QString("fixture"));
+                QVERIFY(rows.first().definition.contains("fixture definition"));
+                QCOMPARE(rows.last().word, looked);
+                QCOMPARE(rows.last().dictionary, QString("alternate"));
+            }
+        }
         return;
     }
     if (disabled) {

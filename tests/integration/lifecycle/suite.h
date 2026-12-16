@@ -48,6 +48,8 @@ private slots:
     void navigationDismissalWaitsForPanel();
     void uneditedPanelTransitions_data();
     void uneditedPanelTransitions();
+    void progressDefaultNavigate_data();
+    void progressDefaultNavigate();
     void lightReplacesDefaultMenu_data();
     void lightReplacesDefaultMenu();
     void appearanceApplyOnNavigation_data();

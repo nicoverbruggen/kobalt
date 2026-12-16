@@ -2240,6 +2240,7 @@ void Reader::showControls()
             if (!navigateAvailable())
                 break;
             seekOpen = true;
+            session->requestPagination(true);
             chapterGraph.hideIfBuilt();
             syncNavigation();
             if (!pageScrubber->selecting())

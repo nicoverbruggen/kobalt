@@ -247,6 +247,45 @@ void ReaderLifecycleTests::uneditedPanelTransitions()
     }
 }
 
+// Navigate Mode opens the scrubber without a tap on the Navigate tab.
+void ReaderLifecycleTests::progressDefaultNavigate_data()
+{
+    QTest::addColumn<QString>("timing");
+    QTest::newRow("default") << QString("default");
+    QTest::newRow("battery") << QString("battery_efficient");
+}
+
+void ReaderLifecycleTests::progressDefaultNavigate()
+{
+    QFETCH(QString, timing);
+    renderingMode::setOverride(2);
+    const auto restoreMode = qScopeGuard([] { renderingMode::setOverride(-1); });
+    const auto paths = testPaths();
+    QVERIFY(storage::writeJson(
+            paths.preferences(),
+            { { "default_menu_view", "seek" }, { "hybrid_pagination", timing } }));
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    auto *session = host.session();
+    QTRY_VERIFY(!session->busy());
+    session->editAppearance(appearance::Patch({ { "font_pixels", session->fontSize() + 2 } }));
+    QTRY_VERIFY(!session->busy());
+    QVERIFY(session->paginationDeferred());
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    auto *seek =
+            dynamic_cast<ui::PageScrubber *>(host.window()->findChild<QWidget *>("pageScrubber"));
+    QVERIFY(seek);
+    QTRY_VERIFY(seek->isVisible() && seek->selecting());
+    QCOMPARE(session->paginationDeferred(), timing == "battery_efficient");
+}
+
 // Checks that Light replaces the default view, its tab restores that view, and outside taps return to reading.
 void ReaderLifecycleTests::lightReplacesDefaultMenu_data()
 {

@@ -447,6 +447,38 @@ void LVColorDrawBuf::Rotate( cr_rotate_angle_t angle )
     }
 }
 
+#if defined(__ARMEL__) && defined(__ARM_NEON)
+// Blaze: one group from a contiguous image row. CREngine uses 255 for
+// transparent pixels. A transparent destination takes the source unchanged.
+static inline bool blendImageGroup(lUInt32 * __restrict dst, const lUInt32 * __restrict src)
+{
+    const uint8x8x4_t image = vld4_u8(reinterpret_cast<const uint8_t *>(src));
+    const uint8x8_t alpha = image.val[3];
+    const uint64_t group = vget_lane_u64(vreinterpret_u64_u8(alpha), 0);
+    if (group == UINT64_MAX)
+        return false;
+    if (group == 0) {
+        memcpy(dst, src, 8 * sizeof(lUInt32));
+        return true;
+    }
+
+    uint8x8x4_t paper = vld4_u8(reinterpret_cast<const uint8_t *>(dst));
+    const uint8x8_t clear = vdup_n_u8(255);
+    const uint8x8_t keep = vceq_u8(alpha, clear);
+    const uint8x8_t copy = vorr_u8(vceq_u8(alpha, vdup_n_u8(0)), vceq_u8(paper.val[3], clear));
+    for (int c = 0; c < 3; ++c) {
+        const uint16x8_t sum = vmlal_u8(vmull_u8(paper.val[c], alpha), image.val[c], vmvn_u8(alpha));
+        // DIV255 adds (sum + 128) >> 8 to sum and rounds the result on narrowing.
+        const uint8x8_t mixed = vraddhn_u16(sum, vrshrq_n_u16(sum, 8));
+        paper.val[c] = vbsl_u8(keep, paper.val[c], vbsl_u8(copy, image.val[c], mixed));
+    }
+    paper.val[3] = vbsl_u8(keep, paper.val[3], vand_u8(copy, alpha));
+    vst4_u8(reinterpret_cast<uint8_t *>(dst), paper);
+    return true;
+}
+#endif
+
+
 class LVImageScaledDrawCallback : public LVImageDecoderCallback
 {
 private:
@@ -643,15 +675,21 @@ public:
             if ( bpp >= 24 )
             {
                 lUInt32 * __restrict row = (lUInt32 *)dst->GetScanLine( yy + dst_y );
-                row += dst_x;
-                for (int x=0; x<dst_dx; x++)
+                // Clip once per row. Keep the row pointer inside the buffer
+                // even when the image starts to the left of the page.
+                if (dst_x >= clip.right || lInt64(dst_x) + dst_dx <= clip.left)
+                    continue;
+                int x = dst_x < clip.left ? clip.left - dst_x : 0;
+                const int end = lInt64(dst_x) + dst_dx <= clip.right ? dst_dx : clip.right - dst_x;
+#if defined(__ARMEL__) && defined(__ARM_NEON)
+                if (!xmap && !invert) {
+                    for (; x <= end - 8; x += 8)
+                        visiblePixels |= blendImageGroup(row + (dst_x + x), data + x);
+                }
+#endif
+                for (; x < end; ++x)
                 {
-                    const int xx = x + dst_x;
-                    if ( xx<clip.left || xx>=clip.right ) {
-                        // OOB, don't plot it!
-                        continue;
-                    }
-
+                    lUInt32 &pixel = row[dst_x + x];
                     const lUInt32 cl = data[xmap ? xmap[x] : x];
                     const lUInt8 alpha = (cl >> 24)&0xFF;
                     if (alpha != 0xFF)
@@ -664,22 +702,22 @@ public:
                             // ...unless we're doing night-mode shenanigans, in which case, we need to fake an inverted background
                             // (i.e., a *black* background, so it gets inverted back to white with NightMode, since white is our expected "standard" background color)
                             // c.f., https://github.com/koreader/koreader/issues/4986
-                            row[ x ] = 0x00000000;
+                            pixel = 0x00000000;
                         } else {
                             continue;
                         }
                     } else if ( alpha == 0 ) {
                         // Fully opaque, plot it as-is
-                        row[ x ] = cl ^ rgba_invert;
+                        pixel = cl ^ rgba_invert;
                     } else {
-                        if ((row[x] & 0xFF000000) == 0xFF000000) {
+                        if ((pixel & 0xFF000000) == 0xFF000000) {
                             // Plot it as-is if *buffer* pixel is transparent
-                            row[ x ] = cl ^ rgba_invert;
+                            pixel = cl ^ rgba_invert;
                         } else {
                             // NOTE: This *also* has a "fully opaque" shortcut... :/
-                            ApplyAlphaRGB( row[x], cl, alpha );
+                            ApplyAlphaRGB( pixel, cl, alpha );
                             // Invert post-blending to avoid potential stupidity...
-                            row[ x ] ^= rgba_invert;
+                            pixel ^= rgba_invert;
                         }
                     }
                 }

@@ -168,6 +168,16 @@ On little-endian 32-bit ARM with NEON, Blaze blends eight pixels at a time. It s
 
 **Upstream:** present upstream. We checked the blending formula in the pinned source.
 
+### Blend eight image pixels at once
+
+**Summary:** Blaze clips each 32-bit image row once. On little-endian ARM32 with NEON it blends groups of eight adjacent pixels in normal mode. Rows with a horizontal index map, inverted images and the last one to seven pixels use the scalar blend.
+
+An alpha of 255 means transparent in CREngine. A transparent group leaves the destination and the visible image flag alone. An opaque group copies all eight pixels. For a mixed group, each channel uses the same weighted sum and rounded division by 255 as `ApplyAlphaRGB`. A transparent destination takes the source pixel, including its alpha. A transparent source always leaves the destination alone.
+
+**Code:** `blendImageGroup` and `LVImageScaledDrawCallback::OnLineDecoded` in [lvdrawbuf.cpp](crengine/src/lvdrawbuf.cpp).
+
+**Upstream:** not compared. The comparison used the scalar blend in Blaze.
+
 ### Stop at the first ink when checking word overlap
 
 **Summary:** the horizontal overlap check stops scanning a glyph row once it finds the edge.

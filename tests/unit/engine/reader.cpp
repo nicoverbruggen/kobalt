@@ -931,6 +931,39 @@ static void checkRasterScaling()
     }
 }
 
+static void checkImageAlpha()
+{
+    // The clipped left edge offsets the vector loads and stores by one pixel.
+    // The last group ends in a scalar tail. Include solid and transparent groups.
+    constexpr int width = 283;
+    LVColorDrawBuf source(width, 1, 32);
+    auto *line = reinterpret_cast<lUInt32 *>(source.GetScanLine(0));
+    LVColorDrawBuf target(width, 1, 32);
+    lvRect clip(1, 0, width - 2, 1);
+    target.SetClipRect(&clip);
+    auto image = LVCreateDrawBufImageSource(&source, false);
+    for (unsigned channel = 0; channel < 256; ++channel) {
+        const auto paper = qRgba(channel, 128, 255 - channel, channel);
+        target.Clear(paper);
+        for (int x = 0; x < width; ++x)
+            line[x] = qRgba(255 - channel, channel, 0, x < 9 ? 0 : x < 17 ? 255 : (x - 17) & 255);
+        target.Draw(image, 0, 0, width, 1, false);
+        for (int x = 0; x < width; ++x) {
+            const int alpha = qAlpha(line[x]);
+            const auto blend = [alpha](int dst, int src) {
+                return (dst * alpha + src * (255 - alpha) + 127) / 255;
+            };
+            const auto expected = x < clip.left || x >= clip.right || alpha == 255 ? paper
+                    : !alpha || qAlpha(paper) == 255
+                    ? line[x]
+                    : qRgba(blend(qRed(paper), qRed(line[x])),
+                            blend(qGreen(paper), qGreen(line[x])),
+                            blend(qBlue(paper), qBlue(line[x])), 0);
+            require(target.GetPixel(x, 0) == expected, "Clipped image blend changed a pixel");
+        }
+    }
+}
+
 static void checkBlackGlyphCoverage()
 {
     // Clip an odd-width glyph at both edges. Each row starts at a different
@@ -1940,6 +1973,7 @@ int main(int argc, char **argv)
                 "Legacy font alias changed");
     }
     checkDrawPalette();
+    checkImageAlpha();
     checkBlackGlyphCoverage();
     checkRasterScaling();
     checkGif();

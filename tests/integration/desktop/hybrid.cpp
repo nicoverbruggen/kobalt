@@ -359,10 +359,10 @@ void DesktopTests::hybridColumnPairs()
     QVERIFY(turn());
     QCOMPARE(column(), 3);
     QVERIFY(fixture.state().contains("book_fraction"));
-    // Left alone, the reader builds the whole book. Each turn after that
-    // must show the next two columns, whether it switches or not.
-    QTRY_VERIFY_WITH_TIMEOUT(ready, 15000);
-    bool whole = false;
+    // The worker reports the layout before the reader can adopt it.
+    // Turning before the reader receives it cancels that update.
+    QTRY_VERIFY_WITH_TIMEOUT(ready && fixture.state().value("whole_book_ready").toBool(), 15000);
+    QVERIFY(fixture.state().contains("book_fraction"));
     for (int screen = 0; screen < 5; ++screen) {
         const int first = column();
         QVERIFY(turn());
@@ -372,10 +372,10 @@ void DesktopTests::hybridColumnPairs()
                                     .arg(first)
                                     .arg(column())
                                     .arg(fixture.state().contains("book_fraction"))));
-        whole = whole || !fixture.state().contains("book_fraction");
+        // Matching pairs switch on the first turn. Shifted pairs stay in the chapter.
+        const bool whole = !fixture.state().contains("book_fraction");
+        QCOMPARE(whole, before % 2 == 0);
     }
-    // With matching pairs the switch takes place on one of these turns.
-    QCOMPARE(whole, before % 2 == 0);
 }
 
 void DesktopTests::hybridReopensCounted_data()

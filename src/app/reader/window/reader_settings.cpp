@@ -209,8 +209,11 @@ qint64 Reader::cachedCountHoldMilliseconds() const
 void Reader::syncStatusTimer()
 {
     const auto needed = [this] {
-        return isVisible() && !lifecycleHidden && !closing() && !services.lifecycle.suspended()
-                && bookStatusShown();
+        const auto *website = navigationController.websiteDialog();
+        return isVisible() && !lifecycleHidden && !closing() && session->paginationPending()
+                && bookStatusShown() && !services.lifecycle.suspended() && !topControls->isVisible()
+                && !settingsVisible() && !dictionaryPanel.shown() && !searchPanel.shown()
+                && !linkPanel.shown() && !(website && website->isVisible());
     };
     if (!needed()) {
         if (statusTimer)
@@ -226,10 +229,7 @@ void Reader::syncStatusTimer()
                 statusTimer->stop();
                 return;
             }
-            // Panels over the page draw their own status; the strips wait.
-            if (topControls->isVisible() || settingsVisible() || dictionaryPanel.shown()
-                || searchPanel.shown() || linksActive())
-                return;
+            diagnostic("status-poll", {}, false);
             const auto before = page->slotContents;
             showChapterText();
             // Like a clock tick, it changes the strips, not the book page.

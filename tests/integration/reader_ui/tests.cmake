@@ -76,6 +76,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         openingHandoffLayout
         openingFirstPaintCallback
         openingLogoSplash
+        chapterCountRepaint
         pagePaintsPaperAroundBody
         readingStripChangesLeaveBodyUnpainted
         landscapeStatsReturnKeepsDestination

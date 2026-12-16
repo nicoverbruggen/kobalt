@@ -23,6 +23,38 @@
 using namespace kobalt;
 using test::PaintRegions;
 
+// Only an isolated count correction can wait for the next strip redraw.
+void ReaderUiTests::chapterCountRepaint()
+{
+    ReadingPage page(nullptr, [] { });
+    page.resize(900, 1200);
+    page.setFont(ui::headerFooterFont());
+    page.chrome = headerfooter::presetLayout(headerfooter::Preset::Default);
+    page.image = QImage(page.size(), QImage::Format_RGB32);
+    page.image.fill(Qt::white);
+    auto &count = page.slotContents[3].text;
+    count = QStringLiteral("32");
+    page.refreshContent();
+    const auto estimate = page.footerImage();
+    QVERIFY(!estimate.isNull());
+    count = QStringLiteral("19");
+    page.deferChapterCount = true;
+    page.refreshContent();
+    QCOMPARE(page.footerImage(), estimate);
+    QCOMPARE(count, QStringLiteral("19"));
+    page.refreshStrips();
+    const auto exact = page.footerImage();
+    QVERIFY(exact != estimate);
+    count = QStringLiteral("18");
+    page.slotContents[5].text = QStringLiteral("11%");
+    page.deferChapterCount = true;
+    page.refreshContent();
+    QVERIFY(page.footerImage() != exact);
+    const auto both = page.footerImage();
+    page.refreshStrips();
+    QCOMPARE(page.footerImage(), both);
+}
+
 void ReaderUiTests::pagePaintsPaperAroundBody_data()
 {
     variants();

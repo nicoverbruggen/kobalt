@@ -617,6 +617,7 @@ private:
     qint64 cachedCountHoldMilliseconds() const;
     QElapsedTimer paginationClock;
     bool paginationSeen = false;
+    bool provisionalChapterCount = false;
     QTimer cachedCountShown;
     void syncStatusTimer();
     QTimer *statusTimer = nullptr;

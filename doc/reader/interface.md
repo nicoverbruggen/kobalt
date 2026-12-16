@@ -214,6 +214,7 @@ The reader's return control combines the arrow and optically centered title in o
 
 - Battery warning shows the battery and its percentage only below 20% while reading. When no warning is active, the customization preview and field picker show a dimmed sample battery at 15%.
 - Percentages count the page being read, so the last page reads 100%. A page count on its own reads 5 / 33 with half-width spaces around the slash, in the strips, the preview and the field list.
+- In Hybrid mode, a correction to an existing chapter pages left count can wait for the next strip redraw if only that footer field changes. Navigation uses the new count immediately.
 - Pages left in book counts the current page and uses the same main-text total as Page in book. Back matter shows zero. An estimate has a ~ until the exact count is ready. With publisher page numbers enabled, the field counts screens.
 - The combined chapter and page field keeps the page count visible when its title is too long. Only the chapter title ends with an ellipsis. If no title fits beside the count, the field shows the count alone.
 
@@ -235,7 +236,7 @@ The reader's return control combines the arrow and optically centered title in o
   - With Hybrid, fast shows how far the background layout is: the page estimate measures the spine items up to 15%, the whole-book build goes on to 100%, and 100% waits for the next turn, which shows the whole book.
   - Fast (failed) means the build gave no usable book.
   - Full shows how long the whole book took from the opening or the last new appearance or page size, such as full (55s), with one decimal below ten seconds.
-  - A failed build also logs a `whole-book-failed` warning with the step that failed. Book status updates every 5 seconds while it is in a shown header or footer, so it can refresh the strips between page turns.
+  - A failed build also logs a `whole-book-failed` warning with the step that failed. Book status checks progress every 5 seconds while Hybrid pagination is pending and the field is visible. It stops while a panel covers it and when the count finishes or fails.
   - Without the field in a strip, nothing wakes the reader for it.
 
 - With the Hybrid rendering engine, the page fields show Calculating… while the book has no page numbers, for example just after it opens or after a text change.

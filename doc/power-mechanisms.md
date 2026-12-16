@@ -7,13 +7,13 @@ Firmware 4.x runs the Qt 5 package (`src/hosts/kobo/nickel-qt5/`). Firmware 5.x 
 ## Principles
 
 - **Signals before polls.** Kobalt reacts to Nickel's signals for sleep, wake, USB, sync, battery, Wi-Fi and Bluetooth. It does not poll them.
-- **No regular work while idle.** While a book is open and the user does nothing, only a few timers run, each at most about once a minute.
+- **No regular work while idle.** After background layout finishes, only a few timers run while a book sits idle. Each runs at most about once a minute.
 - **Timers stop with the reader.** Timers do not fire while the kernel is suspended. Most of Kobalt's timers also stop when the reader hides or sleeps.
 - **The page turn is sacred.** Keep storage and worker waits off the main thread while the user can turn a page. Nickel's Wi-Fi shutdown can briefly delay a tap when [KOSync releases Wi-Fi](#when-kobalt-turns-wi-fi-off) or [the firmware 4 watchdog retries](#nickels-own-wi-fi-timeouts). The [main-thread guard](validation.md#main-thread-guard) reports both waits.
 
 ## Timers that repeat while reading
 
-While a book is open and the device is awake, Kobalt wakes at most once a minute, just after the wall-clock minute changes. That one tick does all of the periodic work:
+The reading clock ticks just after the wall-clock minute changes. It combines these jobs.
 
 | Work on the minute tick | What it does | Code |
 | --- | --- | --- |
@@ -37,10 +37,11 @@ KOSync while reading has no timer. When the reader shows a new position, after a
 | --- | --- | --- |
 | Wi-Fi connection check (`NativeSyncNetwork`) | 100 ms; 1 s while a Nickel Wi-Fi dialog takes input; ends after 10 s | Kobalt waits for a connection |
 | KOSync deadline | 10 s, or 2 s for the last upload at sleep or close | A KOSync exchange runs |
-| KOSync reader retry | 100 ms, repeating | A KOSync result waits for a busy reader. While the reader is hidden or asleep it does not run; the wait resumes when the reader is shown |
+| KOSync reader retry | 1 s, single shot | A KOSync result waits for a busy reader. While the reader is hidden or asleep it does not run; the wait resumes when the reader is shown |
 | KOSync request retries and timeouts | 0.5, 1.5 and 3 s retries; 10 s per request | A request is in flight |
 | Host name lookup (Qt 5 only) | 25 ms | A KOSync server name is being resolved |
 | Wake retry (`NativeLifecycle`) | 25 ms for ten retries, then 250 ms | A view hide schedules an immediate retry while a native view blocks resume |
+| Book status | 5 s | The field is visible and Hybrid pagination is pending |
 | Light panel | 500 ms | The light panel is open |
 | Startup | 250 ms, at most 30 s | Kobalt waits for Nickel to finish starting |
 | Wi-Fi saver deadline | 1 s, once | A book opens or the device goes to sleep, and the saver waits for the Bluetooth answer |

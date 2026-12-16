@@ -100,6 +100,7 @@ void Reader::refresh()
     // Each count starts its own clock; see cachedCountHoldMilliseconds().
     if (const bool pending = session->paginationPending();
         std::exchange(paginationSeen, pending) != pending) {
+        syncStatusTimer();
         if (pending)
             paginationClock.start();
         else if (auto *panel = searchPanel.built())
@@ -359,6 +360,16 @@ void Reader::showChapterText()
             && !session->busy() && !closing() && !services.lifecycle.suspended();
     const bool headerShown = page->showHeader();
     const bool footerShown = page->notice.isEmpty() && page->showFooter();
+    const bool hasCount = values.chapterPages > 0 && !values.chapterPagesPending
+            && values.percentTenths < 0 && footerShown;
+    // Keep the exact values available to navigation and the menu. A legible
+    // estimate on an unchanged page can wait for the next strip repaint.
+    page->deferChapterCount = provisionalChapterCount && hasCount && !session->paginationPending()
+            && !values.wholeBookFailed && !values.chapterPagesEstimated && !session->busy()
+            && isVisible() && !lifecycleHidden && !resizePending && controlsHidden()
+            && !positionPromptOpen() && !appearanceEdit.applyingText()
+            && session->image().cacheKey() == page->image.cacheKey();
+    provisionalChapterCount = hasCount && session->paginationPending();
     for (int slot = 0; slot < slotCount; ++slot) {
         const auto field = page->chrome.slotFields[slot];
         page->slotContents[slot] = content(field, values, page->chrome.uppercase[slot]);

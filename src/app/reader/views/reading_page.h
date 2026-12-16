@@ -204,6 +204,7 @@ public:
     void refreshContent(bool reading = false, bool now = false,
                         PageTurnRefreshStrength strength = PageTurnRefreshStrength::Standard,
                         bool einkPreview = false, bool colourPreview = true);
+    bool deferChapterCount = false;
     void refreshStrips();
 
     bool sweeping() const override { return pageTurnAnimation.state() == QTimeLine::Running; }

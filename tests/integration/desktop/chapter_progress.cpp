@@ -412,8 +412,8 @@ void DesktopTests::headerFooterBookStatus()
     using namespace headerfooter;
     Fixture fixture;
     QVERIFY(fixture.prepared);
-    QVERIFY(test::writeBook(fixture.directory.path(), "songs.epub", test::songbook(60)));
-    const auto path = fixture.directory.filePath("songs.epub");
+    QVERIFY(test::writeBook(fixture.directory.path(), "links.epub", test::linkBook()));
+    const auto path = fixture.directory.filePath("links.epub");
     auto layout = presetLayout(Preset::Default);
     layout.slotFields.fill(Field::Nothing);
     layout.slotFields[1] = Field::BookStatus;
@@ -439,6 +439,16 @@ void DesktopTests::headerFooterBookStatus()
     auto *timer = reader->findChild<QTimer *>("bookStatusTimer");
     QVERIFY(timer && timer->isActive());
     QCOMPARE(timer->interval(), 5000);
+    // A website prompt covers the strip before the reader starts the count.
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto website = fixture.linkPoint(path, "website");
+    QVERIFY(website.x() >= 0);
+    QVERIFY(fixture.hold(page, website));
+    QTRY_VERIFY(fixture.visible("browserConfirmation"));
+    QTRY_VERIFY(!timer->isActive());
+    QVERIFY(fixture.press("linkNo"));
+    QTRY_VERIFY(timer->isActive());
+
     // Keep the build at its first reported percentage until the status
     // timer has had a chance to show it.
     QTemporaryDir logs;
@@ -466,6 +476,10 @@ void DesktopTests::headerFooterBookStatus()
     const QRegularExpression progress(
             QStringLiteral("^turn: \\d+ms \\| layout: fast \\(([1-9]|[1-9]\\d)%\\)$"));
     QTRY_VERIFY_WITH_TIMEOUT(progress.match(status()).hasMatch(), 10000);
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!timer->isActive());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(timer->isActive());
     gate->release.release();
     QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_ready").toBool(), 30000);
     for (int turn = 0; turn < 10 && fixture.state().contains("book_fraction"); ++turn)
@@ -475,17 +489,35 @@ void DesktopTests::headerFooterBookStatus()
                      .match(status())
                      .hasMatch(),
              qPrintable(status()));
-    // Without the field in a strip, nothing refreshes it.
-    layout.slotFields[1] = Field::BookPage;
-    preferences[customKey] = toJson(layout);
-    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    QVERIFY(!timer->isActive());
     reader->close();
     QTRY_VERIFY(fixture.window.idle());
-    fixture.window.openBook(book);
+
+    // Select the first Book status field while the menu covers the strip.
+    layout.slotFields[1] = Field::BookPage;
+    preferences[customKey] = toJson(layout);
+    preferences["debug_mode"] = true;
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    QVERIFY(test::writeBook(fixture.directory.path(), "songs.epub", test::songbook(60)));
+    gate->entered = false;
+    fixture.window.openBook(fixture.directory.filePath("songs.epub"));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     reader = fixture.window.readerWindow();
     timer = reader->findChild<QTimer *>("bookStatusTimer");
     QVERIFY(!timer || !timer->isActive());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationLayout"));
+    QVERIFY(fixture.press("headerFooter"));
+    QVERIFY(fixture.press("headerFooterSlot1"));
+    for (int i = 0; i < 10 && !fixture.visible("headerFooterField_book_status"); ++i)
+        QVERIFY(fixture.press("headerFooterFieldsNext"));
+    QVERIFY(fixture.press("headerFooterField_book_status"));
+    QTRY_VERIFY(!fixture.visible("headerFooterChooser"));
+    QVERIFY(fixture.press("headerFooterClose"));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(), 10000);
+    timer = reader->findChild<QTimer *>("bookStatusTimer");
+    QVERIFY(timer && timer->isActive());
 }
 
 // The visible chapter count needs the whole layout when the contents omit the notes.

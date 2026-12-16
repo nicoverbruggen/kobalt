@@ -15,6 +15,7 @@
 #include "ui/style/private_text.h"
 #include "ui/controls/indicators/battery_indicator.h"
 #include "support/percentage_text.h"
+#include "support/diagnostics.h"
 #include "ui/input/input.h"
 #include "render/image_damage.h"
 #include "render/page_refresh_regions.h"
@@ -826,6 +827,21 @@ QRegion ReadingPage::renderStrips(bool geometryChanged, qint64 paletteKey)
         headerPixels = next;
         headerState = nextHeader;
     }
+    if (std::exchange(deferChapterCount, false) && !geometryChanged && dirty.isEmpty()
+        && nextFooter != footerState) {
+        auto previous = footerState;
+        for (int i = 0; i < 3; ++i) {
+            auto &old = std::get<0>(previous)[i];
+            const auto &next = std::get<0>(nextFooter)[i];
+            if (std::get<1>(nextFooter)[i] == headerfooter::Field::ChapterPagesLeft && !old.empty()
+                && !next.empty())
+                old = next;
+        }
+        if (previous == nextFooter) {
+            diagnostic("chapter-count-deferred", {}, false);
+            return dirty;
+        }
+    }
     if (geometryChanged || nextFooter != footerState) {
         auto next = renderStrip(bottomHeight(), [this](QPainter &p) { paintFooter(p); });
         dirty += kobalt::render::imageDamage(footerPixels, next)
@@ -901,6 +917,8 @@ void ReadingPage::refreshContent(bool reading, bool now, PageTurnRefreshStrength
     else if (geometryChanged || renderedPalette != colors.cacheKey()
              || renderedBody.cacheKey() != image.cacheKey())
         strongPageTurnDamage = {};
+    if (reading || !dirty.isEmpty() || renderedBody.cacheKey() != image.cacheKey())
+        deferChapterCount = false;
     renderedBody = image;
     dirty += renderStrips(geometryChanged, colors.cacheKey());
     const QRect ribbon = bookmarked ? ribbonRect() : QRect();

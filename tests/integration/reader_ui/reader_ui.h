@@ -121,6 +121,7 @@ private slots:
     void openingCoverFirstFrame();
     void openingLogoSplash();
     void openingFirstPaintCallback();
+    void chapterCountRepaint();
     void pagePaintsPaperAroundBody_data();
     void pagePaintsPaperAroundBody();
     void readingStripChangesLeaveBodyUnpainted_data();

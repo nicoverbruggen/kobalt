@@ -703,8 +703,18 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
         book->minuteTick();
         updateMenuStatus(true);
     }
-    if (type == QEvent::Hide && watched == topControls && statusTimer)
+    // The first Book status field can be selected under the menu, before
+    // its timer exists. Check again when the panel uncovers the strips.
+    if ((type == QEvent::Hide || type == QEvent::Show)
+        && (watched == topControls || watched == general || dictionaryPanel.is(watched)
+            || searchPanel.is(watched) || linkPanel.is(watched)
+            || watched == navigationController.websiteDialog())) {
         syncStatusTimer();
+        if (type == QEvent::Hide && statusTimer && statusTimer->isActive()) {
+            showChapterText();
+            page->refreshContent();
+        }
+    }
     // The sheet and the chooser are built separately, on first use. Either
     // can exist without the other.
     if (watched == menu && type == QEvent::Hide) {

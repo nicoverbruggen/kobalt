@@ -932,25 +932,32 @@ static void checkRasterScaling()
 
 static void checkBlackGlyphCoverage()
 {
-    lUInt32 pixels[256];
-    lUInt8 mask[256];
-    LVColorDrawBuf buffer(256, 1, reinterpret_cast<lUInt8 *>(pixels), 32);
+    // Clip an odd-width glyph at both edges. Each row starts at a different
+    // alignment and the last pixels of the row need the scalar blend.
+    constexpr int stride = 265;
+    lUInt32 pixels[2 * stride];
+    lUInt8 mask[2 * stride];
+    LVColorDrawBuf buffer(stride, 2, reinterpret_cast<lUInt8 *>(pixels), 32);
+    lvRect clip(1, 0, stride - 1, 2);
+    buffer.SetClipRect(&clip);
     const lUInt32 ink = 0;
     for (int channel = 0; channel < 256; ++channel) {
-        const lUInt32 paper = qRgba(channel, 255 - channel, channel ^ 0x55, 128);
-        for (int coverage = 0; coverage < 256; ++coverage) {
-            pixels[coverage] = paper;
-            mask[coverage] = lUInt8(coverage);
+        const lUInt32 paper = qRgba(channel, 255 - channel, channel ^ 0x55, 255 - channel);
+        for (int i = 0; i < 2 * stride; ++i) {
+            pixels[i] = paper;
+            mask[i] = lUInt8(i + channel);
         }
-        buffer.Draw(0, 0, mask, 256, 1, &ink);
-        for (int coverage = 0; coverage < 256; ++coverage) {
+        buffer.Draw(0, 0, mask, stride, 2, &ink);
+        for (int i = 0; i < 2 * stride; ++i) {
+            const int x = i % stride;
+            const int coverage = x >= clip.left && x < clip.right ? mask[i] : 0;
             const auto blend = [coverage](int value) {
                 return coverage == 255 ? 0 : (value * (255 - ((coverage * 255) >> 8))) >> 8;
             };
             const lUInt32 expected = coverage
                     ? qRgba(blend(qRed(paper)), blend(qGreen(paper)), blend(qBlue(paper)), 0)
                     : paper;
-            require(pixels[coverage] == expected, "Black glyph changed the source-over result");
+            require(pixels[i] == expected, "Black glyph changed the source-over result");
         }
     }
 }

@@ -14,6 +14,10 @@
 
 #include "crsetup.h"
 
+#if defined(__ARMEL__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -2177,7 +2181,24 @@ void LVColorDrawBuf::Draw( int x, int y, const lUInt8 * bitmap, int width, int h
         if ( bmpcl == 0 ) {
             while (height--) {
                 lUInt32 * __restrict dst = ((lUInt32*)GetScanLine(y++)) + x;
-                for (int col = 0; col < width; ++col) {
+                int col = 0;
+#if defined(__ARMEL__) && defined(__ARM_NEON)
+                // In little-endian memory the channels are B, G, R, alpha.
+                // Subtract before shifting so the blend rounds down exactly
+                // as in the scalar tail. Zero coverage also preserves alpha.
+                for (; col <= width - 8; col += 8) {
+                    const uint8x8_t coverage = vld1_u8(bitmap + col);
+                    uint8x8x4_t bg = vld4_u8(reinterpret_cast<const uint8_t *>(dst + col));
+                    for (int c = 0; c < 3; ++c) {
+                        const uint8x8_t channel = bg.val[c];
+                        const uint16x8_t scaled = vmlsl_u8(vshll_n_u8(channel, 8), channel, coverage);
+                        bg.val[c] = vshrn_n_u16(scaled, 8);
+                    }
+                    bg.val[3] = vand_u8(bg.val[3], vceq_u8(coverage, vdup_n_u8(0)));
+                    vst4_u8(reinterpret_cast<uint8_t *>(dst + col), bg);
+                }
+#endif
+                for (; col < width; ++col) {
                     const lUInt8 coverage = bitmap[col];
                     if (coverage) {
                         const lUInt32 background = dst[col];

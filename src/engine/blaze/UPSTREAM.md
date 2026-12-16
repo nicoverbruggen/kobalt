@@ -162,6 +162,8 @@ The default upstream configuration searches one linked list per local cache. Bla
 
 In the original blend, the ink contributes zero to each color channel. For any nonzero bitmap coverage, the remaining background weight is exactly 256 minus the coverage. Blaze uses that weight and preserves the entire destination pixel at zero coverage. Painting 48 pages each of Moby-Dick and War and Peace used about 5% and 10% less CPU in the Qt 5.2 ARM emulator. Their page pixels matched.
 
+On little-endian 32-bit ARM with NEON, Blaze blends eight pixels at a time. It subtracts the product of the channel and coverage from the channel shifted left by eight, then shifts the result right by eight. This gives the same integer rounding as the scalar loop. Short rows and the last one to seven pixels of a row use the scalar loop.
+
 **Code:** the bitmap overload of `LVColorDrawBuf::Draw` in [lvdrawbuf.cpp](crengine/src/lvdrawbuf.cpp).
 
 **Upstream:** present upstream. We checked the blending formula in the pinned source.

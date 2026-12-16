@@ -716,8 +716,8 @@ void ReaderSession::BookOpeningPipeline::refinePageEstimate(
     // does not meet a page turn. A build that has started goes on in every
     // idle moment: it pauses within milliseconds.
     const qint64 quiet = renderingMode::buildQuietMilliseconds() - engineWorkQuietMilliseconds();
-    const bool wait =
-            !deferred && build == Build::WhenQuiet && quiet > 0 && !engine->fullDocumentStarted();
+    const bool wait = !deferred && build == Build::WhenQuiet && quiet > 0
+            && renderingMode::countsInBackground() && !engine->fullDocumentStarted();
     // The round that finishes the count is shown before the build starts.
     // So are the counts that an earlier session saved, before a build from
     // the parsed-book cache. A started build returns before the publication

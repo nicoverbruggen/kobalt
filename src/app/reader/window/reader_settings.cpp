@@ -169,14 +169,14 @@ bool Reader::customModified() const
 
 bool Reader::chromeTicks() const
 {
-    using kobalt::headerfooter::Field;
-    for (int slot = 0; slot < headerfooter::slotCount; ++slot) {
-        const auto field = page->chrome.slotFields[slot];
-        if (field == Field::ChapterTimeLeft || field == Field::BookTimeLeft)
-            return true;
-        if ((field == Field::Time || (batteryField(field) && !hideNativeStatus()))
-            && (headerfooter::footerSlot(slot) ? page->chrome.footerEnabled
-                                               : page->chrome.headerEnabled))
+    using namespace kobalt::headerfooter;
+    const auto &layout = page->chrome;
+    for (int slot = 0; slot < slotCount; ++slot) {
+        if (!(footerSlot(slot) ? layout.footerEnabled : layout.headerEnabled))
+            continue;
+        const auto field = layout.slotFields[slot];
+        if (field == Field::ChapterTimeLeft || field == Field::BookTimeLeft || field == Field::Time
+            || (batteryField(field) && !hideNativeStatus()))
             return true;
     }
     return false;

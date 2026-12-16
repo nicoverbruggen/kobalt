@@ -1791,10 +1791,14 @@ bool Reader::clockNeeded() const
 // stats and the Stats view. Nothing else reads it between two lifecycle saves.
 bool Reader::paceNeeded() const
 {
-    using kobalt::headerfooter::Field;
-    for (const auto field : page->chrome.slotFields)
-        if (field == Field::ChapterTimeLeft || field == Field::BookTimeLeft)
+    using namespace kobalt::headerfooter;
+    const auto &layout = page->chrome;
+    for (int slot = 0; slot < slotCount; ++slot) {
+        const auto field = layout.slotFields[slot];
+        if ((field == Field::ChapterTimeLeft || field == Field::BookTimeLeft)
+            && (footerSlot(slot) ? layout.footerEnabled : layout.headerEnabled))
             return true;
+    }
     return topControls && topControls->isVisible();
 }
 

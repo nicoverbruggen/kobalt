@@ -65,13 +65,31 @@ void ReaderLifecycleTests::minuteClock()
     QCOMPARE(ticks, 4);
 }
 
+void ReaderLifecycleTests::clockRestsWithoutConsumers_data()
+{
+    QTest::addColumn<QJsonObject>("preferences");
+    QTest::addColumn<bool>("clockShown");
+    QTest::newRow("phone") << QJsonObject{ { "header_footer", "phone" } } << false;
+    QJsonObject layout{ { "header_size", "off" },
+                        { "top_left", "book_time_left" },
+                        { "footer_size", "off" },
+                        { "bottom_center", "chapter_time_left" } };
+    const auto custom = [&] {
+        return QJsonObject{ { "header_footer", "custom" }, { "header_footer_custom", layout } };
+    };
+    QTest::newRow("hidden-time-left") << custom() << false;
+    layout["header_size"] = "medium";
+    layout["top_left"] = "time";
+    QTest::newRow("clock-with-hidden-time-left") << custom() << true;
+}
+
 // Checks that the minute clock rests while no strip field, menu or host needs it, and that only a visible consumer asks for the reading pace.
 void ReaderLifecycleTests::clockRestsWithoutConsumers()
 {
+    QFETCH(QJsonObject, preferences);
+    QFETCH(bool, clockShown);
     auto paths = testPaths();
-    // The phone strips show pages left and a percentage: nothing that changes with time.
-    QVERIFY(storage::writePreferences(paths.preferences(),
-                                      QJsonObject{ { "header_footer", "phone" } }));
+    QVERIFY(storage::writePreferences(paths.preferences(), preferences));
     int timeOfDay = 10 * 3600000 + 30000;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&timeOfDay](ReaderHostServices &services) {
@@ -94,8 +112,8 @@ void ReaderLifecycleTests::clockRestsWithoutConsumers()
     auto *page = host.window()->findChild<QWidget *>("readingPage");
     auto *menu = host.window()->findChild<QWidget *>("readingMenuControlsTop");
     QVERIFY(timer && page && menu);
-    // Nothing needs the minute: the reader does not wake for it.
-    QVERIFY(!timer->isActive());
+    // The disabled strips need neither the clock nor reading pace.
+    QCOMPARE(timer->isActive(), clockShown);
     QCOMPARE(host.progress->minuteTicks, 0);
 
     // The menu shows a clock, so it starts the timer and asks for the pace.
@@ -109,13 +127,13 @@ void ReaderLifecycleTests::clockRestsWithoutConsumers()
     QCOMPARE(host.progress->minuteTicks, 2);
     QVERIFY(timer->isActive());
 
-    // With the menu closed, the next tick does not ask and does not re-arm.
+    // Once the menu closes, only the visible clock still needs a tick.
     QVERIFY(clickAt(canvas, page->mapTo(canvas.surface(), page->rect().center())));
     QTRY_VERIFY(!menu->isVisible());
     timeOfDay = 10 * 3600000 + 120050;
     QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
     QCOMPARE(host.progress->minuteTicks, 2);
-    QVERIFY(!timer->isActive());
+    QCOMPARE(timer->isActive(), clockShown);
 
     // A host with minute work keeps the clock, but not the pace query.
     int ticks = 0;

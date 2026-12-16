@@ -214,6 +214,7 @@ private slots:
     void kosyncMoments_data();
     void kosyncMoments();
     void minuteClock();
+    void clockRestsWithoutConsumers_data();
     void clockRestsWithoutConsumers();
     void clockAsksPaceForTimeLeft();
     void liveBatteryIndicators_data();

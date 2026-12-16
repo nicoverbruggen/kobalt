@@ -54,11 +54,10 @@ void prepareNeighbours(Engine &engine, int direction, const std::function<bool()
             engine.prepareDamage(engine.page(), target);
         }
     };
-    // The next tap most likely turns one page: that page comes first. The
-    // work ahead takes longer, and it can replace the layout, which drops
-    // the prepared pages. They are then prepared again.
+    // Prepare the next turn first. Only chapter layout can advance to
+    // another slice and drop those pages while preparing the next part.
     pages();
-    if (current && !current())
+    if ((current && !current()) || !engine.partOfBook())
         return;
     engine.prepareAhead(current);
     pages();

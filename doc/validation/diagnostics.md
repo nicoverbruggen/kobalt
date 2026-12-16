@@ -198,6 +198,11 @@ Native position export and save events include a safe `error_code`; native saves
     - `input-acquired.power_write_attempt` identifies a write active at the mapping hook; zero means no observed write was active. It does not identify a physical sensor timestamp.
     - The Qt5 mitigation keeps the native wakeup-count handshake and navigation filter. Qt6 diagnostics do not install this mitigation.
 
+- The reading power prototype adds `reading-power` to the existing startup, standby preparation and return samples. Compare the attempt, phase, sample clocks and elapsed time. The worker can run after a transition.
+  - Online CPUs, CPU 0 policy and frequency requests, residency counters, CPU 0 idle counters and process I/O come from sysfs and procfs. Missing or truncated files leave fields absent. Frequency requests do not measure energy.
+  - `reading-tasks` records the task scan time. Its `task_ticks` field maps up to 64 thread IDs to cumulative user plus system ticks. Compare matching IDs within one process. Task names and paths stay out of the log.
+  - `wake-reconnect` records the verified firmware 4 caller decision. `wake-retries` reports blocked checks on recovery. `chapter-count-deferred` and `status-poll` identify footer and Book status work.
+
 - Device inventory survives event rotation.
   - At startup, `standby-input-device` records each input event device’s name, event/absolute capabilities, parent driver and wakeup setting when available. It excludes serial, `phys` and `uniq` fields.
   - `session-context.json` retains the driver inventory, hook capabilities and source commit/modified state across event rotation.

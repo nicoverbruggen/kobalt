@@ -129,6 +129,71 @@ QJsonObject sampleFields(quint64 attempt, const char *phase, quint64 sample)
                         { "sample_realtime_ms", double(now.realtime) } });
 }
 
+// Take cumulative readings on the diagnostics worker. Missing interfaces
+// stay absent. Neither the reader nor the kernel handshake waits for this.
+void readingPower(const QString &root, quint64 attempt, const char *phase, quint64 sample)
+{
+    auto fields = sampleFields(attempt, phase, sample);
+    const auto read = [&](const QString &path, int limit) {
+        QJsonObject status;
+        const auto bytes = readEvidence(root + path, limit, status);
+        if (status.value("read_errno").toInt() || status.value("truncated").toBool())
+            return QByteArray();
+        return bytes.trimmed();
+    };
+    const auto add = [&](const QString &key, const QString &path, int limit) {
+        const auto value = read(path, limit);
+        if (!value.isEmpty())
+            fields[key] = QString::fromLatin1(value);
+    };
+    const QString cpu = QStringLiteral("/sys/devices/system/cpu/");
+    const auto policy = cpu + "cpu0/cpufreq/";
+    add("online", cpu + "online", 64);
+    for (const auto *key : { "scaling_governor", "scaling_min_freq", "scaling_max_freq",
+                             "scaling_cur_freq", "scaling_available_frequencies" })
+        add(key, policy + key, 256);
+    add("sampling_rate", cpu + "cpufreq/ondemand/sampling_rate", 32);
+    add("time_in_state", policy + "stats/time_in_state", 1024);
+    for (int i = 0; i < 4; ++i) {
+        const auto state = QStringLiteral("state%1").arg(i);
+        const auto base = cpu + "cpu0/cpuidle/" + state + "/";
+        const auto name = read(base + "name", 64);
+        if (name.isEmpty())
+            break;
+        fields[state + "_name"] = QString::fromLatin1(name);
+        add(state + "_time_us", base + "time", 32);
+        add(state + "_usage", base + "usage", 32);
+    }
+    add("process_io", "/proc/self/io", 512);
+    // Keep task data separate to stay within the diagnostic record limit.
+    diagnostic("reading-power", fields, false);
+    fields = sampleFields(attempt, phase, sample);
+    // Keep only numeric task IDs and utime + stime. The comm field can
+    // contain spaces and parentheses, so count fields after its last ')'.
+    const QString tasks = QStringLiteral("/proc/self/task/");
+    const auto ids = QDir(root + tasks).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    QJsonObject ticks;
+    for (const auto &id : ids.mid(0, 64)) {
+        if (!id.toUInt())
+            continue;
+        const auto stat = read(tasks + id + "/stat", 2048);
+        const auto end = stat.lastIndexOf(')');
+        if (end < 0)
+            continue;
+        const auto parts = stat.mid(end + 1).simplified().split(' ');
+        bool user = false, system = false;
+        const auto utime = parts.value(11).toULongLong(&user);
+        const auto stime = parts.value(12).toULongLong(&system);
+        if (user && system)
+            ticks[id] = QString::number(utime + stime);
+    }
+    fields["task_ticks"] = ticks;
+    fields["tasks_truncated"] = ids.size() > 64;
+    fields["elapsed_ms"] =
+            double(clocks().monotonic) - fields.value("sample_monotonic_ms").toDouble();
+    diagnostic("reading-tasks", fields, false);
+}
+
 void kernelCapabilities(const QString &root)
 {
     QJsonObject releaseStatus, mountStatus;
@@ -456,6 +521,7 @@ void collectStandbyEvidence(const QString &root, quint64 attempt, const char *ph
 {
     static std::atomic<quint64> sequence{ 0 };
     const auto sample = ++sequence;
+    readingPower(root, attempt, phase, sample);
     if (!attempt) {
         kernelCapabilities(root);
         inventory(root);

@@ -192,7 +192,7 @@ On fw4 and fw6:
 - `currentView()` can lag: just after the power view is pushed it can still return the previous page. Do not use `currentView()` alone to follow these changes.
 - With a PIN set, `PinCodeInputDialog` appears over the power view at wake. After the correct PIN, the dialog hides, the power view is removed and `resumedFromSleep()` is emitted. fw4 emits it twice.
 - `AbstractPowerView` has signals `unlock()` and `unlockTimeout()`.
-- fw6 can suspend a few seconds after the last input, in the library and in the reader. Timers on the GUI thread stop while it is suspended. fw4 suspends only after the sleep view.
+- Nickel can request standby a few seconds after the last input in the library or reader on firmware 4.38.23852, 4.46.23852 and 6.x. This is separate from showing the sleep view. A request alone does not establish that the device entered suspend. GUI timers stop during suspend.
 
 ## Power-off and low battery
 

@@ -243,6 +243,11 @@ int main(int argc, char **argv)
     require(QDir().mkpath(root + "/sys/class/input/event0"), "Cannot create input fixture");
     require(QFile::link(device + "/input/input0", root + "/sys/class/input/event0/device"),
             "Cannot link input");
+    fixture(root + "/sys/devices/system/cpu/online", "0-1\n");
+    fixture(root + "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "ondemand\n");
+    fixture(root + "/proc/self/task/23/stat",
+            "23 (a ) /private/book) R 1 2 3 4 5 6 7 8 9 10 501 12 0\n");
+    fixture(root + "/proc/self/task/24/stat", "24 (incomplete) R 1 2\n");
     std::atomic<bool> onWorker{ false };
     const auto caller = std::this_thread::get_id();
     require(kobalt::sampleDiagnostics([&] {
@@ -271,6 +276,7 @@ int main(int argc, char **argv)
             "Cannot collect missing-debugfs fallback");
     bool raw = false, omitted = false, source = false, missing = false, truncated = false,
          driver = false;
+    bool powerSample = false, taskSample = false;
     bool legacySource = false, fallback = false, capabilities = false, resumeReason = false;
     int touchReads = 0;
     bool touchDuringWrite = false;
@@ -283,6 +289,15 @@ int main(int argc, char **argv)
             require(!QJsonDocument(event).toJson().contains("DO-NOT-READ-GLOBAL-HANDSHAKE")
                             && !QJsonDocument(event).toJson().contains("/private/book"),
                     "Fallback leaked unrelated kernel data");
+            if (name == "reading-power" && event.value("phase") == "startup") {
+                powerSample = event.value("online") == "0-1"
+                        && event.value("scaling_governor") == "ondemand"
+                        && !event.contains("time_in_state");
+            }
+            if (name == "reading-tasks" && event.value("phase") == "startup") {
+                const auto ticks = event.value("task_ticks").toObject();
+                taskSample = ticks.value("23") == "513" && !ticks.contains("24");
+            }
             if (name == "standby-kernel-capabilities") {
                 capabilities = event.value("kernel_release") == "2.6.35.3"
                         && !event.value("debugfs_mounted").toBool();
@@ -355,6 +370,7 @@ int main(int argc, char **argv)
                         && event.value("wakeup").toObject().value("value") == "enabled";
         }
     }
+    require(powerSample && taskSample, "Missing CPU policy or invalid per-thread CPU counters");
     require(raw && omitted && source && missing && truncated && driver,
             "Write, driver or wakeup evidence missing");
     require(legacySource && fallback && capabilities && resumeReason,

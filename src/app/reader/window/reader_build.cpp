@@ -92,6 +92,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
       appearanceEdit(
               *book, orientation, preferences,
               { [this] { return bodySize(rotationTarget); },
+                [this] { return page->topHeight() + page->bottomHeight(); },
                 [this] { return menu->isVisible() && !settingsVisible() && !lifecycleHidden; },
                 [this] { return exitPending(); }, [this] { refresh(); },
                 [this] { syncAppearancePreview(); }, [this] { resumeAppearanceApply(); },

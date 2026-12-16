@@ -372,6 +372,7 @@ void ReaderSession::open(OpenRequest request, std::function<void(OpeningResult)>
                          std::function<void()> reusing)
 {
     adoptingFullDocument_ = false;
+    viewportEditPending_ = false;
     openingPipeline.open(std::move(request), std::move(finished), std::move(progress),
                          std::move(coverReady), std::move(reusing));
 }
@@ -579,7 +580,7 @@ void ReaderSession::printedPageLabels(QStringList positions,
 }
 
 void ReaderSession::requestAppearance(const appearance::Requested &settings, QSize size,
-                                      int chapterMode)
+                                      int chapterMode, bool stripsChanged)
 {
     auto next = desired;
     if (temporaryTypography())
@@ -587,8 +588,12 @@ void ReaderSession::requestAppearance(const appearance::Requested &settings, QSi
     else
         settings.replaceIn(next);
     const bool resized = size.isValid() && size != desiredSize;
-    if (resized)
+    if (resized) {
+        // A strip edit can arrive with a rotation or be superseded by a resize.
+        if (stripsChanged)
+            viewportEditPending_ = true;
         desiredSize = size;
+    }
     const int previousMode = desiredChapterMode >= 0
             ? desiredChapterMode
             : (frame.state.contains("book_fraction") ? 1 : 0);
@@ -1786,7 +1791,8 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
                             if (result.turnDirection)
                                 guard->openingPipeline.pageTurned();
                             else if (guard->renderProgress_.active
-                                     && paginationChanged(guard->frame.state, result.state))
+                                     && (guard->viewportEditPending_
+                                         || paginationChanged(guard->frame.state, result.state)))
                                 guard->openingPipeline.appearanceChanged();
                         }
                         guard->frame = result;
@@ -1802,6 +1808,7 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
                         // completed frames. Later requests use that frame.
                         guard->desiredChapterMode = -1;
                         guard->adoptingFullDocument_ = false;
+                        guard->viewportEditPending_ = false;
                         if (diagnosticsActive())
                             diagnostic("frame-ready",
                                        { { "render_id", double(job) }, { "page", guard->page() } },

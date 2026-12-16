@@ -195,7 +195,7 @@ public:
     // appearance changes and keeps what is shown otherwise.
     static constexpr int hybridChapterMode = 2;
     void requestAppearance(const appearance::Requested &settings, QSize size = {},
-                           int chapterMode = -1);
+                           int chapterMode = -1, bool stripsChanged = false);
     void editAppearance(const appearance::Patch &patch, QSize size = {});
     std::function<void()> updated;
     RenderProgress renderProgress() const;
@@ -888,6 +888,7 @@ private:
     int desiredChapterMode = -1;
     bool fullDocumentPending_ = false;
     bool adoptingFullDocument_ = false;
+    bool viewportEditPending_ = false;
     QJsonObject temporaryAppearance;
     appearance::SavedInput originalAppearance;
     QSize desiredSize;

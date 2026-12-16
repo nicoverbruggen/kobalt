@@ -324,6 +324,17 @@ void DesktopTests::standaloneReopensParsedBook()
     renderingMode::setBuildQuietMilliseconds(60000);
     reader.setPaginationTiming(renderingMode::Pagination::Quick);
     QTRY_VERIFY_WITH_TIMEOUT(reader.state().value("whole_book_ready").toBool(), 10000);
+
+    // A taller header changes the reading area, even if the screen also rotated.
+    for (const auto viewport : { QSize(600, 760), QSize(800, 540) }) {
+        reader.setPaginationTiming(renderingMode::Pagination::BatteryEfficient);
+        reader.requestAppearance(reader.requestedAppearance(), viewport, -1, true);
+        QTRY_VERIFY(!reader.busy());
+        reader.requestPagination(true);
+        QVERIFY(reader.paginationDeferred());
+        reader.setPaginationTiming(renderingMode::Pagination::Quick);
+        QTRY_VERIFY_WITH_TIMEOUT(reader.state().value("whole_book_ready").toBool(), 10000);
+    }
 }
 
 // Compare the host opening checkpoint, the first idle page and the completed Hybrid count.

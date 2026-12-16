@@ -118,6 +118,7 @@ void AppearanceController::completeApply(bool successful, bool exiting)
     Q_ASSERT(applying());
     applyState_ = ApplyState::Idle;
     if (successful) {
+        initialStripHeight_ = callbacks.stripHeight();
         if (!appearanceDestination())
             setPanelOpen(false);
         if (!appearanceDestination() || retention_ != Retention::Reuse)
@@ -136,6 +137,8 @@ void AppearanceController::panelOpened(bool wasVisible)
 {
     if (!wasVisible && !preview())
         warmAttemptGeneration = 0;
+    if (!panelOpen())
+        initialStripHeight_ = callbacks.stripHeight();
     setPanelOpen(true);
     appearanceViewport = callbacks.viewport();
     cancelNavigation();
@@ -226,6 +229,8 @@ bool AppearanceController::beginSettingsSave()
         deferApply();
         return false;
     }
+    if (!panelOpen())
+        initialStripHeight_ = callbacks.stripHeight();
     applyState_ = ApplyState::SavingSettings;
     return true;
 }
@@ -261,7 +266,8 @@ void AppearanceController::applySettings(const appearance::Patch &patch, QSize v
                                rendering == renderingMode::Mode::Accurate ? 0
                                        : rendering == renderingMode::Mode::Hybrid
                                        ? ReaderSession::hybridChapterMode
-                                       : 1);
+                                       : 1,
+                               callbacks.stripHeight() != initialStripHeight_);
     applyingText_ = session->busy();
     beginApply(!session->busy() && edited() && ready() ? Retention::Reuse : Retention::Release);
 }
@@ -303,10 +309,12 @@ void AppearanceController::finishPreview()
         callbacks.applyPreferences(next);
     clearError();
     const QSize viewport = callbacks.viewport();
+    const bool stripsChanged = callbacks.stripHeight() != initialStripHeight_;
     if (ready())
-        session->requestAppearance(preview()->requestedAppearance(), viewport);
+        session->requestAppearance(preview()->requestedAppearance(), viewport, -1, stripsChanged);
     else if (session->image().size() != viewport)
-        session->requestAppearance(session->displayedAppearance().settings, viewport);
+        session->requestAppearance(session->displayedAppearance().settings, viewport, -1,
+                                   stripsChanged);
     callbacks.updateHeader();
     applyingText_ = session->busy();
     beginApply();

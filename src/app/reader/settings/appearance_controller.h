@@ -37,6 +37,7 @@ public:
     struct Callbacks
     {
         std::function<QSize()> viewport;
+        std::function<int()> stripHeight;
         std::function<bool()> canWarm, exiting;
         std::function<void()> refresh, syncPreview, resumeApply, updateHeader;
         std::function<void(Dismissal, bool)> dismiss;
@@ -150,6 +151,7 @@ private:
     const Callbacks callbacks;
 
     QSize appearanceViewport;
+    int initialStripHeight_ = 0;
     quint64 warmScheduledGeneration = 0;
     quint64 warmAttemptGeneration = 0;
     bool applyingText_ = false;

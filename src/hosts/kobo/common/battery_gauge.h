@@ -9,8 +9,14 @@ namespace kobalt::nickel {
 class BatteryGauge
 {
 public:
-    explicit BatteryGauge(const QString &root = QStringLiteral("/sys/class/power_supply"))
+    explicit BatteryGauge(const QByteArray &product = qgetenv("PRODUCT"),
+                          const QString &root = QStringLiteral("/sys/class/power_supply"))
     {
+        // Only these Kobo models use fractional drain. Other devices can
+        // expose plausible but constant counters, so skip discovery there.
+        if (product != "spaBW" && product != "spaKoboBW" && product != "spaColour"
+            && product != "spaKoboColour" && product != "monza" && product != "monzaKobo")
+            return;
         const QDir supplies(root);
         for (const auto &name : supplies.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
             const auto path = supplies.filePath(name) + QLatin1Char('/');

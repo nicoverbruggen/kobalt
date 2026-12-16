@@ -84,10 +84,19 @@ void chargeGauge()
                 "Write gauge");
     };
     write("type", "Battery\n");
-    require(!nickel::BatteryGauge(root.path()).sample().valid(), "Missing charge counters");
+    require(!nickel::BatteryGauge("spaBW", root.path()).sample().valid(),
+            "Missing charge counters");
     write("charge_full", "1429000\n");
     write("charge_now", "1376000\n");
-    nickel::BatteryGauge gauge(root.path());
+    for (const auto *product :
+         { "spaBW", "spaKoboBW", "spaColour", "spaKoboColour", "monza", "monzaKobo" })
+        require(nickel::BatteryGauge(product, root.path()).sample().valid(),
+                "Missing charge on a supported Kobo");
+    for (const auto *product : { "io", "europa", "condor", "cadmus", "goldfinch", "spaTolinoColour",
+                                 "spaBWTolino", "monzaTolino", "monzaUnknown", "" })
+        require(!nickel::BatteryGauge(product, root.path()).sample().valid(),
+                "Unexpected fractional tracking on another model");
+    nickel::BatteryGauge gauge("spaBW", root.path());
     Tracker tracker;
     constexpr qint64 hour = BatteryUsage::hour;
     const auto now = QDateTime::currentMSecsSinceEpoch();

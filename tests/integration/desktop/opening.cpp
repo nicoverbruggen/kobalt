@@ -296,7 +296,8 @@ void DesktopTests::standaloneReopensParsedBook()
     QTRY_VERIFY_WITH_TIMEOUT(reader.state().value("whole_book_ready").toBool(), 10000);
     QCOMPARE(fromCache.load(), 2);
 
-    reader.editAppearance(appearance::Patch({ { "font_pixels", reader.fontSize() + 2 } }));
+    reader.editAppearance(appearance::Patch(
+            { { "font_pixels", reader.fontSize() + 2 }, { "two_columns_landscape", true } }));
     QTRY_VERIFY(!reader.busy());
     QVERIFY(reader.paginationDeferred());
     reader.requestPagination(true);
@@ -305,8 +306,19 @@ void DesktopTests::standaloneReopensParsedBook()
 
     // Neither the menu nor Navigate can override the battery choice.
     reader.setPaginationTiming(renderingMode::Pagination::BatteryEfficient);
-    reader.editAppearance(appearance::Patch({ { "font_pixels", reader.fontSize() + 2 } }));
+    // Rotation alone changes the column count without starting a grace period.
+    reader.resize({ 800, 600 });
     QTRY_VERIFY(!reader.busy());
+    QCOMPARE(reader.state().value("columns").toInt(), 2);
+    QVERIFY(!reader.paginationDeferred());
+    // A resize can supersede an edit before its frame reaches the reader.
+    const int pixels = reader.fontSize() + 2;
+    reader.editAppearance(appearance::Patch({ { "font_pixels", pixels } }));
+    reader.resize({ 600, 800 });
+    QTRY_VERIFY(!reader.busy());
+    QCOMPARE(reader.fontSize(), pixels);
+    QCOMPARE(reader.state().value("columns").toInt(), 1);
+    QVERIFY(reader.paginationDeferred());
     reader.requestPagination(true);
     QVERIFY(reader.paginationDeferred());
     renderingMode::setBuildQuietMilliseconds(60000);

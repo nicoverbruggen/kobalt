@@ -1603,11 +1603,14 @@ void ReaderSession::request(RequestKind kind, RenderReason reason)
         dispatch();
 }
 
-// Pixel-only edits keep the page map and any grace period already in progress.
+// A resize can supersede an edit, so compare the displayed settings. Automatic
+// landscape columns and pixel-only edits leave the grace period alone.
 static bool paginationChanged(const QJsonObject &before, const QJsonObject &after)
 {
     for (const auto *key : appearance::keys) {
         const QLatin1String name(key);
+        if (name == "columns" && after.value("two_columns_landscape").toBool())
+            continue;
         if (name != "dark_mode" && name != "weight_steps" && name != "normalize_text_colors"
             && before.value(name) != after.value(name))
             return true;
@@ -1769,7 +1772,6 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
                             if (result.turnDirection)
                                 guard->openingPipeline.pageTurned();
                             else if (guard->renderProgress_.active
-                                     && guard->renderProgress_.reason != RenderReason::PageLayout
                                      && paginationChanged(guard->frame.state, result.state))
                                 guard->openingPipeline.appearanceChanged();
                         }

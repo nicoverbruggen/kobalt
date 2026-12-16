@@ -246,6 +246,40 @@ public:
         setSmoothScalingImages(smooth);
     }
 
+    // Only a single, full-width page can draw directly in Qt's format.
+    // Other surfaces include clipped columns and previews used by the engine.
+    bool tryTextPage = false;
+
+    bool textPageReady() const { return opaqueGray; }
+
+    void Clear(lUInt32 color) override
+    {
+        opaqueGray = false;
+        if (tryTextPage && color == 0xffffff && _rowsize == _dx * 4) {
+            std::fill_n(reinterpret_cast<QRgb *>(_data), size_t(_dx) * _dy,
+                        dark ? 0xff000000U : 0xffffffffU);
+            opaqueGray = true;
+        } else {
+            LVColorDrawBuf::Clear(color);
+        }
+    }
+
+    // Every other drawing operation gets its pixels through GetScanLine.
+    // Return the entire page to CREngine's format before exposing even one
+    // row. Image blending treats Qt's opaque alpha as transparent.
+    lUInt8 *GetScanLine(int y) const override
+    {
+        if (opaqueGray) {
+            opaqueGray = false;
+            const quint32 mask = dark ? 0xffffffffU : 0xff000000U;
+            auto *pixels = reinterpret_cast<QRgb *>(_data);
+            const size_t count = size_t(_dx) * _dy;
+            for (size_t i = 0; i < count; ++i)
+                pixels[i] ^= mask;
+        }
+        return LVColorDrawBuf::GetScanLine(y);
+    }
+
     void SetTextColor(lUInt32 color) override
     {
         LVColorDrawBuf::SetTextColor(normalizeTextColors ? 0 : color);
@@ -288,6 +322,15 @@ public:
         const bool invertInk =
                 dark && (preserveContrast ? neutral : !neutral && !hasVisibleColor(color));
         const lUInt32 ink = normalizeTextColors ? 0 : invertInk ? color ^ 0x00ffffffU : color;
+        // Let CREngine handle clipping and its partial glyph policy.
+        if (opaqueGray && ink == 0 && width > 0 && height > 0 && x >= clip.left && y >= clip.top
+            && qint64(x) + width <= clip.right && qint64(y) + height <= clip.bottom) {
+            for (int row = 0; row < height; ++row) {
+                auto *pixels = reinterpret_cast<QRgb *>(_data + size_t(y + row) * _rowsize);
+                pagePixels::drawBlack(pixels + x, bitmap + size_t(row) * width, width, dark);
+            }
+            return;
+        }
         LVColorDrawBuf::Draw(x, y, bitmap, width, height, &ink);
     }
 
@@ -390,6 +433,7 @@ public:
 
 private:
     QSize pageSize;
+    mutable bool opaqueGray = false;
     bool imageRegionsFull = false;
     bool unsupportedSource = false;
     bool imageHasVisiblePixels = false;
@@ -2377,6 +2421,10 @@ QImage EngineDocument::image(int pageNumber)
     }
     const quint64 unready = resources ? resources->unreadyImageRequests() : 0;
     if (columns_ == 1) {
+#if defined(__ARMEL__) && defined(__ARM_NEON)
+        // Avoid paying for a conversion back on each page of an illustrated book.
+        buffer.tryTextPage = cache_.isEmpty() || pageTextOnly(cache_.constBegin().value());
+#endif
         engine_->drawColumn(buffer, pageNumber, 0);
     } else {
         result.fill(Qt::white);
@@ -2416,8 +2464,9 @@ QImage EngineDocument::image(int pageNumber)
     const bool boundedTiles = qint64(tileColumns) * tileRows <= 4096;
     QVector<uchar> colorTiles(boundedTiles ? tileColumns * tileRows : 0, 0);
     const auto format = QImage::Format(pageFormat.load());
-    hasColor = normalizePagePixels(result, darkMode_, boundedTiles ? &colorTiles : nullptr,
-                                   tileColumns, format == QImage::Format_RGBX8888);
+    if (!buffer.textPageReady())
+        hasColor = normalizePagePixels(result, darkMode_, boundedTiles ? &colorTiles : nullptr,
+                                       tileColumns, format == QImage::Format_RGBX8888);
     usePageFormat(result, format);
     PageContent content;
     content.images = { true, buffer.imageRegions };

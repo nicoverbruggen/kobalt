@@ -68,6 +68,14 @@ Most Kobo models use one processor core, including the Clara BW. KOReader’s de
 - The `page_estimate` record keeps the real pages of each spine item for the settings of chapter mode, so a book that opens again shows its counts at once. After an appearance change, the slices keep the opening slice size, so that the saved record still fits. See [Page estimate](engines/page-estimate.md#saved).
 - The engine has room for 16 documents. The whole-book build goes on only while three are free. It drops the kept units first, and without room it waits for a later idle moment.
 
+### Draw a text page in its display format
+
+On little-endian ARM32 with NEON, Blaze can paint a single column of black text on white paper directly into opaque Qt pixels. The first cached page tells the renderer whether to try this for the next page. A new cache also allows an attempt. Only the current draw determines whether it succeeds.
+
+Blaze blends one gray channel and copies it to red, green and blue. In dark mode it inverts the background before blending and inverts the result afterwards. This keeps the rounding at overlapping glyphs the same as a final inversion of the entire page. If a drawing operation needs a scanline, Blaze first restores the whole page to CREngine's pixel format. This includes clipped glyphs, coloured text and images.
+
+For other pages on ARM32 with NEON, the conversion to Qt pixels checks colour in spans of 32 pixels. Even faint colour marks the corresponding tile. The page needs a colour refresh only when the largest and smallest channel values differ by more than ten.
+
 ### Repaint only for a visible change
 
 Each refresh costs processor time and an e-ink update. Estimate rounds publish to the session without drawing the page. A round that changes nothing that the reader shows does not refresh it. Once the page fields show numbers, the reader refreshes for them twice at most: when Calculating… changes to an estimate, and when the counts become exact. Other rounds wait for the next page turn.

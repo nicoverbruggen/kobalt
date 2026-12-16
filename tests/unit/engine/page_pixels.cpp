@@ -9,6 +9,25 @@
 
 int main()
 {
+    // Each shade occurs over every background. Invert the paper for dark
+    // mode and offset the row by one pixel to exercise unaligned stores.
+    for (bool dark : { false, true }) {
+        const auto mask = dark ? 0xffffffffU : 0xff000000U;
+        for (unsigned paper = 0; paper < 256; ++paper) {
+            QRgb row[261];
+            uchar coverage[259];
+            std::fill_n(row, 261, (paper * 0x010101U) ^ mask);
+            for (int i = 0; i < 259; ++i)
+                coverage[i] = uchar(i + paper);
+            kobalt::pagePixels::drawBlack(row + 1, coverage, 259, dark);
+            for (int i = 0; i < 261; ++i) {
+                const auto c = i == 0 || i == 260 ? 0 : coverage[i - 1];
+                const auto gray = c ? (paper * (255 - ((c * 255) >> 8))) >> 8 : paper;
+                CHECK(row[i] == ((gray * 0x010101U) ^ mask));
+            }
+        }
+    }
+
     std::mt19937 random(42);
     QImage empty;
     CHECK(!kobalt::normalizePagePixels(empty, false, nullptr, 0));
@@ -21,7 +40,7 @@ int main()
     CHECK(kobalt::normalizePagePixels(sparse, false, &marked, 3));
     CHECK(marked.at(0) && !marked.at(1) && marked.at(2));
     for (int width : { 1, 2, 3, 4, 5, 7, 31, 32, 33, 65, 1072 }) {
-        for (int pattern = 0; pattern < 5; ++pattern)
+        for (int pattern = 0; pattern < 6; ++pattern)
             for (bool dark : { false, true })
                 for (bool tiles : { false, true }) {
                     QImage original(width, 65, QImage::Format_RGB32);
@@ -37,6 +56,10 @@ int main()
                                 pixels[x] = 0xff808080U;
                             else if (pattern == 3)
                                 pixels[x] = x == width - 1 && y == 64 ? 0x00808081U : 0x00808080U;
+                            else if (pattern == 5)
+                                pixels[x] = x == 0 && y == 0 ? 0x0080808aU
+                                        : x == 0 && y == 31  ? 0x0080808bU
+                                                             : 0x00808080U;
                             else
                                 pixels[x] = x == 0 && y == 0 ? 0x00818080U : 0x00808080U;
                         }

@@ -286,8 +286,11 @@ void PreferencesStore::saveDraft(const QJsonObject &next, const QJsonObject &sta
     const auto target = globalForEdit(next, state);
     draft.add(before, target);
     draftDone = [this, target, next, done = std::move(done)](bool saved) {
-        if (saved)
-            deferred = {};
+        // If Close failed, keep confirmed edits in order, starting at the
+        // original value on disk. The panel still owns the unconfirmed draft.
+        if (!saved)
+            queued.add(deferred.before, deferred.after);
+        deferred = {};
         // Edits made after Close take precedence, even if a key was changed
         // back to its original value while the draft waited for the writer.
         auto applied = next;

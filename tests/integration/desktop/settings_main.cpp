@@ -192,9 +192,9 @@ void DesktopTests::settingsWriterOrdering()
     int errors = 0;
     bool editing = false;
     reader::PreferencesStore store(paths, live, [&] { ++errors; }, [&] { return editing; });
-    const auto set = [&](QString key, bool value) {
+    const auto set = [&](QString key, QJsonValue value) {
         store.persistApplied({ { key, live.value(key) } }, { { key, value } });
-        QCOMPARE(live.value(key), QJsonValue(value));
+        QCOMPARE(live.value(key), value);
     };
     QSemaphore gate;
     storage::RecordWriter blocker;
@@ -266,6 +266,29 @@ void DesktopTests::settingsWriterOrdering()
         QCOMPARE(live.value("marks_sort").toString(),
                  queued ? QString("oldest") : QString("position"));
         QCOMPARE(saved.value("marks_sort"), live.value("marks_sort"));
+    }
+
+    // A failed Close must not replay an older choice over an edit made while saving.
+    {
+        BlockedFile blocked(paths.preferences());
+        QVERIFY(blocked.active());
+        editing = true;
+        set("marks_sort", "oldest");
+        bool failed = false;
+        store.saveDraft(live, {}, [&](const QJsonObject &, bool ok) { failed = !ok; });
+        set("marks_sort", "newest");
+        QTRY_VERIFY(failed && !store.appliedWritesPending());
+        QVERIFY(blocked.restore());
+        closed = false;
+        store.saveDraft(live, {}, [&](const QJsonObject &values, bool ok) {
+            live = values;
+            closed = ok;
+        });
+        QTRY_VERIFY(closed && !store.appliedWritesPending());
+        saved = storage::readJson(paths.preferences());
+        QCOMPARE(live.value("marks_sort").toString(), QString("newest"));
+        QCOMPARE(saved.value("marks_sort"), live.value("marks_sort"));
+        editing = false;
     }
 
     BlockedFile blocked(paths.preferences());

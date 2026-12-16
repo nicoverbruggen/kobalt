@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QRunnable>
 #include <QSqlDatabase>
@@ -218,9 +219,12 @@ bool readSamples(QSqlDatabase &db, int schema, BatteryUsage &result)
     QSqlQuery q(db);
     if (!q.prepare(
                 QStringLiteral(
-                        "SELECT session,sequence,utc_ms,percent,activity,charging,%1 FROM battery_samples "
-                        "WHERE utc_ms<=? AND utc_ms>=COALESCE((SELECT MAX(utc_ms) FROM battery_samples "
-                        "WHERE utc_ms<?),?) ORDER BY utc_ms DESC,session DESC,sequence DESC LIMIT 4096")
+                        "SELECT * FROM (SELECT session,sequence,utc_ms,percent,activity,charging,%1 FROM battery_samples "
+                        "WHERE utc_ms<=? AND utc_ms>=COALESCE((SELECT MAX(p.utc_ms) FROM battery_samples p "
+                        "WHERE p.utc_ms<? AND NOT EXISTS (SELECT 1 FROM battery_samples later "
+                        "WHERE later.session=p.session AND later.sequence>p.sequence AND later.utc_ms<p.utc_ms)),?) "
+                        "ORDER BY utc_ms DESC,session DESC,sequence DESC LIMIT 4096) "
+                        "ORDER BY utc_ms,session,sequence")
                         .arg(schema == 2 ? QStringLiteral("0") : QStringLiteral("gap"))))
         return false;
     q.addBindValue(result.until);
@@ -229,9 +233,9 @@ bool readSamples(QSqlDatabase &db, int schema, BatteryUsage &result)
     if (!q.exec())
         return false;
     using Interval = BatteryPoint::Interval;
+    QHash<QString, qint64> latest;
     QString session;
-    qint64 sequence = 0;
-    bool gap = true;
+    Interval interval = Interval::Unknown;
     while (q.next()) {
         const auto id = q.value(0).toString();
         const auto seq = q.value(1).toLongLong();
@@ -239,18 +243,17 @@ bool readSamples(QSqlDatabase &db, int schema, BatteryUsage &result)
         const int percent = q.value(3).toInt();
         if (utc < 0 || percent < 0 || percent > 100)
             return false;
-        // Descending order. The older observation owns the interval to
-        // the newer one. Never join sessions, missing data or reversed time.
-        if (!gap && id == session && seq < sequence)
-            result.samples.last().preceding = q.value(4).toString() == QLatin1String("sleep")
-                    ? Interval::Sleep
-                    : Interval::Awake;
-        result.samples.append(BatteryPoint{ utc, percent, Interval::Unknown, q.value(5).toBool() });
+        // A backward clock correction supersedes the tail of that session.
+        // Ignore the old readings even when their timestamps are later.
+        if (seq < latest.value(id, seq))
+            continue;
+        latest.insert(id, seq);
+        const auto preceding = id == session && !q.value(6).toBool() ? interval : Interval::Unknown;
+        result.samples.append(BatteryPoint{ utc, percent, preceding, q.value(5).toBool() });
         session = id;
-        sequence = seq;
-        gap = q.value(6).toBool();
+        interval =
+                q.value(4).toString() == QLatin1String("sleep") ? Interval::Sleep : Interval::Awake;
     }
-    std::reverse(result.samples.begin(), result.samples.end());
     return !q.lastError().isValid();
 }
 

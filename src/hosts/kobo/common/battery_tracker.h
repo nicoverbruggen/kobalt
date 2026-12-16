@@ -88,7 +88,7 @@ private:
     // Keep only changes. Repeated notifications cannot evict the earlier levels.
     static constexpr int capacity = 256;
     std::array<Observation, capacity> observations{};
-    qint64 version = 0;
+    qint64 version = 0, evicted = 0;
     int next = 0, count = 0;
     void record(const Sample &sample, bool continuous);
 };

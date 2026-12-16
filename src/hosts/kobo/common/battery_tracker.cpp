@@ -54,6 +54,8 @@ void BatteryTracker::record(const Sample &sample, bool continuous)
         && (sleeping || sample.battery.percent == last.battery.percent))
         return;
     using Interval = BatteryPoint::Interval;
+    if (count == capacity)
+        evicted = observations[next].sequence;
     observations[next] = { ++version,
                            sample.utc,
                            sample.battery.percent,
@@ -261,8 +263,11 @@ BatteryTracker::Snapshot BatteryTracker::snapshot(qint64 since) const
             result.usage.hours.append(hours[i]);
     for (int i = 0; i < count; ++i) {
         const auto &observation = observations[(next + capacity - count + i) % capacity];
-        if (observation.sequence > since && observation.utc >= 0)
+        if (observation.sequence > since && observation.utc >= 0) {
             result.samples.append(observation);
+            if (i == 0 && evicted > since)
+                result.samples.last().preceding = BatteryPoint::Interval::Unknown;
+        }
     }
     return result;
 }

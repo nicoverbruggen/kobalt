@@ -704,6 +704,44 @@ void timelineContinuity()
     require(plot.size() == 5 && plot[2].percent == 79 && plot[3].preceding == Interval::Unknown
                     && plot[3].percent == 77,
             "Clock correction lost earlier sessions or joined across the gap");
+
+    QTemporaryDir corrected;
+    Tracker history;
+    history.observe({ { 80 }, 0, 0, State::Reading, now - 3 * h });
+    history.observe({ { 79 }, 2 * h, 2 * h, State::Reading, now - h });
+    history.observe({ { 78 }, 3 * h, 3 * h, State::Sleep, now - 2 * h });
+    history.observe({ { 77 }, 5 * h, 3 * h, State::Reading, now });
+    require(corrected.isValid() && History(corrected.path(), allow).finish(history.snapshot())
+                    && reload(corrected.path(), previous) && previous.samples.size() == 3
+                    && previous.samples[1].percent == 78
+                    && previous.samples[1].preceding == Interval::Unknown
+                    && previous.samples.last().preceding == Interval::Sleep,
+            "Restart restored a superseded reading after a clock correction");
+
+    QTemporaryDir boundary;
+    Tracker crossing;
+    crossing.observe({ { 80 }, 0, 0, State::Reading, now - 24 * h - h / 2 });
+    crossing.observe({ { 79 }, h, h, State::Reading, now - 23 * h - h / 2 });
+    crossing.observe({ { 78 }, 2 * h, 2 * h, State::Sleep, now - 25 * h });
+    crossing.observe({ { 77 }, 4 * h, 2 * h, State::Reading, now - 23 * h });
+    require(boundary.isValid() && History(boundary.path(), allow).finish(crossing.snapshot())
+                    && reload(boundary.path(), previous) && previous.samples.size() == 2
+                    && previous.samples.first().percent == 78
+                    && previous.samples.last().preceding == Interval::Sleep,
+            "Clock correction lost the sleep crossing the 24-hour boundary");
+
+    Tracker wrapped;
+    wrapped.observe({ { 80 }, 0, 0, State::Reading, now - 1000 });
+    const auto saved = wrapped.revision();
+    for (int i = 1; i <= 256; ++i)
+        wrapped.observe({ { 80 + i % 2 }, i, i, State::Reading, now - 1000 + i });
+    require(wrapped.snapshot(saved).samples.first().preceding == Interval::Awake,
+            "Checkpoint lost a saved predecessor");
+    wrapped.observe({ { 81 }, 257, 257, State::Reading, now - 743 });
+    const auto pending = wrapped.snapshot(saved);
+    require(pending.samples.size() == 256 && pending.samples.first().preceding == Interval::Unknown
+                    && pending.samples.last().preceding == Interval::Awake,
+            "Checkpoint connected across an evicted unsaved observation");
 }
 
 void archivedTimeline()

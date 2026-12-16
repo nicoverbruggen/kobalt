@@ -248,12 +248,15 @@ private:
     static bool useBenchmarkTypography(const QString &identity);
 #endif
     void returnToNickel();
-    void prepareOpening(kobalt::ReaderBookRoute candidate, QJsonObject preferences);
+    void prepareOpening(kobalt::ReaderBookRoute candidate, QJsonObject preferences,
+                        bool retry = true);
+    void retryOpeningWorker(const char *worker, std::function<void()> retry);
     bool configureLoading(QJsonObject &preferences);
     void showLoading(QJsonObject preferences, bool splash);
     void afterLoadingPaint(QJsonObject preferences, bool splash);
     void missingAssets(bool assetsReady);
     void load(const QJsonObject &globalPreferences);
+    void loadResources(const QJsonObject &globalPreferences, bool mayRetry);
 
     void showReader();
     kobalt::ReaderWindow *createReader(bool koboCloud);

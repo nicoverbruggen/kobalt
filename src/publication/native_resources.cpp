@@ -52,10 +52,18 @@ QObject *resourceNetwork()
             thread->quit();
             thread->wait();
         });
-        thread->start();
-        networkReady.store(true);
         return worker;
     }();
+    // Only the GUI thread starts this worker. A refused start leaves it
+    // available for a later opening, with no pending transfers to drain.
+    if (!networkReady.load()) {
+        if (QThread::currentThread() != qApp->thread())
+            return nullptr;
+        network->thread()->start();
+        if (!network->thread()->isRunning())
+            return nullptr;
+        networkReady.store(true);
+    }
     return network;
 }
 
@@ -194,6 +202,8 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
                                                std::shared_ptr<std::atomic_bool> contentRejected)
 {
     auto *network = resourceNetwork();
+    if (!network)
+        return {};
     auto timings = std::make_shared<TransferTimings>();
     auto transfer = [path, port, lease, sizes, systemFont, timings,
                      contentRejected](const QString &name, const ResourceCache::Sink &sink,
@@ -472,7 +482,8 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
 
 ResourceFactory nativeResourceFactory(QString path, int port, std::shared_ptr<SourceLease> lease)
 {
-    initializeResourceNetwork();
+    if (!resourceNetwork())
+        return {};
     return [path = std::move(path), port,
             lease = std::move(lease)](const QMap<QString, qint64> &sizes, const QString &font,
                                       std::shared_ptr<std::atomic_bool> rejected) {

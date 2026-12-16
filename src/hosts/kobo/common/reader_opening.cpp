@@ -27,6 +27,7 @@
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
+#include "storage/record_writer.h"
 #include "ui/style/fonts.h"
 #include "ui/style/scale.h"
 #include <QApplication>
@@ -256,12 +257,52 @@ void ReaderCoordinator::missingAssets(bool assetsReady)
     run.openingDiagnostics.reset();
 }
 
-void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonObject preferences)
+void ReaderCoordinator::retryOpeningWorker(const char *worker, std::function<void()> retry)
+{
+    diagnostic("opening-worker-unavailable",
+               { { "worker", QString::fromLatin1(worker) }, { "retry", bool(retry) } },
+               DiagnosticSeverity::Warning);
+    if (!retry) {
+        fail(strings::get("opening.resources_detail"), OpeningFallback::Resources);
+        return;
+    }
+    const auto epoch = generation;
+    qt::later(500, this, [this, epoch, retry = std::move(retry)] {
+        if (epoch != generation || !busy || !run.opening || !run.loading || run.reader)
+            return;
+        if (lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended()) {
+            cancelOpening();
+            return;
+        }
+        // A revocation disposes of the opening. A deferred check can also
+        // mean that Nickel's database is busy, not that the EPUB is broken.
+        if (!authorization->checkNow()) {
+            if (epoch == generation && !lifecycle->draining && run.opening
+                && !authorization->invalidated())
+                fail(strings::get("reader_controller.native_authorization_is_unavailable"),
+                     OpeningFallback::Resources);
+            return;
+        }
+        retry();
+    });
+}
+
+void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonObject preferences,
+                                       bool retry)
 {
     // Nickel initializes its own database and imports books during startup.
     // Wait until a reading request, with the loading view already painted,
     // before opening our database or importing the profile's saved files.
     if (!profilePrepared) {
+        if (!storage::tryStartWriterThread()) {
+            std::function<void()> again;
+            if (retry)
+                again = [this, candidate, preferences] {
+                    prepareOpening(candidate, preferences, false);
+                };
+            retryOpeningWorker("profile", std::move(again));
+            return;
+        }
         kobalt::storage::ProfileRecovery recovery;
         profilePrepared = kobalt::storage::prepareProfile(environment_.paths, &recovery);
 #ifdef KOBALT_PACKAGE_READER
@@ -483,6 +524,24 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
         return;
     }
     run.openingStep("publication");
+    run.sourceLease = std::make_shared<kobalt::SourceLease>();
+    loadResources(globalPreferences, true);
+}
+
+void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool mayRetry)
+{
+    if (!mayRetry && !sameBook()) {
+        fail(strings::get("reader_controller.native_publication_service_closed"));
+        return;
+    }
+    auto resources = run.nativePublication->resources(run.sourceLease);
+    if (!resources) {
+        std::function<void()> again;
+        if (mayRetry)
+            again = [this, globalPreferences] { loadResources(globalPreferences, false); };
+        retryOpeningWorker("publication", std::move(again));
+        return;
+    }
     run.openingTimings["prepare_ms"] = run.openingTimer.elapsed();
     run.layoutStarted = run.openingTimer.elapsed();
     const auto stored =
@@ -528,7 +587,6 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
     if (!run.session)
         run.session = std::make_unique<kobalt::ReaderSession>(environment_.fonts(),
                                                               environment_.placeholderFamily());
-    run.sourceLease = std::make_shared<kobalt::SourceLease>();
     const auto originalAppearance = saved;
     QJsonObject temporaryAppearance;
 #if defined(KOBALT_BENCHMARK_API) || defined(KOBALT_SCENARIO_PLAYER)
@@ -556,7 +614,7 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
               saved,
               nativeLocation,
               run.sourceLease,
-              run.nativePublication->resources(run.sourceLease),
+              std::move(resources),
               positionCodec(run.nativeProgress->isKoboCloud()
                             || nativeCfiStart(run.baseline.location) >= 0),
               environment_.paths.documentCache(),

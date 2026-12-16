@@ -156,12 +156,14 @@ void ReaderUiTests::openingHandoffLayout_data()
 {
     QTest::addColumn<bool>("dark");
     QTest::addColumn<bool>("protectedBook");
+    QTest::addColumn<bool>("resources");
+    QTest::newRow("resources") << false << false << true;
     for (bool dark : { false, true })
         for (bool protectedBook : { false, true })
             QTest::newRow(qPrintable(QString("%1-%2")
                                              .arg(dark ? "dark" : "light")
                                              .arg(protectedBook ? "protected" : "remembered")))
-                    << dark << protectedBook;
+                    << dark << protectedBook << false;
 }
 
 // Native handoff keeps the logo, completed bar and status anchors in both themes.
@@ -169,6 +171,7 @@ void ReaderUiTests::openingHandoffLayout()
 {
     QFETCH(bool, dark);
     QFETCH(bool, protectedBook);
+    QFETCH(bool, resources);
     for (const auto screen : { QSize(1072, 1448), QSize(1448, 1072), QSize(720, 1600),
                                QSize(1480, 720), QSize(320, 480) }) {
         QWidget owner;
@@ -215,14 +218,17 @@ void ReaderUiTests::openingHandoffLayout()
         const auto row = redirect->geometry().united(label->geometry());
         QVERIFY(qAbs(row.center().x() - view->rect().center().x()) <= 1);
         QVERIFY(view->findChild<QLabel *>("openingBrand")->isVisible());
-        opening->showFallback(OpeningFallback::Failure, brand);
+        opening->showFallback(resources ? OpeningFallback::Resources : OpeningFallback::Failure,
+                              brand);
         QVERIFY(!redirect->isVisible() && !bar->isVisible() && !hint->isVisible());
         auto *failure =
                 dynamic_cast<ui::ChoiceModal *>(view->findChild<QWidget *>("openingFailure"));
         QVERIFY(failure && failure->isVisible());
         QCOMPARE(failure->descriptionLabel()->text(),
-                 protectedBook ? strings::get("opening.failed_detail")
-                               : strings::get("opening.failed_detail_brand").arg("Tolino"));
+                 resources ? strings::get("opening.resources_detail")
+                         : protectedBook
+                         ? strings::get("opening.failed_detail")
+                         : strings::get("opening.failed_detail_brand").arg("Tolino"));
     }
 }
 

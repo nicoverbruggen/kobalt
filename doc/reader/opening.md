@@ -34,6 +34,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - Kobalt receives an opening only after Nickel accepts it, then reads the EPUB's ZIP entries directly. It checks the publication structure and lets CREngine load its reading sections before displaying the book.
   - Protected content, source access failures and books the engine cannot load still offer fallback to Nickel. A store purchase keeps its existing book identity and uses the same progress, completion and sync integration as before.
   - Direct loading does not turn it into a sideloaded book.
+  - If the device cannot start the profile worker or the worker that reads from Nickel, Kobalt tries again once after half a second. If both attempts fail, the reader can go back or open the book in Nickel. Kobalt does not mark the book as incompatible.
 
 - In Nickel on Kobo and Tolino, the first frame shows the cover or logo together with the caption, progress bar and status. Kobalt checks the book and writes the session marker after that paint. A book already prepared in memory opens with only the centered logo. The loading screen appears if reopening takes longer than 600 ms.
 

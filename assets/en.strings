@@ -1707,6 +1707,7 @@
 "opening.native_brand" = "Letting %1 handle this book";
 "opening.protected" = "This book is protected";
 "opening.failed" = "Couldn't open this book";
+"opening.resources_detail" = "Your device may be too busy to open this book. If a sync is running, let it finish and try again.";
 "opening.failed_detail" = "Kobalt couldn't read this EPUB. You can try opening it in the built-in reader.";
 "opening.failed_detail_brand" = "Kobalt couldn't read this EPUB. You can try opening it in %1's built-in reader.";
 "opening.storage_failed" = "Kobalt can't use its saved data";

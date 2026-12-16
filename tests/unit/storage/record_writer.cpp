@@ -99,18 +99,21 @@ RecordWriter::Write record(Log &log, const std::string &name, bool result = true
         return result;
     };
 }
+
 void checkLaunchFailure()
 {
     using namespace kobalt::storage;
-    rejectedStarts = 5;
+    rejectedStarts = 7;
+    require(!tryStartWriterThread() && !tryStartWriterThread(),
+            "Opening must detect both refused starts without throwing");
     int calls = 0;
     require(!tryRunOnWriterThread([&] { ++calls; }), "Rejected call ran");
     {
         RecordWriter writer;
         require(!writer.tryPost([&] {
-                    ++calls;
-                    return true;
-                }),
+            ++calls;
+            return true;
+        }),
                 "Rejected write was queued");
         require(writer.idle(), "Unstarted writer kept a pending write");
     }
@@ -155,28 +158,32 @@ void checkLaunchFailure()
     RecordWriter writer;
     Gate firstRequest;
     std::atomic_bool blocked{ false };
-    // A first submission races the USB gate. The worker must see the gate
+    // The opening retries after a refused start. The worker must see the gate
     // set by the unstarted drain before it executes the accepted operation.
     std::thread submit([&] {
         firstRequest.awaitEntered();
         firstRequest.release();
+        rejectedStarts = 1;
+        require(!tryStartWriterThread() && tryStartWriterThread(),
+                "The profile worker did not recover on the second opening attempt");
         require(writer.tryPost([&] {
-                    require(onWriterThread(), "Retried write used the submitting thread");
-                    require(blocked.load(), "First operation ran before the export gate was set");
-                    ++calls;
-                    return true;
-                }),
+            require(onWriterThread(), "Retried write used the submitting thread");
+            require(blocked.load(), "First operation ran before the export gate was set");
+            ++calls;
+            return true;
+        }),
                 "Rejected startup could not retry");
     });
     require(!drainWriterThread([&] {
-                firstRequest.wait();
-                blocked = true;
-            }),
+        firstRequest.wait();
+        blocked = true;
+    }),
             "Unstarted drain reported a worker");
     submit.join();
     require(writer.flush() && calls == 1, "Retried startup ran lost or rejected work");
     try {
-        tryRunOnWriterThread([] { throw std::system_error(std::make_error_code(std::errc::io_error)); });
+        tryRunOnWriterThread(
+                [] { throw std::system_error(std::make_error_code(std::errc::io_error)); });
         require(false, "Accepted operation hid its own exception");
     } catch (const std::system_error &error) {
         require(error.code() == std::errc::io_error, "Accepted operation changed its exception");

@@ -199,7 +199,6 @@ void OpeningDialog::showFallback(OpeningFallback state, const QString &readerBra
         prepareControls(qt::object({ { "dark_mode", ui::WidgetTheme::locallyDark(this) } }));
     fallback = true;
     automatic = state == OpeningFallback::Protected || state == OpeningFallback::Remembered;
-    storageFailure = state == OpeningFallback::Storage;
     const bool protectedBook = state == OpeningFallback::Protected;
     hintTimer.stop();
     progress->setVisible(automatic);
@@ -225,7 +224,7 @@ void OpeningDialog::showFallback(OpeningFallback state, const QString &readerBra
         if (failureDialog)
             failureDialog->hide();
     } else {
-        auto *dialog = failure(readerBrand);
+        auto *dialog = failure(state, readerBrand);
         dialog->show();
         dialog->raise();
         dialog->setFocus();
@@ -406,12 +405,15 @@ void OpeningDialog::layoutWidgets()
     ui::setLook(cancel, cancelLook);
 }
 
-ui::ChoiceModal *OpeningDialog::failure(const QString &brand)
+ui::ChoiceModal *OpeningDialog::failure(OpeningFallback state, const QString &brand)
 {
     if (failureDialog)
         return failureDialog;
-    const auto detail = brand.isEmpty() ? strings::get("opening.failed_detail")
-                                        : strings::get("opening.failed_detail_brand").arg(brand);
+    const bool storageFailure = state == OpeningFallback::Storage;
+    const auto detail = state == OpeningFallback::Resources
+            ? strings::get("opening.resources_detail")
+            : brand.isEmpty() ? strings::get("opening.failed_detail")
+                              : strings::get("opening.failed_detail_brand").arg(brand);
     failureDialog = new ui::ChoiceModal(
             this,
             { storageFailure ? strings::get("opening.storage_failed_detail") : detail,

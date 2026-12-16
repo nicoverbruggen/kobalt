@@ -131,6 +131,12 @@ public:
         return *thread;
     }
 
+    bool tryStart()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return start(LaunchFailure::Report);
+    }
+
     bool current()
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -413,6 +419,11 @@ bool RecordWriter::flush(int milliseconds)
 bool RecordWriter::idle() const
 {
     return WriterThread::instance().idle(this);
+}
+
+bool tryStartWriterThread()
+{
+    return WriterThread::instance().tryStart();
 }
 
 void runOnWriterThread(const std::function<void()> &operation)

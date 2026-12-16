@@ -49,6 +49,8 @@ private:
     bool running = false, stopped = false;
 };
 
+// Start the profile worker without queueing work or waiting for the database.
+bool tryStartWriterThread();
 // Runs `operation` on the writer thread and waits for it. On the writer
 // thread itself it runs at once. An exception from `operation` reaches the
 // caller.

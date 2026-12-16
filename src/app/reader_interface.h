@@ -9,7 +9,7 @@ namespace kobalt {
 // The controller owns publication access and loading. Each UI owns the widgets
 // used to show that work, and the viewport it reserves for the book.
 // Storage is a failure caused by saved data that cannot be read or moved aside.
-enum class OpeningFallback { Failure, Protected, Remembered, Storage };
+enum class OpeningFallback { Failure, Protected, Remembered, Storage, Resources };
 
 class ReaderOpeningView
 {

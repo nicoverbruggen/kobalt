@@ -54,7 +54,7 @@ protected:
 private:
     // Most openings never fail. Laying out this card's text before the first
     // paint delayed every loading screen, so it is built on first use.
-    ui::ChoiceModal *failure(const QString &brand);
+    ui::ChoiceModal *failure(OpeningFallback state, const QString &brand);
 
     void scheduleAfterPaint(std::function<void()> callback);
 
@@ -77,7 +77,6 @@ private:
     QLabel *hint = nullptr;
     OpeningRedirect *redirect = nullptr;
     ui::ChoiceModal *failureDialog = nullptr;
-    bool storageFailure = false;
     bool fallback = false, automatic = false;
     std::unique_ptr<WindowPresentation> presentation;
     const bool embedded;

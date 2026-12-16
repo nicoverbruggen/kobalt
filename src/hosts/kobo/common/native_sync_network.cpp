@@ -1,6 +1,7 @@
 #include "native_sync_network.h"
 #include "native_symbol.h"
 #include "native_network_state.h"
+#include "update_wifi.h"
 #include "native_dialog_overlay.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
@@ -25,8 +26,9 @@ NativeSyncNetworkBindings nativeBindings()
     const auto silent =
             symbol<void (*)(QObject *)>("_ZN23WirelessWorkflowManager23connectWirelessSilentlyEv");
     const auto cancel = symbol<void (*)(QObject *)>("_ZN23WirelessWorkflowManager6cancelEv");
-    // Present in firmware 4.46 and 6.0.279225.
-    const auto off = symbol<void (*)(QObject *)>("_ZN15WirelessManager3offEv");
+    // The workflow notifies InternetProvider and, on firmware 6, checks
+    // ForceWifiOn before calling WirelessManager::off().
+    const auto off = symbol<void (*)(QObject *)>("_ZN23WirelessWorkflowManager11turnWifiOffEv");
     if (!instance || !wirelessInstance || !up || !disabled || !connecting || !accessible || !request
         || !silent || !cancel)
         return {};
@@ -64,8 +66,8 @@ NativeSyncNetworkBindings nativeBindings()
             cancel(workflow);
     };
     if (off)
-        result.turnOff = [wireless, off] {
-            if (!wireless)
+        result.turnOff = [workflow, off] {
+            if (!workflow)
                 return;
             // On firmware 4.46, off() runs `killall dhcpcd` and waits for it on
             // this thread before it hands the radio to a worker; a Clara BW
@@ -73,13 +75,19 @@ NativeSyncNetworkBindings nativeBindings()
             // page-turn rule, so the guard reports it. The reader declares the
             // wait at sleep and close.
             mainthread::BlockingOperation wait("wifi-off");
-            off(wireless);
+            off(workflow);
         };
     return result;
 }
 } // namespace
 
-NativeSyncNetwork::NativeSyncNetwork() : NativeSyncNetwork(nativeBindings()) { }
+NativeSyncNetwork::NativeSyncNetwork(std::function<bool()> nickelSyncing,
+                                     std::function<bool()> mayTurnOff)
+    : NativeSyncNetwork(nativeBindings())
+{
+    bindings.nickelSyncing = std::move(nickelSyncing);
+    bindings.mayTurnOff = std::move(mayTurnOff);
+}
 
 bool NativeSyncNetwork::canTurnOff()
 {
@@ -216,16 +224,29 @@ bool NativeSyncNetwork::radioOn() const
     return bindings.radioOn ? bindings.radioOn() : bindings.ready();
 }
 
+bool NativeSyncNetwork::sharedConnection() const
+{
+    // Called after this controller stopped waiting. Without a sync query
+    // we cannot rule out Nickel taking over a silent connection.
+    return preparing() || UpdateWifiUse::active()
+            || (bindings.nickelSyncing ? bindings.nickelSyncing() : turnedOn);
+}
+
 void NativeSyncNetwork::release()
 {
-    if (!std::exchange(turnedOn, false))
+    if (!turnedOn)
         return;
     // A request that is still running would bring the radio back up. Nickel
     // may still be powering the radio for it, before up() reads true, so turn
     // it off whenever such a request was running.
-    const bool running = requested;
+    QPointer<NativeSyncNetwork> guard(this);
     cancel();
-    if (!bindings.turnOff || (!running && !radioOn()))
+    if (!guard)
+        return;
+    const bool starting = std::exchange(cancelledWhileStarting, false);
+    const bool shared = sharedConnection();
+    if (!std::exchange(turnedOn, false) || shared || !bindings.turnOff || (!starting && !radioOn())
+        || (bindings.mayTurnOff && !bindings.mayTurnOff()))
         return;
     diagnostic("kosync-network-released");
     bindings.turnOff();
@@ -237,7 +258,16 @@ void NativeSyncNetwork::cancel()
     finished = {};
     setWaiting(false);
     const bool owned = std::exchange(requested, false);
-    if (owned && workflow && bindings.valid())
-        bindings.cancel();
+    // Cancel affects the entire Nickel workflow, including callers that
+    // joined after this controller started it.
+    if (!owned || !workflow || !bindings.valid())
+        return;
+    if (sharedConnection()) {
+        turnedOn = false;
+        return;
+    }
+    // The coordinator can cancel before it releases the connection.
+    cancelledWhileStarting = turnedOn;
+    bindings.cancel();
 }
 } // namespace kobalt

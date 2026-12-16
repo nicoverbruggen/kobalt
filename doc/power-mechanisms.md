@@ -110,7 +110,7 @@ Kobalt never connects for books that Nickel's sync carries.
 
 ### When Kobalt turns Wi-Fi off
 
-These five rules are the contract.
+Kobalt skips its own Wi-Fi shutdowns during OTA checks and downloads. Nickel does not see the updater's Qt requests as network activity. Each queued update job holds Wi-Fi until the worker finishes, even if its window closes. Confirming an update also protects the connection while the reader closes. Update Now and Retry check connectivity again, since Wi-Fi can go idle while the prompt is open. This blocks Kobalt's idle correction, sleep check, power saver and KOSync shutdown. Nickel's own timeouts still apply.
 
 1. **Wi-Fi that a KOSync sync turned on goes off when that sync ends.** This covers the opening sync, the first sync after wake and a sync while reading. It applies when the sync succeeds, fails, reaches its deadline or is cancelled by Skip, close or sleep. "Turned on" means that Kobalt's silent connection request found the radio off (`WirelessManager::up` false) and asked Nickel for it. A radio that was already on is not Kobalt's, even when Kobalt's request connects it.
 2. **At sleep, the Wi-Fi power saver turns Wi-Fi off at once,** after the sleep sync if KOSync syncs at sleep. Nickel would otherwise do it about 20 seconds after the sleep screen.
@@ -123,7 +123,7 @@ These five rules are the contract.
 `Reader::prepareKosyncNetwork` marks each silent request (`kosyncReleaseWifi`). `Reader::finishKosync` and `Reader::cancelKosync` call `Reader::releaseKosyncWifi`, so every way a sync ends passes through it: success, failure, the sync deadline, Skip, close (`prepareTransition`, the exit flow and the reader's destructor), sleep (`flushKosync`) and wake. It calls `NativeSyncNetwork::release`, which decides whether the Wi-Fi is Kobalt's:
 
 - `NativeSyncNetwork::prepare` records ownership (`turnedOn`) only for a silent request that starts a connection while the radio is off. It does not record it when a connection is already usable, when Nickel is already connecting, in airplane mode or for an interactive request.
-- `release` stops a request that is still running, then calls `WirelessManager::off()` if the radio is on. Ownership ends there, so a second call does nothing.
+- `release` stops a request that is still running, then asks `WirelessWorkflowManager::turnWifiOff()` if the radio is on or a cancelled request may still turn it on. If another controller is waiting, Nickel is syncing or an update needs the connection, Kobalt leaves it to Nickel. Kobalt skips shutdown if it cannot read the onboard settings. Firmware 4 needs an explicit `ForceWifiOn` check. The firmware 6 workflow checks that setting itself. Ownership ends there, so a second call does nothing.
 
 The sleep sync uses only a connection that is already up. If a sync that turned Wi-Fi on is still sending when the device sleeps, the sleep sync waits for it, sends the final position and then releases the Wi-Fi.
 
@@ -146,7 +146,7 @@ It then calls Nickel's `WirelessWorkflowManager::turnWifiOff()`. Nickel does not
 
 Nickel's wake routine calls `WirelessWorkflowManager::connectWirelessSilently()` before it restores stylus warnings and reconnects Bluetooth. Scheduled sync, downloads, the browser, the store and USB recovery also use this function. The firmware 4 reader skips only a verified wake request.
 
-On 4.45.23697, 4.45.23792 and 4.46.23836 the return address is 0x76 bytes past `Nickel3Application::qt_metacast`. The adapter verifies the calls to the wireless and stylus managers around the hooked import. If the hook is missing or the calls differ, all requests pass through. Standalone Mode keeps its separate Library policy.
+On 4.38.23852, 4.45.23697, 4.45.23792, 4.46.23836 and 4.46.23852 the return address is 0x76 bytes past `Nickel3Application::qt_metacast`. The adapter verifies the calls to the wireless and stylus managers around the hooked import. If the hook is missing or the calls differ, all requests pass through. Standalone Mode keeps its separate Library policy.
 
 The reader skips a verified reconnect and logs `wifi-power-saver` with `moment` set to `nickel-connection` only under these conditions.
 
@@ -163,16 +163,19 @@ Kobalt's own silent requests resolve `connectWirelessSilently()` with `dlsym` an
 - Firmware 4.46: `killall dhcpcd`, waited for on the calling thread.
 - Firmware 6.0: `killall dhcpcd-dbus`, `killall dhcpcd`, `wpa_cli terminate` and `killall wpa_supplicant`, each waited for.
 
-Nickel has no call that does the whole shutdown on a worker. Kobalt keeps the shutdown on Nickel's thread and measures the wait.
+Firmware 6.1 also makes four system calls on the calling thread before it asks the wireless enabler to switch off. Kobalt keeps the shutdown on Nickel's thread and measures the wait.
 
 ### Nickel's own Wi-Fi timeouts
 
-Kobalt's choices exist because of these. From firmware 4.46.23836 and 6.0.279225:
+The following paths are present in firmware 4.38.23852, 4.46.23836, 4.46.23852, 6.0.279225 and 6.1.286258.
 
-- **Wake.** Nickel turns Wi-Fi on a few seconds after every wake (see rule 5).
-- **Sleep.** On firmware 4.46.23836, `N3PowerWorkflowManager::handleSleep` starts a 20-second timer only if `WirelessManager::up()` is true. The flag is set before the initial scan completes. When the timer fires, `attemptToKill()` checks that the sleep view is visible and requests permission to shut the radios down. A veto restarts Nickel's timer.
-- **Late Wi-Fi activation.** On firmware 4, Kobalt listens for Wi-Fi turning on during sleep. It gives each new activation 20 seconds, then asks Nickel to run that same permission check once. It skips the request if the sleep view is gone, storage is unavailable, a connection or sync is in progress, Bluetooth is on or unknown, or the developer setting keeps Wi-Fi on. Kobalt does not retry a skipped check. Nickel owns retries after a veto. The fallback needs the native signals and functions and runs independently of the reading idle correction.
-- **Firmware 6.** `WifiWatchdog` turns Wi-Fi off when there has been no network activity for 2 minutes. It checks on Nickel's 10-second battery poll.
+- **Wake.** On firmware 4, Nickel requests a silent connection after wake (see rule 5).
+- **Sleep.** `N3PowerWorkflowManager::handleSleep` starts a 20-second timer only if `WirelessManager::up()` is true. The flag is set before the initial scan completes. When the timer fires, Nickel checks that the sleep view is visible and requests permission. Firmware 4 uses `attemptToKill()` for both radios. Firmware 6 uses `attemptToKillWifi()` for Wi-Fi and handles Bluetooth separately. A veto restarts Nickel's timer.
+- On firmware 4, if Wi-Fi turns on during sleep, Kobalt waits 20 seconds before asking Nickel for the same permission check. If Nickel is syncing at the deadline or when Bluetooth replies, Kobalt listens for `SyncManagerBase::finished()` and checks once more. Wake, radio shutdown, Bluetooth activation or Nickel's own permission check cancels the pending retry. Kobalt adds no polling timer.
+- Each attempt requires a visible sleep screen, available storage, no connection setup, sync or OTA job, confirmed Bluetooth off and no developer override. Kobalt asks Nickel for permission at most once per activation. Nickel owns retries after a veto. This fallback runs independently of the reading idle correction.
+- **Scheduled sync.** On both firmware generations, `PeriodicSyncScheduler::finishSync()` schedules the next sync and asks the wireless workflow to turn Wi-Fi off if the sleep screen is still visible. Other syncs do not necessarily pass through this scheduler.
+- **Standalone Mode.** While the Library holds silent connections off, both adapters decline `PeriodicSyncScheduler::preconditionsCheck()` so Nickel schedules another attempt. The scheduler sets its suspend veto before it requests Wi-Fi and clears it in `finishSync()`. Suppressing only the connection could leave the veto set indefinitely. If either hook is missing, Kobalt leaves both decisions to Nickel. The regular reader does not defer scheduled sync.
+- **Firmware 6.** `WifiWatchdog` checks for 2 minutes without network activity on Nickel's 10-second battery poll. `BluetoothWatchdog` has a separate 15-minute timeout. `WifiWatchdog::syncFinished()` stops its 30-minute sync timer. It does not itself switch off Wi-Fi. Kobalt leaves the two idle timers to Nickel.
 - **Firmware 4.** `WirelessWatchdog` needs 2 minutes without network activity and also 15 minutes since the last `BluetoothHeartbeatEvent`. Nickel sends that event when its Bluetooth manager starts and when its own reader opens a book, whether Bluetooth is on or not. So Wi-Fi can stay on for about 15 minutes after start-up or after a book opened in Nickel's reader. Opening a book in Kobalt sends no such event.
 - On [supported firmware 4 builds](validation/kobo.md#pewter-the-fake-nickel), Kobalt can retry Nickel's idle check while a book is open. It requires two minutes of Wi-Fi inactivity, no connection setup or sync, and confirmation that Bluetooth is off. A touch in the last second defers the retry to another battery update. Kobalt checks again after the Bluetooth reply. It adds no timer. On Libra 2 firmware 4.38.23852 the battery callback checks both idle times itself. Both paths preserve Nickel's shutdown permissions.
 - `MaxWifiTimeout` in Nickel's settings is a connection timeout, not an idle timeout.

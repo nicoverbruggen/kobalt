@@ -35,13 +35,13 @@ class SleepWifi final : public QObject
 public:
     struct Bindings
     {
-        std::function<bool()> wifiUp;
+        std::function<bool()> wifiUp, nickelSyncing;
         std::function<const char *()> blocker;
         std::function<void(QObject *, std::function<void(BluetoothPower)>)> bluetooth;
         std::function<void()> attempt;
     };
 
-    SleepWifi(QObject *owner, Bindings bindings);
+    SleepWifi(QObject *owner, QObject *syncManager, Bindings bindings);
 
 public slots:
     void sleep();
@@ -50,13 +50,16 @@ public slots:
     void cancel();
     void bluetoothChanged(bool on);
 
+private slots:
+    void syncFinished();
+
 private:
-    void check();
-    bool ready() const;
+    void check(bool mayDefer);
+    bool ready(bool mayDefer);
     Bindings api;
     QTimer timer;
     quint64 generation = 0;
-    bool asleep = false, enabled = false;
+    bool asleep = false, enabled = false, waitingForSync = false;
 };
 
 void watchSleepWifi(QObject *owner);

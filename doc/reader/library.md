@@ -86,7 +86,7 @@ The library is the starting screen on Android and in the desktop app.
 
 - Books open straight from their files. The reader's arrow reads Library and returns there. Closing a book shows the library at once, with one clean refresh, while the book finishes saving. A book chosen meanwhile opens when that ends, and the closed book's progress appears on its cover then. Exit Kobalt, in the library's More menu, returns to the Kobalt tab.
 
-- While the library is open, also with a book open from it, Nickel does not connect to Wi-Fi in the background. Nickel usually connects after every wake and for image downloads, and it can sync on that connection. Kobalt's own connections still work, such as KOSync and a page that opens in the browser. Exit Kobalt ends the hold.
+- On supported firmware, the open Library holds Nickel's silent Wi-Fi connections off, including while you read a Library book. It lets Nickel reschedule automatic sync before Nickel starts waiting for a connection. If either firmware hook is unavailable, Nickel keeps its usual behavior. Nickel usually connects after every wake and for image downloads, and it can sync on that connection. Kobalt's own connections still work, such as KOSync and a page that opens in the browser. Exit Kobalt ends the hold.
 
 - Kobalt names each book by Nickel's ContentID, a literal `file://` path. Settings, positions, highlights and statistics are therefore the same in both modes.
 

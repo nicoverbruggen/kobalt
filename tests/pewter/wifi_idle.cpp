@@ -2,6 +2,7 @@
 #include "hosts/kobo/nickel-fixes/wifi-idle/nickelfix/connectivity/heartbeat_scope.h"
 #include "hosts/kobo/common/nickelfix.h"
 #include "hosts/kobo/common/standby_input.h"
+#include "hosts/kobo/common/update_wifi.h"
 #include "hosts/kobo/nickel-qt5/sleep_wifi.h"
 #include "platform/api/reader_host_services.h"
 #include "support/main_thread.h"
@@ -9,6 +10,7 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
+#include <QTimeLine>
 #include <QTimerEvent>
 #include <cstdio>
 #include <cstdlib>
@@ -161,12 +163,13 @@ static void wakeReconnect()
 static void lateSleepWifi()
 {
     using nickel_qt5::SleepWifi;
-    bool up = false;
+    bool up = false, syncing = false;
     const char *blocker = nullptr;
     int queries = 0, attempts = 0;
     std::function<void(BluetoothPower)> reply;
     SleepWifi::Bindings api;
     api.wifiUp = [&] { return up; };
+    api.nickelSyncing = [&] { return syncing; };
     api.blocker = [&] { return blocker; };
     api.bluetooth = [&](QObject *, std::function<void(BluetoothPower)> answer) {
         ++queries;
@@ -174,7 +177,13 @@ static void lateSleepWifi()
     };
     // Simulate a permission veto. Wi-Fi stays up and Nickel owns its retry.
     api.attempt = [&] { ++attempts; };
-    SleepWifi watch(nullptr, api);
+    // QTimeLine has Nickel's finished() signal. Emit it without running a timer.
+    QTimeLine sync;
+    SleepWifi watch(nullptr, &sync, api);
+    const auto finish = [&] {
+        check(QMetaObject::invokeMethod(&sync, "finished"), "missing sync finish signal");
+        QCoreApplication::sendPostedEvents(&watch, QEvent::MetaCall);
+    };
     auto *timer = watch.findChild<QTimer *>();
     check(timer && timer->isSingleShot(), "sleep fallback needs a single-shot timer");
     const auto enable = [&] {
@@ -212,10 +221,57 @@ static void lateSleepWifi()
     check(!timer->isActive(), "Nickel's own permission check supersedes the fallback");
     disable();
     enable();
-    blocker = "nickel-sync";
+    syncing = true;
     expire();
     check(queries == 0, "sync must prevent even the Bluetooth query");
-    blocker = nullptr;
+    QMetaObject::invokeMethod(&sync, "finished");
+    syncing = false;
+    finish();
+    check(queries == 1 && !timer->isActive(), "sync completion must retry once without polling");
+    reply(BluetoothPower::Off);
+    finish();
+    check(attempts == 1 && queries == 1, "Nickel owns any retry after its permission check");
+    attempts = 0;
+    for (int change = 0; change < 7; ++change) {
+        disable();
+        watch.sleep();
+        enable();
+        syncing = true;
+        expire();
+        syncing = false;
+        if (change == 0)
+            watch.wake();
+        if (change == 1)
+            disable();
+        if (change == 2)
+            watch.cancel();
+        if (change == 3)
+            watch.bluetoothChanged(true);
+        if (change == 4)
+            watch.sleep();
+        if (change == 5)
+            blocker = "connecting";
+        if (change == 6)
+            syncing = true;
+        finish();
+        syncing = false;
+        blocker = nullptr;
+        finish();
+        check(queries == 1, "a cancelled or blocked retry must not run again");
+    }
+    disable();
+    enable();
+    expire();
+    syncing = true;
+    reply(BluetoothPower::Off);
+    syncing = false;
+    finish();
+    check(queries == 3 && !attempts, "retry must get fresh Bluetooth state after a late sync");
+    {
+        UpdateWifiUse update;
+        reply(BluetoothPower::Off);
+        check(!attempts, "an update during the retry must keep Wi-Fi on");
+    }
     for (auto power : { BluetoothPower::On, BluetoothPower::Unknown }) {
         disable();
         enable();
@@ -458,6 +514,21 @@ int main(int argc, char **argv)
         auto late = std::move(w->answer);
         w.reset();
         late(BluetoothPower::Off);
+    }
+    {
+        WirelessWatchdog w;
+        w.now += 120000;
+        w.fix->evaluate();
+        {
+            UpdateWifiUse update;
+            w.reply(BluetoothPower::Off);
+            w.fix->evaluate();
+            check(w.wifi && !w.attempts && w.queries == 1,
+                  "a queued update must block pending and new idle retries");
+        }
+        w.fix->evaluate();
+        w.reply(BluetoothPower::Off);
+        check(!w.wifi && w.attempts == 1, "idle correction resumes after the update");
     }
     interruptedShutdown();
     wakeReconnect();

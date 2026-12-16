@@ -1,6 +1,7 @@
 #include "native_wifi_power.h"
 #include "browser_handoff.h"
 #include "native_sync_network.h"
+#include "update_wifi.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
@@ -15,7 +16,7 @@ namespace kobalt {
 void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindings,
                          const char *reason, std::function<void(bool)> done)
 {
-    if (!bindings.valid() || !bindings.wifiOn() || bindings.busy()) {
+    if (!bindings.valid() || UpdateWifiUse::active() || !bindings.wifiOn() || bindings.busy()) {
         done(false);
         return;
     }
@@ -27,7 +28,8 @@ void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindin
         if (!guard || std::exchange(*answered, true))
             return;
         // Wi-Fi or Nickel's sync may have changed while the query ran.
-        if (power != BluetoothPower::Off || !bindings.wifiOn() || bindings.busy()) {
+        if (power != BluetoothPower::Off || UpdateWifiUse::active() || !bindings.wifiOn()
+            || bindings.busy()) {
             diagnostic("wifi-power-saver-kept", qt::object({ { "bluetooth", int(power) } }));
             done(false);
             return;

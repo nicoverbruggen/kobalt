@@ -5,6 +5,7 @@
 #include "hosts/kobo/common/native_symbol.h"
 #include "support/qt_compat.h"
 #include "hooks.h"
+#include "periodic_sync.h"
 #include "hosts/kobo/common/native_tile_cover.h"
 #include "hosts/kobo/common/standby_diagnostics.h"
 #include "hosts/kobo/common/startup_recovery.h"
@@ -478,6 +479,7 @@ public:
             return;
         }
         CoordinatorBindings bindings{ readerAvailable };
+        bindings.holdLibraryWifi = holdLibraryWifi;
         bindings.automaticBookOpening = alternativeEnabled;
         // The setting shows only where the mode can run.
         if (kobalt::standalone::supported()) {

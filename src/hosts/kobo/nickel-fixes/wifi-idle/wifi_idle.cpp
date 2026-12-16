@@ -33,6 +33,7 @@
 #include "hosts/kobo/common/native_ui.h"
 #include "hosts/kobo/common/native_sync_network.h"
 #include "hosts/kobo/common/standby_input.h"
+#include "hosts/kobo/common/update_wifi.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -95,7 +96,9 @@ bool WifiIdleCorrection::mayCorrect()
         return false;
     // A visible reader can be idle. Check again after the Bluetooth reply
     // so a tap during the query defers the retry to another battery update.
-    if (state.blocker.isEmpty() && !standbyTouchQuiet())
+    if (UpdateWifiUse::active())
+        state.blocker = QStringLiteral("ota");
+    else if (state.blocker.isEmpty() && !standbyTouchQuiet())
         state.blocker = QStringLiteral("recent-touch");
     // Log threshold crossings and changes of blocker, never the ticking ages alone.
     if (!havePrevious || previous.blocker != state.blocker

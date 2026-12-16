@@ -3,6 +3,7 @@
 #ifdef KOBALT_PACKAGE_READER
 #  include "hosts/kobo/update/transaction.h"
 #  include "native_lifecycle.h"
+#  include "update_wifi.h"
 #  include <QRunnable>
 #  include <QThreadPool>
 #endif
@@ -311,6 +312,7 @@ struct ReaderEnvironment
     {
         struct Job final : QRunnable
         {
+            UpdateWifiUse wifi;
             std::function<void()> work;
 
             void run() override { work(); }

@@ -64,6 +64,7 @@ struct CoordinatorBindings
     // -1 clears the in-memory benchmark choice; 0 and 1 select a reader.
     bool (*setBenchmarkReader)(int) = nullptr;
     void (*configureWifiPower)(ReaderHostServices &) = nullptr;
+    void (*holdLibraryWifi)(QObject *, std::function<bool(quintptr)>) = nullptr;
 };
 
 // Called by Nickel's Home key filter before it clears native navigation.

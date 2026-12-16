@@ -141,7 +141,7 @@ public:
     {
         bar->reset();
         bar->setVisible(!failed);
-        setMessage(canRetry ? strings::get("about.update_download_failed") : text);
+        setMessage(text);
         closeButton->setText(strings::get(canRetry ? "about.cancel_update" : "about.update_close"));
         ui::setModalActionPrimary(closeButton, !canRetry);
         retryButton->setVisible(canRetry);

@@ -1287,14 +1287,12 @@ void ReaderCoordinator::openLibrary()
     library = new LibrarySession(environment_.paths, environment_.fonts(),
                                  environment_.placeholderFamily(), services,
                                  QStringLiteral("/mnt/onboard"));
-    // Nickel connects to Wi-Fi silently after every wake and may sync on that
-    // connection. Kobalt's Library has no use for either. KOSync still
-    // connects: nativeWifiHeldOff() lets it through. Nickel's browser marks the
-    // book's reader window, not the Library, so the decision checks the book.
-    // This does not depend on the Wi-Fi power saver setting.
-    holdNativeWifiOff(library, [this](quintptr) {
-        return !(library && library->reading() && BrowserHandoff::activeFor(library->reader()));
-    });
+    // The adapter must be able to defer periodic sync before suppressing
+    // silent requests. Nickel's browser can also open over the book.
+    if (bindings_.holdLibraryWifi)
+        bindings_.holdLibraryWifi(library, [this](quintptr) {
+            return !(library && library->reading() && BrowserHandoff::activeFor(library->reader()));
+        });
     connect(library, &LibrarySession::booksChanged, this, [this] { homeSleep->refreshBook(); });
     connect(library, &LibrarySession::exited, this, [this] { closeLibrary(); });
     // Outside a book, the sleep and power-off screen follows the Library's last

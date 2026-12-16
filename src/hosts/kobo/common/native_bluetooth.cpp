@@ -32,8 +32,12 @@ QString bluetoothServiceName()
 
 BluetoothPower adapterPower(const QDBusPendingReply<QDBusVariant> &reply)
 {
-    if (!reply.isError())
-        return reply.value().variant().toBool() ? BluetoothPower::On : BluetoothPower::Off;
+    if (!reply.isError()) {
+        const auto value = reply.value().variant();
+        if (value.userType() != QMetaType::Bool)
+            return BluetoothPower::Unknown;
+        return value.toBool() ? BluetoothPower::On : BluetoothPower::Off;
+    }
     // A stopped stack or a missing adapter cannot be powered. A timeout
     // or another error leaves the state unknown.
     const auto type = reply.error().type();

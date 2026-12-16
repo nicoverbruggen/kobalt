@@ -1,5 +1,6 @@
 #include "hosts/kobo/common/native_sync_network.h"
 #include "hosts/kobo/common/native_wifi_power.h"
+#include "hosts/kobo/common/update_wifi.h"
 #include "support/main_thread.h"
 #include "support/diagnostics.h"
 #include "hosts/kobo/common/window_presentation.h"
@@ -348,11 +349,24 @@ static void wifiPowerSaver()
             "an unanswered Bluetooth query keeps Wi-Fi on after the deadline");
     answer(BluetoothPower::Off);
     require(replies == 7 && turnedOff == 1, "a late Bluetooth answer is ignored");
+    save();
+    {
+        kobalt::UpdateWifiUse check;
+        {
+            kobalt::UpdateWifiUse download;
+            answer(BluetoothPower::Off);
+            require(!result && wifi, "an OTA starting during the Bluetooth query keeps Wi-Fi on");
+        }
+        const auto before = queries;
+        save();
+        require(queries == before && !result, "overlapping updates keep the saver inactive");
+    }
+    require(!kobalt::UpdateWifiUse::active(), "the last update releases Wi-Fi");
     auto *request = new QObject;
     bindings.turnOff = [&] { delete request; };
     kobalt::saveNativeWifiPower(request, bindings, "wifi-off at sleep", [&](bool) { ++replies; });
     answer(BluetoothPower::Off);
-    require(replies == 7, "shutdown that deletes the request must not call its completion");
+    require(replies == 9, "shutdown that deletes the request must not call its completion");
     kobalt::mainthread::setViolationHandler({});
 }
 
@@ -450,6 +464,7 @@ int main(int argc, char **argv)
     bindings.workflow = &workflow;
     bindings.ready = [&] { return ready; };
     bindings.disabled = [&] { return disabled; };
+    bindings.nickelSyncing = [] { return false; };
     bindings.connecting = [&] { return connecting; };
     bindings.request = [&](bool showUi) {
         ++requests;
@@ -554,6 +569,17 @@ int main(int argc, char **argv)
         owned.release();
         require(turnedOff == 1, "a connection the user asked for stays on");
         ready = false;
+        owned.prepare(false, done);
+        ready = true;
+        connecting = false;
+        emit workflow.internetIsAccessible();
+        {
+            kobalt::UpdateWifiUse update;
+            owned.release();
+        }
+        owned.release();
+        require(turnedOff == 1 && ready, "a shared OTA connection outlives KOSync release");
+        ready = false;
         kobalt::NativeSyncNetwork without(bindings);
         without.prepare(false, done);
         ready = true;
@@ -622,6 +648,55 @@ int main(int argc, char **argv)
         emit workflow.internetIsAccessible();
         radioNetwork.release();
         require(turnedOff == 4 && radio, "an interactive request leaves the radio on");
+        radio = ready = false;
+        radioNetwork.prepare(false, done);
+        radioNetwork.cancel();
+        radioNetwork.release();
+        require(turnedOff == 5, "Skip can cancel before release while the radio is starting");
+        const int beforeSharing = cancelled;
+        radioNetwork.prepare(false, done);
+        kobalt::NativeSyncNetwork update(bindings);
+        update.prepare(true, done);
+        radioNetwork.cancel();
+        radioNetwork.release();
+        require(turnedOff == 5 && cancelled == beforeSharing && connecting,
+                "an update waiting for the same connection survives cancellation");
+        ready = radio = true;
+        connecting = false;
+        emit workflow.internetIsAccessible();
+        require(result && !kobalt::NativeSyncNetwork::preparing(), "the update connects");
+        bool syncing = false;
+        releasing.nickelSyncing = [&] { return syncing; };
+        kobalt::NativeSyncNetwork shared(releasing);
+        ready = radio = false;
+        shared.prepare(false, done);
+        ready = radio = true;
+        connecting = false;
+        emit workflow.internetIsAccessible();
+        syncing = true;
+        shared.release();
+        syncing = false;
+        shared.release();
+        require(turnedOff == 5 && radio, "Nickel's sync takes over the connection");
+        releasing.mayTurnOff = [] { return false; };
+        kobalt::NativeSyncNetwork forced(releasing);
+        ready = radio = false;
+        forced.prepare(false, done);
+        ready = radio = true;
+        connecting = false;
+        emit workflow.internetIsAccessible();
+        forced.release();
+        require(turnedOff == 5 && radio, "release respects a shutdown veto after connecting");
+        releasing.mayTurnOff = {};
+        releasing.nickelSyncing = {};
+        kobalt::NativeSyncNetwork unknown(releasing);
+        ready = radio = false;
+        unknown.prepare(false, done);
+        ready = radio = true;
+        connecting = false;
+        emit workflow.internetIsAccessible();
+        unknown.release();
+        require(turnedOff == 5 && radio, "a missing sync query leaves shutdown to Nickel");
         ready = connecting = false;
         replies = savedReplies;
         requests = savedRequests;

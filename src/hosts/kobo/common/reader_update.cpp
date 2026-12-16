@@ -1,6 +1,7 @@
 #ifdef KOBALT_PACKAGE_READER
 #  include "reader_coordinator.h"
 #  include "native_lifecycle.h"
+#  include "native_progress.h"
 #  include "reader_environment.h"
 #  include "app/reader_window.h"
 #  include "library_session.h"
@@ -9,8 +10,10 @@
 #  include "support/qt_compat.h"
 #  include "support/strings.h"
 #  include "update_window.h"
+#  include "update_wifi.h"
 #  include <QGuiApplication>
 #  include <QScreen>
+#  include <memory>
 #  include <utility>
 
 namespace kobalt::nickel {
@@ -20,7 +23,7 @@ CheckForUpdate ReaderCoordinator::updateCheck()
         return {};
     return [this](UpdateChannel channel, UpdateCheckMode mode, UpdateOffer offer) {
         const auto epoch = generation;
-        auto *network = new NativeSyncNetwork;
+        auto *network = new NativeSyncNetwork(NativeProgress::syncQuery());
         network->setParent(run.reader);
         auto ready = [this, network, epoch, offer, channel](bool connected) {
             network->deleteLater();
@@ -127,7 +130,9 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
         return;
     updating = true;
     updateSaveFailed = false;
-    disposeForTransition([this, receipt, channel] {
+    // Closing the book can release a silent KOSync connection before
+    // the download job takes it over.
+    disposeForTransition([this, receipt, channel, wifi = std::make_shared<UpdateWifiUse>()] {
         if (updateSaveFailed || lifecycle->blocked()) {
             updating = false;
             pendingNotice = { strings::get("about.check_update"),
@@ -143,9 +148,13 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
         window->show();
         window->raise();
         connect(window, &QDialog::finished, this, [this] { updating = false; });
-        window->retry = [this, window, receipt, channel] {
+        const auto download = [this, window, receipt, channel](bool connected) {
             if (lifecycle->blocked() || lifecycle->draining) {
                 window->finish(strings::get("about.update_cancelled"), true);
+                return;
+            }
+            if (!connected) {
+                window->finish(strings::get("about.update_wifi_failed"), true, true);
                 return;
             }
             environment_.updatePackage(
@@ -157,7 +166,9 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
                             return;
                         }
 
-                        const auto message = result.state == update::State::Current
+                        const auto message = result.retryDownload
+                                ? strings::get("about.update_download_failed")
+                                : result.state == update::State::Current
                                 ? strings::get("about.update_current")
                                 : result.detail.isEmpty() ? strings::get("about.update_failed")
                                                           : result.detail;
@@ -167,6 +178,21 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
                         window->progress(phase, percent);
                     },
                     channel);
+        };
+        window->retry = [this, window, download] {
+            if (lifecycle->blocked() || lifecycle->draining) {
+                download(false);
+                return;
+            }
+            // The offer or Retry can stay open past the idle timeout.
+            // Reconnect silently behind the modal window, respecting
+            // airplane mode. Only a confirmed download can do this.
+            auto *network = new NativeSyncNetwork(NativeProgress::syncQuery());
+            network->setParent(window);
+            network->prepare(false, [network, download](bool connected) {
+                network->deleteLater();
+                download(connected);
+            });
         };
         window->retry();
     });

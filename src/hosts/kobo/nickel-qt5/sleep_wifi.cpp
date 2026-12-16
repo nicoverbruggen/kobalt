@@ -4,12 +4,14 @@
 #include "hosts/kobo/common/native_sync_network.h"
 #include "hosts/kobo/common/native_ui.h"
 #include "hosts/kobo/common/reader_host_services.h"
+#include "hosts/kobo/common/update_wifi.h"
 #include "hosts/kobo/nickel-fixes/wifi-idle/nickelfix/sync/code_signature.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "sync/kosync.h"
 #include <QPointer>
 #include <QSettings>
+#include <memory>
 #include <utility>
 
 namespace kobalt::nickel_qt5 {
@@ -28,7 +30,7 @@ bool forceWifiOn()
 
 quintptr wakeReconnectReturn()
 {
-    // On 4.45.23697, 4.45.23792 and 4.46.23836 the unnamed wake callback
+    // On the 4.38, 4.45 and 4.46 builds in power-mechanisms.md the wake callback
     // follows qt_metacast. Verify the surrounding calls and the hooked import
     // before using the return address. Other layouts keep Nickel's reconnect.
     const auto anchor = symbol<void *>("_ZN18Nickel3Application11qt_metacastEPKc");
@@ -74,6 +76,12 @@ void WifiPowerRequest::start(NativeWifiPowerBindings api, WifiPowerMoment moment
 
 void configureWifiPower(ReaderHostServices &services)
 {
+    // This workflow does not check the developer override on firmware 4.
+    services.integrations.syncNetwork = [syncing = services.integrations.nickelSyncing] {
+        return std::make_unique<NativeSyncNetwork>(syncing, [] {
+            return NativeLifecycle::onboardSettingsAvailable() && !forceWifiOn();
+        });
+    };
     if (services.hardware.brand != ReaderBrand::Kobo || !services.integrations.nickelSyncing)
         return;
     const auto wireless = symbol<QObject *(*)()>("_ZN15WirelessManager14sharedInstanceEv");
@@ -132,17 +140,20 @@ void configureWifiPower(ReaderHostServices &services)
     }
 }
 
-SleepWifi::SleepWifi(QObject *owner, Bindings bindings)
+SleepWifi::SleepWifi(QObject *owner, QObject *syncManager, Bindings bindings)
     : QObject(owner), api(std::move(bindings)), timer(this)
 {
     timer.setSingleShot(true);
     timer.setTimerType(Qt::PreciseTimer);
-    connect(&timer, &QTimer::timeout, this, &SleepWifi::check);
+    connect(&timer, &QTimer::timeout, this, [this] { check(true); });
+    // Let Nickel finish updating isSyncing() before checking the radio again.
+    connect(syncManager, SIGNAL(finished()), this, SLOT(syncFinished()), Qt::QueuedConnection);
 }
 
 void SleepWifi::cancel()
 {
     timer.stop();
+    waitingForSync = false;
     ++generation;
 }
 
@@ -177,14 +188,33 @@ void SleepWifi::bluetoothChanged(bool on)
 {
     // Discard a pending off reply. A timer that hasn't fired yet can still
     // ask for the current state when its 20 seconds are up.
-    if (on)
+    if (on) {
+        waitingForSync = false;
         ++generation;
+    }
 }
 
-bool SleepWifi::ready() const
+void SleepWifi::syncFinished()
+{
+    // Only the activation that missed its deadline earns a retry. Consume it
+    // before querying Bluetooth so duplicate signals cannot start another.
+    if (std::exchange(waitingForSync, false))
+        check(false);
+}
+
+bool SleepWifi::ready(bool mayDefer)
 {
     if (!asleep || !enabled || !api.wifiUp())
         return false;
+    if (UpdateWifiUse::active()) {
+        retained("ota");
+        return false;
+    }
+    if (api.nickelSyncing()) {
+        waitingForSync = mayDefer;
+        retained("nickel-sync");
+        return false;
+    }
     if (const char *reason = api.blocker()) {
         retained(reason);
         return false;
@@ -192,14 +222,14 @@ bool SleepWifi::ready() const
     return true;
 }
 
-void SleepWifi::check()
+void SleepWifi::check(bool mayDefer)
 {
-    if (!ready())
+    if (!ready(mayDefer))
         return;
     const auto request = generation;
     QPointer<SleepWifi> guard(this);
-    api.bluetooth(this, [guard, request](BluetoothPower power) {
-        if (!guard || guard->generation != request || !guard->ready())
+    api.bluetooth(this, [guard, request, mayDefer](BluetoothPower power) {
+        if (!guard || guard->generation != request || !guard->ready(mayDefer))
             return;
         if (power != BluetoothPower::Off) {
             retained(power == BluetoothPower::On ? "bluetooth-on" : "bluetooth-unknown");
@@ -240,6 +270,7 @@ void watchSleepWifi(QObject *owner)
 
     SleepWifi::Bindings api;
     api.wifiUp = [radio, up] { return radio && up(radio); };
+    api.nickelSyncing = [syncManager, syncing] { return syncManager && syncing(syncManager); };
     api.blocker = [=]() -> const char * {
         if (!power || !manager || !syncManager || !adapter
             || !NativeLifecycle::onboardSettingsAvailable() || !NativeLifecycle::deviceSleeping()
@@ -247,8 +278,6 @@ void watchSleepWifi(QObject *owner)
             return "sleep-unavailable";
         if (connecting(manager) || NativeSyncNetwork::preparing())
             return "connecting";
-        if (syncing(syncManager))
-            return "nickel-sync";
         if (kosync::networkInUse(0))
             return "kosync";
         return nullptr;
@@ -266,7 +295,7 @@ void watchSleepWifi(QObject *owner)
         mainthread::BlockingOperation wait("nickel-sleep-wifi");
         attempt(power);
     };
-    auto *watch = new SleepWifi(owner, std::move(api));
+    auto *watch = new SleepWifi(owner, syncManager, std::move(api));
     if (!QObject::connect(power, SIGNAL(aboutToSleep()), watch, SLOT(sleep()))
         || !QObject::connect(power, SIGNAL(resumingFromSleep()), watch, SLOT(wake()))
         || !QObject::connect(power, SIGNAL(aboutToKillWifiOnSleep(PermissionRequest *)), watch,

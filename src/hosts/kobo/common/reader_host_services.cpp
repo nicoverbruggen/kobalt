@@ -298,9 +298,12 @@ ReaderHostServices readerHostServices()
     result.integrations.keyboard = [](QWidget *parent, QWidget *editor) {
         return std::make_unique<Keyboard>(parent, editor);
     };
-    result.integrations.syncNetwork = [] { return std::make_unique<NativeSyncNetwork>(); };
-    result.integrations.kosyncSleepWake = result.integrations.kosyncWifiControl = true;
     result.integrations.nickelSyncing = NativeProgress::syncQuery();
+    result.integrations.syncNetwork = [syncing = result.integrations.nickelSyncing] {
+        return std::make_unique<NativeSyncNetwork>(syncing,
+                                                   NativeLifecycle::onboardSettingsAvailable);
+    };
+    result.integrations.kosyncSleepWake = result.integrations.kosyncWifiControl = true;
     if (auto radios = nativeRadios(result.integrations.nickelSyncing); radios.capabilities.wifi) {
         result.hardware.radios = [capabilities = radios.capabilities] { return capabilities; };
         result.hardware.setWifi = std::move(radios.setWifi);

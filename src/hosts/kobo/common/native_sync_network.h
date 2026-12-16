@@ -16,6 +16,8 @@ struct NativeSyncNetworkBindings
     // ready connection counts as on.
     std::function<bool()> radioOn;
     std::function<bool()> inputPending;
+    std::function<bool()> nickelSyncing;
+    std::function<bool()> mayTurnOff;
     std::function<void(bool)> request;
     std::function<void()> cancel;
     // Optional. Without it, Nickel's own idle timeout turns Wi-Fi off.
@@ -28,7 +30,8 @@ class NativeSyncNetwork final : public QObject, public SyncNetwork
 {
     Q_OBJECT
 public:
-    NativeSyncNetwork();
+    explicit NativeSyncNetwork(std::function<bool()> nickelSyncing,
+                               std::function<bool()> mayTurnOff = {});
     using Clock = std::chrono::steady_clock;
     explicit NativeSyncNetwork(NativeSyncNetworkBindings bindings,
                                std::function<Clock::time_point()> now = Clock::now);
@@ -52,6 +55,7 @@ private slots:
 private:
     void finish(bool ready);
     bool radioOn() const;
+    bool sharedConnection() const;
     void setWaiting(bool value);
     NativeSyncNetworkBindings bindings;
     QPointer<QObject> workflow;
@@ -65,5 +69,6 @@ private:
     // A silent request of this controller found the radio off. Wi-Fi is then
     // Kobalt's to turn off, whether the connection came up or not.
     bool turnedOn = false;
+    bool cancelledWhileStarting = false;
 };
 } // namespace kobalt

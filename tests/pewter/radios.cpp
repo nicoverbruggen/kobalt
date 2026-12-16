@@ -1,4 +1,5 @@
 #include "hosts/kobo/common/native_radios.h"
+#include "hosts/kobo/common/native_wifi_power.h"
 #include "support/main_thread.h"
 #include <QCoreApplication>
 #include <QObject>
@@ -6,8 +7,13 @@
 #include <cstdio>
 #include <cstdlib>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#  include "hosts/kobo/nickel-qt6/periodic_sync.h"
 #  include <QSharedPointer>
 #  include <memory>
+namespace adapter = kobalt::nickel_qt6;
+#else
+#  include "hosts/kobo/nickel-qt5/periodic_sync.h"
+namespace adapter = kobalt::nickel_qt5;
 #endif
 
 // Fake Nickel radio classes under the names and signatures that
@@ -238,6 +244,30 @@ void check(bool value, const char *message, int line)
 
 bool syncing = false;
 
+void periodicSync()
+{
+    nativeConnectWirelessSilently = [](void *) { };
+    const auto hold = [](quintptr) { return true; };
+    QObject reader;
+    adapter::holdLibraryWifi(&reader, hold);
+    require(!nativeWifiHeldOff(1), "without preflight the Library must allow silent connections");
+    adapter::nativePeriodicSyncReady = [](const void *scheduler) { return scheduler != nullptr; };
+    holdNativeWifiOff(&reader, hold);
+    require(kobalt_periodic_sync_ready(&reader), "a reader hold must not affect periodic sync");
+    require(!kobalt_periodic_sync_ready(nullptr), "Nickel can decline the scheduled sync");
+    {
+        QObject library;
+        adapter::holdLibraryWifi(&library, hold);
+        require(nativeWifiHeldOff(1), "the Library holds background Wi-Fi off");
+        require(!kobalt_periodic_sync_ready(&reader),
+                "defer before the scheduler starts waiting and blocks suspend");
+    }
+    require(!nativeWifiHeldOff(1) && kobalt_periodic_sync_ready(&reader),
+            "leaving the Library restores both native decisions");
+    adapter::nativePeriodicSyncReady = nullptr;
+    nativeConnectWirelessSilently = nullptr;
+}
+
 NativeRadios radios()
 {
     return nativeRadios([] { return syncing; });
@@ -337,12 +367,20 @@ void withoutBluetooth()
 }
 } // namespace
 
+// The Library hold reaches the display code. Pewter never installs hooks.
+extern "C" void *nh_dlhook(void *, const char *, void *)
+{
+    require(false, "the radio test attempted to install a loader hook");
+    return nullptr;
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication application(argc, argv);
     // The switches run while the reader takes input, behind the sheet. With
     // KOBALT_STRICT_MAIN_THREAD=1 a wait outside an AllowBlocking scope aborts.
     mainthread::Interaction screen([] { return true; });
+    periodicSync();
     wifiSwitch();
     bluetoothSwitch();
     withoutBluetooth();

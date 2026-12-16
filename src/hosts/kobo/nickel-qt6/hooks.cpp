@@ -1,5 +1,6 @@
 #include "../common/uninstall_marker.h"
 #include "hooks.h"
+#include "periodic_sync.h"
 #include "hosts/kobo/common/native_event_history.h"
 #include "hosts/kobo/common/native_tile_cover.h"
 #include "hosts/kobo/common/book_menu.h"
@@ -224,6 +225,12 @@ static nh_hook readerHooks[] = {
       .out = nh_symoutptr(nativeUnplugged),
       .desc = "Track the end of USB connection and processing",
       .optional = false },
+    { .sym = "_ZNK21PeriodicSyncScheduler18preconditionsCheckEv",
+      .sym_new = "kobalt_periodic_sync_ready",
+      .lib = "libnickel.so.1.0.0",
+      .out = nh_symoutptr(nativePeriodicSyncReady),
+      .desc = "Defer scheduled sync before the Library holds Wi-Fi off",
+      .optional = true },
     { .sym = "_ZN23WirelessWorkflowManager23connectWirelessSilentlyEv",
       .sym_new = "kobalt_connect_wireless_silently",
       .lib = "libnickel.so.1.0.0",

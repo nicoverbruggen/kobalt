@@ -67,7 +67,7 @@ bool Reader::wifiPowerSaverApplies(bool sleeping) const
     if (!services.hardware.turnOffWifi || manualWifi
         || !preferences.value(appearance::wifiPowerSaverKey)
                     .toBool(appearance::wifiPowerSaverDefault)
-        || menuBluetooth->active())
+        || !menuBluetooth || menuBluetooth->active())
         return false;
     // Nickel's own sync carries store books and books from services that
     // sync through it, and uploads their position when the book closes.

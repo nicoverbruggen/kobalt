@@ -235,6 +235,8 @@ PageScrubber::PageScrubber(QWidget *parent)
         auto *result = new NavigationButton<CaptionButton>(
                 actions, CaptionButton::Presentation::CompactAction);
         result->setObjectName(name);
+        // The frame owns the height. Rounded button minima can cover its bottom edge.
+        setLook(result, Look().minimumHeight(0));
         buttonIcon(result, icon);
         result->hide();
         return result;

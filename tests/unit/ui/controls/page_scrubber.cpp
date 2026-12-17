@@ -9,6 +9,7 @@
 #include "ui/controls/progress_bar.h"
 #include "ui/dialogs/popup_card.h"
 #include "ui/dialogs/action_menu.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "app/reader/navigation/chapter_contents.h"
 #include <QApplication>
@@ -18,6 +19,59 @@
 
 void checkPageScrubber(QApplication &app)
 {
+    {
+        using namespace kobalt::ui;
+        const int original = density();
+        for (const int ppi : { 167, 200, 212, 227, 265, 300 }) {
+            setDensity(ppi);
+            QWidget host;
+            styleRoot(&host);
+            host.resize(1000, 700);
+            PageScrubber scrubber(&host);
+            scrubber.setGeometry(host.rect());
+            scrubber.setBarVisible(false);
+            host.show();
+            scrubber.show();
+            const auto *actions = scrubber.findChild<QWidget *>("scrubberActions");
+            const int edge = metrics::control::border;
+            const auto checkFrame = [&](const char *name) {
+                app.processEvents();
+                const auto *label = scrubber.findChild<QPushButton *>(name);
+                require(actions && label && label->isVisible(), "Missing page navigation action");
+                // The styled label can grow into the border. Measure the frame
+                // independently, including the part under the dismiss target.
+                const QRect frame(actions->x(), label->mapTo(&scrubber, QPoint()).y() - edge,
+                                  actions->width(), metrics::scrubber::actionHeight);
+                const auto inside = frame.adjusted(edge, edge, -edge, -edge);
+                const auto pixels = scrubber.grab().toImage();
+                const auto ink = scrubber.palette().color(QPalette::WindowText);
+                require(pixels.rect().contains(frame), "Page navigation frame is clipped");
+                for (int y = frame.top(); y <= frame.bottom(); ++y)
+                    for (int x = frame.left(); x <= frame.right(); ++x)
+                        if (!inside.contains(x, y))
+                            require(pixels.pixelColor(x, y) == ink,
+                                    "Page navigation action has a gap in its frame");
+                const int mid = frame.center().y();
+                for (const auto point : { QPoint(inside.left(), mid), QPoint(inside.right(), mid),
+                                          inside.topLeft(), inside.bottomLeft() })
+                    require(pixels.pixelColor(point) != ink,
+                            "Page navigation action has a thick edge");
+            };
+            for (const bool attached : { false, true }) {
+                scrubber.setActionsAttached(attached);
+                scrubber.setReturnAction("Return to page 8", {});
+                checkFrame("scrubberReturn");
+                scrubber.setReturnAction({}, {});
+                scrubber.setLinksAction("Links");
+                checkFrame("scrubberLinks");
+                scrubber.setLinksAction({});
+                scrubber.setImageAction("Zoom image");
+                checkFrame("scrubberImage");
+                scrubber.setImageAction({});
+            }
+        }
+        setDensity(original);
+    }
     {
         QWidget host;
         host.resize(800, 600);

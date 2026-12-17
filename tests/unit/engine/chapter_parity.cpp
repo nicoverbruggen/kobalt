@@ -2286,6 +2286,18 @@ void mainTextPagesAfterMarginChange()
             "Adoption changed the exact main-text page boundaries");
 }
 
+// Compare all four bytes per pixel, excluding any padding at the end of a row.
+QByteArray pageDigest(const QImage &image)
+{
+    require(!image.isNull() && image.depth() == 32, "Expected a rendered 32-bit page");
+    QCryptographicHash hash(QCryptographicHash::Blake2b_256);
+    for (int row = 0; row < image.height(); ++row)
+        hash.addData(QByteArrayView(image.constScanLine(row), image.width() * 4));
+    const auto digest = hash.result();
+    require(digest.size() == 32, "Cannot hash the rendered page");
+    return digest;
+}
+
 // At the largest text sizes a heading can be taller than a page, so a page,
 // and a slice, can start on the paragraph after it. The margin between them
 // is not discarded at a page break, because a heading avoids a break after
@@ -2299,11 +2311,8 @@ void headingMarginsAtSliceStarts()
     large["font_pixels"] = 200;
     const auto signature = [](EngineDocument &reader) {
         const QImage image = reader.image(reader.page()).convertToFormat(QImage::Format_RGB32);
-        QCryptographicHash hash(QCryptographicHash::Md5);
-        for (int row = 0; row < image.height(); ++row)
-            hash.addData(QByteArray::fromRawData(
-                    reinterpret_cast<const char *>(image.constScanLine(row)), image.width() * 4));
-        return reader.pageStart(reader.page()) + ' ' + QString::fromLatin1(hash.result().toHex());
+        return reader.pageStart(reader.page()) + ' '
+                + QString::fromLatin1(pageDigest(image).toHex());
     };
     // The pages of spine item `item`, from its first page forward, then
     // from its last page backward.
@@ -2392,11 +2401,7 @@ void reversePreparedGroups()
             readFile(QStringLiteral(KOBALT_TEST_FIXTURES) + "/trevelyans-type-tester.kepub.epub");
     const auto signature = [](EngineDocument &reader) {
         const QImage image = reader.image(reader.page()).convertToFormat(QImage::Format_RGBA8888);
-        QCryptographicHash hash(QCryptographicHash::Sha256);
-        for (int row = 0; row < image.height(); ++row)
-            hash.addData(QByteArray::fromRawData(
-                    reinterpret_cast<const char *>(image.constScanLine(row)), image.width() * 4));
-        return qMakePair(reader.pageStart(reader.page()), hash.result());
+        return qMakePair(reader.pageStart(reader.page()), pageDigest(image));
     };
     for (int columns : { 1, 2 }) {
         EngineDocument reader(test::readerFonts());

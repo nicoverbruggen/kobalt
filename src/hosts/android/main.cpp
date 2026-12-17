@@ -13,6 +13,7 @@
 #include "canvas_refresh.h"
 #include "assets.h"
 #include "library_source.h"
+#include "library_files.h"
 #include "library_open.h"
 #include "app/library/library_view.h"
 #include "library/library_store.h"
@@ -24,7 +25,6 @@
 #include "support/reading_density.h"
 #include <QApplication>
 #include <QCryptographicHash>
-#include <QFile>
 #include <QCloseEvent>
 #include <QDebug>
 #include <QDir>
@@ -130,13 +130,9 @@ public:
                 });
         connect(start, &standalone::StartScreen::removeBookRequested, this,
                 [this](const QString &key) {
-                    const auto book = store.index().books.value(key);
-                    // A book opened on its own is Kobalt's copy; delete it with the entry.
-                    if (book.folder.isEmpty()
-                        && QFileInfo(QFileInfo(key).absolutePath()).canonicalFilePath()
-                                == importedBooks())
-                        QFile::remove(key);
-                    store.removeBook(key);
+                    if (!android::removeLibraryBook(store, key, appData()))
+                        start->library()->showNotice(strings::get("library.remove_book"),
+                                                     strings::get("library.remove_copy_failed"));
                 });
         start->setSingleBooksAreCopies(true);
         start->setResourceFolders(android::resourceFolderLabels, android::chooseResourceFolder);
@@ -445,10 +441,6 @@ private:
         return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     }
 
-    // The activity copies picked and shared files to getFilesDir()/books,
-    // which is Qt's application data folder on Android.
-    static QString importedBooks() { return QFileInfo(appData() + "/books").canonicalFilePath(); }
-
     QString cachePath(const QString &uri) const
     {
         return appData() + "/library-cache/"
@@ -603,11 +595,13 @@ private:
             reader->close();
             return;
         }
-        if (!controller.idle()) {
-            controller.close();
+        const auto action = libraryOpen.back(controller.idle());
+        if (action == android::LibraryOpen::Back::CancelCopy) {
+            android::supersedeBookRequest();
+            start->showLibrary();
             return;
         }
-        closing = true;
+        closing = action == android::LibraryOpen::Back::Exit;
         controller.close();
     }
 };

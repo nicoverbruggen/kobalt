@@ -1,3 +1,17 @@
+add_executable(kobalt-android-library-tests "${KOBALT_ROOT}/tests/integration/android/library.cpp")
+set_target_properties(kobalt-android-library-tests PROPERTIES AUTOMOC ON)
+target_include_directories(kobalt-android-library-tests PRIVATE "${source}")
+target_compile_definitions(kobalt-android-library-tests PRIVATE KOBALT_TEST_BOOK="${test_book}")
+target_compile_options(kobalt-android-library-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(kobalt-android-library-tests PRIVATE kobalt_library Qt6::Test)
+add_dependencies(kobalt-tests kobalt-android-library-tests)
+add_test(NAME platform.android-library COMMAND "${CMAKE_COMMAND}"
+    "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-android-library-tests>"
+    "-DTEST_TIMEOUT=30" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
+    -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
+set_tests_properties(platform.android-library PROPERTIES ENVIRONMENT "${headless_environment}"
+    LABELS "platform;fast;sanitize" TIMEOUT 35)
+
 add_executable(kobalt-startup-recovery-tests "${KOBALT_ROOT}/tests/integration/kobo/startup_recovery.c"
     "${KOBALT_ROOT}/src/hosts/kobo/common/startup_recovery.c")
 set_target_properties(kobalt-startup-recovery-tests PROPERTIES AUTOMOC OFF)

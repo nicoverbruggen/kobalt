@@ -205,6 +205,7 @@
       "hidden": true,
       "targets": [
         "kobalt-desktop-tests",
+        "kobalt-android-library-tests",
         "kobalt-reader-ui-tests",
         "kobalt-reader-lifecycle-tests",
         "kobalt-highlight-session-tests",

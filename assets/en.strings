@@ -294,6 +294,7 @@
 "library.remove_book_description" = "The file and your reading progress won't be deleted. Because this book is in a library folder, it will reappear the next time that folder is scanned.";
 "library.remove_single_book_description" = "This book is removed from your Library, but your reading progress won't be lost and the EPUB file will not be removed either.";
 "library.remove_copy_description" = "Removes this book from your Library and deletes Kobalt's imported copy. Your original EPUB file and reading progress won't be lost.";
+"library.remove_copy_failed" = "Kobalt couldn't delete the imported copy. Try again.";
 "library.remove" = "Remove";
 "library.back" = "Back to library";
 "library.open_failed" = "The book could not be opened.";

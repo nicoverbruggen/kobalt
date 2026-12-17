@@ -6,7 +6,7 @@ Reading time pauses when Android puts the app to sleep or it becomes inactive. I
 
 - Android uses the shared reader UI and unprotected EPUB pipeline without Nickel. The app starts in the [library](library.md#library). On first use, Open a single book opens the document picker; Choose folder opens the system folder picker and scans for books.
 - Books opened individually or through another app's Open with menu join the library and open immediately. Imports are copied into app-private storage, with a 128 MiB limit. Reading position, bookmarks and settings stay on the device.
-- While opening, Kobalt shows the same loading layout, logo, progress bar and delayed hint as Kobo. System Back cancels opening or returns from the reader to the library. At the root library, system Back leaves the app.
+- While opening, Kobalt shows the same loading layout, logo, progress bar and delayed hint as Kobo. System Back cancels opening, including a folder book that Android is still copying, or returns from the reader to the Library. At the root Library, system Back leaves the app.
 - By default, Volume Down and Page Down advance on the initial key press; Volume Up and Page Up go back.
   - Settings > Controls > Hardware buttons maps each available volume button to Previous page, Next page or Do nothing while reading. Page Up and Page Down keep their directions. Devices without volume keys hide Hardware buttons.
   - These keys follow the reading order in both left-to-right and right-to-left books; touch swipes follow the page direction. Holding or releasing a key does not request another turn. Device button remapping can affect when Android delivers these events.

@@ -29,9 +29,7 @@ import android.view.WindowInsetsAnimation;
 import android.widget.Toast;
 import org.qtproject.qt.android.bindings.QtActivity;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.security.MessageDigest;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Date;
@@ -63,7 +61,6 @@ public class KobaltActivity extends QtActivity {
     private static final int PICK_FOLDER = 42;
     private static final int PICK_RESOURCE_FOLDER = 50;
     private native void prepareDictionaries(String directory);
-    private static final long MAX_BOOK_BYTES = 128L * 1024 * 1024;
     private final ExecutorService importer = Executors.newSingleThreadExecutor();
     private final PickerDelivery picker = new PickerDelivery();
     private BooxDevice boox;
@@ -603,33 +600,11 @@ public class KobaltActivity extends QtActivity {
     public void openLibraryBook(String uri, String destination, long size, long modified, long request) {
         final long generation = picker.beginBook();
         importer.execute(() -> {
-            File target = new File(destination);
-            File temporary = null;
             try {
-                File folder = target.getParentFile();
-                if (folder == null || (!folder.isDirectory() && !folder.mkdirs())) throw new java.io.IOException("Cannot create the book cache");
-                if (modified <= 0 || !target.isFile() || target.length() != size || target.lastModified() != modified) {
-                    temporary = File.createTempFile("library-", ".part", folder);
-                    try (InputStream input = getContentResolver().openInputStream(Uri.parse(uri));
-                         FileOutputStream output = new FileOutputStream(temporary)) {
-                        if (input == null) throw new java.io.IOException("Cannot read this book");
-                        byte[] buffer = new byte[65536];
-                        int count;
-                        while ((count = input.read(buffer)) != -1) {
-                            if (!picker.current(generation)) return;
-                            output.write(buffer, 0, count);
-                        }
-                        output.getFD().sync();
-                    }
-                    // Publish the provider timestamp with the copy. A replacement can have an older date.
-                    temporary.setLastModified(Math.max(0L, modified));
-                    if (!temporary.renameTo(target)) throw new java.io.IOException("Cannot save this book");
-                }
-                rememberSyncFilename(Uri.parse(uri), destination);
-                File[] others = folder.listFiles();
-                if (others != null)
-                    for (File other : others)
-                        if (!other.equals(target) && other.getName().endsWith(".epub")) other.delete();
+                Uri document = Uri.parse(uri);
+                if (!LibraryFiles.cache(new File(destination), size, modified,
+                        () -> getContentResolver().openInputStream(document), () -> picker.current(generation))) return;
+                rememberSyncFilename(document, destination);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     picker.book(generation, () -> openBook(destination, request, generation));
@@ -641,8 +616,6 @@ public class KobaltActivity extends QtActivity {
                     // An empty path returns the library from its loading view.
                     if (picker.ready()) openBook("", request, generation);
                 });
-            } finally {
-                if (temporary != null) temporary.delete();
             }
         });
     }
@@ -659,32 +632,10 @@ public class KobaltActivity extends QtActivity {
         }
         final long generation = picker.beginBook();
         importer.execute(() -> {
-            File temporary = null;
             try {
-                File books = new File(getFilesDir(), "books");
-                if (!books.isDirectory() && !books.mkdirs()) throw new java.io.IOException("Cannot create book storage");
-                temporary = File.createTempFile("import-", ".part", books);
-                MessageDigest hash = MessageDigest.getInstance("SHA-256");
-                try (InputStream input = getContentResolver().openInputStream(uri);
-                     FileOutputStream output = new FileOutputStream(temporary)) {
-                    if (input == null) throw new java.io.IOException("Cannot read this document");
-                    byte[] buffer = new byte[65536];
-                    long total = 0;
-                    int count;
-                    while ((count = input.read(buffer)) != -1) {
-                        if (!picker.current(generation)) return;
-                        total += count;
-                        if (total > MAX_BOOK_BYTES) throw new java.io.IOException("EPUB exceeds the 128 MiB import limit");
-                        output.write(buffer, 0, count);
-                        hash.update(buffer, 0, count);
-                    }
-                    if (total == 0) throw new java.io.IOException("This document is empty");
-                    output.getFD().sync();
-                }
-                StringBuilder key = new StringBuilder();
-                for (byte value : hash.digest()) key.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
-                File destination = new File(books, key + ".epub");
-                if (!destination.exists() && !temporary.renameTo(destination)) throw new java.io.IOException("Cannot save this document");
+                File destination = LibraryFiles.importBook(new File(getFilesDir(), "books"),
+                        () -> getContentResolver().openInputStream(uri), () -> picker.current(generation));
+                if (destination == null) return;
                 final String path = destination.getAbsolutePath();
                 rememberSyncFilename(uri, path);
                 runOnUiThread(() -> {
@@ -695,8 +646,6 @@ public class KobaltActivity extends QtActivity {
                 runOnUiThread(() -> {
                     if (picker.current(generation) && !isDestroyed()) toast("Could not open EPUB: " + error.getMessage());
                 });
-            } finally {
-                if (temporary != null) temporary.delete();
             }
         });
     }

@@ -44,7 +44,7 @@ add_custom_target(kobalt-tests DEPENDS kobalt-desktop-tests kobalt-eval-compare)
 
 include("${CMAKE_CURRENT_LIST_DIR}/integration/platform.cmake")
 
-add_custom_target(kobalt-fast-tests DEPENDS kobalt-desktop-tests kobalt-eval-compare)
+add_custom_target(kobalt-fast-tests DEPENDS kobalt-desktop-tests kobalt-eval-compare kobalt-android-library-tests)
 
 include("${CMAKE_CURRENT_LIST_DIR}/integration/lifecycle/tests.cmake")
 

@@ -27,6 +27,18 @@ public:
 
     void cancel() { requested = {}; }
 
+    enum class Back { CancelCopy, CloseReader, Exit };
+
+    Back back(bool readerIdle)
+    {
+        // The provider can still be copying while the reader is idle.
+        if (!requested.key.isEmpty()) {
+            cancel();
+            return Back::CancelCopy;
+        }
+        return readerIdle ? Back::Exit : Back::CloseReader;
+    }
+
 private:
     Selection requested;
     qint64 generation = 0;

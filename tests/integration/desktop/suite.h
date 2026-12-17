@@ -328,6 +328,7 @@ private slots:
     void liveTextSizeSleepBeforeRebuild();
     void readerWindowFlags();
     void liveTextSizeCancelled();
+    void liveTextSizeRows_data();
     void liveTextSizeRows();
     void liveTextSizeStripsFit_data();
     void liveTextSizeStripsFit();

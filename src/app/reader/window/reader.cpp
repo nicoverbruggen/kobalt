@@ -787,6 +787,15 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
             }
         }
     }
+    // Do not replace Settings under a new edit while the text size waits.
+    if (textSizePanel == TextSizePanel::Keep
+        && (type == QEvent::MouseButtonPress || type == QEvent::TouchBegin
+            || type == QEvent::KeyPress)
+        && general) {
+        auto *target = qobject_cast<QWidget *>(watched);
+        if (target && (target == general || general->isAncestorOf(target)))
+            textSizePanel = TextSizePanel::None;
+    }
     // While a panel's changes apply, its controls ignore input. Disabling
     // them instead would repaint the whole visible panel in disabled colors,
     // one more screen update before it closes.

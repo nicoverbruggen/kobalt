@@ -250,9 +250,8 @@ void DesktopTests::liveTextSizeRepeated()
     QCOMPARE(ui::textScale(), 1.0);
 }
 
-// Slightly larger text while the reader is not free. The option saves at
-// once, and the controls are built again at the next refresh after
-// Settings has closed. Settings does not open again.
+// Editing another option while the rebuild waits must not lose the new draft.
+// Closing Settings saves it and applies the size without reopening the panel.
 void DesktopTests::liveTextSizeDeferred()
 {
     if (largeTextVariant())
@@ -276,14 +275,20 @@ void DesktopTests::liveTextSizeDeferred()
     QCOMPARE(ui::textScale(), 1.0);
     QVERIFY(oldSettings && oldClock);
     QTRY_VERIFY(!reader->pendingStorageSave());
+    QVERIFY(fixture.visible("settingsThemingTextSize"));
+    const auto divider = ui::dividerColor(reader);
+    QVERIFY(revealSettingsOption(fixture, "settingsSofterDividers"));
+    QVERIFY(fixture.press("settingsSofterDividers"));
     block.reset();
+    QCoreApplication::processEvents();
     QCOMPARE(ui::textScale(), 1.0);
-    if (fixture.visible("settingsPanel"))
-        QVERIFY(fixture.press("settingsClose"));
+    QVERIFY(oldSettings && oldSettings->isVisible());
+    QVERIFY(fixture.press("settingsClose"));
     // Closing Settings runs the waiting rebuild, without a page turn.
     QTRY_COMPARE(ui::textScale(), 1.15);
     QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     QVERIFY(!oldSettings && !oldClock);
+    QVERIFY(ui::dividerColor(reader) != divider);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QVERIFY(!fixture.visible("settingsPanel"));
     QCOMPARE(menuClockPixels(fixture), qRound(standardClock * 1.15));
@@ -367,9 +372,7 @@ void DesktopTests::liveTextSizeDropped()
     QTRY_VERIFY(!reader->pendingStorageSave());
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QCOMPARE(ui::textScale(), 1.0);
-    // The apply can close Settings. Open it again while still blocked.
-    if (!fixture.visible("settingsThemingTextSize"))
-        QVERIFY(openTextSizeOption(fixture));
+    QVERIFY(fixture.visible("settingsThemingTextSize"));
     QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(115));
     QVERIFY(chooseTextSize(fixture, 100));
     QTRY_VERIFY(!slightlyLargerTextSaved(fixture));

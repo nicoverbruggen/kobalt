@@ -67,10 +67,8 @@ void Reader::queueTextSizeRebuild()
             if (!readerEventsEnabled)
                 return;
             textSizeRebuildQueued = false;
-            // Settings hides in the same call as the rebuild, with no turn of
-            // the event loop between them; see dismissAppearance().
             finishDeferredSettingsHide();
-            rebuildForTextSize(false);
+            rebuildForTextSize();
         });
     }
 }
@@ -314,8 +312,9 @@ void Reader::syncFrameState()
 
 void Reader::finishDeferredSettingsHide()
 {
-    if (!std::exchange(settingsHideForTextSize, false))
+    if (textSizePanel != TextSizePanel::Hide)
         return;
+    textSizePanel = TextSizePanel::None;
     if (general)
         general->hide();
     topControls->hide();
@@ -326,12 +325,18 @@ void Reader::dismissAppearance(AppearanceController::Dismissal reason, bool retu
     choices.hideIfBuilt();
     menu->hide();
     if (reason == AppearanceController::Dismissal::Applied) {
+        if (appearanceEdit.destination() == AppearanceDestination::ReopenSettings
+            && settingsVisible()) {
+            // The save can finish while a render or dialog still blocks the rebuild.
+            textSizePanel = TextSizePanel::Keep;
+            return;
+        }
         if (returnToReading && general && textSizeRebuildPending && textSizeChanged()) {
             // A new text size builds the controls again next. Settings
             // keeps covering the page until then, or the page and the
             // old bars paint once just before the rebuild. The queued
             // rebuild hides it; see refresh().
-            settingsHideForTextSize = true;
+            textSizePanel = TextSizePanel::Hide;
             return;
         }
         if (general)

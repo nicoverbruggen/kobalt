@@ -529,7 +529,7 @@ void Reader::tearDownOverlay()
 
     // Settings and its controls.
     general = nullptr;
-    settingsHideForTextSize = false;
+    textSizePanel = TextSizePanel::None;
     progressSync.detachSettings();
     // Text and Layout, which ensureAppearance() builds again when they open.
     appearancePanel.reset();

@@ -434,7 +434,7 @@ void Reader::openSettings()
         return;
     kobalt::ui::PanelTiming timing("settings");
     // Opening again keeps Settings that a close left on screen.
-    settingsHideForTextSize = false;
+    textSizePanel = TextSizePanel::None;
     ensureSettings();
     auto *panel = general;
     timing.stage("build");
@@ -717,7 +717,7 @@ void Reader::applySettings()
         const bool reopen = appearanceEdit.destination() == AppearanceDestination::ReopenSettings;
         finishSettingsWrite(applied, saved);
         if (saved && reopen)
-            rebuildForTextSize(true);
+            rebuildForTextSize();
     };
     preferenceStore.saveDraft(next, session->state(), finish);
 }
@@ -1291,14 +1291,13 @@ void Reader::markThemeCustom()
 
 void Reader::applyTextSize()
 {
-    // Settings applies and saves its drafts with the option, as when it
-    // closes. The save marks the rebuild pending. The apply closes Settings,
-    // so the rebuild opens it again.
+    // Save the other drafts with the size. Keep the current panel until
+    // the reader can replace it at the new size.
     if (settingsVisible()) {
         appearanceEdit.request(AppearanceDestination::ReopenSettings);
         applySettings();
     } else {
-        rebuildForTextSize(false);
+        rebuildForTextSize();
     }
 }
 
@@ -1311,7 +1310,7 @@ bool Reader::textSizeChanged() const
             != (chosen ? chosen : qRound(ui::platformTextScale() * 100));
 }
 
-void Reader::rebuildForTextSize(bool reopenSettings)
+void Reader::rebuildForTextSize()
 {
     if (!textSizeRebuildPending)
         return;
@@ -1320,8 +1319,8 @@ void Reader::rebuildForTextSize(bool reopenSettings)
         textSizeRebuildPending = false;
         return;
     }
-    // A later attempt waits until Settings has closed again.
-    if (overlayRebuildBlocked() || (!reopenSettings && settingsVisible()))
+    const bool reopenSettings = settingsVisible();
+    if (overlayRebuildBlocked() || (reopenSettings && textSizePanel != TextSizePanel::Keep))
         return;
     textSizeRebuildPending = false;
     rebuildOverlay(reopenSettings);

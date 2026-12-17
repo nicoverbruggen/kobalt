@@ -898,13 +898,11 @@ private:
     void showHighlightError();
     void showAnnotationError(const QString &message, const QString &title, const QString &name);
     void showStartupNotice();
-    // Slightly larger text builds the overlay again at the new size, after
-    // its checkbox click has returned. Settings applies first and opens again
-    // on Theming. When the reader is not free, the rebuild waits until it is
-    // and Settings has closed; refresh() looks for that moment.
+    // Apply saves Settings before rebuilding the overlay. If the reader is
+    // busy, refresh() retries with the same Text size row in Display or Theming.
     void applyTextSize();
     void queueTextSizeRebuild();
-    void rebuildForTextSize(bool reopenSettings);
+    void rebuildForTextSize();
     bool textSizeChanged() const;
     bool overlayRebuildBlocked() const;
     void rebuildOverlay(bool reopenSettings);
@@ -912,9 +910,10 @@ private:
     // next frame shows the final layout and no second frame follows.
     void settleWidgets();
     bool textSizeRebuildPending = false, textSizeRebuildQueued = false;
-    // Closing Settings for a new text size leaves it on screen until the
-    // queued rebuild, which hides it first; see dismissAppearance().
-    bool settingsHideForTextSize = false;
+    // Keep Settings on screen until the rebuild can replace it or a close
+    // can uncover the page. Further input defers the rebuild until close.
+    enum class TextSizePanel { None, Keep, Hide };
+    TextSizePanel textSizePanel = TextSizePanel::None;
     // Hides Settings and the bars as the close asked, when it waited.
     void finishDeferredSettingsHide();
     // The overlay is being replaced. The event filter and the frame hints

@@ -2,6 +2,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <QScopeGuard>
 
 using namespace desktop_tests;
 
@@ -42,13 +43,24 @@ void DesktopTests::liveTextSizeCancelled()
     }
 }
 
+void DesktopTests::liveTextSizeRows_data()
+{
+    QTest::addColumn<int>("ppi");
+    QTest::newRow("standard") << 300;
+    QTest::newRow("elipsa") << 227;
+}
+
 // The Text size rows on the Display tab and in Theming open the same dialog with the same value.
 void DesktopTests::liveTextSizeRows()
 {
     if (largeTextVariant())
         QSKIP("This check starts at 100% interface text.");
+    QFETCH(int, ppi);
+    const auto restoreDensity =
+            qScopeGuard([previous = ui::density()] { ui::setDensity(previous); });
     Fixture fixture;
     QVERIFY(fixture.prepared);
+    ui::setDensity(ppi);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
@@ -84,6 +96,22 @@ void DesktopTests::liveTextSizeRows()
     QCOMPARE(textSizeCaption(fixture, "settingsTextSize"), strings::localizedPercent(120));
     QCOMPARE(storage::readJson(fixture.paths.preferences()).value("interface_text_size").toInt(),
              120);
+
+    // Apply can finish saving before the reader can replace its controls.
+    auto *reader = fixture.window.readerWindow();
+    const auto position = fixture.state().value("position");
+    auto block = blockOverlayRebuild(reader);
+    QVERIFY(chooseTextSize(fixture, 115, "settingsTextSize"));
+    QTRY_VERIFY(slightlyLargerTextSaved(fixture));
+    QTRY_VERIFY(!reader->pendingStorageSave() && !fixture.state().value("busy").toBool());
+    QCOMPARE(ui::textScale(), 1.2);
+    QVERIFY(fixture.visible("settingsTextSize"));
+    block.reset();
+    QTRY_COMPARE(ui::textScale(), 1.15);
+    QVERIFY(fixture.visible("settingsTextSize"));
+    QCOMPARE(textSizeCaption(fixture, "settingsTextSize"), strings::localizedPercent(115));
+    QCOMPARE(fixture.state().value("position"), position);
+    QCOMPARE(opened.count(), 1);
 }
 
 // Header and footer text at 125% fits its strip, from a larger system size or a chosen size.

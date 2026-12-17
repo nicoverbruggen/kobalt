@@ -513,18 +513,20 @@ QString themeViewDifferences(const QVector<ThemeView> &expected, const QVector<T
 
 void marginPreviewTour(Fixture &fixture, const std::function<bool(const QString &)> &scene)
 {
-    const auto settled = [&] { return previewSettled(fixture); };
+    const auto waitForPreview = [&] {
+        return QTest::qWaitFor([&] { return previewSettled(fixture); }, 5000);
+    };
     // A short space keeps the panel as it is, without an unreadable page.
     // The saved state follows the panel's geometry a moment after the tab opens.
     QTRY_COMPARE(fixture.visible("appearancePreview"),
                  fixture.state().value("appearance_preview_fits").toBool());
     const bool fits = fixture.visible("appearancePreview");
     QVERIFY(fixture.press("appearanceWider"));
-    QTRY_VERIFY(settled());
+    QVERIFY(waitForPreview());
     QCOMPARE(fixture.visible("appearancePreview"), fits);
     QVERIFY(scene("margin-preview-horizontal"));
     QVERIFY(fixture.press("appearanceNarrower"));
-    QTRY_VERIFY(settled());
+    QVERIFY(waitForPreview());
     // A drag only moves the slider. The page lays out again after the release.
     auto *slider = qobject_cast<QSlider *>(fixture.widget("appearanceMargins"));
     QVERIFY(slider);
@@ -536,20 +538,20 @@ void marginPreviewTour(Fixture &fixture, const std::function<bool(const QString 
                                          && fixture.visible("appearancePreview") == fits
                                          && !fixture.state().value("preview_busy").toBool();
                              }));
-    QTRY_VERIFY(settled());
+    QVERIFY(waitForPreview());
     while (slider->value() > restored) {
         QVERIFY(fixture.press("appearanceNarrower"));
-        QTRY_VERIFY(settled());
+        QVERIFY(waitForPreview());
     }
     QCOMPARE(slider->value(), restored);
     for (int step = 0; step < 4; ++step) {
         QVERIFY(fixture.press("verticalMarginsMore"));
-        QTRY_VERIFY(settled());
+        QVERIFY(waitForPreview());
     }
     QVERIFY(scene("margin-preview-vertical"));
     for (int step = 0; step < 4; ++step) {
         QVERIFY(fixture.press("verticalMarginsLess"));
-        QTRY_VERIFY(settled());
+        QVERIFY(waitForPreview());
     }
     // The Text tab shows the same space with text at its true size.
     QVERIFY(fixture.press("navigationText"));
@@ -564,7 +566,7 @@ void marginPreviewTour(Fixture &fixture, const std::function<bool(const QString 
     fixture.widget("headerFooter")->installEventFilter(&panelPaints);
     QVERIFY(fixture.press("navigationLayout"));
     QTRY_VERIFY(fixture.visible("headerFooter"));
-    QTRY_VERIFY(settled() && fixture.visible("appearancePreview") == fits);
+    QTRY_VERIFY(previewSettled(fixture) && fixture.visible("appearancePreview") == fits);
     QTest::qWait(50);
     QVERIFY2(paints.count <= panelPaints.count,
              qPrintable(QString("%1 > %2").arg(paints.count).arg(panelPaints.count)));

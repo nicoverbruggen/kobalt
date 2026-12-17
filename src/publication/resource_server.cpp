@@ -65,7 +65,7 @@ class Transfer : public QObject
 public:
     Transfer(QTcpSocket *socket, ResourceArchive &archive, const QString &route,
              const QString &path, const QMap<QString, qint64> &sizes, ZipResourceIndex &index,
-             NativeImageFactory nativeImage, QObject *parent)
+             NativeImageFactory nativeImage, NativeRasterTransfer &rasters, QObject *parent)
         : QObject(parent),
           socket_(socket),
           archive_(archive),
@@ -73,13 +73,15 @@ public:
           path_(path),
           sizes_(sizes),
           index_(index),
-          nativeImage_(std::move(nativeImage))
+          nativeImage_(std::move(nativeImage)),
+          rasters_(rasters)
     {
         elapsed_.start();
         socket_->setParent(this);
         socket_->setReadBufferSize(16 * 1024);
         deadline_.setSingleShot(true);
-        deadline_.start(5000);
+        deadline_.setTimerType(Qt::PreciseTimer);
+        deadline_.start(ResourceCache::initialTimeoutMs);
         connect(&deadline_, &QTimer::timeout, this, [this] {
             trace("deadline");
             socket_->abort();
@@ -113,6 +115,8 @@ private:
     bool dimensionsOnly_ = false;
     std::unique_ptr<ZipResource> zip_;
     NativeImageFactory nativeImage_;
+    NativeRasterTransfer &rasters_;
+    quint64 rasterRequest_ = 0;
     qint64 maxBlock_ = 0;
     qint64 sent_ = 0, length_ = 0;
 
@@ -300,7 +304,7 @@ private:
             }
             const auto size = image->size();
             // The host has accepted the image reference. Layout needs its size,
-            // so defer the native pixel decode and PNG conversion to the full request.
+            // so defer the native pixel decode to the full request.
             if (dimensionsOnly_) {
                 sendDimensions(size);
                 return;
@@ -320,6 +324,21 @@ private:
             const auto decodeMs = conversion.elapsed();
             if (pixels.isNull()) {
                 reject("image-decode");
+                return;
+            }
+            if (rasterRequest_) {
+                // A zero-length response acknowledges the in-process handoff.
+                // The image reader and its native reply stay on this thread.
+                if (!rasters_.deliver(rasterRequest_, pixels)) {
+                    socket_->abort();
+                    return;
+                }
+                diagnostic("native-image-raster",
+                           { { "decode_ms", double(decodeMs) },
+                             { "width", size.width() },
+                             { "height", size.height() } },
+                           false);
+                begin(0);
                 return;
             }
             ImageBuffer encoded;
@@ -386,6 +405,15 @@ private:
                 hasSecret = true;
                 continue;
             }
+            if (line.toLower().startsWith("x-kobalt-raster:")) {
+                const auto request = line.mid(line.indexOf(':') + 1).trimmed().toULongLong();
+                if (rasterRequest_ || !request) {
+                    reject();
+                    return;
+                }
+                rasterRequest_ = request;
+                continue;
+            }
             if (line.toLower().startsWith("x-kobalt-image-dimensions:")) {
                 if (dimensionsOnly_ || line.mid(26).trimmed() != "1") {
                     reject();
@@ -407,9 +435,20 @@ private:
             return;
         }
         const QString name = QUrl::fromPercentEncoding(encodedName);
-        if (!sizes_.contains(name)) {
+        if (!sizes_.contains(name)
+            || (rasterRequest_ && (dimensionsOnly_ || !imageFileName(name)))) {
             reject();
             return;
+        }
+        if (rasterRequest_) {
+            // Only a live in-process image request can extend the deadline.
+            // Let the client report a timeout before the server drops its socket.
+            const int timeout = rasters_.timeoutMs(rasterRequest_);
+            if (!timeout) {
+                socket_->abort();
+                return;
+            }
+            deadline_.start(timeout + 250);
         }
         name_ = name;
         load();
@@ -449,6 +488,7 @@ struct ResourceServer::Data
 {
     std::unique_ptr<ResourceArchive> archive;
     QTcpServer listener;
+    std::shared_ptr<NativeRasterTransfer> rasters = std::make_shared<NativeRasterTransfer>();
     QMap<QString, qint64> sizes;
     // Transfers share the GUI thread and open each stream synchronously.
     ZipResourceIndex index;
@@ -537,10 +577,16 @@ bool ResourceServer::open(const QString &path, const OpenArchive &openArchive)
                 continue;
             }
             new Transfer(socket, *data_->archive, data_->route, data_->path, data_->sizes,
-                         data_->index, nativeImage_, this);
+                         data_->index, nativeImage_, *data_->rasters, this);
         }
     });
     return true;
+}
+
+ResourceFactory ResourceServer::resources(std::shared_ptr<SourceLease> lease) const
+{
+    return data_ ? nativeResourceFactory(data_->path, port(), std::move(lease), data_->rasters)
+                 : ResourceFactory();
 }
 
 int ResourceServer::port() const

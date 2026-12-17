@@ -1945,6 +1945,13 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
         }
         return;
     }
+    const int retry = page->imageRetryAt(bodyPoint);
+    if (retry >= 0) {
+        if (!lifecycleHidden && !closing() && !exitPending() && !services.lifecycle.suspended()
+            && !book->deviceTransition())
+            session->retryImage(retry);
+        return;
+    }
     // Enabled links win when their text overlaps the bookmark shortcut.
     if (!annotation->mode() && point.y() >= page->topHeight()
         && point.y() < page->height() - page->bottomHeight() && checkLinks

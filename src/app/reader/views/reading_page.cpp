@@ -909,6 +909,20 @@ void ReadingPage::refreshContent(bool reading, bool now, PageTurnRefreshStrength
                            ? preparedDamage
                            : kobalt::render::imageDamage(renderedBody, image))
                           .translated(0, topHeight()));
+    // A white image can replace a placeholder without changing any body
+    // pixels. Include the overlay in the damage even on a prepared turn.
+    if (renderedBody.cacheKey() != image.cacheKey()) {
+        auto next = pagePlaceholders(image);
+        if (next != placeholders) {
+            for (const auto &item : placeholders)
+                if (!next.contains(item))
+                    dirty += item.bounds.translated(0, renderedTop);
+            for (const auto &item : next)
+                if (!placeholders.contains(item))
+                    dirty += item.bounds.translated(0, topHeight());
+            placeholders = std::move(next);
+        }
+    }
     preparedFrom = 0;
     dirty += annotationFrameDamage.translated(0, topHeight());
     annotationFrameDamage = {};
@@ -1070,6 +1084,38 @@ void ReadingPage::ReflowLayout::paintText(QPainter &painter, const QRect &text,
     }
 }
 
+namespace {
+void paintImagePlaceholder(QPainter &painter, const QRect &area, bool failed, bool dark)
+{
+    const int line = metrics::reading::loadingOutline;
+    const int side = qMin(area.width(), area.height());
+    if (side < 4 * line)
+        return;
+    const int edge = dark ? 85 : 170;
+    const int ink = dark ? 170 : 85;
+    painter.save();
+    painter.setClipRect(area, Qt::IntersectClip);
+    ui::paintEdges(painter, area,
+                   ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge | Qt::RightEdge,
+                   QColor(edge, edge, edge), line);
+    const int padding = qMin(int(metrics::reading::loadingGap), side / 6);
+    const int size = qMin(int(metrics::reading::loadingIcon), side - 2 * padding);
+    QRect icon(0, 0, size, size);
+    icon.moveCenter(area.center());
+    ui::paintOpeningIcon(painter, failed ? ui::ControlIcon::Refresh : ui::ControlIcon::Image, icon,
+                         QColor(ink, ink, ink));
+    painter.restore();
+}
+} // namespace
+
+int ReadingPage::imageRetryAt(QPoint bodyPoint) const
+{
+    for (const auto &item : placeholders)
+        if (item.failedResource >= 0 && item.bounds.contains(bodyPoint))
+            return item.failedResource;
+    return -1;
+}
+
 void ReadingPage::paintBody(QPainter &painter) const
 {
     if (changingViewport) {
@@ -1083,6 +1129,9 @@ void ReadingPage::paintBody(QPainter &painter) const
         return;
     }
     painter.drawImage(0, topHeight(), renderedBody);
+    for (const auto &item : placeholders)
+        paintImagePlaceholder(painter, item.bounds.translated(0, topHeight()),
+                              item.failedResource >= 0, ui::darkTheme(this));
     if (!savedAnnotations.isEmpty()) {
         auto tints = annotationTints;
         if (tints.isEmpty()) {
@@ -1316,6 +1365,11 @@ void ReadingPage::beginPointer(QPointF point, const QInputEvent *event)
     moved = consumed = false;
     annotationGesture.press();
     holdTarget = HoldTarget::Current;
+    // A hold begun on a placeholder cannot turn into a viewer or lookup
+    // request if the image finishes loading under the finger.
+    for (const auto &item : placeholders)
+        if (item.bounds.contains(point.toPoint() - QPoint(0, topHeight())))
+            holdTarget = HoldTarget::Stale;
     origin = latest = point;
     if (!revealedLinks.isEmpty()) {
         pressRevealedLink(point.toPoint() - QPoint(0, topHeight()));

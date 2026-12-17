@@ -23,7 +23,8 @@ bool integerCoordinate(const QJsonValue &value, int &coordinate)
     return true;
 }
 
-PageRegions parseRegions(const QImage &image, const char *key)
+PageRegions parseRegions(const QImage &image, const char *key,
+                         QVector<ImagePlaceholder> *placeholders = nullptr)
 {
     QVector<QRect> regions;
     const QString metadata = image.text(QLatin1String(key));
@@ -43,7 +44,9 @@ PageRegions parseRegions(const QImage &image, const char *key)
         if (!entry.isArray())
             return {};
         const QJsonArray values = entry.toArray();
-        if (values.size() != 4)
+        int failed = -1;
+        if (values.size() != (placeholders ? 5 : 4)
+            || (placeholders && (!integerCoordinate(values[4], failed) || failed < -1)))
             return {};
         int x, y, width, height;
         if (!integerCoordinate(values[0], x) || !integerCoordinate(values[1], y)
@@ -54,8 +57,13 @@ PageRegions parseRegions(const QImage &image, const char *key)
         const qint64 top = qMax<qint64>(0, y);
         const qint64 right = qMin<qint64>(image.width(), qint64(x) + width);
         const qint64 bottom = qMin<qint64>(image.height(), qint64(y) + height);
-        if (right > left && bottom > top)
-            regions.append(QRect(int(left), int(top), int(right - left), int(bottom - top)));
+        if (right > left && bottom > top) {
+            const QRect bounds(int(left), int(top), int(right - left), int(bottom - top));
+            if (placeholders)
+                placeholders->append({ bounds, failed });
+            else
+                regions.append(bounds);
+        }
     }
     return { true, std::move(regions) };
 }
@@ -83,11 +91,41 @@ PageContent pageContent(const QImage &image)
              pageTextOnly(image),
              image.text("kobalt.image_only") == "true",
              pageFormattingWarning(image),
-             pageNeedsTextSample(image) };
+             pageNeedsTextSample(image),
+             pagePlaceholders(image) };
+}
+
+QVector<ImagePlaceholder> pagePlaceholders(const QImage &image)
+{
+    QVector<ImagePlaceholder> result;
+    if (!parseRegions(image, "kobalt.image_placeholders", &result).known)
+        result.clear();
+    return result;
+}
+
+bool PageContent::placeholderAt(QPoint point) const
+{
+    for (const auto &item : placeholders)
+        if (item.bounds.contains(point))
+            return true;
+    return false;
 }
 
 void setPageContent(QImage &image, const PageContent &content)
 {
+    QJsonArray placeholders;
+    for (const auto &item : content.placeholders) {
+        const auto &r = item.bounds;
+        QJsonArray values;
+        for (int value : { r.x(), r.y(), r.width(), r.height(), item.failedResource })
+            values.append(value);
+        placeholders.append(values);
+    }
+    image.setText("kobalt.image_placeholders",
+                  placeholders.isEmpty()
+                          ? QString()
+                          : QString::fromUtf8(
+                                    QJsonDocument(placeholders).toJson(QJsonDocument::Compact)));
     image.setText("kobalt.sample_text", content.sampleText ? "true" : "false");
     image.setText("kobalt.image_regions",
                   content.images.known ? regionMetadata(content.images.rectangles) : QString());

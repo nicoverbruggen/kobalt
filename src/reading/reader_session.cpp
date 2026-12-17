@@ -1468,12 +1468,30 @@ void ReaderSession::applyChapterMarks(const QJsonObject &marks)
     request();
 }
 
+void ReaderSession::retryImage(int resource)
+{
+    if (resource < 0 || running || retiring || navigator.hasPendingTurn())
+        return;
+    if (retryRevision != scheduler.revision())
+        imageRetries.clear();
+    retryRevision = scheduler.revision();
+    if (!imageRetries.contains(resource))
+        imageRetries.append(resource);
+    loadImages();
+}
+
 void ReaderSession::loadImages()
 {
+    if (retryRevision != scheduler.revision())
+        imageRetries.clear();
     if (retiring || running || navigator.hasPendingTurn() || loadingImage || !scheduler.active()
-        || !openingResult_.ready() || frame.resources.value("pending_images").toInt() == 0
+        || !openingResult_.ready()
+        || (imageRetries.isEmpty() && frame.resources.value("pending_images").toInt() == 0)
         || !frame.error.isEmpty())
         return;
+    // First publish the loading state. The next pass does the transfer, so
+    // even a slow retry gives immediate feedback and cannot be queued twice.
+    const int retry = imageRetries.isEmpty() ? -1 : imageRetries.takeFirst();
     loadingImage = true;
     const auto engine = scheduler.engine();
     const auto latest = scheduler.frames();
@@ -1484,7 +1502,7 @@ void ReaderSession::loadImages()
     const auto markup = markupQueries.request();
     const auto markupGeneration = markupQueries.generation();
     const bool preview = preview_;
-    EngineScheduler::enqueue([guard, engine, latest, job, lease, preview, positions, markup,
+    EngineScheduler::enqueue([guard, engine, latest, job, lease, preview, positions, markup, retry,
                               markupGeneration, printed = usePublisherPageNumbers] {
         EngineJob activity;
         ReaderFrame result;
@@ -1497,10 +1515,10 @@ void ReaderSession::loadImages()
             QElapsedTimer timer;
             if (timing)
                 timer.start();
-            loaded = engine->loadNextImage();
+            loaded = retry >= 0 ? engine->retryImage(retry) : engine->loadNextImage(current);
             if (loaded && current())
                 result = capture(*engine, positions, false, markup, markupGeneration, printed);
-            if (loaded && timing)
+            if (loaded && timing && retry < 0)
                 diagnostic("image-load-end",
                            { { "elapsed_ms", double(timer.elapsed()) },
                              { "current", current() },
@@ -1512,13 +1530,14 @@ void ReaderSession::loadImages()
         // neighbours that the next image will immediately invalidate.
         const bool refill = loaded && !preview && result.error.isEmpty()
                 && result.resources.value("pending_images").toInt() == 0 && current();
-        EngineScheduler::deliver([guard, loaded, refill, result = std::move(result), job, lease] {
+        EngineScheduler::deliver([guard, loaded, refill, result = std::move(result), job, lease,
+                                  retry] {
             if (!guard) {
                 return;
             }
             guard->completeFrameMarkup(
                     std::move(result), job, lease,
-                    [guard, loaded, refill, job, lease](ReaderFrame result) {
+                    [guard, loaded, refill, job, lease, retry](ReaderFrame result) {
                         if (!guard || guard->scheduler.lease() != lease)
                             return;
                         guard->loadingImage = false;
@@ -1530,9 +1549,10 @@ void ReaderSession::loadImages()
                                 guard->updated();
                         }
                         if (guard) {
-                            if (refill && job == guard->scheduler.revision())
+                            if (refill && guard->imageRetries.isEmpty()
+                                && job == guard->scheduler.revision())
                                 guard->openingPipeline.resumeIdleWork(1, job);
-                            else if (loaded || job != guard->scheduler.revision())
+                            else if (loaded || retry >= 0 || job != guard->scheduler.revision())
                                 guard->loadImages();
                         }
                     });

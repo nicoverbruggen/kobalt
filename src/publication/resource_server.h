@@ -15,6 +15,7 @@ public:
     ~ResourceServer();
     bool open(const QString &path, const OpenArchive &openArchive);
     int port() const override;
+    ResourceFactory resources(std::shared_ptr<SourceLease> lease) const override;
 
     bool active() const override { return port() != 0; }
 

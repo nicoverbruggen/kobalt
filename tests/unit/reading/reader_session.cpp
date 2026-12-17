@@ -4,6 +4,7 @@
 #include "sync/kosync.h"
 #include "app/messages/opening_message.h"
 #include "publication/native_resources.h"
+#include "render/page_content.h"
 #include "publication/local_resources.h"
 #include "plain_archive.h"
 #include "publication/resource_server.h"
@@ -1171,7 +1172,8 @@ static ResourceFactory trackedResourceFactory(const QString &path,
                                       },
                                        [lease] { return lease->revoked(); }, statistics,
                                        [](const QString &name) {
-                                           return name.endsWith(".png") ? QSize(128, 64) : QSize();
+                                           // Match image.png in the later-images fixture.
+                                           return name.endsWith(".png") ? QSize(64, 80) : QSize();
                                        } });
     };
 }
@@ -2761,6 +2763,61 @@ int run(int argc, char **argv)
                 require(!delivered && idle.image().cacheKey() == key
                                 && idle.resourceStats() == stats && idle.cachedPages() == cached,
                         "An ended source published an idle image or neighbouring pages");
+            }
+            {
+                ReaderSession retry(test::readerFonts(), test::readerPlaceholder());
+                const auto access = std::make_shared<SourceLease>();
+                const auto source = trackedResourceFactory(colorPath, access, resourceOwner);
+                const auto attempts = std::make_shared<std::atomic_int>(0);
+                ResourceFactory failing = [source,
+                                           attempts](const QMap<QString, qint64> &sizes,
+                                                     const QString &font,
+                                                     std::shared_ptr<std::atomic_bool> rejected) {
+                    auto cache = source(sizes, font, rejected);
+                    cache->setImageLoader([attempts](const QString &, const ResourceCache::Sink &,
+                                                     QString *error, QImage &pixels,
+                                                     const ResourceCache::Transfer &request) {
+                        const int count = ++*attempts;
+                        require(request.timeoutMs == 5000 * count, "Wrong image retry deadline");
+                        if (count == 1) {
+                            *error = "Synthetic image timeout";
+                            return false;
+                        }
+                        pixels = QImage(64, 80, QImage::Format_RGB32);
+                        pixels.fill(Qt::red);
+                        return true;
+                    });
+                    return cache;
+                };
+                retry.open({ colorPath, colorPath, QSize(758, 900), {}, {}, access, failing },
+                           [&](OpeningResult result) {
+                               require(result.ready(), qPrintable(openingMessage(result)));
+                               opened.quit();
+                           });
+                opened.exec();
+                QEventLoop finished;
+                bool failed = false, loadingAgain = false, recovered = false;
+                retry.updated = [&] {
+                    if (retry.busy())
+                        return;
+                    const auto regions = pagePlaceholders(retry.image());
+                    if (!regions.isEmpty() && regions.first().failedResource >= 0 && !failed) {
+                        failed = true;
+                        retry.retryImage(regions.first().failedResource);
+                    } else if (failed && !regions.isEmpty() && regions.first().failedResource < 0) {
+                        loadingAgain = true;
+                    } else if (loadingAgain && regions.isEmpty()) {
+                        recovered = true;
+                        finished.quit();
+                    }
+                };
+                require(retry.goTo(beforeImage.first()), "Cannot jump to the failed image");
+                QTimer::singleShot(10000, &finished, &QEventLoop::quit);
+                finished.exec();
+                retry.updated = {};
+                require(recovered && attempts->load() == 2 && retry.error().isEmpty()
+                                && retry.resourceStats().value("image_error").toString().isEmpty(),
+                        "Retry did not publish loading and then replace the failed image once");
             }
             auto images = trackedResourceFactory(colorPath, imageLease, resourceOwner);
             auto illustrated =

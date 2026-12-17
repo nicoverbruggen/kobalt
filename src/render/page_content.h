@@ -14,14 +14,29 @@ struct PageRegions
     QVector<QRect> rectangles;
 };
 
+struct ImagePlaceholder
+{
+    QRect bounds;
+    // Index in the publication's resource list. No filenames in the page metadata.
+    int failedResource = -1;
+
+    bool operator==(const ImagePlaceholder &other) const
+    {
+        return bounds == other.bounds && failedResource == other.failedResource;
+    }
+};
+
 struct PageContent
 {
     PageRegions images, colours;
     bool textOnly = false, imageOnly = false, formattingWarning = false, sampleText = false;
+    QVector<ImagePlaceholder> placeholders;
+    bool placeholderAt(QPoint point) const;
 };
 
 PageContent pageContent(const QImage &image);
 void setPageContent(QImage &image, const PageContent &content);
+QVector<ImagePlaceholder> pagePlaceholders(const QImage &image);
 // Cheap predicates for animation and display policy, without parsing regions.
 bool pageTextOnly(const QImage &image);
 bool pageFormattingWarning(const QImage &image);

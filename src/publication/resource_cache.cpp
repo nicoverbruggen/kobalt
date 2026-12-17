@@ -2,12 +2,16 @@
 #include "support/strings.h"
 #include "resource_cache.h"
 #include <QElapsedTimer>
+#include <QImage>
+#include <QScopedValueRollback>
 #include <QtEndian>
 #include <algorithm>
 #include <cstring>
 #include <zlib.h>
 
 namespace kobalt {
+ResourceCache::~ResourceCache() = default;
+
 ResourceCache::ResourceCache(QStringList names, Loader loader,
                              std::shared_ptr<std::atomic_bool> cancelled,
                              Statistics transferStatistics, ImageProbe imageProbe)
@@ -43,6 +47,8 @@ std::shared_ptr<ResourceCache> ResourceCache::fresh() const
     auto result = std::make_shared<ResourceCache>(
             names_, Access{ loader_, cancelled_, transferStatistics_, imageProbe_ });
     result->checkedLoader_ = checkedLoader_;
+    result->imageLoader_ = imageLoader_;
+    result->nativeImages_ = nativeImages_;
     result->fingerprints_ = fingerprints_;
     return result;
 }
@@ -65,11 +71,13 @@ bool ResourceCache::rebind(const ResourceCache &fresh)
     cancelled_ = fresh.cancelled_;
     transferStatistics_ = fresh.transferStatistics_;
     imageProbe_ = fresh.imageProbe_;
+    imageLoader_ = fresh.imageLoader_;
     error_.clear();
     failure_ = Failure::None;
     loadNs_ = 0;
     peak_ = transferred_ = loads_ = evictions_ = 0;
     fingerprints_.insert(fresh.fingerprints_.begin(), fresh.fingerprints_.end());
+    nativeImages_ += fresh.nativeImages_;
     return true;
 }
 
@@ -89,62 +97,163 @@ QSize ResourceCache::deferredImageSize(const QString &name)
 
 bool ResourceCache::imageReady(const QString &name)
 {
+    failedImageIndex_ = -1;
     if (cancelled_ && cancelled_()) {
         ++unreadyImageRequests_;
         return false;
     }
-    if (readyImages_.contains(name) || failedImages_.contains(name)
-        || entries_.find(name) != entries_.end())
-        return true;
+    if (!failedImages_.contains(name)) {
+        if (name == rasterName_ || entries_.find(name) != entries_.end()
+            || (readyImages_.contains(name) && !nativeImages_.contains(name)))
+            return true;
+        if (loadOnDraw_ && loadOnDraw_(name))
+            return true;
+    }
+    if (failedImages_.contains(name)) {
+        failedImageIndex_ = names_.indexOf(name);
+        ++unreadyImageRequests_;
+        return false;
+    }
     if (!pendingImages_.contains(name))
         pendingImages_.append(name);
     ++unreadyImageRequests_;
     return false;
 }
 
-bool ResourceCache::loadNextImage()
+static int nextTimeoutMs(int timeoutMs)
+{
+    // Stay within QTimer's signed millisecond range.
+    return timeoutMs > std::numeric_limits<int>::max() - ResourceCache::initialTimeoutMs
+            ? timeoutMs
+            : timeoutMs + ResourceCache::initialTimeoutMs;
+}
+
+void ResourceCache::imageDecodeFailed(const QString &name)
+{
+    if (!error_.isEmpty() || (cancelled_ && cancelled_()))
+        return;
+    if (!failedImages_.contains(name))
+        failedImages_.insert(name, strings::get("image.unavailable"));
+    readyImages_.remove(name);
+    failedImageIndex_ = names_.indexOf(name);
+    ++unreadyImageRequests_;
+}
+
+bool ResourceCache::retryImage(int index)
+{
+    if (index < 0 || index >= names_.size() || !error_.isEmpty() || (cancelled_ && cancelled_()))
+        return false;
+    const auto &name = names_.at(index);
+    if (!failedImages_.remove(name))
+        return false;
+    retryTimeouts_.insert(name, nextTimeoutMs(retryTimeouts_.value(name, initialTimeoutMs)));
+    // A transfer can succeed yet leave bytes the decoder cannot read.
+    // Retry from the provider. Keep the original fingerprint for validation.
+    const auto entry = entries_.find(name);
+    if (entry != entries_.end()) {
+        allocated_ -= entry->second.capacity;
+        recent_.erase(entry->second.recent);
+        entries_.erase(entry);
+    }
+    readyImages_.remove(name);
+    pendingImages_.prepend(name);
+    ++imageRevision_;
+    return true;
+}
+
+bool ResourceCache::loadNextImage(const Current &current, const std::function<void()> &redraw)
 {
     if (pendingImages_.isEmpty() || !error_.isEmpty() || (cancelled_ && cancelled_()))
         return false;
-    return fetchImage(pendingImages_.takeFirst());
+    const auto name = pendingImages_.takeFirst();
+    ++imageRevision_;
+    if (imageLoader_ && redraw) {
+        // Consume a native bitmap on the page that requested it, before the
+        // next transfer can replace it. If memory pressure kept us from
+        // caching earlier images on this page, repaint them in draw order.
+        QScopedValueRollback<decltype(loadOnDraw_)> restore(loadOnDraw_);
+        loadOnDraw_ = [&](const QString &image) {
+            if ((image != name && !readyImages_.contains(image)) || (current && !current()))
+                return false;
+            pendingImages_.removeOne(image);
+            return fetchImage(image, current);
+        };
+        redraw();
+        return readyImages_.contains(name) && !failedImages_.contains(name);
+    }
+    return fetchImage(name, current);
+}
+
+bool ResourceCache::drawPreview(const std::function<void()> &draw)
+{
+    const auto before = unreadyImageRequests_;
+    // A failed full-size preview has no retry button on the loaded page.
+    // Keep page failures, but let another hold try the preview again.
+    QScopedValueRollback<decltype(failedImages_)> restoreFailures(failedImages_);
+    QScopedValueRollback<decltype(loadOnDraw_)> restore(loadOnDraw_);
+    loadOnDraw_ = [this](const QString &name) { return loadImage(name); };
+    draw();
+    return before == unreadyImageRequests_ && error_.isEmpty();
 }
 
 bool ResourceCache::loadImage(const QString &name)
 {
     if (!error_.isEmpty() || (cancelled_ && cancelled_()) || failedImages_.contains(name))
         return false;
-    if (entries_.find(name) != entries_.end())
+    if (name == rasterName_ || entries_.find(name) != entries_.end())
         return true;
     pendingImages_.removeOne(name);
+    ++imageRevision_;
     return fetchImage(name);
 }
 
-bool ResourceCache::fetchImage(const QString &name)
+QImage ResourceCache::nativeRaster(const QString &name)
 {
-    const bool loaded = ensure(name) != nullptr;
-    if (loaded)
+    if (!nativeImages_.contains(name) || (cancelled_ && cancelled_()))
+        return {};
+    return raster_ && name == rasterName_ ? *raster_ : QImage();
+}
+
+bool ResourceCache::fetchImage(const QString &name, const Current &current)
+{
+    QImage raster;
+    // A prepared layout can outlive the source that supplied its dimensions.
+    if (nativeImages_.contains(name))
+        deferredImageSize(name);
+    const Transfer request{ current, retryTimeouts_.value(name, initialTimeoutMs) };
+    const bool bytes = ensure(name, budgetBytes, &raster, &request) != nullptr;
+    const bool loaded = bytes || !raster.isNull();
+    if (loaded) {
+        if (!raster.isNull()) {
+            rasterName_ = name;
+            raster_ = std::make_unique<QImage>(std::move(raster));
+        }
         readyImages_.insert(name);
-    else if (failure_ == Failure::Transfer || failure_ == Failure::Limit) {
-        // A missing optional image must not block unrelated content. Keep its
-        // warning and stop repeated paint requests until the source is renewed.
-        failedImages_.insert(name);
-        imageError_ = error_;
+    } else if (current && !current() && failure_ == Failure::None) {
+        // A turn superseded this draw. Keep it eligible for the next idle pass.
+        pendingImages_.append(name);
+        return false;
+    } else if (failure_ == Failure::Transfer || failure_ == Failure::Limit) {
+        // Keep the failure local to this image until an explicit retry.
+        failedImages_.insert(name, error_);
         error_.clear();
         failure_ = Failure::None;
     }
-    ++imageRevision_;
     return loaded;
 }
 
 void ResourceCache::releaseBytes()
 {
+    raster_ = {};
+    rasterName_.clear();
     entries_.clear();
     recent_.clear();
     allocated_ = 0;
     readyImages_.clear();
     pendingImages_.clear();
     failedImages_.clear();
-    imageError_.clear();
+    retryTimeouts_.clear();
+    failedImageIndex_ = -1;
     decoded_.clear();
     decodedBytes_ = 0;
     inversionVerdicts_.clear();
@@ -207,6 +316,11 @@ void ResourceCache::keepDecodedImage(const QString &name, QSize size, DecodedPix
     if (pixels && !pixels->empty())
         ++decodedMisses_;
     storeDecoded(name, size, std::move(pixels), chapter);
+    if (name == rasterName_ && !decoded_.empty() && decoded_.front().name == name
+        && decoded_.front().size == size) {
+        raster_ = {};
+        rasterName_.clear();
+    }
 }
 
 void ResourceCache::storeDecoded(const QString &name, QSize size, DecodedPixels pixels,
@@ -335,7 +449,8 @@ bool ResourceCache::resumeAfterInspection()
     return error_.isEmpty();
 }
 
-ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit)
+ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, QImage *raster,
+                                            const Transfer *request)
 {
     // Keep the first failure: a cancel after a real failure must not hide it.
     if (!error_.isEmpty())
@@ -411,16 +526,53 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit)
         }
         return true;
     };
-    const bool loaded = checkedLoader_ ? checkedLoader_(name, sink, &error_, &member)
-                                       : loader_(name, sink, &error_);
+    QImage pixels;
+    const bool useRaster = raster && imageLoader_ && imageSizes_.value(name).isValid();
+    if (useRaster && raster_) {
+        raster_ = {};
+        rasterName_.clear();
+    }
+    const Transfer ordinary;
+    auto &transferRequest = request ? *request : ordinary;
+    const auto &current = transferRequest.current;
+    const bool loaded = useRaster ? imageLoader_(name, sink, &error_, pixels, transferRequest)
+            : checkedLoader_      ? checkedLoader_(name, sink, &error_, &member, transferRequest)
+                                  : loader_(name, sink, &error_);
+    QByteArray digest(12, Qt::Uninitialized);
+    auto *digestBytes = reinterpret_cast<uchar *>(digest.data());
+    if (!pixels.isNull()) {
+        if (pending.size || pixels.size() != imageSizes_.value(name)) {
+            failure = strings::get("error.a_book_resource_changed_during_reading");
+            cause = Failure::Changed;
+        } else {
+            // Hash only the pixels. Padding can differ between native decodes.
+            if (pixels.format() != QImage::Format_ARGB32 && pixels.format() != QImage::Format_RGB32)
+                pixels = pixels.convertToFormat(QImage::Format_ARGB32);
+            if (pixels.isNull()) {
+                failure = strings::get("error.could_not_load_a_book_resource");
+                cause = Failure::Transfer;
+            }
+            for (int y = 0; y < pixels.height(); ++y) {
+                if (current && !current())
+                    break;
+                computed = crc32(computed, pixels.constScanLine(y), uInt(pixels.width()) * 4);
+            }
+            qToLittleEndian<quint32>(quint32(computed), digestBytes);
+            qToLittleEndian<quint32>(quint32(pixels.width()), digestBytes + 4);
+            qToLittleEndian<quint32>(quint32(pixels.height()), digestBytes + 8);
+        }
+    } else {
+        qToLittleEndian<quint32>(member.known ? member.crc : quint32(computed), digestBytes);
+        qToLittleEndian<quint64>(quint64(pending.size), digestBytes + 4);
+    }
     if (cancelled_ && cancelled_()) {
         failure = strings::get("error.reading_session_closed");
         cause = Failure::Cancelled;
+    } else if (request && current && !current()) {
+        allocated_ -= pending.capacity;
+        error_.clear();
+        return nullptr;
     }
-    QByteArray digest(12, Qt::Uninitialized);
-    auto *digestBytes = reinterpret_cast<uchar *>(digest.data());
-    qToLittleEndian<quint32>(member.known ? member.crc : quint32(computed), digestBytes);
-    qToLittleEndian<quint64>(quint64(pending.size), digestBytes + 4);
     const auto previous = fingerprints_.find(name);
     if (loaded && failure.isEmpty() && previous != fingerprints_.end()
         && previous->second != digest) {
@@ -435,6 +587,13 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit)
         if (error_.isEmpty())
             error_ = strings::get("error.could_not_load_a_book_resource");
         failure_ = cause == Failure::None ? Failure::Transfer : cause;
+        return nullptr;
+    }
+    if (!pixels.isNull()) {
+        nativeImages_.insert(name);
+        fingerprints_[name] = digest;
+        *raster = std::move(pixels);
+        loadNs_ += transfer.nsecsElapsed();
         return nullptr;
     }
     const auto tail = pending.size % blockBytes;
@@ -517,7 +676,8 @@ QJsonObject ResourceCache::statistics() const
               { "pending_images", pendingImages_.size() },
               { "ready_images", readyImages_.size() },
               { "failed_images", failedImages_.size() },
-              { "image_error", imageError_ },
+              { "image_error",
+                failedImages_.isEmpty() ? QString() : failedImages_.constBegin().value() },
               { "resource_count", names_.size() },
               { "loaded_resources", qint64(fingerprints_.size()) },
               { "load_ms", double(loadNs_) / 1000000.0 },

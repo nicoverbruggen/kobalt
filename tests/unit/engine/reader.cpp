@@ -740,7 +740,7 @@ class PlaceholderRows final : public LVImageDecoderCallback
 {
 public:
     int width = 0, height = 0, lines = 0;
-    bool gray = true;
+    bool transparent = true;
 
     void OnStartDecode(LVImageSource *source) override
     {
@@ -765,7 +765,7 @@ public:
     {
         ++lines;
         for (int x = 0; x < width; ++x)
-            gray = gray && (data[x] & 0x00ffffff) == 0x00eeeeee;
+            transparent = transparent && (data[x] >> 24) == 255;
         return true;
     }
 
@@ -4093,12 +4093,97 @@ int main(int argc, char **argv)
                         [](const QString &name) {
                             return name.endsWith(".png") ? QSize(64, 64) : QSize();
                         } });
+        // The in-process raster must paint exactly like the encoded image,
+        // including transparency, scaling and the image viewer.
+        {
+            QImage plate(64, 64, QImage::Format_ARGB32);
+            for (int y = 0; y < plate.height(); ++y)
+                for (int x = 0; x < plate.width(); ++x)
+                    plate.setPixel(x, y, qRgba(x * 4, y * 4, 85, x + 3 * y));
+            QByteArray bytes;
+            QBuffer output(&bytes);
+            require(output.open(QIODevice::WriteOnly) && plate.save(&output, "PNG"),
+                    "Cannot encode the comparison image");
+            auto render = [&](bool direct) {
+                auto source = resources->fresh();
+                source->setImageLoader([&](const QString &, const kobalt::ResourceCache::Sink &sink,
+                                           QString *, QImage &pixels,
+                                           const kobalt::ResourceCache::Transfer &) {
+                    if (!direct)
+                        return sink(bytes.constData(), bytes.size());
+                    pixels = plate;
+                    return true;
+                });
+                kobalt::EngineDocument book(kobalt::test::readerFonts());
+                require(book.openResources(source, sizes, QSize(600, 800), {}, &error),
+                        qPrintable(error));
+                const auto before = book.image(0);
+                require(book.loadNextImage() && book.loadNextImage(), "Missing deferred images");
+                const auto after = book.image(0);
+                require(before != after && source->error().isEmpty(),
+                        "The native image kept its placeholder");
+                return qMakePair(after, book.imageAt({}, "OPS/good.png"));
+            };
+            const auto reference = render(false);
+            const auto native = render(true);
+            require(!reference.second.isNull() && reference == native,
+                    "The native bitmap changed the page or viewer pixels");
+            auto paused = resources->fresh();
+            kobalt::ResourceCache::GrowthPause pause(*paused);
+            int calls = 0;
+            paused->setImageLoader([&](const QString &, const kobalt::ResourceCache::Sink &,
+                                       QString *, QImage &pixels,
+                                       const kobalt::ResourceCache::Transfer &request) {
+                require(bool(request.current), "A redraw bypassed cancellation during pagination");
+                ++calls;
+                pixels = plate;
+                return true;
+            });
+            kobalt::EngineDocument book(kobalt::test::readerFonts());
+            require(book.openResources(paused, sizes, QSize(600, 800), {}, &error),
+                    qPrintable(error));
+            const auto current = [] { return true; };
+            require(kobalt::pagePlaceholders(book.image(0)).size() == 2
+                            && book.loadNextImage(current) && book.loadNextImage(current)
+                            && book.image(0) == reference.first && calls == 2
+                            && !paused->decodedBytes() && !book.loadNextImage(current),
+                    "Two native images did not settle with decoded cache growth paused");
+        }
+        {
+            auto broken = resources->fresh();
+            int transfers = 0;
+            broken->setImageLoader([&](const QString &, const kobalt::ResourceCache::Sink &sink,
+                                       QString *, QImage &,
+                                       const kobalt::ResourceCache::Transfer &) {
+                ++transfers;
+                return sink("invalid", 7);
+            });
+            kobalt::EngineDocument corrupt(kobalt::test::readerFonts());
+            require(corrupt.openResources(broken, sizes, QSize(600, 800), {}, &error),
+                    qPrintable(error));
+            corrupt.image(0);
+            require(corrupt.loadNextImage() && corrupt.loadNextImage(), "Missing corrupt fixture");
+            const auto failures = kobalt::pagePlaceholders(corrupt.image(0));
+            require(failures.size() == 2 && failures.first().failedResource >= 0
+                            && failures.last().failedResource >= 0 && transfers == 2,
+                    "Invalid image bytes did not produce two retry targets");
+            const int index = failures.first().failedResource;
+            require(corrupt.retryImage(index) && !corrupt.retryImage(index),
+                    "A failed image queued more than one retry");
+            const auto waiting = kobalt::pagePlaceholders(corrupt.image(0));
+            require(waiting.size() == 2 && waiting.first().failedResource < 0
+                            && waiting.last() == failures.last(),
+                    "Retry reset the other image on the page");
+            require(corrupt.loadNextImage()
+                            && kobalt::pagePlaceholders(corrupt.image(0)) == failures
+                            && transfers == 3,
+                    "Retry reused invalid cached bytes");
+        }
         kobalt::EngineDocument deferred(kobalt::test::readerFonts());
         require(deferred.openResources(resources, sizes, QSize(600, 800), {}, &error),
                 qPrintable(error));
         {
-            // The gray rectangle of an image that is not loaded yet comes
-            // at the size the painter draws, not at the size of the source.
+            // The transparent rows use the size the painter draws.
             auto *view = static_cast<LVDocView *>(
                     const_cast<void *>(kobalt::ReaderSourceIndexProbe::currentView(deferred)));
             std::function<ldomNode *(ldomNode *)> firstImage = [&](ldomNode *node) -> ldomNode * {
@@ -4115,7 +4200,7 @@ int main(int argc, char **argv)
             auto source = node->getObjectImageSource();
             require(!source.isNull() && source->Decode(&rows),
                     "Cannot draw the placeholder of a deferred image");
-            require(rows.width == 16 && rows.height == 24 && rows.lines == 24 && rows.gray,
+            require(rows.width == 16 && rows.height == 24 && rows.lines == 24 && rows.transparent,
                     "A deferred image placeholder came at the size of its source");
         }
         deferred.image(0);
@@ -4187,6 +4272,74 @@ int main(int argc, char **argv)
                         [](const QString &name) {
                             return name.endsWith(".png") ? QSize(64, 64) : QSize();
                         } });
+        {
+            // Idle work discovers both neighbours before either one is shown.
+            auto pages = plates;
+            pages["OPS/chapter.xhtml"] =
+                    "<html xmlns='http://www.w3.org/1999/xhtml'><body><p><img src='first.png'/></p>"
+                    "<p style='page-break-before:always'>Text only.</p>"
+                    "<p style='page-break-before:always'><img src='good.png'/></p></body></html>";
+            auto lengths = plateSizes;
+            lengths["OPS/chapter.xhtml"] = pages["OPS/chapter.xhtml"].size();
+            auto cache = std::make_shared<kobalt::ResourceCache>(
+                    pages.keys(),
+                    kobalt::ResourceCache::Access{
+                            [&](const QString &name, const kobalt::ResourceCache::Sink &sink,
+                                QString *) {
+                                const auto bytes = pages.value(name);
+                                return sink(bytes.constData(), bytes.size());
+                            },
+                            {},
+                            {},
+                            [](const QString &name) {
+                                return name.endsWith(".png") ? QSize(64, 64) : QSize();
+                            } });
+            int calls = 0;
+            bool fail = false;
+            bool preview = false;
+            cache->setImageLoader([&](const QString &, const kobalt::ResourceCache::Sink &,
+                                      QString *reason, QImage &pixels,
+                                      const kobalt::ResourceCache::Transfer &request) {
+                ++calls;
+                if (fail) {
+                    *reason = "Synthetic preview timeout";
+                    return false;
+                }
+                require(preview || request.current,
+                        "A page draw started an uncancellable transfer");
+                pixels = picture;
+                return true;
+            });
+            kobalt::EngineDocument book(kobalt::test::readerFonts());
+            require(book.openResources(cache, lengths, QSize(600, 800), {}, &error),
+                    qPrintable(error));
+            require(book.pages() == 3 && book.go(1), "Open the middle text page");
+            const auto current = [] { return true; };
+            const auto left = kobalt::pagePlaceholders(book.image(0));
+            const auto right = kobalt::pagePlaceholders(book.image(2));
+            require(left.size() == 1 && right.size() == 1 && !calls,
+                    "Queue both neighbouring images");
+            require(book.loadNextImage(current) && book.loadNextImage(current)
+                            && kobalt::pagePlaceholders(book.image(2)).isEmpty() && book.go(0)
+                            && kobalt::pagePlaceholders(book.image(0)).isEmpty() && calls == 2,
+                    "A prepared neighbour was fetched twice");
+            cache->purgeDecoded(-1);
+            book.setDarkMode(true);
+            require(!kobalt::pagePlaceholders(book.image(0)).isEmpty() && calls == 2,
+                    "Drawing after eviction must defer native image access");
+            require(book.loadNextImage(current)
+                            && kobalt::pagePlaceholders(book.image(0)).isEmpty(),
+                    "The idle draw did not restore the evicted image");
+            cache->purgeDecoded(-1);
+            preview = true;
+            fail = true;
+            const int before = calls;
+            require(book.imageAt(left.first().bounds.center()).isNull() && calls == before + 1,
+                    "A failed point preview returned a blank viewer image");
+            fail = false;
+            require(!book.imageAt(left.first().bounds.center()).isNull() && calls == before + 2,
+                    "A failed preview blocked another hold after the provider recovered");
+        }
         kobalt::EngineDocument plateBook(kobalt::test::readerFonts());
         require(plateBook.openResources(plateResources, plateSizes, QSize(600, 800), {}, &error),
                 qPrintable(error));
@@ -4198,8 +4351,16 @@ int main(int argc, char **argv)
             return result;
         };
         const auto placeholders = keys();
+        const auto loading = kobalt::pageContent(plateBook.image(1));
+        require(loading.placeholders.size() == 1
+                        && loading.placeholders.first().bounds == loading.images.rectangles.first()
+                        && kobalt::pagePlaceholders(plateBook.image(0)).isEmpty(),
+                "The placeholder did not use the illustration's bounds");
         require(plateBook.loadNextImage(), "The first plate did not load");
         const auto firstLoaded = keys();
+        require(kobalt::pagePlaceholders(plateBook.image(1)).isEmpty()
+                        && !kobalt::pagePlaceholders(plateBook.image(2)).isEmpty(),
+                "Loading one plate cleared the wrong indicator");
         require(firstLoaded[1] == placeholders[1], "An image load drew a text page again");
         require(firstLoaded[0] != placeholders[0] && firstLoaded[2] != placeholders[2],
                 "An image load kept a page that showed a placeholder");

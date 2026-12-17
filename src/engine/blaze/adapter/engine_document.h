@@ -325,7 +325,8 @@ public:
     // stayInChapter, it starts earlier near a chapter's end, so that a full screen stays in
     // the chapter. Without it, the text continues past the chapter to fill the screen.
     QImage imageFromAnchor(bool stayInChapter = true) override;
-    bool loadNextImage() override;
+    bool retryImage(int index) override;
+    bool loadNextImage(const std::function<bool()> &current = {}) override;
     // The idle book keeps its active layout, not images or an alternate layout.
     void releaseImages() override;
     void keepImagesAt(const QStringList &positions) override;

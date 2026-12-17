@@ -298,6 +298,7 @@ public:
     int visibleImages = 0;
     bool hasImages = false, hasText = false, hasUnsupportedFormatting = false;
     QVector<QRect> imageRegions;
+    QVector<ImagePlaceholder> placeholders;
     using LVColorDrawBuf::Draw;
 
     void Draw(int x, int y, const lUInt8 *bitmap, int width, int height,
@@ -425,7 +426,12 @@ public:
         // option instead blends transparency against a white background.
         if (dark)
             InvertRect(x, y, x + width, y + height);
+        const quint64 beforeDraw = resources ? resources->unreadyImageRequests() : 0;
         LVColorDrawBuf::Draw(image, x, y, width, height, dither);
+        if (resources && resources->unreadyImageRequests() != beforeDraw && right > left
+            && bottom > top && placeholders.size() < 128)
+            placeholders.append({ QRect(int(left), int(top), int(right - left), int(bottom - top)),
+                                  resources->failedImageIndex() });
         hasUnsupportedFormatting |= unsupportedImage && imageHasVisiblePixels;
         if (dark)
             InvertRect(x, y, x + width, y + height);
@@ -2248,12 +2254,30 @@ void EngineDocument::setDarkMode(bool enabled)
     applyAppearance(kobalt::appearance::Patch(kobalt::qt::object({ { "dark_mode", enabled } })));
 }
 
-bool EngineDocument::loadNextImage()
+bool EngineDocument::retryImage(int index)
+{
+    return source_ && source_->resources && source_->resources->retryImage(index)
+            && refreshImages();
+}
+
+bool EngineDocument::loadNextImage(const std::function<bool()> &current)
 {
     if (!source_ || !source_->resources)
         return false;
-    source_->resources->loadNextImage();
-    return refreshImages();
+    bool redrawn = false;
+    source_->resources->loadNextImage(current, [&] {
+        QVector<int> placeholders;
+        for (auto it = cache_.cbegin(); it != cache_.cend(); ++it)
+            if (placeholderPages_.contains(it.key()))
+                placeholders.append(it.key());
+        redrawn = refreshImages();
+        for (int target : placeholders) {
+            if (current && !current())
+                break;
+            image(target);
+        }
+    });
+    return redrawn || refreshImages();
 }
 
 size_t EngineDocument::alternateLayoutBytes() const
@@ -2459,6 +2483,10 @@ QImage EngineDocument::image(int pageNumber)
                 QPainter(&result).drawImage(x, 0, clipped);
             for (const auto &region : part.imageRegions)
                 buffer.imageRegions.append(region.translated(x, 0));
+            for (auto placeholder : part.placeholders) {
+                placeholder.bounds.translate(x, 0);
+                buffer.placeholders.append(placeholder);
+            }
         }
     }
     // CREngine composites into 0x00RRGGBB. Qt's opaque RGB32 contract requires
@@ -2476,6 +2504,7 @@ QImage EngineDocument::image(int pageNumber)
     usePageFormat(result, format);
     PageContent content;
     content.images = { true, buffer.imageRegions };
+    content.placeholders = buffer.placeholders;
     content.imageOnly = buffer.imageRegions.size() == 1 && !buffer.hasText;
     if (!buffer.hasTable && !buffer.hasText) {
         // A border or rule can draw visible content without glyphs or images.

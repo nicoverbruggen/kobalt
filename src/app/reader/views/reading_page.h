@@ -7,6 +7,7 @@
 #include "ui/style/metrics.h"
 #include "reading/header_footer.h"
 #include "render/page_refresh_regions.h"
+#include "render/page_content.h"
 #include "render/screen_refresh.h"
 #include "model/page_turn_animation.h"
 #include "reading/highlight_geometry.h"
@@ -134,6 +135,7 @@ public:
     std::function<void(QPoint)> held;
     // An image hold takes precedence over text selection, including annotation mode.
     std::function<bool(QPoint)> imageHeld;
+    int imageRetryAt(QPoint bodyPoint) const;
 
     void setLongPressDuration(int ms)
     {
@@ -281,6 +283,7 @@ private:
     HeaderState headerState;
     FooterState footerState;
     QImage renderedBody, headerPixels, footerPixels;
+    QVector<ImagePlaceholder> placeholders;
     QPointer<QWidget> refreshControls;
     QRegion strongPageTurnDamage;
 

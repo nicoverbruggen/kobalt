@@ -147,6 +147,41 @@ bool responseLength(const QByteArray &header, qint64 *length, QSize *dimensions)
 }
 } // namespace
 
+quint64 NativeRasterTransfer::begin(int timeoutMs)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    timeoutMs_ = timeoutMs;
+    return active_ = ++serial_;
+}
+
+int NativeRasterTransfer::timeoutMs(quint64 request)
+{
+    std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+    return lock && request && request == active_ ? timeoutMs_ : 0;
+}
+
+bool NativeRasterTransfer::deliver(quint64 request, const QImage &pixels)
+{
+    // The GUI must never wait for the worker. A concurrent finish means
+    // the reader has already abandoned this request.
+    std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+    if (!lock || !request || request != active_ || !pixels_.isNull() || pixels.isNull())
+        return false;
+    pixels_ = pixels;
+    return true;
+}
+
+QImage NativeRasterTransfer::finish(quint64 request)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!request || request != active_)
+        return {};
+    active_ = 0;
+    QImage result;
+    result.swap(pixels_);
+    return result;
+}
+
 void initializeResourceNetwork()
 {
     resourceNetwork();
@@ -199,7 +234,8 @@ void releaseResourceConnections(std::function<void()> finished)
 std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, const QString &path,
                                                int port, std::shared_ptr<SourceLease> lease,
                                                const QString &systemFont,
-                                               std::shared_ptr<std::atomic_bool> contentRejected)
+                                               std::shared_ptr<std::atomic_bool> contentRejected,
+                                               std::shared_ptr<NativeRasterTransfer> rasters)
 {
     auto *network = resourceNetwork();
     if (!network)
@@ -207,7 +243,9 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
     auto timings = std::make_shared<TransferTimings>();
     auto transfer = [path, port, lease, sizes, systemFont, timings,
                      contentRejected](const QString &name, const ResourceCache::Sink &sink,
-                                      QString *error, QSize *dimensions) {
+                                      QString *error, QSize *dimensions, quint64 rasterRequest,
+                                      const ResourceCache::Transfer &attempt) {
+        const auto &current = attempt.current;
         if (!lease || lease->revoked() || port <= 0) {
             *error = strings::get("error.native_publication_is_closed");
             return false;
@@ -231,6 +269,8 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
                 + QByteArray::number(port) + "\r\n" + resourceSecretHeader + ": " + secret
                 + "\r\nfilename: " + QUrl::toPercentEncoding(name, "/")
                 + (dimensions ? "\r\nX-Kobalt-Image-Dimensions: 1" : "")
+                + (rasterRequest ? "\r\nX-Kobalt-Raster: " + QByteArray::number(rasterRequest)
+                                 : QByteArray())
                 + "\r\nRange: bytes=0-0\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n";
         QElapsedTimer requestTimer;
         requestTimer.start();
@@ -241,7 +281,8 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
         QEventLoop loop;
         QTimer deadline, cancellation;
         deadline.setSingleShot(true);
-        deadline.start(5000);
+        deadline.setTimerType(Qt::PreciseTimer);
+        deadline.start(attempt.timeoutMs);
         cancellation.start(50);
         bool probed = false;
         bool accepted = true, inspected = false, replaced = false, received = false,
@@ -396,7 +437,7 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
             fail(strings::get("error.native_publication_transfer_timed_out"));
         });
         QObject::connect(&cancellation, &QTimer::timeout, &loop, [&] {
-            if (!lease || lease->revoked())
+            if (!lease || lease->revoked() || (current && !current()))
                 finish();
         });
         socket.connectToHost(QHostAddress::LocalHost, port);
@@ -416,11 +457,14 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
         if (!ok && error->isEmpty())
             *error = strings::get("error.native_publication_transfer_failed");
         timings->requestNs += requestTimer.nsecsElapsed();
+        if (current && !current())
+            return false;
         if (!ok)
             ++timings->failures;
         if (!ok || requestTimer.elapsed() >= 1000)
             diagnostic(ok ? "resource-transfer-slow" : "resource-transfer-failed",
                        { { "error_code", diagnosticErrorCode(*error) },
+                         { "timeout_ms", attempt.timeoutMs },
                          { "elapsed_ms", double(requestTimer.elapsed()) },
                          { "request", double(timings->requests) },
                          { "image", imageFileName(name) },
@@ -433,8 +477,9 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
                        !ok);
         return ok;
     };
-    auto loader = [network, transfer, timings](const QString &name, const ResourceCache::Sink &sink,
-                                               QString *error) {
+    auto load = [network, transfer, timings,
+                 rasters](const QString &name, const ResourceCache::Sink &sink, QString *error,
+                          QImage *pixels, const ResourceCache::Transfer &attempt) {
         bool result = false;
         QElapsedTimer queued;
         queued.start();
@@ -443,7 +488,13 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
                 [&] {
                     timings->queueNs += queued.nsecsElapsed();
                     transferring = true;
-                    result = transfer(name, sink, error, nullptr);
+                    const auto request = pixels && rasters ? rasters->begin(attempt.timeoutMs) : 0;
+                    result = transfer(name, sink, error, nullptr, request, attempt);
+                    if (request) {
+                        auto image = rasters->finish(request);
+                        if (result)
+                            *pixels = std::move(image);
+                    }
                     transferring = false;
                     for (const auto &finished : pendingReleases)
                         kobalt::qt::invoke(qApp, finished, Qt::QueuedConnection);
@@ -464,7 +515,10 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
                 [&] {
                     transferring = true;
                     QString error;
-                    transfer(name, [](const char *, qint64) { return true; }, &error, &dimensions);
+                    ResourceCache::Transfer attempt;
+                    transfer(
+                            name, [](const char *, qint64) { return true; }, &error, &dimensions, 0,
+                            attempt);
                     transferring = false;
                     for (const auto &finished : pendingReleases)
                         kobalt::qt::invoke(qApp, finished, Qt::QueuedConnection);
@@ -473,21 +527,32 @@ std::shared_ptr<ResourceCache> nativeResources(QMap<QString, qint64> sizes, cons
                 Qt::BlockingQueuedConnection);
         return dimensions;
     };
-    return std::make_shared<ResourceCache>(
+    auto loader = [load](const QString &name, const ResourceCache::Sink &sink, QString *error) {
+        ResourceCache::Transfer attempt;
+        return load(name, sink, error, nullptr, attempt);
+    };
+    auto cache = std::make_shared<ResourceCache>(
             sizes.keys(),
             ResourceCache::Access{ std::move(loader),
                                    [lease] { return !lease || lease->revoked(); },
                                    [timings] { return timings->statistics(); }, std::move(probe) });
+    cache->setImageLoader([load](const QString &name, const ResourceCache::Sink &sink,
+                                 QString *error, QImage &pixels,
+                                 const ResourceCache::Transfer &attempt) {
+        return load(name, sink, error, &pixels, attempt);
+    });
+    return cache;
 }
 
-ResourceFactory nativeResourceFactory(QString path, int port, std::shared_ptr<SourceLease> lease)
+ResourceFactory nativeResourceFactory(QString path, int port, std::shared_ptr<SourceLease> lease,
+                                      std::shared_ptr<NativeRasterTransfer> rasters)
 {
     if (!resourceNetwork())
         return {};
-    return [path = std::move(path), port,
+    return [path = std::move(path), port, rasters,
             lease = std::move(lease)](const QMap<QString, qint64> &sizes, const QString &font,
                                       std::shared_ptr<std::atomic_bool> rejected) {
-        return nativeResources(sizes, path, port, lease, font, std::move(rejected));
+        return nativeResources(sizes, path, port, lease, font, std::move(rejected), rasters);
     };
 }
 } // namespace kobalt

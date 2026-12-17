@@ -27,6 +27,16 @@ int main()
                     && clipped.colours.known && clipped.colours.rectangles.isEmpty(),
             "Content regions must retain known-empty state and clip to the page");
     require(!kobalt::pageHasColour(page), "Known-empty colour regions became coloured content");
+    content.placeholders = { { content.images.rectangles.first(), -1 } };
+    kobalt::setPageContent(page, content);
+    require(kobalt::pageRefreshRegions(page).mono.isEmpty()
+                    && kobalt::pageRefreshRegions(page).colour.isEmpty(),
+            "A loading outline requested an illustration refresh");
+    require(!kobalt::pageImageAtPoint(page, { 5, 50 }), "A loading image opened the viewer");
+    content.placeholders.clear();
+    kobalt::setPageContent(page, content);
+    require(kobalt::pageRefreshRegions(page).mono == QRegion(QRect(0, 0, 10, 100)),
+            "A loaded illustration kept the outline's refresh policy");
     kobalt::setImageContentId(page, "illustration-identity");
     const QImage previous = page;
     content.images = { true, {} };

@@ -203,6 +203,7 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
     session.running = true;
     session.retiring = false;
     session.loadingImage = false;
+    session.imageRetries.clear();
     session.preview_ = false;
     session.openingPreview_.reset();
     session.desiredChapterMode = -1;

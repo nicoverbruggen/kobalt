@@ -259,7 +259,8 @@ public:
     // stayInChapter, it starts earlier near a chapter's end, so that a full screen stays in
     // the chapter. Without it, the text continues past the chapter to fill the screen.
     virtual QImage imageFromAnchor(bool stayInChapter = true) = 0;
-    virtual bool loadNextImage() = 0;
+    virtual bool retryImage(int index) = 0;
+    virtual bool loadNextImage(const std::function<bool()> &current = {}) = 0;
     // The idle book keeps its active layout, not images or an alternate layout.
     virtual void releaseImages() = 0;
 

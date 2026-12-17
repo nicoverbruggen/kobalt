@@ -294,6 +294,8 @@ inline constexpr int closeGuardMilliseconds = 400;
 } // namespace contents
 
 namespace reading {
+inline constexpr Px loadingIcon{ 94 }, loadingGap{ 15 };
+inline constexpr int loadingOutline = 2; // Keep both pixels on low-density panels.
 // Reading chrome uses the same default for both strips, independently of control text.
 inline constexpr Px defaultHeaderText{ 24 }, defaultFooterText{ 24 };
 

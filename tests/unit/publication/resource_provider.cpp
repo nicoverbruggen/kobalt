@@ -25,6 +25,7 @@
 #include <QUrl>
 #include <cstring>
 #include <vector>
+#include <thread>
 using namespace kobalt;
 using test::zipFixture::zip;
 
@@ -718,6 +719,47 @@ int main(int argc, char **argv)
     }
     require(nativeImage.sizes == 0 && nativeImage.reads == 0 && nativeImage.destroyed == 1,
             "A validated vector source needs no native raster conversion");
+    {
+        // A turn interrupts a pending native image without blacklisting it.
+        // The retry must deliver the host pixels, not a PNG or the ZIP image.
+        auto lease = std::make_shared<SourceLease>();
+        auto factory = protocol.resources(lease);
+        require(bool(factory), "Cannot create native resource factory");
+        nativeImage.plain = false;
+        const int start = protocolCounts.requested;
+        std::atomic_bool current{ true }, done{ false };
+        std::thread worker([&] {
+            auto cache = factory({ { "image.png", 512 * 1024 } }, {}, {});
+            const auto name = QStringLiteral("image.png");
+            require(cache->deferredImageSize(name) == QSize(3, 2) && !cache->imageReady(name),
+                    "A native probe failed to defer its pixels");
+            require(!cache->loadNextImage([&] { return current.load(); })
+                            && cache->error().isEmpty()
+                            && cache->statistics()["image_error"].toString().isEmpty()
+                            && cache->statistics()["pending_images"].toInt() == 1,
+                    "A superseded transfer lost its retry or raised an image error");
+            require(cache->loadNextImage()
+                            && cache->nativeRaster(name).pixel(0, 0) == qRgb(255, 0, 0)
+                            && cache->statistics()["allocated_bytes"].toDouble() == 0,
+                    "Native raster transfer encoded or lost the host pixels");
+            lease->revoke();
+            require(cache->nativeRaster(name).isNull(), "Revocation exposed native pixels");
+            done = true;
+        });
+        for (int i = 1; i <= 3; ++i) {
+            waitFor([&] { return protocolCounts.requested == start + i; },
+                    "Native image request did not reach the provider");
+            if (i == 2) {
+                current = false;
+            } else {
+                provider->latest->append("native-image-reference");
+                provider->latest->complete(22, QNetworkReply::NoError, "image/x-test-native");
+            }
+        }
+        waitFor([&] { return done.load() && protocolCounts.replies == 0; },
+                "Deferred request did not release its native reply");
+        worker.join();
+    }
     for (int mode = 0; mode < 5; ++mode) {
         nativeImage.plain = mode != 1;
         nativeImage.size = mode == 2 ? QSize(4, 2) : QSize(3, 2);
@@ -808,5 +850,8 @@ int main(int argc, char **argv)
         require(body(response(recovered)) == "recovered",
                 "server remains usable after limits and cancellation");
     }
+    // Let the resource network stop through the normal application shutdown.
+    qt::later(0, &app, &QCoreApplication::quit);
+    app.exec();
     qInfo("PASS: provider lifetime, authentication, request validation, streamed replies, failures, image probes and cancellation");
 }

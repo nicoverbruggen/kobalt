@@ -111,7 +111,13 @@ QImage EngineDocument::imageAt(QPoint point, const QString &resource)
     image.fill(Qt::white);
     LVColorDrawBuf buffer(image.width(), image.height(), image.bits(), 32);
     buffer.setSmoothScalingImages(true);
-    buffer.Draw(source, 0, 0, image.width(), image.height(), false);
+    const auto draw = [&] { buffer.Draw(source, 0, 0, image.width(), image.height(), false); };
+    if (source_ && source_->resources) {
+        if (!source_->resources->drawPreview(draw))
+            return {};
+    } else {
+        draw();
+    }
     // Content identity survives reflow, repeated references and DOM boxing.
     QCryptographicHash identity(QCryptographicHash::Sha256);
     identity.addData(QByteArray("image-v1:") + QByteArray::number(image.width()) + ':'

@@ -382,7 +382,7 @@ public:
 
     const storage::CustomPins &customPins() const { return customPins_; }
 
-    QString imageWarning() const { return frame.resources.value("image_error").toString(); }
+    void retryImage(int resource);
 
     int turnDirection() const { return frame.turnDirection; }
 
@@ -895,6 +895,8 @@ private:
     bool running = false;
     bool turning = false;
     bool loadingImage = false;
+    QVector<int> imageRetries;
+    quint64 retryRevision = 0;
     bool preview_ = false;
 
     struct OpeningPreview

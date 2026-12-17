@@ -1,5 +1,9 @@
 #include "ui/controls/loading.h"
+#include "support/strings.h"
+#include "app/reader/views/reading_page.h"
+#include "render/page_content.h"
 #include "suite.h"
+#include "ui/style/metrics.h"
 #include "ui/style/widget_theme.h"
 
 #include "fixture.h"
@@ -33,6 +37,65 @@ void ScreenshotTests::screens()
     QCOMPARE(kobalt::ui::WidgetTheme::locallyDark(reader), dark);
     QVERIFY(hasText(reader->findChild<QWidget *>("readingPage")->grab().toImage()));
     QVERIFY(capture(fixture, name + "-cover"));
+    // Hold the loading state for a capture without racing a background decode.
+    auto *page = static_cast<kobalt::ReadingPage *>(fixture.widget("readingPage"));
+    const auto cover = page->image;
+    auto content = kobalt::pageContent(cover);
+    QVERIFY(!content.images.rectangles.isEmpty());
+    content.placeholders = { { content.images.rectangles.first(), -1 } };
+    page->image.fill(dark ? Qt::black : Qt::white);
+    kobalt::setPageContent(page->image, content);
+    page->refreshContent();
+    QVERIFY(capture(fixture, name + "-image-loading"));
+    QCOMPARE(page->imageRetryAt(content.placeholders.first().bounds.center()), -1);
+    const auto point = content.placeholders.first().bounds.center() + QPoint(0, page->topHeight());
+    auto *hold = page->findChild<QTimer *>("readingPageHoldTimer");
+    QVERIFY(hold);
+    bool openedImage = false;
+    const auto imageHeld = page->imageHeld;
+    page->imageHeld = [&](QPoint) {
+        openedImage = true;
+        return true;
+    };
+    QTest::mousePress(page, Qt::LeftButton, Qt::NoModifier, point);
+    QVERIFY(QMetaObject::invokeMethod(hold, "timeout", Qt::DirectConnection));
+    QTest::mouseRelease(page, Qt::LeftButton, Qt::NoModifier, point);
+    page->imageHeld = imageHeld;
+    QVERIFY(!openedImage);
+    content.placeholders.first().failedResource = 7;
+    kobalt::setPageContent(page->image, content);
+    page->refreshContent();
+    QVERIFY(capture(fixture, name + "-image-failed"));
+    const auto area = content.placeholders.first().bounds;
+    QCOMPARE(page->imageRetryAt(area.topLeft()), 7);
+    QCOMPARE(page->imageRetryAt(area.center()), 7);
+    QCOMPARE(page->imageRetryAt(area.bottomRight()), 7);
+
+    // Check an illustration and a thumbnail narrower than the usual icon.
+    const int side = qMin(int(kobalt::ui::metrics::reading::loadingIcon), area.height() / 8);
+    const auto centre = area.center();
+    QRect illustration(0, 0, qMin(area.width(), 4 * side), 3 * side);
+    illustration.moveCenter(centre - QPoint(0, 2 * side));
+    QRect thumbnail(0, 0, side, side * 3 / 4);
+    thumbnail.moveCenter(centre + QPoint(0, side));
+    QVERIFY(area.contains(illustration));
+    QVERIFY(area.contains(thumbnail));
+    content.placeholders = { { illustration, -1 }, { thumbnail, -1 } };
+    kobalt::setPageContent(page->image, content);
+    page->refreshContent();
+    QVERIFY(capture(fixture, name + "-image-loading-small"));
+    QCOMPARE(page->imageRetryAt(thumbnail.center()), -1);
+    content.placeholders = { { illustration, 7 }, { thumbnail, 8 } };
+    kobalt::setPageContent(page->image, content);
+    page->refreshContent();
+    QVERIFY(capture(fixture, name + "-image-failed-small"));
+    QCOMPARE(page->imageRetryAt(illustration.topLeft()), 7);
+    QCOMPARE(page->imageRetryAt(illustration.center()), 7);
+    QCOMPARE(page->imageRetryAt(thumbnail.topLeft()), 8);
+    QCOMPARE(page->imageRetryAt(thumbnail.bottomRight()), 8);
+    QCOMPARE(page->imageRetryAt(centre), -1);
+    page->image = cover;
+    page->refreshContent();
     openPrologueBody(fixture);
     QVERIFY(capture(fixture, name + "-reading"));
     tour(fixture, name, true);

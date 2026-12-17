@@ -310,49 +310,66 @@ public:
                 return replay(*pixels, width, height, callback);
         }
         if (resources->imageReady(name)) {
-            const auto length = resources->size(name);
-            if (length < 0)
-                return false;
-            auto image = LVCreateStreamImageSource(
-                    LVStreamRef(new ResourceStream(resources, name, length)), doc, node);
-            if (image.isNull() || image->GetWidth() != size.width()
-                || image->GetHeight() != size.height())
-                return LVCreateDummyImageSource(node, size.width(), size.height())
-                        ->Decode(callback);
+            const auto raster = resources->nativeRaster(name);
+            LVImageSourceRef image;
+            if (raster.isNull()) {
+                const auto length = resources->size(name);
+                if (length < 0) {
+                    resources->imageDecodeFailed(name);
+                    return false;
+                }
+                image = LVCreateStreamImageSource(
+                        LVStreamRef(new ResourceStream(resources, name, length)), doc, node);
+                if (image.isNull() || image->GetWidth() != size.width()
+                    || image->GetHeight() != size.height()) {
+                    resources->imageDecodeFailed(name);
+                    return false;
+                }
+            }
+            auto decode = [&](LVImageDecoderCallback *target) {
+                if (raster.isNull())
+                    return image->Decode(target);
+                return drawRaster(raster, target);
+            };
             if (cacheable) {
                 ResourceCache::DecodedPixels pixels;
                 bool failed = false;
                 {
                     // The capture's buffers go before the replay makes its own.
                     ScaledCapture capture(width, height);
-                    const bool decoded = image->Decode(&capture);
+                    const bool decoded = decode(&capture);
                     pixels = decoded ? capture.take() : ResourceCache::DecodedPixels();
                     failed = !decoded || capture.failed();
                 }
                 if (pixels) {
+                    resources->imageDecoded(name);
                     resources->setDecodedMemoryLimit(decodedMemoryLimit(*resources));
                     resources->keepDecodedImage(name, QSize(width, height), pixels,
                                                 imageSpineItem(node));
                     return replay(*pixels, width, height, callback);
                 }
-                // A draw of an image that failed to decode shows nothing.
-                // Decoding it again would show nothing either.
-                if (failed)
+                if (failed) {
+                    resources->imageDecodeFailed(name);
                     return false;
+                }
             }
-            return image->Decode(callback);
+            const bool decoded = decode(callback);
+            if (!decoded)
+                resources->imageDecodeFailed(name);
+            else
+                resources->imageDecoded(name);
+            return decoded;
         }
-        // A neutral rectangle stands in for the image. A flat colour is the
-        // same at every size, so a painter that takes reduced rows gets them
-        // at the size it draws. Rows of the source size would make its
-        // scaler hold a bitmap as large as the decoded image.
+        // Leave the paper untouched. The reader draws the loading indicator
+        // in the clipped image bounds. Use reduced rows so the scaler never
+        // allocates a source-sized bitmap for a placeholder.
         width = height = 0;
         if (!callback->GetRasterTargetSize(width, height) || width <= 0 || height <= 0
             || width > size.width() || height > size.height()) {
             width = size.width();
             height = size.height();
         }
-        std::vector<lUInt32> row(width, 0x00eeeeee);
+        std::vector<lUInt32> row(width, 0xff000000);
         callback->OnStartRasterDecode(this, width, height);
         for (int y = 0; y < height; ++y)
             callback->OnLineDecoded(this, y, row.data());
@@ -361,6 +378,27 @@ public:
     }
 
 private:
+    bool drawRaster(const QImage &pixels, LVImageDecoderCallback *callback)
+    {
+        if (pixels.size() != size)
+            return false;
+        callback->OnStartRasterDecode(this, pixels.width(), pixels.height());
+        std::vector<lUInt32> row(pixels.width());
+        for (int y = 0; y < pixels.height(); ++y) {
+            // Blaze stores transparency where Qt stores opacity. Give the
+            // callback a writable row without detaching the whole bitmap.
+            const auto *source = reinterpret_cast<const QRgb *>(pixels.constScanLine(y));
+            for (int x = 0; x < pixels.width(); ++x)
+                row[x] = source[x] ^ 0xff000000u;
+            if (!callback->OnLineDecoded(this, y, row.data())) {
+                callback->OnEndDecode(this, true);
+                return false;
+            }
+        }
+        callback->OnEndDecode(this, false);
+        return true;
+    }
+
     // Hands the callback rows at the drawn size, as a decoder that scaled
     // while decoding would.
     bool replay(const std::vector<quint32> &pixels, int width, int height,

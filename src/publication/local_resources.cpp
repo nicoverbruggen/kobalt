@@ -35,12 +35,13 @@ public:
     }
 
     bool read(const QString &name, const ResourceCache::Sink &sink, QString *error,
-              QSize *dimensions = nullptr, ResourceCache::MemberCrc *member = nullptr)
+              QSize *dimensions = nullptr, ResourceCache::MemberCrc *member = nullptr,
+              const ResourceCache::Transfer *request = nullptr)
     {
         QElapsedTimer timer;
         timer.start();
         ++requests;
-        const bool ok = transfer(name, sink, error, dimensions, member);
+        const bool ok = transfer(name, sink, error, dimensions, member, request);
         readNs += timer.nsecsElapsed();
         if (!ok) {
             ++failures;
@@ -50,7 +51,8 @@ public:
 
 private:
     bool transfer(const QString &name, const ResourceCache::Sink &sink, QString *error,
-                  QSize *dimensions, ResourceCache::MemberCrc *member)
+                  QSize *dimensions, ResourceCache::MemberCrc *member,
+                  const ResourceCache::Transfer *request)
     {
         auto fail = [&](const char *reason) {
             if (error && error->isEmpty()) {
@@ -123,7 +125,10 @@ private:
             if (cancelled()) {
                 return fail("error.reading_session_closed");
             }
-            if (deadline.elapsed() >= 5000) {
+            if (request && request->current && !request->current())
+                return false;
+            if (deadline.elapsed()
+                >= (request ? request->timeoutMs : ResourceCache::initialTimeoutMs)) {
                 return fail("error.native_publication_transfer_timed_out");
             }
             const auto bytes = stream.next();
@@ -190,8 +195,9 @@ ResourceFactory localResourceFactory(QString path, std::shared_ptr<SourceLease> 
         access->lease = lease;
         access->contentRejected = std::move(contentRejected);
         auto load = [access](const QString &name, const ResourceCache::Sink &sink, QString *error,
-                             ResourceCache::MemberCrc *member) {
-            return access->read(name, sink, error, nullptr, member);
+                             ResourceCache::MemberCrc *member,
+                             const ResourceCache::Transfer &request) {
+            return access->read(name, sink, error, nullptr, member, &request);
         };
         auto probe = [access](const QString &name) {
             if (!imageFileName(name) || name.endsWith(".svg", Qt::CaseInsensitive)

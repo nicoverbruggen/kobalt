@@ -1,6 +1,24 @@
 #include "hosts/kobo/common/nickel_controller.h"
 #include "hosts/kobo/common/standalone_entry.h"
+#ifndef Q_MOC_RUN
+#  include "app/library/library_view.h"
+#  include "tests/support/reader_inputs.h"
+#  include "support/main_thread.h"
+#  include "hosts/kobo/common/library_session.h"
+#  include "hosts/kobo/common/nickel_page.h"
+#  include "hosts/kobo/common/reader_host_services.h"
+#  include "hosts/standalone/start_screen.h"
+#endif
+#include <QAbstractButton>
 #include <QApplication>
+#include <QDebug>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QTimer>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPointer>
@@ -27,6 +45,40 @@ public:
     using QWidget::QWidget;
 };
 #endif
+
+// NativeLifecycle treats an unavailable power API as suspended, which
+// correctly prevents the reader from taking page turns on a sleeping Kobo.
+class N3PowerWorkflowManager
+{
+public:
+    static N3PowerWorkflowManager *sharedInstance();
+    bool sleeping() const;
+    bool sleepViewVisible() const;
+    bool pinCodeInputDialogVisible() const;
+
+    bool asleep = false;
+};
+
+N3PowerWorkflowManager *N3PowerWorkflowManager::sharedInstance()
+{
+    static N3PowerWorkflowManager power;
+    return &power;
+}
+
+bool N3PowerWorkflowManager::sleeping() const
+{
+    return asleep;
+}
+
+bool N3PowerWorkflowManager::sleepViewVisible() const
+{
+    return asleep;
+}
+
+bool N3PowerWorkflowManager::pinCodeInputDialogVisible() const
+{
+    return false;
+}
 
 class MainNavView : public QWidget
 {
@@ -168,6 +220,185 @@ extern "C" void *nh_dlhook(void *, const char *, void *)
 }
 
 namespace {
+void require(bool condition, const char *message)
+{
+    if (!condition) {
+        check(false, message);
+        std::fflush(stderr);
+        std::_Exit(EXIT_FAILURE);
+    }
+}
+
+template <typename Predicate>
+void waitFor(Predicate ready, const char *message)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (!ready()) {
+        require(timer.elapsed() < 30000, message);
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QThread::msleep(1);
+    }
+}
+
+void checkLibrary(const QString &fixtures, bool usb)
+{
+    using namespace kobalt;
+    QTemporaryDir directory;
+    require(directory.isValid(), "temporary Standalone profile");
+    storage::Paths paths;
+    paths.directory = directory.path() + "/profile";
+    require(QDir().mkpath(paths.directory), "create the Standalone profile");
+    // Hybrid's initial estimate can change at the same anchor. Use a
+    // complete page count to compare the reader, checkpoint and Library.
+    {
+        mainthread::AllowBlocking allow("pewter: seed the temporary profile");
+        QJsonObject preferences;
+        preferences["schema"] = 1;
+        preferences["rendering_mode"] = QStringLiteral("accurate");
+        require(storage::writePreferences(paths.preferences(), preferences), "set Accurate mode");
+    }
+    const QString root = directory.path() + "/books";
+    const QString first = root + "/first.kepub.epub";
+    const QString second = root + "/second.kepub.epub";
+    require(QDir().mkpath(root) && QFile::copy(fixtures + "/kobalt-benchmark.kepub.epub", first)
+                    && QFile::copy(fixtures + "/trevelyans-type-tester.kepub.epub", second),
+            "copy the two Standalone books");
+    require(test::readerAssets().available(), "staged Standalone reader assets");
+    nickel::LibrarySession session(paths, test::readerFonts(), test::readerPlaceholder(),
+                                   nickel::readerHostServices, root);
+    nickel::NickelPage page;
+    auto *panel = MainWindowController::sharedInstance()->currentView();
+    bool exited = false;
+    QObject::connect(&session, &nickel::LibrarySession::exited, &session, [&] {
+        exited = true;
+        page.pop();
+    });
+    require(page.push(&session, {}), "push the Library over the tab panel");
+    auto *start = session.findChild<standalone::StartScreen *>();
+    require(start && start->library(), "Standalone Library screen");
+    const auto identity = [](const QString &path) { return "file://" + path; };
+    const auto percent = [&](const QString &path) {
+        QString title, author;
+        int progress = 0;
+        return session.bookDetails(identity(path), &title, &author, &progress) ? progress : -1;
+    };
+    waitFor(
+            [&] {
+                return start->isVisible() && !start->library()->isScanning() && percent(first) >= 0
+                        && percent(second) >= 0;
+            },
+            "scan both Standalone books");
+    const auto reading = [&](const QString &path) {
+        if (session.idle() && start->library()->findChild<QWidget *>("libraryNoticeOk")) {
+            for (auto *label : start->library()->findChildren<QLabel *>())
+                if (label->isVisible() && !label->text().isEmpty())
+                    qWarning() << label->text();
+            require(false, "Standalone opening failed");
+        }
+        return session.reading() && session.bookIdentity() == identity(path)
+                && session.reader()->readyForPresentation()
+                && !session.reader()->automation().busy();
+    };
+    start->library()->openBook(first);
+    waitFor([&] { return reading(first); }, "present the first book");
+    const auto state = [&] { return session.reader()->automation().inspect(); };
+    require(!state().contains("book_fraction"), "the reader has an accurate page count");
+    require(!nickel::readerHostServices().lifecycle.suspended(), "Nickel accepts reader input");
+    // The cover and front matter can all report zero percent. Wait for each
+    // new position before turning again, up to the start of the main text.
+    auto position = state().value("position").toString();
+    int savedPercent = 0;
+    for (int turn = 0; turn < 12 && savedPercent == 0; ++turn) {
+        if (turn == 0)
+            session.reader()->pageButton(1);
+        else
+            session.reader()->automation().scriptedPageButton(1);
+        waitFor(
+                [&] {
+                    if (!reading(first))
+                        return false;
+                    const auto next = state().value("position").toString();
+                    return !next.isEmpty() && next != position;
+                },
+                "advance to the next page of the first book");
+        const auto report = state();
+        position = report.value("position").toString();
+        savedPercent = report.value("percent").toInt();
+    }
+    require(savedPercent > 0, "reach nonzero reading progress past the cover");
+
+    const auto checkCheckpoint = [&] {
+        mainthread::AllowBlocking allow("pewter: inspect closed book");
+        const auto stored = storage::readBookState(paths, identity(first)).object;
+        check(stored.value("book").toString() == identity(first)
+                      && stored.value("position").toString() == position
+                      && stored.value("percent").toInt() == savedPercent,
+              "the checkpoint preserves identity, position and progress");
+    };
+    if (usb) {
+        bool finished = false;
+        session.finish(
+                [&] {
+                    page.pop();
+                    finished = true;
+                },
+                nickel::LibrarySession::CloseReason::Usb);
+        waitFor([&] { return finished; }, "finish the Standalone reader for USB");
+        checkCheckpoint();
+        check(!exited && session.idle() && !page.content() && percent(first) == savedPercent
+                      && MainWindowController::sharedInstance()->currentView() == panel,
+              "USB closes the reader and saves progress before returning the page");
+        return;
+    }
+
+    N3PowerWorkflowManager::sharedInstance()->asleep = true;
+    session.sleep();
+    session.sleepViewReady();
+    check(session.sleeping() && session.reader()->asleep(), "the active book sleeps");
+    N3PowerWorkflowManager::sharedInstance()->asleep = false;
+    session.prepareWake();
+    session.wake();
+    waitFor([&] { return reading(first) && !session.reader()->asleep(); }, "wake the same book");
+    check(!session.sleeping() && state().value("position").toString() == position,
+          "wake preserves the page");
+
+    // The Library returns before the engine drains. Choose the next book at
+    // window destruction so this exercises the pending opening on both SDKs.
+    QObject::connect(session.reader(), &QObject::destroyed, &session, [&] {
+        require(start->isVisible() && !session.idle(), "the Library returns before the drain");
+        start->library()->openBook(second);
+    });
+    session.reader()->close();
+    waitFor([&] { return reading(second); }, "open the queued second book");
+    check(percent(first) == savedPercent, "the switch updates the first Library entry");
+    check(page.shown() && !start->isVisible(), "the second book stays in the same Nickel page");
+    session.reader()->close();
+    waitFor([&] { return session.idle() && start->isVisible(); }, "return from the second book");
+    checkCheckpoint();
+    start->library()->openBook(first);
+    waitFor([&] { return reading(first); }, "reopen the first book");
+    check(state().value("position").toString() == position
+                  && state().value("percent").toInt() == savedPercent,
+          "restore the first book's position and progress");
+    session.reader()->close();
+    waitFor([&] { return session.idle() && start->isVisible(); }, "return to the Library");
+
+    auto *view = start->library();
+    auto *more = view->findChild<QAbstractButton *>("libraryMore");
+    require(more && more->isVisible(), "Library More button");
+    more->click();
+    auto *exit = view->findChild<QAbstractButton *>("libraryMoreExit");
+    require(exit && exit->isVisible(), "Library Exit Kobalt action");
+    exit->click();
+    waitFor([&] { return exited; }, "finish the Library session");
+    check(session.idle() && !page.content()
+                  && MainWindowController::sharedInstance()->currentView() == panel
+                  && panel->isVisible(),
+          "Exit Kobalt returns to the tab panel");
+}
+
 MainNavButton *button(QWidget *parent, QHBoxLayout *row, const char *name)
 {
     auto *created = new MainNavButton(parent);
@@ -220,7 +451,11 @@ int main(int argc, char **argv)
 #endif
 
     int libraryOpens = 0;
-    const auto openLibrary = [&libraryOpens] { ++libraryOpens; };
+    require(argc == 2, "expected fixture directory");
+    const auto openLibrary = [&] {
+        ++libraryOpens;
+        checkLibrary(QString::fromLocal8Bit(argv[1]), libraryOpens == 2);
+    };
     kobalt::standalone::watchNavigation(false, openLibrary);
     QCoreApplication::processEvents();
     check(!navigation->findChild<QWidget *>("kobaltButton") && !kobalt::standalone::enabled()
@@ -374,12 +609,15 @@ int main(int argc, char **argv)
         }
     }
 
+    // The engine worker joins on aboutToQuit.
+    QTimer::singleShot(0, &app, SLOT(quit()));
+    const int result = app.exec();
     if (failures) {
         std::fprintf(stderr, "%d standalone tab checks failed\n", failures);
         return EXIT_FAILURE;
     }
     std::printf("standalone tab checks passed\n");
-    return EXIT_SUCCESS;
+    return result;
 }
 
 #include "standalone_tab.moc"

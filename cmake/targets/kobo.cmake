@@ -288,14 +288,18 @@ if(KOBALT_BUILD_TESTS)
     add_test(NAME pewter.radios COMMAND kobalt-radios-tests)
     set_tests_properties(pewter.radios PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 60)
-    add_executable(kobalt-standalone-tab-tests ${kobo_standalone_tab_test_sources})
+    add_executable(kobalt-standalone-tab-tests ${kobo_standalone_tab_test_sources}
+        "${KOBALT_ROOT}/tests/support/reader_inputs.cpp")
+    target_compile_definitions(kobalt-standalone-tab-tests PRIVATE
+        KOBALT_VERSION="${KOBALT_VERSION}" KOBALT_TEST_ASSET_ROOT="${KOBALT_ASSETS}")
     set_target_properties(kobalt-standalone-tab-tests PROPERTIES ENABLE_EXPORTS ON)
     target_include_directories(kobalt-standalone-tab-tests PRIVATE "${KOBALT_ROOT}" "${source}")
     target_compile_options(kobalt-standalone-tab-tests PRIVATE ${kobo_warning_options})
     target_link_libraries(kobalt-standalone-tab-tests PRIVATE kobalt-test-code ${kobalt_libraries})
-    add_test(NAME pewter.standalone-tab COMMAND kobalt-standalone-tab-tests)
+    add_test(NAME pewter.standalone-tab COMMAND kobalt-standalone-tab-tests
+        "${KOBALT_ROOT}/tests/fixtures")
     set_tests_properties(pewter.standalone-tab PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
-        ENVIRONMENT "${test_environment}" TIMEOUT 60)
+        ENVIRONMENT "${test_environment};QT_QPA_FONTDIR=${KOBALT_ASSETS}/fonts" TIMEOUT 180)
     add_executable(kobalt-nickel-page-tests ${kobo_nickel_page_test_sources})
     set_target_properties(kobalt-nickel-page-tests PROPERTIES AUTOMOC OFF ENABLE_EXPORTS ON)
     target_include_directories(kobalt-nickel-page-tests PRIVATE "${KOBALT_ROOT}" "${source}")

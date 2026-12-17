@@ -368,6 +368,18 @@ void checkPinnedBookmarks(int preset, bool dark)
         }
         return QJsonObject{};
     };
+    const auto waitForCount = [&](int expected) {
+        int actual = -1;
+        const bool ready = QTest::qWaitFor(
+                [&] {
+                    actual = fixture.state().value("bookmark_count").toInt();
+                    return actual == expected;
+                },
+                5000);
+        if (!ready)
+            qWarning() << "Expected bookmark count" << expected << "but got" << actual;
+        return ready;
+    };
     for (int i = 0; i < 9; ++i) {
         // Hybrid can finish a turn before it resolves bookmarks for the new layout.
         // The scrubber clears its marks during the lookup and the reader refuses taps.
@@ -376,11 +388,11 @@ void checkPinnedBookmarks(int preset, bool dark)
         QTRY_COMPARE(scrubber->markedPages().size(), i);
         auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
         QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
-        QTRY_COMPARE(fixture.state().value("bookmark_count").toInt(), i + 1);
+        QVERIFY(waitForCount(i + 1));
         QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), i + 1);
         if (i == 0) {
             QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
-            QTRY_COMPARE(fixture.state().value("bookmark_count").toInt(), 0);
+            QVERIFY(waitForCount(0));
             QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), 0);
             QVERIFY(!fixture.visible("removeBookmark"));
             QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
@@ -597,10 +609,22 @@ void checkPinnedBookmarks(int preset, bool dark)
         QTRY_VERIFY(!fixture.visible("pinnedBookmarks"));
         advanceIntoBody(fixture);
     }
+    const auto waitForPosition = [&](const QJsonValue &destination, int timeout = 5000) {
+        QJsonObject state;
+        const bool ready = QTest::qWaitFor(
+                [&] {
+                    state = fixture.state();
+                    return !state.value("busy").toBool() && state.value("position") == destination;
+                },
+                timeout);
+        if (!ready)
+            qWarning() << "Expected idle reader at" << destination << "but got"
+                       << state.value("position") << "busy" << state.value("busy");
+        return ready;
+    };
     const auto readingOrigin = fixture.state().value("position");
     QVERIFY(fixture.press("pinnedBookmark0"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
-    QTRY_COMPARE(fixture.state().value("position").toString(), firstPosition);
+    QVERIFY(waitForPosition(firstPosition));
     for (int shortcut : { 2, 4 }) {
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("pinnedBookmarks"));
@@ -611,28 +635,24 @@ void checkPinnedBookmarks(int preset, bool dark)
         const auto destination =
                 fixture.widget(name.constData())->property("bookmark_position").toString();
         QVERIFY(fixture.press(name.constData()));
-        QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        QTRY_COMPARE(fixture.state().value("position").toString(), destination);
+        QVERIFY(waitForPosition(destination));
     }
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("navigationSeek"));
     QTRY_VERIFY(fixture.visible("scrubberReturn"));
     QVERIFY(fixture.press("scrubberReturn"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
-    QTRY_COMPARE(fixture.state().value("position"), readingOrigin);
+    QVERIFY(waitForPosition(readingOrigin));
     advanceIntoBody(fixture);
     const auto nextOrigin = fixture.state().value("position");
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("pinnedBookmarks"));
     QVERIFY(fixture.press("pinnedBookmark0"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
-    QTRY_COMPARE(fixture.state().value("position").toString(), firstPosition);
+    QVERIFY(waitForPosition(firstPosition));
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("navigationSeek"));
     QTRY_VERIFY(fixture.visible("scrubberReturn"));
     QVERIFY(fixture.press("scrubberReturn"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
-    QTRY_COMPARE(fixture.state().value("position"), nextOrigin);
+    QVERIFY(waitForPosition(nextOrigin));
 
     QVERIFY(!fixture.visible("pinnedBookmarks"));
     fixture.window.readerWindow()->close();
@@ -834,10 +854,7 @@ void checkPinnedBookmarks(int preset, bool dark)
     const auto statsOrigin = fixture.state().value("position");
     const auto destination = fixture.widget("pinnedBookmark0")->property("bookmark_position");
     QVERIFY(fixture.press("pinnedBookmark0"));
-    QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool()
-                                     && fixture.state().value("position").toString()
-                                             == destination.toString(),
-                             30000);
+    QVERIFY(waitForPosition(destination.toString(), 30000));
     QVERIFY(!fixture.visible("pinnedBookmarks"));
     QVERIFY(fixture.press("readingPage"));
     checkStatsPins(fixture, 7);
@@ -851,12 +868,12 @@ void checkPinnedBookmarks(int preset, bool dark)
     if (fixture.visible("pinnedBookmark1")) {
         const auto second = fixture.widget("pinnedBookmark1")->property("bookmark_position");
         QVERIFY(fixture.press("pinnedBookmark1"));
-        QTRY_COMPARE(fixture.state().value("position").toString(), second.toString());
+        QVERIFY(waitForPosition(second.toString()));
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("navigationLinkReturn"));
     }
     QVERIFY(fixture.press("navigationLinkReturn"));
-    QTRY_COMPARE(fixture.state().value("position"), statsOrigin);
+    QVERIFY(waitForPosition(statsOrigin));
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("chapterGraph"));
     QVERIFY(!fixture.visible("navigationLinkReturn"));
@@ -864,7 +881,7 @@ void checkPinnedBookmarks(int preset, bool dark)
     QTRY_VERIFY(fixture.visible("pinnedBookmark0")
                 && fixture.widget("pinnedBookmark0")->isEnabled());
     QVERIFY(fixture.press("pinnedBookmark0"));
-    QTRY_COMPARE(fixture.state().value("position").toString(), destination.toString());
+    QVERIFY(waitForPosition(destination.toString()));
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("navigationLinkStay"));
     QVERIFY(fixture.press("navigationLinkStay"));

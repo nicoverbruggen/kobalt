@@ -262,6 +262,8 @@ private slots:
     void graphMode_data();
     void graphMode();
     void settingsDebugMode();
+    void settingsDebugLog();
+    void settingsBatteryHistory();
     void settingsFeatures();
     void settingsZenMode_data();
     void settingsZenMode();

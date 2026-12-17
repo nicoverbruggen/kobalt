@@ -1,3 +1,4 @@
+#include "platform/api/battery_usage.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
 
@@ -302,4 +303,67 @@ void DesktopTests::settingsStandby()
     QTRY_VERIFY(!fixture.visible("settingsStandbyConfirmation"));
     QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("disable_reader_standby"),
                  QJsonValue(false));
+}
+
+void DesktopTests::settingsBatteryHistory()
+{
+    QVector<BatteryHistoryReply> requests;
+    int percent = 73;
+    Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.hardware.battery = [&] { return BatteryStatus{ percent, false, false }; };
+        services.diagnostics.batteryReport = [&] {
+            BatteryReport report;
+            report.percent = percent;
+            report.unplugged = true;
+            report.current.reading = { 12240000, 14 };
+            report.session = report.current;
+            report.session.until = 720 * BatteryUsage::hour;
+            report.timeline.append(
+                    BatteryPoint{ report.session.until, percent, BatteryPoint::Interval::Awake });
+            return report;
+        };
+        services.diagnostics.batteryHistory = [&](BatteryHistoryReply done) {
+            requests.append(std::move(done));
+        };
+    });
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsPowerSavings"));
+    QVERIFY(fixture.press("settingsPowerSavings"));
+    QVERIFY(fixture.press("settingsBatteryInformation"));
+    QTRY_VERIFY(fixture.visible("batteryTimeline"));
+    const auto caption = [&](const char *name) {
+        return fixture.widget(name)->accessibleDescription();
+    };
+    QTRY_COMPARE(requests.size(), 1);
+    requests.takeFirst()(false, {});
+    QCOMPARE(caption("batteryTimeline"), QString("73%"));
+    QCOMPARE(caption("batteryTotalReading"), QString("– · – · –"));
+    QVERIFY(caption("batteryReading").contains("14%"));
+
+    // A failed read can be retried. Two taps can leave two reads in flight.
+    percent = 72;
+    QVERIFY(fixture.press("batteryTimeline"));
+    QTRY_COMPARE(requests.size(), 1);
+    QCOMPARE(caption("batteryTimeline"), QString("72%"));
+    QVERIFY(fixture.press("batteryTimeline"));
+    QTRY_COMPARE(requests.size(), 2);
+    BatteryUsage previous;
+    previous.reading = { 72000000, 84 };
+    previous.until = 720 * BatteryUsage::hour;
+    requests.takeLast()(true, previous);
+    QTRY_VERIFY(caption("batteryTotalReading").contains("98%"));
+
+    // The earlier completion must not overwrite the accepted history.
+    previous.reading = { 3600000, 3 };
+    requests.takeFirst()(true, previous);
+    QVERIFY(fixture.press("batteryTimeline"));
+    QCOMPARE(requests.size(), 0);
+    QVERIFY(caption("batteryTotalReading").contains("98%"));
 }

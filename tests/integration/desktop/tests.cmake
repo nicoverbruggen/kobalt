@@ -123,7 +123,7 @@ register_desktop_tests(integration
 register_desktop_tests(fast
     sleepRandomStatusSelection settingsStandby settingsAutomaticOpening
     settingsAndroidBrightness settingsZenPage settingsFeatures settingsDebugMode
-    settingsFeatureLists settingsZenMode)
+    settingsDebugLog settingsBatteryHistory settingsFeatureLists settingsZenMode)
 register_desktop_tests(integration settingsStylingSamples)
 register_desktop_tests(fast
     settingsCloseFonts settingsWriterOrdering settingsWriterResponsive settingsWriterPrivacy

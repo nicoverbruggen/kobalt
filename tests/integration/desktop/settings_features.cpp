@@ -827,3 +827,54 @@ void DesktopTests::settingsFeatureLists()
     QCOMPARE(list->annotationsShown(), !bookmarks);
     QVERIFY(fixture.press("bookmarkListClose"));
 }
+
+void DesktopTests::settingsDebugLog()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+
+    QTemporaryDir logs;
+    QVERIFY(logs.isValid());
+    // Keep a background event from recreating the active log after the clear.
+    const bool writes = setDiagnosticFileWrites(false);
+    initializeDiagnostics(logs.path());
+    pauseDiagnostics(false);
+    const auto drainLog = qScopeGuard([writes] {
+        pauseDiagnostics(true);
+        setDiagnosticFileWrites(writes);
+    });
+    const auto path = diagnosticLogPath();
+    QCOMPARE(path, logs.filePath("events.jsonl"));
+    const QStringList generations{ path, path + ".previous", path + ".previous.2" };
+    for (const auto &name : generations) {
+        QFile file(name);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.resize(333333));
+    }
+    QFile unrelated(path + ".notes");
+    QVERIFY(unrelated.open(QIODevice::WriteOnly));
+    QCOMPARE(unrelated.write("keep"), 4);
+    unrelated.close();
+
+    QVERIFY(revealSettingsOption(fixture, "settingsDebugMode"));
+    QVERIFY(fixture.press("settingsDebugMode"));
+    QTRY_VERIFY(!fixture.widget("settingsDebug")->isHidden());
+    QVERIFY(fixture.press("settingsDebug"));
+    QVERIFY(revealSettingsOption(fixture, "settingsDebugClearLog"));
+    auto *log = static_cast<ui::CaptionButton *>(fixture.widget("settingsDebugClearLog"));
+    QVERIFY(log);
+    QTRY_COMPARE(log->caption(), QString("1.0 MB"));
+    QVERIFY(fixture.press("settingsDebugClearLog"));
+    QTRY_COMPARE(log->caption(), QString("0.0 MB"));
+    for (const auto &name : generations)
+        QVERIFY(!QFile::exists(name));
+    QVERIFY(unrelated.open(QIODevice::ReadOnly));
+    QCOMPARE(unrelated.readAll(), QByteArray("keep"));
+}

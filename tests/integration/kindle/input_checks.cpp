@@ -13,6 +13,8 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QDebug>
+#include <QFile>
+#include <QFileInfo>
 #include <QMouseEvent>
 #include <QScopedValueRollback>
 #include <QThread>
@@ -292,7 +294,7 @@ bool checkLibrarySleep(Window &window, const QString &book)
     return true;
 }
 
-bool requestLibraryExit(Window &window)
+bool checkLibraryRescan(Window &window, const QString &book)
 {
     auto *start = window.findChild<standalone::StartScreen *>();
     if (!start || !start->libraryShown())
@@ -301,9 +303,14 @@ bool requestLibraryExit(Window &window)
     auto *more = view->findChild<QAbstractButton *>("libraryMore");
     if (!more)
         return false;
-    int rescans = 0;
-    QScopedValueRollback<std::function<void()>> restoreRescan(view->rescan);
-    view->rescan = [&] { ++rescans; };
+    if (!waitFor([&] { return !view->isScanning(); }))
+        return false;
+    const auto source = qEnvironmentVariable("KOBALT_KINDLE_RESCAN_BOOK");
+    const auto added = QFileInfo(book).absolutePath() + "/new.kepub.epub";
+    if (!source.isEmpty() && (window.libraryContains(added) || !QFile::copy(source, added))) {
+        qCritical() << "Cannot add the rescan fixture to the temporary Library";
+        return false;
+    }
     more->click();
     auto *rescan = view->findChild<QAbstractButton *>("libraryMoreRescan");
     if (!rescan || !rescan->isVisible() || view->findChild<QWidget *>("libraryMoreFolders")
@@ -312,8 +319,71 @@ bool requestLibraryExit(Window &window)
         qCritical() << "Kindle Library must offer a rescan without folder or file pickers";
         return false;
     }
-    rescan->click();
-    if (rescans != 1)
+    int rescans = 0;
+    {
+        const auto scan = view->rescan;
+        if (!scan)
+            return false;
+        QScopedValueRollback<std::function<void()>> restoreRescan(view->rescan);
+        view->rescan = [&] {
+            ++rescans;
+            scan();
+        };
+        rescan->click();
+    }
+    if (rescans != 1) {
+        qCritical() << "One Rescan tap requested" << rescans << "scans";
+        return false;
+    }
+    if (!waitFor([&] {
+            return !view->isScanning() && window.libraryContains(book)
+                    && (source.isEmpty() || window.libraryContains(added));
+        })) {
+        qCritical() << "Rescan did not index both books";
+        return false;
+    }
+    // A manual smoke test can use an existing library. Only CTest supplies
+    // a second fixture and an isolated writable folder.
+    if (source.isEmpty())
+        return true;
+    view->openBook(added);
+    const auto ready = [&] {
+        auto *reader = window.readerWindow();
+        return reader && reader->readyForPresentation() && !reader->automation().busy();
+    };
+    if (!waitFor(ready)) {
+        qCritical() << "The newly indexed book did not open";
+        return false;
+    }
+    const auto position = [&] {
+        return window.readerWindow()->automation().inspect().value("position").toString();
+    };
+    const auto initial = position();
+    window.readerWindow()->automation().scriptedPageButton(1);
+    if (!waitFor([&] { return ready() && !position().isEmpty() && position() != initial; })) {
+        qCritical() << "The newly indexed book did not advance";
+        return false;
+    }
+    const auto turned = position();
+    window.closeBook();
+    if (!waitFor([&] { return window.idle() && start->libraryShown(); })
+        || window.savedState(added).value("position").toString() != turned) {
+        qCritical() << "The newly indexed book did not save its position";
+        return false;
+    }
+    // The sleep check needs the original book to be the only read book.
+    emit start->markUnreadRequested(added);
+    return true;
+}
+
+bool requestLibraryExit(Window &window)
+{
+    auto *start = window.findChild<standalone::StartScreen *>();
+    if (!start || !start->libraryShown())
+        return false;
+    auto *view = start->library();
+    auto *more = view->findChild<QAbstractButton *>("libraryMore");
+    if (!more)
         return false;
     more->click();
     auto *exit = view->findChild<QAbstractButton *>("libraryMoreExit");

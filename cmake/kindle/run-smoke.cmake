@@ -4,8 +4,10 @@ if(NOT IS_ABSOLUTE "${APP}" OR NOT IS_ABSOLUTE "${ROOT}" OR NOT IS_ABSOLUTE "${B
 endif()
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef suffix)
 set(profile "${BUILD}/test-tmp/smoke-${suffix}")
-file(MAKE_DIRECTORY "${profile}/tmp")
-set(book "${ROOT}/tests/fixtures/trevelyans-type-tester.kepub.epub")
+set(library "${profile}/books")
+file(MAKE_DIRECTORY "${profile}/tmp" "${library}")
+set(book "${library}/trevelyans-type-tester.kepub.epub")
+file(COPY_FILE "${ROOT}/tests/fixtures/trevelyans-type-tester.kepub.epub" "${book}")
 string(SHA256 book_key "file://${book}")
 set(legacy "${profile}/data/config/${book_key}.json")
 set(settings "${profile}/data/config/reader-settings.json")
@@ -19,9 +21,9 @@ if(PREVIEW)
     set(preview --preview)
 endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env "QT_QPA_PLATFORM=minimal:enable_fonts:freetype" "TMPDIR=${profile}/tmp"
-    ${migration}
-    "${APP}" ${preview} --smoke-test --profile "${profile}/data" --library "${ROOT}/tests/fixtures"
-    --book "${ROOT}/tests/fixtures/trevelyans-type-tester.kepub.epub"
+    ${migration} "KOBALT_KINDLE_RESCAN_BOOK=${ROOT}/tests/fixtures/kobalt-benchmark.kepub.epub"
+    "${APP}" ${preview} --smoke-test --profile "${profile}/data" --library "${library}"
+    --book "${book}"
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 80)
 if(result STREQUAL "0" AND (NOT EXISTS "${profile}/data/config/kobalt.sqlite" OR EXISTS "${legacy}"))
     set(result "SQLite migration did not publish the database and archive the JSON source")

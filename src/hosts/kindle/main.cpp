@@ -274,7 +274,7 @@ int main(int argc, char **argv)
             QByteArray initialImage, turnedImage;
             bool failed = false;
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
-            bool rotationChecked = false, retirementChecked = false;
+            bool rotationChecked = false, retirementChecked = false, checkingRescan = false;
 #endif
         };
 
@@ -293,6 +293,10 @@ int main(int argc, char **argv)
         auto *poll = new QTimer(&window);
         poll->setInterval(200);
         QObject::connect(&window, &kindle::Window::bookOpened, &window, [&window, state, poll] {
+#ifdef KOBALT_KINDLE_NATIVE_TESTING
+            if (state->checkingRescan)
+                return;
+#endif
             window.readerWindow()->checkpoint();
             state->stage = state->stage == 2 ? 3 : 1;
             poll->start();
@@ -420,6 +424,18 @@ int main(int argc, char **argv)
                     fail(QStringLiteral("Opened book is missing from the library"));
                     return;
                 }
+#ifdef KOBALT_KINDLE_NATIVE_TESTING
+                // The rescan check drives its own opening and close. Then
+                // verify the original book still restores the same page.
+                if (state->checkingRescan)
+                    return;
+                state->checkingRescan = true;
+                if (!kindle::checkLibraryRescan(window, book)) {
+                    fail(QStringLiteral("Library rescan regression"));
+                    return;
+                }
+                state->checkingRescan = false;
+#endif
                 QTimer::singleShot(0, &window, [&window, book] { window.openBook(book); });
             } else if (state->stage == 4) {
 #ifdef KOBALT_KINDLE_NATIVE_TESTING

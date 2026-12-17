@@ -2634,6 +2634,9 @@ QJsonObject Reader::benchmarkState() const
            "embedded_font_count", "continues_before", "continues_after" })
         result[QLatin1String(key)] = source.value(QLatin1String(key));
     result["busy"] = busy();
+    // A prepared whole book can still be waiting for a chapter frame to give way.
+    result["full_document"] = source.value("pages").toInt() > 0 && !source.contains("book_fraction")
+            && !session->wholeBookMemoryLimited();
     result["benchmark_typography"] = true;
     result["page_start"] = session->pageStart();
     result["forward_turns"] = session->benchmarkForwardTurns();

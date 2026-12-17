@@ -1,4 +1,6 @@
 #include "appearance_settings.h"
+#include "settings/header_footer_layout.h"
+#include "settings/rendering_preference.h"
 #include "settings/text_presets.h"
 #include "support/qt_compat.h"
 
@@ -190,6 +192,20 @@ void applyFontDefault(QJsonObject &saved, const QJsonObject &preferences)
     saved["default_font_face"] = face.isEmpty() ? QString(defaultFontFace) : face;
     if (!saved.contains("font_face"))
         saved["font_face"] = face;
+}
+
+void applyBenchmarkLayout(QJsonObject &preferences)
+{
+    using namespace headerfooter;
+    auto layout = presetLayout(Preset::Default);
+    layout.slotFields = { Field::Nothing, Field::Chapter,  Field::Nothing,
+                          Field::Nothing, Field::BookPage, Field::Nothing };
+    preferences[renderingMode::preferenceKey] = renderingMode::value(renderingMode::Mode::Accurate);
+    preferences[presetKey] = presetValue(Preset::Custom);
+    preferences[customKey] = toJson(layout);
+    preferences.remove(textKey);
+    // A printed page can span several turns on the device.
+    preferences["publisher_page_numbers"] = false;
 }
 
 QJsonObject benchmarkTypography()

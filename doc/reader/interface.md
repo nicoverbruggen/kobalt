@@ -123,6 +123,8 @@ The reader's return control combines the arrow and optically centered title in o
 
 - NickelBatteryTest, which is not included in this public repository, can select a temporary appearance profile for its dedicated benchmark EPUB.
   - That opening uses the embedded publisher font, Kobalt’s default text size and 60-pixel margins at 300 ppi, 144% line spacing, publisher alignment and light mode. Text and margin sizes follow screen density. Hyphenation, extra weight and Bold Reading are off.
+  - The benchmark opens in Accurate mode to lay out the whole document before measurement. Kobalt still applies its memory limit. If it falls back to chapter mode, the benchmark API reports that the full layout is unavailable.
+  - The header shows the chapter. The footer shows **Page in book** in the center, even if the saved layout hides the footer. The benchmark uses Kobalt’s page numbers. A printed page can span several screens.
   - Kobalt keeps the original book appearance values, including absent values, when it saves reading progress. The profile stays in memory and does not change global settings or other books. Settings writes are disabled for that opening.
 
 ## Dialogs and lists

@@ -1,5 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
+#include "reading/appearance_settings.h"
 
 using namespace lifecycle;
 
@@ -9,7 +10,15 @@ void ReaderLifecycleTests::benchmarkChapterNavigation()
     renderingMode::setOverride(1);
     const auto restoreMode = qScopeGuard([] { renderingMode::setOverride(-1); });
     const auto paths = testPaths();
-    QVERIFY(storage::writeJson(paths.preferences(), { { "two_columns_landscape", true } }));
+    const QJsonObject preferences{
+        { "two_columns_landscape", true },
+        { "publisher_page_numbers", true },
+        { "header_footer", "custom" },
+        { "header_footer_custom", QJsonObject{ { "bottom_center", "time" } } },
+        { "header_footer_text", QJsonObject{ { "footer_size", "off" } } }
+    };
+    QVERIFY(storage::writeJson(paths.preferences(), preferences));
+    const auto original = storage::readPreferences(paths.preferences()).object;
     const QSize landscape(1024, 758);
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
@@ -24,8 +33,13 @@ void ReaderLifecycleTests::benchmarkChapterNavigation()
     QTRY_VERIFY(idle());
     // The temporary typography keeps the benchmark in one column, even in landscape.
     QCOMPARE(host.session()->state().value("columns").toInt(), 1);
+    auto *page = dynamic_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+    QVERIFY(page && page->showFooter());
+    QCOMPARE(page->chrome.slotFields[4], headerfooter::Field::BookPage);
+    QTRY_VERIFY(!page->slotContents[4].text.isEmpty());
     const auto first = anchor();
     QVERIFY(!first.isEmpty());
+    QCOMPARE(state().value("full_document"), QJsonValue(false));
     QVERIFY(!state().value("continues_before").toBool(true));
     QVERIFY(state().value("continues_after").toBool());
     const int last = state().value("pages").toInt() - 1;
@@ -53,17 +67,30 @@ void ReaderLifecycleTests::benchmarkChapterNavigation()
 
     host.shutdown();
     QTRY_VERIFY(host.idle());
-    renderingMode::setOverride(0);
+    QCOMPARE(storage::readPreferences(paths.preferences()).object, original);
+    auto benchmark = preferences;
+    appearance::applyBenchmarkLayout(benchmark);
+    QCOMPARE(renderingMode::fromPreferences(benchmark), renderingMode::Mode::Accurate);
+    renderingMode::setOverride(-1);
+    renderingMode::apply(benchmark);
     host.open(fixture(), landscape);
     QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
     reader = host.window();
     reader->show();
     QTRY_VERIFY(idle());
     QVERIFY(!host.session()->state().contains("book_fraction"));
+    QCOMPARE(state().value("full_document"), QJsonValue(true));
     QVERIFY(reader->automation().benchmarkCommand(5, 0, next));
     QTRY_VERIFY(idle() && anchor() == next);
+    auto *wholeBook = dynamic_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+    QVERIFY(wholeBook && wholeBook->showFooter());
+    QTRY_VERIFY(!wholeBook->footerImage().isNull());
+    const auto footer = wholeBook->footerImage();
+    const auto number = wholeBook->slotContents[4].text;
     QVERIFY(reader->automation().benchmarkCommand(1, 0));
     QTRY_VERIFY(idle() && state().value("forward_turns").toInt() == 1);
+    QTRY_VERIFY(wholeBook->slotContents[4].text != number);
+    QTRY_VERIFY(wholeBook->footerImage() != footer);
     const auto wholeBookPage = anchor();
 
     host.shutdown();

@@ -593,7 +593,9 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
     if (useBenchmarkTypography(run.identity))
         temporaryAppearance = kobalt::appearance::benchmarkTypography();
 #endif
-    const auto preferences = kobalt::appearance::readerPreferences(globalPreferences, saved);
+    auto preferences = kobalt::appearance::readerPreferences(globalPreferences, saved);
+    if (!temporaryAppearance.isEmpty())
+        kobalt::appearance::applyBenchmarkLayout(preferences);
     kobalt::renderingMode::apply(preferences);
     run.orientation->configure(preferences);
     saved["dark_mode"] = preferences.value("dark_mode").toBool(false);

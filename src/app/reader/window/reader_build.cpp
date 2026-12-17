@@ -136,6 +136,8 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
                                services.integrations.downloadableDictionaries);
     setWindowModality(Qt::ApplicationModal);
     const auto savedSettings = preferenceStore.load(book->layoutPreferences());
+    if (session->temporaryTypography())
+        appearance::applyBenchmarkLayout(preferences);
     // Saved with the remembered layout below.
     appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));

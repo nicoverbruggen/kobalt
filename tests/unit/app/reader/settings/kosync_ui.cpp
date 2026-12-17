@@ -11,6 +11,7 @@
 #include "reader_inputs.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
+#include "ui/style/metrics.h"
 #include "ui/style/theme.h"
 #include "ui/style/widget_theme.h"
 #include "ui/style/private_text.h"
@@ -249,6 +250,8 @@ void checkPhoneSettings()
                    "settingsDictionaries", "settingsSystem", "settingsAbout", "settingsKosync" }) {
                 auto *row = panel.findChild<QPushButton *>(name);
                 require(row && row->isVisible(), "Phone Settings section row is visible");
+                require(row->height() == int(ui::metrics::chrome::listActionHeight),
+                        "The Settings divider must fit inside the section row");
                 const auto idle = row->grab().toImage();
                 row->setDown(true);
                 const auto held = row->grab().toImage();

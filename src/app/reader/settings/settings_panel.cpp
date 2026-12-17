@@ -806,7 +806,7 @@ void SettingsPanel::styleTabs(bool list)
             chevron->setVisible(list);
         const int border = metrics::control::border;
         auto look = ui::looks::font(list ? int(chrome::labelText) : int(chrome::tabText))
-                            .fixedHeight(height)
+                            .fixedHeight(height - border)
                             .edged(QMargins(0, 0, list ? 0 : border, border), ui::Tone::Divider)
                             .leftAligned()
                             .padded(0, list ? int(chrome::inset) : int(chrome::railInset))
@@ -2150,7 +2150,7 @@ void SettingsPanel::fitRail(int availableHeight)
             if (button->height() != rowHeight) {
                 // The look's heights must agree with the fitted height.
                 auto look = ui::ownLook(button);
-                look.fixedHeight(rowHeight);
+                look.fixedHeight(qMax(0, rowHeight - int(metrics::control::border)));
                 ui::setLook(button, look);
                 button->setFixedHeight(rowHeight);
                 button->setIconSize(QSize(

@@ -8,6 +8,7 @@
 #include "ui/dialogs/popup_window.h"
 #include "ui/dialogs/action_menu.h"
 #include "ui/style/theme.h"
+#include "ui/style/look.h"
 #include "assets/font_catalog.h"
 #include "app/reader/settings/appearance_preview.h"
 #include "support/percentage_text.h"
@@ -28,6 +29,7 @@ void checkDictionariesPage(QApplication &app)
 {
     {
         QWidget owner;
+        kobalt::ui::styleRoot(&owner);
         owner.resize(1100, 650);
         owner.show();
         kobalt::reader::DictionariesPage page(&owner);
@@ -70,6 +72,8 @@ void checkDictionariesPage(QApplication &app)
                         actionWidth = child->width();
                     require(child->width() == actionWidth,
                             "Dictionary actions have different widths");
+                    require(child->height() == kobalt::ui::px(66),
+                            "Dictionary action borders must fit inside the button");
                 }
             }
             std::sort(blocks.begin(), blocks.end(),

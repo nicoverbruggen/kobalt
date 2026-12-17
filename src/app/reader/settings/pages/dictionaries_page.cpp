@@ -576,19 +576,18 @@ void DictionariesPage::redraw()
                 redraw();
             });
         }
-        // The style's width excludes the border, so a polished button keeps the
-        // same outer width as one that is not polished yet. Restyle only when
-        // the width changes; restyling polishes the button again.
+        // The style sizes exclude the border. Keep the same outer size after polish.
         if (action->property("action_width").toInt() != actionWidth) {
-            const int inner = actionWidth - 2 * int(metrics::control::border);
+            const int height = ui::px(66);
+            const int borders = 2 * int(metrics::control::border);
             ui::setLook(action,
                         ui::looks::outlined()
                                 .size(chrome::labelText)
-                                .fixedHeight(ui::px(66))
-                                .widths(inner, inner)
+                                .fixedHeight(height - borders)
+                                .widths(actionWidth - borders, actionWidth - borders)
                                 .padded(0)
                                 .edged(metrics::control::border, ui::Tone::Ink));
-            action->setFixedSize(actionWidth, ui::px(66));
+            action->setFixedSize(actionWidth, height);
             action->setProperty("action_width", actionWidth);
         }
         const bool download = !installed && !active;

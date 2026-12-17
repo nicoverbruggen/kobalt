@@ -35,7 +35,7 @@ QJsonObject readDevice(const QString &directory)
     for (const auto &line : lines.readAll().split('\n')) {
         const auto entry = QJsonDocument::fromJson(line).object();
         if (entry.value("kind").toString() == "kobalt-device-run") {
-            document["target"] = entry.value("target");
+            document = entry;
             continue;
         }
         if (entry.value("id").toString().isEmpty())
@@ -93,7 +93,8 @@ QJsonObject deviceOutcomes(const Run &run)
             const auto id = scenario["id"].toString();
             if (!id.isEmpty())
                 outcomes[prefix + id] = QJsonObject{ { "status", scenario["status"] },
-                                                     { "reason", scenario["reason"] } };
+                                                     { "reason", scenario["reason"] },
+                                                     { "duration_ms", scenario["duration_ms"] } };
         }
     }
     return outcomes;
@@ -103,6 +104,24 @@ QJsonObject compareDeviceOutcomes(const Run &base, const Run &target, QStringLis
                                   QStringList &lines)
 {
     const auto before = deviceOutcomes(base), after = deviceOutcomes(target);
+    if (base.meta.contains("hardware")) {
+        const auto elapsed = [](const QJsonObject &object) {
+            return object.value("duration_ms").isDouble()
+                    ? number(object.value("duration_ms").toDouble()) + " ms"
+                    : QStringLiteral("missing");
+        };
+        lines << "## Device run time" << ""
+              << "Elapsed time includes setup, warmups and teardown. The Device table shows individual operation times."
+              << "" << "| Scenario | Base | Target |" << "| --- | ---: | ---: |"
+              << QString("| Full run | %1 | %2 |")
+                         .arg(elapsed(base.meta["hardware"].toObject()),
+                              elapsed(target.meta["hardware"].toObject()));
+        for (auto it = before.begin(); it != before.end(); ++it)
+            lines << QString("| `%1` | %2 | %3 |")
+                             .arg(it.key(), elapsed(it.value().toObject()),
+                                  elapsed(after.value(it.key()).toObject()));
+        lines << "";
+    }
     QStringList skipped;
     for (const auto *side : { "base", "target" }) {
         const auto &outcomes = QString(side) == "base" ? before : after;
@@ -727,7 +746,8 @@ QJsonObject compareMetrics(const Run &base, const Run &target, bool device,
                 ? 0
                 : std::exp(*std::max_element(pairChanges.begin(), pairChanges.end())) - 1;
         const QString shownPair = pairChanges.size() >= 2
-                ? QString("%1 (%2 to %3)").arg(percent(pairChange), percent(pairLow), percent(pairHigh))
+                ? QString("%1 (%2 to %3)")
+                          .arg(percent(pairChange), percent(pairLow), percent(pairHigh))
                 : QString();
         const double change = std::abs(std::log(ratio > 0 ? ratio : 1));
         QString verdict = "same";
@@ -829,6 +849,29 @@ int main(int argc, char **argv)
                 "Usage: kobalt-eval-compare --base RUN --target RUN --output DIR [--config eval.json] "
                 "[--calibration file] [--changes file] [--commits file]");
         return 2;
+    }
+    if (base.meta.contains("hardware") || target.meta.contains("hardware")) {
+        const auto left = base.meta["hardware"].toObject();
+        const auto right = target.meta["hardware"].toObject();
+        for (const auto *key :
+             { "pair_id", "suite_sha256", "book", "target", "qt", "firmware", "hardware_uuid" }) {
+            if (left.value(key).toString().isEmpty() || left.value(key) != right.value(key)) {
+                qCritical("Incompatible hardware runs (%s)", key);
+                return 2;
+            }
+        }
+        for (const auto &run : { base, target }) {
+            auto expected = run.meta["hardware"].toObject();
+            expected.remove("package_sha256");
+            const auto directory = run.directory + "/device-" + expected.value("target").toString();
+            auto actual = readDevice(directory);
+            const auto rows = actual.take("scenarios").toArray();
+            if (actual != expected || !actual.value("isolated_profile").toBool() || rows.isEmpty()
+                || rows.size() != actual.value("result_count").toInt()) {
+                qCritical("Hardware results do not match the collected run");
+                return 2;
+            }
+        }
     }
     const auto config = readObject(parser.value("config"));
     const auto calibration = readObject(parser.value("calibration"));

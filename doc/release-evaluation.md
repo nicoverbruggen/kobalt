@@ -214,9 +214,13 @@ The `resources.` scenarios measure what the main reading cycle costs in CPU time
 | `resources.turn.backward` | where the forward turns ended | the same, one turn back |
 | `resources.close` | the whole book is laid out | the reader is gone and its saves are done |
 
+Before each `resources.close` sample, the player opens a fresh copy of the benchmark book and waits for `full-document-ready`. A Kobo can keep the previous layout in memory and reopen it without sending that event. Opening and layout take place outside the timed interval.
+
 Removing the book cache leaves its saved reading position in place. The warm scenario turns three pages before each measured reopen, so the cold and warm scenarios can resume on different pages. Standalone macOS opens do not use the parsed-book disk cache, and either scenario can reuse the operating system's file cache. A comparison that measures the effect of the parsed-book cache needs a host that uses it and the same saved position in both runs.
 
 The second after each turn is quiet time, as a reader pauses. A write that a turn schedules for up to one second later counts for that turn, so the turn samples measure CPU time, not the speed of the turn. `page.turn` measures that. Hybrid starts the background layout only after three page turns, as a reader who has started to read. `resources.layout` turns three pages, so it also includes the two-second quiet time before the build starts. Use its CPU time, not its wall time.
+
+After each timed trial and its `after` steps, the player processes deferred Qt deletions. This releases dismissed panels and their previews before the next trial. Without this step, the player can keep them alive until the entire suite returns to the main event loop.
 
 A diagnostics event wakes the scenario player when it matches the current step. A held press uses one timer until release. For host state such as reader activity or widget visibility, the player checks immediately and then every 16 ms. A close also checks when the host emits `book-close`. This wakes the player as soon as the reader is gone and the host is idle. A host that emits no close event or becomes idle after that event uses the periodic check. Other timed steps that wait for host state can include that detection delay. Earlier players polled every millisecond, which also counted the polling work in CPU samples. Use the same player version to compare those measurements.
 
@@ -274,9 +278,11 @@ A Kobo runs the same scenario file through the same built-in player. `bash cmake
 
 The release packages never contain these. Only books marked `"package": true` in the scenario file go into the package. The other books are not used on a Kobo, because the player cannot open them there.
 
+Evaluation ZIPs identify the source commit and modified state in `.adds/kobalt/scenarios/build.json`. The results header records them again, along with the opened book key, the SHA-256 digest of the installed scenario file, the scratch profile flag, the result count and elapsed `duration_ms`. Each scenario has its own `duration_ms`, separate from the operation samples. An installer can set `isolated_profile` to true and supply the same random `pair_id` in both scenario files. The paired player runs only when it started with the scratch profile and the open book matches both the installed path `/mnt/onboard/kobalt-eval/kobalt-benchmark.kepub.epub` and the catalog SHA-256 digest. Opening a different book leaves the results alone.
+
 When the scenario file exists, the player starts two seconds after the first book opens in Kobalt, once per start of the reader. It writes one line per scenario to `.adds/kobalt/diagnostics/scenarios.jsonl`, after a header line with the target, version, firmware and model. That file does not rotate, unlike the event log. A `scenario-run-end` event marks the end. The reader then shows "Benchmark finished" or "Benchmark failed", with the number of completed, skipped and failed scenarios, the first failure and where to find the results over USB. A run fails when a scenario failed, no scenario ran or the results could not be saved. When the run lost its reader, the next opening shows the notice.
 
-On a Kobo, books open from the library. The player can close the first book and open it again from a copy of its opening request, but it cannot open another book. The large-book and footnote scenarios are skipped with that reason. Dictionary scenarios are skipped when no dictionary is installed. The player sends its presses directly to the widget under the point: Kobalt's touch filter on Qt 5 stops translating touch after it sees a synthesized mouse press in its windows.
+On a Kobo, books open from the library. The player can close the first book and open it again from a copy of its opening request, but it cannot open another book. The large-book timings, large-book memory readings and footnote scenario are skipped with that reason. Dictionary scenarios are skipped when no dictionary is installed. The player sends its presses directly to the widget under the point: Kobalt's touch filter on Qt 5 stops translating touch after it sees a synthesized mouse press in its windows.
 
 To measure a Kobo connected over USB:
 
@@ -297,6 +303,41 @@ The evaluation can also drive a device through an external runner, a program out
 The runner installs the package, opens the test book in Kobalt, waits for the `scenario-run-end` event and copies `scenarios.jsonl` into the output folder. It exits with zero when it wrote the file, even if a scenario failed. The comparator still reads `device.json` from runs recorded by an earlier runner.
 
 With `-DDEVICE_FILTER=check.`, `run.cmake` adds `--filter check.` to the runner command. The runner then prepares the device as `install-eval.cmake` does with `SCENARIO_FILTER`: it writes `filter` into `.adds/kobalt/scenarios/scenarios.json`, removes an earlier `scenarios.jsonl` and empties `.adds/kobalt/scenarios/profile`. A runner that can reach the device storage can call `install-eval.cmake` and `collect-eval.cmake` for this. The run records the filter in `meta.json`, and the comparison notes when two device runs used different filters. A runner cannot do the manual USB and power-off checks of [Device checks](#device-checks).
+
+### Compare two packages on the same Kobo
+
+Use `cmake/kobo/benchmark.cmake` from the checkout that will compare the runs. Both eval packages must include `scenarios/build.json` and support paired runs. Use the same SDK, diagnostic settings and scenario catalog for both builds. A later checkout can collect both sides. The source revisions must be available in its Git history. Configure the `mac` or `linux` preset there first.
+
+Build each revision in its own checkout with `bash cmake/kobo/build.sh qt5-eval` for firmware 4 or `qt6-eval` for firmware 6. Keep the two ZIPs separate. Set `BASE_ZIP` and `TARGET_ZIP` to their absolute paths. Save any earlier results before installing. Installation replaces the Kobalt package and clears the previous scenario results and scratch profile.
+
+Pick a new pair name each time. Use the same physical Kobo and storage, charge level, light, radio state and dictionaries. Connect it over USB and install the baseline.
+
+```sh
+pair=reading-01
+device=/Volumes/KOBOeReader
+cmake -DPAIR="$pair" -DSIDE=base -DACTION=install -DDEVICE="$device" -DPACKAGE="$BASE_ZIP" -P cmake/kobo/benchmark.cmake
+```
+
+Eject the Kobo, wait for the restart, open ★ Kobalt Benchmark in Kobalt and wait for the completion notice. Reconnect over USB. Collect the baseline before installing the candidate. Keep the baseline files on the Kobo until the second install.
+
+```sh
+cmake -DPAIR="$pair" -DSIDE=base -DACTION=collect -DDEVICE="$device" -P cmake/kobo/benchmark.cmake
+cmake -DPAIR="$pair" -DSIDE=target -DACTION=install -DDEVICE="$device" -DPACKAGE="$TARGET_ZIP" -P cmake/kobo/benchmark.cmake
+```
+
+Repeat the eject, restart, book opening and reconnect steps. Collect and compare.
+
+```sh
+cmake -DPAIR="$pair" -DSIDE=target -DACTION=collect -DDEVICE="$device" -P cmake/kobo/benchmark.cmake
+runs="build/eval/hardware/$pair"
+cmake -DBASE="$runs/base" -DTARGET="$runs/target" -P tools/eval/compare.cmake
+```
+
+Each side starts with a fresh `.adds/kobalt/scenarios/profile`. A random pair ID ties the installed suite to the collected files without saving a serial number. Collection checks the package revision, model, firmware, Qt version, book, suite digest and complete ordered list of default scenarios. The host retains the package checksum and the original JSONL. It refuses to overwrite a collected side. Use a fresh pair for another independent run.
+
+The **Device run time** table includes setup, warmups and teardown. It excludes installation, restart, the initial book opening and saving the report. **Device** compares operation samples and available resource counters. Check failures and skips before drawing conclusions. A scenario that needs another book cannot run on this host. Dictionary measurements require a dictionary. Opt-in scenarios, including those that change connectivity, need their own runs. Device timings include the behavior of the compiled ARM code. They cannot identify the cost of a specific instruction or measure battery drain.
+
+After collecting, reinstall a normal reader package and remove the evaluation scenario file and diagnostic switch if you enabled it only for this run. Keep the reader's normal profile intact.
 
 ### Device checks
 

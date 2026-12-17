@@ -123,10 +123,13 @@ public:
             // for an explicit event step and check host state on the GUI thread.
             state->notify = [&](const QJsonObject &event) {
                 if (event.value("event").toString() == QLatin1String("book-close"))
-                    qt::invoke(&loop, [&] {
-                        if (done())
-                            loop.quit();
-                    }, Qt::QueuedConnection);
+                    qt::invoke(
+                            &loop,
+                            [&] {
+                                if (done())
+                                    loop.quit();
+                            },
+                            Qt::QueuedConnection);
             };
         }
         request();
@@ -1041,6 +1044,9 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
         if (options.started)
             options.started(id);
 
+        QElapsedTimer duration;
+        duration.start();
+
         // A scenario that measures with standby lets the device suspend until
         // it ends, however it ends.
         struct Standby
@@ -1062,6 +1068,11 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
                                    { "paths", scenario.value("paths") },
                                    { "unit", scenario.value("unit").toString("ms") },
                                    { "fixture", scenario.value("fixture").toObject() } });
+        // Keep the cost of setup, warmups and teardown separate from the samples.
+        const auto finish = [&] {
+            result["duration_ms"] = duration.nsecsElapsed() / 1e6;
+            results.append(result);
+        };
         // A resource scenario tells the comparison which stages are system
         // counters and event counts, and which counts must stay at a limit.
         const auto sampleSpec = scenario.value("sample").toObject();
@@ -1084,7 +1095,7 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
                 result["status"] = QStringLiteral("failed");
                 result["reason"] =
                         QStringLiteral("Diagnostic writer did not drain before sampling");
-                results.append(result);
+                finish();
                 continue;
             }
             result["diagnostic_file_writes"] = false;
@@ -1102,7 +1113,7 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
             result["reason"] = QStringLiteral("the host has no sleep persistence benchmark");
             result["samples"] = samples;
             result["stages"] = stages;
-            results.append(result);
+            finish();
             continue;
         }
 
@@ -1124,7 +1135,7 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
             result["reason"] = QStringLiteral("the host cannot start its own sync");
             result["samples"] = samples;
             result["stages"] = stages;
-            results.append(result);
+            finish();
             continue;
         }
         if (needs(scenario, "wifi-control") && !(host.wifiControl && host.wifiControl())) {
@@ -1132,7 +1143,7 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
             result["reason"] = QStringLiteral("the host cannot turn Wi-Fi on and off");
             result["samples"] = samples;
             result["stages"] = stages;
-            results.append(result);
+            finish();
             continue;
         }
 
@@ -1151,7 +1162,7 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
             result["reason"] = QStringLiteral("no dictionary is installed");
             result["samples"] = samples;
             result["stages"] = stages;
-            results.append(result);
+            finish();
             continue;
         }
 
@@ -1178,7 +1189,7 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
             result["reason"] = QStringLiteral("the device has no front light");
             result["samples"] = samples;
             result["stages"] = stages;
-            results.append(result);
+            finish();
             continue;
         }
         if (needs(scenario, "rotation") && !(host.rotation && host.rotation())) {
@@ -1186,7 +1197,7 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
             result["reason"] = QStringLiteral("the host cannot turn the screen");
             result["samples"] = samples;
             result["stages"] = stages;
-            results.append(result);
+            finish();
             continue;
         }
 
@@ -1217,6 +1228,10 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
                 failure = "no sample";
             if (failure.isEmpty())
                 failure = runner.steps(scenario.value("after").toArray(), index);
+            // The player runs inside one event callback. Its nested waits do
+            // not release sheets dismissed by a synchronous tap. Let Qt
+            // delete them after timing, before another sample can retain more.
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             if (needs(scenario, "sleep-persistence")) {
                 auto detail = runner.details();
                 detail["trial"] = index;
@@ -1260,7 +1275,7 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
             result["checks"] = runner.checks;
         if (!details.isEmpty())
             result["details"] = details;
-        results.append(result);
+        finish();
     }
     return results;
 }

@@ -97,3 +97,5 @@ string(JSON missing LENGTH "${report}" device_scenarios missing)
 if(NOT failures EQUAL 0 OR NOT missing EQUAL 0)
     message(FATAL_ERROR "An omitted device part was treated as failure: ${report}")
 endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/hardware_comparison.cmake")

@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QLineEdit>
+#include <QPointer>
 #include <QTimer>
 #include <QVector>
 #include <cstdio>
@@ -18,13 +19,18 @@ namespace kobalt {
 void setDiagnosticsSync(bool) { }
 
 static bool fileWrites = true;
+
 bool setDiagnosticFileWrites(bool enabled)
 {
     const bool previous = fileWrites;
     fileWrites = enabled;
     return previous;
 }
-bool diagnosticWriterIdle() { return true; }
+
+bool diagnosticWriterIdle()
+{
+    return true;
+}
 
 static std::function<void(const QJsonObject &)> observer;
 
@@ -78,6 +84,7 @@ void require(bool condition, const char *message)
         std::exit(1);
     }
 }
+
 class ClosingWidget final : public QWidget
 {
 public:
@@ -133,19 +140,18 @@ void checkCloseNotifications()
         host.open = [](const QString &) { return true; };
         QJsonArray steps{ QJsonObject{ { "mark", true } }, QJsonObject{ { "close", true } } };
         if (notified)
-            steps.append(QJsonObject{ { "event", "book-close" }, { "earlier", true },
-                                      { "timeout", 100 } });
+            steps.append(QJsonObject{
+                    { "event", "book-close" }, { "earlier", true }, { "timeout", 100 } });
         steps.append(QJsonObject{ { "mark_end", true } });
-        const QJsonObject scenario{
-            { "id", "resources.close-notification" },
-            { "repeat", 1 },
-            { "steps", steps },
-            { "sample", QJsonObject{ { "timer", true }, { "resources", true } } }
-        };
-        const auto results = kobalt::scenario::run(
-                QJsonObject{ { "scenarios", QJsonArray{ scenario } } }, host);
-        require(results.size() == 1 && results.first().value("status") == "completed"
-                        && !hasReader && idle,
+        const QJsonObject scenario{ { "id", "resources.close-notification" },
+                                    { "repeat", 1 },
+                                    { "steps", steps },
+                                    { "sample",
+                                      QJsonObject{ { "timer", true }, { "resources", true } } } };
+        const auto results =
+                kobalt::scenario::run(QJsonObject{ { "scenarios", QJsonArray{ scenario } } }, host);
+        require(results.size() == 1 && results.first().value("status") == "completed" && !hasReader
+                        && idle,
                 "Close must wait for a missing reader and an idle host, and keep its event");
         require(wokeFromNotification == (!synchronous && notified && !early),
                 "An asynchronous close must check host completion on notification");
@@ -213,6 +219,8 @@ int main(int argc, char **argv)
     host.sleepPersistence = {};
     results = kobalt::scenario::run(file(), host, options);
     require(results[0].value("status") == "skipped", "unsupported host skips benchmark");
+    require(results[0].value("duration_ms").toDouble(-1) >= 0,
+            "a skipped scenario reports its elapsed time");
 
     // A KOSync scenario: an in-memory account, a wait, and a sample picked
     // from the matching event only.
@@ -282,6 +290,11 @@ int main(int argc, char **argv)
     require(results.size() == 2 && results[0].value("status") == "failed"
                     && results[1].value("status") == "completed",
             "a missing event fails the scenario and the next one still runs");
+    require(results[0].value("duration_ms").toDouble() > 0,
+            "a failed scenario reports its elapsed time");
+    const double sample = results[1].value("samples").toArray().first().toDouble();
+    require(sample > 0 && results[1].value("duration_ms").toDouble() >= sample,
+            "the scenario duration covers the measured interval");
     require(clearedBeforeNext,
             "a failure clears the account and pauses sync before the next scenario");
     require(kobalt::kosync::account.isEmpty() && kobalt::kosync::paused == pausedBefore,
@@ -712,6 +725,39 @@ int main(int argc, char **argv)
                 "the player must not release a deleted widget");
     }
 
+    // A synchronous close queues deletion on the player's outer event loop.
+    // The next sample must not keep the previous sheet's preview images alive.
+    {
+        QWidget window;
+        QWidget button(&window);
+        button.setObjectName("dismiss");
+        button.setGeometry(window.rect());
+        window.show();
+        QPointer<QWidget> sheet;
+        int closed = 0;
+        kobalt::scenario::Host host;
+        host.reader = [&]() -> QWidget * { return &window; };
+        host.press = [&](QWidget *, const QPoint &, bool down) {
+            if (down)
+                return;
+            require(!sheet, "dismissed sheet survived into the next sample");
+            sheet = new QWidget(&window);
+            sheet->deleteLater();
+            ++closed;
+        };
+        const QJsonObject scenario{ { "id", "panel.dismiss" },
+                                    { "repeat", 2 },
+                                    { "steps", QJsonArray{ QJsonObject{ { "mark", true } } } },
+                                    { "sample", QJsonObject{ { "timer", true } } },
+                                    { "after",
+                                      QJsonArray{ QJsonObject{ { "press", "dismiss" } } } } };
+        const auto results =
+                kobalt::scenario::run(QJsonObject{ { "scenarios", QJsonArray{ scenario } } }, host);
+        require(results.size() == 1 && results.first().value("status") == "completed" && closed == 2
+                        && !sheet,
+                "a completed trial releases its last dismissed sheet");
+    }
+
     // A filter with commas names exact identifiers, as a suite resolved by
     // run.cmake does; a single value still matches by prefix.
     {
@@ -734,7 +780,8 @@ int main(int argc, char **argv)
         };
         require(ran("page.turn") == QStringList({ "page.turn", "page.turn.chapter" }),
                 "a single filter selects by prefix");
-        require(ran("page.turn,page.turn.chapter") == QStringList({ "page.turn", "page.turn.chapter" })
+        require(ran("page.turn,page.turn.chapter")
+                                == QStringList({ "page.turn", "page.turn.chapter" })
                         && ran("book.open,page.turn,") == QStringList({ "page.turn", "book.open" }),
                 "a list selects exact identifiers");
         require(ran("book.open,page.turn.chapter")

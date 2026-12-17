@@ -1,6 +1,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <QCryptographicHash>
 #include <cstdio>
 
 using namespace desktop_tests;
@@ -115,6 +116,33 @@ void DesktopTests::scenarioResultFile()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
+    QVERIFY(QDir().mkpath(directory.filePath("scenarios")));
+    const auto selectProfile = [&](const QByteArray &catalog, const QString &expected) {
+        QFile input(directory.filePath("scenarios/scenarios.json"));
+        QVERIFY(input.open(QIODevice::WriteOnly));
+        QCOMPARE(input.write(catalog), catalog.size());
+        input.close();
+        QCOMPARE(kobalt::scenario::checkProfile(directory.path()), expected);
+    };
+    const auto name = QStringLiteral("kobalt-benchmark.kepub.epub");
+    QVERIFY(QDir().mkpath(directory.filePath("kobalt-eval")));
+    QFile book(directory.filePath("kobalt-eval/" + name));
+    QVERIFY(book.open(QIODevice::WriteOnly));
+    QCOMPARE(book.write("fixture"), qint64(7));
+    book.close();
+    const auto digest = QString::fromLatin1(
+            QCryptographicHash::hash("fixture", QCryptographicHash::Sha256).toHex());
+    QVERIFY(kobalt::scenario::pairedBook(directory.path(), book.fileName(), digest));
+    QVERIFY(!kobalt::scenario::pairedBook(directory.path(), book.fileName(), "wrong"));
+    QVERIFY(book.copy(directory.filePath(name)));
+    QVERIFY(!kobalt::scenario::pairedBook(directory.path(), directory.filePath(name), digest));
+
+    const auto isolated = directory.filePath("scenarios/profile");
+    selectProfile("{}", {});
+    selectProfile(R"({"isolated_profile":"true"})", {});
+    selectProfile(R"({"isolated_profile":true})", isolated);
+    selectProfile(R"({"filter":"check.","isolated_profile":false})", isolated);
+
     kobalt::storage::RecordWriter writer(kobalt::storage::RecordWriter::Delivery::All);
     QSemaphore release;
     QVERIFY(writer.tryPost([&] { return release.tryAcquire(1, 5000); }));

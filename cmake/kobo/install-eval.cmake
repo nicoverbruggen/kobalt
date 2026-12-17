@@ -53,7 +53,9 @@ file(GLOB dictionaries "${DEVICE}/.kobo/dict/dicthtml*.zip")
 if(NOT dictionaries)
     message(WARNING "No dictionary is installed on the Kobo. The dictionary scenarios will be skipped.")
 endif()
-message(STATUS "Installed ${PACKAGE}. Eject the Kobo and let it restart. Then open "
-    "\"Kobalt Benchmark\" in Kobalt and leave it alone. The scenarios start two seconds after "
-    "the book opens and end with a scenario-run-end event in .adds/kobalt/diagnostics/events.jsonl. "
-    "Collect the results with cmake/kobo/collect-eval.cmake.")
+if(CMAKE_CURRENT_LIST_FILE STREQUAL CMAKE_SCRIPT_MODE_FILE)
+    message(STATUS "Installed ${PACKAGE}. Eject the Kobo and let it restart. Then open "
+        "\"Kobalt Benchmark\" in Kobalt and leave it alone. The scenarios start two seconds after "
+        "the book opens and end with a scenario-run-end event in .adds/kobalt/diagnostics/events.jsonl. "
+        "Collect the results with cmake/kobo/collect-eval.cmake.")
+endif()

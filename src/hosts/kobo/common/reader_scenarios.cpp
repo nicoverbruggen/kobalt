@@ -4,6 +4,7 @@
 #  include "reader_environment.h"
 #  include "app/messages/benchmark_message.h"
 #  include "app/reader_window.h"
+#  include "build_info.h"
 #  include "clocks.h"
 #  include "diagnostics.h"
 #  include "home_sleep_screen.h"
@@ -18,6 +19,8 @@
 #  include "tools/scenario/files.h"
 #  include "tools/scenario/player.h"
 #  include <QApplication>
+#  include <QCryptographicHash>
+#  include <QElapsedTimer>
 #  include <QFile>
 #  include <QFileInfo>
 #  include <QJsonArray>
@@ -76,15 +79,23 @@ void ReaderCoordinator::startScenarios()
 void ReaderCoordinator::runScenarios(const QString &path)
 {
     QFile source(path);
-    const auto file = source.open(QIODevice::ReadOnly)
-            ? QJsonDocument::fromJson(source.readAll()).object()
-            : QJsonObject();
+    const auto bytes = source.open(QIODevice::ReadOnly) ? source.readAll() : QByteArray();
+    const auto file = QJsonDocument::fromJson(bytes).object();
     kobalt::scenario::Options options;
     options.filter = file.value("filter").toString();
     // A check that only needs to see each scenario work can run fewer repetitions.
     if (file.value("repeat_scale").toDouble() > 0)
         options.repeatScale = file.value("repeat_scale").toDouble();
     const auto books = file.value("books").toObject();
+    const auto pairId = file.value("pair_id").toString();
+    if (!pairId.isEmpty()) {
+        const auto digest = books.value("benchmark").toObject().value("sha256").toString();
+        if (!kobalt::scenario::pairedBook(QStringLiteral("/mnt/onboard"), run.filePath, digest)) {
+            // Leave any saved results alone. Wait for the packaged book.
+            scenariosStarted = false;
+            return;
+        }
+    }
     for (auto it = books.begin(); it != books.end(); ++it)
         if (QFileInfo(it.value().toObject().value("file").toString()).fileName()
             == QFileInfo(run.filePath).fileName())
@@ -263,8 +274,16 @@ void ReaderCoordinator::runScenarios(const QString &path)
     // opened as a whole, then in chapter mode. The first scenario of a run
     // must open the book again, so that the choice applies.
     const bool variants = file.value("chapter_variants").toBool();
+    // The profile is chosen on startup. A new suite can arrive over USB before
+    // a restart. Never play a paired run on the reader's own profile.
+    const bool isolated = environment_.paths.directory
+            == kobalt::scenario::profileDirectory(QString::fromLatin1(configDir));
+    const bool canRun = (isolated || (!file.value("isolated_profile").toBool() && pairId.isEmpty()))
+            && (pairId.isEmpty() || openKey == QLatin1String("benchmark"));
     QVector<QJsonObject> results;
-    for (int pass = 0; pass < (variants ? 2 : 1); ++pass) {
+    QElapsedTimer duration;
+    duration.start();
+    for (int pass = 0; canRun && pass < (variants ? 2 : 1); ++pass) {
         if (variants)
             kobalt::renderingMode::setOverride(pass);
         for (auto result : kobalt::scenario::run(file, host, options)) {
@@ -278,10 +297,20 @@ void ReaderCoordinator::runScenarios(const QString &path)
     }
     if (variants)
         kobalt::renderingMode::setOverride(-1);
+    const double durationMs = duration.nsecsElapsed() / 1e6;
     auto header = kobalt::qt::object({ { "kind", "kobalt-device-run" },
                                        { "target", QString("qt%1").arg(QT_VERSION >> 16) },
                                        { "version", QString::fromLatin1(KOBALT_VERSION) },
                                        { "qt", QString::fromLatin1(qVersion()) } });
+    header["commit"] = QString::fromLatin1(kobaltCommit);
+    header["modified"] = bool(KOBALT_COMMIT_MODIFIED);
+    header["duration_ms"] = durationMs;
+    header["result_count"] = results.size();
+    header["book"] = openKey;
+    header["isolated_profile"] = isolated;
+    header["pair_id"] = pairId;
+    header["suite_sha256"] = QString::fromLatin1(
+            QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
     QFile version("/mnt/onboard/.kobo/version");
     if (version.open(QIODevice::ReadOnly)) {
         const auto device = kobalt::nickel::diagnosticDeviceFields(version.read(512));

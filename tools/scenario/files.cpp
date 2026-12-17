@@ -2,6 +2,7 @@
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
@@ -75,15 +76,30 @@ void saveResults(storage::RecordWriter &writer, const QString &path, const QJson
             std::move(done));
 }
 
+bool pairedBook(const QString &root, const QString &path, const QString &sha256)
+{
+    if (path != root + QStringLiteral("/kobalt-eval/kobalt-benchmark.kepub.epub"))
+        return false;
+    QFile book(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    return book.open(QIODevice::ReadOnly) && hash.addData(&book)
+            && hash.result().toHex() == sha256.toLatin1();
+}
+
+QString profileDirectory(const QString &directory)
+{
+    return directory + QStringLiteral("/scenarios/profile");
+}
+
 QString checkProfile(const QString &directory)
 {
     QFile source(directory + QStringLiteral("/scenarios/scenarios.json"));
     if (!source.open(QIODevice::ReadOnly))
         return {};
-    const auto filter =
-            QJsonDocument::fromJson(source.readAll()).object().value("filter").toString();
-    if (!filter.startsWith(QLatin1String("check.")))
+    const auto file = QJsonDocument::fromJson(source.readAll()).object();
+    if (!file.value("isolated_profile").toBool()
+        && !file.value("filter").toString().startsWith(QLatin1String("check.")))
         return {};
-    return directory + QStringLiteral("/scenarios/profile");
+    return profileDirectory(directory);
 }
 } // namespace kobalt::scenario

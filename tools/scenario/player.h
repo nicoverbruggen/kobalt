@@ -92,7 +92,7 @@ struct Options
 
 // Runs the scenarios in `file`, a parsed scenario file, and returns one result
 // per scenario: its id, kind, paths, unit, fixture, status (`completed`,
-// `skipped` or `failed`), reason, samples and stages. Diagnostics must be
+// `skipped` or `failed`), duration_ms, reason, samples and stages. Diagnostics must be
 // active, because samples come from diagnostics events.
 QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Options &options = {});
 } // namespace kobalt::scenario

@@ -10,10 +10,14 @@ namespace kobalt::scenario {
 // Clears the disposable book caches before the next scenario step.
 bool clearCaches(storage::RecordWriter &writer, const storage::Paths &paths);
 
-// The profile folder for a run of device checks, inside `directory`, or an
-// empty string. A run whose filter selects only the `check.` scenarios changes
-// settings, bookmarks and highlights, so it works on this scratch profile and
-// leaves the reader's own data as it was. Read once, while Kobalt loads.
+// A library book can have the same name as the packaged fixture.
+bool pairedBook(const QString &root, const QString &path, const QString &sha256);
+
+// Device checks and isolated comparisons share this disposable profile.
+QString profileDirectory(const QString &directory);
+
+// Select the disposable profile at startup, or return an empty string to
+// keep the reader's own profile.
 QString checkProfile(const QString &directory);
 
 // Saves the device report and delivers the result on the application thread.

@@ -8,6 +8,14 @@
 #include <QXmlStreamReader>
 
 namespace kobalt::library {
+QImage readShelfCover(const QString &path)
+{
+    QImageReader reader(path);
+    const auto size = reader.size();
+    return size.isValid() && size.width() <= 1024 && size.height() <= 1024 ? reader.read()
+                                                                           : QImage();
+}
+
 namespace {
 constexpr qint64 xmlLimit = 2 * 1024 * 1024, imageLimit = 8 * 1024 * 1024;
 

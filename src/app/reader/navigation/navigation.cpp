@@ -1,4 +1,5 @@
 #include "support/percentage_text.h"
+#include "support/reading_density.h"
 #include "ui/controls/buttons/button.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/buttons/cell_button.h"
@@ -69,9 +70,45 @@ namespace chrome = ui::metrics::chrome;
 namespace {
 constexpr ui::Px toolbarBorder = chrome::heavyRule;
 
+class RecentBooksButton final : public ui::CellButton
+{
+public:
+    explicit RecentBooksButton(QWidget *parent)
+        : CellButton(ui::ControlIcon::Books, parent, ui::iconPx(46))
+    {
+        setCheckable(true);
+        setProperty("themed_icon", true);
+    }
+
+private:
+    void paintEvent(QPaintEvent *) override
+    {
+        paintCell(true, -ui::iconPx(17));
+        // Match the stroke of the books even at the smaller chevron size.
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const bool active = isEnabled() && (isDown() || isChecked());
+        const auto ink = active ? palette().color(QPalette::Window) : ui::labelInk(this);
+        painter.setPen(QPen(ink, ui::iconPx(3), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        const QPointF center(width() / 2.0 + ui::iconPx(23), height() / 2.0 - ui::iconPx(2));
+        const int half = ui::iconPx(8);
+        const qreal tip = isChecked() ? -half / 2.0 : half / 2.0;
+        painter.drawPolyline(QPolygonF({ center + QPointF(-half, -tip), center + QPointF(0, tip),
+                                         center + QPointF(half, -tip) }));
+    }
+};
+
 class ToolbarRules final : public QWidget
 {
 public:
+    void setDividers(const QVector<int> &edges)
+    {
+        if (dividers == edges)
+            return;
+        dividers = edges;
+        update();
+    }
+
     explicit ToolbarRules(QWidget *parent) : QWidget(parent)
     {
         setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -79,7 +116,9 @@ public:
         ui::setLook(this, ui::Look().transparent());
     }
 
-protected:
+private:
+    QVector<int> dividers;
+
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
@@ -93,10 +132,8 @@ protected:
         const auto ink = palette().color(QPalette::Mid);
         if (status)
             painter.fillRect(0, status - border, width(), border, ink);
-        for (int cell = 1; cell <= property("right_actions").toInt(); ++cell) {
-            painter.fillRect(width() - cell * chrome::cellWidth - border, status, border,
-                             height() - status, ink);
-        }
+        for (const int x : dividers)
+            painter.fillRect(x - border, status, border, height() - status, ink);
         ui::paintEdges(painter, rect(), Qt::BottomEdge, palette().color(QPalette::WindowText),
                        toolbarBorder);
     }
@@ -155,6 +192,11 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
     toolbarRows->setEnabled(false);
     rules = new ToolbarRules(toolbar);
     rules->lower();
+    recent = new RecentBooksButton(toolbar);
+    recent->setObjectName("readingMenuRecentBooks");
+    recent->setAccessibleName(strings::get("reader.recent_books"));
+    recent->setToolTip(recent->accessibleName());
+    recent->hide();
     buildZenToolbar();
     sessionLook = ui::ownLook(session);
     ui::setTreeLook(session, ui::looks::font(chrome::countText).slanted());
@@ -181,6 +223,7 @@ Navigation::~Navigation()
 {
     delete bar;
     delete zenMark;
+    delete recent;
     delete zenStatsButton;
     delete zenStatsPanel;
     delete rules;
@@ -213,13 +256,19 @@ void Navigation::stackPanel(QWidget *panel) const
     panel->stackUnder(upperEdge);
 }
 
+void Navigation::updateStatusLayout(QSize size, bool recentBooks)
+{
+    // A short, narrow window still needs all six cells on the action row.
+    inlineStatus = isShortHeight(size.height(), ui::density())
+            && !(recentBooks && isNarrowWidth(size.width(), ui::density()));
+}
+
 void Navigation::placeStandardToolbar(QSize size)
 {
     // Undo Zen mode's top group first, so the exit caption counts below.
     resetZenToolbar();
     clock->setVisible(statusVisible);
     updateBatteryVisibility();
-    settings->setFixedWidth(chrome::cellWidth);
     int rightActions = 0;
     for (auto *action : actions)
         if (!action->isHidden())
@@ -228,20 +277,35 @@ void Navigation::placeStandardToolbar(QSize size)
     // The arrow then keeps a cell of its own, as each action does.
     // When the caption nearly reaches the actions, the exit action meets them,
     // so its divider and theirs draw as one line.
+    const bool showRecent = !recent->isHidden();
+    const int recentWidth = showRecent ? ui::px(130) : 0;
+    const int available = size.width() - rightActions * chrome::cellWidth - recentWidth;
+    // Share the whole row on phones. Divide at cumulative boundaries so that
+    // rounding cannot leave a gap or move the last button off screen.
+    const bool equal = showRecent && !inlineStatus
+            && (isNarrowWidth(size.width(), ui::density()) || available < int(chrome::cellWidth));
+    const auto boundary = [&](int i) { return i * size.width() / (rightActions + 2); };
+    exitAction->setArrowOnly(equal);
     const int exitWidth = exitAction->sizeHint().width();
-    const int exitRoom = size.width() - rightActions * chrome::cellWidth;
-    const int exitCell = exitWidth > exitRoom              ? int(chrome::cellWidth)
+    const int exitRoom = equal ? boundary(1) : available;
+    const int exitCell = equal                             ? exitRoom
+            : exitWidth > exitRoom                         ? int(chrome::cellWidth)
             : exitRoom - exitWidth < chrome::cellWidth / 2 ? exitRoom
                                                            : exitWidth;
     // A narrow gap should not look like an empty toolbar cell.
-    exitAction->setDivider(exitRoom - exitCell >= int(chrome::cellWidth));
+    exitAction->setDivider(showRecent || exitRoom - exitCell >= int(chrome::cellWidth));
+    const int recentRight = equal ? boundary(2) : exitCell + recentWidth;
+    if (showRecent) {
+        recent->setGeometry(exitCell, statusHeight(), recentRight - exitCell, chrome::actionHeight);
+        recent->setRule(!equal && exitRoom > exitCell ? ui::Edges(Qt::RightEdge) : ui::Edges{});
+    }
     // The status line keeps its proportions as large text enlarges it. It
     // sits at the bottom of a taller camera band, or inside the action row.
     const int statusTop = inlineStatus ? statusHeight()
                     + (int(chrome::actionHeight) - int(ui::metrics::panel::statusHeight)) / 2
                                        : statusHeight()
                     - (statusVisible ? int(ui::metrics::chrome::statusHeight) : 0) + ui::textPx(10);
-    const int statusLeft = inlineStatus ? exitCell + int(chrome::inset) : int(chrome::inset);
+    const int statusLeft = inlineStatus ? recentRight + int(chrome::inset) : int(chrome::inset);
     const int statusRight = size.width()
             - (inlineStatus ? rightActions * int(chrome::cellWidth) : 0) - chrome::inset;
     // The final width at once: a full width first, then the text width, would
@@ -268,18 +332,21 @@ void Navigation::placeStandardToolbar(QSize size)
     if (wifi)
         placeRadio(wifi, wifi->active());
     updateSessionGeometry();
+    QVector<int> dividers;
     int actionRight = size.width();
     for (auto *action : actions) {
         if (action->isHidden())
             continue;
-        actionRight -= chrome::cellWidth;
-        action->setGeometry(actionRight, statusHeight(), chrome::cellWidth, chrome::actionHeight);
+        const int right = actionRight;
+        actionRight = equal ? boundary(rightActions + 1 - int(dividers.size()))
+                            : right - int(chrome::cellWidth);
+        dividers.append(actionRight);
+        if (action->width() != right - actionRight)
+            action->setFixedWidth(right - actionRight);
+        action->setGeometry(actionRight, statusHeight(), right - actionRight, chrome::actionHeight);
     }
     exitAction->setGeometry(0, statusHeight(), exitCell, chrome::actionHeight);
-    if (rules->property("right_actions").toInt() != rightActions) {
-        rules->setProperty("right_actions", rightActions);
-        rules->update();
-    }
+    static_cast<ToolbarRules *>(rules)->setDividers(dividers);
 }
 
 void Navigation::update(QSize size, const NavigationState &state)
@@ -291,11 +358,14 @@ void Navigation::update(QSize size, const NavigationState &state)
     zenTop = state.zen && !state.chaptersOpen && !settingsOpen && !state.searchOpen;
     zenStatsShown = zenTop && state.zenStats;
     const bool progressShown = state.visible && state.bookProgress >= 0;
+    updateStatusLayout(size, state.recentBooks);
     toolbar->setGeometry(0, 0, size.width(), toolbarHeight());
     rules->setProperty("status_height", statusHeight());
     rules->setGeometry(toolbar->rect());
     rules->show();
     rules->raise();
+    recent->setVisible(state.recentBooks && !settingsOpen && !state.searchOpen
+                       && !state.chaptersOpen);
     if (zenTop)
         placeZenToolbar(size, state);
     else

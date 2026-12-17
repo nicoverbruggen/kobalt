@@ -45,6 +45,27 @@ public:
     std::function<void()> reloadInterrupted;
     // A replacement book's loader must yield to the old book's save prompt.
     std::function<void(bool)> switchSavePrompt;
+
+    // Only hosts that can switch books provide both callbacks. The key is
+    // opaque to the reader. A switch may still stop at a save prompt.
+    struct RecentBook
+    {
+        QString key, title, author;
+        QImage cover;
+        int percent = 0;
+        bool finished = false;
+    };
+
+    // A provider can be slow. The reply runs on the GUI thread.
+    using RecentBooksReady = std::function<void(const QVector<RecentBook> &)>;
+    std::function<void(RecentBooksReady)> recentBooks;
+    std::function<void()> cancelRecentBooks;
+    // True means validation started. A missing target leaves this reader open.
+    std::function<bool(const QString &key)> openRecentBook;
+    std::function<void()> recentBookUnavailable;
+
+    virtual bool recentBooksEnabled() const { return false; }
+
     virtual bool readyForPresentation() const = 0;
 
     // Owned by this window for its lifetime. A canvas may outlive the reader.

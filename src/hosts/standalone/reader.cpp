@@ -5,6 +5,7 @@
 #include "support/main_thread.h"
 #include "support/diagnostics.h"
 #include "reader.h"
+#include "library/library_store.h"
 #include "app/reader_interface.h"
 #include "app/messages/opening_message.h"
 #include "app/messages/recovery_message.h"
@@ -141,6 +142,7 @@ void ReaderController::open(const QString &path, QSize pixels, QString sourceKey
 {
     if (phase == Phase::Reading && path == current)
         return;
+    recentTarget.clear();
     BookOpen request{ path,   std::move(sourceKey), std::move(position),
                       pixels, restartAtStart,       std::move(thumbnail) };
     if (!idle()) {
@@ -356,6 +358,13 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
                         observed.valid ? observed : previous, observed, guard->currentSourceKey,
                         ReadingHistory::UtcClock{}, guard->readingClock);
                 auto services = guard->windowServices(pixels);
+                const auto cancelled = services.lifecycle.exitCancelled;
+                services.lifecycle.exitCancelled = [guard, cancelled] {
+                    if (guard)
+                        guard->recentTarget.clear();
+                    if (cancelled)
+                        cancelled();
+                };
                 services.lifecycle.startupNotice =
                         std::exchange(guard->recoveryNotice, ReaderNotice{});
                 // A plain window, as a widget without a parent ends up. Built
@@ -401,13 +410,23 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
                         return;
                     }
                     retained.reset();
-                    if (guard)
+                    if (!guard)
+                        return;
+                    if (guard->switchingBooks()) {
+                        // Another open or a shutdown can supersede this request
+                        // before the close event returns.
                         QTimer::singleShot(0, guard, [guard] {
-                            if (guard) {
-                                emit guard->exitRequested();
-                                guard->close();
-                            }
+                            if (guard && guard->switchingBooks())
+                                guard->retire();
                         });
+                        return;
+                    }
+                    QTimer::singleShot(0, guard, [guard] {
+                        if (guard) {
+                            emit guard->exitRequested();
+                            guard->close();
+                        }
+                    });
                 };
                 QPointer<ReaderWindow> pendingWindow(window);
                 const auto lease = guard->lease;
@@ -479,6 +498,100 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
     }
 }
 
+static bool listed(const library::Store &store, const QString &key)
+{
+    const auto &index = store.index();
+    const auto book = index.books.constFind(key);
+    return book != index.books.cend() && index.isRecent(*book);
+}
+
+void ReaderController::enableRecentBooks(library::Store &store)
+{
+    if (!reading() || !window_ || store.profileDirectory() != paths.directory)
+        return;
+    const QPointer<library::Store> shelf(&store);
+    const QPointer<ReaderController> guard(this);
+    const auto active = [guard, shelf, reader = window_] {
+        return guard && shelf && reader && guard->window_ == reader && guard->reading()
+                && !guard->switchingBooks() && !reader->asleep() && reader->recentBooksEnabled();
+    };
+    const auto key = currentSourceKey.isEmpty() ? current : currentSourceKey;
+
+    struct Selection
+    {
+        QStringList offered;
+        quint64 request = 0;
+        bool checking = false;
+    };
+
+    const auto selection = std::make_shared<Selection>();
+    window_->cancelRecentBooks = [selection, shelf] {
+        if (shelf)
+            shelf->cancelRecentBooks();
+        ++selection->request;
+        selection->offered.clear();
+        selection->checking = false;
+    };
+    window_->recentBooks = [active, guard, shelf, key,
+                            selection](ReaderWindow::RecentBooksReady ready) {
+        if (!active() || selection->checking) {
+            ready({});
+            return;
+        }
+        selection->offered.clear();
+        const auto request = ++selection->request;
+        shelf->checkRecentBooks(key, {}, [=](const library::Store::CheckedBooks &keys) {
+            if (request != selection->request || !active() || !guard->window_->canReload())
+                return;
+            QVector<ReaderWindow::RecentBook> choices;
+            for (const auto &entry : keys) {
+                const auto &candidate = entry.first;
+                if (!listed(*shelf, candidate))
+                    continue;
+                const auto book = shelf->index().books.constFind(candidate);
+                selection->offered.append(candidate);
+                choices.append({ book->key, book->displayTitle(), book->author, entry.second,
+                                 book->percent, book->status() == library::Status::Finished });
+            }
+            ready(choices);
+        });
+    };
+    window_->openRecentBook = [active, guard, shelf, key, selection](const QString &target) {
+        if (!active() || selection->checking || !guard->window_->canReload()
+            || !selection->offered.contains(target) || !listed(*shelf, target))
+            return false;
+        selection->checking = true;
+        const auto request = ++selection->request;
+        shelf->checkRecentBooks(key, target, [=](const library::Store::CheckedBooks &keys) {
+            if (request != selection->request)
+                return;
+            selection->checking = false;
+            if (!active() || !guard->window_->canReload())
+                return;
+            if (keys.isEmpty() || !listed(*shelf, target)) {
+                selection->offered.removeAll(target);
+                if (guard->window_->recentBookUnavailable)
+                    guard->window_->recentBookUnavailable();
+                return;
+            }
+            // The interactive exit can still be cancelled at a save prompt.
+            guard->recentTarget = target;
+            guard->recentStore = shelf;
+            guard->window_->close();
+        });
+        return true;
+    };
+}
+
+QString ReaderController::takeRecentBook(const library::Store &store)
+{
+    auto key = std::exchange(recentTarget, {});
+    if (key.isEmpty() || !idle() || store.profileDirectory() != paths.directory
+        || !listed(store, key))
+        return {};
+    return key;
+}
+
 bool ReaderController::reload(QSize pixels)
 {
     if (phase != Phase::Reading || !window_ || !window_->canReload())
@@ -505,6 +618,7 @@ void ReaderController::closeForShutdown()
 
 void ReaderController::requestClose(CloseReason reason)
 {
+    recentTarget.clear();
     pending = {};
     kept.reset();
     keptPath.clear();
@@ -523,6 +637,14 @@ void ReaderController::notifyRetirement()
 
 void ReaderController::retire(CloseReason reason)
 {
+    // The old reader is already gone. A new open or Back can replace the
+    // pending selection without waiting for a document provider.
+    if (phase == Phase::CheckingRecent) {
+        if (recentStore)
+            recentStore->cancelRecentBooks();
+        finishRelease();
+        return;
+    }
     // USB and shutdown can replace an interactive Retry prompt. Once the
     // firmware owns the close, later requests share its original deadline.
     const bool forced = reason != CloseReason::Interactive;
@@ -570,13 +692,33 @@ void ReaderController::release()
                 return;
             guard->lease.reset();
             guard->current.clear();
-            guard->phase = Phase::Idle;
-            reportBookClose(std::exchange(guard->closing, {}));
-            if (!guard->pending.path.isEmpty())
-                guard->begin(std::exchange(guard->pending, {}));
-            else
-                emit guard->closed();
+            if (!guard->recentStore)
+                guard->recentTarget.clear();
+            if (!guard->switchingBooks()) {
+                guard->finishRelease();
+                return;
+            }
+            guard->phase = Phase::CheckingRecent;
+            guard->recentStore->checkRecentBooks({}, guard->recentTarget,
+                                                 [guard](const library::Store::CheckedBooks &keys) {
+                                                     if (!guard)
+                                                         return;
+                                                     if (keys.isEmpty() || !guard->recentStore)
+                                                         guard->recentTarget.clear();
+                                                     guard->finishRelease();
+                                                 });
         });
     });
+}
+
+void ReaderController::finishRelease()
+{
+    recentStore.clear();
+    phase = Phase::Idle;
+    reportBookClose(std::exchange(closing, {}));
+    if (!pending.path.isEmpty())
+        begin(std::exchange(pending, {}));
+    else
+        emit closed();
 }
 } // namespace kobalt::standalone

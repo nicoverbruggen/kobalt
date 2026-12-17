@@ -9,7 +9,7 @@
 #include <memory>
 
 namespace kobalt::library {
-// A host's access to its folders. Both calls run on the scan thread.
+// A host's access to its folders. Scans and availability checks run on workers.
 class Source
 {
 public:
@@ -22,6 +22,8 @@ public:
     // A removable folder can disappear between listing and reading metadata.
     virtual bool available(const QString &) const { return true; }
 
+    // Providers override this for granted documents. It can run during a scan.
+    virtual bool canRead(const Book &book);
     virtual std::unique_ptr<QIODevice> open(const Entry &entry) = 0;
 };
 
@@ -71,6 +73,8 @@ public:
     void finish();
 
     bool running() const { return worker != nullptr; }
+
+    std::shared_ptr<Source> bookSource() const { return source; }
 
     // A folder was listed. Books under `removed` are gone from it.
     std::function<void(const QString &folder, const QStringList &removed)> listed;

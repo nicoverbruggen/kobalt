@@ -922,6 +922,10 @@
 "reader.jumped_from_chapter" = "You jumped from %1";
 "reader.rotation" = "Rotation";
 "reader.search_book" = "Search book";
+"reader.recent_books" = "Recent books";
+"reader.close_recent_books" = "Close recent books";
+"reader.recent_empty" = "No other books to show.";
+"reader.recent_loading" = "Checking books…";
 /* Arguments: %1 */
 "reader.counting_pages" = "Counting pages";
 "reader.counting_screens" = "Counting screens";
@@ -1944,6 +1948,7 @@
 
 "settings.default_menu_view" = "Default menu style";
 "settings.default_menu_view_description" = "Choose the view shown when you open the reading menu.";
+"settings.recent_books_description" = "Show your last five books beside Library and hide elapsed reading time.";
 "settings.menu_view_standard" = "Standard";
 "settings.menu_view_seek" = "Navigate Mode";
 "settings.menu_view_stats" = "Stats Mode";

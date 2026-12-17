@@ -76,7 +76,7 @@ register_desktop_tests(fast standaloneCloseDuringSaveFailure standaloneReadingCl
 register_desktop_tests(integration standaloneHistorySourceKeys verticalJustification)
 register_desktop_tests(fast
     startup settingsKeepIndependentMargins settingsKeepPendingLibrarySort libraryOnboarding
-    libraryDirectSwitch libraryUpdateRetry libraryProgressOnClose libraryAbout reading pollingWithoutCheckpoint hostileCaptureSets restartFinishedBooks errors formattingWarning
+    libraryDirectSwitch libraryRecentBooks libraryUpdateRetry libraryProgressOnClose libraryAbout reading pollingWithoutCheckpoint hostileCaptureSets restartFinishedBooks errors formattingWarning
     memoryLimitWarning)
 register_desktop_tests(integration diagnostics)
 register_desktop_tests(fast

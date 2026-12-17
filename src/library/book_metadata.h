@@ -30,6 +30,8 @@ inline constexpr QSize coverSize{ 240, 360 };
 // Raise this when readBookMetadata reads something new. Books read by an
 // older version are read again by the next scan.
 inline constexpr int metadataVersion = 1;
+// Read an existing Library thumbnail with a bounded decode size.
+QImage readShelfCover(const QString &path);
 // The cover is scaled to fit maxCover; the shelf size unless a caller needs
 // more, as a sleep screen does.
 BookMetadata readBookMetadata(QIODevice &source, QSize maxCover = coverSize);

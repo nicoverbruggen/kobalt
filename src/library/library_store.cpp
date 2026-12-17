@@ -4,10 +4,13 @@
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include <QDateTime>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QPointer>
+#include <QRunnable>
+#include <QThreadPool>
 #include <utility>
 
 namespace kobalt::library {
@@ -16,6 +19,47 @@ qint64 now()
 {
     return QDateTime::currentMSecsSinceEpoch();
 }
+
+class RecentCheck final : public QRunnable
+{
+public:
+    Index snapshot;
+    std::shared_ptr<Source> source;
+    QString current, target, covers;
+    Store::Checked done;
+    std::shared_ptr<std::atomic_bool> cancelled;
+
+    void run() override
+    {
+        if (*cancelled)
+            return;
+        Store::CheckedBooks keys;
+        if (target.isEmpty()) {
+            const auto readable = [this](const Book &book) {
+                return !*cancelled && source->canRead(book);
+            };
+            for (const auto *book : snapshot.recentBooks(current, readable)) {
+                if (*cancelled)
+                    return;
+                const auto image = book->cover.isEmpty()
+                        ? QImage()
+                        : readShelfCover(covers + '/' + book->cover);
+                keys.append(qMakePair(book->key, image));
+            }
+        } else {
+            const auto book = snapshot.books.constFind(target);
+            if (book != snapshot.books.cend() && snapshot.isRecent(*book) && source->canRead(*book))
+                keys.append(qMakePair(target, QImage()));
+        }
+        qt::invoke(
+                QCoreApplication::instance(),
+                [callback = done, keys, stop = cancelled] {
+                    if (!*stop)
+                        callback(keys);
+                },
+                Qt::QueuedConnection);
+    }
+};
 } // namespace
 
 Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
@@ -25,6 +69,7 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
       scanner(std::move(source), coverDirectory),
       saving(this)
 {
+    recentChecks.setMaxThreadCount(1);
     ready = data.loadDatabase(directory);
     if (!ready)
         diagnostic("library-storage-unavailable", {}, kobalt::DiagnosticSeverity::Warning);
@@ -97,7 +142,7 @@ Store::~Store()
     mainthread::AllowBlocking allow("library save"); // The Library is closing.
     changed = {};
     scanner.finished = {};
-    scanner.finish();
+    finishScan();
     queueSave();
     if (!writer.idle())
         writer.flush();
@@ -106,6 +151,27 @@ Store::~Store()
 QString Store::coverPath(const QString &name) const
 {
     return name.isEmpty() ? QString() : coverDirectory + '/' + name;
+}
+
+void Store::checkRecentBooks(const QString &currentKey, const QString &target, Checked done)
+{
+    cancelRecentBooks();
+    cancelled = std::make_shared<std::atomic_bool>(false);
+    auto *check = new RecentCheck;
+    check->cancelled = cancelled;
+    check->source = scanner.bookSource();
+    check->snapshot = index();
+    check->covers = coverDirectory;
+    check->current = currentKey;
+    check->target = target;
+    check->done = std::move(done);
+    recentChecks.start(check);
+}
+
+void Store::cancelRecentBooks()
+{
+    if (cancelled)
+        *cancelled = true;
 }
 
 bool Store::scanning() const
@@ -325,6 +391,12 @@ void Store::finishScan()
 {
     // A queued rescan would start a new scan once this one ends.
     rescan = false;
+    if (cancelled) {
+        cancelRecentBooks();
+        mainthread::blocking("library-recent-checks-finish");
+        recentChecks.waitForDone();
+        cancelled.reset();
+    }
     scanner.finish();
 }
 

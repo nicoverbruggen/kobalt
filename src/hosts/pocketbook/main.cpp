@@ -214,6 +214,8 @@ public:
             finishOpening();
         });
         connect(&controller, &standalone::ReaderController::opened, this, [this] {
+            if (!external)
+                controller.enableRecentBooks(store);
             auto *reader = controller.window();
             opened = controller.path();
             markCurrentBook(opened, true);
@@ -236,6 +238,7 @@ public:
         });
         connect(&controller, &standalone::ReaderController::closed, this,
                 [this, color = host.display.colorSchemes] {
+                    const auto recent = controller.takeRecentBook(store);
                     if (!closing && !nextHomeBook.isEmpty()) {
                         if (!external && !opened.isEmpty()) {
                             const auto progress =
@@ -266,6 +269,10 @@ public:
                     }
                     start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
                                              color);
+                    if (!recent.isEmpty()) {
+                        openBook(recent);
+                        return;
+                    }
                     if (!failed)
                         start->showLibrary();
                     controller.prepareReaderControls(contentsRect().size());

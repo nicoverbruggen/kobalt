@@ -172,6 +172,11 @@ public:
             surfaceHandoff.present(true);
             libraryHandoff.stop();
             syncPageButtons();
+            // A provider copy can fail or be cancelled. Restore Library insets
+            // first so either outcome leaves a usable Library on screen.
+            const auto recent = controller.takeRecentBook(store);
+            if (!closing && !recent.isEmpty())
+                openLibraryBook(recent);
         });
         connect(&controller, &standalone::ReaderController::retiring, this, [this] {
             if (layout->currentWidget() == canvas) {
@@ -282,6 +287,7 @@ public:
             openedKey = controller.sourceKey();
             if (!openedKey.isEmpty())
                 store.setOpened(openedKey);
+            controller.enableRecentBooks(store);
             auto *reader = controller.window();
             readerRefresh->setReaderPage(reader->refreshPage());
             canvas->setContent(reader);

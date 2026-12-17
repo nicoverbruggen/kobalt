@@ -1,6 +1,8 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <QCheckBox>
+#include <QSemaphore>
 
 using namespace desktop_tests;
 
@@ -204,9 +206,13 @@ void DesktopTests::standaloneReadingClock()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
+    storage::Paths paths{ directory.path() };
+    library::Store store(paths.directory, std::make_shared<library::LocalSource>());
+    QVERIFY(storage::updatePreferences(paths.preferences(), {},
+                                       { { "menu_reading_time", "session" } }));
     qint64 boot = 100000;
     standalone::ReaderController controller(
-            storage::Paths{ directory.path() }, fixtureFonts(), fixturePlaceholder(),
+            paths, fixtureFonts(), fixturePlaceholder(),
             [] {
                 auto services = desktop::readerHostServices();
                 services.lifecycle.suspended = [] { return false; };
@@ -248,14 +254,107 @@ void DesktopTests::standaloneReadingClock()
                 && message->text() == strings::get("reader.session_minutes").arg(6));
     boot += 60000;
     QCOMPARE(elapsed(), 6 * 60000 + 1000);
+
+    // The shortcut takes the message's place. The saved counter mode and
+    // the session stay intact when it is hidden.
+    auto *settings = reader->findChild<QPushButton *>("readingMenuSettings");
+    QVERIFY(settings);
+    for (int step = 0; step < 3; ++step) {
+        const bool enabled = step == 1;
+        if (enabled)
+            controller.enableRecentBooks(store);
+        settings->click();
+        auto *panel = reader->findChild<QWidget *>("settingsPanel");
+        QVERIFY(panel && panel->isVisible());
+        auto *controls = panel->findChild<QPushButton *>("settingsControls");
+        QVERIFY(controls && controls->isVisible());
+        controls->click();
+        auto *option = panel->findChild<QCheckBox *>("settingsRecentBooks");
+        QVERIFY(option);
+        if (step == 0) {
+            // Hosts with no switch route must not offer the preference.
+            QVERIFY(option->isHidden());
+        } else {
+            QCOMPARE(option->isChecked(), !enabled);
+            option->click();
+            QCOMPARE(option->isChecked(), enabled);
+        }
+        auto *close = panel->findChild<QPushButton *>("settingsClose");
+        QVERIFY(close);
+        if (!close->isVisible()) {
+            auto *back = panel->findChild<QPushButton *>("settingsBack");
+            QVERIFY(back && back->isVisible());
+            back->click();
+        }
+        QVERIFY(close->isVisible());
+        close->click();
+        QTRY_VERIFY(!panel->isVisible() && !reader->pendingStorageSave());
+        if (!settings->isVisible())
+            QTest::mouseClick(page, Qt::LeftButton, {}, page->rect().center());
+        QTRY_VERIFY(settings->isVisible());
+        QCOMPARE(reader->recentBooksEnabled(), enabled);
+        if (enabled) {
+            // At 600 by 800 both the narrow and short layouts apply.
+            auto *recent = reader->findChild<QPushButton *>("readingMenuRecentBooks");
+            QVERIFY(recent && recent->isVisible());
+            QCOMPARE(recent->width(), reader->width() / 6);
+            QCOMPARE(recent->x(), recent->width());
+            QVERIFY(recent->y() > 0);
+        }
+        QCOMPARE(message->isVisible(), !enabled);
+        QCOMPARE(message->text(),
+                 enabled ? QString() : strings::get("reader.session_minutes").arg(6));
+        QCOMPARE(elapsed(), 6 * 60000 + 1000);
+        QCOMPARE(storage::readJson(paths.preferences()).value("menu_reading_time"),
+                 QJsonValue("session"));
+    }
 }
 
 // Checks that a controller recovers an interrupted earlier session and records each opened book under its source key.
 void DesktopTests::standaloneHistorySourceKeys()
 {
-
     QTemporaryDir directory;
     storage::Paths paths{ directory.path() };
+    library::Index index;
+    QVERIFY(index.loadDatabase(paths.directory));
+    QVERIFY(storage::updatePreferences(paths.preferences(), {}, { { "show_recent_books", true } }));
+    for (const auto *key : { "content://library/first", "content://library/second" }) {
+        auto &entry = index.books[key];
+        entry.key = key;
+        entry.opened = 1;
+    }
+    QVERIFY(index.saveDatabase(paths.directory));
+
+    struct Provider final : library::Source
+    {
+        std::atomic<bool> granted{ true };
+        std::atomic<int> pauseAfter{ 0 };
+        QSemaphore started, resume, completed;
+
+        bool canRead(const library::Book &entry) override
+        {
+            if (pauseAfter > 0 && --pauseAfter == 0) {
+                started.release();
+                resume.tryAcquire(1, 10000);
+                completed.release();
+            }
+            return granted && entry.key == "content://library/first";
+        }
+
+        bool list(const library::Folder &, QVector<library::Entry> &,
+                  const std::atomic<bool> &) override
+        {
+            return false;
+        }
+
+        std::unique_ptr<QIODevice> open(const library::Entry &) override { return {}; }
+    };
+
+    auto provider = std::make_shared<Provider>();
+    library::Store store(paths.directory, provider);
+    QTemporaryDir other;
+    QVERIFY(other.isValid());
+    library::Store unrelated(other.path(), std::make_shared<library::LocalSource>());
     {
         ReadingHistory interrupted(paths.directory, "old-book", {}, {}, "Old", "Author");
         interrupted.start(0, "/body");
@@ -302,7 +401,62 @@ void DesktopTests::standaloneHistorySourceKeys()
     controller.open(second, QSize(600, 800), "content://library/second");
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
     QTRY_VERIFY(controller.window()->readyForPresentation());
+
+    // A provider key identifies a Library entry even when the reader opens
+    // a local cached copy. A different profile must never supply targets.
+    controller.enableRecentBooks(unrelated);
+    QVERIFY(!controller.window()->recentBooks && !controller.window()->openRecentBook);
+    QVERIFY(!controller.window()->recentBooksEnabled());
+    controller.enableRecentBooks(store);
+    QVector<ReaderWindow::RecentBook> choices;
+    controller.window()->recentBooks([&](const auto &books) { choices = books; });
+    QTRY_COMPARE(choices.size(), 1);
+    QCOMPARE(choices.first().key, QStringLiteral("content://library/first"));
+    provider->granted = false;
+    controller.window()->recentBooks([&](const auto &books) { choices = books; });
+    QTRY_VERIFY(choices.isEmpty());
+    provider->granted = true;
+    controller.window()->recentBooks([&](const auto &books) { choices = books; });
+    QTRY_COMPARE(choices.size(), 1);
+    const auto first = choices.first().key;
+    store.setMark(first, library::Book::Mark::Unread);
+    QVERIFY(!controller.window()->openRecentBook(first));
+    store.setOpened(first);
+    const auto unblock = qScopeGuard([&] { provider->resume.release(2); });
+    provider->pauseAfter = 1;
+    bool stale = false;
+    controller.window()->recentBooks([&](const auto &) { stale = true; });
+    QTRY_COMPARE(provider->started.available(), 1);
+    provider->started.acquire();
+    controller.window()->cancelRecentBooks();
+    provider->resume.release();
+    {
+        mainthread::AllowBlocking allow("simulated Library shutdown");
+        store.finishScan();
+    }
+    QVERIFY(provider->completed.tryAcquire());
+    QCoreApplication::processEvents();
+    QVERIFY(!stale);
+
+    // Block the second check, after closing, and supersede it with Back.
+    choices.clear();
+    controller.window()->recentBooks([&](const auto &books) { choices = books; });
+    QTRY_COMPARE(choices.size(), 1);
+    provider->pauseAfter = 2;
+    QSignalSpy closed(&controller, &standalone::ReaderController::closed);
+    QVERIFY(controller.window()->openRecentBook(first));
+    QTRY_COMPARE(provider->started.available(), 1);
+    provider->started.acquire();
     controller.close();
+    QVERIFY(controller.idle());
+    QCOMPARE(closed.count(), 1);
+    provider->resume.release();
+    {
+        mainthread::AllowBlocking allow("simulated Library shutdown");
+        store.finishScan();
+    }
+    QCoreApplication::processEvents();
+    QCOMPARE(closed.count(), 1);
     QTRY_VERIFY(controller.idle());
     QCOMPARE(
             value("SELECT COUNT(*) FROM reading_sessions WHERE source_key='content://library/first' AND status='completed'")

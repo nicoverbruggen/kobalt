@@ -324,6 +324,68 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
 
+    {
+        Index index;
+        const auto choices = [&] {
+            return titles(index.recentBooks("current", [](const Book &) { return true; }));
+        };
+        require(choices().isEmpty(), "An empty Library had recent books");
+        for (int i = 1; i <= 6; ++i) {
+            const auto key = QString::number(i);
+            index.books.insert(key, book(key, key, {}, 10 - i, i));
+        }
+        index.books.insert("current", book("current", "Current", {}, 7, 7));
+        index.books.insert("new", book("new", "New", {}, 9));
+        index.books.insert("hidden", book("hidden", "Hidden", {}, 8, 8));
+        index.books["hidden"].hidden = true;
+        index.books.insert("unread", book("unread", "Unread", {}, 9, 9));
+        index.books["unread"].mark = Book::Mark::Unread;
+        require((choices() == QStringList{ "6", "5", "4", "3", "2" }),
+                "The five recent switch targets did not follow successful opens");
+        QStringList probes;
+        const auto available = index.recentBooks("current", [&](const Book &candidate) {
+            probes.append(candidate.key);
+            return candidate.key != "5";
+        });
+        require((titles(available) == QStringList{ "6", "4", "3", "2", "1" }),
+                "A missing recent file did not make room for an older book");
+        require((probes == QStringList{ "6", "5", "4", "3", "2", "1" }),
+                "Recent books checked the wrong files or order");
+        index.books["3"].opened = 10;
+        index.books["6"].finished = true;
+        require((choices() == QStringList{ "3", "6", "5", "4", "2" }),
+                "Reopening an older book did not promote it exactly once");
+        index.settings.hideFinished = true;
+        index.removeBook("5");
+        require((choices() == QStringList{ "3", "4", "2", "1" }),
+                "Recent books exposed removed or hidden finished books");
+    }
+
+    {
+        QTemporaryDir root;
+        require(root.isValid(), "Cannot create local recent books fixture");
+        Index index;
+        for (int i = 1; i <= 8; ++i) {
+            const auto title = QString::number(i);
+            const auto path = root.filePath(title + ".epub");
+            if (i == 8)
+                require(QDir().mkdir(path), "Cannot create a directory in place of a book");
+            else if (i != 6)
+                write(path, "File");
+            index.books.insert(path, book(path, title, {}, i, i));
+        }
+        LocalSource local;
+        int probes = 0;
+        const auto available = index.recentBooks({}, [&](const Book &candidate) {
+            ++probes;
+            return local.canRead(candidate);
+        });
+        require((titles(available) == QStringList{ "7", "5", "4", "3", "2" } && probes == 7),
+                "Local recent books included a directory or missing file, or checked too many files");
+        require(!local.canRead(book("content://expired", {}, {}, 1, 1)),
+                "A local source assumed that a document URI was accessible");
+    }
+
     // The Android Library applies a passage only after its own provider copy.
     {
         kobalt::android::LibraryOpen pending;

@@ -3,6 +3,7 @@
 #include "storage/record_writer.h"
 #include <QSet>
 #include <QTimer>
+#include <QThreadPool>
 #include <atomic>
 
 namespace kobalt::library {
@@ -21,6 +22,12 @@ public:
     const Index &index() const { return fixed ? *fixed : data; }
 
     QString coverPath(const QString &name) const;
+    // Check the host source without blocking the menu. A single target is
+    // rechecked when selected and again after the old reader has drained.
+    using CheckedBooks = QVector<QPair<QString, QImage>>;
+    using Checked = std::function<void(const CheckedBooks &)>;
+    void checkRecentBooks(const QString &currentKey, const QString &target, Checked done);
+    void cancelRecentBooks();
 
     // The profile directory the index is kept in.
     const QString &profileDirectory() const { return directory; }
@@ -71,6 +78,8 @@ private:
     quint64 revision = 0, folderRevision = 0, settingsRevision = 0;
     std::atomic<quint64> savedRevision{ 0 };
     Scanner scanner;
+    QThreadPool recentChecks;
+    std::shared_ptr<std::atomic_bool> cancelled;
     QTimer saving;
     storage::RecordWriter writer;
     int readCount = 0;

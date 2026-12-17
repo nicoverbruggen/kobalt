@@ -506,6 +506,7 @@ void Reader::showSettingsPage(SettingsPage section)
         showScreenRefresh();
         break;
     case SettingsPage::Controls:
+        panel->controlsPage.setRecentBooksSupported(recentBooks && openRecentBook);
         panel->controlsPage.showCaptions(preferences, services.hardware.pageButtons(),
                                          [this] { showNavigationBarButtons(); });
         break;
@@ -658,6 +659,11 @@ void Reader::saveButtonControls(const QJsonObject &actions)
     refresh();
 }
 
+bool Reader::recentBooksEnabled() const
+{
+    return recentBooks && openRecentBook && pageNavigation::showRecentBooks(preferences);
+}
+
 bool Reader::settingsVisible() const
 {
     return general && general->isVisible();
@@ -751,6 +757,8 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     const bool pageLabelsChanged =
             publisherPagesEnabled() != next.value("publisher_page_numbers").toBool();
     preferences = next;
+    if (cancelRecentBooks && !recentBooksEnabled())
+        cancelRecentBooks();
     updateReadingMenuTime();
     session->setPaginationTiming(renderingMode::pagination(preferences));
     page->setLongPressDuration(pageNavigation::longPressDuration(preferences));

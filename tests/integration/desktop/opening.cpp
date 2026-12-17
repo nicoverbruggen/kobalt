@@ -146,6 +146,8 @@ void DesktopTests::standaloneReopensParsedBook()
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     storage::Paths paths{ directory.path() };
+    library::Store store(paths.directory, std::make_shared<library::LocalSource>());
+    QVERIFY(storage::updatePreferences(paths.preferences(), {}, { { "show_recent_books", true } }));
     // Hybrid saves only the whole book, once a page turn has shown it.
     renderingMode::setOverride(2);
     const int quiet = renderingMode::buildQuietMilliseconds();
@@ -205,6 +207,9 @@ void DesktopTests::standaloneReopensParsedBook()
             qWarning("The book did not open");
             return false;
         }
+        controller.enableRecentBooks(store);
+        if (!controller.window()->recentBooksEnabled())
+            return false;
         auto *page = controller.window()->findChild<QWidget *>("readingPage");
         if (!page) {
             qWarning("No reading page");

@@ -6,6 +6,10 @@ Label `library`. Build `mac-tests`, then run `ctest --preset mac -L library` fro
 
 These checks cover Library onboarding, folder scanning, covers, list and grid layouts, the scan caption, action buttons, Library page buttons, text inheritance for new books and reopening finished books. `model.library` checks the catalogue model. The `desktop` checks drive the standalone Library and reader, and the `ui` checks measure Library widgets in pixels. `session.reading-book`, in [Storage and history](storage.md), checks reopening finished books in the session.
 
+`model.library` checks the order of recent books after reopening, hiding and removal. It checks that missing files and directories make room for older books and that file checks stop after five readable books. `desktop.standaloneHistorySourceKeys` simulates an Android document provider that loses and regains access.
+
+`desktop.libraryRecentBooks` checks that the shortcut starts off, that a saved choice applies to the next book and that disabling the shortcut blocks previous requests without clearing history. It switches back to a saved page through the cover drawer, cancels a switch after a save error and rejects superseded requests. The recent books gallery covers the toolbar, the equal phone buttons and the five covers on both orientations. The test removes the selected file before a tap and during a save. The first case keeps the reader open. The second returns to the Library.
+
 The landscape phone list check opens each of the four cells on consecutive pages and checks the book order.
 
 The standalone Library checks its My Words menu and fonts with a host preference snapshot that differs from the saved profile, including after a text-size change rebuilds the view. The theming gallery returns from a book to the Library and checks the saved preset’s typeface, palette and toolbar icons. The standalone Library also applies these settings at startup.

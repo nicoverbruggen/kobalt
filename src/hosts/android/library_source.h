@@ -10,5 +10,6 @@ public:
     bool list(const library::Folder &folder, QVector<library::Entry> &files,
               const std::atomic<bool> &cancelled) override;
     std::unique_ptr<QIODevice> open(const library::Entry &entry) override;
+    bool canRead(const library::Book &book) override;
 };
 } // namespace kobalt::android

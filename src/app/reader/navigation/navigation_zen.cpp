@@ -70,14 +70,16 @@ void paintZenToolbarRules(QPainter &painter, const QWidget &rules, int status, i
     paintCornerMasks(painter, group, chrome::zenCorner, false,
                      rules.palette().color(QPalette::Window));
     painter.fillRect(left, status - border, zenWidth, border, ink);
-    // The cell dividers continue through the stats panel, between its
-    // figures. A divider separates the panel from the cells.
-    for (int column = 1; column < 3; ++column)
-        painter.fillRect(left + column * cell - border, status, border, rules.height() - status,
-                         ink);
     const int stats = rules.property("zen_stats_top").toInt();
-    if (stats > 0)
+    for (int column = 1; column < zenWidth / cell; ++column)
+        painter.fillRect(left + column * cell - border, status, border,
+                         (stats > 0 ? stats : rules.height()) - status, ink);
+    if (stats > 0) {
         painter.fillRect(left, stats - border, zenWidth, border, ink);
+        for (int column = 1; column < 3; ++column)
+            painter.fillRect(left + column * zenWidth / 3 - border, stats, border,
+                             rules.height() - stats, ink);
+    }
     painter.setPen(
             QPen(rules.palette().color(QPalette::WindowText), rule, Qt::SolidLine, Qt::FlatCap));
     painter.drawPath(openFrame(group.adjusted(rule / 2, -rule, -rule / 2, -rule / 2),
@@ -121,8 +123,8 @@ void Navigation::resetZenToolbar()
     zenMark->hide();
     zenStatsButton->hide();
     zenStatsPanel->hide();
-    exitAction->setArrowOnly(false);
     if (rules->property("zen_width").toInt()) {
+        exitAction->setArrowOnly(false);
         rules->setProperty("zen_width", 0);
         rules->update();
     }
@@ -134,20 +136,26 @@ void Navigation::placeZenToolbar(QSize size, const NavigationState &state)
     // status line with the Zen mark, the clock and a low battery. The other
     // actions are tabs in the bottom group, or hidden. Like the bottom group,
     // it keeps the usual inset from the screen edges.
+    const int count = recent->isHidden() ? 3 : 4;
     const int cell = qMin(int(chrome::zenTopCellWidth),
-                          (size.width() - 2 * (int(chrome::zenRule) + int(chrome::inset))) / 3);
-    const int groupWidth = 3 * cell, left = (size.width() - groupWidth) / 2;
+                          (size.width() - 2 * (int(chrome::zenRule) + int(chrome::inset))) / count);
+    const int groupWidth = count * cell, left = (size.width() - groupWidth) / 2;
     for (auto *action : actions)
         if (action != settings)
             action->hide();
     settings->setFixedWidth(cell);
-    settings->setGeometry(left + 2 * cell, statusHeight(), cell, chrome::actionHeight);
+    settings->setGeometry(left + (count - 1) * cell, statusHeight(), cell, chrome::actionHeight);
     // The arrow alone. Its accessible name stays Exit Kobalt or Library.
     exitAction->setArrowOnly(true);
     exitAction->setGeometry(left, statusHeight(), cell, chrome::actionHeight);
     exitAction->setDivider(false);
+    if (!recent->isHidden()) {
+        recent->setRule({});
+        recent->setGeometry(left + cell, statusHeight(), cell, chrome::actionHeight);
+    }
     zenStatsButton->setChecked(zenStatsShown);
-    zenStatsButton->setGeometry(left + cell, statusHeight(), cell, chrome::actionHeight);
+    zenStatsButton->setGeometry(left + (count - 2) * cell, statusHeight(), cell,
+                                chrome::actionHeight);
     zenStatsButton->show();
     const int statsTop = statusHeight() + chrome::actionHeight;
     if (zenStatsShown) {

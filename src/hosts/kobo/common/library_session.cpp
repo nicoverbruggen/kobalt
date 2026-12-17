@@ -156,6 +156,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             openedKey = path;
             store.setOpened(openedKey);
         }
+        controller.enableRecentBooks(store);
         auto *window = controller.window();
         start->releaseOpening();
         window->ensurePolished();
@@ -190,7 +191,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     });
     connect(&controller, &standalone::ReaderController::retiring, this, [this] {
         auto *window = controller.window();
-        if (asleep || afterClose || !window || !window->isVisible())
+        if (asleep || afterClose || controller.switchingBooks() || !window || !window->isVisible())
             return;
         // The reader closes before its engine has drained. Show the Library
         // at once: a book chosen meanwhile opens once the drain ends.
@@ -278,6 +279,15 @@ void LibrarySession::closed()
     // The book's progress is saved once its engine has drained. The Library
     // updates the book's tile then, if it already shows.
     standalone::recordLibraryProgress(controller, store, openedKey);
+    const auto recent = controller.takeRecentBook(store);
+    if (!asleep && !afterClose && !recent.isEmpty()) {
+        start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+        ui::WidgetTheme::set(this, ui::WidgetTheme::local(start));
+        keepWindowActive();
+        claimRefresh();
+        openBook(recent);
+        return;
+    }
     if (auto done = std::exchange(afterClose, {})) {
         showLibrary();
         {

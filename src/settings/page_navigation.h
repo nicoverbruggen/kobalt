@@ -13,6 +13,12 @@ enum class MenuView { Minimal, Standard, Seek, Stats };
 inline constexpr MenuView menuViews[] = { MenuView::Minimal, MenuView::Standard, MenuView::Seek,
                                           MenuView::Stats };
 inline constexpr auto menuViewKey = "default_menu_view";
+inline constexpr auto recentBooksKey = "show_recent_books";
+
+inline bool showRecentBooks(const QJsonObject &preferences)
+{
+    return preferences.value(recentBooksKey).toBool(false);
+}
 
 inline QString value(MenuView mode)
 {

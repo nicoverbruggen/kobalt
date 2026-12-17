@@ -3,6 +3,7 @@
 #include "book_metadata.h"
 #include <QJsonArray>
 #include <QSet>
+#include <algorithm>
 
 namespace kobalt::library {
 namespace {
@@ -167,6 +168,35 @@ QString Index::removeBook(const QString &key)
     const auto cover = books.value(key).cover;
     books.remove(key);
     return cover;
+}
+
+bool Index::isRecent(const Book &book) const
+{
+    return !book.hidden && !book.key.isEmpty() && book.opened > 0 && book.mark != Book::Mark::Unread
+            && (!settings.hideFinished || book.status() != Status::Finished);
+}
+
+QVector<const Book *> Index::recentBooks(const QString &currentKey,
+                                         const std::function<bool(const Book &)> &available) const
+{
+    // Rank the in-memory entries once. Probe files newest first and stop as
+    // soon as five are available, even on a shelf with thousands of books.
+    QVector<const Book *> candidates;
+    for (const auto &book : books)
+        if (book.key != currentKey && isRecent(book))
+            candidates.append(&book);
+    const auto older = [](const Book *a, const Book *b) {
+        return a->opened == b->opened ? a->key > b->key : a->opened < b->opened;
+    };
+    std::make_heap(candidates.begin(), candidates.end(), older);
+    QVector<const Book *> recent;
+    while (!candidates.isEmpty() && recent.size() < 5) {
+        std::pop_heap(candidates.begin(), candidates.end(), older);
+        const auto *book = candidates.takeLast();
+        if (available(*book))
+            recent.append(book);
+    }
+    return recent;
 }
 
 int Index::visibleCount() const

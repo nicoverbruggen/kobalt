@@ -1,5 +1,6 @@
 #pragma once
 #include "app/reader/navigation/chapter_header.h"
+#include "app/reader/navigation/recent_books_panel.h"
 #include "app/reader/navigation/menu_session_label.h"
 
 #include "app/reader/settings/dialogs/field_chooser.h"
@@ -166,6 +167,7 @@ public:
     void openStatsWordScope();
     void refresh();
     void refreshRenderNotice();
+    bool recentBooksEnabled() const override;
     bool readyForPresentation() const override;
     void prepareRotation(QSize target, std::function<void()> rotate) override;
     void preparePresentation(std::function<void(bool)> finished) override;
@@ -505,6 +507,9 @@ private:
     kobalt::ui::Panel *topControls = nullptr;
     kobalt::ui::Panel *pinnedBookmarks = nullptr;
     QVector<kobalt::ui::CellButton *> pinnedButtons;
+    QPointer<RecentBooksPanel> recentPanel;
+    void dismissRecentBooks();
+    void placeRecentBooks(bool opening = false);
     kobalt::ToolbarComposition toolbarComposition;
     std::unique_ptr<kobalt::reader::Navigation> navigation;
     SettingsPanel *general = nullptr;

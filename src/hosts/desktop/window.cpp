@@ -661,6 +661,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             store.setOpened(openedKey);
         }
         refreshSimulation->readerOpened();
+        controller.enableRecentBooks(store);
         auto *reader = controller.window();
         canvas->setContent(reader, renderingDpi != 0, renderingDpi ? renderingDpi / 300.0 : 1.0);
         stack->setCurrentWidget(canvas);
@@ -688,6 +689,11 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     connect(&controller, &standalone::ReaderController::closed, this, [this] {
         standalone::recordLibraryProgress(controller, store, openedKey);
         applyLibraryTheme();
+        const auto recent = controller.takeRecentBook(store);
+        if (!closing && powerState == PowerState::Awake && !recent.isEmpty()) {
+            openBook(recent);
+            return;
+        }
         if (!failed)
             start->showLibrary();
         stack->setCurrentWidget(start);

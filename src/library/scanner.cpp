@@ -49,6 +49,12 @@ QString saveCover(const QString &directory, const QImage &cover)
                                                                                         : QString();
 }
 
+bool Source::canRead(const Book &book)
+{
+    const QFileInfo file(book.key);
+    return file.isAbsolute() && !book.key.startsWith(':') && file.isFile() && file.isReadable();
+}
+
 bool LocalSource::available(const QString &folder) const
 {
     if (options.removableRoot.isEmpty() || folder != options.removableRoot)

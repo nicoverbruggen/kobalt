@@ -251,6 +251,9 @@ void Reader::sleepReader(bool externalScreenVisible)
     wifiHeldBeforeSleep = isVisible() && !exitPending() && wifiPowerSaverApplies();
     // Sleep takes over the save. Its eventual reply must not resume the old Exit on wake.
     const auto sleepRequest = sleepSave.begin();
+    dismissRecentBooks();
+    if (cancelRecentBooks)
+        cancelRecentBooks();
     hostLifecycle->cancelExit(HostLifecycleController::Cancellation::Sleep);
     const bool color = hasColorDisplay();
     if (externalScreenVisible)
@@ -419,6 +422,7 @@ OverlayManager::Inventory Reader::overlayInventory() const
     });
     annotationOverlays.addSelection(inventory);
     inventory.add({
+            { recentPanel, Role::Popup, Removal::Controls },
             { headerFooterView, Role::Popup, Removal::Controls },
             { fieldChooser, Role::Popup, Removal::Fields },
             { busyNotice, Role::BusyNotice, Removal::Reading },
@@ -740,6 +744,14 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
         if (target && (target == this || isAncestorOf(target)))
             return true;
     }
+    if (recentPanel && recentPanel->isVisible() && type == QEvent::KeyPress) {
+        const auto key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Back || key == Qt::Key_Escape) {
+            dismissRecentBooks();
+            event->accept();
+            return true;
+        }
+    }
     if ((type == QEvent::KeyPress || type == QEvent::KeyRelease) && isVisible() && !lifecycleHidden
         && !services.lifecycle.suspended() && takesPageKeys()) {
         auto *key = static_cast<QKeyEvent *>(event);
@@ -865,8 +877,13 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
                         kobalt::ui::mousePosition(static_cast<QMouseEvent *>(event)).toPoint());
             return true;
         };
-        if (inWindow && isVisible() && choosingTypography && choices.shown()
-            && !fontDefaultDialog) {
+        if (inWindow && recentPanel && recentPanel->isVisible() && target != recentPanel
+            && !recentPanel->isAncestorOf(target) && !overlays.inVisiblePopup(target)
+            && target != navigation->recentButton()) {
+            dismissRecentBooks();
+            dismissing = true;
+        } else if (inWindow && isVisible() && choosingTypography && choices.shown()
+                   && !fontDefaultDialog) {
             QPointF point;
             if (!pressPoint(point))
                 return QWidget::eventFilter(watched, event);
@@ -1283,7 +1300,7 @@ void Reader::placeOverlays()
     const auto safe = safeArea();
     if (navigation) {
         navigation->setSafeArea(safe.top, safe.bottom);
-        navigation->setInlineStatus(isShortHeight(height(), ui::density()));
+        navigation->updateStatusLayout(size(), recentBooksEnabled());
     }
     annotationOverlays.resize(rect());
     topControls->setGeometry(0, 0, width(),
@@ -1365,6 +1382,8 @@ void Reader::closeEvent(QCloseEvent *event)
         event->ignore();
         if (!hostLifecycle->requestExit())
             return;
+        if (cancelRecentBooks)
+            cancelRecentBooks();
         if (topControls->isVisible() || appearanceEdit.panelOpen() || settingsVisible())
             dismissControls();
         hostLifecycle->finishExit();
@@ -1864,6 +1883,18 @@ void Reader::configureNavigation()
     navigation->activated = [this](kobalt::NavigationDestination destination) {
         activateNavigation(destination);
     };
+    connect(navigation->recentButton(), &QPushButton::clicked, this, [this](bool checked) {
+        if (!checked || !recentBooksEnabled() || !canReload()) {
+            dismissRecentBooks();
+            return;
+        }
+        if (!recentPanel) {
+            recentPanel = new RecentBooksPanel(this);
+            recentPanel->dismissed = [this] { dismissRecentBooks(); };
+            prepareNewWidgets(recentPanel);
+        }
+        placeRecentBooks(true);
+    });
     navigation->zenStatsToggled = [this] { toggleZenStats(); };
     // Where Contents goes when it is built: Navigation keeps the bar
     // directly under it. Stacking the bar there now means it never moves.
@@ -2186,7 +2217,8 @@ void Reader::syncNavigation()
                   estimates.learningPace, !features::enabled(preferences, features::Bookmarks),
                   searchPanel.shown(), showProgress ? session->mainPercent() : -1,
                   progressCaption.toUpper(), showProgress ? session->mainProgress() : 0,
-                  showProgress ? session->chapterTicks() : QVector<double>{} });
+                  showProgress ? session->chapterTicks() : QVector<double>{},
+                  recentBooksEnabled() && !appearanceEdit.panelOpen() && !choosingTypography });
         // The Zen menu leaves the page visible beside its groups, so the
         // header and footer hide while it is open. The page does not reflow.
         page->setStripsHidden(zen && topControls->isVisible());
@@ -2215,6 +2247,34 @@ void Reader::syncNavigation()
     }
     // Use the current toolbar and tab bounds, including after rotation.
     syncPinnedBookmarks();
+    if (recentPanel && recentPanel->isVisible())
+        placeRecentBooks();
+}
+
+void Reader::placeRecentBooks(bool opening)
+{
+    if (!navigation->recentButton()->isVisible()) {
+        dismissRecentBooks();
+        return;
+    }
+    const int top = navigation->toolbarHeight();
+    const int bottom = height() - safeArea().bottom;
+    if (opening)
+        recentPanel->present(top, bottom);
+    else
+        recentPanel->place(top, bottom);
+}
+
+void Reader::dismissRecentBooks()
+{
+    if (navigation)
+        navigation->recentButton()->setChecked(false);
+    if (!recentPanel || recentPanel->isHidden())
+        return;
+    if (cancelRecentBooks)
+        cancelRecentBooks();
+    recentBookUnavailable = {};
+    recentPanel->hide();
 }
 
 void Reader::showControls()
@@ -2285,6 +2345,7 @@ void Reader::showControls()
 
 void Reader::dismissControls(bool returnToPage)
 {
+    dismissRecentBooks();
     platform::setNavigationDismissal(this, false);
     if (pageScrubber)
         pageScrubber->cancel();
@@ -2598,8 +2659,8 @@ bool Reader::pageList(int direction)
         if ((modal && modal->inputBarrier()) || choices.is(view) || bookmarkList.is(view)
             || searchPanel.is(view) || view == acknowledgments || view == fieldChooser
             || view == headerFooterView || dictionaryPanel.is(view) || linkPanel.is(view)
-            || chapterGraph.is(view) || view == general || view == menu || view == sleepGallery
-            || view == sleepEditor || textPresets.ownsPageButtons(view)
+            || chapterGraph.is(view) || view == general || view == menu || view == recentPanel
+            || view == sleepGallery || view == sleepEditor || textPresets.ownsPageButtons(view)
             || activityController.ownsPageButtons(view)) {
             return true;
         }

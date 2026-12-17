@@ -415,11 +415,12 @@ struct Fixture
                      bool reading = true, bool annotationExports = false,
                      bool standaloneSettings = false,
                      std::function<void(ReaderHostServices &)> configure = {},
-                     QString fontDirectory = {})
+                     QString fontDirectory = {}, bool recentBooks = false)
         : fontInputs(fixtureFonts(variableFont ? directory.path() + "/fonts"
                                                : std::move(fontDirectory))),
           window(
-                  prepare(dark, variableFont, library, reading), fontInputs, fixturePlaceholder(),
+                  prepare(dark, variableFont, library, reading, recentBooks), fontInputs,
+                  fixturePlaceholder(),
                   [this] {
                       ++clockReads;
                       return QStringLiteral("09:00");
@@ -461,14 +462,19 @@ struct Fixture
         }
     }
 
-    storage::Paths prepare(bool dark, bool variableFont, bool library, bool reading)
+    storage::Paths prepare(bool dark, bool variableFont, bool library, bool reading,
+                           bool recentBooks)
     {
         paths.stateReport = directory.path() + "/state.json";
-        if (library)
-            prepareLibrary(reading);
+        if (library || recentBooks)
+            prepareLibrary(reading, recentBooks);
         prepared = directory.isValid()
                 && storage::writeJson(paths.preferences(),
                                       { { "dark_mode", dark }, { "highlight_help_seen", true } });
+        if (recentBooks)
+            prepared = prepared
+                    && storage::updatePreferences(paths.preferences(), {},
+                                                  { { "show_recent_books", true } });
         if (variableFont)
             prepared = prepared && QDir().mkpath(directory.path() + "/fonts")
                     && QFile::copy(QStringLiteral(KOBALT_TEST_VARIABLE_FONT),
@@ -479,7 +485,7 @@ struct Fixture
     // Invented books and authors exercise series, sorting and cover layouts.
     // The folder does not exist, so
     // the start-up check keeps these books instead of rescanning them.
-    void prepareLibrary(bool reading)
+    void prepareLibrary(bool reading, bool recentBooks = false)
     {
         struct Run
         {
@@ -564,6 +570,14 @@ struct Fixture
                     book["opened"] = double(1710000000000LL + number * 1000);
                     book["percent"] = number < 2 ? 100 : 38;
                     book["finished"] = number < 2;
+                }
+                if (recentBooks && (number < 3 || number == 5 || number == 13)) {
+                    const auto path = directory.filePath(QString::number(number) + ".epub");
+                    QVERIFY(QFile::copy(desktop_tests::book, path));
+                    book["key"] = path;
+                    book["opened"] = double(1710000000000LL + number * 1000);
+                    book["percent"] = (number * 17 + 12) % 100;
+                    book["finished"] = false;
                 }
                 books.append(book);
             }

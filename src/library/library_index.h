@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <functional>
 
 class QSqlQuery;
 
@@ -99,6 +100,9 @@ public:
     // Removes one book. Returns its cover file name, if any.
     QString removeBook(const QString &key);
     int visibleCount() const;
+    bool isRecent(const Book &book) const;
+    QVector<const Book *> recentBooks(const QString &currentKey,
+                                      const std::function<bool(const Book &)> &available) const;
 
     // Compares a folder's current listing with the index. Unchanged books keep
     // their metadata, new or changed files and books read by an older

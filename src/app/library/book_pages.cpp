@@ -12,7 +12,6 @@
 #include "ui/style/theme.h"
 #include <QApplication>
 #include <QContextMenuEvent>
-#include <QImageReader>
 #include <QLocale>
 #include <QMouseEvent>
 #include <QPainter>
@@ -380,11 +379,7 @@ const QImage *BookPages::cover(const Book &book)
     // Missing or damaged files are cached as null images, so they are
     // not read again for every paint.
     DiagnosticOperation timing("library-cover-read-decode");
-    QImageReader reader(coverPath(book.cover));
-    const auto size = reader.size();
-    auto *image = new QImage(size.isValid() && size.width() <= 1024 && size.height() <= 1024
-                                     ? reader.read()
-                                     : QImage());
+    auto *image = new QImage(readShelfCover(coverPath(book.cover)));
     covers.insert(key, image);
     return image->isNull() ? nullptr : image;
 }

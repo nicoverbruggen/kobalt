@@ -195,6 +195,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             openedKey = path;
             store.setOpened(openedKey);
         }
+        controller.enableRecentBooks(store);
         auto *reader = controller.window();
         canvas->setContent(reader);
         stack->setCurrentWidget(canvas);
@@ -231,6 +232,13 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     connect(&controller, &standalone::ReaderController::closed, this, [this] {
         standalone::recordLibraryProgress(controller, store, openedKey);
         start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+        const auto recent = controller.takeRecentBook(store);
+        if (!closing && !device->state().sleeping && !recent.isEmpty()) {
+            retirementView->hide();
+            retirementView->setPixmap({});
+            openBook(recent);
+            return;
+        }
         if (!closing)
             controller.prepareReaderControls(readerPixels());
         if (!failed)

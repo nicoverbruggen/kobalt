@@ -90,6 +90,7 @@ struct NavigationState
     QString bookPageLabel;
     double bookFraction = 0;
     QVector<double> chapterTicks;
+    bool recentBooks = false;
 };
 } // namespace kobalt
 
@@ -114,6 +115,8 @@ public:
 
     int statsTopPadding() const { return ui::metrics::chrome::statsTopPadding; }
 
+    ui::CellButton *recentButton() const { return recent; }
+
     void setStatusVisible(bool visible) { statusVisible = visible; }
 
     void updateBatteryVisibility();
@@ -130,7 +133,7 @@ public:
 
     // A short screen keeps one bar: the status line moves into the action
     // row, between the exit action and the actions on the right.
-    void setInlineStatus(bool value) { inlineStatus = value; }
+    void updateStatusLayout(QSize size, bool recentBooks);
 
     int statusHeight(bool includeZenGroup = true) const
     {
@@ -196,6 +199,7 @@ private:
     ui::Panel *toolbar;
     QLayout *toolbarRows;
     ReturnButton *exitAction;
+    ui::CellButton *recent;
     QWidget *rules, *settings, *bookmarks, *annotate, *upperEdge, *lowerEdge;
     const std::array<ui::Button *, 7> actions;
     MenuProgressStrip *progressStrip;

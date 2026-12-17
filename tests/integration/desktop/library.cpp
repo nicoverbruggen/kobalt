@@ -4,7 +4,9 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "settings/page_navigation.h"
 #include "hosts/standalone/library_progress.h"
+#include <QCheckBox>
 
 using namespace desktop_tests;
 
@@ -121,6 +123,151 @@ void DesktopTests::libraryDirectSwitch()
         return index.books.value(first).percent;
     };
     QTRY_COMPARE(recorded(), percent);
+}
+
+void DesktopTests::libraryRecentBooks()
+{
+    const auto recent = [](const auto &request) {
+        struct Reply
+        {
+            bool ready = false;
+            QVector<ReaderWindow::RecentBook> books;
+        };
+        auto reply = std::make_shared<Reply>();
+        request([reply](const auto &books) {
+            reply->books = books;
+            reply->ready = true;
+        });
+        if (!QTest::qWaitFor([&] { return reply->ready; }))
+            QTest::qFail("Recent books did not respond", __FILE__, __LINE__);
+        return reply->books;
+    };
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    const auto first = QFileInfo(book).absoluteFilePath();
+    const auto other = fixture.directory.filePath("other.epub");
+    QVERIFY(QFile::copy(book, other));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(first);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    auto *reader = fixture.window.readerWindow();
+    QVERIFY(reader && reader->recentBooks && reader->openRecentBook);
+    QVERIFY(!reader->recentBooksEnabled());
+    QVERIFY(recent(reader->recentBooks).isEmpty());
+    QVERIFY(!reader->openRecentBook(first));
+    QVERIFY(!reader->openRecentBook(other));
+    openPrologueBody(fixture);
+    const auto position = fixture.state().value("position");
+    fixture.window.openBook(other);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+    reader = fixture.window.readerWindow();
+    QVERIFY(recent(reader->recentBooks).isEmpty());
+    QVERIFY(!reader->openRecentBook(first));
+    const auto setShortcut = [&](bool enabled) {
+        if (!fixture.visible("readingMenuSettings"))
+            QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QTRY_COMPARE(fixture.visible("readingMenuRecentBooks"), !enabled);
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsPanel"));
+        QVERIFY(fixture.press("settingsControls"));
+        QVERIFY(revealSettingsOption(fixture, "settingsRecentBooks"));
+        auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsRecentBooks"));
+        QVERIFY(option);
+        QCOMPARE(option->isChecked(), !enabled);
+        QVERIFY(fixture.press("settingsRecentBooks"));
+        QCOMPARE(option->isChecked(), enabled);
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !reader->pendingStorageSave());
+        QCOMPARE(reader->recentBooksEnabled(), enabled);
+        QCOMPARE(storage::readJson(fixture.paths.preferences())
+                         .value(pageNavigation::recentBooksKey),
+                 QJsonValue(enabled));
+    };
+    setShortcut(true);
+    const auto superseded = std::make_shared<bool>(false);
+    reader->recentBooks([superseded](const auto &) { *superseded = true; });
+    const auto choices = recent(reader->recentBooks);
+    QCOMPARE(choices.size(), 1);
+    QCOMPARE(choices.first().key, first);
+    QVERIFY(!choices.first().title.isEmpty());
+
+    // A cancelled save must leave no destination behind.
+    const auto sql = [&](const QString &statement) {
+        return storage::profileTransaction(fixture.paths.directory, [&](QSqlDatabase &db) {
+            return QSqlQuery(db).exec(statement);
+        });
+    };
+    QVERIFY(sql("CREATE TRIGGER refuse_recent BEFORE UPDATE ON book_state "
+                "BEGIN SELECT RAISE(ABORT,'test'); END"));
+    const auto cleanup = qScopeGuard([&] { sql("DROP TRIGGER IF EXISTS refuse_recent"); });
+    openPrologueBody(fixture);
+    QVERIFY(fixture.turnPage(1));
+    QVERIFY(fixture.state().value("position") != position);
+    QVERIFY(reader->openRecentBook(first));
+    QVERIFY(!reader->openRecentBook(first));
+    QPushButton *stay = nullptr;
+    QTRY_VERIFY((stay = reader->findChild<QPushButton *>("closeSaveReturn")) && stay->isVisible());
+    QVERIFY(sql("DROP TRIGGER refuse_recent"));
+    QVERIFY(fixture.click(stay));
+    QTRY_VERIFY(reader->canReload());
+    QCOMPARE(opened.count(), 2);
+    QCOMPARE(recent(reader->recentBooks).size(), 1);
+    const auto switchFromOther = reader->openRecentBook;
+    const auto choicesFromOther = reader->recentBooks;
+    if (!fixture.visible("readingMenuSettings"))
+        QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuRecentBooks"));
+    QVERIFY(fixture.press("readingMenuRecentBooks"));
+    QTRY_VERIFY(fixture.visible("recentBooksPanel"));
+    QTRY_VERIFY(fixture.visible("recentBook0") && fixture.widget("recentBook0")->isEnabled());
+    for (const auto *name : { "recentBook1", "recentBook2", "recentBook3", "recentBook4" })
+        QVERIFY(!fixture.visible(name));
+    QVERIFY(fixture.press("recentBook0"));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 3, 30000);
+    QCOMPARE(fixture.state().value("book").toString(), QUrl::fromLocalFile(first).toString());
+    QCOMPARE(fixture.state().value("position"), position);
+    QVERIFY(recent(choicesFromOther).isEmpty());
+    QVERIFY(!*superseded);
+    QVERIFY(!switchFromOther(first));
+    reader = fixture.window.readerWindow();
+    QVERIFY(!fixture.visible("recentBooksPanel"));
+    QVERIFY(reader->recentBooksEnabled());
+    const auto previous = recent(reader->recentBooks);
+    QCOMPARE(previous.size(), 1);
+    QCOMPARE(previous.first().key, other);
+    const auto staleChoices = reader->recentBooks;
+    const auto staleSwitch = reader->openRecentBook;
+    setShortcut(false);
+    QVERIFY(recent(staleChoices).isEmpty());
+    QVERIFY(!staleSwitch(other));
+    setShortcut(true);
+    const auto restored = recent(reader->recentBooks);
+    QCOMPARE(restored.size(), 1);
+    QCOMPARE(restored.first().key, other);
+    QVERIFY(QFile::remove(other));
+    const auto unavailable = std::make_shared<bool>(false);
+    reader->recentBookUnavailable = [unavailable] { *unavailable = true; };
+    QVERIFY(reader->openRecentBook(other));
+    QTRY_VERIFY(*unavailable);
+    QCOMPARE(fixture.window.readerWindow(), reader);
+    QCOMPARE(opened.count(), 3);
+    QVERIFY(recent(reader->recentBooks).isEmpty());
+    QVERIFY(!reader->openRecentBook(other));
+    QVERIFY(reader->canReload());
+    QVERIFY(QFile::copy(book, other));
+    QCOMPARE(recent(reader->recentBooks).size(), 1);
+    QVERIFY(sql("CREATE TRIGGER refuse_recent BEFORE UPDATE ON book_state "
+                "BEGIN SELECT RAISE(ABORT,'test'); END"));
+    QVERIFY(fixture.turnPage(1));
+    QVERIFY(reader->openRecentBook(other));
+    QPushButton *retry = nullptr;
+    QTRY_VERIFY((retry = reader->findChild<QPushButton *>("closeSaveRetry")) && retry->isVisible());
+    QVERIFY(QFile::remove(other));
+    QVERIFY(sql("DROP TRIGGER refuse_recent"));
+    QVERIFY(fixture.click(retry));
+    QTRY_VERIFY(fixture.window.idle());
+    QCOMPARE(opened.count(), 3);
 }
 
 // Retry the same update setting without leaving the dialog after storage recovers.

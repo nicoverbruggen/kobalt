@@ -57,6 +57,7 @@ private slots:
     void libraryOnboarding();
     void libraryDirectSwitch_data();
     void libraryDirectSwitch();
+    void libraryRecentBooks();
     void libraryUpdateRetry();
     void libraryProgressOnClose();
     void library();
@@ -388,6 +389,8 @@ class ScreenshotTests final : public QObject
 {
     Q_OBJECT
 private slots:
+    void recentBooks_data();
+    void recentBooks();
     void settingsSearch_data();
     void settingsSearch();
     void annotationPageEnd_data();

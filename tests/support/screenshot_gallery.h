@@ -301,6 +301,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "menu-highlight-action", "Reading menu with Highlight links only" },
         { "menu-progress-no-actions", "Reading menu later in the book with no actions" },
         { "menu-minimal", "Minimal reading menu" },
+        { "recent-books", "Recent books button" },
+        { "recent-books-open", "Recent books" },
         { "layout", "Page layout" },
         { "margin-preview-horizontal", "Horizontal margin preview" },
         { "margin-preview-vertical", "Vertical margin preview" },

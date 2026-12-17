@@ -16,6 +16,8 @@ namespace kobalt::library {
 class BookPages final : public QWidget, public ui::WidgetTraits
 {
 public:
+    static void paintPlainCover(QPainter &painter, const QRect &rect, const Book &book,
+                                const QColor &ink, const QColor &paper);
     BookPages(std::function<QString(const QString &)> coverPath, QWidget *parent);
     void rebuild(const Index &index, const QString &text, bool keepPage);
 
@@ -91,9 +93,6 @@ private:
     const QImage *cover(const Book &book);
     void layout();
     int hitAt(QPoint point) const;
-    // A missing cover: the reopen card's drawing, a rule above and below the title.
-    static void paintPlainCover(QPainter &painter, const QRect &rect, const Book &book,
-                                const QColor &ink, const QColor &paper);
     void paintCover(QPainter &painter, const QRect &box, const Book &book, const QColor &ink,
                     const QColor &paper, bool fit);
     void paintList(QPainter &painter, const QColor &ink);

@@ -2,7 +2,19 @@
 
 The library is the starting screen on Android and in the desktop app.
 
-- It shows books in the folders the user adds and books opened individually, including external Open With requests. Closing a book returns to the library. On PocketBook, the Applications tile opens PocketBook integration when Standalone Mode is off. Select Kobalt as the default EPUB reader to open books from PocketBook, or turn on Standalone Mode to browse Kobalt’s Library. Select Finish to save the default reader and exit Kobalt. Select Continue for Standalone Mode to open Kobalt’s Library. Standalone Mode keeps the current EPUB association. Open More > PocketBook integration in Kobalt’s Library to switch back to the PocketBook Library. To restore the previous EPUB readers, turn off Use Kobalt as the default EPUB reader in the reader’s System settings. An EPUB selected in PocketBook Home or Library opens directly in the reader in either mode. Closing that book exits to PocketBook. On Kobo the library appears only in [Standalone Mode](#kobo-standalone-mode); otherwise Nickel shows the books.
+## Recent books
+
+Turn on **Recent books** in Settings > Controls > Reading Menu. This option is off by default. Tap the books button beside Library to see up to five covers, titles and reading percentages. Tap a cover to resume that book. Tap the button again, tap outside the panel or use the close button to dismiss it.
+
+The panel lists the most recently opened books in the active Library, newest first. It skips the current book, hidden books, books marked unread and books you have never opened. Hide finished books applies here too. Turning off the shortcut leaves the Library’s reading history intact.
+
+The Library checks files in the background, newest first, until it finds five readable books or runs out of candidates. A missing file, a directory or an unavailable document makes room for an older book. On Android the check uses the document provider even if the cached copy still exists.
+
+The reader checks the selected book again before closing. If it is unavailable or the user cancels a save prompt, the current book stays open. After saving and closing, the host checks the selection once more. If the book disappeared during the save, the Library opens instead.
+
+## Library views
+
+- The Library shows books in the folders the user adds and books opened individually, including external Open With requests. Closing a book returns to the library. On PocketBook, the Applications tile opens PocketBook integration when Standalone Mode is off. Select Kobalt as the default EPUB reader to open books from PocketBook, or turn on Standalone Mode to browse Kobalt’s Library. Select Finish to save the default reader and exit Kobalt. Select Continue for Standalone Mode to open Kobalt’s Library. Standalone Mode keeps the current EPUB association. Open More > PocketBook integration in Kobalt’s Library to switch back to the PocketBook Library. To restore the previous EPUB readers, turn off Use Kobalt as the default EPUB reader in the reader’s System settings. An EPUB selected in PocketBook Home or Library opens directly in the reader in either mode. Closing that book exits to PocketBook. On Kobo the library appears only in [Standalone Mode](#kobo-standalone-mode); otherwise Nickel shows the books.
 
 - In PocketBook Standalone Mode, the Library scans the internal books folder and EPUBs at the root of a mounted SD card (`/mnt/ext2`) and in its subfolders. The scanner skips hidden files, hidden folders and symbolic links. After inserting a card, choose More > Rescan books. Scanning with the card removed keeps its catalog entries.
 

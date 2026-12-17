@@ -9,6 +9,10 @@
 #include <QPointer>
 
 namespace kobalt {
+namespace library {
+class Store;
+}
+
 namespace standalone {
 // Own the publication until engine work has drained.
 // A newer document replaces a pending opening; closing always cancels it.
@@ -64,6 +68,13 @@ public:
     // opens at the same place without reading the book again. Returns false,
     // and does nothing, while the window cannot close at once.
     bool reload(QSize pixels);
+    // Install on an opened Library reader. Once closed, let the host open
+    // the chosen book through the same route as a tap in the Library.
+    void enableRecentBooks(library::Store &store);
+    QString takeRecentBook(const library::Store &store);
+
+    bool switchingBooks() const { return !recentTarget.isEmpty(); }
+
     QJsonObject lastBook() const;
     // The state the reader saved for the book at this path.
     QJsonObject savedState(const QString &path) const;
@@ -109,12 +120,14 @@ signals:
     void exitRequested();
 
 private:
-    enum class Phase { Idle, Opening, Reading, Closing, Releasing };
+    enum class Phase { Idle, Opening, Reading, Closing, Releasing, CheckingRecent };
     Phase phase = Phase::Idle;
     storage::Paths paths;
     EngineFontInputs fonts;
     QString placeholder, current, currentSourceKey, openingPosition, userDictionaryDirectory,
             documentCacheDirectory;
+    QString recentTarget;
+    QPointer<library::Store> recentStore;
 
     struct BookOpen
     {
@@ -158,6 +171,7 @@ private:
     void notifyRetirement();
     void retire(CloseReason reason = CloseReason::Interactive);
     void release();
+    void finishRelease();
 };
 } // namespace standalone
 } // namespace kobalt

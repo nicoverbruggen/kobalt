@@ -24,6 +24,7 @@
 #include "assets/bundled_fonts.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
+#include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include "ui/style/scale.h"
 #include "ui/style/theme.h"
@@ -143,6 +144,7 @@
 #include <cstdlib>
 #include <tuple>
 #include <QTimer>
+#include <QTimerEvent>
 
 #include "storage/saved_words.h"
 #include "engine/engine_activity.h"
@@ -386,6 +388,18 @@ private:
 
 // Activity's today in every fixture. Captures and checks use this date.
 inline const QDate activityToday(2026, 11, 14);
+
+// For setup gestures, deliver the armed hold timer's event before releasing the mouse.
+// Leave non-default durations to the tests that exercise the long-press setting.
+inline void finishPageHold(QWidget *page)
+{
+    auto *timer = page->findChild<QTimer *>("readingPageHoldTimer");
+    if (!timer || !timer->isActive() || !timer->isSingleShot()
+        || timer->interval() != ui::metrics::lookup::holdMilliseconds)
+        return;
+    QTimerEvent event(timer->id());
+    QCoreApplication::sendEvent(timer, &event);
+}
 
 struct Fixture
 {
@@ -844,9 +858,11 @@ struct Fixture
             return false;
         QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, start);
         bool recognized = true;
-        if (holdFirst)
+        if (holdFirst) {
+            finishPageHold(target);
             recognized = QTest::qWaitFor(
                     [this] { return state().value("annotation_dragging").toBool(); }, 2000);
+        }
         for (int i = 1; i <= 8; ++i) {
             QTest::mouseMove(canvas->viewport(), start + (end - start) * i / 8);
             QTest::qWait(5);
@@ -888,6 +904,7 @@ struct Fixture
             return original(point, boundary);
         };
         QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+        finishPageHold(page);
         const bool ready = QTest::qWaitFor([&] { return recognized; }, 2000);
         QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, at);
         page->annotationDragStarted = original;

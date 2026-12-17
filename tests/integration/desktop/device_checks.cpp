@@ -168,8 +168,10 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
     QVERIFY(pageImageAtPoint(page->image, imagePoint));
     const auto at = view->mapFromScene(
             page->mapTo(fixture.window.readerWindow(), imagePoint + QPoint(0, page->topHeight())));
-    const auto openImage = [&] {
+    const auto openImage = [&](bool waitForHold = false) {
         QTest::mousePress(view->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+        if (!waitForHold)
+            finishPageHold(page);
         const bool visible = QTest::qWaitFor([&] { return fixture.visible("imageViewer"); }, 2000);
         QTest::mouseRelease(view->viewport(), Qt::LeftButton, Qt::NoModifier, at);
         return visible;
@@ -296,7 +298,8 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
     const auto rememberedOffset = image->property("imageOffset").toPointF();
     QVERIFY(fixture.press("imageClose"));
     QTRY_VERIFY(!fixture.visible("imageViewer"));
-    QVERIFY(openImage());
+    // Exercise the real hold delay once per variant. Later holds set up other checks.
+    QVERIFY(openImage(true));
     QTRY_VERIFY(image->property("imageReady").toBool());
     QCOMPARE(image->property("imageZoom").toDouble(), rememberedZoom);
     QVERIFY((image->property("imageOffset").toPointF() - rememberedOffset).manhattanLength() < 1);

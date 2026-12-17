@@ -193,8 +193,11 @@ void ReaderLifecycleTests::annotationFramesKeepFirstPaintComplete()
     host.open(textBook, nativeSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     // Seed the annotations from the complete layout before reopening the book.
-    host.session()->requestPagination();
-    QTRY_VERIFY_WITH_TIMEOUT(!host.session()->paginationPending(), 30000);
+    {
+        const auto restoreQuiet = skipPaginationQuietPeriod();
+        host.session()->requestPagination();
+        QTRY_VERIFY_WITH_TIMEOUT(!host.session()->paginationPending(), 30000);
+    }
     QVector<SearchHit> hits;
     bool done = false;
     host.session()->search("reader", [&](SearchBatch batch) {

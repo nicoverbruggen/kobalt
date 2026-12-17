@@ -151,6 +151,7 @@ void ReaderLifecycleTests::readingTimeStatsVisibility_data()
 
 void ReaderLifecycleTests::readingTimeStatsVisibility()
 {
+    const auto restoreQuiet = skipPaginationQuietPeriod();
     QFETCH(bool, hidden);
     QFETCH(QSize, size);
     QFETCH(QString, mode);
@@ -345,6 +346,7 @@ void ReaderLifecycleTests::readingTimeStatus_data()
 
 void ReaderLifecycleTests::readingTimeStatus()
 {
+    const auto restoreQuiet = skipPaginationQuietPeriod();
     QFETCH(bool, dark);
     QFETCH(int, ppi);
     QFETCH(qreal, textScale);

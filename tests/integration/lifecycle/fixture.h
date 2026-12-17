@@ -498,6 +498,14 @@ private:
     bool active = false, closing = false;
 };
 
+// These tests need the completed layout, not the delay before Hybrid starts it.
+[[nodiscard]] inline auto skipPaginationQuietPeriod()
+{
+    const int quiet = renderingMode::buildQuietMilliseconds();
+    renderingMode::setBuildQuietMilliseconds(0);
+    return qScopeGuard([quiet] { renderingMode::setBuildQuietMilliseconds(quiet); });
+}
+
 struct CloseHost
 {
     ReaderFixture &host;

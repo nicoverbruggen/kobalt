@@ -28,6 +28,8 @@ public:
     using Checked = std::function<void(const CheckedBooks &)>;
     void checkRecentBooks(const QString &currentKey, const QString &target, Checked done);
     void cancelRecentBooks();
+    // Optional host thumbnails for the checked keys. Runs on the worker.
+    std::function<void(CheckedBooks &, const std::atomic_bool &)> recentCovers;
 
     // The profile directory the index is kept in.
     const QString &profileDirectory() const { return directory; }

@@ -10,6 +10,8 @@ The panel lists the most recently opened books in the active Library, newest fir
 
 The Library checks files in the background, newest first, until it finds five readable books or runs out of candidates. A missing file, a directory or an unavailable document makes room for an older book. On Android the check uses the document provider even if the cached copy still exists.
 
+On Kobo in Standalone Mode, Recent books uses the grid cover from My Books when Nickel has imported the same file and cached a thumbnail. Otherwise it uses the cover in Kobalt’s Library. If neither cover is available, the panel shows the title on a plain cover.
+
 The reader checks the selected book again before closing. If it is unavailable or the user cancels a save prompt, the current book stays open. After saving and closing, the host checks the selection once more. If the book disappeared during the save, the Library opens instead.
 
 ## Library views

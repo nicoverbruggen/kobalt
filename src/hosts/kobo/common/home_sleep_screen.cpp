@@ -1,4 +1,5 @@
 #include "home_sleep_screen.h"
+#include "native_cover_cache.h"
 #include "native_symbol.h"
 #include "kobalt_logo.h"
 #include <QPainter>
@@ -24,24 +25,6 @@
 
 namespace kobalt::nickel {
 namespace {
-// Nickel's cache of full-screen covers, found by the book's image id. Nickel
-// names the two folders after Qt 4's string hash of the id.
-QString nativeCoverPath(const QString &imageId)
-{
-    if (imageId.isEmpty())
-        return {};
-    uint hash = 0;
-    for (const char byte : imageId.toUtf8()) {
-        hash = (hash << 4) + static_cast<unsigned char>(byte);
-        hash ^= (hash & 0xf0000000) >> 23;
-        hash &= 0x0fffffff;
-    }
-    return QStringLiteral("/mnt/onboard/.kobo-images/%1/%2/%3 - N3_FULL.parsed")
-            .arg(hash & 0xff)
-            .arg((hash & 0xff00) >> 8)
-            .arg(imageId);
-}
-
 struct NativeBook
 {
     QString title, author, imageId;
@@ -519,8 +502,9 @@ bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &requestedI
             }
         }
     } else if (look.mode == sleep::Mode::Cover) {
-        const auto cover = fromLibrary ? (library.cover ? library.cover(identity, size) : QImage())
-                                       : readCover(nativeCoverPath(book.imageId), size);
+        const auto cover = fromLibrary
+                ? (library.cover ? library.cover(identity, size) : QImage())
+                : readCover(nativeCoverPath(book.imageId, QStringLiteral("N3_FULL")), size);
         if (!cover.isNull()) {
             shot.image = sleep::coverBackground(cover, size);
             shot.coverArea = sleep::coverArea(cover.size(), size);

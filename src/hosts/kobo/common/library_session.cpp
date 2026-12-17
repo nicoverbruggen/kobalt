@@ -8,6 +8,7 @@
 #include "library/book_metadata.h"
 #include "app/library/library_view.h"
 #include "book_protection.h"
+#include "native_cover_cache.h"
 #include "local_book_path.h"
 #include "native_lifecycle.h"
 #include "orientation.h"
@@ -39,8 +40,7 @@ QString contentId(const QString &path)
     return QStringLiteral("file://") + path;
 }
 
-// A read-only connection to Nickel's database for the scan thread, closed
-// when that thread ends.
+// Keep each read-only connection on its worker thread.
 class NickelDatabase
 {
 public:
@@ -56,9 +56,11 @@ public:
 
     ~NickelDatabase() { QSqlDatabase::removeDatabase(name); }
 
+    QSqlDatabase connection() const { return QSqlDatabase::database(name, false); }
+
     BookProtection protection(const QString &identity)
     {
-        return bookProtection(QSqlDatabase::database(name, false), identity, schema);
+        return bookProtection(connection(), identity, schema);
     }
 
 private:
@@ -95,6 +97,17 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     // Standalone Mode skips the Nickel book opening that normally sets both
     // the UI and reading density. Set them before building Library controls.
     ui::setDensity(currentScreenDensity());
+    store.recentCovers = [](library::Store::CheckedBooks &books,
+                            const std::atomic_bool &cancelled) {
+        NickelDatabase database;
+        for (auto &entry : books) {
+            if (cancelled)
+                break;
+            const auto path = libraryGridCover(database.connection(), contentId(entry.first));
+            if (!path.isEmpty() && QFileInfo(path).size() <= 128 * 1024)
+                entry.second = library::readShelfCover(path);
+        }
+    };
     store.setFixedFolder({ this->root, QFileInfo(this->root).fileName() },
                          this->root + "/.adds/kobalt/books");
     setObjectName("kobaltLibrarySession");

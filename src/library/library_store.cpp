@@ -27,6 +27,7 @@ public:
     std::shared_ptr<Source> source;
     QString current, target, covers;
     Store::Checked done;
+    decltype(Store::recentCovers) recentCovers;
     std::shared_ptr<std::atomic_bool> cancelled;
 
     void run() override
@@ -38,13 +39,14 @@ public:
             const auto readable = [this](const Book &book) {
                 return !*cancelled && source->canRead(book);
             };
-            for (const auto *book : snapshot.recentBooks(current, readable)) {
-                if (*cancelled)
-                    return;
-                const auto image = book->cover.isEmpty()
-                        ? QImage()
-                        : readShelfCover(covers + '/' + book->cover);
-                keys.append(qMakePair(book->key, image));
+            const auto books = snapshot.recentBooks(current, readable);
+            for (const auto *book : books)
+                keys.append(qMakePair(book->key, QImage()));
+            if (recentCovers && !keys.isEmpty() && !*cancelled)
+                recentCovers(keys, *cancelled);
+            for (int i = 0; i < books.size() && !*cancelled; ++i) {
+                if (keys[i].second.isNull() && !books[i]->cover.isEmpty())
+                    keys[i].second = readShelfCover(covers + '/' + books[i]->cover);
             }
         } else {
             const auto book = snapshot.books.constFind(target);
@@ -162,6 +164,7 @@ void Store::checkRecentBooks(const QString &currentKey, const QString &target, C
     check->source = scanner.bookSource();
     check->snapshot = index();
     check->covers = coverDirectory;
+    check->recentCovers = recentCovers;
     check->current = currentKey;
     check->target = target;
     check->done = std::move(done);

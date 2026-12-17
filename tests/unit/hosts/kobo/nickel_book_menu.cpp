@@ -1,6 +1,7 @@
 #include "tests/pewter/database_formats.h"
 #include "hosts/kobo/common/book_menu.h"
 #include "hosts/kobo/common/book_protection.h"
+#include "hosts/kobo/common/native_cover_cache.h"
 #include "support/strings.h"
 #include "check.h"
 #include <QAction>
@@ -208,6 +209,17 @@ int main(int argc, char **argv)
     // Firmware 6 has the key tables of both Kobo and Tolino books.
     require(pewter::formats::createDatabase(database, pewter::formats::Format::Firmware6),
             "Nickel database");
+    const QString imported = "file:///mnt/onboard/An imported book.epub";
+    require(pewter::formats::addContent(database,
+                                        { { "ContentID", imported }, { "ImageId", "abc" } }),
+            "Kobo cover metadata");
+    require(kobalt::nickel::libraryGridCover(database, imported)
+                    == "/mnt/onboard/.kobo-images/131/103/abc - N3_LIBRARY_GRID.parsed",
+            "The exact imported book uses Nickel's grid cover");
+    require(kobalt::nickel::libraryGridCover(database, identity).isEmpty()
+                    && kobalt::nickel::libraryGridCover(QSqlDatabase{}, imported).isEmpty()
+                    && kobalt::nickel::nativeCoverPath("../invalid", "N3_LIBRARY_GRID").isEmpty(),
+            "No cover path for a missing book, database or invalid image id");
     using Protection = kobalt::BookProtection;
     const auto metadata = [&] { return kobalt::bookProtection(database, identity); };
     kobalt::BookProtectionSchema scan;

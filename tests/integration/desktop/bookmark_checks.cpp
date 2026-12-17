@@ -284,7 +284,8 @@ void checkCustomPinnedBookmarks(int preset, bool dark)
     QVERIFY(qobject_cast<QPushButton *>(fixture.widget("pinIcon_custom:cat.svg"))->isChecked());
     QVERIFY(fixture.press("pinCancel"));
     QVERIFY(fixture.press("bookmarkListClose"));
-    QTRY_VERIFY(fixture.visible("pinnedBookmark0"));
+    QTRY_VERIFY(fixture.visible("pinnedBookmark0")
+                && fixture.widget("pinnedBookmark0")->isEnabled());
     QVERIFY(capture(fixture, name + "-pinned-bookmark-custom-shortcut"));
     const auto custom = fixture.widget("pinnedBookmark0")->grab().toImage();
     for (int toggle = 0; toggle < 2; ++toggle) {
@@ -320,7 +321,9 @@ void checkCustomPinnedBookmarks(int preset, bool dark)
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QVERIFY(fixture.press("readingPage"));
-    QTRY_VERIFY(fixture.visible("pinnedBookmark0"));
+    // Hybrid can show a disabled pin until it resolves the saved position.
+    QTRY_VERIFY(fixture.visible("pinnedBookmark0")
+                && fixture.widget("pinnedBookmark0")->isEnabled());
     QVERIFY(custom != fixture.widget("pinnedBookmark0")->grab().toImage());
     QVERIFY(capture(fixture, name + "-pinned-bookmark-custom-missing"));
     QCOMPARE(fixture.stored("bookmarks.json", "bookmarks").first().toObject(), saved);
@@ -391,11 +394,17 @@ void checkPinnedBookmarks(int preset, bool dark)
         QVERIFY(waitForCount(i + 1));
         QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), i + 1);
         if (i == 0) {
+            // The save can finish before Hybrid maps the mark to the new layout.
+            QTRY_VERIFY(!fixture.state().value("busy").toBool() && page->bookmarked
+                        && scrubber->markedPages().size() == 1);
             QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
             QVERIFY(waitForCount(0));
             QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), 0);
             QVERIFY(!fixture.visible("removeBookmark"));
+            QTRY_VERIFY(!fixture.state().value("busy").toBool() && !page->bookmarked
+                        && scrubber->markedPages().isEmpty());
             QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+            QVERIFY(waitForCount(1));
             QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), 1);
             firstPosition = fixture.stored("bookmarks.json", "bookmarks")
                                     .first()
@@ -795,7 +804,7 @@ void checkPinnedBookmarks(int preset, bool dark)
         for (int i = 0; i < BookmarkStore::maxPins; ++i) {
             auto *button =
                     fixture.widget(QString("pinnedBookmark%1").arg(i).toLatin1().constData());
-            if (button && button->isVisible()
+            if (button && button->isVisible() && button->isEnabled()
                 && button->property("bookmark_position").toString() == firstPosition)
                 return button;
         }

@@ -32,6 +32,29 @@ void checkCheckBox()
         image.fill(Qt::white);
         return image;
     };
+    const int original = density();
+    for (const int ppi : { 167, 200, 212, 227, 265, 300 }) {
+        setDensity(ppi);
+        const QRect bounds(24, 24, px(48), px(48));
+        auto pixels = canvas();
+        {
+            QPainter painter(&pixels);
+            painter.setRenderHint(QPainter::Antialiasing);
+            paintCheckBox(painter, bounds, false, ink, paper);
+        }
+        // Check a section across each straight edge, away from the beveled corners.
+        const int edge = px(2);
+        const auto center = bounds.center();
+        for (int i = -1; i <= edge; ++i) {
+            const auto color = i < 0 ? QColor(Qt::white) : i == edge ? paper : ink;
+            require(pixels.pixelColor(bounds.left() + i, center.y()) == color
+                            && pixels.pixelColor(bounds.right() - i, center.y()) == color
+                            && pixels.pixelColor(center.x(), bounds.top() + i) == color
+                            && pixels.pixelColor(center.x(), bounds.bottom() - i) == color,
+                    "Empty checkbox border must fill whole pixels at each density");
+        }
+    }
+    setDensity(original);
     for (const bool checked : { false, true }) {
         const QRect box(24, 24, px(48), px(48));
         auto shared = canvas(), previous = canvas();

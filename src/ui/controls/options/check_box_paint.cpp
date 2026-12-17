@@ -14,9 +14,11 @@ void paintCheckBox(QPainter &painter, const QRect &box, bool checked, const QCol
 {
     // The tick is drawn for a 48 pixel box and scales with it.
     const qreal unit = box.width() / qreal(px(48));
-    painter.setPen(QPen(ink, px(2)));
+    const int edge = metrics::control::border;
+    painter.setPen(QPen(ink, edge));
     painter.setBrush(checked ? ink : paper);
-    painter.drawRect(QRectF(box).adjusted(1, 1, -1, -1));
+    const qreal inset = edge / 2.0;
+    painter.drawRect(QRectF(box).adjusted(inset, inset, -inset, -inset));
     if (!checked)
         return;
     painter.setPen(QPen(paper, px(4) * unit, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));

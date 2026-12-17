@@ -142,7 +142,7 @@ register_desktop_tests(integration
 register_desktop_tests(fast dictionaryReadingCards)
 register_desktop_tests(integration
     dictionaryRedraw dictionaryAppearance dictionaryEditing dictionaryVerticalJapaneseLookup
-    dictionaryNestedLookup)
+    dictionaryNestedLookup dictionaryRemoval)
 register_desktop_tests(fast searchScopeAfterNavigation)
 register_desktop_tests(integration
     dictionaryBookSearch dictionaryBookSearchUnicode savedWords savedWordsLayout

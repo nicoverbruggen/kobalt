@@ -1,3 +1,5 @@
+#include "support/dictionary_fixture.h"
+#include "dictionaries/stardict.h"
 #include "app/reader/navigation/link_panel.h"
 #include "ui/controls/paged_text.h"
 #include "suite.h"
@@ -792,4 +794,103 @@ void DesktopTests::dictionaryDismissal()
     const QRegion damage(page->rect());
     QVERIFY(android::takeRefreshFrame(reader, canvas->viewport(), damage).clean);
     QVERIFY(!android::takeRefreshFrame(reader, canvas->viewport(), damage).clean);
+}
+
+void DesktopTests::dictionaryRemoval()
+{
+    Fixture fixture(false, false, false, true, false, true, [](ReaderHostServices &services) {
+        defineEveryWord(services);
+        services.integrations.downloadableDictionaries = true;
+    });
+    QVERIFY(fixture.prepared);
+    // Seed a real installed dictionary for another language so the book starts on English.
+    const auto folder = fixture.paths.directory + "/dictionaries/fr-fr";
+    test::dictionary::singleEntry(folder, "fr-fr", "quartz", "<p>Mineral</p>");
+    QString error;
+    QVERIFY2(StarDict::prepare(folder, "fr-fr", &error), qPrintable(error));
+    QVERIFY(storage::writeJson(folder + "/installed.json", { { "id", "fr-fr" } }));
+    test::EpubPackage package("Dictionary removal", "en");
+    package.spine = { "chapter.xhtml", "end.xhtml" };
+    const QByteArray chapter =
+            "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Clear quartz crystal.</p></body></html>";
+    QVERIFY(writeBook(fixture.directory.path(), "lookup.epub",
+                      test::epub({ { "chapter.xhtml", chapter },
+                                   { "end.xhtml", "<html><body><p>End.</p></body></html>" } },
+                                 package)));
+    const auto path = fixture.directory.filePath("lookup.epub");
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    const auto lookUp = [&] {
+        if (!QTest::qWaitFor([&] { return fixture.readingReady(); }))
+            return false;
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        if (!page)
+            return false;
+        const auto point = fixture.coordinateQuery(path, QPoint(-1, -1), [](EngineDocument &model) {
+            const auto hits = model.searchPage("quartz", model.page()).hits;
+            if (hits.size() != 1)
+                return QPoint(-1, -1);
+            const auto rects = model.rangeRects(hits.first().start, hits.first().end);
+            return rects.size() == 1 ? rects.first().center() : QPoint(-1, -1);
+        });
+        return point.x() >= 0 && fixture.selectWord(page, point + QPoint(0, page->topHeight()))
+                && QTest::qWaitFor([&] { return fixture.visible("dictionary"); });
+    };
+    const auto shows = [&](const QString &id, const QString &word) {
+        auto *panel = static_cast<DictionaryPanel *>(fixture.widget("dictionary"));
+        auto *definition = static_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
+        if (!panel || panel->shownDictionary() != id || !definition)
+            return false;
+        for (int y = 4; y < definition->height(); y += 8)
+            for (int x = 4; x < definition->width(); x += 8)
+                if (definition->wordAt({ x, y }) == word)
+                    return true;
+        return false;
+    };
+    fixture.window.openBook(path);
+    QTRY_COMPARE(opened.count(), 1);
+    QVERIFY(lookUp());
+    QTRY_VERIFY(shows("fixture", "test"));
+    QVERIFY(fixture.widget("dictionarySelect")->isEnabled());
+    QVERIFY(fixture.press("dictionarySelect"));
+    QTRY_VERIFY(fixture.visible("dictionaryChoice1"));
+    QVERIFY(fixture.press("dictionaryChoice1"));
+    QTRY_VERIFY(shows("downloaded:fr-fr", "Mineral"));
+    QVERIFY(fixture.dismissDictionary());
+    QTRY_VERIFY(!fixture.visible("dictionary"));
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+
+    // A fresh reader must recover the saved choice from the book checkpoint.
+    fixture.window.openBook(path);
+    QTRY_COMPARE(opened.count(), 2);
+    QVERIFY(lookUp());
+    QTRY_VERIFY(shows("downloaded:fr-fr", "Mineral"));
+    QVERIFY(fixture.dismissDictionary());
+    QTRY_VERIFY(!fixture.visible("dictionary"));
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsDictionaries"));
+    QTRY_VERIFY(fixture.visible("dictionaryAction0"));
+    QVERIFY(fixture.press("dictionaryAction0"));
+    QTRY_VERIFY(fixture.visible("dictionaryRemoveCancel"));
+    QVERIFY(fixture.press("dictionaryRemoveCancel"));
+    QTRY_VERIFY(!fixture.visible("dictionaryRemove"));
+    QVERIFY(QFile::exists(folder + "/fr-fr.dict.dz"));
+    QVERIFY(fixture.press("dictionaryAction0"));
+    QTRY_VERIFY(fixture.visible("dictionaryRemoveConfirm"));
+    QVERIFY(fixture.press("dictionaryRemoveConfirm"));
+    QTRY_VERIFY(!QDir(folder).exists());
+    QVERIFY(fixture.press("settingsClose"));
+    QVERIFY(lookUp());
+    QTRY_VERIFY(shows("fixture", "test"));
+    QVERIFY(!fixture.widget("dictionarySelect")->isEnabled());
+    QVERIFY(fixture.dismissDictionary());
+    QTRY_VERIFY(!fixture.visible("dictionary"));
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(path);
+    QTRY_COMPARE(opened.count(), 3);
+    QVERIFY(lookUp());
+    QTRY_VERIFY(shows("fixture", "test"));
+    QVERIFY(!fixture.widget("dictionarySelect")->isEnabled());
 }

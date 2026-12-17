@@ -117,6 +117,7 @@ private slots:
     void dictionaryReadingCards();
     void dictionaryVerticalJapaneseLookup();
     void dictionaryNestedLookup();
+    void dictionaryRemoval();
     void searchScopeAfterNavigation_data();
     void searchScopeAfterNavigation();
     void dictionaryBookSearch_data();

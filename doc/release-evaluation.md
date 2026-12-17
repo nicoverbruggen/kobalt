@@ -105,6 +105,17 @@ The scenarios cover book opening and closing, page turns, a page turn back into 
 
 The `panel.styling.widows` and `panel.styling.page-spacing` scenarios separate entry from prepared previews. The `.entry` timer starts before pressing Styling and ends when the preview has painted, including tab entry and preparation of the requested preview. Its stages also report the modal event and sample wait. The `.prepared` scenario opens and closes the requested sheet once before measuring cached reopening. Compare both metrics; timing only the modal can hide work moved into the tab.
 
+The paired Kobo comparison also measures Word spacing, Justification tracking and Widows and orphans in two modes. Each dialog has its own row for each mode. Compare the same mode across builds.
+
+| Mode | Before opening the menu | Before tapping the dialog |
+| --- | --- | --- |
+| `panel.styling.interactive.*` | Wait for the reading page to settle. | Pause 500 ms between navigation taps, including the tap that opens the dialog. |
+| `panel.styling.settled.*` | Wait five seconds on the reading page with the menu and Settings closed. | Wait 1.5 seconds on the Styling tab after the choice appears. |
+
+The player opens each dialog once to warm up, then records five samples. Each sample starts from the reading page. The `panel-open` event measures the dialog through its first paint. Its `total_ms` excludes navigation and the pauses. The run duration includes both. The original entry and prepared timings remain separate.
+
+These cases have `opt_in` and `paired` set in the catalog. The paired installer enables them on both sides before hashing the suite. For a standalone check, use `panel.styling.interactive.` or `panel.styling.settled.` as the scenario filter.
+
 On desktop, run `KOBALT_CHAPTER_MODE=2 cmake -DPARTS=perf -DSCENARIOS=loading.first,book.open -DRUNS=7 -P tools/eval/run.cmake` to compare the first Hybrid opening with reopens. Leave `KOBALT_PERF_REPETITIONS` unset. Each process starts with a new profile. The opt-in `loading.first` scenario opens the benchmark book once without a setup open. Its `reader-shown` timer excludes process startup and fixture preparation. Later opens reuse the process. The operating system can cache files across all runs. On Kobo the player starts with a book open, so this scenario cannot measure the first opening there.
 
 Set `KOBALT_PERF_FONT_DIRECTORY` to an absolute directory to include sideloaded fonts in desktop player scenarios. Leave it unset for bundled fonts alone. Use the same files on both sides. Check each result for `fixture.sideloaded_font_directory`. A value of `true` means you supplied a directory. It does not confirm that the reader found any usable fonts.

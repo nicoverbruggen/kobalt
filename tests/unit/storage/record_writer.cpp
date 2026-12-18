@@ -13,16 +13,31 @@
 #include <string>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include "check.h"
 
 using kobalt::storage::RecordWriter;
 
 namespace {
 int rejectedStarts = 0;
+thread_local std::function<void()> onWait;
+std::atomic_int queueMilliseconds{ 0 };
 std::atomic_bool shiftNextWallTime{ false };
 } // namespace
 
 namespace kobalt::storage::test {
+void beforeWriterWait()
+{
+    if (auto notify = std::exchange(onWait, {}))
+        notify();
+}
+
+std::chrono::steady_clock::time_point writerQueueTime()
+{
+    return std::chrono::steady_clock::time_point(
+            std::chrono::milliseconds(queueMilliseconds.load()));
+}
+
 // Simulate a wall-clock correction between reading the time and starting the wait.
 void adjustWriterTime(clockid_t clock, timespec &now)
 {
@@ -56,6 +71,12 @@ public:
     {
         std::unique_lock<std::mutex> lock(mutex);
         changed.wait(lock, [this] { return entered; });
+    }
+
+    // Release only after the caller has queued or cancelled work and is about to wait.
+    void releaseWhenWaiting()
+    {
+        onWait = [this] { release(); };
     }
 
     void release()
@@ -199,6 +220,20 @@ void checkLaunchFailure()
 int main()
 {
     checkLaunchFailure();
+    for (bool success : { false, true }) {
+        // A completion can report its result before the writer becomes idle.
+        Gate completion;
+        RecordWriter saver;
+        saver.post([success] { return success; },
+                   [&](bool saved) {
+                       require(saved == success, "Completion changed the write result");
+                       completion.wait();
+                   });
+        completion.awaitEntered();
+        require(!saver.idle() && !saver.flush(0), "Pending completion reported an idle writer");
+        completion.release();
+        require(saver.flush() && saver.idle(), "Writer stayed busy after completion");
+    }
     {
         // Writers share one thread. Writes run in the order their writers
         // were queued; a writer posting again while it runs goes to the back.
@@ -285,17 +320,13 @@ int main()
                 {});
         gate.awaitEntered();
         saver.post(record(log, "queued"), {});
-        std::thread release([&] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            gate.release();
-        });
+        gate.releaseWhenWaiting();
         std::thread::id ran;
         const bool saved = saver.writeNow([&] {
             ran = std::this_thread::get_id();
             log.add("now");
             return false;
         });
-        release.join();
         require(!saved, "writeNow did not return the write's result");
         require(ran != std::this_thread::get_id(), "writeNow ran on the calling thread");
         require(log.text() == "now ", "writeNow did not replace the waiting write");
@@ -315,13 +346,9 @@ int main()
                 {});
         gate.awaitEntered();
         saver.post(record(log, "dropped"), {});
-        std::thread release([&] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            gate.release();
-        });
+        gate.releaseWhenWaiting();
         saver.cancel();
         require(finished, "cancel returned before the running write finished");
-        release.join();
         saver.flush();
         require(log.text().empty(), "A cancelled write ran");
     }
@@ -365,12 +392,8 @@ int main()
         pending->post(record(log, "kept"), {});
         std::thread([&] { cancelled->cancel(); }).join();
         cancelled.reset();
-        std::thread release([&] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            gate.release();
-        });
+        gate.releaseWhenWaiting();
         pending.reset();
-        release.join();
         busy.reset();
         require(log.text() == "kept ", "Destruction lost or ran the wrong writes");
     }
@@ -399,17 +422,13 @@ int main()
                 {});
         gate.awaitEntered();
         saver.post(record(log, "background"), {});
-        std::thread release([&] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            gate.release();
-        });
+        gate.releaseWhenWaiting();
         bool nested = false;
         kobalt::storage::runOnWriterThread([&] {
             require(kobalt::storage::onWriterThread(), "A call did not run on the writer thread");
             log.add("call");
             kobalt::storage::runOnWriterThread([&] { nested = true; });
         });
-        release.join();
         require(nested, "A call made on the writer thread did not run at once");
         kobalt::storage::drainWriterThread();
         require(log.text() == "call background ", "A call did not run before the waiting write");
@@ -426,8 +445,9 @@ int main()
         }
         require(caught, "A call's exception did not reach its caller");
     }
-    {
-        // A background write that has waited two seconds runs before more calls.
+    for (int age : { 1999, 2000, 2100 }) {
+        // A background write takes priority at exactly two seconds in the queue.
+        queueMilliseconds = 0;
         Log log;
         Gate gate;
         RecordWriter busy, saver;
@@ -439,15 +459,12 @@ int main()
                 {});
         gate.awaitEntered();
         saver.post(record(log, "aged"), {});
-        std::this_thread::sleep_for(std::chrono::milliseconds(2100));
-        std::thread release([&] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            gate.release();
-        });
+        queueMilliseconds = age;
+        gate.releaseWhenWaiting();
         kobalt::storage::runOnWriterThread([&] { log.add("call"); });
-        release.join();
         kobalt::storage::drainWriterThread();
-        require(log.text() == "aged call ", "A long-waiting write did not run before a new call");
+        require(log.text() == (age < 2000 ? "call aged " : "aged call "),
+                "Background write priority changed at the wrong queue age");
     }
     std::puts(
             "PASS: record writers share one thread in queue order, keep the newest write, and drain on destruction");

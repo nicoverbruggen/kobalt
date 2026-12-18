@@ -1949,9 +1949,9 @@ int main(int argc, char **argv)
             closed = true;
             saved = ok;
         });
-        waitUntil([&] { return closed; });
-        require(!saved && !book.savesPending(),
-                "Failed appearance retry stranded close or hid its failure");
+        // The close callback can run before the writer clears its running flag.
+        waitUntil([&] { return closed && !book.savesPending(); });
+        require(!saved, "Failed appearance retry hid its failure on close");
         require(QDir().rmdir(preferences) && QFile::rename(backup, preferences),
                 "Restore appearance after close");
     }

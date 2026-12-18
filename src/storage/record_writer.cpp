@@ -19,12 +19,23 @@ namespace kobalt::storage {
 namespace test {
 void beforeWriterStart();
 void adjustWriterTime(clockid_t clock, timespec &now);
+void beforeWriterWait();
+std::chrono::steady_clock::time_point writerQueueTime();
 } // namespace test
 #endif
 namespace {
 // A background write that has waited this long runs before further calls, so
 // a run of reads cannot hold it back.
 constexpr auto backgroundLimit = std::chrono::seconds(2);
+
+std::chrono::steady_clock::time_point queueTime()
+{
+#ifdef KOBALT_TEST_RECORD_WRITER
+    return test::writerQueueTime();
+#else
+    return std::chrono::steady_clock::now();
+#endif
+}
 
 // The Qt 6 toolchain links std::condition_variable::wait against
 // GLIBCXX_3.4.30, which firmware 6 does not provide, so Nickel could not load
@@ -54,8 +65,12 @@ public:
     template <class Ready>
     void wait(std::unique_lock<std::mutex> &lock, Ready ready)
     {
-        while (!ready())
+        while (!ready()) {
+#ifdef KOBALT_TEST_RECORD_WRITER
+            test::beforeWriterWait();
+#endif
             pthread_cond_wait(&condition, lock.mutex()->native_handle());
+        }
     }
 
     // False when `milliseconds` pass first.
@@ -198,8 +213,7 @@ public:
                 pending->write = std::move(write);
                 pending->done = std::move(done);
             } else {
-                queue.push_back({ writer, std::move(write), std::move(done),
-                                  std::chrono::steady_clock::now() });
+                queue.push_back({ writer, std::move(write), std::move(done), queueTime() });
                 ++writer->pending;
             }
         }
@@ -300,8 +314,7 @@ private:
     {
         if (queue.empty())
             return false;
-        return calls.empty()
-                || std::chrono::steady_clock::now() - queue.front().queuedAt >= backgroundLimit;
+        return calls.empty() || queueTime() - queue.front().queuedAt >= backgroundLimit;
     }
 
     void run()

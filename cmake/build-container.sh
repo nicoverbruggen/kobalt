@@ -1,4 +1,14 @@
 # Sourced by the container build scripts.
+# CI restores a separate object cache for each SDK and ABI. Keep the
+# compiler and the cache inside the existing checkout mount.
+build_options=(--pull=never)
+if [[ ${KOBALT_PLATFORM_CCACHE:-0} == 1 ]]; then
+    build_options+=(-e CMAKE_C_COMPILER_LAUNCHER=/work/build/ci-bin/ccache
+        -e CMAKE_CXX_COMPILER_LAUNCHER=/work/build/ci-bin/ccache
+        -e CCACHE_DIR=/work/build/compiler-cache -e CCACHE_MAXSIZE=300M
+        -e CCACHE_COMPILERCHECK=content)
+fi
+
 load_build_config() {
     local checkout=$1 name=${2:-} required=${3:-OFF} config value
     config=$("${CMAKE_COMMAND:-cmake}" "-DOTA_VARIABLE=$name" "-DOTA_REQUIRED=$required" \

@@ -31,7 +31,7 @@ KOBALT_BUILD_NUMBER=$(cmake -DPRINT_BUILD_NUMBER=ON -P "$root/cmake/source-info.
 export KOBALT_BUILD_NUMBER
 read -r commit modified KOBALT_RESOLVED_VERSION <<< "$info"
 export KOBALT_RESOLVED_VERSION
-extra=(--pull=never -e KOBALT_UNSIGNED="$unsigned")
+extra=(-e KOBALT_UNSIGNED="$unsigned")
 if [[ "$release" == 1 && $unsigned == 0 ]]; then
     for name in KOBALT_ANDROID_KEYSTORE KOBALT_ANDROID_KEY_ALIAS KOBALT_ANDROID_KEYSTORE_PASSWORD KOBALT_ANDROID_KEY_PASSWORD KOBALT_ANDROID_CERT_SHA256; do
         [[ -n ${!name:-} ]] || { echo "Missing $name" >&2; exit 2; }
@@ -44,7 +44,7 @@ fi
 own_build_container "$root/build/android-run.XXXXXX"
 export_mode=
 if [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
-"$engine" run --cidfile "$container_run_dir/container.cid" -e "KOBALT_EXPORT_SNAPSHOT=/work/build/${container_run_dir##*/}/package" --user "$(id -u):$(id -g)" \
+"$engine" run "${build_options[@]}" --cidfile "$container_run_dir/container.cid" -e "KOBALT_EXPORT_SNAPSHOT=/work/build/${container_run_dir##*/}/package" --user "$(id -u):$(id -g)" \
     "${extra[@]}" -e KOBALT_RESOLVED_VERSION -e KOBALT_ANDROID_RELEASE="$release" \
     -e KOBALT_ANDROID_UPDATE_API_URL -e KOBALT_BUILD_NUMBER -e KOBALT_CONTAINER_BUILD_ORIGIN \
     -e HOME=/tmp -e GRADLE_USER_HOME=/gradle -e ANDROID_USER_HOME="/work/build/android-$arch/user-home" -e KOBALT_ANDROID_HOST_ARCH="$arch" \

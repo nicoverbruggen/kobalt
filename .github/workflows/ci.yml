@@ -204,6 +204,9 @@ jobs:
                   'cmake/kindle/build*.sh', 'cmake/kindle/target.sh') ||
                 hashFiles('cmake/targets/pocketbook.cmake', 'cmake/standalone.cmake',
                   'cmake/pocketbook/build*.sh') }}
+      - uses: ./.github/actions/compiler-cache
+        with:
+          target: ${{ matrix.target }}
       - name: Build and verify Kobo package or compiled runtime
         env:
           TARGET: ${{ matrix.target }}
@@ -214,6 +217,7 @@ jobs:
             qt*) bash tools/ci/build.sh "$TARGET" ;;
             *) bash tools/ci/build.sh "$TARGET" --runtime ;;
           esac
+          CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
       - uses: actions/upload-artifact@v7
         if: startsWith(matrix.target, 'qt')
         with:
@@ -309,6 +313,9 @@ jobs:
             build/gradle/wrapper
           key: gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/android.cmake', 'cmake/sdk-image.sh', 'src/hosts/android/**/*.gradle*', 'src/hosts/android/**/gradle.properties*') }}
           restore-keys: gradle-v1-${{ runner.os }}-${{ runner.arch }}-
+      - uses: ./.github/actions/compiler-cache
+        with:
+          target: android
       - name: Build unsigned release APK and run unit tests
         id: unsigned
         env:
@@ -316,6 +323,7 @@ jobs:
           KOBALT_ANDROID_UPDATE_API_URL: ${{ vars.KOBALT_ANDROID_UPDATE_API_URL }}
         run: |
           bash tools/ci/build.sh android --unsigned
+          CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
           echo "digest=$(sha256sum build/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:

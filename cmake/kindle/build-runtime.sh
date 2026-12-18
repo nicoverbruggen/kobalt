@@ -26,7 +26,7 @@ export KOBALT_RESOLVED_VERSION
 cache=$("${CMAKE_COMMAND:-cmake}" -P "$root/dependencies/cache.cmake")
 mkdir -p "$cache" "$root/build"
 own_build_container "$root/build/kindle-run.XXXXXX"
-"$engine" run --cidfile "$container_run_dir/container.cid" --pull=never --platform linux/amd64 --init \
+"$engine" run "${build_options[@]}" --cidfile "$container_run_dir/container.cid" --platform linux/amd64 --init \
     --label kobalt.purpose=kindle-app --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e KOBALT_RESOLVED_VERSION -e HOME=/tmp \
     -e target="$target" -e JOBS="$jobs" -e CMAKE_BUILD_PARALLEL_LEVEL="$jobs" -e KOBALT_CONTAINER_BUILD_ORIGIN \
     -e KOBALT_KINDLE_QT=/sdk/qt -e KOBALT_KINDLE_QT_HOST=/sdk/qt-host \

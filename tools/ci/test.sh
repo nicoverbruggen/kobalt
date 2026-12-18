@@ -163,6 +163,17 @@ GITHUB_REF=refs/heads/develop JOBS=2 KOBALT_TEST_SHARD=2 KOBALT_TEST_SHARDS=3 \
     CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \
     PATH="$scratch/native-bin:$PATH" bash "$scratch/native/tools/ci/native-tests.sh" test
 [[ $(cat "$scratch/native/ctest-args") == '--preset linux --parallel 2 -I 2,,3' ]]
+mkdir -p "$scratch/native/build/desktop-linux"
+printf '0,0,1,2,7\n' > "$scratch/native/build/desktop-linux/shard-2"
+run_planned_shard() {
+    KOBALT_USE_SHARD_PLAN=1 KOBALT_TEST_SHARD=2 KOBALT_TEST_SHARDS=2 JOBS=2 \
+        CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \
+        PATH="$scratch/native-bin:$PATH" bash "$scratch/native/tools/ci/native-tests.sh" test
+}
+run_planned_shard
+[[ $(cat "$scratch/native/ctest-args") == '--preset linux --parallel 2 -I 0,0,1,2,7' ]]
+: > "$scratch/native/build/desktop-linux/shard-2"
+if run_planned_shard; then echo 'Accepted an empty shard plan' >&2; exit 1; fi
 rm "$scratch/native/ctest-args"
 GITHUB_REF=refs/heads/develop JOBS=2 \
     CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \

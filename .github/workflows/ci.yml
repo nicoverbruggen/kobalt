@@ -77,6 +77,7 @@ jobs:
       - name: Check release helpers
         run: |
           node tools/ci/superseded.test.cjs
+          node tools/ci/native-shards.test.cjs
           bash tools/ci/test.sh
 
   native-build:
@@ -101,11 +102,27 @@ jobs:
           restore-keys: objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/sdk-image.sh') }}-
       - name: Build native tests
         env:
+          KOBALT_TEST_SHARDS: ${{ inputs.native_shards || '2' }}
           KOBALT_COMPILER_CACHE: '1'
           KOBALT_BENCHMARK_LINKERS: ${{ inputs.benchmark_linkers && '1' || '0' }}
           KOBALT_NATIVE_LINKER: ${{ inputs.native_linker || 'lld' }}
           KOBALT_NATIVE_AUTOGEN_DEPENDS: ${{ inputs.native_autogen_depends || 'ON' }}
         run: bash tools/ci/native-tests.sh build
+      - uses: actions/cache/restore@v5
+        if: inputs.native_shards != '1'
+        with:
+          path: build/costs-1.txt
+          key: costs-v1-1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: costs-v1-1-
+      - uses: actions/cache/restore@v5
+        if: inputs.native_shards != '1'
+        with:
+          path: build/costs-2.txt
+          key: costs-v1-2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: costs-v1-2-
+      - name: Balance test shards from previous CTest timings
+        if: inputs.native_shards != '1'
+        run: node tools/ci/native-shards.cjs
       - name: Pack test executables and CTest configuration
         shell: bash
         run: bash tools/ci/pack-native.sh | zstd -T0 -3 -o build/native-tests.tar.zst
@@ -142,9 +159,18 @@ jobs:
         run: tar -I zstd -xf build/native-tests.tar.zst -C build
       - name: Run native tests (all variants on tags)
         env:
+          KOBALT_USE_SHARD_PLAN: '1'
           KOBALT_TEST_SHARD: ${{ matrix.shard }}
           KOBALT_TEST_SHARDS: ${{ inputs.native_shards || '2' }}
         run: bash tools/ci/native-tests.sh test
+      - name: Collect successful shard timings
+        if: inputs.native_shards != '1'
+        run: cp build/desktop-linux/Testing/Temporary/CTestCostData.txt build/costs-${{ matrix.shard }}.txt
+      - uses: actions/cache/save@v5
+        if: inputs.native_shards != '1'
+        with:
+          path: build/costs-${{ matrix.shard }}.txt
+          key: costs-v1-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   build-readers:
     needs: [validation, native-tests]

@@ -73,7 +73,7 @@ fi
     --volume "$root:$work" "${mounts[@]}" \
     --workdir "$work" "$image" bash -euc '
         jobs=$1; sdk_id=$2; mode=$3; compiler_cache=$4; linker=$5; autogen=$6; shard=$7; shards=$8
-        configure=$9; build=${10}
+        configure=$9; build=${10}; use_plan=${11}
         if [[ "$mode" != test ]]; then
             options=(-DCMAKE_AUTOGEN_ORIGIN_DEPENDS="$autogen")
             if [[ "$compiler_cache" == 1 ]]; then
@@ -109,6 +109,9 @@ fi
                 cmake --build --preset linux-tests --parallel "$jobs"
             fi
         fi
+        if [[ "$mode" == build && "$shards" == 2 ]]; then
+            ctest --preset linux --show-only=json-v1 > build/native-inventory.json
+        fi
         if [[ "$mode" != build ]]; then
             if [[ "$mode" == paired ]]; then
                 ctest --preset linux --show-only=json-v1 > build/validate/linux-tests.json
@@ -116,8 +119,12 @@ fi
             elif [[ "$configure" == linux-sanitize ]]; then
                 ctest --preset "$configure"
             else
-                # CTest indices partition every test exactly once, including tag variants.
-                ctest --preset "$configure" --parallel "$jobs" -I "$shard,,$shards"
+                indices="$shard,,$shards"
+                if [[ "$mode" == test && "$shards" == 2 && "$use_plan" == 1 ]]; then
+                    indices=$(<"build/desktop-linux/shard-$shard")
+                    [[ "$indices" =~ ^0,0,1,[1-9][0-9]*(,[1-9][0-9]*)*$ ]] || exit 2
+                fi
+                ctest --preset "$configure" --parallel "$jobs" -I "$indices"
             fi
         fi
-    ' native-tests "$jobs" "$sdk_id" "$mode" "$compiler_cache" "$linker" "$autogen" "$shard" "$shards" "$configure" "$build"
+    ' native-tests "$jobs" "$sdk_id" "$mode" "$compiler_cache" "$linker" "$autogen" "$shard" "$shards" "$configure" "$build" "${KOBALT_USE_SHARD_PLAN:-0}"

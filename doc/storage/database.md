@@ -15,7 +15,7 @@
 | --- | --- |
 | `books`, `lists`, `entries` | Bookmarks and highlights: one row per book, one per list with its revision and size, and one per entry. See [Annotations and words](annotations.md). |
 | `book_state(identity, format, revision, payload)` | One JSON object per book, at most 16 KiB. See [Book state](book-state.md). |
-| `profile_state(name, format, revision, payload)` | App records: `reading-speed`, `last-book` (recent-book metadata), `nickel-recent-books`, `bookmark-pins:*`, `activity-hidden-books`, `reading-day:*`, `reading-hours:*`. `last-book` and `nickel-recent-books` can each be 256 KiB and `activity-hidden-books` 64 KiB. Other records are at most 16 KiB. |
+| `profile_state(name, format, revision, payload)` | App records: `reading-speed`, `last-book` (recent-book metadata), `nickel-recent-books`, `pocketbook-recent-books:<profile>`, `bookmark-pins:*`, `activity-hidden-books`, `reading-day:*`, `reading-hours:*`. The size limit is 256 KiB for `last-book`, `nickel-recent-books` and each `pocketbook-recent-books:<profile>` record. The limit for `activity-hidden-books` is 64 KiB. Other records are at most 16 KiB. |
 | `library_books` | One row per discovered book: source key, folder, metadata, cover file name, timestamps, progress and read status. The standalone Library saves changed and removed books by key. Opening a book or saving its progress touches only its row. |
 | `library_folders` | Folder keys, labels and display order. |
 | `reading_sessions` | Reading intervals. See [Reading sessions](#reading-sessions). |
@@ -144,6 +144,7 @@ Android, desktop and Kobo record foreground reading intervals in `reading_sessio
 The Stats caption reads recent days on the writer thread. It reads earlier days while the current streak continues, including unsaved time from the open book. It uses the session start index to find older intervals whose estimated time could reach those dates. If the session has a valid hourly observation on any date, Kobalt skips that estimate. Opening [Activity Overview](../reader/progress.md#activity) reads session counts and book metadata, dates with valid hourly observations, daily totals, book progress and saved-word counts. The first visit to Calendar, Books or Records loads the full history, including positions and hourly amounts. Daily and hourly totals are format-1 `profile_state` records.
 
 - On Kobo, the `dismissed` object in `nickel-recent-books` maps each removed ContentID to its DateLastRead value. This hides that opening from Recent books until the reading date changes. It does not change Nickel’s database.
+- On PocketBook, the `dismissed` object in `pocketbook-recent-books:<profile>` maps each removed file path to the `books_settings.opentime` value as a decimal string. Only the matching opening in that PocketBook profile stays hidden.
 - `activity-hidden-books` holds a `books` array of book keys. It is deleted when empty. A missing, damaged or newer record hides nothing and is not rewritten.
 - `reading-day:<ISO date>:<opening UUID>` holds one opening's active milliseconds for one local date. Newer records also hold the book key.
 - `reading-hours:<session UUID>:<ISO date>` holds active milliseconds per local hour.

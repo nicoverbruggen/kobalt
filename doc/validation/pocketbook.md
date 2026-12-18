@@ -1,6 +1,8 @@
 # PocketBook validation
 
-Use stock Home in VirtualInkView to check book delivery. Open Kobalt from Applications, enable Standalone Mode, and leave the indexed Library running. Switch to PocketBook Home and tap an EPUB cover. Check that the selected book opens, the previous task exits, and closing the book returns to PocketBook. Repeat with another cover and with Standalone Mode off. A direct executable launch skips the firmware dispatch and the profile handoff.
+Use PocketBook Home to check book delivery. Open Kobalt from Applications, enable Standalone Mode, and leave the indexed Library running. Switch to PocketBook Home and tap an EPUB cover. Check that the selected book opens, the previous task exits, and closing the book returns to PocketBook. Repeat with another cover and with Standalone Mode off. A direct executable launch skips the firmware dispatch and the profile handoff.
+
+With Standalone Mode off, turn on Recent books and open two EPUBs from Home in the same profile. After the first page appears, open the drawer and switch to the earlier book. Press and hold the other cover to remove it. Return to Home and check that both books remain. Open the removed book again from Home and check that it returns to the drawer in the other book. If a file disappears after the drawer loads, tapping its cover must keep the current book open.
 
 On a Verse with a microSD card, put one EPUB at the card root and one in a subfolder. Open Standalone Mode and choose More > Rescan books. Open a card book and save progress. With the card removed, rescan and check that its catalog entry remains. Reinsert the same card and check that the book reopens at the saved position.
 

@@ -501,7 +501,7 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
 
 static bool listed(const library::Store &store, const QString &key)
 {
-    const auto &index = store.index();
+    const auto &index = store.recentIndex();
     const auto book = index.books.constFind(key);
     return book != index.books.cend() && index.isRecent(*book);
 }
@@ -561,7 +561,7 @@ void ReaderController::enableRecentBooks(library::Store &store)
                 const auto &candidate = entry.first;
                 if (!listed(*shelf, candidate))
                     continue;
-                const auto book = shelf->index().books.constFind(candidate);
+                const auto book = shelf->recentIndex().books.constFind(candidate);
                 selection->offered.append(candidate);
                 choices.append({ book->key, book->displayTitle(), entry.second });
             }

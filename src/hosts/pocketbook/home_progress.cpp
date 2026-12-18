@@ -1,6 +1,10 @@
 #include "home_progress.h"
+#include "library/book_metadata.h"
+#include "storage/reader_storage.h"
 #include "support/main_thread.h"
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -111,5 +115,126 @@ bool HomeProgress::save(int page, int pages, bool finished, const QString &posit
     for (const auto &value : values)
         write.addBindValue(value);
     return write.exec() && db.commit();
+}
+
+library::Store::RecentSource HomeProgress::recentSource(const QString &directory,
+                                                        const QString &internal,
+                                                        const QString &card) const
+{
+    // Keep these per-profile and separate from the standalone Library. Removing an
+    // opening must never change the reading position or ordering on Home.
+    const auto name = QStringLiteral("pocketbook-recent-books:") + profile;
+    constexpr int limit = 256 * 1024;
+    const auto readState = [directory, name](QJsonObject &state) {
+        const auto result = storage::readRecord(directory, name, {}, limit);
+        if (result.status != storage::ReadStatus::Ok
+            && result.status != storage::ReadStatus::Missing)
+            return false;
+        state = result.object;
+        return !state.contains("dismissed") || state.value("dismissed").isObject();
+    };
+    const auto saveState = [directory, name](QJsonObject state, const QJsonObject &hidden) {
+        state.insert("schema", 1);
+        state.insert("dismissed", hidden);
+        if (!storage::writeRecord(directory, name, {}, state, limit))
+            qWarning("Could not save PocketBook Recent books removal");
+    };
+    library::Store::RecentSource source;
+    source.dismiss = [=](const library::Book &removed) {
+        QJsonObject state;
+        if (!readState(state))
+            return;
+        auto hidden = state.value("dismissed").toObject();
+        hidden.insert(removed.key, QString::number(removed.opened));
+        saveState(state, hidden);
+    };
+    source.load = [=, path = database, user = profile](
+                          library::Index &index, const QString &current, const QString &target,
+                          int capacity, const std::atomic_bool &cancelled) {
+        mainthread::blocking("PocketBook recent books");
+        library::Store::CheckedBooks books;
+        QJsonObject state;
+        if (!readState(state))
+            return books;
+        auto hidden = state.value("dismissed").toObject();
+        const int before = hidden.size();
+        Connection connection(path, false);
+        if (!connection.db.isOpen())
+            return books;
+        QSqlQuery query(connection.db);
+        query.setForwardOnly(true);
+        QString sql = QStringLiteral(
+                "SELECT d.name,f.filename,s.opentime,b.title,d.id,s.bookid FROM books_settings s "
+                "JOIN profiles p ON p.id=s.profileid JOIN books_impl b ON b.id=s.bookid "
+                "JOIN files f ON f.book_id=s.bookid "
+                "JOIN folders d ON d.id=f.folder_id AND d.storageid=f.storageid "
+                "WHERE p.name=? AND s.opentime>0 AND b.hidden=0 ");
+        if (target.isEmpty())
+            sql += QStringLiteral("ORDER BY s.opentime DESC,s.bookid DESC,f.id");
+        else
+            sql += QStringLiteral("AND d.name=? AND f.filename=?");
+        if (!query.prepare(sql))
+            return books;
+        query.addBindValue(user);
+        if (!target.isEmpty()) {
+            const QFileInfo file(target);
+            query.addBindValue(file.absolutePath());
+            query.addBindValue(file.fileName());
+        }
+        if (!query.exec())
+            return books;
+        QSet<qint64> seen;
+        while (!cancelled && books.size() < capacity && query.next()) {
+            const auto folder = query.value(0).toString();
+            const auto file = query.value(1).toString();
+            const auto id = query.value(5).toLongLong();
+            if (seen.contains(id) || !library::isBookName(file) || file.contains('/'))
+                continue;
+            const auto key = QDir(folder).filePath(file);
+            const auto stamp = query.value(2).toLongLong();
+            if (key == current || key != QDir::cleanPath(key)
+                || (!key.startsWith(internal + '/') && !key.startsWith(card + '/'))
+                || hidden.value(key).toString() == QString::number(stamp))
+                continue;
+            const QFileInfo info(key);
+            if (!info.isFile() || !info.isReadable() || info.isSymLink())
+                continue;
+            hidden.remove(key);
+            library::Book entry;
+            entry.key = key;
+            entry.name = file;
+            entry.title = query.value(3).toString().trimmed();
+            entry.opened = stamp;
+            // The firmware spells this directory "cover_chache".
+            entry.cover = internal + "/system/cover_chache/"
+                    + QString::number(query.value(4).toLongLong()) + '/' + file + ".png";
+            index.books.insert(key, entry);
+            books.append(qMakePair(key, QImage()));
+            seen.insert(id);
+        }
+        query.finish();
+        if (hidden.size() != before)
+            saveState(state, hidden);
+        // Keep image decoding outside the firmware database read transaction.
+        if (target.isEmpty()) {
+            for (auto &row : books) {
+                if (cancelled)
+                    break;
+                auto &entry = index.books[row.first];
+                row.second = library::readShelfCover(entry.cover);
+                if (!row.second.isNull())
+                    continue;
+                QFile epub(row.first);
+                if (epub.open(QIODevice::ReadOnly)) {
+                    const auto metadata = library::readBookMetadata(epub);
+                    row.second = metadata.cover;
+                    if (entry.title.isEmpty())
+                        entry.title = metadata.title;
+                }
+            }
+        }
+        return books;
+    };
+    return source;
 }
 } // namespace kobalt::pocketbook

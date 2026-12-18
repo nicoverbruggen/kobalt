@@ -20,6 +20,18 @@ qint64 now()
     return QDateTime::currentMSecsSinceEpoch();
 }
 
+// Qt 5.2 requires a QRunnable even for a single operation.
+class RecentTask final : public QRunnable
+{
+public:
+    explicit RecentTask(std::function<void()> work) : work(std::move(work)) { }
+
+    void run() override { work(); }
+
+private:
+    std::function<void()> work;
+};
+
 class RecentCheck final : public QRunnable
 {
 public:
@@ -173,11 +185,40 @@ QString Store::coverPath(const QString &name) const
     return name.isEmpty() ? QString() : coverDirectory + '/' + name;
 }
 
+void Store::setRecentSource(RecentSource source)
+{
+    cancelRecentBooks();
+    native = std::move(source);
+    offered = {};
+    ++revision;
+}
+
 void Store::checkRecentBooks(const QString &currentKey, const QString &target, int capacity,
                              Checked done)
 {
     cancelRecentBooks();
     cancelled = std::make_shared<std::atomic_bool>(false);
+    if (native.load) {
+        recentChecks.start(
+                new RecentTask([load = native.load, currentKey, target, capacity, stop = cancelled,
+                                owner = QPointer<Store>(this), done = std::move(done)] {
+                    if (*stop)
+                        return;
+                    Index result;
+                    const auto checked = load(result, currentKey, target, capacity, *stop);
+                    qt::invoke(
+                            QCoreApplication::instance(),
+                            [owner, result, checked, stop, done, target] {
+                                if (!owner || *stop)
+                                    return;
+                                if (target.isEmpty())
+                                    owner->offered = result;
+                                done(checked);
+                            },
+                            Qt::QueuedConnection);
+                }));
+        return;
+    }
     auto *check = new RecentCheck;
     check->cancelled = cancelled;
     check->owner = this;
@@ -387,6 +428,14 @@ void Store::setMark(const QString &key, Book::Mark mark)
 
 void Store::removeFromRecent(const QString &key)
 {
+    if (native.load) {
+        if (native.dismiss && offered.books.contains(key)) {
+            const auto book = offered.books.take(key);
+            ++revision;
+            recentChecks.start(new RecentTask([dismiss = native.dismiss, book] { dismiss(book); }));
+        }
+        return;
+    }
     const auto &books = index().books;
     const auto it = books.constFind(key);
     if (it == books.cend() || !index().isRecent(*it))

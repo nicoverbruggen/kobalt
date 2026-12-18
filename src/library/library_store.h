@@ -32,6 +32,21 @@ public:
                           Checked done);
     void cancelRecentBooks();
     void removeFromRecent(const QString &key);
+
+    // A book launched by a firmware library can use its own history. Both callbacks
+    // run serially on the recent-books worker, without importing into the Library.
+    struct RecentSource
+    {
+        std::function<CheckedBooks(Index &, const QString &, const QString &, int,
+                                   const std::atomic_bool &)>
+                load;
+        std::function<void(const Book &)> dismiss;
+    };
+
+    void setRecentSource(RecentSource source);
+
+    const Index &recentIndex() const { return native.load ? offered : index(); }
+
     // Optional host thumbnails for the checked keys. Runs on the worker.
     std::function<void(CheckedBooks &, const std::atomic_bool &)> recentCovers;
 
@@ -84,6 +99,8 @@ private:
     quint64 revision = 0, folderRevision = 0, settingsRevision = 0;
     std::atomic<quint64> savedRevision{ 0 };
     Scanner scanner;
+    RecentSource native;
+    Index offered;
     QThreadPool recentChecks;
     std::shared_ptr<std::atomic_bool> cancelled;
     QTimer saving;

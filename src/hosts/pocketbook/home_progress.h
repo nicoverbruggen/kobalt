@@ -1,6 +1,7 @@
 #pragma once
 
 #include "reading/reading_progress.h"
+#include "library/library_store.h"
 #include <QString>
 #include <QVariantList>
 
@@ -12,6 +13,8 @@ class HomeProgress
 public:
     HomeProgress(QString database, QString book, QString profile);
     bool capture();
+    library::Store::RecentSource recentSource(const QString &directory, const QString &internal,
+                                              const QString &card) const;
     ReadingProgress observed() const;
     bool save(int page, int pages, bool finished, const QString &position = {});
 

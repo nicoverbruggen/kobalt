@@ -1,6 +1,8 @@
 #include "hosts/pocketbook/home_progress.h"
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QFile>
+#include <QDir>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -11,6 +13,64 @@ static void check(bool ok, const char *why)
 {
     if (!ok)
         qFatal("%s", why);
+}
+
+static void checkHistory(QSqlDatabase db, const QString &path, const QString &root)
+{
+    using namespace kobalt::library;
+    QSqlQuery query(db);
+    const auto run = [&](const QString &sql) { check(query.exec(sql), "History fixture SQL"); };
+    run("ALTER TABLE files ADD COLUMN id INTEGER");
+    run("CREATE TABLE books_impl(id INTEGER PRIMARY KEY,title TEXT,hidden INTEGER)");
+    run("INSERT INTO books_impl VALUES(21,'First',0),(22,'Second',0),(23,'Missing',0),"
+        "(24,'Hidden',1),(25,'Current',0),(26,'Guest',0),(27,'PDF',0)");
+    run("INSERT INTO folders VALUES(9,1,'" + root + "'),(10,2,'" + root + "/card')");
+    run("INSERT INTO files VALUES(21,9,1,'first.epub',1),(22,10,2,'second.epub3',2),"
+        "(23,9,1,'gone.epub',3),(24,9,1,'hidden.epub',4),(25,9,1,'current.epub',5),"
+        "(26,9,1,'guest.epub',6),(27,9,1,'wrong.pdf',7)");
+    run("INSERT INTO books_settings(bookid,profileid,opentime) VALUES"
+        "(21,1,1),(22,1,2),(22,2,2),(23,1,3),(24,1,4),(25,1,5),(26,2,6),(27,1,7)");
+    const auto first = root + "/first.epub", second = root + "/card/second.epub3";
+    const auto current = root + "/current.epub";
+    const auto profile = root + "/kobalt";
+    const auto thumbs = root + "/system/cover_chache/10";
+    check(QDir().mkpath(thumbs) && QDir().mkpath(profile) && QDir().mkpath(root + "/card"),
+          "Create storage and firmware cache");
+    for (const auto &file : { first, second, current, root + "/hidden.epub", root + "/guest.epub",
+                              root + "/wrong.pdf" }) {
+        QFile book(file);
+        check(book.open(QIODevice::WriteOnly), "Create book");
+    }
+    QImage cover(24, 36, QImage::Format_RGB32);
+    cover.fill(Qt::black);
+    check(cover.save(thumbs + "/second.epub3.png"), "Create a cached thumbnail");
+    const auto source = [&](const QString &user) {
+        return HomeProgress(path, current, user).recentSource(profile, root, root + "/card");
+    };
+    Index index;
+    std::atomic_bool cancelled{ false };
+    const auto list = [&](int count, const QString &target = {}, const QString &user = "default") {
+        index = {};
+        return source(user).load(index, current, target, count, cancelled);
+    };
+    const auto row = list(5);
+    check(row.size() == 2 && row.front().first == second && row.last().first == first
+                  && row.front().second.size() == cover.size()
+                  && index.books[second].title == "Second",
+          "Use firmware order and thumbnails, excluding other profiles and unavailable books");
+    check(list(1).size() == 1 && list(1, second).size() == 1, "Limit the row and recheck a tap");
+    source("default").dismiss(index.books.value(second));
+    check(list(5).size() == 1 && list(1, second).isEmpty(), "Removal survives a new request");
+    check(list(5, {}, "guest").size() == 2, "Dismissals are profile specific");
+    run("SELECT opentime FROM books_settings WHERE bookid=22 AND profileid=1");
+    check(query.next() && query.value(0).toInt() == 2, "Leave PocketBook history unchanged");
+    query.finish();
+    run("UPDATE books_settings SET opentime=10 WHERE bookid=22 AND profileid=1");
+    check(list(5).size() == 2, "Opening the book again restores it");
+    check(QFile::remove(second) && list(1, second).isEmpty() && list(1).first().first == first,
+          "A missing card book cannot be selected and a previous book fills the slot");
+    cancelled = true;
+    check(list(5).isEmpty(), "Cancel the background lookup");
 }
 
 // A close updates only the selected book and profile. Unmapped and concurrently
@@ -55,4 +115,6 @@ int main(int argc, char **argv)
     check(q.exec("SELECT count(*) FROM books_settings WHERE profileid=1 AND position='new stock passage' AND completed=0")
                   && q.next() && q.value(0).toInt() == 1,
           "Keep the other profile intact");
+    q.finish();
+    checkHistory(db, path, directory.path());
 }

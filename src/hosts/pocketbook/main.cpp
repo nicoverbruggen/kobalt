@@ -214,8 +214,11 @@ public:
             finishOpening();
         });
         connect(&controller, &standalone::ReaderController::opened, this, [this] {
-            if (!external)
-                controller.enableRecentBooks(store);
+            if (external)
+                store.setRecentSource(homeProgress->recentSource(store.profileDirectory(),
+                                                                 QStringLiteral("/mnt/ext1"),
+                                                                 QStringLiteral(SDCARDDIR)));
+            controller.enableRecentBooks(store);
             auto *reader = controller.window();
             opened = controller.path();
             markCurrentBook(opened, true);
@@ -250,6 +253,11 @@ public:
                         finishOpening();
                         start->library()->setReaderPreferences(controller.preferences());
                         openBook(std::exchange(nextHomeBook, {}));
+                        return;
+                    }
+                    if (external && !closing && !recent.isEmpty()) {
+                        markCurrentBook(std::exchange(opened, {}), false);
+                        openBook(recent);
                         return;
                     }
                     if (external) {

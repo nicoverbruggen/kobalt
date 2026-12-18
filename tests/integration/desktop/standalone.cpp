@@ -294,12 +294,17 @@ void DesktopTests::standaloneReadingClock()
         QTRY_VERIFY(settings->isVisible());
         QCOMPARE(reader->recentBooksEnabled(), enabled);
         if (enabled) {
-            // At 600 by 800 both the narrow and short layouts apply.
+            // At 600 by 800, Library sits above five actions without manual sync.
+            auto *back = reader->findChild<QWidget *>("readingMenuReturn");
             auto *recent = reader->findChild<QPushButton *>("readingMenuRecentBooks");
+            auto *search = reader->findChild<QPushButton *>("readingMenuSearchOpen");
+            QVERIFY(back && back->isVisible() && search && search->isVisible());
             QVERIFY(recent && recent->isVisible());
-            QCOMPARE(recent->width(), reader->width() / 6);
-            QCOMPARE(recent->x(), recent->width());
-            QVERIFY(recent->y() > 0);
+            QCOMPARE(recent->width(), reader->width() / 5);
+            QCOMPARE(recent->x(), 0);
+            QCOMPARE(recent->y(), back->geometry().bottom() + 1);
+            QCOMPARE(search->x(), recent->geometry().right() + 1);
+            QCOMPARE(search->y(), recent->y());
         }
         QCOMPARE(message->isVisible(), !enabled);
         QCOMPARE(message->text(),

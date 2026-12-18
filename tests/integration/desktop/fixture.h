@@ -571,11 +571,14 @@ struct Fixture
                     book["percent"] = number < 2 ? 100 : 38;
                     book["finished"] = number < 2;
                 }
-                if (recentBooks && (number < 3 || number == 5 || number == 13)) {
+                if (recentBooks && number < 14) {
                     const auto path = directory.filePath(QString::number(number) + ".epub");
                     QVERIFY(QFile::copy(desktop_tests::book, path));
                     book["key"] = path;
-                    book["opened"] = double(1710000000000LL + number * 1000);
+                    // Keep the familiar five titles first, with more books for wide screens.
+                    const int order =
+                            number < 3 || number == 5 || number == 13 ? number + 14 : number;
+                    book["opened"] = double(1710000000000LL + order * 1000);
                     book["percent"] = (number * 17 + 12) % 100;
                     book["finished"] = false;
                 }

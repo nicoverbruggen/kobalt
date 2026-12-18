@@ -50,16 +50,15 @@ public:
     // opaque to the reader. A switch may still stop at a save prompt.
     struct RecentBook
     {
-        QString key, title, author;
+        QString key, title;
         QImage cover;
-        int percent = 0;
-        bool finished = false;
     };
 
     // A provider can be slow. The reply runs on the GUI thread.
     using RecentBooksReady = std::function<void(const QVector<RecentBook> &)>;
-    std::function<void(RecentBooksReady)> recentBooks;
+    std::function<void(int capacity, RecentBooksReady)> recentBooks;
     std::function<void()> cancelRecentBooks;
+    std::function<void(const QString &key)> removeRecentBook;
     // True means validation started. A missing target leaves this reader open.
     std::function<bool(const QString &key)> openRecentBook;
     std::function<void()> recentBookUnavailable;

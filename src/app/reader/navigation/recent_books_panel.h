@@ -1,8 +1,8 @@
 #pragma once
 #include "app/reader_window.h"
 #include "ui/controls/panel.h"
-#include <array>
-class QPushButton;
+#include <QVector>
+#include <QPointer>
 
 namespace kobalt::reader {
 class RecentBookButton;
@@ -13,14 +13,21 @@ public:
     explicit RecentBooksPanel(ReaderWindow *reader);
     void present(int top, int bottom);
     void place(int top, int bottom);
-    std::function<void()> dismissed;
+
+    QWidget *confirmation() const { return prompt.data(); }
+
+    void cancelRemoval();
 
 private:
     ReaderWindow *reader;
-    ui::Panel *heading;
-    QLabel *title, *message;
-    QPushButton *closeButton;
-    std::array<RecentBookButton *, 5> buttons;
+    int bottomLimit = 0;
+    QLabel *message;
+    QVector<RecentBookButton *> buttons;
+    int columns = 0;
+    void ensureButtons(int count);
+    QPointer<QWidget> prompt;
+    void confirmRemoval(const ReaderWindow::RecentBook &book);
+    void hideEvent(QHideEvent *event) override;
     void load();
 };
 } // namespace kobalt::reader

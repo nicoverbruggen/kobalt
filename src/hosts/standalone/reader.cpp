@@ -21,6 +21,7 @@
 #include <QFile>
 #include <QTimer>
 #include <QUrl>
+#include <algorithm>
 #include <utility>
 
 namespace kobalt::standalone {
@@ -520,6 +521,9 @@ void ReaderController::enableRecentBooks(library::Store &store)
     struct Selection
     {
         QStringList offered;
+        QVector<ReaderWindow::RecentBook> cached;
+        int capacity = 0;
+        quint64 revision = 0;
         quint64 request = 0;
         bool checking = false;
     };
@@ -533,14 +537,23 @@ void ReaderController::enableRecentBooks(library::Store &store)
         selection->checking = false;
     };
     window_->recentBooks = [active, guard, shelf, key,
-                            selection](ReaderWindow::RecentBooksReady ready) {
+                            selection](int capacity, ReaderWindow::RecentBooksReady ready) {
         if (!active() || selection->checking) {
             ready({});
             return;
         }
         selection->offered.clear();
         const auto request = ++selection->request;
-        shelf->checkRecentBooks(key, {}, [=](const library::Store::CheckedBooks &keys) {
+        const auto revision = shelf->indexRevision();
+        if (!selection->cached.isEmpty() && selection->capacity == capacity
+            && selection->revision == revision && guard->window_->canReload()) {
+            for (const auto &book : selection->cached)
+                selection->offered.append(book.key);
+            ready(selection->cached);
+            return;
+        }
+        selection->cached.clear();
+        shelf->checkRecentBooks(key, {}, capacity, [=](const library::Store::CheckedBooks &keys) {
             if (request != selection->request || !active() || !guard->window_->canReload())
                 return;
             QVector<ReaderWindow::RecentBook> choices;
@@ -550,11 +563,22 @@ void ReaderController::enableRecentBooks(library::Store &store)
                     continue;
                 const auto book = shelf->index().books.constFind(candidate);
                 selection->offered.append(candidate);
-                choices.append({ book->key, book->displayTitle(), book->author, entry.second,
-                                 book->percent, book->status() == library::Status::Finished });
+                choices.append({ book->key, book->displayTitle(), entry.second });
+            }
+            // A document provider can revoke a grant without changing the index.
+            if (revision == shelf->indexRevision()
+                && std::all_of(choices.cbegin(), choices.cend(),
+                               [](const auto &book) { return QDir::isAbsolutePath(book.key); })) {
+                selection->cached = choices;
+                selection->capacity = capacity;
+                selection->revision = revision;
             }
             ready(choices);
         });
+    };
+    window_->removeRecentBook = [active, shelf, selection](const QString &target) {
+        if (active() && !selection->checking && selection->offered.removeAll(target))
+            shelf->removeFromRecent(target);
     };
     window_->openRecentBook = [active, guard, shelf, key, selection](const QString &target) {
         if (!active() || selection->checking || !guard->window_->canReload()
@@ -562,7 +586,7 @@ void ReaderController::enableRecentBooks(library::Store &store)
             return false;
         selection->checking = true;
         const auto request = ++selection->request;
-        shelf->checkRecentBooks(key, target, [=](const library::Store::CheckedBooks &keys) {
+        shelf->checkRecentBooks(key, target, 1, [=](const library::Store::CheckedBooks &keys) {
             if (request != selection->request)
                 return;
             selection->checking = false;
@@ -570,6 +594,7 @@ void ReaderController::enableRecentBooks(library::Store &store)
                 return;
             if (keys.isEmpty() || !listed(*shelf, target)) {
                 selection->offered.removeAll(target);
+                selection->cached.clear();
                 if (guard->window_->recentBookUnavailable)
                     guard->window_->recentBookUnavailable();
                 return;
@@ -699,7 +724,7 @@ void ReaderController::release()
                 return;
             }
             guard->phase = Phase::CheckingRecent;
-            guard->recentStore->checkRecentBooks({}, guard->recentTarget,
+            guard->recentStore->checkRecentBooks({}, guard->recentTarget, 1,
                                                  [guard](const library::Store::CheckedBooks &keys) {
                                                      if (!guard)
                                                          return;

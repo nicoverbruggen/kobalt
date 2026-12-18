@@ -1,6 +1,7 @@
 #pragma once
 #include <QJsonObject>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -64,6 +65,7 @@ struct Settings
     CoverSize coverSize = CoverSize::Medium;
     bool hideFinished = false;
     bool checkAtStart = true;
+    QSet<QString> dismissedRecent;
     QJsonObject json() const;
     static Settings fromJson(const QJsonObject &options);
 };
@@ -101,7 +103,7 @@ public:
     QString removeBook(const QString &key);
     int visibleCount() const;
     bool isRecent(const Book &book) const;
-    QVector<const Book *> recentBooks(const QString &currentKey,
+    QVector<const Book *> recentBooks(const QString &currentKey, int capacity,
                                       const std::function<bool(const Book &)> &available) const;
 
     // Compares a folder's current listing with the index. Unchanged books keep

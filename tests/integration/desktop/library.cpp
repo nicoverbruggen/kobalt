@@ -134,7 +134,7 @@ void DesktopTests::libraryRecentBooks()
             QVector<ReaderWindow::RecentBook> books;
         };
         auto reply = std::make_shared<Reply>();
-        request([reply](const auto &books) {
+        request(5, [reply](const auto &books) {
             reply->books = books;
             reply->ready = true;
         });
@@ -186,11 +186,19 @@ void DesktopTests::libraryRecentBooks()
     };
     setShortcut(true);
     const auto superseded = std::make_shared<bool>(false);
-    reader->recentBooks([superseded](const auto &) { *superseded = true; });
+    reader->recentBooks(5, [superseded](const auto &) { *superseded = true; });
     const auto choices = recent(reader->recentBooks);
     QCOMPARE(choices.size(), 1);
     QCOMPARE(choices.first().key, first);
     QVERIFY(!choices.first().title.isEmpty());
+    reader->cancelRecentBooks();
+    QVERIFY(!reader->openRecentBook(first));
+    // Reopening must deliver the same shelf before returning to the event loop.
+    auto cached = std::make_shared<QVector<ReaderWindow::RecentBook>>();
+    reader->recentBooks(5, [cached](const auto &books) { *cached = books; });
+    QCOMPARE(cached->size(), 1);
+    QCOMPARE(cached->first().key, first);
+    QCOMPARE(cached->first().cover.cacheKey(), choices.first().cover.cacheKey());
 
     // A cancelled save must leave no destination behind.
     const auto sql = [&](const QString &statement) {
@@ -256,6 +264,14 @@ void DesktopTests::libraryRecentBooks()
     QVERIFY(!reader->openRecentBook(other));
     QVERIFY(reader->canReload());
     QVERIFY(QFile::copy(book, other));
+    // Restoring a missing file alone must not put it back in the drawer.
+    QVERIFY(recent(reader->recentBooks).isEmpty());
+    fixture.window.openBook(other);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 4, 30000);
+    fixture.window.openBook(first);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 5, 30000);
+    reader = fixture.window.readerWindow();
+    QTRY_VERIFY(reader && reader->canReload());
     QCOMPARE(recent(reader->recentBooks).size(), 1);
     QVERIFY(sql("CREATE TRIGGER refuse_recent BEFORE UPDATE ON book_state "
                 "BEGIN SELECT RAISE(ABORT,'test'); END"));
@@ -267,7 +283,7 @@ void DesktopTests::libraryRecentBooks()
     QVERIFY(sql("DROP TRIGGER refuse_recent"));
     QVERIFY(fixture.click(retry));
     QTRY_VERIFY(fixture.window.idle());
-    QCOMPARE(opened.count(), 3);
+    QCOMPARE(opened.count(), 5);
 }
 
 // Retry the same update setting without leaving the dialog after storage recovers.

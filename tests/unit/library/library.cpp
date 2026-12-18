@@ -327,7 +327,7 @@ int main(int argc, char **argv)
     {
         Index index;
         const auto choices = [&] {
-            return titles(index.recentBooks("current", [](const Book &) { return true; }));
+            return titles(index.recentBooks("current", 5, [](const Book &) { return true; }));
         };
         require(choices().isEmpty(), "An empty Library had recent books");
         for (int i = 1; i <= 6; ++i) {
@@ -342,8 +342,17 @@ int main(int argc, char **argv)
         index.books["unread"].mark = Book::Mark::Unread;
         require((choices() == QStringList{ "6", "5", "4", "3", "2" }),
                 "The five recent switch targets did not follow successful opens");
+        for (int capacity : { 3, 6 }) {
+            int checked = 0;
+            const auto row = index.recentBooks("current", capacity, [&](const Book &) {
+                ++checked;
+                return true;
+            });
+            require(row.size() == capacity && checked == capacity,
+                    "Recent books must check only enough files to fill the drawer");
+        }
         QStringList probes;
-        const auto available = index.recentBooks("current", [&](const Book &candidate) {
+        const auto available = index.recentBooks("current", 5, [&](const Book &candidate) {
             probes.append(candidate.key);
             return candidate.key != "5";
         });
@@ -376,7 +385,7 @@ int main(int argc, char **argv)
         }
         LocalSource local;
         int probes = 0;
-        const auto available = index.recentBooks({}, [&](const Book &candidate) {
+        const auto available = index.recentBooks({}, 5, [&](const Book &candidate) {
             ++probes;
             return local.canRead(candidate);
         });
@@ -996,6 +1005,32 @@ int main(int argc, char **argv)
                         && saved.books.value("last").percent == 42
                         && saved.books.value("unrelated").title == "New title",
                 "Retry lost an incremental Library edit or rewrote an unrelated book");
+    }
+    {
+        const auto history = root.filePath("dismissed-recent");
+        Index seed;
+        require(seed.loadDatabase(history), "Could not open Recent books fixture");
+        seed.books.insert("first", book("first", "First", "", 1));
+        require(seed.saveDatabase(history), "Could not seed Recent books");
+        {
+            Store shelf(history, std::make_shared<LocalSource>());
+            shelf.setOpened("first");
+            shelf.setProgress("first", 38, false);
+            const auto prior = shelf.index().books.value("first").opened;
+            shelf.removeFromRecent("first");
+            shelf.setSettings(Settings{});
+            shelf.save();
+            Index saved;
+            require(saved.loadDatabase(history), "Could not read the Recent books setting");
+            const auto removed = saved.books.value("first");
+            require(!saved.isRecent(removed) && removed.opened == prior && removed.percent == 38
+                            && removed.status() == Status::Reading && !removed.hidden,
+                    "Removing from Recent books changed the Library or lost progress");
+            shelf.setOpened("first");
+            shelf.save();
+            require(saved.loadDatabase(history) && saved.isRecent(saved.books.value("first")),
+                    "Opening the book again did not restore it to Recent books");
+        }
     }
     // A slow profile writer must not hold up input when the Library save timer fires.
     {

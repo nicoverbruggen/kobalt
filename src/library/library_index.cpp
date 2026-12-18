@@ -88,12 +88,18 @@ Settings Settings::fromJson(const QJsonObject &options)
     result.hideFinished = options.value("hide_finished").toBool(result.hideFinished);
     result.coverSize = named(options.value("cover_size").toString(), coverSizes, result.coverSize);
     result.checkAtStart = options.value("check_at_start").toBool(result.checkAtStart);
+    for (const auto &key : options.value("dismissed_recent").toArray())
+        if (!key.toString().isEmpty())
+            result.dismissedRecent.insert(key.toString());
     return result;
 }
 
 QJsonObject Settings::json() const
 {
-    return qt::object({ { "view", QLatin1String(views[int(view)]) },
+    QStringList dismissed = dismissedRecent.values();
+    std::sort(dismissed.begin(), dismissed.end());
+    return qt::object({ { "dismissed_recent", QJsonArray::fromStringList(dismissed) },
+                        { "view", QLatin1String(views[int(view)]) },
                         { "sort", QLatin1String(sorts[int(sort)]) },
                         { "hide_finished", hideFinished },
                         { "cover_size", QLatin1String(coverSizes[int(coverSize)]) },
@@ -172,15 +178,16 @@ QString Index::removeBook(const QString &key)
 
 bool Index::isRecent(const Book &book) const
 {
-    return !book.hidden && !book.key.isEmpty() && book.opened > 0 && book.mark != Book::Mark::Unread
+    return !book.hidden && !book.key.isEmpty() && !settings.dismissedRecent.contains(book.key)
+            && book.opened > 0 && book.mark != Book::Mark::Unread
             && (!settings.hideFinished || book.status() != Status::Finished);
 }
 
-QVector<const Book *> Index::recentBooks(const QString &currentKey,
+QVector<const Book *> Index::recentBooks(const QString &currentKey, int capacity,
                                          const std::function<bool(const Book &)> &available) const
 {
     // Rank the in-memory entries once. Probe files newest first and stop as
-    // soon as five are available, even on a shelf with thousands of books.
+    // soon as the row is full, even on a shelf with thousands of books.
     QVector<const Book *> candidates;
     for (const auto &book : books)
         if (book.key != currentKey && isRecent(book))
@@ -190,7 +197,7 @@ QVector<const Book *> Index::recentBooks(const QString &currentKey,
     };
     std::make_heap(candidates.begin(), candidates.end(), older);
     QVector<const Book *> recent;
-    while (!candidates.isEmpty() && recent.size() < 5) {
+    while (!candidates.isEmpty() && recent.size() < capacity) {
         std::pop_heap(candidates.begin(), candidates.end(), older);
         const auto *book = candidates.takeLast();
         if (available(*book))

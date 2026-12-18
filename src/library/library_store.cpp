@@ -26,7 +26,9 @@ public:
     Index snapshot;
     std::shared_ptr<Source> source;
     QString current, target, covers;
+    int capacity = 0;
     Store::Checked done;
+    QPointer<Store> owner;
     decltype(Store::recentCovers) recentCovers;
     std::shared_ptr<std::atomic_bool> cancelled;
 
@@ -35,11 +37,19 @@ public:
         if (*cancelled)
             return;
         Store::CheckedBooks keys;
+        QMap<QString, qint64> missing;
+        const auto readable = [this, &missing](const Book &book) {
+            if (*cancelled)
+                return false;
+            if (source->canRead(book))
+                return true;
+            // Do not forget a provider document just because its grant expired.
+            if (QDir::isAbsolutePath(book.key) && !QFileInfo(book.key).exists())
+                missing.insert(book.key, book.opened);
+            return false;
+        };
         if (target.isEmpty()) {
-            const auto readable = [this](const Book &book) {
-                return !*cancelled && source->canRead(book);
-            };
-            const auto books = snapshot.recentBooks(current, readable);
+            const auto books = snapshot.recentBooks(current, capacity, readable);
             for (const auto *book : books)
                 keys.append(qMakePair(book->key, QImage()));
             if (recentCovers && !keys.isEmpty() && !*cancelled)
@@ -50,14 +60,21 @@ public:
             }
         } else {
             const auto book = snapshot.books.constFind(target);
-            if (book != snapshot.books.cend() && snapshot.isRecent(*book) && source->canRead(*book))
+            if (book != snapshot.books.cend() && snapshot.isRecent(*book) && readable(*book))
                 keys.append(qMakePair(target, QImage()));
         }
         qt::invoke(
                 QCoreApplication::instance(),
-                [callback = done, keys, stop = cancelled] {
-                    if (!*stop)
-                        callback(keys);
+                [callback = done, keys, stop = cancelled, shelf = owner, missing] {
+                    if (*stop || !shelf)
+                        return;
+                    for (auto it = missing.cbegin(); it != missing.cend(); ++it) {
+                        const auto &books = shelf->index().books;
+                        const auto book = books.constFind(it.key());
+                        if (book != books.cend() && book->opened == it.value())
+                            shelf->removeFromRecent(it.key());
+                    }
+                    callback(keys);
                 },
                 Qt::QueuedConnection);
     }
@@ -96,6 +113,7 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
                 if (fixed)
                     fixed->books.remove(key);
                 dirtyBooks.insert(key, ++revision);
+                restoreRecent(key);
                 retireCover(data.removeBook(key));
             }
         }
@@ -155,18 +173,21 @@ QString Store::coverPath(const QString &name) const
     return name.isEmpty() ? QString() : coverDirectory + '/' + name;
 }
 
-void Store::checkRecentBooks(const QString &currentKey, const QString &target, Checked done)
+void Store::checkRecentBooks(const QString &currentKey, const QString &target, int capacity,
+                             Checked done)
 {
     cancelRecentBooks();
     cancelled = std::make_shared<std::atomic_bool>(false);
     auto *check = new RecentCheck;
     check->cancelled = cancelled;
+    check->owner = this;
     check->source = scanner.bookSource();
     check->snapshot = index();
     check->covers = coverDirectory;
     check->recentCovers = recentCovers;
     check->current = currentKey;
     check->target = target;
+    check->capacity = capacity;
     check->done = std::move(done);
     recentChecks.start(check);
 }
@@ -242,6 +263,7 @@ void Store::scan(bool onOpen)
         if (it->folder.isEmpty() && !QFileInfo(it->key).isFile()) {
             retireCover(it->cover);
             dirtyBooks.insert(it.key(), ++revision);
+            restoreRecent(it.key());
             it = data.books.erase(it);
             removed = true;
         } else {
@@ -285,8 +307,10 @@ void Store::removeFolder(const QString &key)
     for (const auto &cover : data.removeFolder(key, &removed))
         retireCover(cover);
     folderRevision = ++revision;
-    for (const auto &book : removed)
+    for (const auto &book : removed) {
+        restoreRecent(book);
         dirtyBooks.insert(book, revision);
+    }
     touch();
 }
 
@@ -342,6 +366,7 @@ void Store::removeBook(const QString &key)
         return;
     if (scanning())
         editedBooks.insert(key);
+    restoreRecent(key);
     retireCover(data.removeBook(key));
     touchBook(key);
 }
@@ -360,11 +385,34 @@ void Store::setMark(const QString &key, Book::Mark mark)
     touchBook(key);
 }
 
+void Store::removeFromRecent(const QString &key)
+{
+    const auto &books = index().books;
+    const auto it = books.constFind(key);
+    if (it == books.cend() || !index().isRecent(*it))
+        return;
+    data.settings.dismissedRecent.insert(key);
+    if (fixed)
+        fixed->settings.dismissedRecent.insert(key);
+    settingsRevision = ++revision;
+    saving.start();
+}
+
+void Store::restoreRecent(const QString &key)
+{
+    if (data.settings.dismissedRecent.remove(key)) {
+        if (fixed)
+            fixed->settings.dismissedRecent.remove(key);
+        settingsRevision = ++revision;
+    }
+}
+
 void Store::setOpened(const QString &key)
 {
     if (!data.books.contains(key))
         return;
     auto &book = data.books[key];
+    restoreRecent(key);
     book.opened = now();
     book.mark = Book::Mark::None;
     book.finished = false;
@@ -383,9 +431,11 @@ void Store::setProgress(const QString &key, int percent, bool finished)
 
 void Store::setSettings(const Settings &settings)
 {
+    const auto dismissed = data.settings.dismissedRecent;
     data.settings = settings;
+    data.settings.dismissedRecent = dismissed;
     if (fixed)
-        fixed->settings = settings;
+        fixed->settings = data.settings;
     settingsRevision = ++revision;
     touch(Change::Settings);
 }

@@ -5,6 +5,7 @@ The reader saves global preferences in `reader-settings.json` by default. On pac
 - Settings without a `schema` are older settings. Kobalt upgrades them atomically.
 - Recognized retired keys are converted or removed. Invalid known values use their defaults. Unknown keys are kept.
 - A file with a newer schema blocks writes until profile preparation moves it aside. See [Unusable saved data](database.md#unusable-saved-data).
+- The Library's `dismissed_recent` array holds source keys removed from Recent books, including missing local files. Opening a book again or removing it from the Library clears its key. This list does not change the stored opening time or reading progress.
 - The standalone Library saves its `library` object in `reader-settings.json` in the profile directory. On Kobo this is `.adds/kobalt/userdata/reader-settings.json`, separate from the reader settings. On hosts that use the default file, the reader and Library share it.
 - The profile writer applies only changed fields. Removing a setting removes its field.
 - Independent settings and unknown keys survive edits, also inside the `library` object. That object holds the Library view, sort and filter preferences.

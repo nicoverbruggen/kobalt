@@ -423,6 +423,7 @@ OverlayManager::Inventory Reader::overlayInventory() const
     annotationOverlays.addSelection(inventory);
     inventory.add({
             { recentPanel, Role::Popup, Removal::Controls },
+            { recentPanel ? recentPanel->confirmation() : nullptr, Role::Popup, Removal::Controls },
             { headerFooterView, Role::Popup, Removal::Controls },
             { fieldChooser, Role::Popup, Removal::Fields },
             { busyNotice, Role::BusyNotice, Removal::Reading },
@@ -747,7 +748,10 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     if (recentPanel && recentPanel->isVisible() && type == QEvent::KeyPress) {
         const auto key = static_cast<QKeyEvent *>(event)->key();
         if (key == Qt::Key_Back || key == Qt::Key_Escape) {
-            dismissRecentBooks();
+            if (recentPanel->confirmation())
+                recentPanel->cancelRemoval();
+            else
+                dismissRecentBooks();
             event->accept();
             return true;
         }
@@ -902,6 +906,11 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
         }
     }
     if (!dismissing)
+        return QWidget::eventFilter(watched, event);
+    // Let the host canvas release its mouse grab. Consume only the events
+    // it forwards into this reader, as for the original press.
+    auto *target = qobject_cast<QWidget *>(watched);
+    if (!target || (target != this && !isAncestorOf(target)))
         return QWidget::eventFilter(watched, event);
     // Consume the whole gesture so an outside tap cannot also turn a page
     // or apply the draft through the button underneath the dropdown.
@@ -1890,7 +1899,6 @@ void Reader::configureNavigation()
         }
         if (!recentPanel) {
             recentPanel = new RecentBooksPanel(this);
-            recentPanel->dismissed = [this] { dismissRecentBooks(); };
             prepareNewWidgets(recentPanel);
         }
         placeRecentBooks(true);
@@ -2258,7 +2266,7 @@ void Reader::placeRecentBooks(bool opening)
         return;
     }
     const int top = navigation->toolbarHeight();
-    const int bottom = height() - safeArea().bottom;
+    const int bottom = navigation->navigationTop();
     if (opening)
         recentPanel->present(top, bottom);
     else

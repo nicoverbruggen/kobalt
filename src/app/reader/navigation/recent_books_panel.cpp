@@ -1,16 +1,19 @@
 #include "recent_books_panel.h"
 #include "app/library/book_pages.h"
-#include "support/percentage_text.h"
 #include "support/reading_density.h"
-#include "ui/controls/buttons/cell_button.h"
-#include "ui/controls/page_heading.h"
+#include "support/strings.h"
+#include "ui/controls/labels/interface_label.h"
 #include "ui/controls/text.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
+#include "ui/dialogs/choice_modal.h"
+#include "ui/input/hold_timer.h"
+#include "ui/input/input.h"
 #include <QPainter>
 #include <QPointer>
+#include <QPushButton>
 
 namespace kobalt::reader {
 namespace chrome = ui::metrics::chrome;
@@ -18,7 +21,7 @@ namespace chrome = ui::metrics::chrome;
 namespace {
 int titleSize(int width)
 {
-    return isNarrowWidth(width, ui::density()) ? ui::textPx(22) : ui::textPx(26);
+    return isNarrowWidth(width, ui::density()) ? ui::textPx(25) : ui::textPx(30);
 }
 } // namespace
 
@@ -28,10 +31,71 @@ public:
     explicit RecentBookButton(QWidget *parent) : QPushButton(parent)
     {
         setFocusPolicy(Qt::NoFocus);
+        hold.setSingleShot(true);
+        hold.setInterval(ui::metrics::input::longPressMilliseconds);
+        connect(&hold, &QTimer::timeout, this, [this] { triggerHold(); });
         hide();
     }
 
     ReaderWindow::RecentBook book;
+    QRect cover, caption;
+    int lines = 0;
+    std::function<void()> held;
+
+private:
+    ui::HoldTimer hold;
+    QPoint origin;
+    bool consumed = false;
+
+    void triggerHold()
+    {
+        if (held && isDown() && isVisible() && isEnabled()) {
+            consumed = true;
+            setDown(false);
+            held();
+        }
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        consumed = false;
+        QPushButton::mousePressEvent(event);
+        if (isDown() && held && event->button() == Qt::LeftButton) {
+            origin = ui::mousePosition(event).toPoint();
+            hold.start(event);
+        }
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if ((ui::mousePosition(event).toPoint() - origin).manhattanLength() > ui::px(48)) {
+            hold.stop();
+            consumed = true;
+            setDown(false);
+        }
+        if (!consumed)
+            QPushButton::mouseMoveEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (hold.finish(event)
+            && (ui::mousePosition(event).toPoint() - origin).manhattanLength() <= ui::px(48))
+            triggerHold();
+        if (consumed) {
+            event->accept();
+            return;
+        }
+        QPushButton::mouseReleaseEvent(event);
+    }
+
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::Hide || event->type() == QEvent::Leave
+            || event->type() == QEvent::TouchCancel)
+            hold.stop();
+        return QPushButton::event(event);
+    }
 
 protected:
     void paintEvent(QPaintEvent *) override
@@ -40,54 +104,22 @@ protected:
         const auto paper = palette().color(isDown() ? QPalette::Midlight : QPalette::Window);
         const auto ink = palette().color(QPalette::WindowText);
         painter.fillRect(rect(), paper);
-        const int pad = qMin(int(ui::px(17)), width() / 12);
-        const int label = titleSize(parentWidget()->width());
-        const int small = qMin(label, int(ui::textPx(22)));
-        const auto font = ui::interfaceFont(label);
-        const int line = ui::interfaceLineHeight(font);
-        const int meterHeight = ui::interfaceLineHeight(ui::interfaceFont(small));
-        const int lines = qBound(1, (height() - meterHeight - 4 * pad) / (line * 2), 3);
-        const int textHeight = line * lines;
-        const int room = qMax(1, height() - meterHeight - textHeight - 4 * pad);
-        const int w = qMin(qMin(width() - 2 * pad, int(ui::px(256))), room * 2 / 3);
-        const QRect cover((width() - w) / 2, pad, w, w * 3 / 2);
         if (!book.cover.isNull()) {
             const auto scaled = book.cover.size().scaled(cover.size(), Qt::KeepAspectRatio);
             painter.setRenderHint(QPainter::SmoothPixmapTransform);
-            painter.drawImage(QRect(QPoint((width() - scaled.width()) / 2,
-                                           cover.bottom() + 1 - scaled.height()),
-                                    scaled),
+            // Keep the spine and bottom edge in place even for a narrower thumbnail.
+            painter.drawImage(QRect(cover.left(), cover.bottom() + 1 - scaled.height(),
+                                    scaled.width(), scaled.height()),
                               book.cover);
         } else {
             library::Book entry;
             entry.title = book.title;
             library::BookPages::paintPlainCover(painter, cover, entry, ink, paper);
         }
-        const int percent = qBound(0, book.finished ? 100 : book.percent, 100);
-        const QRect meter(pad, height() - pad - meterHeight, width() - 2 * pad, meterHeight);
         painter.setPen(ink);
-        painter.setFont(font);
-        const bool centered = width() > ui::px(260);
-        ui::drawWrappedInterfaceText(
-                painter, QRect(pad, cover.bottom() + 1 + pad, meter.width(), textHeight),
-                book.title, (centered ? Qt::AlignHCenter : Qt::AlignLeft) | Qt::AlignTop, lines);
-        painter.setFont(ui::interfaceFont(small));
-        const auto percentText = strings::localizedPercent(percent);
-        const int length = ui::interfaceTextWidth(percentText, painter.font());
-        ui::drawInterfaceText(painter, meter, percentText);
-        const int start = meter.left() + length + ui::px(10);
-        const int barWidth = meter.right() + 1 - start;
-        const int barHeight = ui::px(13);
-        const int edge = ui::metrics::control::border;
-        if (barWidth > 2 * edge) {
-            const QRect bar(start, meter.center().y() - barHeight / 2, barWidth, barHeight);
-            ui::paintEdges(painter, bar,
-                           ui::Edges(Qt::LeftEdge) | Qt::RightEdge | Qt::TopEdge | Qt::BottomEdge,
-                           ink);
-            painter.fillRect(bar.x() + edge, bar.y() + edge,
-                             (bar.width() - 2 * edge) * percent / 100, bar.height() - 2 * edge,
-                             ink);
-        }
+        painter.setFont(ui::brandFontForText(titleSize(parentWidget()->width()), book.title));
+        ui::drawWrappedInterfaceText(painter, caption, book.title, Qt::AlignLeft | Qt::AlignTop,
+                                     lines);
     }
 };
 
@@ -96,24 +128,19 @@ RecentBooksPanel::RecentBooksPanel(ReaderWindow *parent)
 {
     setObjectName("recentBooksPanel");
     setEdgeWidth(chrome::heavyRule);
-    heading = new ui::Panel(this);
-    heading->setDividers(Qt::BottomEdge);
-    title = new ui::PageHeading(strings::get("reader.recent_books"), heading);
-    title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    ui::setTreeLook(title, ui::looks::brand(chrome::titleText));
-    auto *dismiss = new ui::CellButton(ui::ControlIcon::Close, heading);
-    dismiss->setObjectName("recentBooksClose");
-    dismiss->setRule(Qt::LeftEdge);
-    dismiss->setAccessibleName(strings::get("reader.close_recent_books"));
-    closeButton = dismiss;
-    connect(dismiss, &QPushButton::clicked, this, [this] { dismissed(); });
     message = new ui::InterfaceLabel(this);
     message->setAlignment(Qt::AlignCenter);
     ui::setTreeLook(message, ui::looks::font(chrome::labelText));
-    int index = 0;
-    for (auto &button : buttons) {
-        button = new RecentBookButton(this);
-        button->setObjectName(QStringLiteral("recentBook%1").arg(index++));
+}
+
+void RecentBooksPanel::ensureButtons(int count)
+{
+    while (buttons.size() < count) {
+        auto *button = new RecentBookButton(this);
+        button->setObjectName(QStringLiteral("recentBook%1").arg(buttons.size()));
+        buttons.append(button);
+        if (reader->removeRecentBook)
+            button->held = [this, button] { confirmRemoval(button->book); };
         connect(button, &QPushButton::clicked, this, [this, button] {
             if (!reader->openRecentBook(button->book.key)) {
                 load();
@@ -124,6 +151,52 @@ RecentBooksPanel::RecentBooksPanel(ReaderWindow *parent)
                 choice->setEnabled(false);
         });
     }
+}
+
+void RecentBooksPanel::confirmRemoval(const ReaderWindow::RecentBook &book)
+{
+    if (prompt || book.key.isEmpty())
+        return;
+    auto *choice =
+            new ui::ChoiceModal(reader,
+                                { strings::get("reader.recent_remove_detail").arg(book.title),
+                                  strings::get("reader.recent_remove_prompt"),
+                                  {} },
+                                { strings::get("common.cancel"), "keepRecentBook" },
+                                { strings::get("reader.recent_remove"), "removeRecentBook" });
+    prompt = choice;
+    choice->setObjectName("recentBookConfirmation");
+    choice->setDimmed(true);
+    choice->setGeometry(reader->rect());
+    connect(choice->secondaryButton(), &QPushButton::clicked, this, [this] { cancelRemoval(); });
+    connect(choice->primaryButton(), &QPushButton::clicked, this, [this, key = book.key] {
+        cancelRemoval();
+        if (reader->removeRecentBook)
+            reader->removeRecentBook(key);
+        load();
+    });
+    choice->dismissed = [guard = QPointer<RecentBooksPanel>(this)] {
+        if (guard)
+            guard->cancelRemoval();
+    };
+    choice->show();
+    choice->raise();
+    choice->secondaryButton()->setFocus();
+}
+
+void RecentBooksPanel::cancelRemoval()
+{
+    if (prompt) {
+        prompt->hide();
+        prompt->deleteLater();
+        prompt.clear();
+    }
+}
+
+void RecentBooksPanel::hideEvent(QHideEvent *event)
+{
+    cancelRemoval();
+    Panel::hideEvent(event);
 }
 
 void RecentBooksPanel::present(int top, int bottom)
@@ -140,18 +213,21 @@ void RecentBooksPanel::load()
         button->hide();
         button->book = {};
     }
-    message->setText(strings::get("reader.recent_loading"));
-    message->show();
+    message->hide();
     reader->recentBookUnavailable = [guard = QPointer<RecentBooksPanel>(this)] {
         if (guard && guard->isVisible())
             guard->load();
     };
-    reader->recentBooks([guard = QPointer<RecentBooksPanel>(this)](const auto &choices) {
+    reader->recentBooks(columns, [guard = QPointer<RecentBooksPanel>(this)](const auto &choices) {
         if (!guard || !guard->isVisible())
             return;
-        guard->message->setText(strings::get("reader.recent_empty"));
-        guard->message->setVisible(choices.isEmpty());
-        for (int i = 0; i < qMin(int(choices.size()), int(guard->buttons.size())); ++i) {
+        if (choices.isEmpty()) {
+            guard->message->setText(strings::get("reader.recent_empty"));
+            guard->message->show();
+            return;
+        }
+        guard->message->hide();
+        for (int i = 0; i < qMin(int(choices.size()), guard->columns); ++i) {
             auto *button = guard->buttons[i];
             button->book = choices[i];
             button->setEnabled(true);
@@ -159,33 +235,72 @@ void RecentBooksPanel::load()
             button->show();
             button->update();
         }
+        guard->place(guard->y(), guard->bottomLimit);
     });
+    // Cached results already showed the books. Only an outstanding request needs a message.
+    if (buttons.front()->isHidden() && message->isHidden()) {
+        message->setText(strings::get("reader.recent_loading"));
+        message->show();
+    }
 }
 
 void RecentBooksPanel::place(int top, int bottom)
 {
+    bottomLimit = bottom;
+    if (prompt)
+        prompt->setGeometry(reader->rect());
     const int width = reader->width();
-    const int inset = chrome::inset;
     const int edge = chrome::heavyRule;
-    const int header = chrome::actionHeight;
-    const int side = qMin(inset / 2, width / 60);
-    const int cell = (width - 2 * side) / int(buttons.size());
-    const int pad = qMin(int(ui::px(17)), cell / 12);
-    const int cover = qMin(int(ui::px(256)), cell - 2 * pad);
-    const int line = ui::interfaceLineHeight(ui::interfaceFont(titleSize(width)));
-    const int preferred = cover * 3 / 2 + 4 * (line + pad);
-    const int body = qMax(1, qMin(preferred, bottom - top - header - edge));
-    setGeometry(0, top, width, header + body + edge);
-    heading->setGeometry(0, 0, width, header);
-    title->setGeometry(inset, 0, width - inset - chrome::cellWidth,
-                       header - int(ui::metrics::control::border));
-    closeButton->setGeometry(width - chrome::cellWidth, 0, chrome::cellWidth,
-                             header - int(ui::metrics::control::border));
-    message->setGeometry(0, header, width, body);
-    for (int i = 0; i < int(buttons.size()); ++i) {
-        const int left = side + i * (width - 2 * side) / int(buttons.size());
-        const int right = side + (i + 1) * (width - 2 * side) / int(buttons.size());
-        buttons[i]->setGeometry(left, header, right - left, body);
+    // Allow about 17 mm per cover including the gutter, independent of pixel density.
+    const int count = qMax(1, width / ui::px(204));
+    const bool reload = isVisible() && columns != count;
+    columns = count;
+    ensureButtons(count);
+    const int gap = qMin(int(ui::px(28)), width / 30);
+    const int inset = qMin(int(chrome::inset), width / 30);
+    const int titleGap = ui::px(10);
+    const int available = qMax(1, bottom - top - edge - 2 * gap - titleGap);
+    const int line = ui::interfaceLineHeight(ui::brandFont(titleSize(width)));
+    const int lines = qBound(1, available / (3 * line), 3);
+    // Size the row once, so rounding and font fallback cannot move individual covers.
+    const int column = (width - 2 * inset - (count - 1) * gap) / count;
+    const int cover =
+            qMax(1, qMin(qMin(column, int(ui::px(256))), (available - lines * line) * 2 / 3));
+    int textHeight = 0;
+    for (int i = 0; i < count; ++i) {
+        const auto &title = buttons[i]->book.title;
+        if (!title.isEmpty()) {
+            const auto font = ui::brandFontForText(titleSize(width), title);
+            const int wrapped = ui::wrappedInterfaceTextHeight(title, font, cover, lines);
+            textHeight = qMax(textHeight, qMin(wrapped, lines * ui::interfaceLineHeight(font)));
+        }
+    }
+    textHeight = textHeight ? qMin(textHeight, available / 2) : lines * line;
+    const int coverHeight = cover * 3 / 2;
+    const int titleTop = gap + coverHeight + titleGap;
+    const int preferred = titleTop + textHeight + gap * 3 / 4;
+    // Join the navigation rule rather than exposing a sliver of a line of book text.
+    const int limit = bottom - top;
+    const bool attached = limit - preferred - edge < line;
+    const int body = attached ? qMax(1, limit) : preferred;
+    setEdges(attached ? ui::Edges{} : ui::Edges{ Qt::BottomEdge });
+    setGeometry(0, top, width, body + (attached ? 0 : edge));
+    message->setGeometry(0, 0, width, body);
+    // Divide extra space evenly on wide or short screens. Keep the gaps tappable.
+    const int side = qMax(inset, (width - count * cover) / (count + 1));
+    const qreal step = count == 1 ? cover : qreal(width - 2 * side - cover) / (count - 1);
+    const int padding = (int(step) - cover) / 2;
+    for (int i = 0; i < count; ++i) {
+        const int x = side + qRound(i * step);
+        auto *button = buttons[i];
+        button->cover = QRect(padding, gap, cover, coverHeight);
+        button->caption = QRect(padding, titleTop, cover, textHeight);
+        button->lines = lines;
+        button->setGeometry(x - padding, 0, qRound((i + 1) * step) - qRound(i * step), body);
+    }
+    if (reload) {
+        cancelRemoval();
+        load();
     }
 }
 } // namespace kobalt::reader

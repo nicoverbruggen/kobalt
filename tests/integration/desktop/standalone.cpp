@@ -409,14 +409,14 @@ void DesktopTests::standaloneHistorySourceKeys()
     QVERIFY(!controller.window()->recentBooksEnabled());
     controller.enableRecentBooks(store);
     QVector<ReaderWindow::RecentBook> choices;
-    controller.window()->recentBooks([&](const auto &books) { choices = books; });
+    controller.window()->recentBooks(5, [&](const auto &books) { choices = books; });
     QTRY_COMPARE(choices.size(), 1);
     QCOMPARE(choices.first().key, QStringLiteral("content://library/first"));
     provider->granted = false;
-    controller.window()->recentBooks([&](const auto &books) { choices = books; });
+    controller.window()->recentBooks(5, [&](const auto &books) { choices = books; });
     QTRY_VERIFY(choices.isEmpty());
     provider->granted = true;
-    controller.window()->recentBooks([&](const auto &books) { choices = books; });
+    controller.window()->recentBooks(5, [&](const auto &books) { choices = books; });
     QTRY_COMPARE(choices.size(), 1);
     const auto first = choices.first().key;
     store.setMark(first, library::Book::Mark::Unread);
@@ -425,7 +425,7 @@ void DesktopTests::standaloneHistorySourceKeys()
     const auto unblock = qScopeGuard([&] { provider->resume.release(2); });
     provider->pauseAfter = 1;
     bool stale = false;
-    controller.window()->recentBooks([&](const auto &) { stale = true; });
+    controller.window()->recentBooks(5, [&](const auto &) { stale = true; });
     QTRY_COMPARE(provider->started.available(), 1);
     provider->started.acquire();
     controller.window()->cancelRecentBooks();
@@ -440,7 +440,7 @@ void DesktopTests::standaloneHistorySourceKeys()
 
     // Block the second check, after closing, and supersede it with Back.
     choices.clear();
-    controller.window()->recentBooks([&](const auto &books) { choices = books; });
+    controller.window()->recentBooks(5, [&](const auto &books) { choices = books; });
     QTRY_COMPARE(choices.size(), 1);
     provider->pauseAfter = 2;
     QSignalSpy closed(&controller, &standalone::ReaderController::closed);

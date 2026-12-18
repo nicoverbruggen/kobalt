@@ -21,13 +21,17 @@ public:
 
     const Index &index() const { return fixed ? *fixed : data; }
 
+    quint64 indexRevision() const { return revision; }
+
     QString coverPath(const QString &name) const;
     // Check the host source without blocking the menu. A single target is
     // rechecked when selected and again after the old reader has drained.
     using CheckedBooks = QVector<QPair<QString, QImage>>;
     using Checked = std::function<void(const CheckedBooks &)>;
-    void checkRecentBooks(const QString &currentKey, const QString &target, Checked done);
+    void checkRecentBooks(const QString &currentKey, const QString &target, int capacity,
+                          Checked done);
     void cancelRecentBooks();
+    void removeFromRecent(const QString &key);
     // Optional host thumbnails for the checked keys. Runs on the worker.
     std::function<void(CheckedBooks &, const std::atomic_bool &)> recentCovers;
 
@@ -90,6 +94,7 @@ private:
     void touchBook(const QString &key, Change change = Change::Books);
     void touch(Change change = Change::Books);
     void queueSave();
+    void restoreRecent(const QString &key);
     void retireCover(const QString &name);
 };
 

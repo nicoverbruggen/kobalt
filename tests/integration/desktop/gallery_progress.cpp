@@ -1,3 +1,4 @@
+#include <QScopeGuard>
 #include "suite.h"
 
 #include "fixture.h"
@@ -89,20 +90,115 @@ void ScreenshotTests::recentBooks()
     }
     QVERIFY(capture(fixture, name + "-recent-books"));
     QVERIFY(fixture.press("readingMenuRecentBooks"));
-    QTRY_VERIFY(fixture.visible("recentBook4"));
+    const int count = preset == 3 ? 3 : preset == 1 ? 5 : preset == 2 ? 6 : 7;
+    const auto last = QStringLiteral("recentBook%1").arg(count - 1).toLatin1();
+    QTRY_VERIFY(fixture.visible(last.constData()));
     auto *drawer = fixture.widget("recentBooksPanel");
     QCOMPARE(drawer->y(), fixture.widget("readingMenuControlsTop")->height());
-    QVERIFY(drawer->geometry().bottom() < fixture.window.readerWindow()->height());
+    QVERIFY(drawer->geometry().bottom() < fixture.widget("bottomNavigation")->y());
+    QCOMPARE(recent->accessibleName(), strings::get("reader.close_recent_books"));
+    auto *first = fixture.widget("recentBook0");
+    QCOMPARE(first->y(), 0);
+    QVERIFY(drawer->height() - first->height() <= int(ui::metrics::chrome::heavyRule));
+    QCOMPARE(drawer->findChildren<QPushButton *>().size(), count);
     QVERIFY(capture(fixture, name + "-recent-books-open"));
-    QVERIFY(fixture.press("recentBooksClose"));
+    const auto holdFirst = [&] {
+        auto *button = fixture.widget("recentBook0");
+        QTest::mousePress(button, Qt::LeftButton);
+        QTRY_VERIFY(fixture.visible("recentBookConfirmation"));
+        QTest::mouseRelease(button, Qt::LeftButton);
+        QCOMPARE(opened.count(), 1);
+    };
+    holdFirst();
+    QVERIFY(capture(fixture, name + "-recent-books-remove"));
+    QVERIFY(fixture.press("keepRecentBook"));
+    QVERIFY(fixture.visible(last.constData()));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    const auto title = fixture.widget("recentBook0")->accessibleName();
+    holdFirst();
+    QVERIFY(fixture.press("removeRecentBook"));
+    QTRY_VERIFY(fixture.visible(last.constData()) && first->accessibleName() != title);
+    QCOMPARE(opened.count(), 1);
+    // Tapping outside dismisses the drawer without activating the underlying action.
+    QVERIFY(fixture.press("readingMenuSearchOpen"));
     QTRY_VERIFY(!drawer->isVisible());
+    QCOMPARE(recent->accessibleName(), strings::get("reader.recent_books"));
     QVERIFY(recent->isVisible());
     QVERIFY(fixture.press("readingMenuRecentBooks"));
-    QTRY_VERIFY(fixture.visible("recentBook4"));
+    QTRY_VERIFY(fixture.visible(last.constData()));
+    QVERIFY(first->accessibleName() != title);
     const auto position = fixture.state().value("position");
     fixture.window.readerWindow()->pageButton(1);
     QCOMPARE(fixture.state().value("position"), position);
     QVERIFY(fixture.press("readingMenuRecentBooks"));
     QTRY_VERIFY(!drawer->isVisible());
     QVERIFY(recent->isVisible());
+
+    // The usual gallery covers all have the same proportions. Check actual ink with
+    // narrower and wider images as well, including large text and landscape.
+    auto *reader = fixture.window.readerWindow();
+    const auto libraryBooks = reader->recentBooks;
+    reader->recentBooks = [](int capacity, ReaderWindow::RecentBooksReady ready) {
+        QVector<ReaderWindow::RecentBook> books;
+        for (int i = 0; i < capacity; ++i) {
+            const int w = 90 + 30 * i;
+            QImage cover(w, 240, QImage::Format_RGB32);
+            cover.fill(Qt::red);
+            books.append({ QString::number(w), QStringLiteral("Ink"), cover });
+        }
+        ready(books);
+    };
+    QVERIFY(fixture.press("readingMenuRecentBooks"));
+    QTRY_VERIFY(fixture.visible(last.constData()));
+    int baseline = -1;
+    for (int i = 0; i < count; ++i) {
+        auto *button = drawer->findChild<QPushButton *>(QString("recentBook%1").arg(i));
+        QVERIFY(button);
+        const auto image = button->grab().toImage();
+        QRect cover;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                if (image.pixel(x, y) == qRgb(255, 0, 0))
+                    cover |= QRect(x, y, 1, 1);
+        QVERIFY(!cover.isEmpty());
+        if (!i)
+            baseline = cover.bottom();
+        QCOMPARE(cover.bottom(), baseline);
+        const auto title =
+                returnInkBounds(image, image.rect().adjusted(0, baseline + 1, 0, 0), dark);
+        QVERIFY(!title.isEmpty());
+        QVERIFY(qAbs(title.left() - cover.left()) <= ui::px(4));
+    }
+    QTest::keyClick(drawer, Qt::Key_Escape);
+    QTRY_VERIFY(!drawer->isVisible());
+    reader->recentBooks = libraryBooks;
+
+    // Exercise a wider row with the real library, including a change of capacity.
+    if (preset == 1 && !dark && !largeTextVariant()) {
+        const auto restore = qScopeGuard([ppi = ui::density()] { ui::setDensity(ppi); });
+        ui::setDensity(227);
+        for (const auto size : { QSize(1404, 1872), QSize(1872, 1404) }) {
+            reader->resize(size);
+            QCOMPARE(reader->size(), size);
+            QTRY_VERIFY_WITH_TIMEOUT(reader->canReload(), 10000);
+            if (!drawer->isVisible())
+                QTest::mouseClick(recent, Qt::LeftButton);
+            const int expected = size.width() == 1404 ? 9 : 12;
+            const auto visible = [&] {
+                int n = 0;
+                for (auto *button : drawer->findChildren<QPushButton *>())
+                    if (button->isVisible())
+                        ++n;
+                return n;
+            };
+            QTRY_COMPARE(visible(), expected);
+            QCOMPARE(drawer->width(), size.width());
+            const auto output = qEnvironmentVariable("KOBALT_TEST_CAPTURE_DIR");
+            if (!output.isEmpty()) {
+                QVERIFY(QDir().mkpath(output));
+                QVERIFY(drawer->grab().save(output + QString("/recent-%1.png").arg(expected)));
+            }
+        }
+        QTest::keyClick(drawer, Qt::Key_Escape);
+    }
 }

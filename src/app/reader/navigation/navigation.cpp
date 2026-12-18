@@ -78,6 +78,12 @@ public:
     {
         setCheckable(true);
         setProperty("themed_icon", true);
+        setAccessibleName(strings::get("reader.recent_books"));
+        setToolTip(accessibleName());
+        connect(this, &QPushButton::toggled, this, [this](bool open) {
+            setAccessibleName(open ? strings::get("reader.close_recent_books")
+                                   : strings::get("reader.recent_books"));
+        });
     }
 
 private:
@@ -194,8 +200,6 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
     rules->lower();
     recent = new RecentBooksButton(toolbar);
     recent->setObjectName("readingMenuRecentBooks");
-    recent->setAccessibleName(strings::get("reader.recent_books"));
-    recent->setToolTip(recent->accessibleName());
     recent->hide();
     buildZenToolbar();
     sessionLook = ui::ownLook(session);

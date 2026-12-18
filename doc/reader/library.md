@@ -4,11 +4,15 @@ The library is the starting screen on Android and in the desktop app.
 
 ## Recent books
 
-Turn on **Recent books** in Settings > Controls > Reading Menu. This option is off by default. Tap the books button beside Library to see up to five covers, titles and reading percentages. Tap a cover to resume that book. Tap the button again, tap outside the panel or use the close button to dismiss it.
+Turn on **Recent books** in Settings > Controls > Reading Menu. This option is off by default. Tap the books button beside Library to see the covers and titles of your recent books. The panel shows as many books as fit in one row. Wider screens show more books. Tap a cover to resume that book. To close the panel, tap the books button again or tap outside the panel.
 
-The panel lists the most recently opened books in the active Library, newest first. It skips the current book, hidden books, books marked unread and books you have never opened. Hide finished books applies here too. Turning off the shortcut leaves the Library’s reading history intact.
+While the current book stays open, Kobalt keeps the recent titles and covers in memory. It refreshes the list after a Library change or a removal. Kobalt checks document provider access each time you open the panel.
 
-The Library checks files in the background, newest first, until it finds five readable books or runs out of candidates. A missing file, a directory or an unavailable document makes room for an older book. On Android the check uses the document provider even if the cached copy still exists.
+Press and hold a cover and choose **Remove** to remove a book from Recent books. This does not delete the file, change the Library order or reset your reading position. Opening the book again adds it back.
+
+When you use Kobalt’s Library, the panel lists the most recently opened books in that Library, newest first. It skips the current book, hidden books, books marked unread and books you have never opened. Hide finished books applies here too. Turning off the shortcut leaves the Library’s reading history intact.
+
+The Library checks files in the background, newest first, until the row is full or it runs out of candidates. A missing file, a directory or an unavailable document makes room for an older book. A missing local file leaves Recent books until you open it again. A document that temporarily loses access can return when access is restored. On Android the check uses the document provider even if the cached copy still exists.
 
 On Kobo in Standalone Mode, Recent books uses the grid cover from My Books when Nickel has imported the same file and cached a thumbnail. Otherwise it uses the cover in Kobalt’s Library. If neither cover is available, the panel shows the title on a plain cover.
 

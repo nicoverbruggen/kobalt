@@ -1,0 +1,67 @@
+#pragma once
+#include <stdint.h>
+
+// Experimental. This interface is under development and can change.
+// Please wait for an announcement before building providers.
+// Native code runs with Nickel's privileges.
+
+typedef void (*KobaltMemberSink)(void *receiver, const char *bytes, uint32_t size);
+
+// Kobalt owns this table for the life of the process. readMember delivers
+// borrowed chunks synchronously. Discard all chunks if it returns zero.
+struct KobaltBookHost
+{
+    uint32_t qtMajor;
+    void (*reportFailure)(const char *stage);
+    int (*readMember)(const char *path, const char *name, void *receiver, KobaltMemberSink sink);
+};
+
+// Optional metadata match before opening. All strings are borrowed UTF-8.
+// Return zero to let the next provider try. Do not open the book here.
+struct KobaltBookMetadata
+{
+    const char *path;
+    const char *identity;
+    const char *mediaType;
+};
+
+typedef int KobaltBookMatch(const struct KobaltBookMetadata *book);
+
+// Borrowed for one authorized open. Strings are UTF-8. Only Nickel supplies
+// the native volume and optional opening context.
+struct KobaltBookRequest
+{
+    const char *path;
+    const char *identity;
+    const void *volume;
+    const void *openingContext;
+};
+
+// Supply either a resource archive or a loopback endpoint.
+// Kobalt zeroes the output and calls close once after a successful open.
+// The provider cleans up any allocations if open fails.
+struct KobaltBookSource
+{
+    void *context;
+    void (*close)(void *context);
+
+    // Archive. Each successful request transfers a QNetworkReply of the host Qt ABI.
+    void *(*request)(void *context, const char *name);
+    int (*plainImage)(void *context, const char *name); // Optional.
+
+    // Loopback endpoint.
+    uint16_t port;
+    int (*active)(void *context);
+};
+
+struct KobaltBookProvider
+{
+    const char *id;
+    uint32_t qtMajor;
+    int (*available)(void);
+    int (*open)(const struct KobaltBookRequest *request, struct KobaltBookSource *source);
+};
+
+// The C entry point returns a static provider or null.
+// Book callbacks run on Nickel's GUI thread.
+typedef const struct KobaltBookProvider *KobaltBookEntry(const struct KobaltBookHost *host);

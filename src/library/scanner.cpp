@@ -1,4 +1,5 @@
 #include "scanner.h"
+#include "publication/book_provider.h"
 #if QT_VERSION >= QT_VERSION_CHECK(5, 4, 0)
 #  include <QStorageInfo>
 #endif
@@ -33,9 +34,7 @@ private:
 
 bool isBookName(const QString &name)
 {
-    return !name.startsWith('.')
-            && (name.endsWith(QLatin1String(".epub"), Qt::CaseInsensitive)
-                || name.endsWith(QLatin1String(".epub3"), Qt::CaseInsensitive));
+    return !name.startsWith('.') && BookProviders::builtIn().resolve({ name });
 }
 
 QString saveCover(const QString &directory, const QImage &cover)

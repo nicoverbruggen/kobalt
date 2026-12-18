@@ -1,4 +1,5 @@
 add_library(kobalt_publication STATIC
+    book_provider.cpp
     image_policy.cpp
     local_resources.cpp
     native_resources.cpp

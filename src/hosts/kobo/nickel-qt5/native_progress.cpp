@@ -80,11 +80,11 @@ struct Api
             symbol<decltype(sendBookmark)>("_ZN19BookmarkSyncManager12sendBookmarkERK6Volume");
     // The size check validates Volume, but exports do not validate the
     // inspected calling conventions on a different firmware build.
-    bool archiveAvailable = native::publicationSource().available();
+    bool initializedOnGuiThread = native::onPublicationThread();
 
     bool ready() const
     {
-        return archiveAvailable
+        return initializedOnGuiThread
                 && QMetaType::sizeOf(QMetaType::type("Volume")) == int(sizeof(Volume)) && get
                 && values && device && dbName && tolino && connection && bookmark && status
                 && firstTime && percent && update && refresh && begin && end && manager

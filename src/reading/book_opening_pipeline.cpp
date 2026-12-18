@@ -1,6 +1,7 @@
 #include "reader_session.h"
 #include "background_diagnostic.h"
 #include "opening_job.h"
+#include "publication/book_provider.h"
 #include "reader_query.h"
 #include "rendering_mode.h"
 #include "engine/engine_activity.h"
@@ -138,31 +139,24 @@ ReaderFrame capture(Engine &engine, const PositionCodec &positions, bool neighbo
 }
 
 void ReaderSession::inspectStandalone(
-        const QString &path, std::shared_ptr<SourceLease> lease,
+        const BookProvider &provider, BookRequest request, std::shared_ptr<SourceLease> lease,
         std::function<void(std::shared_ptr<const InspectedSource>)> done)
 {
-    EngineScheduler::enqueue([path, lease, done = std::move(done)] {
-        EngineJob activity;
-        if (lease->revoked())
-            return;
-        auto source = std::make_shared<InspectedSource>();
-        source->leaseGeneration = lease->generation();
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            reportDescriptorExhaustion("book-open");
-            source.reset();
-        } else {
-            const QFileInfo info(file);
-            source->path = path;
-            source->modified = info.lastModified();
-            source->size = info.size();
-            if (!source->publication.inspect(file, nullptr))
-                source.reset();
-        }
-        file.close();
-        if (!lease->revoked())
-            done(std::move(source));
-    });
+    EngineScheduler::enqueue(
+            [provider, request = std::move(request), lease, done = std::move(done)] {
+                EngineJob activity;
+                if (lease->revoked())
+                    return;
+                auto source = std::make_shared<InspectedSource>();
+                source->leaseGeneration = lease->generation();
+                auto endpoint = provider.open(request, source.get(), nullptr);
+                if (endpoint)
+                    source->resources = endpoint->resources(lease);
+                if (!source->resources)
+                    source.reset();
+                if (!lease->revoked())
+                    done(std::move(source));
+            });
 }
 
 void ReaderSession::BookOpeningPipeline::open(OpenRequest request,

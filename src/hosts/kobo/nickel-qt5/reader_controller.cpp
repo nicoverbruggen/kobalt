@@ -8,6 +8,7 @@
 #include "hosts/kobo/common/native_tile_cover.h"
 #include "hosts/kobo/common/startup_recovery.h"
 #include "hosts/kobo/common/book_menu.h"
+#include "hosts/kobo/common/provider_loader.h"
 #include "opening_context.h"
 #include "touch_input.h"
 #include "sleep_wifi.h"
@@ -602,12 +603,13 @@ int initialize()
     nativeInitializationFinished = [startup] {
         kobalt::qt::later(0, startup, [startup] { startup->attempt(false); });
     };
+    const auto &providers = kobalt::native::loadBookProviders(QStringLiteral(KOBALT_CONFIG_DIR));
     // Keep Kobalt in book menus until the Standalone Mode tab is registered.
     kobalt::configureBookMenu(
             [] {
                 return !kobalt::standalone::enabled() && readerAvailable() && bool(beginOpening);
             },
-            alternativeEnabled);
+            alternativeEnabled, providers);
     startup->start();
 #ifdef KOBALT_PACKAGE_READER
     // The bootstrap can now leave recovery to the core, even if the reader

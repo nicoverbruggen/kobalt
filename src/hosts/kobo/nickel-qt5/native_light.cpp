@@ -53,12 +53,13 @@ struct Api
     // timer, and a 104-byte BrightnessEventFilter. Qt5 exposes no metatype
     // size check for these classes.
     static constexpr size_t lightBytes = 32, gestureBytes = 104;
-    bool archiveAvailable = native::publicationSource().available();
+    bool initializedOnGuiThread = native::onPublicationThread();
 
     bool gestureValid() const
     {
-        return archiveAvailable && device && supports && constructLight && brightness && maximum
-                && setBrightness && cancelBrightnessChanging && constructGesture && finishGesture;
+        return initializedOnGuiThread && device && supports && constructLight && brightness
+                && maximum && setBrightness && cancelBrightnessChanging && constructGesture
+                && finishGesture;
     }
 
     bool valid() const { return gestureValid(); }

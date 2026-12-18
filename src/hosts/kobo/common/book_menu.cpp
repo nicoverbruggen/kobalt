@@ -1,7 +1,7 @@
 #include "app/reader/panels/choice.h"
 #include "book_menu.h"
 #include "native_symbol.h"
-#include "book_protection.h"
+#include "book_access.h"
 #include "local_book_path.h"
 #include "publication/publication.h"
 #include "support/strings.h"
@@ -11,8 +11,6 @@
 #include <QLabel>
 #include <QWidgetAction>
 #include <QFile>
-#include <QSqlDatabase>
-#include <QSqlQuery>
 #include <QFileInfo>
 #include <QDateTime>
 #include <QHash>
@@ -52,6 +50,7 @@ QHash<QString, NativeBook> nativeBooks;
 struct MenuCallbacks
 {
     std::function<bool()> ready, defaultReader;
+    const BookProviders *providers = &BookProviders::builtIn();
 };
 
 MenuCallbacks &menuCallbacks()
@@ -137,13 +136,16 @@ bool readerBookFormatSupported(const void *volume)
     if (!values)
         return false;
     const auto mime = values(volume).value("MimeType").toString();
-    return (mime == "application/epub+zip" || mime == "application/x-kobo-epub+zip")
-            && !bookIdentity(volume).endsWith(QLatin1String(".txt.epub"), Qt::CaseInsensitive);
+    const auto id = bookIdentity(volume);
+    return !mime.isEmpty() && !id.endsWith(QLatin1String(".txt.epub"), Qt::CaseInsensitive)
+            && menuCallbacks().providers->resolve({ id, id, mime });
 }
 
 static ReaderBookRoute bookRoute(const void *volume, QString *identity, QString *path,
-                                 bool inspectPublication)
+                                 bool inspectPublication, const BookProvider **provider)
 {
+    if (provider)
+        *provider = nullptr;
     using Route = ReaderBookRoute;
     if (!readerBookFormatSupported(volume))
         return Route::Unsupported;
@@ -178,23 +180,13 @@ static ReaderBookRoute bookRoute(const void *volume, QString *identity, QString 
     }
     if (path)
         *path = filename;
-    static const auto device = symbol<void *(*)()>("_ZN6Device16getCurrentDeviceEv");
-    static const auto dbName = symbol<const QString &(*)(const void *)>("_ZNK6Device9getDbNameEv");
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    static const auto connection =
-            symbol<QSqlDatabase (*)(QString, bool)>("_ZN15DatabaseAdapter12dbConnectionE7QStringb");
-#else
-    static const auto connection = symbol<QSqlDatabase (*)(const QString &, bool)>(
-            "_ZN15DatabaseAdapter12dbConnectionERK7QStringb");
-#endif
-    const auto current = device ? device() : nullptr;
-    const auto database =
-            current && dbName && connection ? connection(dbName(current), false) : QSqlDatabase();
-    const auto protection = bookProtection(database, id);
-    if (protection == BookProtection::Unavailable)
-        return Route::Unsupported;
-    if (protection != BookProtection::None)
-        return Route::Protected;
+    BookRequest request{ filename, id, fields.value("MimeType").toString() };
+    const auto route = nickel::classifyBookAccess(id, request.access);
+    if (route != Route::Direct)
+        return route;
+    const auto *selected = menuCallbacks().providers->resolve(request);
+    if (!selected)
+        return request.access == BookAccess::Native ? Route::Protected : Route::Unsupported;
     const QFileInfo fileInfo(filename);
     const auto cached = nativeBooks.constFind(id);
     if (cached != nativeBooks.constEnd()) {
@@ -221,22 +213,27 @@ static ReaderBookRoute bookRoute(const void *volume, QString *identity, QString 
         }
         return Route::Failed;
     }
+    if (provider)
+        *provider = selected;
     return Route::Direct;
 }
 
-ReaderBookRoute readerBookRoute(const void *volume, QString *identity, QString *path)
+ReaderBookRoute readerBookRoute(const void *volume, QString *identity, QString *path,
+                                const BookProvider **provider)
 {
-    return bookRoute(volume, identity, path, true);
+    return bookRoute(volume, identity, path, true, provider);
 }
 
 ReaderBookRoute readerBookCandidateRoute(const void *volume, QString *identity, QString *path)
 {
-    return bookRoute(volume, identity, path, false);
+    return bookRoute(volume, identity, path, false, nullptr);
 }
 
-void configureBookMenu(std::function<bool()> available, std::function<bool()> preferred)
+void configureBookMenu(std::function<bool()> available, std::function<bool()> preferred,
+                       const BookProviders &providers)
 {
     auto &callbacks = menuCallbacks();
+    callbacks.providers = &providers;
     callbacks.ready = std::move(available);
     callbacks.defaultReader = std::move(preferred);
     static auto *lifetime = new ChoiceLifetime(qApp);

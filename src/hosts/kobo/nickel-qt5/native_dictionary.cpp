@@ -109,11 +109,11 @@ struct Api
             symbol<decltype(definition)>("_ZN18DictionaryProvider13getDefinitionERK7QString");
     // Firmware 4.46.23836 uses a one-pointer Dictionary and a 28-byte
     // DictionaryProvider. Qt5 exposes no metatype size check for either.
-    bool archiveAvailable = native::publicationSource().available();
+    bool initializedOnGuiThread = native::onPublicationThread();
 
     bool ready() const
     {
-        return archiveAvailable
+        return initializedOnGuiThread
                 && QMetaType::sizeOf(QMetaType::type("Volume")) == int(sizeof(Volume)) && all
                 && suffix && path && custom && select && volume && values && device && dbName
                 && settings && choose && parser && active && initialize && equal && valid

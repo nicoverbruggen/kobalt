@@ -10,6 +10,7 @@
 #include "hosts/kobo/common/standby_diagnostics.h"
 #include "hosts/kobo/common/startup_recovery.h"
 #include "hosts/kobo/common/book_menu.h"
+#include "hosts/kobo/common/provider_loader.h"
 #include "storage/reader_storage.h"
 #include "storage/preview_store.h"
 #include "hosts/kobo/common/native_lifecycle.h"
@@ -648,12 +649,13 @@ int initialize()
     nativeInitializationFinished = [startup] {
         kobalt::qt::later(0, startup, [startup] { startup->attempt(false); });
     };
+    const auto &providers = kobalt::native::loadBookProviders(QStringLiteral(KOBALT_CONFIG_DIR));
     // Keep Kobalt in book menus until the Standalone Mode tab is registered.
     kobalt::configureBookMenu(
             [] {
                 return !kobalt::standalone::enabled() && readerAvailable() && bool(beginOpening);
             },
-            alternativeEnabled);
+            alternativeEnabled, providers);
     environment().assetsChanged = updatePrerendering;
     startup->start();
 #ifdef KOBALT_PACKAGE_READER

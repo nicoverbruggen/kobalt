@@ -97,6 +97,17 @@ function(kobalt_regressions group)
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Sql)
             target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}" "${source}")
             set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC ON ENABLE_EXPORTS ON)
+        elseif(check STREQUAL "providers")
+            add_library(kobalt-provider-fixture MODULE "${KOBALT_ROOT}/tests/unit/hosts/kobo/provider_fixture.cpp")
+            add_library(kobalt-provider-unrelated MODULE "${KOBALT_ROOT}/tests/unit/hosts/kobo/provider_fixture.cpp")
+            target_compile_definitions(kobalt-provider-unrelated PRIVATE NO_REGISTRATION)
+            foreach(module kobalt-provider-fixture kobalt-provider-unrelated)
+                target_include_directories(${module} PRIVATE "${source}")
+                add_dependencies(kobalt-${name}-tests ${module})
+            endforeach()
+            target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/tests/unit/publication")
+            target_sources(kobalt-${name}-tests PRIVATE "${source}/hosts/kobo/common/provider_loader.cpp")
+            target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Network Qt6::Gui)
         elseif(check STREQUAL "nickel_book_menu")
             target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/src/hosts/kobo/common/book_menu.cpp")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Widgets Qt6::Sql)
@@ -203,6 +214,9 @@ function(kobalt_regressions group)
             set(arguments "--regression;$<TARGET_FILE:kobalt-${name}-tests>")
             set(executable "$<TARGET_FILE:kobalt-desktop-tests>")
         endif()
+        if(check STREQUAL "providers")
+            set(arguments "$<TARGET_FILE:kobalt-provider-fixture>;$<TARGET_FILE:kobalt-provider-unrelated>")
+        endif()
         if(check STREQUAL "system_fonts")
             set(arguments "${KOBALT_ASSETS}/fonts/ebook-supplemental/NV_Bitter-Regular.ttf")
         endif()
@@ -270,7 +284,7 @@ kobalt_regressions(platform
     assets/font_sources assets/system_fonts
     hosts/kobo/nickel_dictionary_selection hosts/kobo/nickel_reading_pace_cache hosts/kobo/nickel_save_trace
     hosts/kobo/nickel_account hosts/kobo/nickel_authorization hosts/kobo/nickel_session_calls
-    hosts/kobo/nickel_session_volume hosts/kobo/nickel_book_menu hosts/kobo/nickel_font_scale
+    hosts/kobo/providers hosts/kobo/nickel_session_volume hosts/kobo/nickel_book_menu hosts/kobo/nickel_font_scale
     hosts/kobo/native_progress hosts/kobo/native_sync_network hosts/kobo/native_dialog_overlay
     hosts/kobo/native_lifecycle hosts/kobo/standby_input hosts/kobo/standby_diagnostics hosts/kobo/battery_tracker
     hosts/kobo/usb_removal hosts/kobo/page_transition_native hosts/kobo/page_animation)

@@ -1,4 +1,5 @@
 #pragma once
+#include "publication/book_provider.h"
 #include <QString>
 #include <functional>
 class QMenu;
@@ -10,13 +11,14 @@ bool readerBookFormatSupported(const void *volume);
 bool isKoboCloudBook(const void *volume);
 enum class ReaderBookRoute { Unsupported, Direct, Protected, Failed, Remembered };
 ReaderBookRoute readerBookRoute(const void *volume, QString *identity = nullptr,
-                                QString *path = nullptr);
+                                QString *path = nullptr, const BookProvider **provider = nullptr);
 // Check the format and local path without opening the EPUB. The accepted
 // opening performs full inspection after its loading view has painted.
 ReaderBookRoute readerBookCandidateRoute(const void *volume, QString *identity = nullptr,
                                          QString *path = nullptr);
 void rememberNativeBook(const QString &identity, const QString &path, bool protectedBook);
-void configureBookMenu(std::function<bool()> available, std::function<bool()> preferred);
+void configureBookMenu(std::function<bool()> available, std::function<bool()> preferred,
+                       const BookProviders &providers = BookProviders::builtIn());
 void chooseKobaltForOpening(const QString &identity);
 bool readerChoice(const void *volume, bool preferred);
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)

@@ -65,7 +65,7 @@ NativeOpening::~NativeOpening() = default;
 
 bool NativeOpening::available()
 {
-    return native::publicationSource().available() && api().valid();
+    return native::onPublicationThread() && api().valid();
 }
 
 bool NativeOpening::retain(const void *volume, const void *context)

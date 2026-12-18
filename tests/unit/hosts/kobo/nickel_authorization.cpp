@@ -1,5 +1,4 @@
 #include "hosts/kobo/common/native_authorization.h"
-#include "hosts/kobo/common/publication_source.h"
 #include "hosts/kobo/nickel-qt5/native_types.h"
 #include "tests/pewter/database_formats.h"
 #include "check.h"
@@ -153,14 +152,6 @@ bool OverDriveWorkflowManager::openBook(const Volume &volume)
 {
     return volume.book && volume.book->loanOpens;
 }
-
-namespace kobalt::native {
-const PublicationSource &publicationSource()
-{
-    static const PublicationSource source{ [] { return true; }, nullptr };
-    return source;
-}
-} // namespace kobalt::native
 
 namespace {
 using kobalt::NativeAuthorization;

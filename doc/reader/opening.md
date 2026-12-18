@@ -101,7 +101,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 - In integrated mode Kobalt prepares its reader controls when Nickel and the verified assets are ready. In Standalone Mode the Library prepares them. A cold book launch from PocketBook Home or Android Open With prepares the controls during the loading screen, after its first paint. Preparation also applies the reader theme. The reader keeps those colors when the book uses the same theme. During the loading screen, the reader attaches the panels and binds them to the book before showing the first page. When returning to the Library or Nickel, Kobalt prepares replacements for panels that were destroyed with the book.
 
 - After Nickel starts, Kobalt prepares the last book on the engine worker while Home is visible.
-  - It prepares only plain EPUBs still on the device. The worker can restore the parsed book from disk. A tap during preparation cancels it. Once preparation finishes, Kobalt keeps the parsed document in memory, as it does after a normal close.
+  - It prepares only plain EPUBs still on the device. Books opened through an experimental native provider skip preloading and the parsed-book disk cache. The worker can restore the parsed book from disk. A tap during preparation cancels it. Once preparation finishes, Kobalt keeps the parsed document in memory, as it does after a normal close.
   - Tapping a book that Kobalt has already prepared shows the logo and skips the cover lookup. This also applies when reopening the book kept after a normal close. Kobalt checks authorization, opens a fresh source through Nickel and reads the current progress and settings before it builds the reader window.
   - For a matching book, the loading controls appear if opening takes longer than 600 ms. The `book-preload-start`, `book-preload-end` and `book-preload-cancelled` events record the background preparation.
 
@@ -112,8 +112,10 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - The cache holds at most 128 MiB and removes the oldest books first. With less than 256 MiB free on user storage, books open and close without it.
   - A failed write to the cache leaves that entry unused and does not interrupt reading.
 
+- The Library and reader use the built-in EPUB provider for ordinary EPUB and KEPUB files. A file with no matching provider stays with Nickel when Nickel initiated the opening. The standalone reader reports an unsupported format. Kobalt checks which providers are eligible before it asks them to match the path, book ID and media type. The first match wins. If the selected provider fails to open a book, Kobalt reports the opening failure without trying another provider.
+
 - Protected-book routing checks Adobe and LCP flags, Kobo key-record presence, and Tolino protection metadata on both firmware brands.
-  - Adobe DRM, Kobo DRM, Tolino encryption and unknown protection flags stay in the built-in reader. A watermark alone does not exclude a book. Protection queries read classifications and record presence, never key values. A metadata query failure keeps the built-in reader active.
+  - By default, Adobe DRM, Kobo DRM, Tolino encryption and unknown protection flags stay in the built-in reader. A watermark alone does not exclude a book. Protection queries read classifications and record presence, never key values. A metadata query failure keeps the built-in reader active.
 
 
 - EPUB 2 books can use DTBook XML for chapters. Blaze reads headings, paragraphs and links, including NCX links to a passage inside a chapter. This covers text reading only.

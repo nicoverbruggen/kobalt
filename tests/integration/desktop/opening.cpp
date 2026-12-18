@@ -91,6 +91,12 @@ void DesktopTests::standaloneInspection()
     QCOMPARE(corrupt.write("{"), 1);
     corrupt.close();
     const QSize size(600, 800);
+    controller.open(directory.filePath("unknown.xyz"), size);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.takeFirst().first().toString(),
+             QStringLiteral("Kobalt can't open this file format."));
+    QCOMPARE(inspections.load(), 0);
     for (int attempt = 0; attempt < 3; ++attempt) {
         if (attempt == 1) {
             QFile malformed(path);

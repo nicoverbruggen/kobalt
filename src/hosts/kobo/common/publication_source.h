@@ -1,19 +1,11 @@
 #pragma once
-#include "publication/publication_endpoint.h"
-#include <QString>
-#include <memory>
+#include <QCoreApplication>
+#include <QThread>
 
 namespace kobalt::native {
-// Nickel composition only. Native arguments are borrowed for the synchronous
-// factory call; each implementation retains the native objects it needs.
-struct PublicationSource
+// Nickel objects may only be accessed on the GUI thread.
+inline bool onPublicationThread()
 {
-    bool (*available)();
-    std::unique_ptr<PublicationEndpoint> (*open)(const void *volume, const void *keys,
-                                                 const QString &path, const QString &identity,
-                                                 QString *error);
-};
-
-const PublicationSource &plainPublicationSource();
-const PublicationSource &publicationSource();
+    return qApp && QThread::currentThread() == qApp->thread();
+}
 } // namespace kobalt::native

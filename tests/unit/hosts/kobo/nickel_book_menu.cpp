@@ -105,6 +105,14 @@ QString nativeVolumePath(const void *)
     return cloudPath;
 }
 #endif
+static bool tolino = false;
+bool isTolino(const void *) NICKEL_SYMBOL("_ZNK6Device8isTolinoEv");
+
+bool isTolino(const void *)
+{
+    return tolino;
+}
+
 void *device() NICKEL_SYMBOL("_ZN6Device16getCurrentDeviceEv");
 
 void *device()
@@ -352,7 +360,41 @@ int main(int argc, char **argv)
         require(metadata() == Protection::Kobo, "key presence is sufficient without reading keys");
         require(kobalt::readerBookRoute(&fields) == kobalt::ReaderBookRoute::Protected,
                 "keys keep OSS books native");
+        bool ready = true;
+        int matches = 0;
+        kobalt::BookProviders providers;
+        require(providers.add({ "test.native", kobalt::BookAccess::Native,
+                                [&](const auto &request) {
+                                    ++matches;
+                                    return ready && request.path == path
+                                            && request.identity == identity
+                                            && request.mediaType
+                                            == fields.value("MimeType").toString()
+                                            && !request.volume && !request.openingContext;
+                                },
+                                [](const auto &, auto *, auto *) { return nullptr; } }),
+                "registered native provider");
+        kobalt::configureBookMenu({}, {}, providers);
+        const kobalt::BookProvider *selected = nullptr;
+        require(kobalt::readerBookCandidateRoute(&fields) == Route::Direct
+                        && kobalt::readerBookRoute(&fields, nullptr, nullptr, &selected)
+                                == Route::Direct
+                        && selected && selected->id == "test.native",
+                "available provider selected for this opening");
+        require(matches == 2, "candidate and final route each ask once");
+        tolino = true;
+        require(kobalt::readerBookRoute(&fields, nullptr, nullptr, &selected) == Route::Protected
+                        && !selected && matches == 2,
+                "host rejects before asking a provider");
+        tolino = false;
+        ready = false;
+        require(kobalt::readerBookRoute(&fields) == Route::Protected, "unavailable provider");
+        ready = true;
         require(query.exec("DELETE FROM " + table), "remove synthetic key record");
+        require(kobalt::readerBookRoute(&fields, nullptr, nullptr, &selected) == Route::Direct
+                        && selected && selected->id == "epub" && matches == 3,
+                "plain EPUB keeps the built-in source without a native match");
+        kobalt::configureBookMenu({}, {});
     }
     require(query.exec("DROP TABLE tolino_drmKeysKobo"), "optional older schema");
     require(metadata() == Protection::None, "older firmware without Tolino tables remains usable");

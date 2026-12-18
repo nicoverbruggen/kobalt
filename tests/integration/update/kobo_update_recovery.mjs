@@ -19,6 +19,9 @@ const stage = async version => {
 };
 try {
     await dir('releases/current');
+    await dir('providers/example');
+    await put('providers/example/qt5.so', 'user module');
+    await put('providers/custom.so', 'loose module');
     await dir('cache');
     await put('cache/obsolete', 'cached data');
     await put('reader-settings.json', '{"fontSize":22}');
@@ -64,6 +67,10 @@ try {
     await rename(join(root, 'detached'), join(root, 'releases/rollback/package'));
     const failedAttempt = run('start').split(' ')[1];
     assert.ok(failedAttempt);
+    // Restoring the profile must not undo changes made during a trial.
+    assert.equal(await read('providers/example/qt5.so'), 'user module');
+    await rename(join(root, 'providers/example'), join(root, 'providers/example.disabled'));
+    await rm(join(root, 'providers/custom.so'));
     sql('DROP TABLE progress; PRAGMA user_version=17');
     await put('userdata/.settings', 'migrated');
     // Missing rollback data is not evidence that recovery already restored it.
@@ -83,6 +90,10 @@ try {
     assert.equal(await read('userdata/.settings'), 'original');
     assert.equal(sql('SELECT page FROM progress'), '14');
     assert.equal(sql('PRAGMA user_version'), '0');
+    assert.equal(await read('providers/example.disabled/qt5.so'), 'user module');
+    await assert.rejects(read('providers/example/qt5.so'), {code: 'ENOENT'});
+    await assert.rejects(read('providers/custom.so'), {code: 'ENOENT'});
+    await rename(join(root, 'providers/example.disabled'), join(root, 'providers/example'));
     await stage('new');
     run('prepare');
     assert.throws(() => run('accept', failedAttempt));
@@ -99,6 +110,7 @@ try {
     run('recover');
     assert.equal(await read('releases/current/' + library), 'new');
     assert.equal(sql('SELECT page FROM progress'), '23');
+    assert.equal(await read('providers/example/qt5.so'), 'user module');
 
     // Reconstruct each on-disk boundary between renames, then launch a fresh
     // recovery process. This also covers a restart during recovery itself.

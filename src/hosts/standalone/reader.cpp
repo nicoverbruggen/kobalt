@@ -12,6 +12,7 @@
 #include "reading/reading_book.h"
 #include "storage/annotation_database.h"
 #include "publication/native_resources.h"
+#include "publication/book_provider.h"
 #include "publication/local_resources.h"
 #include <QDir>
 #include <QBuffer>
@@ -195,6 +196,14 @@ void ReaderController::begin(BookOpen book)
     openingDiagnostics = std::make_unique<OpeningDiagnostics>();
     markMemoryBase();
     retirementNotified = false;
+    const auto id = identity(path);
+    BookRequest request{ path, id };
+    const auto *provider = BookProviders::builtIn().resolve(request);
+    if (!provider) {
+        emit failed(strings::get("opening.unsupported_format"));
+        retire();
+        return;
+    }
     if (storageFailed)
         prepareProfile();
     if (storageFailed) {
@@ -215,9 +224,8 @@ void ReaderController::begin(BookOpen book)
     current = path;
     lease = std::make_shared<SourceLease>();
     QPointer<ReaderController> guard(this);
-    const auto id = identity(path);
     ReaderSession::inspectStandalone(
-            current, lease,
+            *provider, std::move(request), lease,
             [guard, book = std::move(book), paths = paths, lease = lease,
              id](std::shared_ptr<const InspectedSource> source) {
                 InspectedBook input{ id, std::move(source), {}, {} };
@@ -288,9 +296,7 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
     kept.reset();
     keptPath.clear();
     QPointer<ReaderController> guard(this);
-    OpenRequest request{
-        identity, path, viewport, saved, {}, lease, localResourceFactory(path, lease)
-    };
+    OpenRequest request{ identity, path, viewport, saved, {}, lease, input.source->resources };
     request.inspected = std::move(input.source);
     request.dictionariesPath = userDictionaryDirectory;
     request.documentCachePath = documentCacheDirectory;

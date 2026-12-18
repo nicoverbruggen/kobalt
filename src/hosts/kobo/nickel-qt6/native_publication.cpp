@@ -4,6 +4,7 @@
 #include "hosts/kobo/common/native_ui.h"
 #include "hosts/kobo/common/publication_source.h"
 #include "publication/native_resources.h"
+#include "publication/book_provider.h"
 #include "hosts/kobo/common/native_location.h"
 #include <QMap>
 #include <QVariant>
@@ -57,10 +58,15 @@ const Api &api()
 
 bool NativePublication::available()
 {
-    return api().valid() && native::publicationSource().available();
+    return api().valid() && native::onPublicationThread();
 }
 
-NativePublication::NativePublication() = default;
+NativePublication::NativePublication(const BookProvider &provider) : provider_(provider) { }
+
+bool NativePublication::usesNativeResources() const
+{
+    return provider_.access == BookAccess::Native;
+}
 
 bool NativePublication::active() const
 {
@@ -102,7 +108,7 @@ bool NativePublication::open(const void *volume, const void *bookmark, QString *
         return false;
     };
     const auto &native = api();
-    if (!volume || !native.valid() || !native::publicationSource().available())
+    if (!volume || !native.valid() || !native::onPublicationThread())
         return fail(strings::get("error.native_publication_api_is_unavailable"));
     identity_ = native.identity(volume, QString());
     path_ = native.path(volume);
@@ -135,7 +141,8 @@ bool NativePublication::open(const void *volume, const void *bookmark, QString *
     // no other opening path can start a native service for one.
     if (native.lcp(volume))
         return fail(strings::get("error.this_publication_is_lcp_protected"));
-    source_ = native::publicationSource().open(volume, openingKeys, path_, identity_, error);
+    source_ = provider_.open({ path_, identity_, {}, provider_.access, volume, openingKeys },
+                             nullptr, error);
     if (!source_)
         return false;
     port_ = source_->port();

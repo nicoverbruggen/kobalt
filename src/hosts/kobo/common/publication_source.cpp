@@ -1,8 +1,10 @@
-#include "publication_source.h"
+#include "provider_loader.h"
 
 namespace kobalt::native {
-const PublicationSource &publicationSource()
+const BookProviders &loadBookProviders(const QString &configDir)
 {
-    return plainPublicationSource();
+    static ProviderLoader loader;
+    loader.load(configDir);
+    return loader.providers();
 }
 } // namespace kobalt::native

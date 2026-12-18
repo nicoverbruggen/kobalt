@@ -9,6 +9,7 @@ namespace kobalt {
 namespace native {
 class PublicationEndpoint;
 }
+struct BookProvider;
 
 // Keeps the native request alive while Kobalt loads asynchronously.
 class NativeOpening
@@ -38,7 +39,8 @@ private:
 class NativePublication
 {
 public:
-    NativePublication();
+    explicit NativePublication(const BookProvider &provider);
+    bool usesNativeResources() const;
     ~NativePublication();
     NativePublication(const NativePublication &) = delete;
     NativePublication &operator=(const NativePublication &) = delete;
@@ -60,6 +62,7 @@ public:
     ResourceFactory resources(std::shared_ptr<SourceLease> lease) const;
 
 private:
+    const BookProvider &provider_;
     std::unique_ptr<native::PublicationEndpoint> source_;
     QString identity_, path_, location_, coverPath_;
     int port_ = 0;

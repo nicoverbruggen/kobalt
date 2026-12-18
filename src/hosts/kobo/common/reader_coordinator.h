@@ -21,6 +21,10 @@
 class QKeyEvent;
 
 namespace kobalt {
+namespace native {
+class PublicationEndpoint;
+}
+struct BookProvider;
 class NativeOpening;
 class NativePublication;
 class NativeLifecycle;
@@ -263,7 +267,7 @@ private:
     void showLoading(QJsonObject preferences, bool splash);
     void afterLoadingPaint(QJsonObject preferences, bool splash);
     void missingAssets(bool assetsReady);
-    void load(const QJsonObject &globalPreferences);
+    void load(const QJsonObject &globalPreferences, const BookProvider &provider);
     void loadResources(const QJsonObject &globalPreferences, bool mayRetry);
 
     void showReader();
@@ -285,7 +289,7 @@ private:
     QString lastBookPath() const;
     void rememberLastBook();
     void startPreload(const QString &identity, const QString &path, QJsonObject saved,
-                      const QJsonObject &preferences);
+                      const QJsonObject &preferences, const native::PublicationEndpoint &source);
     void cancelPreload();
 };
 

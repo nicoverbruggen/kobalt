@@ -8,6 +8,7 @@
 
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QXmlStreamReader>
 
 namespace kobalt {
@@ -242,7 +243,8 @@ private:
 };
 } // namespace
 
-std::unique_ptr<PublicationEndpoint> openLocalPublication(const QString &path, QString *error)
+std::unique_ptr<PublicationEndpoint> openLocalPublication(const QString &path, QString *error,
+                                                          BookInspection *inspection)
 {
     QFile file(path);
     Publication publication;
@@ -250,8 +252,16 @@ std::unique_ptr<PublicationEndpoint> openLocalPublication(const QString &path, Q
         reportDescriptorExhaustion("book-open");
         return {};
     }
+    if (inspection) {
+        const QFileInfo info(file);
+        inspection->path = path;
+        inspection->modified = info.lastModified();
+        inspection->size = info.size();
+    }
     if (!publication.inspect(file, error))
         return {};
+    if (inspection)
+        inspection->publication = std::move(publication);
     return std::make_unique<LocalPublication>(path);
 }
 } // namespace native

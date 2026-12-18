@@ -29,6 +29,7 @@ const profile = {
 const root = [
     'config.json',
     'dictionaries/words.ifo',
+    'providers/example/qt5.so',
     'screensaver/overlay.png',
     'wallpapers/wallpaper.png',
     'scenarios/scenarios.json',

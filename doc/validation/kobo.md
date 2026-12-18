@@ -6,6 +6,10 @@ Label `kobo`. Build `mac-tests`, then run `ctest --preset mac -L kobo` from the 
 
 These checks cover startup recovery, the native startup wait, Nickel Screensaver discovery, native dialogs above the reader, the Nickel book menu, session and font-scale adapters, the update window's firmware 4 touch input and Large Print scale, and Qt5 compatibility helpers. Sleep, USB and shutdown adapters are in [Sleep, USB and power](sleep.md).
 
+`model.local-resources` checks built-in provider selection, including extensionless books with a known media type. `desktop.standaloneInspection` checks that unsupported formats skip archive inspection and that recognized EPUBs are inspected once on the worker.
+
+The experimental native provider checks run on the desktop with test modules. They cover the versioned entry point, module selection, book requests, ZIP member reads, disabling, removal and routing. They cannot establish firmware compatibility or isolate faults in native code.
+
 The portable platform checks keep their original assertions with path and fixture adaptations. They run the production adapters with controlled callbacks, fake native types and synthetic font wrappers in temporary directories. They do not resolve firmware symbols or run on a device. `platform.screensaver-loader` runs only on Linux.
 
 `platform.nickel-account` checks the Qt 5 account read under a real SQLite lock. An unavailable read defers the check, while a confirmed sign-out or changed account remains a revocation. The initial account read must succeed before monitoring starts. Active checks retry a failed account read at most three times after each native change signal. Kobalt keeps the first successful read for the rest of the Nickel process, so later checks do not open the database. A failed read is not kept. A sign-out or a reported account change discards the kept account, and the next check reads the database again.

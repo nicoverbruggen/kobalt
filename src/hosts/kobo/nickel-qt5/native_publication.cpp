@@ -3,6 +3,7 @@
 #include "hosts/kobo/common/native_ui.h"
 #include "hosts/kobo/common/publication_source.h"
 #include "publication/native_resources.h"
+#include "publication/book_provider.h"
 #include "native_location.h"
 #include "hosts/kobo/common/native_location.h"
 #include "support/strings.h"
@@ -35,10 +36,15 @@ const Api &api()
 
 bool NativePublication::available()
 {
-    return native::publicationSource().available() && api().valid();
+    return native::onPublicationThread() && api().valid();
 }
 
-NativePublication::NativePublication() = default;
+NativePublication::NativePublication(const BookProvider &provider) : provider_(provider) { }
+
+bool NativePublication::usesNativeResources() const
+{
+    return provider_.access == BookAccess::Native;
+}
 
 bool NativePublication::active() const
 {
@@ -110,7 +116,8 @@ bool NativePublication::open(const void *volume, const void *bookmark, QString *
     const auto saved = nickel_qt5::chapter(
             identity_, native.values(volume).value("ChapterIDBookmarked").toString());
     location_ = unsetNativeLocation(saved) ? QString() : nickel_qt5::shared(saved);
-    source_ = native::publicationSource().open(volume, keys, path_, identity_, error);
+    source_ = provider_.open({ path_, identity_, {}, provider_.access, volume, keys }, nullptr,
+                             error);
     if (!source_)
         return fail("cannot_start_the_native_publication_service",
                     strings::get("error.cannot_start_the_native_publication_service"));

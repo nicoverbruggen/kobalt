@@ -350,8 +350,9 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
     }
     run.openingStep("interface-fonts");
     QString identity, path;
+    const BookProvider *provider = nullptr;
     const auto route = candidate == kobalt::ReaderBookRoute::Direct
-            ? kobalt::readerBookRoute(run.opening->volume(), &identity, &path)
+            ? kobalt::readerBookRoute(run.opening->volume(), &identity, &path, &provider)
             : candidate;
     if (route == kobalt::ReaderBookRoute::Protected) {
         fail(QString(), kobalt::OpeningFallback::Protected);
@@ -359,7 +360,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
         fail(QString(), kobalt::OpeningFallback::Remembered);
     } else if (route == kobalt::ReaderBookRoute::Failed) {
         fail(strings::get("opening.failed"));
-    } else if (route != kobalt::ReaderBookRoute::Direct || identity != run.identity
+    } else if (route != kobalt::ReaderBookRoute::Direct || !provider || identity != run.identity
                || path != run.filePath) {
         fail(strings::get(
                 "reader_controller.native_publication_does_not_match_the_opening_request"));
@@ -370,7 +371,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
                 kobalt::ownReaderRotation, kobalt::NativeLifecycle::pinScreenActive);
         run.orientation->configure(preferences);
         run.statePath = environment_.paths.bookState(run.identity);
-        load(preferences);
+        load(preferences, *provider);
     }
 }
 
@@ -494,7 +495,7 @@ void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback stat
     }
 }
 
-void ReaderCoordinator::load(const QJsonObject &globalPreferences)
+void ReaderCoordinator::load(const QJsonObject &globalPreferences, const BookProvider &provider)
 {
     if (kobalt::NativeLifecycle::suspended()) {
         cancelOpening();
@@ -508,7 +509,7 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
         return;
     }
     QString error;
-    run.nativePublication = std::make_unique<kobalt::NativePublication>();
+    run.nativePublication = std::make_unique<kobalt::NativePublication>(provider);
     if (!run.nativePublication->open(
                 run.opening->volume(), run.opening->bookmark(), &error,
                 bindings_.publicationKeys ? bindings_.publicationKeys(*run.opening) : nullptr)) {
@@ -619,7 +620,8 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
               std::move(resources),
               positionCodec(run.nativeProgress->isKoboCloud()
                             || nativeCfiStart(run.baseline.location) >= 0),
-              environment_.paths.documentCache(),
+              run.nativePublication->usesNativeResources() ? QString()
+                                                           : environment_.paths.documentCache(),
               temporaryAppearance,
               originalAppearance,
               environment_.paths.directory + "/userstyle.css",

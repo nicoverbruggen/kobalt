@@ -1,5 +1,6 @@
 #include "check.h"
 #include "zip_fixture.h"
+#include "publication/book_provider.h"
 #include "publication/local_resources.h"
 #include "publication/publication.h"
 #include "support/strings.h"
@@ -41,10 +42,24 @@ int main(int argc, char **argv)
         }
         return result;
     };
+    const auto &registry = BookProviders::builtIn();
+    const BookRequest request{ path, "book" };
+    const auto *epub = registry.resolve(request);
+    require(epub && epub->id == "epub" && registry.resolve({ "title.EPUB3" }) == epub
+                    && registry.resolve({ "no-extension", "id", "application/x-kobo-epub+zip" })
+                            == epub,
+            "resolve EPUB by extension or media type");
+    require(!registry.resolve({ "title.md" }) && !registry.resolve({ path, {}, "application/pdf" })
+                    && !registry.resolve({ path, {}, {}, BookAccess::Native }),
+            "unknown, different media type and native-only requests stay unsupported");
+    require(!epub->open(request, nullptr, nullptr), "recognized but missing file fails to open");
     auto rejected = std::make_shared<std::atomic_bool>(false);
     for (bool compressed : { false, true }) {
         write(compressed);
-        auto source = native::openLocalPublication(path);
+        BookInspection inspection;
+        auto source = epub->open(request, &inspection, nullptr);
+        require(inspection.path == path && inspection.publication.sizes() == sizes(),
+                "inspection belongs to the selected source");
         require(source && source->active() && source->port() == 0,
                 "Local publication created a network endpoint");
         auto lease = std::make_shared<SourceLease>();

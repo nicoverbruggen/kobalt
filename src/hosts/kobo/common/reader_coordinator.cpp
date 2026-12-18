@@ -29,7 +29,7 @@
 #include "native_reading_session.h"
 #include "native_dictionary.h"
 #include "publication/native_resources.h"
-#include "publication/local_resources.h"
+#include "publication/book_provider.h"
 #include "reading_bridge.h"
 #include "engine_positions.h"
 #include "native_ui.h"
@@ -1005,7 +1005,10 @@ void ReaderCoordinator::rememberLastBook()
         return;
     if (!lastBook)
         lastBook = std::make_unique<storage::RecordWriter>();
-    const auto record = qt::object({ { "book", run.identity }, { "path", run.filePath } });
+    // A module may be gone at the next boot. Never preload its book as a local ZIP.
+    const auto record = run.nativePublication && run.nativePublication->usesNativeResources()
+            ? QJsonObject()
+            : qt::object({ { "book", run.identity }, { "path", run.filePath } });
     lastBook->post(
             [path = lastBookPath(), record] {
                 QDir().mkpath(QFileInfo(path).absolutePath());
@@ -1051,7 +1054,17 @@ void ReaderCoordinator::preloadLastBook()
         const auto path = record.value("path").toString();
         // A plain EPUB that is still on the device. Protected books
         // open in Nickel's reader and are never preloaded.
-        if (identity.isEmpty() || !QFileInfo(path).isFile() || !native::openLocalPublication(path))
+        if (identity.isEmpty() || !QFileInfo(path).isFile())
+            return true;
+        // Downloaded EPUBs can have extensionless paths. Only local EPUB
+        // openings write this record. Never consult a native provider here.
+        const BookRequest request{ path, identity, QStringLiteral("application/epub+zip") };
+        const auto *provider = BookProviders::builtIn().resolve(request);
+        if (!provider)
+            return true;
+        const std::shared_ptr<native::PublicationEndpoint> source =
+                provider->open(request, nullptr, nullptr);
+        if (!source)
             return true;
         const auto stored = storage::readBookState(paths, identity, paths.bookState(identity));
         if (stored.status != storage::ReadStatus::Ok
@@ -1060,9 +1073,9 @@ void ReaderCoordinator::preloadLastBook()
         const auto preferences = storage::readPreferences(paths.preferences()).object;
         kobalt::qt::invoke(
                 qApp,
-                [guard, identity, path, saved = stored.object, preferences] {
+                [guard, identity, path, saved = stored.object, preferences, source] {
                     if (guard)
-                        guard->startPreload(identity, path, saved, preferences);
+                        guard->startPreload(identity, path, saved, preferences, *source);
                 },
                 Qt::QueuedConnection);
         return true;
@@ -1072,7 +1085,8 @@ void ReaderCoordinator::preloadLastBook()
 }
 
 void ReaderCoordinator::startPreload(const QString &identity, const QString &path,
-                                     QJsonObject saved, const QJsonObject &stored)
+                                     QJsonObject saved, const QJsonObject &stored,
+                                     const native::PublicationEndpoint &source)
 {
     if (updating || !bindings_.enabled() || busy || run.reader || run.session || preload.session
         || lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended())
@@ -1107,7 +1121,7 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                     saved,
                     QString(),
                     preload.lease,
-                    localResourceFactory(path, preload.lease),
+                    source.resources(preload.lease),
                     positionCodec(),
                     environment_.paths.documentCache(),
                     {},

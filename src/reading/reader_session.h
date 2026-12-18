@@ -19,6 +19,9 @@
 #include <memory>
 
 namespace kobalt {
+struct BookRequest;
+struct BookProvider;
+
 struct PageSummary
 {
     QString start, excerpt, chapter, printedPage;
@@ -151,7 +154,8 @@ public:
 
     // The callback runs on the opening worker so the host can read the
     // profile after a successful inspection, before returning to the GUI.
-    static void inspectStandalone(const QString &path, std::shared_ptr<SourceLease> lease,
+    static void inspectStandalone(const BookProvider &provider, BookRequest request,
+                                  std::shared_ptr<SourceLease> lease,
                                   std::function<void(std::shared_ptr<const InspectedSource>)> done);
     void open(OpenRequest request, std::function<void(OpeningResult)> finished,
               OpeningProgress progress = {}, std::function<void(QImage)> coverReady = {},

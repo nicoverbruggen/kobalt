@@ -37,13 +37,12 @@ struct Api
             symbol<decltype(openBorrowed)>("_ZN24OverDriveWorkflowManager8openBookERK6Volume");
     QObject *(*volumes)() = symbol<decltype(volumes)>("_ZN13VolumeManager14sharedInstanceEv");
     QObject *(*sync)() = symbol<decltype(sync)>("_ZN13N3SyncManager14sharedInstanceEv");
-    // Require the selected resource adapter as well as the native Volume size
-    // and exported authorization functions.
-    bool archiveAvailable = native::publicationSource().available();
+    // The native API must be initialized on the GUI thread.
+    bool initializedOnGuiThread = native::onPublicationThread();
 
     bool ready() const
     {
-        return archiveAvailable
+        return initializedOnGuiThread
                 && QMetaType::sizeOf(QMetaType::type("Volume")) == int(sizeof(Volume)) && get && id
                 && device && dbName && connection && warning && borrowed && openBorrowed && volumes
                 && sync && symbol<void *>("_ZN6VolumeD1Ev") && nativeMaybeExitBook

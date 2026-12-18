@@ -92,6 +92,9 @@ try {
         await mkdir(join(current, 'package'), {recursive: true});
         await writeFile(join(current, 'version'), 'v1.0-beta.9');
         await mkdir(join(root, 'userdata'));
+        const provider = join(root, 'providers/example');
+        await mkdir(provider, {recursive: true});
+        await writeFile(join(provider, 'qt6.so'), 'user module');
         if (fault === 'retry') {
             for (const name of ['incoming', '.preparing']) {
                 await mkdir(join(releases, name));
@@ -112,6 +115,7 @@ try {
             env: {...process.env, KOBALT_TEST_PORT: String(server.address().port)},
         });
         assert.equal(stdout.trim(), expected, fault);
+        assert.equal(await readFile(join(provider, 'qt6.so'), 'utf8'), 'user module', fault);
         const early = ['replaced', 'rename', 'corrupt', 'read-only', 'sync', 'full', 'small'].includes(fault);
         assert.equal(payloadRequests - before, early ? 0 : 1, fault);
         const paths = await readdir(releases);

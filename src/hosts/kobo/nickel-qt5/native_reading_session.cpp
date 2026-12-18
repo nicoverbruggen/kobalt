@@ -76,11 +76,11 @@ struct Api
             "_ZN10Repository12refreshCacheI6VolumeEEP5CacheIT_ERK7QString");
     // The size check validates Volume, but exports do not validate the
     // inspected PluginState offset on a different firmware build.
-    bool archiveAvailable = native::publicationSource().available();
+    bool initializedOnGuiThread = native::onPublicationThread();
 
     bool ready() const
     {
-        return archiveAvailable
+        return initializedOnGuiThread
                 && QMetaType::sizeOf(QMetaType::type("Volume")) == int(sizeof(Volume)) && get
                 && percent && bookmark && values && device && dbName && tolino && connection
                 && engine && sessions.ready() && fire && time && setTime && begin && commit

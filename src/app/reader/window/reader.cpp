@@ -2386,6 +2386,9 @@ void Reader::dismissControls(bool returnToPage)
     menu->hide();
     topControls->hide();
     appearanceEdit.discard();
+    // A pending exit can show the sync prompt before refresh updates navigation.
+    if (exitPending())
+        syncNavigation();
     refresh();
 }
 

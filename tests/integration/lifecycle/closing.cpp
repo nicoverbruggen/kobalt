@@ -657,10 +657,13 @@ void ReaderLifecycleTests::progressExitDuringSync()
     QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
     auto *exit = host.window()->findChild<QPushButton *>("readingMenuReturn");
     QVERIFY(exit && exit->isVisible());
+    auto *bar = host.window()->findChild<QWidget *>("bottomNavigation");
+    QVERIFY(bar && bar->isVisible());
     QVERIFY(click(canvas, exit));
     auto *wait = host.window()->findChild<QPushButton *>("exitWaitForSync");
     QVERIFY(wait && wait->isVisible());
     QVERIFY(!exit->isVisible());
+    QVERIFY(!bar->isVisible());
     QVERIFY(!host.window()->flushBeforeStandby());
     host.window()->close();
     QCOMPARE(host.window()->findChildren<QPushButton *>("exitWaitForSync").size(), 1);
@@ -689,6 +692,7 @@ void ReaderLifecycleTests::progressExitDuringSync()
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("exitLocalOnly")));
     } else if (action == "cancel") {
         QVERIFY(clickAt(canvas, QPoint(12, 12)));
+        QVERIFY(!bar->isVisible());
         syncing = false;
         host.window()->pageButton(1);
         QTRY_VERIFY(host.session()->state().value("position") != position);

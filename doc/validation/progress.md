@@ -56,7 +56,7 @@ Development progress controls are supplied by the host. Lifecycle checks cover a
 
 `engine.reader` also checks the original KEPUB whitespace reproduction, every span in its affected chapter, and import/export within the reported span. Synthetic cases cover collapsed whitespace boundaries and text ends, supplementary Unicode and invalid offsets, inline elements, preformatted text, CDATA, entities and XML line endings. Duplicate IDs remain rejected after normalization. Entity whitespace or block structure that does not match the complete engine text retains the existing fallback. These checks run against the production codec, without Nickel or a sync server.
 
-`lifecycle.progressExitDuringSync` checks the toolbar exit during Kobo sync, automatic close, conflict resolution, cancellation and a local save without a Nickel position write.
+`lifecycle.progressExitDuringSync` checks the toolbar exit during Kobo sync, automatic close, conflict resolution, cancellation and a local save without a Nickel position write. The menu closes before the sync prompt appears and stays closed after cancellation. The gallery also checks that the bottom tabs and page scrubber are hidden behind the prompt.
 
 `engine.epub-compatibility` opens an EPUB with a glossary inside a chapter and a separate glossary at the end of the book. The publication glossary supplies the end of the main text. Narrative fixtures check that structural markup and landmarks extend the main text only across adjacent prologues and epilogues. The test also checks the order of two boundaries in an unloaded chapter when a position omits first-child indices. A mixed inline and block fixture checks that the start and end anchors resolve to the expected words when the main section floats.
 

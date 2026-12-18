@@ -480,6 +480,8 @@ void ScreenshotTests::saving()
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuReturn"));
     QTRY_VERIFY(fixture.visible("exitWaitForSync"));
+    QVERIFY(!fixture.visible("bottomNavigation"));
+    QVERIFY(!fixture.visible("pageScrubber"));
     QVERIFY(capture(fixture, name + "-exit-during-sync"));
     QVERIFY(fixture.press("exitWaitForSync"));
     QVERIFY(fixture.visible("exitLocalOnly"));

@@ -295,6 +295,22 @@ int main(int argc, char **argv)
                 "Changed bytes were treated as an optional image failure");
     }
     {
+        ResourceCache images(
+                { "page", "preview" },
+                [](const QString &, const ResourceCache::Sink &, QString *error) {
+                    *error = "Synthetic image timeout";
+                    return false;
+                },
+                cancelled);
+        require(!images.imageReady("page") && !images.loadNextImage(),
+                "Expected a failed page image");
+        require(!images.drawPreview([&] { images.imageReady("preview"); })
+                        && images.statistics()["pending_images"].toInt() == 0
+                        && images.statistics()["failed_images"].toInt() == 1
+                        && !images.imageReady("page") && images.failedImageIndex() == 0,
+                "A failed preview queued a transfer or cleared an unrelated page failure");
+    }
+    {
         // With no scaled copy, returning to an evicted illustration needs
         // another transfer. A timeout must still leave the book usable.
         int attempts = 0;

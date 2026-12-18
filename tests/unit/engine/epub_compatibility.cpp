@@ -575,6 +575,22 @@ void checkNavigation(bool epub3)
     if (epub3) {
         const auto chapter = model.chapters().value(0);
         require(chapter.title == "Map of the coast", "Image text was lost");
+        {
+            // This illustration appears only in Contents. The reader has no
+            // page placeholder to tap after a transient transfer failure.
+            int attempts = 0;
+            EngineDocument retry(test::readerFonts());
+            openPublication(retry, files, [&](const QString &name) {
+                return name != chapter.labelImage || ++attempts > 1;
+            });
+            require(retry.imageAt({}, chapter.labelImage).isNull() && attempts == 1
+                            && retry.resourceError().isEmpty(),
+                    "A failed Contents image interrupted reading");
+            const auto next = retry.imageAt({}, chapter.labelImage);
+            require(attempts == 2 && next.size() == QSize(128, 64)
+                            && qGreen(next.pixel(1, 1)) == 192,
+                    "Reopening a failed Contents image did not retry its transfer");
+        }
         const auto preview = model.imageAt({}, chapter.labelImage);
         require(preview.size() == QSize(128, 64) && qGreen(preview.pixel(1, 1)) == 192,
                 "Preview showed a placeholder instead of the artwork");

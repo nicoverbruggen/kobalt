@@ -202,7 +202,13 @@ bool ResourceCache::loadImage(const QString &name)
         return true;
     pendingImages_.removeOne(name);
     ++imageRevision_;
-    return fetchImage(name);
+    const bool loaded = fetchImage(name);
+    // Contents can request an image before drawPreview() starts. Let it
+    // retry on the next request. During a draw, imageReady() needs to see
+    // the failure until drawPreview() restores the page failures.
+    if (!loaded && !loadOnDraw_)
+        failedImages_.remove(name);
+    return loaded;
 }
 
 QImage ResourceCache::nativeRaster(const QString &name)

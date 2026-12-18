@@ -143,6 +143,10 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
     textPresetsTour(fixture, scene, screenshots);
     if (QTest::currentTestFailed())
         return;
+    // The font picker leaves the page visible. Wait for the restored preset
+    // to replace the hyphenation preview before capturing it.
+    if (screenshots)
+        QTRY_VERIFY_WITH_TIMEOUT(previewSettled(fixture), 30000);
     QVERIFY(fixture.press("appearanceFont"));
     QTRY_VERIFY(fixture.visible("fontChoice0"));
     if (screenshots)

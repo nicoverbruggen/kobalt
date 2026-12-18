@@ -58,6 +58,17 @@ try {
     assert.ok(failedAttempt);
     sql('DROP TABLE progress; PRAGMA user_version=17');
     await put('userdata/.settings', 'migrated');
+    // Missing rollback data is not evidence that recovery already restored it.
+    // Leave the failed trial intact so reattaching the backup allows a retry.
+    for (const path of ['releases/rollback/userdata_backup', 'releases/rollback/package', 'releases/rollback']) {
+        await rename(join(root, path), join(root, 'detached'));
+        assert.throws(() => run('start'), { status: 1 }, path);
+        assert.equal(await read('releases/.trial/attempt'), failedAttempt);
+        assert.equal(await read('releases/current/' + library), 'new');
+        assert.equal(await read('userdata/.settings'), 'migrated');
+        assert.equal(sql('PRAGMA user_version'), '17');
+        await rename(join(root, 'detached'), join(root, path));
+    }
     assert.equal(run('start'), 'recovered');
     assert.equal(run('start'), 'current');
     assert.equal(await read('releases/current/' + library), 'old');
@@ -87,7 +98,7 @@ try {
         ['releases/rollback/userdata_backup', 'userdata'],
         ['releases/rollback', 'releases/current'],
     ];
-    for (let count = 0; count <= moves.length; count++) {
+    const checkBoundary = async (count, attempted) => {
         const device = await mkdtemp(join(root, 'restart-'));
         for (const [path, name, value] of [
             ['releases/current/package', 'version', 'old'],
@@ -100,13 +111,24 @@ try {
         }
         for (const [from, to] of moves.slice(0, count)) {
             await rename(join(device, from), join(device, to));
-            if (from === 'releases/incoming')
+            if (from === 'releases/incoming') {
+                if (attempted)
+                    assert.match(execFileSync(worker, ['start', device], { encoding: 'utf8' }), /^trial /);
                 await writeFile(join(device, 'userdata/settings'), 'migrated');
+            }
         }
-        execFileSync(worker, ['recover', device]);
+        if (attempted)
+            assert.equal(execFileSync(worker, ['start', device], { encoding: 'utf8' }).trim(), 'recovered');
+        else
+            execFileSync(worker, ['recover', device]);
         execFileSync(worker, ['recover', device]);
         assert.equal(await readFile(join(device, 'releases/current/package/version'), 'utf8'), 'old');
         assert.equal(await readFile(join(device, 'userdata/settings'), 'utf8'), 'original');
+    };
+    for (let count = 0; count <= moves.length; count++) {
+        await checkBoundary(count, false);
+        if (count >= 3)
+            await checkBoundary(count, true);
     }
 } finally {
     await rm(root, { recursive: true, force: true });

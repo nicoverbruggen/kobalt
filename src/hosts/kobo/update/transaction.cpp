@@ -416,6 +416,21 @@ bool Transaction::recover()
     const Kind previous = kind(rollback);
     if (previous != Kind::Directory && previous != Kind::Missing)
         return false;
+    // Once the trial ran, userdata can belong to a newer schema. A missing
+    // backup is safe only after recovery moved the failed profile aside
+    // and restored the snapshot. Check before moving either live directory.
+    if (kind(trial + "/attempt") != Kind::Missing) {
+        const bool restored = kind(trial + "/failed-release") == Kind::Directory
+                && kind(trial + "/failed-profile") == Kind::Directory
+                && kind(data) == Kind::Directory;
+        if (previous == Kind::Missing) {
+            if (!restored)
+                return false;
+        } else if (kind(rollback + "/package") != Kind::Directory
+                   || (!restored && kind(rollback + '/' + snapshot) != Kind::Directory)) {
+            return false;
+        }
+    }
     if (previous == Kind::Directory) {
         if (kind(current) == Kind::Directory && !move(current, trial + "/failed-release"))
             return false;

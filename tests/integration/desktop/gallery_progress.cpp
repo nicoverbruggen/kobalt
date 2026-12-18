@@ -139,6 +139,8 @@ void ScreenshotTests::recentBooks()
     auto *reader = fixture.window.readerWindow();
     const auto libraryBooks = reader->recentBooks;
     reader->recentBooks = [](int capacity, ReaderWindow::RecentBooksReady ready) {
+        if (!ready)
+            return;
         QVector<ReaderWindow::RecentBook> books;
         for (int i = 0; i < capacity; ++i) {
             const int w = 90 + 30 * i;

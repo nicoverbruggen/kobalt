@@ -244,6 +244,12 @@ void RecentBooksPanel::load()
     }
 }
 
+int RecentBooksPanel::capacity(int width)
+{
+    // Allow about 17 mm per cover including the gutter, independent of pixel density.
+    return qMax(1, width / ui::px(204));
+}
+
 void RecentBooksPanel::place(int top, int bottom)
 {
     bottomLimit = bottom;
@@ -251,8 +257,7 @@ void RecentBooksPanel::place(int top, int bottom)
         prompt->setGeometry(reader->rect());
     const int width = reader->width();
     const int edge = chrome::heavyRule;
-    // Allow about 17 mm per cover including the gutter, independent of pixel density.
-    const int count = qMax(1, width / ui::px(204));
+    const int count = capacity(width);
     const bool reload = isVisible() && columns != count;
     columns = count;
     ensureButtons(count);

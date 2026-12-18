@@ -25,6 +25,7 @@ struct Drawer
 {
     quint64 request = 0;
     bool checking = false;
+    ReaderWindow::RecentBooksReady waiting;
     std::shared_ptr<const Result> cached;
     quint64 revision = 0;
     int capacity = 0;
@@ -90,6 +91,7 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
     };
     reader->cancelRecentBooks = [drawer] {
         ++drawer->request;
+        drawer->waiting = {};
         drawer->offered.clear();
         drawer->checking = false;
     };
@@ -108,9 +110,12 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
     };
     const auto check = [=](const QString &target, int capacity,
                            ReaderWindow::RecentBooksReady ready) {
-        const auto request = ++drawer->request;
         const auto revision = progress->recentBooksRevision();
         if (target.isEmpty()) {
+            if (drawer->waiting && drawer->capacity == capacity && drawer->revision == revision) {
+                drawer->waiting = std::move(ready);
+                return;
+            }
             // Without all of Nickel's signals, limit reuse to the normal progress poll interval.
             if (drawer->cached && drawer->capacity == capacity && drawer->revision == revision
                 && (progress->signalsRecentBooks() || !drawer->age.hasExpired(60000))) {
@@ -120,7 +125,11 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
                 return;
             }
             drawer->cached.reset();
+            drawer->waiting = std::move(ready);
+            drawer->revision = revision;
+            drawer->capacity = capacity;
         }
+        const auto request = ++drawer->request;
         const auto result = std::make_shared<Result>();
         guard->recentWriter.post(
                 [=] {
@@ -134,18 +143,17 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
                                 if (request != drawer->request)
                                     return;
                                 drawer->checking = false;
+                                auto reply = std::exchange(drawer->waiting, {});
                                 if (!active())
                                     return;
                                 if (target.isEmpty()) {
                                     if (ok && !result->books.isEmpty()
                                         && revision == progress->recentBooksRevision()) {
-                                        drawer->revision = revision;
-                                        drawer->capacity = capacity;
                                         drawer->cached = result;
                                         drawer->age.start();
                                     }
                                     drawer->offered = result->offered;
-                                    ready(result->books);
+                                    reply(result->books);
                                     return;
                                 }
                                 if (!ok || !result->offered.contains(target)
@@ -163,6 +171,13 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
                 });
     };
     reader->recentBooks = [=](int capacity, ReaderWindow::RecentBooksReady ready) {
+        // A lookup without a reply prepares the row. It must never replace a
+        // request from the drawer or clear the choices already on screen.
+        if (!ready) {
+            if (drawer->waiting || !drawer->offered.isEmpty())
+                return;
+            ready = [](const auto &) { };
+        }
         if (!active() || drawer->checking) {
             ready({});
             return;

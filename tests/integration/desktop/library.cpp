@@ -185,8 +185,12 @@ void DesktopTests::libraryRecentBooks()
                  QJsonValue(enabled));
     };
     setShortcut(true);
+    // A changed capacity supersedes the warmup. A second request for the same
+    // width joins the pending lookup and replaces its callback.
     const auto superseded = std::make_shared<bool>(false);
-    reader->recentBooks(5, [superseded](const auto &) { *superseded = true; });
+    const auto stale = [superseded](const auto &) { *superseded = true; };
+    reader->recentBooks(1, stale);
+    reader->recentBooks(5, stale);
     const auto choices = recent(reader->recentBooks);
     QCOMPARE(choices.size(), 1);
     QCOMPARE(choices.first().key, first);
@@ -231,8 +235,33 @@ void DesktopTests::libraryRecentBooks()
     QTRY_VERIFY(fixture.visible("recentBook0") && fixture.widget("recentBook0")->isEnabled());
     for (const auto *name : { "recentBook1", "recentBook2", "recentBook3", "recentBook4" })
         QVERIFY(!fixture.visible(name));
+
+    // Observe the next reader before its first paint. The book must populate the
+    // drawer without a tap, and the first tap must reuse those decoded covers.
+    struct Preparation
+    {
+        int capacity = 0;
+        QVector<ReaderWindow::RecentBook> books;
+    };
+
+    auto prepared = std::make_shared<Preparation>();
+    const auto observe =
+            connect(&fixture.window, &desktop::Window::bookOpened, &fixture.window, [&] {
+                auto *next = fixture.window.readerWindow();
+                const auto request = next->recentBooks;
+                next->recentBooks = [prepared, request](int count,
+                                                        ReaderWindow::RecentBooksReady ready) {
+                    request(count, [prepared, count, ready](const auto &books) {
+                        prepared->capacity = count;
+                        prepared->books = books;
+                        if (ready)
+                            ready(books);
+                    });
+                };
+            });
     QVERIFY(fixture.press("recentBook0"));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 3, 30000);
+    disconnect(observe);
     QCOMPARE(fixture.state().value("book").toString(), QUrl::fromLocalFile(first).toString());
     QCOMPARE(fixture.state().value("position"), position);
     QVERIFY(recent(choicesFromOther).isEmpty());
@@ -241,6 +270,14 @@ void DesktopTests::libraryRecentBooks()
     reader = fixture.window.readerWindow();
     QVERIFY(!fixture.visible("recentBooksPanel"));
     QVERIFY(reader->recentBooksEnabled());
+    QTRY_COMPARE(prepared->books.size(), 1);
+    QCOMPARE(prepared->books.first().key, other);
+    const auto cover = prepared->books.first().cover.cacheKey();
+    auto immediate = std::make_shared<bool>(false);
+    reader->recentBooks(prepared->capacity, [immediate, cover](const auto &books) {
+        *immediate = books.size() == 1 && books.first().cover.cacheKey() == cover;
+    });
+    QVERIFY(*immediate);
     const auto previous = recent(reader->recentBooks);
     QCOMPARE(previous.size(), 1);
     QCOMPARE(previous.first().key, other);
@@ -272,6 +309,12 @@ void DesktopTests::libraryRecentBooks()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 5, 30000);
     reader = fixture.window.readerWindow();
     QTRY_VERIFY(reader && reader->canReload());
+    // A late first-paint lookup must not steal the drawer's reply, even
+    // when the width has changed since the drawer made its request.
+    auto foreground = std::make_shared<bool>(false);
+    reader->recentBooks(1, [foreground](const auto &books) { *foreground = books.size() == 1; });
+    reader->recentBooks(5, {});
+    QTRY_VERIFY(*foreground);
     QCOMPARE(recent(reader->recentBooks).size(), 1);
     QVERIFY(sql("CREATE TRIGGER refuse_recent BEFORE UPDATE ON book_state "
                 "BEGIN SELECT RAISE(ABORT,'test'); END"));

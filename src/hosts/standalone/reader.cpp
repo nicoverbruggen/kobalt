@@ -525,6 +525,7 @@ void ReaderController::enableRecentBooks(library::Store &store)
         int capacity = 0;
         quint64 revision = 0;
         quint64 request = 0;
+        ReaderWindow::RecentBooksReady waiting;
         bool checking = false;
     };
 
@@ -533,18 +534,32 @@ void ReaderController::enableRecentBooks(library::Store &store)
         if (shelf)
             shelf->cancelRecentBooks();
         ++selection->request;
+        selection->waiting = {};
         selection->offered.clear();
         selection->checking = false;
     };
     window_->recentBooks = [active, guard, shelf, key,
                             selection](int capacity, ReaderWindow::RecentBooksReady ready) {
+        // A lookup without a reply prepares the row. It must never replace a
+        // request from the drawer or clear the choices already on screen.
+        if (!ready) {
+            if (selection->waiting || !selection->offered.isEmpty())
+                return;
+            ready = [](const auto &) { };
+        }
         if (!active() || selection->checking) {
             ready({});
             return;
         }
         selection->offered.clear();
-        const auto request = ++selection->request;
         const auto revision = shelf->indexRevision();
+        if (selection->waiting && selection->capacity == capacity
+            && selection->revision == revision) {
+            // A tap while covers are being prepared joins that request.
+            selection->waiting = std::move(ready);
+            return;
+        }
+        const auto request = ++selection->request;
         if (!selection->cached.isEmpty() && selection->capacity == capacity
             && selection->revision == revision && guard->window_->canReload()) {
             for (const auto &book : selection->cached)
@@ -553,8 +568,14 @@ void ReaderController::enableRecentBooks(library::Store &store)
             return;
         }
         selection->cached.clear();
+        selection->capacity = capacity;
+        selection->revision = revision;
+        selection->waiting = std::move(ready);
         shelf->checkRecentBooks(key, {}, capacity, [=](const library::Store::CheckedBooks &keys) {
-            if (request != selection->request || !active() || !guard->window_->canReload())
+            if (request != selection->request)
+                return;
+            auto reply = std::exchange(selection->waiting, {});
+            if (!active() || !guard->window_->canReload())
                 return;
             QVector<ReaderWindow::RecentBook> choices;
             for (const auto &entry : keys) {
@@ -570,10 +591,8 @@ void ReaderController::enableRecentBooks(library::Store &store)
                 && std::all_of(choices.cbegin(), choices.cend(),
                                [](const auto &book) { return QDir::isAbsolutePath(book.key); })) {
                 selection->cached = choices;
-                selection->capacity = capacity;
-                selection->revision = revision;
             }
-            ready(choices);
+            reply(choices);
         });
     };
     window_->removeRecentBook = [active, shelf, selection](const QString &target) {

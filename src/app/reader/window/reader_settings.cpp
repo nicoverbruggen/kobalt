@@ -756,9 +756,12 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         flashAfterZenSwitch = true;
     const bool pageLabelsChanged =
             publisherPagesEnabled() != next.value("publisher_page_numbers").toBool();
+    const bool hadRecentBooks = recentBooksEnabled();
     preferences = next;
     if (cancelRecentBooks && !recentBooksEnabled())
         cancelRecentBooks();
+    if (!hadRecentBooks && recentBooksEnabled())
+        recentBooks(RecentBooksPanel::capacity(width()), {});
     updateReadingMenuTime();
     session->setPaginationTiming(renderingMode::pagination(preferences));
     page->setLongPressDuration(pageNavigation::longPressDuration(preferences));

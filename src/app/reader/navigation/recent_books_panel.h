@@ -11,6 +11,7 @@ class RecentBooksPanel final : public ui::Panel
 {
 public:
     explicit RecentBooksPanel(ReaderWindow *reader);
+    static int capacity(int width);
     void present(int top, int bottom);
     void place(int top, int bottom);
 

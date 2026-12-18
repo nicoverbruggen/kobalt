@@ -6,7 +6,9 @@ The library is the starting screen on Android and in the desktop app.
 
 Turn on **Recent books** in Settings > Controls > Reading Menu. This option is off by default. Tap the books button beside the return button to see the covers and titles of your recent books. The panel shows as many books as fit in one row. Wider screens show more books. Tap a cover to resume that book. To close the panel, tap the books button again or tap outside the panel.
 
-While the current book stays open, Kobalt keeps the recent titles and covers in memory. It refreshes the list after a Library change or a removal. On Kobo, a sync or USB storage change also refreshes the list from My Books the next time you open the panel. Kobalt checks document provider access each time you open the panel.
+After the first page appears, Kobalt prepares one row of titles and covers in the background. It also starts this check when you turn on Recent books. If you open the panel during the check, it shows the results as soon as the check finishes. Kobalt keeps local titles and covers in memory while the book stays open.
+
+Kobalt refreshes the list after a Library change or a removal. On Kobo, a sync or USB storage change also refreshes the list from My Books the next time you open the panel. Kobalt checks document provider access each time you open the panel.
 
 Press and hold a cover and choose **Remove** to remove a book from Recent books. This does not delete the file, change the Library order or reset your reading position. Opening the book again adds it back.
 

@@ -97,6 +97,13 @@ struct SettingsPanelInputs
     bool sleepScreenSupported = false;
     bool automaticBookOpeningSupported = false;
     bool standaloneModeSupported = false;
+
+    // Both Nickel brands share a package. Tolino keeps its System entry.
+    bool standaloneInDebug() const
+    {
+        return standaloneModeSupported && brand != ReaderBrand::Tolino;
+    }
+
     // This start runs in Standalone Mode, so Nickel always opens its own books.
     bool standaloneModeActive = false;
     // The host can turn Wi-Fi off when a book opens, or previews a host that can.
@@ -256,8 +263,7 @@ public:
     // the page, such as returning to the section list.
     std::function<void()> refitRequested;
     void showDictionaries(bool visible);
-    // Shows or hides the Debug tab. Hiding it leaves the Debug page.
-    void showDebug(bool visible);
+    void refreshDebugTab();
 
     SystemPage systemPage;
 
@@ -276,7 +282,10 @@ public:
         standaloneModeChosen = {};
     }
 
-    void showDebugDetails(bool debugMode) { debugPage.show(debugMode); }
+    void showDebugDetails()
+    {
+        debugPage.show(settingsTabButtons[int(SettingsPage::Debug)]->isEnabled());
+    }
 
     void detachDebug()
     {
@@ -440,6 +449,7 @@ private:
     ui::ChoiceModal *standbyConfirmation();
     ui::ChoiceModal *automaticOpeningConfirmation();
     ui::ChoiceModal *standaloneModeConfirmation(bool on);
+    void confirmStandaloneMode(bool on);
     void dialogCreated(ui::ChoiceModal *dialog);
     QPointer<SettingsFontSheet> fontSheet;
     void releaseFontChoice();

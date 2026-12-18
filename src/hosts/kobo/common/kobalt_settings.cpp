@@ -3,6 +3,9 @@
 #include "native_labels.h"
 #include "native_symbol.h"
 #include "standalone_entry.h"
+#ifndef Q_MOC_RUN
+#  include "reader_host_services.h"
+#endif
 #include "build_info.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
@@ -558,10 +561,13 @@ private:
         pages = content;
 
         automaticSwitch = nativeCheckBox(content);
-        // The setting shows only where the mode can run.
-        const bool standaloneSupported = standalone::supported();
-        standaloneSwitch = standaloneSupported ? nativeCheckBox(content) : nullptr;
-        if (!automaticSwitch || (standaloneSupported && !standaloneSwitch)) {
+        // Kobo opt-in lives in Debug. Keep a way out even with an empty Library.
+        const bool supported = standalone::supported();
+        const bool standaloneSaved = supported && bindings.standaloneMode();
+        const bool showStandalone =
+                standaloneSaved || (supported && readerBrand() == ReaderBrand::Tolino);
+        standaloneSwitch = showStandalone ? nativeCheckBox(content) : nullptr;
+        if (!automaticSwitch || (showStandalone && !standaloneSwitch)) {
             delete content;
             return nullptr;
         }
@@ -584,11 +590,11 @@ private:
             content->addRow(unavailable);
         }
 
-        if (standaloneSupported) {
+        if (showStandalone) {
             auto *mode = content->addSection(
                     heading(content, strings::get("settings.standalone_mode"), look));
             standaloneSwitch->setObjectName("kobaltStandaloneMode");
-            standaloneSwitch->setChecked(standalone::saved());
+            standaloneSwitch->setChecked(standaloneSaved);
             connect(standaloneSwitch, SIGNAL(toggled(bool)), this, SLOT(standaloneToggled(bool)));
             mode->addWidget(switchRow(content, strings::get("settings.standalone_mode"),
                                       standaloneSwitch, "kobaltStandaloneModeRow", look));

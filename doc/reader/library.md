@@ -90,7 +90,7 @@ The reader checks the selected book again before closing. If it is unavailable o
 
 ## Kobo Standalone Mode
 
-- Standalone Mode makes Kobalt a separate reader on Kobo and Tolino, with its own library, as KOReader is. It is off by default; see [Settings](settings.md) for turning it on. Manage Kobalt in Nickel's More > Settings also turns it on and off.
+- Standalone Mode makes Kobalt a separate reader on Kobo and Tolino, with its own library, as KOReader is. It is off by default. See [Settings](settings.md) for how to turn it on or off.
 
 - Once the Kobalt tab is available, Nickel keeps its own books.
   - My Books opens every book in the built-in reader, and book menus have no Read with Kobalt.

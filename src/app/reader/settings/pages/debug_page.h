@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 
+class QVBoxLayout;
 class QWidget;
 
 namespace kobalt {
@@ -25,7 +26,7 @@ public:
     DebugPage(const DebugPage &) = delete;
     DebugPage &operator=(const DebugPage &) = delete;
 
-    void build(QWidget *page, bool radioSimulation);
+    void build(QWidget *page, QVBoxLayout *rows, bool radioSimulation);
     // Qt owns the controls. Each binding owns the connections and pending
     // results for one reader. Detach before releasing the reader's services.
     void bind(const storage::Paths &paths, const ReaderDevelopment &development,

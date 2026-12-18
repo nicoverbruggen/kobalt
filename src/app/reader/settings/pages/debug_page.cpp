@@ -13,12 +13,9 @@ using settingsRows::section;
 using settingsRows::settingsOption;
 using ui::listAction;
 
-void DebugPage::build(QWidget *debugPage, bool radioSimulation)
+void DebugPage::build(QWidget *debugPage, QVBoxLayout *debugRows, bool radioSimulation)
 {
     debugPage->setObjectName("settingsDebugOptions");
-    auto *debugRows = new QVBoxLayout(debugPage);
-    debugRows->setContentsMargins(0, 0, 0, 0);
-    debugRows->setSpacing(0);
     section(debugPage, debugRows, "settingsDebugCacheHeading",
             strings::get("debug.section_caches"));
     evictBookCacheButton = listAction(

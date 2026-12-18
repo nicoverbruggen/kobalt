@@ -62,7 +62,7 @@ void SettingsDraft::load(SettingsPanel &panel, const QJsonObject &preferences,
     systemDraft.hideBookOnSleep = hideBook;
     zenModeOption.set(preferences.value("zen_mode").toBool(false));
     panel.systemPage.setDraft(systemDraft);
-    panel.showDebug(systemDraft.debug);
+    panel.refreshDebugTab();
     darkOption.set(state.value("dark_mode").toBool(false));
     menuGesture = pageNavigation::menuGesture(preferences);
     limits = swipeLimits::read(preferences);

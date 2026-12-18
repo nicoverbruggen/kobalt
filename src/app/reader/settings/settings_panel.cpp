@@ -336,7 +336,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
             button->hide();
             settingsTabs->setStretch(index, 0);
         }
-        // Debug mode shows it; see showDebug().
+        // The reader sets visibility after loading the saved choices.
         if (index == int(SettingsPage::Debug)) {
             button->setEnabled(false);
             button->hide();
@@ -503,13 +503,20 @@ void SettingsPanel::ensurePage(SettingsPage page)
                 new KosyncPage(settingsPages, inputs.window ? inputs.window : parentWidget(),
                                inputs.keyboard, kosyncSchedule);
         break;
-    case SettingsPage::Debug:
-        debugPage.build(content, inputs.radioSimulation);
+    case SettingsPage::Debug: {
+        auto *rows = new QVBoxLayout(content);
+        rows->setContentsMargins(0, 0, 0, 0);
+        rows->setSpacing(0);
+        if (inputs.standaloneInDebug())
+            systemPage.buildStandalone(content, rows,
+                                       [this](bool on) { confirmStandaloneMode(on); });
+        debugPage.build(content, rows, inputs.radioSimulation);
         debugPage.showRadioHosts = [this](SimulatedRadios current, DebugPage::RadioChosen chosen) {
             showRadioHosts(current, std::move(chosen));
         };
         debugPage.connectionsChanged = [this](bool shown) { setConnectionsShown(shown); };
         break;
+    }
     case SettingsPage::Zen:
         zenPage.build(content, optionsColumn, headingLayout, closeButton, widgetCreated);
         break;
@@ -597,6 +604,7 @@ void SettingsPanel::bindReader(const SettingsPanelInputs &readerInputs,
     detached = false;
     inputs = readerInputs;
     bindPage = std::move(binding);
+    refreshDebugTab();
     // A binding can build another page. ensurePage binds that page itself.
     const auto existing = pageStates;
     for (std::size_t index = 0; index < existing.size(); ++index)
@@ -682,12 +690,8 @@ void SettingsPanel::buildSystem(QWidget *page)
         showConfirmation(dialog);
         dialog->secondaryButton()->setFocus();
     };
-    router.confirmStandalone = [this](bool on) {
-        auto *dialog = standaloneModeConfirmation(on);
-        showConfirmation(dialog);
-        dialog->secondaryButton()->setFocus();
-    };
-    router.showDebug = [this](bool on) { showDebug(on); };
+    router.confirmStandalone = [this](bool on) { confirmStandaloneMode(on); };
+    router.showDebug = [this]() { refreshDebugTab(); };
     systemPage.build(page, inputs, router);
 }
 
@@ -1896,6 +1900,13 @@ ui::ChoiceModal *SettingsPanel::automaticOpeningConfirmation()
             });
 }
 
+void SettingsPanel::confirmStandaloneMode(bool on)
+{
+    auto *dialog = standaloneModeConfirmation(on);
+    showConfirmation(dialog);
+    dialog->secondaryButton()->setFocus();
+}
+
 ui::ChoiceModal *SettingsPanel::standaloneModeConfirmation(bool on)
 {
     return confirmation(
@@ -2023,8 +2034,12 @@ void SettingsPanel::showDictionaries(bool visible)
     fitRail();
 }
 
-void SettingsPanel::showDebug(bool visible)
+void SettingsPanel::refreshDebugTab()
 {
+    // Keep an existing Kobo user's way out of Standalone Mode without
+    // enabling the other debug features or writing a profile preference.
+    const auto draft = systemPage.draft();
+    const bool visible = draft.debug || (inputs.standaloneInDebug() && draft.standaloneMode);
     auto *button = settingsTabButtons[int(SettingsPage::Debug)];
     if (button->isVisibleTo(this) == visible && button->isEnabled() == visible)
         return;

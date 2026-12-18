@@ -6,11 +6,12 @@ class QWidget;
 
 namespace kobalt {
 namespace nickel {
-// The Open books in Kobalt choice, shown on the screen outside Standalone Mode.
+// Read the current choices each time Manage Kobalt opens.
 struct KobaltSettingsBindings
 {
     std::function<bool()> automaticOpening;
     std::function<bool(bool)> setAutomaticOpening;
+    std::function<bool()> standaloneMode;
 };
 
 // Turns the About row of Nickel's More > Settings list into a Kobalt row. The

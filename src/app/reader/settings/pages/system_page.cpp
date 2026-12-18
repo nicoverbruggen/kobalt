@@ -47,13 +47,13 @@ void SystemPage::Draft::applyToPreferences(QJsonObject &next, PowerSupport power
 void SystemPage::setDraft(Draft value)
 {
     initial = value;
+    if (standaloneModeOption)
+        standaloneModeOption->setChecked(value.standaloneMode);
     showPowerDraft();
     if (!debugModeOption)
         return;
     hideBookOnSleepOption->setChecked(value.hideBookOnSleep);
     automaticOpeningOption->setChecked(value.automaticOpening);
-    if (standaloneModeOption)
-        standaloneModeOption->setChecked(value.standaloneMode);
     saveWordsOption->setChecked(value.saveWords);
     debugModeOption->setChecked(value.debug);
 }
@@ -70,8 +70,6 @@ SystemPage::Draft SystemPage::draft() const
     value.debug = debugModeOption->isChecked();
     value.hideBookOnSleep = hideBookOnSleepOption->isChecked();
     value.automaticOpening = automaticOpeningOption->isChecked();
-    if (standaloneModeOption)
-        value.standaloneMode = standaloneModeOption->isChecked();
     value.saveWords = saveWordsOption->isChecked();
     return value;
 }
@@ -126,6 +124,25 @@ void SystemPage::focusStandaloneMode()
 {
     if (standaloneModeOption)
         standaloneModeOption->setFocus();
+}
+
+void SystemPage::buildStandalone(QWidget *page, QBoxLayout *rows,
+                                 const std::function<void(bool)> &confirm)
+{
+    section(page, rows, "settingsSystemExperimentalHeading",
+            strings::get("settings.section_experimental"));
+    standaloneModeOption =
+            settingsOption(page, "settingsStandaloneMode", strings::get("settings.standalone_mode"),
+                           strings::get("settings.standalone_mode_description"));
+    standaloneModeOption->setLeadingIcon(ui::ControlIcon::Grid);
+    standaloneModeOption->setChecked(initial.standaloneMode);
+    rows->addWidget(standaloneModeOption);
+    QObject::connect(standaloneModeOption, &QCheckBox::clicked, page,
+                     [this, confirm](bool checked) {
+                         // Keep showing the saved choice until the restart is confirmed.
+                         standaloneModeOption->setChecked(!checked);
+                         confirm(checked);
+                     });
 }
 
 void SystemPage::focusStandby()
@@ -313,23 +330,8 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
                            strings::get("settings.save_words_description"));
     saveWordsOption->setLeadingIcon(ui::ControlIcon::Bookmark);
     systemRows->addWidget(saveWordsOption);
-    // Only Nickel hosts can run Kobalt on its own, so other platforms omit the row.
-    if (inputs.standaloneModeSupported) {
-        section(systemPage, systemRows, "settingsSystemExperimentalHeading",
-                strings::get("settings.section_experimental"));
-        standaloneModeOption = settingsOption(systemPage, "settingsStandaloneMode",
-                                              strings::get("settings.standalone_mode"),
-                                              strings::get("settings.standalone_mode_description"));
-        standaloneModeOption->setLeadingIcon(ui::ControlIcon::Grid);
-        systemRows->addWidget(standaloneModeOption);
-        QObject::connect(standaloneModeOption, &QCheckBox::clicked, systemPage,
-                         [this, confirm = router.confirmStandalone](bool checked) {
-                             // The saved choice changes only after the confirmation, and then
-                             // the device restarts. Keep the shown state until then.
-                             standaloneModeOption->setChecked(!checked);
-                             confirm(checked);
-                         });
-    }
+    if (inputs.standaloneModeSupported && !inputs.standaloneInDebug())
+        buildStandalone(systemPage, systemRows, router.confirmStandalone);
     section(systemPage, systemRows, "settingsSystemDeveloperHeading",
             strings::get("settings.section_developer"));
     renderingButton = listAction(systemPage, systemRows, "settingsRendering",
@@ -344,7 +346,7 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
     systemRows->addWidget(debugModeOption);
     QObject::connect(debugModeOption, &QCheckBox::toggled, systemPage,
                      [this, showDebug = router.showDebug](bool on) {
-                         showDebug(on);
+                         showDebug();
                          if (actions.debugChanged)
                              actions.debugChanged(on);
                      });

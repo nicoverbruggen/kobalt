@@ -3,6 +3,7 @@
 #include <QStringList>
 #include <functional>
 
+class QBoxLayout;
 class QWidget;
 
 namespace kobalt::ui {
@@ -24,7 +25,8 @@ public:
     struct Router
     {
         std::function<void()> hiddenFeatures, theming, nitpicks, powerSavings;
-        std::function<void(bool)> automaticOpening, confirmStandalone, showDebug;
+        std::function<void(bool)> automaticOpening, confirmStandalone;
+        std::function<void()> showDebug;
     };
 
     struct Actions
@@ -54,6 +56,7 @@ public:
     };
 
     void build(QWidget *page, const SettingsPanelInputs &inputs, const Router &router);
+    void buildStandalone(QWidget *page, QBoxLayout *rows, const std::function<void(bool)> &confirm);
     void buildPower(QWidget *page, const SettingsPanelInputs &inputs,
                     const std::function<void()> &battery,
                     const std::function<void()> &confirmStandby);

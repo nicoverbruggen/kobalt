@@ -473,8 +473,9 @@ public:
         }
 #endif
         watchSettings(candidate, [](QWidget *view) {
-            kobalt::nickel::installKobaltSettings(view,
-                                                  { alternativeEnabled, setAlternativeFromNickel });
+            kobalt::nickel::installKobaltSettings(
+                    view,
+                    { alternativeEnabled, setAlternativeFromNickel, kobalt::standalone::saved });
         });
         controller = candidate;
         watchSleepWifi(candidate);

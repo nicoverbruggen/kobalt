@@ -243,7 +243,8 @@ extern "C" __attribute__((visibility("default"))) void kobalt_settings_construct
     settingsConstructor(view, parent);
     if (!settingsReady)
         return;
-    kobalt::nickel::installKobaltSettings(view, { alternativeEnabled, setAlternativeFromNickel });
+    kobalt::nickel::installKobaltSettings(
+            view, { alternativeEnabled, setAlternativeFromNickel, kobalt::standalone::saved });
 }
 #ifdef KOBALT_READER_HARDWARE
 #  ifdef KOBALT_READER_TEMPORARY

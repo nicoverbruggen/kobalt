@@ -1665,7 +1665,6 @@ void Reader::buildSettings(QWidget *parent)
         page.actions.sleepScreen = [this] { openSleepScreen(); };
         page.actions.sessionTimeout = [this] { openSessionTimeout(); };
         settings->automaticOpeningChosen = [this](bool enabled) { applyAutomaticOpening(enabled); };
-        settings->standaloneModeChosen = [this](bool enabled) { applyStandaloneMode(enabled); };
     };
     settingsInputs.bindControls = [this](ControlsPage &controls) {
         controls.requested = [this](ControlsPage::Row row) { openControl(row); };
@@ -1744,6 +1743,8 @@ void Reader::buildSettings(QWidget *parent)
     nitpicks.refreshStrength = [this] { openPageTurnRefreshStrength(); };
     settings->bindReader(settingsInputs,
                          [this](SettingsPage section) { showSettingsPage(section); });
+    // Debug can open before System has been built.
+    settings->standaloneModeChosen = [this](bool enabled) { applyStandaloneMode(enabled); };
 }
 
 void Reader::openAcknowledgments()

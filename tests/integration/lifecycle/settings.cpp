@@ -116,6 +116,7 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     reader::SettingsPanelInputs inputs;
     inputs.automaticBookOpeningSupported = true;
     inputs.standaloneModeSupported = true;
+    inputs.brand = ReaderBrand::Tolino;
     window.resize(720, 1440);
     auto settings = std::make_unique<reader::SettingsPanel>(&window, inputs);
     window.show();
@@ -181,6 +182,69 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     auto *disabled = active.findChild<QCheckBox *>("settingsAutomaticBookOpening");
     QVERIFY2(disabled && !disabled->isEnabled(),
              "Open books automatically stayed available in Standalone Mode");
+
+    // On Kobo an opt-in requires Debug. Opening System must not reveal it.
+    inputs.brand = ReaderBrand::Kobo;
+    inputs.standaloneModeActive = false;
+    QWidget freshWindow;
+    reader::SettingsPanel fresh(&freshWindow, inputs);
+    const auto debugIndex = int(reader::SettingsPage::Debug);
+    auto *debug = fresh.settingsTabButtons[debugIndex];
+    fresh.settingsTabButtons[int(reader::SettingsPage::System)]->click();
+    QVERIFY(debug->isHidden() && !debug->isEnabled());
+    QVERIFY(!fresh.findChild<QCheckBox *>("settingsStandaloneMode"));
+    QVERIFY(!fresh.findChild<QWidget *>("settingsSystemExperimentalHeading"));
+    auto *optIn = fresh.findChild<QCheckBox *>("settingsDebugMode");
+    QVERIFY(optIn);
+    optIn->click();
+    QVERIFY(!debug->isHidden() && debug->isEnabled());
+    debug->click();
+    auto *debugPage = fresh.findChild<QWidget *>("settingsDebugOptions");
+    QVERIFY(debugPage && debugPage->findChild<QWidget *>("settingsSystemExperimentalHeading"));
+    auto *opt = debugPage->findChild<QCheckBox *>("settingsStandaloneMode");
+    QVERIFY(opt && !opt->isChecked());
+    opt->click();
+    auto *ask = freshWindow.findChild<QWidget *>("settingsStandaloneModeOnConfirmation");
+    QVERIFY(ask && !opt->isChecked());
+    ask->findChild<QPushButton *>("settingsKeepStandaloneMode")->click();
+    fresh.settingsTabButtons[int(reader::SettingsPage::System)]->click();
+    optIn->click();
+    QVERIFY(debug->isHidden() && !debug->isEnabled());
+
+    // A saved choice also works when Debug is the first page opened, before
+    // the tab has registered or the System controls have been constructed.
+    QList<bool> restart;
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    host.configureServices = [&](ReaderHostServices &services) {
+        services.hardware.brand = ReaderBrand::Kobo;
+        services.integrations.standaloneMode = [] { return true; };
+        services.integrations.setStandaloneMode = [&](bool on, std::function<void(bool)> done) {
+            restart.append(on);
+            done(false);
+        };
+    };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!host.session()->busy());
+    auto *upgrade = dynamic_cast<reader::SettingsPanel *>(openSettings(host));
+    QVERIFY(upgrade);
+    auto *upgradeDebug = upgrade->settingsTabButtons[debugIndex];
+    QVERIFY(upgradeDebug->isEnabled() && !upgradeDebug->isHidden());
+    QVERIFY(!upgrade->systemPage.debugMode());
+    upgradeDebug->click();
+    auto *existing = upgrade->findChild<QCheckBox *>("settingsStandaloneMode");
+    QVERIFY(existing && existing->isChecked());
+    QVERIFY(!upgrade->findChild<QCheckBox *>("settingsDebugMode"));
+    existing->click();
+    auto *stop = host.window()->findChild<QWidget *>("settingsStandaloneModeOffConfirmation");
+    QVERIFY(stop && existing->isChecked());
+    stop->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
+    QCOMPARE(restart, QList<bool>{ false });
+    upgrade->settingsTabButtons[int(reader::SettingsPage::System)]->click();
+    QCOMPARE(upgrade->findChildren<QCheckBox *>("settingsStandaloneMode").size(), 1);
+    QVERIFY(existing->isChecked() && upgradeDebug->isEnabled());
 }
 
 void ReaderLifecycleTests::settingsChoiceSheetReusesRows()

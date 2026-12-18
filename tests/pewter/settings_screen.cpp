@@ -1,5 +1,6 @@
 // Qt 5.2's moc cannot parse the nested namespace in strings.h.
 #ifndef Q_MOC_RUN
+#  include "nickel.h"
 #  include "support/strings.h"
 #endif
 #include "hosts/kobo/common/kobalt_settings.h"
@@ -17,6 +18,17 @@
 
 // Fake Nickel settings classes under the names and signatures that
 // kobalt_settings.cpp resolves. The executable exports them (ENABLE_EXPORTS).
+Device *Device::getCurrentDevice()
+{
+    static Device device;
+    return &device;
+}
+
+bool Device::isTolino() const
+{
+    return qApp->property("tolino").toBool();
+}
+
 namespace {
 int failures = 0;
 
@@ -270,6 +282,8 @@ int main(int argc, char **argv)
 
     bool automatic = true, saveFails = false;
     kobalt::nickel::KobaltSettingsBindings bindings;
+    bool savedMode = false;
+    bindings.standaloneMode = [&savedMode] { return savedMode; };
     bindings.automaticOpening = [&automatic] { return automatic; };
     bindings.setAutomaticOpening = [&automatic, &saveFails](bool on) {
         if (saveFails)
@@ -315,13 +329,47 @@ int main(int argc, char **argv)
             createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltStandaloneMode") : nullptr;
     auto *opening = createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltAutomaticOpening")
                                   : nullptr;
-    check(standalone && !standalone->isChecked(), "Standalone Mode shows the saved choice");
+    check(createdDialog && !standalone
+                  && !createdDialog->findChild<QWidget *>("kobaltStandaloneTable"),
+          "Manage Kobalt does not offer a second opt-in on Kobo");
     check(opening && opening->isChecked(), "Open books in Kobalt shows the saved choice");
 
     if (opening) {
         opening->setChecked(false);
         check(!automatic, "Open books in Kobalt saves the choice");
     }
+    if (createdDialog)
+        emit static_cast<N3Dialog *>(createdDialog)->backTapped();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    // A user with no books cannot reach the reader's Debug tab.
+    savedMode = true;
+    createdDialog = nullptr;
+    emit about->tapped(true);
+    standalone =
+            createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltStandaloneMode") : nullptr;
+    check(standalone && standalone->isChecked(), "Kobo keeps a way to leave Standalone Mode");
+    if (standalone) {
+        standalone->click();
+        check(createdConfirmation
+                      && confirmationTitle
+                              == kobalt::strings::get("settings.standalone_mode_off_title"),
+              "Kobo asks before returning to integrated mode");
+        if (createdConfirmation)
+            createdConfirmation->reject();
+        check(standalone->isChecked(), "cancel keeps Standalone Mode on");
+    }
+    if (createdDialog)
+        emit static_cast<N3Dialog *>(createdDialog)->backTapped();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    createdConfirmation = nullptr;
+    savedMode = false;
+    app.setProperty("tolino", true);
+    createdDialog = nullptr;
+    emit about->tapped(true);
+    standalone =
+            createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltStandaloneMode") : nullptr;
+    check(standalone && !standalone->isChecked(),
+          "Tolino keeps Standalone Mode and its saved choice");
     if (standalone) {
         standalone->setChecked(true);
         check(createdConfirmation, "Standalone Mode asks before it changes");

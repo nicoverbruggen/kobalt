@@ -449,6 +449,8 @@ void Reader::openSettings()
     if (acknowledgments)
         acknowledgments->hide();
     appearanceEdit.clearContinuation();
+    if (services.integrations.standaloneMode)
+        panel->systemPage.setStandaloneMode(services.integrations.standaloneMode());
     settingsEdit.load(*panel, preferences, *session, services.display,
                       book->hideBookOnSleepScreen());
     radioConnections().refresh();
@@ -465,8 +467,6 @@ void Reader::openSettings()
     showMenuGesture();
     if (services.integrations.automaticBookOpening)
         panel->systemPage.setAutomaticOpening(services.integrations.automaticBookOpening());
-    if (services.integrations.standaloneMode)
-        panel->systemPage.setStandaloneMode(services.integrations.standaloneMode());
     panel->forEachBuiltPage([this](SettingsPage section) { showSettingsPage(section); });
     panel->setZenLayout(zenMode());
     if (!zenMode())
@@ -540,7 +540,7 @@ void Reader::showSettingsPage(SettingsPage section)
         progressSync.showSettings();
         break;
     case SettingsPage::Debug:
-        panel->showDebugDetails(panel->systemPage.debugMode());
+        panel->showDebugDetails();
         break;
     case SettingsPage::Zen:
         showZenSettings();

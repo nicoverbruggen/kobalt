@@ -1,7 +1,12 @@
 #!/bin/bash
 # Build one public release target. Publication is owned by the workflow.
 set -euo pipefail
-[[ $# == 1 ]] || { echo 'Expected qt5, qt6, kindle, pocketbook or android' >&2; exit 2; }
+case "$#:${1-}:${2-}" in
+    1:qt5:|1:qt6:|1:android:|1:kindle:|1:pocketbook:) mode=full ;;
+    2:android:--assemble) mode=assemble ;;
+    2:android:--unsigned) mode=unsigned ;;
+    *) echo 'Invalid release target or build phase' >&2; exit 2 ;;
+esac
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 version=$(bash tools/ci/version.sh)
@@ -21,12 +26,25 @@ softfp_image=
 armhf_image=
 if [[ $1 == android ]]; then
     export KOBALT_ANDROID_RELEASE=1
-    bash cmake/android/build.sh
-    arch=$(docker image inspect "$image" --format '{{.Architecture}}')
-    package="build/android-$arch/Kobalt-android-arm64.apk"
+    if [[ $mode == unsigned ]]; then
+        exec bash cmake/android/build.sh --unsigned
+    elif [[ $mode == assemble ]]; then
+        unsigned=build/unsigned.apk
+        package=build/Kobalt-android-arm64.apk
+        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work \
+            --volume "${KOBALT_ANDROID_KEYSTORE:?}:/signing/release.keystore:ro" \
+            -e KOBALT_ANDROID_KEYSTORE=/signing/release.keystore -e KOBALT_ANDROID_KEY_ALIAS \
+            -e KOBALT_ANDROID_KEYSTORE_PASSWORD -e KOBALT_ANDROID_KEY_PASSWORD -e KOBALT_ANDROID_CERT_SHA256 \
+            "$image" bash cmake/android/sign-apk.sh "$unsigned" "$package"
+    else
+        bash cmake/android/build.sh
+        arch=$(docker image inspect "$image" --format '{{.Architecture}}')
+        unsigned="build/android-$arch/android-build/build/outputs/apk/release/android-build-release-unsigned.apk"
+        package="build/android-$arch/Kobalt-android-arm64.apk"
+    fi
     bash cmake/android/check-notices.sh "$package"
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work "$image" \
-        bash cmake/android/test-signing.sh "build/android-$arch/android-build/build/outputs/apk/release/android-build-release-unsigned.apk"
+        bash cmake/android/test-signing.sh "$unsigned"
     cp "$package" "$package.signing.txt" build/release/
 elif [[ $1 == kindle ]]; then
     softfp_image=$(sh cmake/sdk-image.sh kindle-softfp)

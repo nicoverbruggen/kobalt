@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
-if [[ $# -ne 0 ]]; then echo "Usage: bash cmake/android/build.sh" >&2; exit 2; fi
+unsigned=0
+if [[ $# == 1 && $1 == --unsigned && ${CI:-} == true && ${KOBALT_ANDROID_RELEASE:-0} == 1 ]]; then
+    unsigned=1
+elif [[ $# != 0 ]]; then
+    echo "Usage: bash cmake/android/build.sh [--unsigned (release CI only)]" >&2; exit 2
+fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root/cmake/build-container.sh"
 jobs=${JOBS:-2}
@@ -26,21 +31,21 @@ KOBALT_BUILD_NUMBER=$(cmake -DPRINT_BUILD_NUMBER=ON -P "$root/cmake/source-info.
 export KOBALT_BUILD_NUMBER
 read -r commit modified KOBALT_RESOLVED_VERSION <<< "$info"
 export KOBALT_RESOLVED_VERSION
-extra=(--pull=never)
-if [[ "$release" == 1 ]]; then
+extra=(--pull=never -e KOBALT_UNSIGNED="$unsigned")
+if [[ "$release" == 1 && $unsigned == 0 ]]; then
     for name in KOBALT_ANDROID_KEYSTORE KOBALT_ANDROID_KEY_ALIAS KOBALT_ANDROID_KEYSTORE_PASSWORD KOBALT_ANDROID_KEY_PASSWORD KOBALT_ANDROID_CERT_SHA256; do
         [[ -n ${!name:-} ]] || { echo "Missing $name" >&2; exit 2; }
     done
     [[ -f $KOBALT_ANDROID_KEYSTORE ]] || { echo 'Release keystore is missing' >&2; exit 2; }
-    extra+=(--volume "$KOBALT_ANDROID_KEYSTORE:/signing/release.keystore:ro")
+    extra+=(--volume "$KOBALT_ANDROID_KEYSTORE:/signing/release.keystore:ro"
+        -e KOBALT_ANDROID_KEYSTORE=/signing/release.keystore -e KOBALT_ANDROID_KEY_ALIAS
+        -e KOBALT_ANDROID_KEYSTORE_PASSWORD -e KOBALT_ANDROID_KEY_PASSWORD -e KOBALT_ANDROID_CERT_SHA256)
 fi
 own_build_container "$root/build/android-run.XXXXXX"
 export_mode=
 if [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
 "$engine" run --cidfile "$container_run_dir/container.cid" -e "KOBALT_EXPORT_SNAPSHOT=/work/build/${container_run_dir##*/}/package" --user "$(id -u):$(id -g)" \
     "${extra[@]}" -e KOBALT_RESOLVED_VERSION -e KOBALT_ANDROID_RELEASE="$release" \
-    -e KOBALT_ANDROID_KEYSTORE=/signing/release.keystore -e KOBALT_ANDROID_KEY_ALIAS \
-    -e KOBALT_ANDROID_KEYSTORE_PASSWORD -e KOBALT_ANDROID_KEY_PASSWORD -e KOBALT_ANDROID_CERT_SHA256 \
     -e KOBALT_ANDROID_UPDATE_API_URL -e KOBALT_BUILD_NUMBER -e KOBALT_CONTAINER_BUILD_ORIGIN \
     -e HOME=/tmp -e GRADLE_USER_HOME=/gradle -e ANDROID_USER_HOME="/work/build/android-$arch/user-home" -e KOBALT_ANDROID_HOST_ARCH="$arch" \
     --volume "$root:/work" \
@@ -64,6 +69,7 @@ if [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
         if [[ $KOBALT_ANDROID_RELEASE == 1 ]]; then
             apk="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/android-build/build/outputs/apk/release/android-build-release-unsigned.apk"
             [[ -f $apk ]] || { echo "Missing unsigned release APK: $apk" >&2; exit 1; }
+            if [[ $KOBALT_UNSIGNED == 1 ]]; then cp "$apk" /work/build/unsigned.apk; exit 0; fi
             signed="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/Kobalt-android-arm64.apk"
             bash /work/cmake/android/sign-apk.sh "$apk" "$signed"
             apk=$signed

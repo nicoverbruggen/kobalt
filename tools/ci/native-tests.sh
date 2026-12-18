@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds and runs the full native test suite on Linux, in the prepared kobuild
-# Linux image. CI runs it before the package builds. Set KOBALT_LINUX_IMAGE to
+# Linux image. CI compiles packages in parallel. Set KOBALT_LINUX_IMAGE to
 # use another prepared image, such as a local kobuild build; it is not pulled.
 set -euo pipefail
 mode=${1:-all}

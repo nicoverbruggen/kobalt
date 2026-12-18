@@ -173,7 +173,7 @@ jobs:
           key: costs-v1-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   build-readers:
-    needs: [validation, native-tests]
+    needs: validation
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -218,9 +218,11 @@ jobs:
           compression-level: 0
 
   build-android:
-    needs: [validation, native-tests]
+    needs: validation
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      digest: ${{ steps.unsigned.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -239,6 +241,39 @@ jobs:
             build/gradle/wrapper
           key: gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/android.cmake', 'cmake/sdk-image.sh', 'src/hosts/android/**/*.gradle*', 'src/hosts/android/**/gradle.properties*') }}
           restore-keys: gradle-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Build unsigned release APK and run unit tests
+        id: unsigned
+        env:
+          KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
+          KOBALT_ANDROID_UPDATE_API_URL: ${{ vars.KOBALT_ANDROID_UPDATE_API_URL }}
+        run: |
+          bash tools/ci/build.sh android --unsigned
+          echo "digest=$(sha256sum build/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-android
+          path: build/unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  sign-android:
+    needs: [validation, native-tests, build-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-android
+          path: build
+      - name: Verify the tested APK before signing
+        env:
+          DIGEST: ${{ needs.build-android.outputs.digest }}
+        run: echo "$DIGEST  build/unsigned.apk" | sha256sum -c -
       - name: Decode release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -246,16 +281,15 @@ jobs:
           test -n "$KEYSTORE_BASE64" || { echo 'Missing ANDROID_KEYSTORE_BASE64'; exit 1; }
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/kobalt-release.keystore"
-      - name: Build, sign and verify release APK
+      - name: Sign and verify release APK
         env:
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
-          KOBALT_ANDROID_UPDATE_API_URL: ${{ vars.KOBALT_ANDROID_UPDATE_API_URL }}
           KOBALT_ANDROID_KEYSTORE: ${{ runner.temp }}/kobalt-release.keystore
           KOBALT_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KOBALT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KOBALT_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KOBALT_ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
-        run: bash tools/ci/build.sh android
+        run: bash tools/ci/build.sh android --assemble
       - name: Remove keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/kobalt-release.keystore"
@@ -298,7 +332,7 @@ jobs:
           compression-level: 0
 
   release-draft:
-    needs: [validation, build-readers, build-android, archive-source]
+    needs: [validation, native-tests, build-readers, sign-android, archive-source]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     permissions:

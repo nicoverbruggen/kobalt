@@ -340,6 +340,11 @@ if env -u KOBALT_RELEASE_VERSION -u KOBALT_ANDROID_KEYSTORE KOBALT_ANDROID_RELEA
     echo 'Release export accepted a missing keystore' >&2; exit 1
 fi
 grep -F 'Missing KOBALT_ANDROID_KEYSTORE' "$scratch/error" > /dev/null
+CI=true KOBALT_ANDROID_RELEASE=1 KOBALT_ANDROID_UPDATE_API_URL=https://android.example.org/ota \
+    CONTAINER_ENGINE="$scratch/container-engine" KOBALT_TEST_ENGINE_LOG="$scratch/unsigned.log" \
+    bash "$exported/cmake/android/build.sh" --unsigned
+grep -F 'KOBALT_UNSIGNED=1' "$scratch/unsigned.log" > /dev/null
+if grep -q 'KEYSTORE\|KEY_PASSWORD' "$scratch/unsigned.log"; then echo 'Unsigned job received signing configuration' >&2; exit 1; fi
 # The same metadata reader is used by native CMake configuration.
 cat > "$scratch/provenance.cmake" <<'CMAKE'
 include("$ENV{KOBALT_TEST_EXPORT}/cmake/source-info.cmake")

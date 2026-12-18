@@ -74,7 +74,8 @@ class RecentBooksButton final : public ui::CellButton
 {
 public:
     explicit RecentBooksButton(QWidget *parent)
-        : CellButton(ui::ControlIcon::Books, parent, ui::iconPx(46))
+        : CellButton(ui::ControlIcon::Books, parent,
+                     ui::iconPx(ui::metrics::control::iconSize.design()))
     {
         setCheckable(true);
         setProperty("themed_icon", true);
@@ -89,8 +90,7 @@ public:
 private:
     void paintEvent(QPaintEvent *) override
     {
-        paintCell(true, -ui::iconPx(17));
-        // Match the stroke of the books even at the smaller chevron size.
+        paintCell(true, -ui::iconPx(17), ui::IconRendition::Action);
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         const bool active = isEnabled() && (isDown() || isChecked());

@@ -74,7 +74,8 @@ public:
 
 protected:
     void paintEvent(QPaintEvent *) override;
-    void paintCell(bool fillWhenChecked, int glyphOffset = 0);
+    void paintCell(bool fillWhenChecked, int glyphOffset = 0,
+                   IconRendition rendition = IconRendition::OriginalAsset);
 
 private:
     ControlIcon glyph;

@@ -65,18 +65,21 @@ void CellButton::paintEvent(QPaintEvent *)
     }
 }
 
-void CellButton::paintCell(bool fillWhenChecked, int glyphOffset)
+void CellButton::paintCell(bool fillWhenChecked, int glyphOffset, IconRendition rendition)
 {
     QPainter painter(this);
-    const auto paintGlyph = [this, &painter, glyphOffset](const QRect &bounds,
-                                                          const QColor &color) {
+    const auto paintGlyph = [this, &painter, glyphOffset, rendition](const QRect &bounds,
+                                                                     const QColor &color) {
         if (glyphMask.isNull()) {
             const auto style =
                     property("themed_icon").toBool() ? widgetIconStyle(this) : IconStyle::Plain;
-            if (style == IconStyle::Plain)
-                controlIcon(glyph, color).paint(&painter, bounds.translated(glyphOffset, 0));
+            const auto box = bounds.translated(glyphOffset, 0);
+            if (style != IconStyle::Plain)
+                paintStyledIcon(painter, style, glyph, box, color);
+            else if (rendition == IconRendition::Action)
+                configuredButtonIcon({ glyph, rendition }, color, color).paint(&painter, box);
             else
-                paintStyledIcon(painter, style, glyph, bounds.translated(glyphOffset, 0), color);
+                controlIcon(glyph, color).paint(&painter, box);
             return;
         }
         auto tinted = glyphMask.copy();

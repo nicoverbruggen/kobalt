@@ -384,10 +384,14 @@ struct ReaderEnvironment
                 [this, guard, token, permit, storage, done] {
                     std::lock_guard<std::mutex> lock(stockStorageWork());
                     bool accepted = false;
-                    if (token == workerTrial && permit && (!storage || storage() == permit)) {
+                    const auto available = [storage, permit] {
+                        return permit && (!storage || storage() == permit);
+                    };
+                    if (token == workerTrial && available()) {
                         mainthread::blocking("accept Kobo package trial");
-                        const auto result = update::transact(QStringLiteral(KOBALT_CONFIG_DIR),
-                                                             update::Operation::Accept, token);
+                        const auto result =
+                                update::transact(QStringLiteral(KOBALT_CONFIG_DIR),
+                                                 update::Operation::Accept, token, available);
                         accepted = result.state == update::State::Done;
                         if (accepted)
                             workerTrial.clear();

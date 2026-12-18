@@ -6,6 +6,8 @@
 #include "stage.h"
 #include "storage_check.h"
 #include <QCryptographicHash>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QTemporaryFile>
 #include <QUuid>
 #include <QJsonDocument>
@@ -574,6 +576,21 @@ bool Transaction::startReader()
     return true;
 }
 
+bool lockReleases(int fd, Operation operation, const std::function<bool()> &available)
+{
+    // A failed acceptance triggers a reboot and rollback. Give a busy lock
+    // one second on the reader worker, but keep other operations fail-fast.
+    QElapsedTimer wait;
+    wait.start();
+    while (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        if (operation != Operation::Accept || (errno != EWOULDBLOCK && errno != EINTR)
+            || wait.elapsed() >= 1000 || (available && !available()))
+            return false;
+        QThread::msleep(25);
+    }
+    return true;
+}
+
 bool Transaction::accept(const QByteArray &token)
 {
     if (token.size() != 38 || kind(trial) != Kind::Directory
@@ -599,11 +616,11 @@ Result transact(const QString &root, Operation operation, const QString &confirm
     const auto unavailable = operation == Operation::Update ? State::StorageFailed : State::Failed;
     if (kind(base) != Kind::Directory || kind(tx.releases) != Kind::Directory)
         return { unavailable, QStringLiteral("Missing Kobo release directory") };
-    const int fd = open(tx.releases.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    const int fd = open(tx.releases.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0)
         return { unavailable, QStringLiteral("Cannot open Kobo release directory") };
     bool ok = false;
-    if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+    if (lockReleases(fd, operation, storageAvailable)) {
         tx.releaseFd = fd;
         switch (operation) {
         case Operation::Check:
@@ -623,7 +640,9 @@ Result transact(const QString &root, Operation operation, const QString &confirm
             ok = tx.recover();
             break;
         case Operation::Accept:
-            ok = tx.accept(confirmation.toLatin1());
+            ok = (!storageAvailable || storageAvailable())
+                    && StorageCheck(fd, tx.releases).check() != State::StorageFailed
+                    && tx.accept(confirmation.toLatin1());
             break;
         case Operation::FinishMigration:
             ok = tx.finishMigration();

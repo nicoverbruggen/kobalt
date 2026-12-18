@@ -89,7 +89,12 @@ try {
     const nextAttempt = run('start').split(' ')[1];
     assert.ok(nextAttempt);
     assert.throws(() => run('accept', failedAttempt));
-    run('accept', nextAttempt);
+    const acceptWithLock = mode => execFileSync(probe, ['accept-lock', root, nextAttempt, mode], { timeout: 5000 });
+    for (const mode of ['busy', 'detached']) {
+        acceptWithLock(mode);
+        assert.equal(await read('releases/.trial/attempt'), nextAttempt);
+    }
+    acceptWithLock('released');
     sql('UPDATE progress SET page=23');
     run('recover');
     assert.equal(await read('releases/current/' + library), 'new');

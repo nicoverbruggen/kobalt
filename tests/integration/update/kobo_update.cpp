@@ -12,11 +12,31 @@
 #include <QFileInfo>
 #include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
+    if (args.size() == 5 && args[1] == "accept-lock") {
+        using namespace kobalt::update;
+        const auto path = QFile::encodeName(args[2] + "/releases");
+        const int holder = open(path.constData(), O_RDONLY | O_DIRECTORY);
+        if (holder < 0 || flock(holder, LOCK_EX | LOCK_NB) != 0)
+            qFatal("Could not hold the release lock");
+        int checks = 0;
+        const auto available = [&] {
+            if (++checks == 2 && args[4] != "busy" && flock(holder, LOCK_UN) != 0)
+                qFatal("Could not release the lock");
+            return args[4] != "detached" || checks <= 2;
+        };
+        const auto result = transact(args[2], Operation::Accept, args[3], available);
+        close(holder);
+        const auto expected = args[4] == "released" ? State::Done : State::Failed;
+        return checks >= 2 && result.state == expected ? 0 : 1;
+    }
     if (args.size() == 3 && args[1] == "bootstrap") {
         QLibrary bootstrap("./firmware/imageformats/libkobalt.so");
         if (!bootstrap.load())

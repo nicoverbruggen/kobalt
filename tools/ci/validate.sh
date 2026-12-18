@@ -4,7 +4,7 @@
 # with enough cores the lanes run at the same time and share the cores; on a
 # smaller one they run one after another. See doc/validation.md#parallel-validation.
 #
-#   bash tools/ci/validate.sh [mac|linux|kobo ...]
+#   bash tools/ci/validate.sh [mac|linux-extra|linux|kobo ...]
 #
 # Performance comparisons need an idle machine. This run registers with the
 # evaluation lock, so an evaluation waits for it and it waits for an evaluation.
@@ -15,12 +15,24 @@ cd "$root"
 lanes=("$@")
 if [[ ${#lanes[@]} -eq 0 ]]; then
     lanes=(linux kobo)
-    [[ $(uname -s) != Darwin ]] || lanes=(mac "${lanes[@]}")
+    [[ $(uname -s) != Darwin ]] || lanes=(mac linux-extra kobo)
 fi
+paired=0
 for lane in "${lanes[@]}"; do
-    case "$lane" in mac|linux|kobo) ;; *) echo "Unknown lane: $lane (expected mac, linux or kobo)" >&2; exit 2 ;; esac
+    case "$lane" in
+        mac|linux|kobo) ;;
+        linux-extra) paired=1 ;;
+        *) echo "Unknown lane: $lane (expected mac, linux-extra, linux or kobo)" >&2; exit 2 ;;
+    esac
     [[ $lane != mac || $(uname -s) == Darwin ]] || { echo 'The mac lane runs on a Mac only' >&2; exit 2; }
 done
+if [[ $paired == 1 ]]; then
+    if [[ " ${lanes[*]} " != *" mac "* || " ${lanes[*]} " == *" linux "* ]]; then
+        echo 'Use linux-extra with mac and without linux' >&2
+        exit 2
+    fi
+    export KOBALT_TEST_ALL_VARIANTS=1
+fi
 
 cores=${KOBALT_VALIDATE_CPUS:-$(sysctl -n hw.ncpu 2> /dev/null || getconf _NPROCESSORS_ONLN)}
 [[ "$cores" =~ ^[1-9][0-9]*$ ]] || { echo 'KOBALT_VALIDATE_CPUS must be a positive number' >&2; exit 2; }
@@ -61,9 +73,11 @@ lane_command() {
                 cmake --preset mac || return
             fi
             cmake -DPRESET=mac -P cmake/validation-record.cmake ;;
-        linux)
-            if [[ $parallel == 1 ]]; then JOBS=${JOBS:-$share} bash tools/ci/native-tests.sh
-            else bash tools/ci/native-tests.sh; fi ;;
+        linux|linux-extra)
+            local mode=all
+            [[ $lane != linux-extra ]] || mode=paired
+            if [[ $parallel == 1 ]]; then JOBS=${JOBS:-$share} bash tools/ci/native-tests.sh "$mode"
+            else bash tools/ci/native-tests.sh "$mode"; fi ;;
         kobo)
             local sdk
             for sdk in qt5 qt6; do
@@ -124,6 +138,11 @@ for lane in "${lanes[@]}"; do
 done
 if [[ $parallel == 1 ]]; then
     for i in "${!lanes[@]}"; do finish "${pids[$i]}" "${lanes[$i]}"; done
+fi
+if [[ $paired == 1 && $failed == 0 ]]; then
+    ctest --preset mac --show-only=json-v1 > "$logs/mac-tests.json" &&
+        cmake "-DMAC_TESTS=$logs/mac-tests.json" "-DLINUX_TESTS=$logs/linux-tests.json" \
+            -P tools/ci/compare-native-tests.cmake || failed=1
 fi
 [[ $failed == 0 ]] && echo "All lanes passed. Logs: $logs" || echo "A lane failed. Logs: $logs" >&2
 exit $failed

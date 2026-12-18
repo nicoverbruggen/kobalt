@@ -1,0 +1,31 @@
+# The paired lane must not drop a case or run a different variant by mistake.
+cmake_minimum_required(VERSION 3.22)
+set(check "${CMAKE_CURRENT_LIST_DIR}/../../tools/ci/compare-native-tests.cmake")
+set(shared [=[{"name":"desktop.test","backtrace":1,"command":["/work/build/desktop-linux/reader","hybrid"],"properties":[]}]=])
+set(loader [=[{"name":"platform.screensaver-loader","backtrace":2,"command":["loader"],"properties":[{"name":"LABELS","value":["linux-extra"]}]}]=])
+string(REPLACE "desktop-linux" "desktop-mac" mac "${shared}")
+file(MAKE_DIRECTORY "${TEST_ROOT}")
+file(WRITE "${TEST_ROOT}/mac.json" "{\"tests\":[${mac}]}")
+
+function(compare expected entries)
+    file(WRITE "${TEST_ROOT}/linux.json" "{\"tests\":[${entries}]}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" "-DMAC_TESTS=${TEST_ROOT}/mac.json"
+        "-DLINUX_TESTS=${TEST_ROOT}/linux.json" -P "${check}"
+        RESULT_VARIABLE status ERROR_VARIABLE error)
+    if((expected AND NOT status EQUAL 0) OR (NOT expected AND status EQUAL 0))
+        message(FATAL_ERROR "Unexpected parity result for ${entries}: ${error}")
+    endif()
+endfunction()
+
+compare(TRUE "${loader},${shared}")
+compare(FALSE "${loader}")
+compare(FALSE "${shared}")
+compare(FALSE "${loader},${shared},${shared}")
+string(REPLACE "hybrid" "fast" different "${shared}")
+compare(FALSE "${loader},${different}")
+string(REPLACE "linux-extra" "platform" excluded "${loader}")
+compare(FALSE "${excluded},${shared}")
+string(REPLACE "desktop.test" "desktop.another" extra "${shared}")
+compare(FALSE "${loader},${shared},${extra}")
+string(JSON changed SET "${shared}" properties 0 [=[{"name":"TIMEOUT","value":2}]=])
+compare(FALSE "${loader},${changed}")

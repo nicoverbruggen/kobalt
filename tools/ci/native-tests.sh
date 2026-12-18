@@ -4,7 +4,7 @@
 # use another prepared image, such as a local kobuild build; it is not pulled.
 set -euo pipefail
 mode=${1:-all}
-case "$mode" in all|build|test) ;; *) echo 'Expected all, build or test' >&2; exit 2 ;; esac
+case "$mode" in all|build|test|paired) ;; *) echo 'Expected all, build, test or paired' >&2; exit 2 ;; esac
 shard=${KOBALT_TEST_SHARD:-1}
 shards=${KOBALT_TEST_SHARDS:-1}
 [[ "$shard" =~ ^[1-9][0-9]*$ && "$shards" =~ ^[1-9][0-9]*$ && "$shard" -le "$shards" ]] || { echo 'Invalid test shard' >&2; exit 2; }
@@ -41,6 +41,10 @@ case "${GITHUB_REF:-}" in
     *) variants=${KOBALT_TEST_ALL_VARIANTS:-0} ;;
 esac
 [[ "$variants" == 0 || "$variants" == 1 ]] || { echo 'KOBALT_TEST_ALL_VARIANTS must be 0 or 1' >&2; exit 2; }
+if [[ $mode == paired && ( $variants != 1 || $shards != 1 || $sanitize != 0 || -n ${CI:-} ) ]]; then
+    echo 'The paired Linux checks require local, unsharded, all-variant validation with mac' >&2
+    exit 2
+fi
 echo "Native test variants: $([[ $variants == 1 ]] && echo all || echo representative)"
 engine=${CONTAINER_ENGINE:-docker}
 image=${KOBALT_LINUX_IMAGE:-}
@@ -106,7 +110,10 @@ fi
             fi
         fi
         if [[ "$mode" != build ]]; then
-            if [[ "$configure" == linux-sanitize ]]; then
+            if [[ "$mode" == paired ]]; then
+                ctest --preset linux --show-only=json-v1 > build/validate/linux-tests.json
+                ctest --preset linux --parallel "$jobs" -L "^linux-extra$" --no-tests=error
+            elif [[ "$configure" == linux-sanitize ]]; then
                 ctest --preset "$configure"
             else
                 # CTest indices partition every test exactly once, including tag variants.

@@ -86,7 +86,7 @@ Run desktop CMake and CTest commands from the repository root. Update affected t
 | Area check | `cmake --build --preset mac-tests && ctest --preset mac -L <area>` |
 | Group checks | `-L model`, `-L lifecycle`, `-L '^ui$'` (anchored to exclude `build`), `-L platform`, `-L corpus` |
 | Full native suite (record or reevaluate) | `cmake -DPRESET=mac -P cmake/validation-record.cmake` (from repo root) |
-| Native, Linux and Kobo checks in parallel lanes, scaled to the machine | `bash tools/ci/validate.sh` (from repo root) |
+| Full Mac suite, paired Linux checks and both Kobo SDKs | `bash tools/ci/validate.sh` from the repository root. Add `mac linux kobo` for both full native suites. |
 | Quick Kobo Qt 5.2 compile check (local integration) | `cmake -DSDK=qt5 -P cmake/kobo/syntax.cmake` (pass changed source paths to narrow it) |
 | Quick native tests (local integration) | `cmake --build --preset mac-fast-tests && ctest --preset mac-fast` |
 | Full Kobo SDK compile, link and Pewter checks (nightly, release or final validation on `develop` or `main`) | `cmake --build --preset mac-kobo-checks` |

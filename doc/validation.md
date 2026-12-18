@@ -15,7 +15,7 @@ This file holds the everyday commands, the guards, the test groups, the book fix
 | Integration checks | `cmake --build --preset mac-tests` | `ctest --preset mac-integration` |
 | Screenshot gallery | `cmake --build --preset mac-screenshots` | `build/screenshots/mac/index.html`, relative to the repository root |
 | Interactive app | `cmake --build --preset mac` | Open `build/desktop-mac/Kobalt.app` manually |
-| All native, Linux and Kobo checks | none | `bash tools/ci/validate.sh` from the repository root; see [Parallel validation](#parallel-validation) |
+| Native, paired Linux and Kobo checks on Mac | none | `bash tools/ci/validate.sh` from the repository root; see [Parallel validation](#parallel-validation) |
 
 - Use the light lane for routine UI changes.
   - It checks startup, opening and paging, saved reading position, error handling, storage diagnostics and gallery integrity.
@@ -127,7 +127,11 @@ Verify touch, panel refresh, sleep and wake, and return to the stock interface o
 
 ## Parallel validation
 
-`bash tools/ci/validate.sh` runs the functional checks in lanes: `mac` records the native suite (on a Mac only), `linux` runs the native suite in the pinned Linux image (`tools/ci/native-tests.sh`), and `kobo` runs the Kobo SDK checks for Qt 5 and Qt 6. Name lanes to run only those, for example `bash tools/ci/validate.sh linux kobo`. Each lane writes its log to `build/validate/<lane>.log`, and the run fails when a lane fails.
+On a Mac, `bash tools/ci/validate.sh` runs `mac`, `linux-extra` and `kobo`. The `mac` lane records the full native suite. The `linux-extra` lane builds the Linux tests in the pinned image and runs the host, storage, engine and timing checks selected in `tests/areas.cmake`. The `kobo` lane checks both Kobo SDKs. To skip the SDKs, use `bash tools/ci/validate.sh mac linux-extra`.
+
+The paired run enables all data variants on both systems. It compares the full CTest inventories in `build/validate/` after both lanes pass. Test names, commands, arguments and properties must match after accounting for the build and tool paths. Only Linux has `platform.screensaver-loader`. It must be in the Linux selection. If a registration differs, check both inventories. A shared registration can still exercise different code on each system. Include tests of platform-specific paths in the Linux selection.
+
+Use `bash tools/ci/validate.sh mac linux` for both full suites, or `bash tools/ci/validate.sh linux` for Linux alone. Linux hosts default to `linux` and `kobo`. CI keeps its full Linux suite and sharding. Each lane writes its log to `build/validate/<lane>.log`. The run fails if a lane or the comparison fails.
 
 - With 10 or more cores, the lanes run at the same time. Each container lane gets about a quarter of the cores, at least two and no more than the container engine has. The `kobo` lane passes its share as `JOBS` and `KOBALT_DOCKER_CPUS`. The `linux` lane passes it as `JOBS` only, which limits its compile and test jobs but not its container. The `mac` lane keeps the settings of its presets.
 - With fewer cores, the lanes run one after another with their usual settings.

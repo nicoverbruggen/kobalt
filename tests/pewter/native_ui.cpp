@@ -434,7 +434,7 @@ static void checkUpdateChannels()
     auto *beta = sheet->findChild<QCheckBox *>("updateBeta");
     auto *nightly = sheet->findChild<QCheckBox *>("updateNightly");
     auto *button = sheet->findChild<QPushButton *>("checkForUpdate");
-    require(beta && nightly && button && beta->isChecked(), "Beta is selected on a new profile");
+    require(beta && nightly && button && beta->isChecked(), "About honors a saved Beta choice");
     const auto action = [&](const char *name) {
         for (auto *item : sheet->findChildren<QPushButton *>(name))
             if (item->isVisible())

@@ -31,14 +31,30 @@ namespace kobalt {
 namespace metrics = ui::metrics;
 namespace chrome = ui::metrics::chrome;
 
-UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences)
+static bool stableChannelAvailable(const QString &version)
+{
+    const auto numbers = version.mid(1).section('-', 0, 0).split('.');
+    return numbers.value(0).toInt() > 1
+            || (numbers.value(0).toInt() == 1
+                && (numbers.value(1).toInt() > 0 || numbers.value(2).toInt() > 0
+                    || !version.contains('-')));
+}
+
+UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences, const QString &version)
 {
     const auto value = preferences.value("update_channel").toString();
     if (value == "nightly")
         return UpdateChannel::Nightly;
-    if (value == "stable" && UpdateSettingsModal::stableChannelAvailable())
+    if (value == "beta")
+        return UpdateChannel::Beta;
+    if (stableChannelAvailable(version) && (value == "stable" || !version.contains('-')))
         return UpdateChannel::Stable;
     return UpdateChannel::Beta;
+}
+
+UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences)
+{
+    return updateChannelFromPreferences(preferences, QStringLiteral(KOBALT_VERSION));
 }
 
 UpdateChannelPreference updatePreferencesFor(std::function<QJsonObject()> read,
@@ -53,16 +69,6 @@ UpdateChannelPreference updatePreferencesFor(std::function<QJsonObject()> read,
              },
              [read] { return read().value("automatic_update_checks").toBool(); },
              [write](bool enabled) { write(QStringLiteral("automatic_update_checks"), enabled); } };
-}
-
-bool UpdateSettingsModal::stableChannelAvailable()
-{
-    const auto version = QStringLiteral(KOBALT_VERSION).mid(1);
-    const auto numbers = version.section('-', 0, 0).split('.');
-    return numbers.value(0).toInt() > 1
-            || (numbers.value(0).toInt() == 1
-                && (numbers.value(1).toInt() > 0 || numbers.value(2).toInt() > 0
-                    || !version.contains('-')));
 }
 
 ui::ChoiceModal *makeUpdateOffer(QWidget *parent, const QString &version)
@@ -149,8 +155,8 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
         if (dismissed)
             dismissed();
     });
-    selectedChannel = preference.read ? preference.read() : UpdateChannel::Beta;
-    const bool stableAvailable = stableChannelAvailable();
+    selectedChannel = preference.read ? preference.read() : updateChannelFromPreferences({});
+    const bool stableAvailable = stableChannelAvailable(QStringLiteral(KOBALT_VERSION));
     if (!stableAvailable && selectedChannel == UpdateChannel::Stable)
         selectedChannel = UpdateChannel::Beta;
     QVector<UpdateChannel> channels;
@@ -174,8 +180,7 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
     picker.list->chosen = [this, picker, channels, channelRow, preference](int index) {
         picker.overlay->dismissed();
         const auto channel = channels.at(index);
-        if (channel == selectedChannel && (!preference.read || preference.read() == channel))
-            return;
+        // Tapping the current default makes it an explicit choice across releases.
         selectedChannel = channel;
         channelRow->setCaption(picker.list->options().at(index)->text().toUpper());
         fitCard();

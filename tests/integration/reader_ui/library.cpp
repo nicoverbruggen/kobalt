@@ -350,6 +350,23 @@ void ReaderUiTests::libraryActionButtons()
 
 void ReaderUiTests::libraryUpdateSettings()
 {
+    const auto channel = [](const QString &version, const QString &saved = {}) {
+        QJsonObject settings;
+        if (!saved.isNull())
+            settings.insert("update_channel", saved);
+        return updateChannelFromPreferences(settings, version);
+    };
+    QCOMPARE(channel("v1.0-beta.12"), UpdateChannel::Beta);
+    QCOMPARE(channel("v1.0-RC.1"), UpdateChannel::Beta);
+    QCOMPARE(channel("v1.0-nightly.1992"), UpdateChannel::Beta);
+    QCOMPARE(channel("v1.0"), UpdateChannel::Stable);
+    QCOMPARE(channel("v1.0.1", "unknown"), UpdateChannel::Stable);
+    QCOMPARE(channel("v1.0", "beta"), UpdateChannel::Beta);
+    QCOMPARE(channel("v1.0", "nightly"), UpdateChannel::Nightly);
+    QCOMPARE(channel("v1.0-RC.1", "stable"), UpdateChannel::Beta);
+    QCOMPARE(channel("v1.1-RC.1"), UpdateChannel::Beta);
+    QCOMPARE(channel("v1.1-RC.1", "stable"), UpdateChannel::Stable);
+
     library::Index index;
     library::LibraryView view(index, {});
     int installed = 0;
@@ -380,6 +397,11 @@ void ReaderUiTests::libraryUpdateSettings()
         QVERIFY2(button && button->isVisible(), name);
         button->click();
     };
+    click("updateChannels");
+    const bool stable = view.updatePreference.read() == UpdateChannel::Stable;
+    click(stable ? "updateStable" : "updateBeta");
+    QCOMPARE(preferences.value("update_channel").toString(),
+             stable ? QString("stable") : QString("beta"));
     click("updateChannels");
     click("updateNightly");
     QCOMPARE(preferences.value("update_channel").toString(), QStringLiteral("nightly"));

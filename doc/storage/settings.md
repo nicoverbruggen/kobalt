@@ -15,7 +15,7 @@ Every key below is optional and keeps settings schema 1. Missing or invalid valu
 
 On PocketBook, `pocketbook_standalone_mode` is a Boolean. It defaults to off. It controls whether the Applications tile opens Kobalt’s Library. Changing it takes effect immediately.
 
-Kobo OTA stores the selected channel in `update_channel`. Values are `stable`, `beta` and `nightly`. Missing or invalid values use Beta. `automatic_update_checks` is `true` when Daily is chosen; missing means off. `last_automatic_update_check` holds the local date of the last automatic check, so Kobalt checks at most once a day.
+Kobo and Android store the selected update channel in `update_channel`. Values are `stable`, `beta` and `nightly`. Missing or invalid values use Stable on final builds and Beta on prereleases. Before v1.0, a stored Stable choice uses Beta without changing the saved value. `automatic_update_checks` is `true` when Daily is chosen; missing means off. `last_automatic_update_check` holds the local date of the last automatic check, so Kobalt checks at most once a day.
 
 ## Display, theme and orientation
 

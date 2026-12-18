@@ -146,6 +146,26 @@ try {
     // Rebuilding an older tag can put tag order and build order at odds.
     const rebuilt = { ...legacy, assets: assets.map(asset => ({ ...asset, label: 'Build 301' })) };
     const numbered = { ...older, tag_name: 'v1.0-RC.1' };
+    // Promoting a candidate changes its tag, but installed RCs need a newer build.
+    const final = { ...numbered, tag_name: 'v1.0', prerelease: false };
+    for (const asset of assets) {
+        const zip = files.get('/download/' + tag + '/' + asset.name);
+        for (const entry of [numbered, final])
+            files.set('/download/' + entry.tag_name + '/' + asset.name, zip);
+    }
+    for (const lane of [5, 6]) {
+        entries = [numbered];
+        assert.equal(await check(lane, 'v1.0-beta.12', ['--check-stable'], 298), 'current');
+        for (const flags of [[], ['--nightly']])
+            assert.equal(await check(lane, 'v1.0-beta.12', flags, 298), numbered.tag_name + ' Kobalt-qt' + lane + '.zip');
+        entries = [final];
+        for (const flags of [[], ['--nightly'], ['--check-stable']])
+            assert.equal(await check(lane, numbered.tag_name, flags, 299), 'current');
+        entries = [{ ...final, assets: assets.map(asset => ({ ...asset, label: 'Build 300' })) }];
+        assert.equal(await check(lane, numbered.tag_name, ['--check-stable'], 299), final.tag_name);
+        for (const flags of [[], ['--nightly']])
+            assert.equal(await check(lane, numbered.tag_name, flags, 299), final.tag_name + ' Kobalt-qt' + lane + '.zip');
+    }
     const mixed = [numbered, rebuilt, release];
     for (const first of mixed) {
         const [second, third] = mixed.filter(item => item !== first);

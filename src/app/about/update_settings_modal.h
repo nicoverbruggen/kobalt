@@ -11,13 +11,13 @@ namespace kobalt {
 ui::ChoiceModal *makeUpdateOffer(QWidget *parent, const QString &version);
 
 UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences);
+UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences, const QString &version);
 UpdateChannelPreference updatePreferencesFor(std::function<QJsonObject()> read,
                                              std::function<void(QString, QJsonValue)> write);
 
 class UpdateSettingsModal final : public ui::ModalOverlay
 {
 public:
-    static bool stableChannelAvailable();
     UpdateSettingsModal(QWidget *parent, CheckForUpdate check, UpdateChannelPreference preference);
 
 private:

@@ -27,7 +27,7 @@ public:
     // Check the host source without blocking the menu. A single target is
     // rechecked when selected and again after the old reader has drained.
     using CheckedBooks = QVector<QPair<QString, QImage>>;
-    using Checked = std::function<void(const CheckedBooks &)>;
+    using Checked = std::function<void(const CheckedBooks &, bool cacheable)>;
     void checkRecentBooks(const QString &currentKey, const QString &target, int capacity,
                           Checked done);
     void cancelRecentBooks();

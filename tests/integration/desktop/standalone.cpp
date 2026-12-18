@@ -323,6 +323,9 @@ void DesktopTests::standaloneHistorySourceKeys()
         entry.key = key;
         entry.opened = 1;
     }
+    const QString imported = directory.path() + "/imported.epub";
+    QVERIFY(QFile::copy(book, imported));
+    index.books[imported].key = imported;
     QVERIFY(index.saveDatabase(paths.directory));
 
     struct Provider final : library::Source
@@ -338,7 +341,9 @@ void DesktopTests::standaloneHistorySourceKeys()
                 resume.tryAcquire(1, 10000);
                 completed.release();
             }
-            return granted && entry.key == "content://library/first";
+            if (entry.key.startsWith("content:"))
+                return granted && entry.key == "content://library/first";
+            return Source::canRead(entry);
         }
 
         bool list(const library::Folder &, QVector<library::Entry> &,
@@ -421,7 +426,23 @@ void DesktopTests::standaloneHistorySourceKeys()
     const auto first = choices.first().key;
     store.setMark(first, library::Book::Mark::Unread);
     QVERIFY(!controller.window()->openRecentBook(first));
+    store.setOpened(imported);
     store.setOpened(first);
+
+    // A row of local imports can hide a document whose grant was temporarily lost.
+    provider->granted = false;
+    choices.clear();
+    controller.window()->recentBooks(5, [&](const auto &books) { choices = books; });
+    QTRY_COMPARE(choices.size(), 1);
+    QCOMPARE(choices.first().key, imported);
+    provider->granted = true;
+    choices.clear();
+    controller.window()->recentBooks(5, [&](const auto &books) { choices = books; });
+    QTRY_VERIFY(!choices.isEmpty());
+    QCOMPARE(choices.size(), 2);
+    QVERIFY(choices.first().key == first || choices.last().key == first);
+    store.setMark(imported, library::Book::Mark::Unread);
+
     const auto unblock = qScopeGuard([&] { provider->resume.release(2); });
     provider->pauseAfter = 1;
     bool stale = false;

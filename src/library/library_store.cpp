@@ -50,13 +50,20 @@ public:
             return;
         Store::CheckedBooks keys;
         QMap<QString, qint64> missing;
-        const auto readable = [this, &missing](const Book &book) {
+        bool cacheable = true;
+        const auto readable = [this, &missing, &cacheable](const Book &book) {
             if (*cancelled)
                 return false;
+            // A provider grant can change without an index revision, including
+            // when a missing grant made room for an older local book.
+            const bool local = !book.key.startsWith("content:", Qt::CaseInsensitive)
+                    && QDir::isAbsolutePath(book.key);
+            if (!local)
+                cacheable = false;
             if (source->canRead(book))
                 return true;
             // Do not forget a provider document just because its grant expired.
-            if (QDir::isAbsolutePath(book.key) && !QFileInfo(book.key).exists())
+            if (local && !QFileInfo(book.key).exists())
                 missing.insert(book.key, book.opened);
             return false;
         };
@@ -77,7 +84,7 @@ public:
         }
         qt::invoke(
                 QCoreApplication::instance(),
-                [callback = done, keys, stop = cancelled, shelf = owner, missing] {
+                [callback = done, keys, stop = cancelled, shelf = owner, missing, cacheable] {
                     if (*stop || !shelf)
                         return;
                     for (auto it = missing.cbegin(); it != missing.cend(); ++it) {
@@ -86,7 +93,7 @@ public:
                         if (book != books.cend() && book->opened == it.value())
                             shelf->removeFromRecent(it.key());
                     }
-                    callback(keys);
+                    callback(keys, cacheable);
                 },
                 Qt::QueuedConnection);
     }
@@ -213,7 +220,7 @@ void Store::checkRecentBooks(const QString &currentKey, const QString &target, i
                                     return;
                                 if (target.isEmpty())
                                     owner->offered = result;
-                                done(checked);
+                                done(checked, true);
                             },
                             Qt::QueuedConnection);
                 }));

@@ -21,7 +21,6 @@
 #include <QFile>
 #include <QTimer>
 #include <QUrl>
-#include <algorithm>
 #include <utility>
 
 namespace kobalt::standalone {
@@ -571,7 +570,7 @@ void ReaderController::enableRecentBooks(library::Store &store)
         selection->capacity = capacity;
         selection->revision = revision;
         selection->waiting = std::move(ready);
-        shelf->checkRecentBooks(key, {}, capacity, [=](const library::Store::CheckedBooks &keys) {
+        shelf->checkRecentBooks(key, {}, capacity, [=](const auto &keys, bool cacheable) {
             if (request != selection->request)
                 return;
             auto reply = std::exchange(selection->waiting, {});
@@ -586,10 +585,7 @@ void ReaderController::enableRecentBooks(library::Store &store)
                 selection->offered.append(candidate);
                 choices.append({ book->key, book->displayTitle(), entry.second });
             }
-            // A document provider can revoke a grant without changing the index.
-            if (revision == shelf->indexRevision()
-                && std::all_of(choices.cbegin(), choices.cend(),
-                               [](const auto &book) { return QDir::isAbsolutePath(book.key); })) {
+            if (cacheable && revision == shelf->indexRevision()) {
                 selection->cached = choices;
             }
             reply(choices);
@@ -605,7 +601,7 @@ void ReaderController::enableRecentBooks(library::Store &store)
             return false;
         selection->checking = true;
         const auto request = ++selection->request;
-        shelf->checkRecentBooks(key, target, 1, [=](const library::Store::CheckedBooks &keys) {
+        shelf->checkRecentBooks(key, target, 1, [=](const auto &keys, bool) {
             if (request != selection->request)
                 return;
             selection->checking = false;
@@ -744,7 +740,7 @@ void ReaderController::release()
             }
             guard->phase = Phase::CheckingRecent;
             guard->recentStore->checkRecentBooks({}, guard->recentTarget, 1,
-                                                 [guard](const library::Store::CheckedBooks &keys) {
+                                                 [guard](const auto &keys, bool) {
                                                      if (!guard)
                                                          return;
                                                      if (keys.isEmpty() || !guard->recentStore)

@@ -140,6 +140,8 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     QVERIFY2(!mode->isChecked(), "The row changed before the confirmation");
     QPointer<QWidget> on = window.findChild<QWidget *>("settingsStandaloneModeOnConfirmation");
     QVERIFY(on && on->isVisible());
+    QCOMPARE(on->findChild<QLabel *>("modalDescription")->text(),
+             strings::get("settings.standalone_mode_on_description"));
     on->findChild<QPushButton *>("settingsKeepStandaloneMode")->click();
     QVERIFY(!on->isVisible() && !mode->isChecked() && chosen.isEmpty());
     mode->click();
@@ -187,7 +189,11 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     inputs.brand = ReaderBrand::Kobo;
     inputs.standaloneModeActive = false;
     QWidget freshWindow;
+    freshWindow.resize(758, 1024);
     reader::SettingsPanel fresh(&freshWindow, inputs);
+    freshWindow.show();
+    QList<bool> confirmed;
+    fresh.standaloneModeChosen = [&](bool on) { confirmed.append(on); };
     const auto debugIndex = int(reader::SettingsPage::Debug);
     auto *debug = fresh.settingsTabButtons[debugIndex];
     fresh.settingsTabButtons[int(reader::SettingsPage::System)]->click();
@@ -205,8 +211,26 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     QVERIFY(opt && !opt->isChecked());
     opt->click();
     auto *ask = freshWindow.findChild<QWidget *>("settingsStandaloneModeOnConfirmation");
-    QVERIFY(ask && !opt->isChecked());
+    QVERIFY(ask && ask->isVisible() && !opt->isChecked());
+    auto *warning = ask->findChild<QLabel *>("modalDescription");
+    QVERIFY(warning && warning->isVisible());
+    QCOMPARE(warning->text(), strings::get("settings.standalone_mode_kobo_warning"));
+    QVERIFY(warning->text().contains("strongly recommend"));
+    QVERIFY(warning->text().contains("Android"));
+    QVERIFY(warning->text().contains("future release"));
+    auto *card = ask->findChild<QWidget *>("modalCard");
+    QVERIFY(card && ask->rect().contains(card->geometry()));
+    freshWindow.resize(1024, 758);
+    QTRY_COMPARE(ask->size(), freshWindow.size());
+    QVERIFY(ask->rect().contains(card->geometry()));
+    QVERIFY(ask->findChild<QPushButton *>("settingsKeepStandaloneMode")->isVisible());
+    QVERIFY(ask->findChild<QPushButton *>("settingsConfirmStandaloneMode")->isVisible());
+    QVERIFY(confirmed.isEmpty());
     ask->findChild<QPushButton *>("settingsKeepStandaloneMode")->click();
+    QVERIFY(confirmed.isEmpty() && !opt->isChecked());
+    opt->click();
+    ask->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
+    QCOMPARE(confirmed, QList<bool>{ true });
     fresh.settingsTabButtons[int(reader::SettingsPage::System)]->click();
     optIn->click();
     QVERIFY(debug->isHidden() && !debug->isEnabled());
@@ -240,6 +264,8 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     existing->click();
     auto *stop = host.window()->findChild<QWidget *>("settingsStandaloneModeOffConfirmation");
     QVERIFY(stop && existing->isChecked());
+    QCOMPARE(stop->findChild<QLabel *>("modalDescription")->text(),
+             strings::get("settings.standalone_mode_off_description"));
     stop->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
     QCOMPARE(restart, QList<bool>{ false });
     upgrade->settingsTabButtons[int(reader::SettingsPage::System)]->click();

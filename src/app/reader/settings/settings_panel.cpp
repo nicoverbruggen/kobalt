@@ -1909,11 +1909,13 @@ void SettingsPanel::confirmStandaloneMode(bool on)
 
 ui::ChoiceModal *SettingsPanel::standaloneModeConfirmation(bool on)
 {
+    const auto enableDescription = inputs.standaloneInDebug()
+            ? "settings.standalone_mode_kobo_warning"
+            : "settings.standalone_mode_on_description";
     return confirmation(
             on ? standaloneOnDialog : standaloneOffDialog,
             on ? "settingsStandaloneModeOnConfirmation" : "settingsStandaloneModeOffConfirmation",
-            { strings::get(on ? "settings.standalone_mode_on_description"
-                              : "settings.standalone_mode_off_description"),
+            { strings::get(on ? enableDescription : "settings.standalone_mode_off_description"),
               strings::get(on ? "settings.standalone_mode_on_title"
                               : "settings.standalone_mode_off_title"),
               {} },

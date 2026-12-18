@@ -7,15 +7,16 @@
 using namespace lifecycle;
 
 // Hiding KOSync cancels an outstanding periodic check without signing out.
-static void hideDuringSync(ReaderFixture &host, KosyncHttpState &http, qint64 &clock)
+static void hideDuringSync(ReaderFixture &host, KosyncHttpState &http, qint64 &clock,
+                           const int &clockReads)
 {
     QNetworkReply::NetworkError outcome = QNetworkReply::NoError;
     Canvas canvas(host.window(), nativeSize);
     canvas.show();
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     QTRY_VERIFY(host.window()->readyForPresentation());
-    const auto turn = [&](int direction) {
-        clock += 61 * 60000;
+    const auto turn = [&](int direction, int elapsed) {
+        clock += elapsed;
         QVERIFY(host.session()->turn(direction));
         QTRY_VERIFY(!host.session()->busy());
     };
@@ -44,13 +45,14 @@ static void hideDuringSync(ReaderFixture &host, KosyncHttpState &http, qint64 &c
     // Opening starts the interval after the first paint, before the opening
     // snapshot. An exposed window alone does not mean that paint has run.
     QTRY_VERIFY(QFile::exists(testPaths().stateReport));
-    QVERIFY(host.session()->turn(1));
-    QTRY_VERIFY(!host.session()->busy());
-    // Let the post-paint refresh observe this position before turning back.
-    QCoreApplication::processEvents();
+    const auto interval = kosync::scheduleIntervalMilliseconds({});
+    const int openingReads = clockReads;
+    turn(1, interval - 1);
+    // The post-paint refresh checks the interval for the new position.
+    QTRY_VERIFY(clockReads > openingReads);
     QCOMPARE(http.requests, 0);
     http.hold = true;
-    turn(-1);
+    turn(-1, 1);
     QTRY_COMPARE(http.held.size(), 1);
     auto reply = http.held.takeFirst();
     QVERIFY(reply && !reply->isFinished());
@@ -61,7 +63,7 @@ static void hideDuringSync(ReaderFixture &host, KosyncHttpState &http, qint64 &c
         return;
     QTRY_COMPARE(outcome, QNetworkReply::OperationCanceledError);
     http.hold = false;
-    turn(1);
+    turn(1, 61 * 60000);
     QCOMPARE(http.requests, 1);
     QCOMPARE(http.uploads, 0);
     QVERIFY(!host.window()->findChild<QWidget *>("kosyncChoice"));
@@ -125,6 +127,7 @@ void ReaderLifecycleTests::kosyncAccountGating()
     auto http = std::make_shared<KosyncHttpState>();
     int factories = 0;
     qint64 clock = hideDuringRequest ? 2 * 60 * 60000 : 0;
+    int clockReads = 0;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
@@ -133,7 +136,10 @@ void ReaderLifecycleTests::kosyncAccountGating()
                 ++factories;
                 return std::make_unique<TestSyncNetwork>(network);
             };
-        services.lifecycle.monotonicMilliseconds = [&] { return clock; };
+        services.lifecycle.monotonicMilliseconds = [&] {
+            ++clockReads;
+            return clock;
+        };
         if (account == "logout" || hideDuringRequest)
             services.integrations.kosyncHttp = [http] {
                 return std::make_unique<KosyncHttp>(http);
@@ -146,7 +152,7 @@ void ReaderLifecycleTests::kosyncAccountGating()
     QVERIFY(manual);
     QCOMPARE(!manual->isHidden(), account == "automatic-off");
     if (hideDuringRequest)
-        return hideDuringSync(host, *http, clock);
+        return hideDuringSync(host, *http, clock, clockReads);
     if (account == "logout") {
         network->connected = true;
         http->discoveryPage = "<title>Grimmory</title>";

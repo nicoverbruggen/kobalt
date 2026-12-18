@@ -12,5 +12,5 @@ add_library(kobalt_publication STATIC
 set_target_properties(kobalt_publication PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(kobalt_publication
     PUBLIC ${qt_gui} ${qt}::Network kobalt_model kobalt_platform kobalt_support
-    PRIVATE "${prefix}/lib/libwebpdecoder.a" "${prefix}/lib/libfreetype.a" ${kobalt_zlib})
+    PRIVATE "${prefix}/lib/libwebpdecoder.a" ${kobalt_freetype_libraries} ${kobalt_zlib})
 target_include_directories(kobalt_publication SYSTEM PRIVATE "${prefix}/include" "${prefix}/include/freetype2")

@@ -5,13 +5,18 @@ kobalt_dependencies()
 include("${KOBALT_ROOT}/dependencies/local-engine.cmake")
 kobalt_local_engine()
 
+# Some consumers link a single module without the reader engine. They need
+# FreeType's PNG and Brotli decoders in the same link order as the reader.
+set(kobalt_freetype_libraries
+    "${prefix}/lib/libfreetype.a" "${prefix}/lib/libbrotlidec.a"
+    "${prefix}/lib/libbrotlicommon.a" "${KOBALT_TEST_PNG}")
+
 # Keep static archives in link order between the engine and the system libraries.
 set(kobalt_engine_archives
     "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
-    "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" "${prefix}/lib/libfreetype.a"
-    "${prefix}/lib/libbrotlidec.a" "${prefix}/lib/libbrotlicommon.a"
+    "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" ${kobalt_freetype_libraries}
     "${prefix}/lib/libwebpdemux.a" "${prefix}/lib/libwebpdecoder.a"
-    "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a" "${KOBALT_TEST_PNG}")
+    "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a")
 
 # Redirect only the engine's FreeType calls. Qt keeps its own glyph functions.
 function(kobalt_prepare_reader_engine target output)

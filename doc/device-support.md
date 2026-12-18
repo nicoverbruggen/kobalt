@@ -7,7 +7,7 @@ Choose the package for your firmware version. See [installation instructions](in
 | Family | Models |
 | --- | --- |
 | Touch | Touch A/B, Touch C, Touch 2.0 |
-| Mini and Nia | Mini, Nia |
+| Nia | Nia |
 | Glo | Glo, Glo HD |
 | Aura | Aura, Aura HD, Aura H2O, Aura Edition 2 (v1 and v2), Aura H2O Edition 2 (v1 and v2), Aura ONE, Aura ONE Limited Edition |
 | Clara | Clara HD, Clara 2E, Clara BW, Clara Colour |

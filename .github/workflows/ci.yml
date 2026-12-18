@@ -107,9 +107,8 @@ jobs:
           KOBALT_NATIVE_AUTOGEN_DEPENDS: ${{ inputs.native_autogen_depends || 'ON' }}
         run: bash tools/ci/native-tests.sh build
       - name: Pack test executables and CTest configuration
-        run: |
-          tar --exclude=CMakeFiles --exclude=.ninja_deps --exclude=.ninja_log \
-            -I 'zstd -T0 -3' -cf build/native-tests.tar.zst -C build desktop-linux
+        shell: bash
+        run: bash tools/ci/pack-native.sh | zstd -T0 -3 -o build/native-tests.tar.zst
       - uses: actions/upload-artifact@v7
         with:
           name: native-test-runtime

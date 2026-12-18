@@ -4,7 +4,7 @@ The library is the starting screen on Android and in the desktop app.
 
 ## Recent books
 
-Turn on **Recent books** in Settings > Controls > Reading Menu. This option is off by default. Tap the books button beside the return button to see the covers and titles of your recent books. The panel shows as many books as fit in one row. Wider screens show more books. Tap a cover to resume that book. To close the panel, tap the books button again or tap outside the panel.
+Turn on **Recent books** in Settings > Controls > Reading Menu. This option is off by default. Tap the books button in the reading menu to see the covers and titles of your recent books. The panel shows as many books as fit in one row. Wider screens show more books. Tap a cover to resume that book. To close the panel, tap the books button again or tap outside the panel.
 
 After the first page appears, Kobalt prepares one row of titles and covers in the background. It also starts this check when you turn on Recent books. If you open the panel during the check, it shows the results as soon as the check finishes. Kobalt keeps local titles and covers in memory while the book stays open.
 

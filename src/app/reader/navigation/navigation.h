@@ -131,8 +131,7 @@ public:
         safeBottom = bottom;
     }
 
-    // A short screen keeps one bar: the status line moves into the action
-    // row, between the exit action and the actions on the right.
+    // Keep panel offsets and toolbar placement in agreement during rotation.
     void updateStatusLayout(QSize size, bool recentBooks);
 
     int statusHeight(bool includeZenGroup = true) const
@@ -146,6 +145,8 @@ public:
 
     int toolbarHeight() const
     {
+        if (splitToolbar)
+            return safeTop + 2 * int(ui::metrics::chrome::actionHeight);
         return statusHeight() + ui::metrics::chrome::actionHeight
                 + (zenTop && zenStatsShown ? int(ui::metrics::chrome::zenStatsHeight) : 0);
     }
@@ -194,13 +195,14 @@ private:
     QPushButton *zenStatsButton;
     QWidget *zenStatsPanel;
     bool inlineStatus = false;
+    bool splitToolbar = false;
     int safeTop = 0, safeBottom = 0;
     BottomNavigation *bar;
     ui::Panel *toolbar;
     QLayout *toolbarRows;
     ReturnButton *exitAction;
     ui::CellButton *recent;
-    QWidget *rules, *settings, *bookmarks, *annotate, *upperEdge, *lowerEdge;
+    QWidget *rules, *settings, *bookmarks, *annotate, *sync, *upperEdge, *lowerEdge;
     const std::array<ui::Button *, 7> actions;
     MenuProgressStrip *progressStrip;
     // Paper beside Zen mode's bottom group while Chapters or Bookmarks fills

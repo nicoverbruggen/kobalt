@@ -64,6 +64,15 @@ void ScreenshotTests::recentBooks()
     QFETCH(bool, dark);
     Fixture fixture(dark, false, true, true, false, false, {}, {}, true);
     QVERIFY(fixture.prepared);
+    const bool manualSync = (preset == 3 || preset == 5) && dark;
+    if (manualSync)
+        QVERIFY(storage::writeJson(fixture.paths.syncAccount(),
+                                   { { "schema", 1 },
+                                     { "server", "https://sync.example" },
+                                     { "username", "reader" },
+                                     { "key", QString(32, 'a') },
+                                     { "device_id", "gallery-device" },
+                                     { "automatic", false } }));
     selectPreview(fixture, preset);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
@@ -75,17 +84,45 @@ void ScreenshotTests::recentBooks()
     const auto name = screenshotVariant(preset, dark);
     auto *back = fixture.widget("readingMenuReturn");
     auto *recent = fixture.widget("readingMenuRecentBooks");
-    QCOMPARE(back->geometry().right() + 1, recent->x());
     if (preset == 3) {
-        const int cell = fixture.widget("readingMenuControlsTop")->width() / 6;
+        const int width = fixture.widget("readingMenuControlsTop")->width();
+        auto *battery = fixture.widget("menuBattery");
+        QVERIFY(battery->isVisible());
+        QVERIFY(!fixture.visible("menuClock"));
+        QVERIFY(battery->geometry().center().y() >= back->y());
+        QVERIFY(battery->geometry().center().y() <= back->geometry().bottom());
+        QVERIFY(back->geometry().right() < battery->x());
+        QList<const char *> buttons{ "readingMenuRecentBooks", "readingMenuSearchOpen",
+                                     "readingMenuAnnotate", "readingMenuBookmarks",
+                                     "readingMenuSettings" };
+        if (manualSync)
+            buttons.insert(1, "readingMenuKosyncManual");
         int i = 0;
-        for (const auto *id :
-             { "readingMenuReturn", "readingMenuRecentBooks", "readingMenuSearchOpen",
-               "readingMenuAnnotate", "readingMenuBookmarks", "readingMenuSettings" }) {
+        for (const auto *id : buttons) {
             auto *action = fixture.widget(id);
             QVERIFY(action && action->isVisible());
-            QCOMPARE(action->width(), cell);
-            QCOMPARE(action->x(), cell * i++);
+            QCOMPARE(action->y(), back->geometry().bottom() + 1);
+            QCOMPARE(action->x(), width * i / buttons.size());
+            ++i;
+            QCOMPARE(action->geometry().right() + 1, width * i / buttons.size());
+        }
+    } else {
+        QCOMPARE(back->geometry().right() + 1, recent->x());
+        if (preset == 5) {
+            auto *clock = fixture.widget("menuClock");
+            auto *battery = fixture.widget("menuBattery");
+            QVERIFY(clock->isVisible() && battery->isVisible());
+            QVERIFY(recent->geometry().right() < clock->x());
+            QVERIFY(clock->geometry().right() < battery->x());
+            auto *search = fixture.widget("readingMenuSearchOpen");
+            if (manualSync) {
+                auto *sync = fixture.widget("readingMenuKosyncManual");
+                QVERIFY(sync->isVisible());
+                QVERIFY(battery->geometry().right() < sync->x());
+                QCOMPARE(sync->geometry().right() + 1, search->x());
+            } else {
+                QVERIFY(battery->geometry().right() < search->x());
+            }
         }
     }
     QVERIFY(capture(fixture, name + "-recent-books"));
@@ -174,6 +211,29 @@ void ScreenshotTests::recentBooks()
     QTest::keyClick(drawer, Qt::Key_Escape);
     QTRY_VERIFY(!drawer->isVisible());
     reader->recentBooks = libraryBooks;
+
+    // Resizing across the narrow-width boundary must keep the status
+    // indicators clear of the buttons, including with larger text.
+    if (preset == 1 && !dark) {
+        auto *battery = fixture.widget("menuBattery");
+        auto *search = fixture.widget("readingMenuSearchOpen");
+        for (int width : { 1019, 1020, 1024, 1200, 1800 }) {
+            reader->resize(width, 768);
+            QTRY_COMPARE(fixture.widget("readingMenuControlsTop")->width(), width);
+            QTRY_VERIFY_WITH_TIMEOUT(reader->canReload(), 10000);
+            QVERIFY(battery->isVisible() && recent->isVisible());
+            QCOMPARE(fixture.visible("menuClock"), width == 1800);
+            QVERIFY(!battery->geometry().intersects(recent->geometry()));
+            QVERIFY(!battery->geometry().intersects(search->geometry()));
+            if (width == 1800) {
+                QCOMPARE(recent->y(), back->y());
+                QVERIFY(fixture.widget("menuClock")->geometry().right() < battery->x());
+            } else {
+                QCOMPARE(recent->y(), back->geometry().bottom() + 1);
+                QCOMPARE(recent->geometry().right() + 1, search->x());
+            }
+        }
+    }
 
     // Exercise a wider row with the real library, including a change of capacity.
     if (preset == 1 && !dark && !largeTextVariant()) {

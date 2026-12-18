@@ -69,6 +69,7 @@ namespace chrome = ui::metrics::chrome;
 
 namespace {
 constexpr ui::Px toolbarBorder = chrome::heavyRule;
+constexpr ui::Px recentWidth{ 130 };
 
 class RecentBooksButton final : public ui::CellButton
 {
@@ -174,6 +175,7 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
       settings(controls.settings),
       bookmarks(controls.bookmarks),
       annotate(controls.annotate),
+      sync(controls.sync),
       actions{ controls.settings,
                controls.bookmarks,
                controls.annotate,
@@ -262,16 +264,33 @@ void Navigation::stackPanel(QWidget *panel) const
 
 void Navigation::updateStatusLayout(QSize size, bool recentBooks)
 {
-    // A short, narrow window still needs all six cells on the action row.
-    inlineStatus = isShortHeight(size.height(), ui::density())
-            && !(recentBooks && isNarrowWidth(size.width(), ui::density()));
+    inlineStatus = isShortHeight(size.height(), ui::density());
+    splitToolbar = false;
+    if (!recentBooks || zenTop)
+        return;
+    // On a short screen the status indicators share the row with the
+    // buttons. Reserve room for the widest clock before deciding to split.
+    int required = int(recentWidth) + int(chrome::cellWidth);
+    for (auto *action : actions)
+        if (!action->isHidden())
+            required += chrome::cellWidth;
+    if (inlineStatus && statusVisible) {
+        const int gap = ui::metrics::panel::bluetoothGap;
+        required += qMax(0, exitAction->sizeHint().width() - int(chrome::cellWidth))
+                + 2 * int(chrome::inset) + ui::textPx(160) + gap + battery->width();
+        if (bluetooth)
+            required += bluetooth->width() + gap;
+        if (wifi)
+            required += wifi->width() + gap;
+    }
+    splitToolbar = isNarrowWidth(size.width(), ui::density()) || required > size.width();
 }
 
 void Navigation::placeStandardToolbar(QSize size)
 {
     // Undo Zen mode's top group first, so the exit caption counts below.
     resetZenToolbar();
-    clock->setVisible(statusVisible);
+    clock->setVisible(statusVisible && !splitToolbar);
     updateBatteryVisibility();
     int rightActions = 0;
     for (auto *action : actions)
@@ -282,36 +301,43 @@ void Navigation::placeStandardToolbar(QSize size)
     // When the caption nearly reaches the actions, the exit action meets them,
     // so its divider and theirs draw as one line.
     const bool showRecent = !recent->isHidden();
-    const int recentWidth = showRecent ? ui::px(130) : 0;
-    const int available = size.width() - rightActions * chrome::cellWidth - recentWidth;
-    // Share the whole row on phones. Divide at cumulative boundaries so that
-    // rounding cannot leave a gap or move the last button off screen.
-    const bool equal = showRecent && !inlineStatus
-            && (isNarrowWidth(size.width(), ui::density()) || available < int(chrome::cellWidth));
-    const auto boundary = [&](int i) { return i * size.width() / (rightActions + 2); };
-    exitAction->setArrowOnly(equal);
+    const int booksWidth = showRecent && !splitToolbar ? int(recentWidth) : 0;
+    const int firstTop = splitToolbar ? safeTop : statusHeight();
+    const int actionsTop = splitToolbar ? firstTop + int(chrome::actionHeight) : firstTop;
+    int available = size.width() - booksWidth;
+    if (!splitToolbar) {
+        available -= rightActions * chrome::cellWidth;
+    } else if (statusVisible) {
+        available -= battery->width() + 2 * int(chrome::inset);
+        const int gap = ui::metrics::panel::bluetoothGap;
+        if (bluetooth && radioShown(bluetooth->active()))
+            available -= bluetooth->width() + gap;
+        if (wifi && radioShown(wifi->active()))
+            available -= wifi->width() + gap;
+    }
     const int exitWidth = exitAction->sizeHint().width();
-    const int exitRoom = equal ? boundary(1) : available;
-    const int exitCell = equal                             ? exitRoom
-            : exitWidth > exitRoom                         ? int(chrome::cellWidth)
-            : exitRoom - exitWidth < chrome::cellWidth / 2 ? exitRoom
-                                                           : exitWidth;
+    const int exitCell = exitWidth > available ? int(chrome::cellWidth)
+            : !splitToolbar && available - exitWidth < chrome::cellWidth / 2 ? available
+                                                                             : exitWidth;
     // A narrow gap should not look like an empty toolbar cell.
-    exitAction->setDivider(showRecent || exitRoom - exitCell >= int(chrome::cellWidth));
-    const int recentRight = equal ? boundary(2) : exitCell + recentWidth;
-    if (showRecent) {
-        recent->setGeometry(exitCell, statusHeight(), recentRight - exitCell, chrome::actionHeight);
-        recent->setRule(!equal && exitRoom > exitCell ? ui::Edges(Qt::RightEdge) : ui::Edges{});
+    exitAction->setDivider(showRecent || available - exitCell >= int(chrome::cellWidth));
+    const int recentRight = exitCell + booksWidth;
+    if (splitToolbar) {
+        recent->setRule({});
+    } else if (showRecent) {
+        recent->setGeometry(exitCell, firstTop, booksWidth, chrome::actionHeight);
+        recent->setRule(available > exitCell ? ui::Edges(Qt::RightEdge) : ui::Edges{});
     }
     // The status line keeps its proportions as large text enlarges it. It
     // sits at the bottom of a taller camera band, or inside the action row.
-    const int statusTop = inlineStatus ? statusHeight()
-                    + (int(chrome::actionHeight) - int(ui::metrics::panel::statusHeight)) / 2
-                                       : statusHeight()
-                    - (statusVisible ? int(ui::metrics::chrome::statusHeight) : 0) + ui::textPx(10);
-    const int statusLeft = inlineStatus ? recentRight + int(chrome::inset) : int(chrome::inset);
+    const int statusTop = inlineStatus || splitToolbar
+            ? firstTop + (int(chrome::actionHeight) - int(ui::metrics::panel::statusHeight)) / 2
+            : statusHeight() - (statusVisible ? int(ui::metrics::chrome::statusHeight) : 0)
+                    + ui::textPx(10);
+    const int statusLeft = (inlineStatus || splitToolbar ? recentRight : 0) + int(chrome::inset);
     const int statusRight = size.width()
-            - (inlineStatus ? rightActions * int(chrome::cellWidth) : 0) - chrome::inset;
+            - (inlineStatus && !splitToolbar ? rightActions * int(chrome::cellWidth) : 0)
+            - chrome::inset;
     // The final width at once: a full width first, then the text width, would
     // repaint the toolbar on every update.
     clock->setGeometry(statusLeft, statusTop, qMin(ui::textPx(160), clock->sizeHint().width()),
@@ -338,18 +364,24 @@ void Navigation::placeStandardToolbar(QSize size)
     updateSessionGeometry();
     QVector<int> dividers;
     int actionRight = size.width();
-    for (auto *action : actions) {
-        if (action->isHidden())
-            continue;
+    const int cells = rightActions + (splitToolbar ? 1 : 0);
+    const auto placeCell = [&](ui::Button *action) {
         const int right = actionRight;
-        actionRight = equal ? boundary(rightActions + 1 - int(dividers.size()))
-                            : right - int(chrome::cellWidth);
+        // Divide at cumulative boundaries so the last cell ends at the edge.
+        actionRight = splitToolbar ? (cells - 1 - int(dividers.size())) * size.width() / cells
+                                   : right - int(chrome::cellWidth);
         dividers.append(actionRight);
-        if (action->width() != right - actionRight)
+        if (action != recent && action->width() != right - actionRight)
             action->setFixedWidth(right - actionRight);
-        action->setGeometry(actionRight, statusHeight(), right - actionRight, chrome::actionHeight);
+        action->setGeometry(actionRight, actionsTop, right - actionRight, chrome::actionHeight);
+    };
+    for (auto *action : actions) {
+        if (!action->isHidden())
+            placeCell(action);
+        if (splitToolbar && action == sync)
+            placeCell(recent);
     }
-    exitAction->setGeometry(0, statusHeight(), exitCell, chrome::actionHeight);
+    exitAction->setGeometry(0, firstTop, exitCell, chrome::actionHeight);
     static_cast<ToolbarRules *>(rules)->setDividers(dividers);
 }
 
@@ -362,14 +394,16 @@ void Navigation::update(QSize size, const NavigationState &state)
     zenTop = state.zen && !state.chaptersOpen && !settingsOpen && !state.searchOpen;
     zenStatsShown = zenTop && state.zenStats;
     const bool progressShown = state.visible && state.bookProgress >= 0;
-    updateStatusLayout(size, state.recentBooks);
+    const bool showRecent =
+            state.recentBooks && !settingsOpen && !state.searchOpen && !state.chaptersOpen;
+    updateStatusLayout(size, showRecent);
     toolbar->setGeometry(0, 0, size.width(), toolbarHeight());
-    rules->setProperty("status_height", statusHeight());
+    rules->setProperty("status_height",
+                       splitToolbar ? safeTop + int(chrome::actionHeight) : statusHeight());
     rules->setGeometry(toolbar->rect());
     rules->show();
     rules->raise();
-    recent->setVisible(state.recentBooks && !settingsOpen && !state.searchOpen
-                       && !state.chaptersOpen);
+    recent->setVisible(showRecent);
     if (zenTop)
         placeZenToolbar(size, state);
     else
@@ -513,7 +547,7 @@ void Navigation::updateSessionGeometry()
         right = qMin(right, wifi->x());
     const int gap = ui::metrics::panel::bluetoothGap;
     right = qMax(0, right - gap);
-    const int left = qMin(right, clock->geometry().right() + 1 + gap);
+    const int left = qMin(right, splitToolbar ? clock->x() : clock->geometry().right() + 1 + gap);
     // Center the session in the gap after the time text, without reserving
     // the clock's unused width or moving the status icons.
     session->setGeometry(left, clock->y(), right - left, ui::metrics::panel::statusHeight);

@@ -117,7 +117,7 @@ New books start with the text style of the last book read.
 - System Fonts lists TrueType and OpenType fonts installed with the firmware, including Kobo's compressed `QTD` fonts.
   - Encrypted `QTE` fonts are unavailable in the public reader. Kobalt keeps decoded copies in temporary storage for the renderer and font-name previews. It does not change the firmware files or include Kobo fonts in its packages. Unreadable fonts are skipped.
   - Firmware 4 uses Kobalt's private font renderer for font-name previews to avoid loading reading fonts through Qt 5.2. Bundled and sideloaded fonts remain available. Display names omit the `NV ` prefix; saved selections keep the original family name.
-- Publisher Fonts keeps the book's own font declarations.
+- Publisher Fonts keeps the book's own font declarations. If you select a reading font, it also applies to headings and drop caps. The book still controls the size and placement of drop caps unless you [normalize opening letters](book-styles.md).
 
 - Sideloaded fonts can sit directly in `/mnt/onboard/fonts` or in folders up to two levels below it, such as `fonts/Family/static/`. Deeper folders, hidden files and folders, and Kobo's wrapped fonts, such as those in `fonts/kobo/`, are skipped.
 

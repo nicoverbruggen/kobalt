@@ -47,10 +47,11 @@ QString pageRecord(EngineDocument &model)
 
 // Chapter mode must give the pages of the whole book, pixel for pixel.
 void requireWholeBookPages(const test::BookFiles &files, int slicePages, const char *what,
-                           QSize viewport = { 600, 800 }, int columns = 1)
+                           QSize viewport = { 600, 800 }, int columns = 1,
+                           const QJsonObject &extra = {})
 {
     EngineDocument model(test::readerFonts());
-    open(model, files, viewport, columns);
+    open(model, files, viewport, columns, extra);
     QStringList whole;
     for (int page = 0; page < model.pages(); ++page) {
         require(model.go(page), "Cannot go to a page of the whole book");
@@ -491,21 +492,55 @@ int main(int argc, char **argv)
     require(model.position() == position && model.pages() <= 3 * slicePages,
             "A font change in a slice lost the position or laid out too much");
 
-    // A rule of the book that the reading font does not reach, here one for
-    // ::first-letter, can name a font of the book. Chapter mode does not
-    // read those fonts first, and must still use that one.
+    // Publisher Fonts must find the embedded face even in later slices.
     {
-        QFile font(test::readerAssets().file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf"));
-        require(font.open(QIODevice::ReadOnly), "Cannot read the embedded font fixture");
+        const auto readFont = [](const QString &path) {
+            QFile font(test::readerAssets().file(path));
+            require(font.open(QIODevice::ReadOnly), "Cannot read the embedded font fixture");
+            return font.readAll();
+        };
+        const auto bitter = readFont("fonts/ebook-supplemental/NV_Bitter-Regular.ttf");
+        const auto ancizar = readFont("fonts/ebook-core/NV_Ancizar_Serif-Regular.ttf");
+        const QByteArray fontRule = "@font-face{font-family:Letter;src:url(letter.ttf)}";
         QByteArray body;
         for (int part = 0; part < 6; ++part)
             body += "<h2>Part " + QByteArray::number(part + 1) + "</h2><p class=\"first\">"
                     + prose(part, 6) + "</p><p>" + prose(part + 9, 9) + "</p>";
         requireWholeBookPages(
-                styledBook("@font-face{font-family:Letter;src:url(letter.ttf)}"
-                           "p.first::first-letter{font-family:Letter;font-size:3em;line-height:0}",
-                           body, { { "letter.ttf", font.readAll() } }),
-                3, "A book font of ::first-letter changed the pages of chapter mode");
+                styledBook(
+                        fontRule
+                                + "p.first::first-letter{font-family:Letter;font-size:3em;line-height:0}",
+                        body, { { "letter.ttf", bitter } }),
+                3, "A book font of ::first-letter changed the pages of chapter mode", { 600, 800 },
+                1, { { "font_face", "" } });
+
+        // Only the drop cap uses the embedded font. With Amaron selected,
+        // it should look as if the book itself specified Amaron throughout.
+        const auto render = [&](const QString &face, const QByteArray &font,
+                                const QByteArray &rule) {
+            EngineDocument reader(test::readerFonts());
+            open(reader,
+                 styledBook(fontRule + rule, "<p>Across the valley the sun rose.</p>",
+                            { { "letter.ttf", font } }),
+                 { 600, 800 }, 1, { { "font_face", face }, { "beautifier_initials", false } });
+            require(reader.state()["font_face"].toString() == face, "Unexpected reading font");
+            const auto page = reader.image(0);
+            reader.setChapterSlices(3);
+            QString error;
+            require(reader.showSpineItems(0, 0, &error) && reader.go(0), qPrintable(error));
+            require(!page.isNull() && reader.image(0) == page, "Drop cap differs in chapter mode");
+            return page;
+        };
+        const QByteArray drop = "p::first-letter{initial-letter:3;margin-right:.4rem;";
+        const auto embedded = drop + "font-family:Letter}";
+        require(render("", bitter, embedded) != render("", ancizar, embedded),
+                "Publisher Fonts ignored the embedded drop cap");
+        const auto chosen = render("Amaron", bitter, embedded);
+        const auto amaron = "p{font-family:Amaron}" + drop + "font-family:Amaron}";
+        require(chosen == render("Amaron", ancizar, embedded)
+                        && chosen == render("", bitter, amaron),
+                "The drop cap ignored the selected reading font");
+        require(chosen != render("Amaron", bitter, {}), "The reading font removed the drop cap");
     }
     // A heading keeps with the next block, here a rule without text. When a
     // slice starts at the paragraph after the rule, the rule is laid out with

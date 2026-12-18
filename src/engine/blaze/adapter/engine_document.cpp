@@ -2072,7 +2072,9 @@ void EngineDocument::applyStyleSheet()
                 + "\" !important; }\n"
                   // Code keeps its fixed width; MathML keeps the math font and its layout metrics.
                   "pre, code, kbd, samp, tt, pre *, code *, kbd *, samp *, tt * { font-family: monospace !important; }\n"
-                  "math, math * { font-family: math !important; }\n";
+                  "math, math * { font-family: math !important; }\n"
+                  // Existing drop caps inherit the surrounding font, including the exceptions above.
+                  "*::-cr-existing-first-letter { font-family:inherit !important; }\n";
     }
     // Space each text block by its own font size. Blaze preserves the book's
     // line height inside floats, which lay out their text independently.

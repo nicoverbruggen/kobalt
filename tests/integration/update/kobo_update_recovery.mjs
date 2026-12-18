@@ -54,6 +54,14 @@ try {
     run('prepare');
     assert.equal(await read('releases/current/' + library), 'new');
     assert.throws(() => run('prepare'));
+    // The fallback can disappear between the restart check and first boot.
+    await rename(join(root, 'releases/rollback/package'), join(root, 'detached'));
+    assert.throws(() => run('start'), { status: 1 });
+    await assert.rejects(read('releases/.trial/attempt'), { code: 'ENOENT' });
+    assert.equal(await read('releases/current/' + library), 'new');
+    assert.equal(await read('releases/rollback/userdata_backup/.settings'), 'original');
+    assert.equal(await read('userdata/.settings'), 'original');
+    await rename(join(root, 'detached'), join(root, 'releases/rollback/package'));
     const failedAttempt = run('start').split(' ')[1];
     assert.ok(failedAttempt);
     sql('DROP TABLE progress; PRAGMA user_version=17');

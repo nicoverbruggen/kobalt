@@ -551,6 +551,10 @@ bool Transaction::startReader()
         && kind(current + "/package") == Kind::Directory && kind(rollback) == Kind::Directory
         && kind(rollback + '/' + snapshot) == Kind::Directory && kind(incoming) == Kind::Missing
         && kind(trial + "/failed-release") == Kind::Missing) {
+        // Recovery would move the live release aside. Keep it in place
+        // if the fallback disappeared between the restart check and boot.
+        if (kind(rollback + "/package") != Kind::Directory)
+            return false;
         const auto token = QUuid::createUuid().toString().toLatin1();
         // Even a partial marker means startup must recover on the next attempt.
         const int fd = open(attempt.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);

@@ -83,7 +83,8 @@ try {
         ['replaced', 'storage'], ['rename', 'storage'], ['corrupt', 'storage'],
         ['read-only', 'storage'], ['sync', 'storage'], ['full', 'space'], ['small', 'space'],
         ['expand', 'space'], ['backup', 'storage'], ['usb', 'recovery'], ['late-sync', 'recovery'],
-        ['restart-usb', 'withheld'], ['restart-sync', 'withheld'], ['retry', 'restart'], ['healthy', 'restart'],
+        ['restart-usb', 'withheld'], ['restart-sync', 'withheld'], ['retry', 'restart'],
+        ['interrupted', 'restart'], ['healthy', 'restart'],
     ]) {
         const root = await mkdtemp(join(dir, 'install-'));
         const releases = join(root, 'releases');
@@ -99,6 +100,13 @@ try {
         }
         const profile = 'x'.repeat(8192);
         await writeFile(join(root, 'userdata/settings.json'), profile);
+        if (fault === 'interrupted') {
+            await assert.rejects(run(probe, ['install', root, 'interrupt-unpack'], {
+                env: {...process.env, KOBALT_TEST_PORT: String(server.address().port)},
+            }), {code: 42});
+            assert.equal(await readFile(join(current, 'version'), 'utf8'), 'v1.0-beta.9');
+            assert.equal(await readFile(join(root, 'userdata/settings.json'), 'utf8'), profile);
+        }
         const before = payloadRequests;
         const {stdout} = await run(probe, ['install', root, fault], {
             env: {...process.env, KOBALT_TEST_PORT: String(server.address().port)},
@@ -112,6 +120,7 @@ try {
         const published = expected === 'restart' || expected === 'withheld';
         assert.equal(paths.includes('.trial'), published || expected === 'recovery', fault);
         if (published) {
+            assert.ok(!paths.includes('.preparing'), fault);
             assert.equal(await readFile(join(current, 'version'), 'utf8'), tag);
             assert.equal(await readFile(join(releases, 'rollback/userdata_backup/settings.json'), 'utf8'), profile);
         }

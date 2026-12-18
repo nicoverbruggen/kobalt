@@ -11,6 +11,7 @@
 #include <QTemporaryDir>
 #include <QFileInfo>
 #include <cstdio>
+#include <cstdlib>
 
 int main(int argc, char **argv)
 {
@@ -30,7 +31,9 @@ int main(int argc, char **argv)
         using namespace kobalt::update;
         const auto fault = args[3];
         bool permit = true;
-        const auto progress = [&](Phase phase, qint64, qint64) {
+        const auto progress = [&](Phase phase, qint64 written, qint64) {
+            if (phase == Phase::Unpack && written > 0 && fault == "interrupt-unpack")
+                std::_Exit(42); // Simulate process loss without running temporary file destructors.
             if (phase == Phase::Storage && fault == "replaced") {
                 QDir root(args[2]);
                 if (!root.rename("releases", "detached")

@@ -246,7 +246,7 @@ bool Transaction::preflight(quint64 archiveBytes, const std::function<bool()> &a
         result.state = State::StorageFailed;
         return false;
     }
-    // A cancelled backup may consume the very space needed to retry it.
+    // An interrupted download, unpack or backup can consume the space needed to retry.
     // The offline Prepare operation owns an already staged incoming release.
     if (!discard(releases + "/.preparing") || (available && !available())
         || (archiveBytes && !discard(incoming))) {
@@ -374,7 +374,14 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
     }
     if (!preflight(release.size, available))
         return false;
-    QTemporaryFile archive(QFile::decodeName(releases + "/.archive-XXXXXX"));
+    // Keep both temporary paths under the directory preflight reclaims after
+    // a process exit. Never guess which files belong to us by their names.
+    const QByteArray scratch = releases + "/.preparing";
+    if (mkdir(scratch.constData(), 0700)) {
+        result.state = State::StorageFailed;
+        return false;
+    }
+    QTemporaryFile archive(QFile::decodeName(scratch + "/.archive-XXXXXX"));
     if (!archive.open())
         return false;
     if (!client.fetch(archive, error, progress)) {
@@ -383,13 +390,14 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
         return false;
     }
     if ((available && !available())
-        || !kobalt::update::stagePackage(archive, QFile::decodeName(releases), release,
+        || !kobalt::update::stagePackage(archive, QFile::decodeName(scratch), release,
                                          installedBuild, error, progress, available,
                                          [this](qint64 bytes) { return spaceFor(bytes); })) {
         result.detail = error;
         return false;
     }
-    if (!archive.remove()) {
+    if ((available && !available()) || !archive.remove() || !move(scratch + "/incoming", incoming)
+        || rmdir(scratch.constData()) != 0) {
         result.state = State::StorageFailed;
         return false;
     }

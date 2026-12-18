@@ -294,6 +294,53 @@ int main(int argc, char **argv)
                         && image.statistics()["failed_images"].toInt() == 0,
                 "Changed bytes were treated as an optional image failure");
     }
+    {
+        // With no scaled copy, returning to an evicted illustration needs
+        // another transfer. A timeout must still leave the book usable.
+        int attempts = 0;
+        ResourceCache images(
+                { "picture", "other" },
+                [&](const QString &name, const ResourceCache::Sink &sink, QString *error) {
+                    if (name == "picture") {
+                        if (++attempts == 2) {
+                            *error = "Synthetic image timeout";
+                            return false;
+                        }
+                        return sink("png", 3);
+                    }
+                    std::array<char, ResourceCache::blockBytes> block{};
+                    for (qint64 left = ResourceCache::budgetBytes; left > 0; left -= block.size())
+                        if (!sink(block.data(), block.size()))
+                            return false;
+                    return true;
+                },
+                cancelled);
+        require(!images.imageReady("picture") && images.loadNextImage() && images.loadImage("other")
+                        && images.size("other") == ResourceCache::budgetBytes
+                        && images.statistics()["evictions"].toInt() == 1,
+                "Could not evict the original image");
+        if (images.imageReady("picture"))
+            images.size("picture");
+        else
+            images.loadNextImage();
+        require(attempts == 2 && images.error().isEmpty() && !images.imageReady("picture")
+                        && images.failedImageIndex() == 0,
+                "An evicted image failed outside the retry path");
+        require(images.retryImage(0) && images.loadNextImage() && attempts == 3
+                        && images.readBounded("picture", 3) == "png",
+                "An evicted image could not be retried");
+        // The two images cannot reside in the cache together. Each one
+        // must be ready when painted without queuing yet another repaint.
+        bool painted = false;
+        require(!images.imageReady("other")
+                        && images.loadNextImage({},
+                                                [&] {
+                                                    painted = images.imageReady("other")
+                                                            && images.imageReady("picture");
+                                                })
+                        && painted && images.statistics()["pending_images"].toInt() == 0,
+                "Images larger than the combined cache kept evicting each other during redraw");
+    }
     int calls = 0;
     bool changed = false;
     auto load = [&](const QString &name, const ResourceCache::Sink &sink, QString *) {

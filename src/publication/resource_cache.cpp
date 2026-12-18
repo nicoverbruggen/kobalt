@@ -103,8 +103,7 @@ bool ResourceCache::imageReady(const QString &name)
         return false;
     }
     if (!failedImages_.contains(name)) {
-        if (name == rasterName_ || entries_.find(name) != entries_.end()
-            || (readyImages_.contains(name) && !nativeImages_.contains(name)))
+        if (name == rasterName_ || entries_.find(name) != entries_.end())
             return true;
         if (loadOnDraw_ && loadOnDraw_(name))
             return true;
@@ -167,10 +166,9 @@ bool ResourceCache::loadNextImage(const Current &current, const std::function<vo
         return false;
     const auto name = pendingImages_.takeFirst();
     ++imageRevision_;
-    if (imageLoader_ && redraw) {
-        // Consume a native bitmap on the page that requested it, before the
-        // next transfer can replace it. If memory pressure kept us from
-        // caching earlier images on this page, repaint them in draw order.
+    if (redraw && (imageLoader_ || readyImages_.contains(name))) {
+        // A native bitmap or evicted byte stream can displace an earlier
+        // image on the same page. Consume them in draw order in one pass.
         QScopedValueRollback<decltype(loadOnDraw_)> restore(loadOnDraw_);
         loadOnDraw_ = [&](const QString &image) {
             if ((image != name && !readyImages_.contains(image)) || (current && !current()))

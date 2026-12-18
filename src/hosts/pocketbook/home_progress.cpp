@@ -4,7 +4,6 @@
 #include "support/main_thread.h"
 #include <QDateTime>
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -220,17 +219,7 @@ library::Store::RecentSource HomeProgress::recentSource(const QString &directory
             for (auto &row : books) {
                 if (cancelled)
                     break;
-                auto &entry = index.books[row.first];
-                row.second = library::readShelfCover(entry.cover);
-                if (!row.second.isNull())
-                    continue;
-                QFile epub(row.first);
-                if (epub.open(QIODevice::ReadOnly)) {
-                    const auto metadata = library::readBookMetadata(epub);
-                    row.second = metadata.cover;
-                    if (entry.title.isEmpty())
-                        entry.title = metadata.title;
-                }
+                row.second = library::readShelfCover(index.books.constFind(row.first)->cover);
             }
         }
         return books;

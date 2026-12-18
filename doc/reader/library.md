@@ -14,7 +14,7 @@ Press and hold a cover and choose **Remove** to remove a book from Recent books.
 
 On Kobo, you can use Recent books with Standalone Mode off. Kobalt lists the EPUB and KEPUB books you read most recently in My Books, including books you read with the built-in reader. It skips the current book and files that are no longer available. Kobalt checks the file again when you tap a cover. It saves your place and asks Nickel to open the selected book in Kobalt. Removing a book from the drawer leaves My Books unchanged.
 
-On PocketBook with Standalone Mode off, open a book in Kobalt from Home or the PocketBook Library. Recent books uses the active PocketBook profile. It lists available EPUB and EPUB3 files in reading order, newest first. It skips the current book and hidden books. Kobalt uses PocketBook’s cover when available and looks inside the book otherwise. Removing a book from the panel leaves PocketBook’s history unchanged.
+On PocketBook with Standalone Mode off, open a book in Kobalt from Home or the PocketBook Library. Recent books uses the active PocketBook profile. It lists available EPUB and EPUB3 files in reading order, newest first. It skips the current book and hidden books. Kobalt uses PocketBook’s thumbnail when available. Otherwise, it shows the title on a plain cover without opening the EPUB. Removing a book from the panel leaves PocketBook’s history unchanged.
 
 When you use Kobalt’s Library, the panel lists the most recently opened books in that Library, newest first. It skips the current book, hidden books, books marked unread and books you have never opened. Hide finished books applies here too. Turning off the shortcut leaves the Library’s reading history intact.
 

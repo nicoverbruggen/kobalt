@@ -15,7 +15,8 @@ static void check(bool ok, const char *why)
         qFatal("%s", why);
 }
 
-static void checkHistory(QSqlDatabase db, const QString &path, const QString &root)
+static void checkHistory(QSqlDatabase db, const QString &path, const QString &root,
+                         const QString &fixture)
 {
     using namespace kobalt::library;
     QSqlQuery query(db);
@@ -36,8 +37,10 @@ static void checkHistory(QSqlDatabase db, const QString &path, const QString &ro
     const auto thumbs = root + "/system/cover_chache/10";
     check(QDir().mkpath(thumbs) && QDir().mkpath(profile) && QDir().mkpath(root + "/card"),
           "Create storage and firmware cache");
-    for (const auto &file : { first, second, current, root + "/hidden.epub", root + "/guest.epub",
-                              root + "/wrong.pdf" }) {
+    // The EPUB has an embedded cover, but PocketBook has no thumbnail for it.
+    check(QFile::copy(fixture, first), "Copy Type Tester");
+    for (const auto &file :
+         { second, current, root + "/hidden.epub", root + "/guest.epub", root + "/wrong.pdf" }) {
         QFile book(file);
         check(book.open(QIODevice::WriteOnly), "Create book");
     }
@@ -58,6 +61,8 @@ static void checkHistory(QSqlDatabase db, const QString &path, const QString &ro
                   && row.front().second.size() == cover.size()
                   && index.books[second].title == "Second",
           "Use firmware order and thumbnails, excluding other profiles and unavailable books");
+    check(row.last().second.isNull() && index.books[first].displayTitle() == "First",
+          "Show a plain title cover when the firmware thumbnail is missing");
     check(list(1).size() == 1 && list(1, second).size() == 1, "Limit the row and recheck a tap");
     source("default").dismiss(index.books.value(second));
     check(list(5).size() == 1 && list(1, second).isEmpty(), "Removal survives a new request");
@@ -116,5 +121,6 @@ int main(int argc, char **argv)
                   && q.next() && q.value(0).toInt() == 1,
           "Keep the other profile intact");
     q.finish();
-    checkHistory(db, path, directory.path());
+    check(argc == 2, "EPUB fixture argument");
+    checkHistory(db, path, directory.path(), QString::fromLocal8Bit(argv[1]));
 }

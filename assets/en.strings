@@ -839,6 +839,7 @@
 "settings.brightness_and_warmth_gesture_feedback" = "Show light gesture pop-up";
 "reader.enable_page_animations" = "Page turn animations";
 "reader.exit" = "Exit Kobalt";
+"reader.home" = "Home";
 "reader.fail_next_native_save" = "Fail next native save";
 "reader.font" = "Font";
 "reader.choose_typeface" = "Choose a typeface";

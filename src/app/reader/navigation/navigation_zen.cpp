@@ -145,7 +145,7 @@ void Navigation::placeZenToolbar(QSize size, const NavigationState &state)
             action->hide();
     settings->setFixedWidth(cell);
     settings->setGeometry(left + (count - 1) * cell, statusHeight(), cell, chrome::actionHeight);
-    // The arrow alone. Its accessible name stays Exit Kobalt or Library.
+    // Keep the full accessible name when only the arrow is visible.
     exitAction->setArrowOnly(true);
     exitAction->setGeometry(left, statusHeight(), cell, chrome::actionHeight);
     exitAction->setDivider(false);

@@ -3,7 +3,7 @@
 The reader's return control combines the arrow and optically centered title in one button.
 
 - The arrow and title share a pressed state, with a 6-point gap between the visible arrow and text and a divider after the label.
-  - The arrow and label have small optical vertical offsets. Standalone builds show Library and return to Kobalt's library. Kobo shows Exit Kobalt and returns to the stock library. Closing the book remains separate from exiting a standalone app.
+  - The arrow and label have small optical vertical offsets. In Standalone Mode, Library returns to Kobalt's library. When you open a book from Nickel, Home closes the book and returns to Nickel. Closing the book remains separate from exiting a standalone app.
 
 - In the light theme, list rows draw their secondary lines in black, as their titles: the words and definitions in My Words, chapter page numbers, bookmark excerpts, sizes, licences and folder paths. A lighter grey is dithered on e-ink. The dark theme keeps a softer secondary ink.
 
@@ -77,7 +77,7 @@ The reader's return control combines the arrow and optically centered title in o
 - Native Kobo dialogs, including software-update prompts, accept input above the open reader. Closing a native dialog returns input to Kobalt. Where the firmware lets Kobalt show its reader as a page of Nickel's view stack, the dialogs keep their own place in Nickel's window. Otherwise Kobalt lifts them above its own window, and sleeping or closing Kobalt restores the dialog's original window state.
 
 - Kobalt has one interface, in `src/app/reader/`.
-  - Its navigation has Exit Kobalt, Search, Annotate, Bookmarks and Settings at the top, and Chapters, Navigate, Text, Layout, Light and Stats in bottom tabs. Chapters covers the top row with its own Chapters bar and keeps the status strip and the tabs.
+  - Its navigation has a return button, Search, Annotate, Bookmarks and Settings at the top, and Chapters, Navigate, Text, Layout, Light and Stats in bottom tabs. Chapters covers the top row with its own Chapters bar and keeps the status strip and the tabs.
   - Each entry shows its number and the page where it starts. The close cell on the right of the bar and the Chapters tab both close the list.
   - Settings sits in the same place as the close cell, so it ignores taps until 400 ms after the list has closed. The same applies after Bookmarks, Annotations and Settings close. Settings files from older versions can contain `ui_style` and `familiar_navigation`.
   - Kobalt ignores them and keeps them in the file.
@@ -156,7 +156,7 @@ The reader's return control combines the arrow and optically centered title in o
 - The top group hangs from the top edge.
   - Its status line shows a ZEN caption on the left and the clock in the center. The caption has the same space to its left as above and below it, and the battery icon the same space to its right.
   - The battery appears on the right only at 20% or lower. Zen Mode hides the reading-time count and the Wi-Fi and Bluetooth indicators. A gray divider separates the status line from three cells, the back arrow, Reading stats and Settings.
-  - The arrow has no label. Its accessible name is Exit Kobalt on Kobo and Library elsewhere.
+  - The arrow has no label. It keeps the accessible name of the return button.
 
 - Reading stats shows the chart icon with a chevron.
   - It is a lasting toggle for all books. While it is on, every Zen menu opens with a panel under the cells, and the chevron points up.

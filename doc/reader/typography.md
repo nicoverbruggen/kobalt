@@ -270,7 +270,7 @@ New books start with the text style of the last book read.
   - Displayed app text uses Kobalt’s GUI-thread FreeType, HarfBuzz and FriBidi renderer, including Latin text, dictionary definitions, footnotes, previews and license pages. It owns font metrics, wrapping and pagination. Qt parses rich-text markup without loading external resources.
   - Reading-font bytes remain available even when Qt cannot register a face. Bold and italic are synthesized when the selected face lacks them. The book renderer keeps its separate worker-owned font manager. Opening the standalone Library does not register the full reading font collection with Qt.
   - Editable search and dictionary lookup fields and native operating-system controls retain Qt rendering.
-  - Kobalt registers the bundled IBM Plex Sans, IBM Plex Mono and Instrument Serif with Qt unchanged for these controls, so they draw in the regular weight without the added strokes. Optically centered UI labels, including Exit Kobalt, use the same added weight.
+  - Kobalt registers the bundled IBM Plex Sans, IBM Plex Mono and Instrument Serif with Qt unchanged for these controls, so they draw in the regular weight without the added strokes. Optically centered UI labels, including Home, use the same added weight.
   - Font samples use their explicit preview weight. Search excerpts in the book’s font keep their weight.
 
 - Text controls save the font, size, weight, optical size, line spacing, alignment and hyphenation per book.

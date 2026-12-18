@@ -9,10 +9,10 @@ using namespace desktop_tests;
 // Controls keep their size.
 void DesktopTests::largeInterfaceScale()
 {
-    // Kobo shows the Light tab and names the exit action Exit Kobalt.
+    // A book opened from Nickel has a Light tab and a Home button.
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
         services.hardware.lightAvailable = [] { return true; };
-        services.display.backButtonLabel = strings::get("reader.exit");
+        services.display.backButtonLabel = strings::get("reader.home");
     });
     QVERIFY(fixture.prepared);
     fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(1);
@@ -45,6 +45,10 @@ void DesktopTests::largeInterfaceScale()
                               "navigationLayout", "navigationLight", "navigationStats" })
         QVERIFY2(!fixture.widget(name)->property("labels_hidden").toBool(), name);
     QVERIFY(fixture.widget("readingMenuReturn")->width() > int(ui::metrics::chrome::cellWidth));
+    QCOMPARE(fixture.widget("readingMenuReturn")->accessibleName(), QStringLiteral("Home"));
+    auto *returnTitle = qobject_cast<QLabel *>(fixture.widget("readingMenuReturnTitle"));
+    QVERIFY(returnTitle && returnTitle->isVisible());
+    QCOMPARE(returnTitle->text(), QStringLiteral("Home"));
     // The status line grows with its text.
     auto *clock = qobject_cast<QLabel *>(fixture.widget("menuClock"));
     QVERIFY(clock);

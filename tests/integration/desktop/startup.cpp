@@ -1,3 +1,4 @@
+#include "app/reader/navigation/return_button.h"
 #include "ui/controls/buttons/button.h"
 #include "suite.h"
 #include "ui/style/widget_theme.h"
@@ -52,11 +53,10 @@ void DesktopTests::reading()
     QCOMPARE(returnTitle->parentWidget(), exit);
     QVERIFY(returnTitle->testAttribute(Qt::WA_TransparentForMouseEvents));
     QCOMPARE(returnTitle->height(), exit->height());
-    const auto originalCaption = returnTitle->text();
-    for (const auto &caption :
-         { strings::get("reader.exit"), strings::get("library.exit_to_library") }) {
-        returnTitle->setText(caption);
-        const auto image = returnTitle->grab().toImage();
+    const auto checkCaption = [dark](QPushButton *button, QLabel *title) {
+        QVERIFY(title);
+        const auto caption = title->text();
+        const auto image = title->grab().toImage();
         int first = image.height(), last = -1;
         for (int y = 0; y < image.height(); ++y)
             for (int x = 0; x < image.width(); ++x) {
@@ -66,15 +66,15 @@ void DesktopTests::reading()
                     last = qMax(last, y);
                 }
             }
-        const auto buttonImage = exit->grab().toImage();
+        const auto buttonImage = button->grab().toImage();
         const auto arrow =
-                returnInkBounds(buttonImage, QRect(0, 0, returnTitle->x(), exit->height()), dark);
-        const auto textArea = returnTitle->contentsRect().translated(returnTitle->pos());
+                returnInkBounds(buttonImage, QRect(0, 0, title->x(), button->height()), dark);
+        const auto textArea = title->contentsRect().translated(title->pos());
         const auto word = returnInkBounds(buttonImage, textArea, dark);
         const auto firstLetter = returnInkBounds(
                 buttonImage,
-                QRect(textArea.left(), 0,
-                      ui::interfaceTextWidth(caption.left(1), returnTitle->font()), exit->height()),
+                QRect(textArea.left(), 0, ui::interfaceTextWidth(caption.left(1), title->font()),
+                      button->height()),
                 dark);
         QVERIFY(!arrow.isEmpty() && !word.isEmpty() && !firstLetter.isEmpty());
         const int expectedGap = qRound(6 * ui::density() / 72.0);
@@ -92,8 +92,15 @@ void DesktopTests::reading()
                  qPrintable(QString("%1 ink center is %2 px from the toolbar center")
                                     .arg(caption)
                                     .arg((first + last - image.height() + 1) / 2.0)));
+    };
+    checkCaption(exit, returnTitle);
+    // The button sets the arrow gap from the caption's ink when it is constructed.
+    for (const auto &caption : { strings::get("reader.exit"), strings::get("reader.home") }) {
+        kobalt::reader::ReturnButton button(caption, exit->parentWidget());
+        button.resize(button.sizeHint().width(), exit->height());
+        button.show();
+        checkCaption(&button, button.findChild<QLabel *>("readingMenuReturnTitle"));
     }
-    returnTitle->setText(originalCaption);
     auto *canvas = fixture.window.findChild<QGraphicsView *>();
     QVERIFY(canvas);
     const auto point = preset == 2

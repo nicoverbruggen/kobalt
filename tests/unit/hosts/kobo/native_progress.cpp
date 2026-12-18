@@ -43,6 +43,26 @@ PlugManager *PlugManager::sharedInstance()
     return &manager;
 }
 
+struct Volume
+{
+};
+
+class VolumeManager : public QObject
+{
+    Q_OBJECT
+public:
+    static VolumeManager *sharedInstance();
+signals:
+    void volumeChanged(Volume);
+    void volumeAddedOrRemoved();
+};
+
+VolumeManager *VolumeManager::sharedInstance()
+{
+    static VolumeManager manager;
+    return &manager;
+}
+
 class N3SyncManager : public QObject
 {
     Q_OBJECT
@@ -174,10 +194,20 @@ int main(int argc, char **argv)
         ++notifications;
     };
     const auto changes = progress.changes();
+    const auto initial = progress.recentBooksRevision();
+    require(progress.signalsRecentBooks(), "Nickel can invalidate the Recent books drawer");
+    auto *volumes = VolumeManager::sharedInstance();
+    emit volumes->volumeChanged({});
+    emit volumes->volumeAddedOrRemoved();
+    require(progress.recentBooksRevision() == initial + 2 && progress.changes() == changes
+                    && notifications == 0,
+            "Library changes invalidate covers without polling the current book");
     emit N3SyncManager::sharedInstance() -> finished();
     emit N3SyncManager::sharedInstance() -> userProfileUpdated();
     require(notifications == 2, "sync and account signals notify the reader without polling");
     // The reading session keeps Nickel's book record until this count moves.
+    require(progress.recentBooksRevision() == initial + 4,
+            "sync and account changes invalidate the drawer");
     require(progress.changes() == changes + 2,
             "sync and account signals did not count as changes of Nickel's data");
     progress.changeAvailable = [&] {
@@ -215,6 +245,7 @@ int main(int argc, char **argv)
     require(!progress.deviceTransition(), "processing completion releases progress");
     require(notifications == 7 && progress.takeChange(),
             "processing completion notifies with a pending change");
+    require(progress.recentBooksRevision() == initial + 9, "USB transitions invalidate the drawer");
     require(progress.changes() == changes + 7,
             "each notification counts as one change, also after takeChange()");
 }

@@ -17,6 +17,7 @@ ReaderBookRoute readerBookCandidateRoute(const void *volume, QString *identity =
                                          QString *path = nullptr);
 void rememberNativeBook(const QString &identity, const QString &path, bool protectedBook);
 void configureBookMenu(std::function<bool()> available, std::function<bool()> preferred);
+void chooseKobaltForOpening(const QString &identity);
 bool readerChoice(const void *volume, bool preferred);
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 extern void (*nativeBookMenu)(void *, void *, const void *, QMenu *, const QString &,

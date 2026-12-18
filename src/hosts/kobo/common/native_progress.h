@@ -83,6 +83,11 @@ public:
     // Nickel data of its own compares it to know when to read that data again.
     quint64 changes() const { return changeCount; }
 
+    // A Library change invalidates the drawer without scheduling a progress poll.
+    quint64 recentBooksRevision() const { return changeCount + libraryChanges; }
+
+    bool signalsRecentBooks() const { return signalled && librarySignalled; }
+
     // Wakes the reader on the GUI thread after a native change or a completed poll.
     std::function<void()> changeAvailable;
 #ifndef KOBALT_READER_HARDWARE
@@ -109,6 +114,8 @@ private slots:
 
     void markChanged() { noteChange(); }
 
+    void markLibraryChanged() { ++libraryChanges; }
+
 private:
     void noteChange()
     {
@@ -126,7 +133,8 @@ private:
     QString book, packagePath;
     const bool koboCloud;
     quint64 connectionId;
-    quint64 changeCount = 0;
+    quint64 changeCount = 0, libraryChanges = 0;
+    bool librarySignalled = false;
     bool transitioning = false, processing = false, changed = true, signalled = false;
 
     void invalidatePoll() const

@@ -224,6 +224,11 @@ private:
     // no reader was open to show.
     kobalt::ReaderNotice pendingNotice;
     std::shared_ptr<kobalt::ReadingHistory::Profile> historyProfile;
+    void enableRecentBooks(const QString &directory, QPointer<NativeProgress> progress);
+    void finishRecentOpening();
+    storage::RecordWriter recentWriter{ storage::RecordWriter::Delivery::All };
+    QString recentTarget;
+    QPointer<QObject> recentAction;
     HomeNavigation homeNavigation;
     void finishHomeNavigation();
     bool readerOwnsPowerScreen() const;

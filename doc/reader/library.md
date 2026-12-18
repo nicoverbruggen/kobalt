@@ -4,17 +4,19 @@ The library is the starting screen on Android and in the desktop app.
 
 ## Recent books
 
-Turn on **Recent books** in Settings > Controls > Reading Menu. This option is off by default. Tap the books button beside Library to see the covers and titles of your recent books. The panel shows as many books as fit in one row. Wider screens show more books. Tap a cover to resume that book. To close the panel, tap the books button again or tap outside the panel.
+Turn on **Recent books** in Settings > Controls > Reading Menu. This option is off by default. Tap the books button beside Library or Home to see the covers and titles of your recent books. The panel shows as many books as fit in one row. Wider screens show more books. Tap a cover to resume that book. To close the panel, tap the books button again or tap outside the panel.
 
-While the current book stays open, Kobalt keeps the recent titles and covers in memory. It refreshes the list after a Library change or a removal. Kobalt checks document provider access each time you open the panel.
+While the current book stays open, Kobalt keeps the recent titles and covers in memory. It refreshes the list after a Library change or a removal. On Kobo, a sync or USB storage change also refreshes the list from My Books the next time you open the panel. Kobalt checks document provider access each time you open the panel.
 
 Press and hold a cover and choose **Remove** to remove a book from Recent books. This does not delete the file, change the Library order or reset your reading position. Opening the book again adds it back.
+
+On Kobo, you can use Recent books with Standalone Mode off. Kobalt lists the EPUB and KEPUB books you read most recently in My Books, including books you read with the built-in reader. It skips the current book and files that are no longer available. Kobalt checks the file again when you tap a cover. It saves your place and asks Nickel to open the selected book in Kobalt. Removing a book from the drawer leaves My Books unchanged.
 
 When you use Kobalt’s Library, the panel lists the most recently opened books in that Library, newest first. It skips the current book, hidden books, books marked unread and books you have never opened. Hide finished books applies here too. Turning off the shortcut leaves the Library’s reading history intact.
 
 The Library checks files in the background, newest first, until the row is full or it runs out of candidates. A missing file, a directory or an unavailable document makes room for an older book. A missing local file leaves Recent books until you open it again. A document that temporarily loses access can return when access is restored. On Android the check uses the document provider even if the cached copy still exists.
 
-On Kobo in Standalone Mode, Recent books uses the grid cover from My Books when Nickel has imported the same file and cached a thumbnail. Otherwise it uses the cover in Kobalt’s Library. If neither cover is available, the panel shows the title on a plain cover.
+On Kobo, Recent books uses the grid cover from My Books when available. Standalone Mode can also use the cover in Kobalt’s Library. If no cover is available, the panel shows the title on a plain cover.
 
 The reader checks the selected book again before closing. If it is unavailable or the user cancels a save prompt, the current book stays open. After saving and closing, the host checks the selection once more. If the book disappeared during the save, the Library opens instead.
 

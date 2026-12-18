@@ -7,7 +7,7 @@
 #include "hosts/standalone/canvas.h"
 #include "library/book_metadata.h"
 #include "app/library/library_view.h"
-#include "book_protection.h"
+#include "nickel_database.h"
 #include "native_cover_cache.h"
 #include "local_book_path.h"
 #include "native_lifecycle.h"
@@ -31,42 +31,12 @@
 namespace kobalt {
 namespace nickel {
 namespace {
-const QString onboard = QStringLiteral("/mnt/onboard");
-
 // Nickel's ContentID of a sideloaded book: a literal file URL. Both modes then
 // name a book the same way.
 QString contentId(const QString &path)
 {
     return QStringLiteral("file://") + path;
 }
-
-// Keep each read-only connection on its worker thread.
-class NickelDatabase
-{
-public:
-    NickelDatabase()
-        : name(QStringLiteral("kobalt-library-%1").arg(quintptr(QThread::currentThreadId()), 0, 16))
-    {
-        auto database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
-        database.setDatabaseName(onboard + QStringLiteral("/.kobo/KoboReader.sqlite"));
-        database.setConnectOptions(
-                QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=100"));
-        database.open();
-    }
-
-    ~NickelDatabase() { QSqlDatabase::removeDatabase(name); }
-
-    QSqlDatabase connection() const { return QSqlDatabase::database(name, false); }
-
-    BookProtection protection(const QString &identity)
-    {
-        return bookProtection(connection(), identity, schema);
-    }
-
-private:
-    QString name;
-    BookProtectionSchema schema;
-};
 
 // Kobalt reads only books without DRM. Kobo's DRM shows only in Nickel's
 // database, which holds the content keys, so the files themselves cannot tell.

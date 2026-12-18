@@ -64,13 +64,13 @@ MenuCallbacks &menuCallbacks()
 
 void addReaderChoice(void *controller, const void *volume, QMenu *menu);
 
-struct Choice
+struct OpeningChoice
 {
     QString identity;
     bool kobalt;
 };
 
-std::unique_ptr<Choice> pendingChoice;
+std::unique_ptr<OpeningChoice> pendingChoice;
 
 // A new user action abandons any opening that never reached Nickel's reader
 // handoff. The release which selected the action has already been delivered.
@@ -243,6 +243,11 @@ void configureBookMenu(std::function<bool()> available, std::function<bool()> pr
     qApp->installEventFilter(lifetime);
 }
 
+void chooseKobaltForOpening(const QString &identity)
+{
+    pendingChoice = std::make_unique<OpeningChoice>(OpeningChoice{ identity, true });
+}
+
 bool readerChoice(const void *volume, bool preferred)
 {
     auto choice = std::move(pendingChoice);
@@ -314,7 +319,7 @@ void addReaderChoice(void *controller, const void *volume, QMenu *menu)
             "_ZN22AbstractMenuController12createActionEP5QMenuP7QWidgetbbb");
     if (!item || !action)
         return;
-    const Choice choice{ identity, useKobalt };
+    const OpeningChoice choice{ identity, useKobalt };
     auto *widget = item(controller, menu,
                         (choice.kobalt ? strings::get("native_ui.read_with_kobalt")
                                        : strings::get("native_ui.read_with_nickel")),
@@ -340,7 +345,7 @@ void addReaderChoice(void *controller, const void *volume, QMenu *menu)
             return;
         // Nickel may finish authorization asynchronously. Consume this once at
         // its reader handoff, or discard it before another user action.
-        pendingChoice = std::make_unique<Choice>(choice);
+        pendingChoice = std::make_unique<OpeningChoice>(choice);
         original->trigger();
     });
 }

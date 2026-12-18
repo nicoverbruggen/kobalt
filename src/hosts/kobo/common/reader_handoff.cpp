@@ -26,6 +26,7 @@ void ReaderCoordinator::drainReadingJobs(std::function<void()> finished)
 void ReaderCoordinator::disposeForTransition(std::function<void()> finished, bool nativeAllowed,
                                              bool usb)
 {
+    recentTarget.clear();
     environment_.cancelOpeningFontWait();
     cancelPreload();
     authorization->end();
@@ -138,6 +139,7 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
 
 void ReaderCoordinator::release(bool endAuthorization)
 {
+    recentTarget.clear();
     environment_.cancelOpeningFontWait();
     cancelPreload();
     if (endAuthorization)

@@ -2,6 +2,7 @@
 #include "hosts/kobo/common/book_menu.h"
 #include "hosts/kobo/common/book_protection.h"
 #include "hosts/kobo/common/native_cover_cache.h"
+#include "hosts/kobo/common/recent_volumes.h"
 #include "support/strings.h"
 #include "check.h"
 #include <QAction>
@@ -187,6 +188,53 @@ QAction *alternative(QMenu &menu)
     return nullptr;
 }
 
+static void checkRecentVolumes(QSqlDatabase database, const QString &directory)
+{
+    using kobalt::nickel::recentVolumes;
+    require(database.transaction(), "Isolate recent books");
+    QStringList ids;
+    for (int i = 0; i < 9; ++i) {
+        const auto path = directory + QStringLiteral("/Recent %1 #?.epub").arg(i);
+        ids.append("file://" + path);
+        if (i != 7) {
+            QFile file(path);
+            require(file.open(QIODevice::WriteOnly), "Create recent book");
+        }
+        require(pewter::formats::addContent(
+                        database,
+                        { { "ContentID", ids.last() },
+                          { "Title", QString::number(i) },
+                          { "ImageId", "abc" },
+                          { "ReadStatus", i == 6 ? 0 : 1 },
+                          { "DateLastRead", QStringLiteral("2026-01-0%1").arg(i + 1) } }),
+                "Add native history");
+    }
+    QJsonObject dismissed;
+    const auto choices = recentVolumes(database, ids[8], dismissed, 5);
+    require(choices.size() == 5 && choices.first().title == "5" && choices.last().id == ids[1]
+                    && choices.first().cover.endsWith("abc - N3_LIBRARY_GRID.parsed")
+                    && dismissed.contains(ids[7]),
+            "Use My Books dates and covers, skipping current, unread and missing books");
+    require(recentVolumes(database, ids[8], dismissed, 3).size() == 3
+                    && recentVolumes(database, ids[8], dismissed, 9).size() == 6,
+            "The native history can fill a narrow or wide drawer");
+    dismissed.insert(ids[5], choices.first().stamp);
+    require(recentVolumes(database, ids[8], dismissed, 5).last().id == ids[0]
+                    && recentVolumes(database, ids[8], dismissed, 1, ids[5]).isEmpty(),
+            "Removal makes room for older books");
+    QSqlQuery update(database);
+    update.prepare("UPDATE content SET DateLastRead='2026-02-01' WHERE ContentID=?");
+    update.addBindValue(ids[5]);
+    require(update.exec() && recentVolumes(database, ids[8], dismissed, 5).first().id == ids[5]
+                    && !dismissed.contains(ids[5]),
+            "Opening in Nickel restores the book");
+    require(QFile::remove(ids[5].mid(7))
+                    && recentVolumes(database, ids[8], dismissed, 1, ids[5]).isEmpty()
+                    && dismissed.contains(ids[5]),
+            "A stale selection cannot close the current book");
+    require(database.rollback(), "Roll back native history fixture");
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -209,6 +257,10 @@ int main(int argc, char **argv)
     // Firmware 6 has the key tables of both Kobo and Tolino books.
     require(pewter::formats::createDatabase(database, pewter::formats::Format::Firmware6),
             "Nickel database");
+    checkRecentVolumes(database, directory.path());
+    kobalt::chooseKobaltForOpening(identity);
+    require(kobalt::readerChoice(&fields, false) && !kobalt::readerChoice(&fields, false),
+            "Switching requests Kobalt for one native opening only");
     const QString imported = "file:///mnt/onboard/An imported book.epub";
     require(pewter::formats::addContent(database,
                                         { { "ContentID", imported }, { "ImageId", "abc" } }),

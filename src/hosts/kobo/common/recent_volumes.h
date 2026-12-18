@@ -1,0 +1,63 @@
+#pragma once
+#include "local_book_path.h"
+#include "native_cover_cache.h"
+#include <QFileInfo>
+#include <QJsonObject>
+#include <QVector>
+
+namespace kobalt::nickel {
+struct RecentVolume
+{
+    QString id, title, cover, stamp;
+};
+
+// Use the same reading dates as My Books. Removing a book hides only this
+// opening, so a later reading in either reader brings the book back.
+inline QVector<RecentVolume> recentVolumes(const QSqlDatabase &database, const QString &current,
+                                           QJsonObject &dismissed, int capacity,
+                                           const QString &target = {})
+{
+    QVector<RecentVolume> books;
+    if (!database.isOpen())
+        return books;
+    QSqlQuery query(database);
+    query.setForwardOnly(true);
+    QString sql =
+            QStringLiteral("SELECT ContentID,Title,ImageId,DateLastRead FROM content "
+                           "WHERE ContentType=6 AND ReadStatus IN (1,2) AND DateLastRead<>'' "
+                           "AND MimeType IN ('application/epub+zip','application/x-kobo-epub+zip') "
+                           "AND ContentID<>? AND ContentID NOT LIKE '%.txt.epub' ");
+    sql += target.isEmpty() ? QStringLiteral("ORDER BY DateLastRead DESC, ContentID")
+                            : QStringLiteral("AND ContentID=?");
+    if (!query.prepare(sql))
+        return books;
+    query.addBindValue(current);
+    if (!target.isEmpty())
+        query.addBindValue(target);
+    if (!query.exec())
+        return books;
+    while (books.size() < capacity && query.next()) {
+        const auto id = query.value(0).toString();
+        const auto stamp = query.value(3).toString();
+        if (id.isEmpty() || dismissed.value(id).toString() == stamp)
+            continue;
+        const auto local = localReaderBookPath(id);
+        const auto path = local.isEmpty() ? downloadedReaderBookPath(id) : local;
+        if (path.isEmpty())
+            continue;
+        const QFileInfo file(path);
+        if (!file.isFile() || !file.isReadable()) {
+            // A cloud book may simply not be downloaded on this device.
+            if (!local.isEmpty() && !file.exists())
+                dismissed.insert(id, stamp);
+            continue;
+        }
+        dismissed.remove(id);
+        const auto title = query.value(1).toString().trimmed();
+        const auto image =
+                nativeCoverPath(query.value(2).toString(), QStringLiteral("N3_LIBRARY_GRID"));
+        books.append({ id, title.isEmpty() ? file.completeBaseName() : title, image, stamp });
+    }
+    return books;
+}
+} // namespace kobalt::nickel

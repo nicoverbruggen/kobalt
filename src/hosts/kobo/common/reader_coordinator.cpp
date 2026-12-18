@@ -608,6 +608,7 @@ bool ReaderCoordinator::handleHomeKey(QKeyEvent *event)
     // Consume both edges. Nickel must navigate only after the normal close
     // has saved progress and released the book, including any exit choices.
     if (homeNavigation.request(*event, bindings_.goHome)) {
+        recentTarget.clear();
         if (readerVisible) {
             run.reader->close();
         } else {
@@ -766,7 +767,12 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     auto pageContent = std::make_shared<QPointer<QWidget>>();
     const QPointer<QWidget> host = openPageFor(readerPage, pageContent);
     services.display.parent = host;
-    services.lifecycle.exitCancelled = [this] { homeNavigation.cancel(); };
+    services.lifecycle.exitCancelled = [this] {
+        homeNavigation.cancel();
+        recentTarget.clear();
+        if (run.reader && run.reader->recentBookUnavailable)
+            run.reader->recentBookUnavailable();
+    };
 #ifdef KOBALT_PACKAGE_READER
     services.lifecycle.firstPagePainted = firstPageAcceptance([this] { return bool(run.reader); });
     services.integrations.checkForUpdate = updateCheck();
@@ -829,7 +835,10 @@ void ReaderCoordinator::showReader()
     forgetNativeInvertedPageButtons();
     QElapsedTimer creating;
     creating.start();
+    // createReader transfers the native progress monitor to the reading bridge.
+    const QPointer<NativeProgress> progress(run.nativeProgress.get());
     run.reader = createReader(koboCloud);
+    enableRecentBooks(environment_.paths.directory, progress);
     lifecycle->beforeStandby = readerStandbyCheck(run.reader);
     const double created = creating.nsecsElapsed() / 1e6;
     if (run.loading)
@@ -882,6 +891,8 @@ void ReaderCoordinator::showReader()
                 timing.add("profile", profile);
                 kobalt::reportBookClose(timing);
                 status("closed");
+                if (homeNavigation.pending())
+                    recentTarget.clear();
                 finishHomeNavigation();
                 // USB or revocation may have arrived during the barrier.
                 if (!cleanupCallbacks.isEmpty()) {
@@ -893,7 +904,10 @@ void ReaderCoordinator::showReader()
                 else if (!lifecycle->blocked()) {
                     authorization->setBlocked(false);
                     timer.start();
-                    prepareReaderControls();
+                    if (!recentTarget.isEmpty())
+                        finishRecentOpening();
+                    else
+                        prepareReaderControls();
                 }
             });
         });

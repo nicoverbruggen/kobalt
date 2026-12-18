@@ -1,0 +1,197 @@
+#include "reader_coordinator.h"
+#include "storage/reader_storage.h"
+#include "native_lifecycle.h"
+#include "native_recent.h"
+#include "native_progress.h"
+#include "nickel_database.h"
+#include "recent_volumes.h"
+#include "app/reader_window.h"
+#include "library/book_metadata.h"
+#include "support/qt_compat.h"
+#include <QApplication>
+#include <QElapsedTimer>
+
+namespace kobalt::nickel {
+namespace {
+using Books = QVector<ReaderWindow::RecentBook>;
+
+struct Result
+{
+    Books books;
+    QHash<QString, QString> offered;
+};
+
+struct Drawer
+{
+    quint64 request = 0;
+    bool checking = false;
+    std::shared_ptr<const Result> cached;
+    quint64 revision = 0;
+    int capacity = 0;
+    QElapsedTimer age;
+    QHash<QString, QString> offered;
+};
+
+// Run only on the profile writer. Reads of Nickel's database use a separate
+// read-only connection and finish before any Kobalt state is written.
+bool loadBooks(const QString &directory, const QString &current, const QString &target,
+               const QString &remove, const QString &stamp, int capacity, Result &result)
+{
+    const auto name = QStringLiteral("nickel-recent-books");
+    constexpr int limit = 256 * 1024;
+    const auto saved = storage::readRecord(directory, name, {}, limit);
+    if (saved.status != storage::ReadStatus::Ok && saved.status != storage::ReadStatus::Missing)
+        return false;
+    auto state = saved.object;
+    if (state.contains("dismissed") && !state.value("dismissed").isObject())
+        return false;
+    auto dismissed = state.value("dismissed").toObject();
+    const auto before = dismissed;
+    if (!remove.isEmpty()) {
+        dismissed.insert(remove, stamp);
+    } else {
+        const auto volumes =
+                recentVolumes(NickelDatabase().connection(), current, dismissed, capacity, target);
+        for (const auto &volume : volumes) {
+            QImage cover;
+            if (target.isEmpty() && !volume.cover.isEmpty()
+                && QFileInfo(volume.cover).size() <= 128 * 1024)
+                cover = library::readShelfCover(volume.cover);
+            result.books.append({ volume.id, volume.title, cover });
+            result.offered.insert(volume.id, volume.stamp);
+        }
+    }
+    if (dismissed == before)
+        return true;
+    state.insert("schema", 1);
+    state.insert("dismissed", dismissed);
+    return storage::writeRecord(directory, name, {}, state, limit);
+}
+} // namespace
+
+void ReaderCoordinator::enableRecentBooks(const QString &directory,
+                                          QPointer<NativeProgress> progress)
+{
+    recentTarget.clear();
+    if (!recentOpeningAvailable())
+        return;
+    const auto reader = run.reader;
+    const QPointer<ReaderCoordinator> guard(this);
+    const auto drawer = std::make_shared<Drawer>();
+    const auto current = run.identity;
+    const auto storage = NativeLifecycle::stockStorageGeneration();
+    const auto active = [guard, reader, storage, progress] {
+        return guard && progress && !progress->deviceTransition() && reader
+                && guard->run.reader == reader && !guard->busy && guard->recentTarget.isEmpty()
+                && !guard->homeNavigation.pending() && !guard->lifecycle->blocked()
+                && !guard->lifecycle->draining && !NativeLifecycle::suspended()
+                && NativeLifecycle::stockStorageGeneration() == storage
+                && reader->recentBooksEnabled() && !reader->asleep() && reader->canReload();
+    };
+    reader->cancelRecentBooks = [drawer] {
+        ++drawer->request;
+        drawer->offered.clear();
+        drawer->checking = false;
+    };
+    reader->removeRecentBook = [=](const QString &id) {
+        if (!active() || drawer->checking || !drawer->offered.contains(id))
+            return;
+        drawer->cached.reset();
+        const auto stamp = drawer->offered.take(id);
+        guard->recentWriter.post(
+                [=] {
+                    Result unused;
+                    return NativeLifecycle::stockStorageGeneration() == storage
+                            && loadBooks(directory, current, {}, id, stamp, 0, unused);
+                },
+                {});
+    };
+    const auto check = [=](const QString &target, int capacity,
+                           ReaderWindow::RecentBooksReady ready) {
+        const auto request = ++drawer->request;
+        const auto revision = progress->recentBooksRevision();
+        if (target.isEmpty()) {
+            // Without all of Nickel's signals, limit reuse to the normal progress poll interval.
+            if (drawer->cached && drawer->capacity == capacity && drawer->revision == revision
+                && (progress->signalsRecentBooks() || !drawer->age.hasExpired(60000))) {
+                const auto cached = drawer->cached;
+                drawer->offered = cached->offered;
+                ready(cached->books);
+                return;
+            }
+            drawer->cached.reset();
+        }
+        const auto result = std::make_shared<Result>();
+        guard->recentWriter.post(
+                [=] {
+                    return NativeLifecycle::stockStorageGeneration() == storage
+                            && loadBooks(directory, current, target, {}, {}, capacity, *result);
+                },
+                [=](bool ok) {
+                    qt::invoke(
+                            qApp,
+                            [=] {
+                                if (request != drawer->request)
+                                    return;
+                                drawer->checking = false;
+                                if (!active())
+                                    return;
+                                if (target.isEmpty()) {
+                                    if (ok && !result->books.isEmpty()
+                                        && revision == progress->recentBooksRevision()) {
+                                        drawer->revision = revision;
+                                        drawer->capacity = capacity;
+                                        drawer->cached = result;
+                                        drawer->age.start();
+                                    }
+                                    drawer->offered = result->offered;
+                                    ready(result->books);
+                                    return;
+                                }
+                                if (!ok || !result->offered.contains(target)
+                                    || !canOpenRecentVolume(target)) {
+                                    drawer->cached.reset();
+                                    if (reader->recentBookUnavailable)
+                                        reader->recentBookUnavailable();
+                                    return;
+                                }
+                                // The normal close owns progress, sync and any save prompt.
+                                guard->recentTarget = target;
+                                reader->close();
+                            },
+                            Qt::QueuedConnection);
+                });
+    };
+    reader->recentBooks = [=](int capacity, ReaderWindow::RecentBooksReady ready) {
+        if (!active() || drawer->checking) {
+            ready({});
+            return;
+        }
+        drawer->offered.clear();
+        check({}, capacity, ready);
+    };
+    reader->openRecentBook = [=](const QString &target) {
+        if (!active() || drawer->checking || !drawer->offered.contains(target))
+            return false;
+        drawer->checking = true;
+        check(target, 1, {});
+        return true;
+    };
+}
+
+void ReaderCoordinator::finishRecentOpening()
+{
+    const auto target = std::exchange(recentTarget, {});
+    if (target.isEmpty() || NativeLifecycle::suspended() || lifecycle->blocked()
+        || lifecycle->draining || busy || run.reader || updating)
+        return;
+    // Keep Nickel's action alive through asynchronous authorization.
+    if (recentAction)
+        recentAction->deleteLater();
+    // If the target vanished during the save, ask Nickel to resume the
+    // previous book. Never retry after Nickel has accepted the action.
+    if (!openRecentVolume(target, this, recentAction) && !run.identity.isEmpty()
+        && !lifecycle->blocked() && !NativeLifecycle::suspended())
+        openRecentVolume(run.identity, this, recentAction);
+}
+} // namespace kobalt::nickel

@@ -3,7 +3,8 @@
 set -euo pipefail
 case "$#:${1-}:${2-}" in
     1:qt5:|1:qt6:|1:android:|1:kindle:|1:pocketbook:) mode=full ;;
-    2:android:--assemble) mode=assemble ;;
+    2:kindle:--assemble|2:pocketbook:--assemble|2:android:--assemble) mode=assemble ;;
+    2:kindle:--runtime|2:kindle-softfp:--runtime|2:pocketbook:--runtime|2:pocketbook-armhf:--runtime) mode=runtime ;;
     2:android:--unsigned) mode=unsigned ;;
     *) echo 'Invalid release target or build phase' >&2; exit 2 ;;
 esac
@@ -16,15 +17,26 @@ export JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be positive' >&2; exit 2; }
 echo "CI compiler jobs: $JOBS"
 image=$(sh cmake/sdk-image.sh "$1")
-case "$1" in
-    kindle|pocketbook) docker pull --platform linux/amd64 "$image" ;;
-    qt5|qt6|android) docker pull "$image" ;;
-    *) echo "Unknown release target: $1" >&2; exit 2 ;;
-esac
+if [[ $mode == runtime ]]; then
+    docker pull --platform linux/amd64 "$image"
+    case "$1" in
+        kindle*) KOBALT_KINDLE_TARGET="$1" bash cmake/kindle/build-runtime.sh ;;
+        pocketbook*) bash cmake/pocketbook/build.sh "$1" ;;
+    esac
+    # Tar preserves executable bits and the paths expected by both packagers.
+    tar --zstd -cf "build/$1.tar.zst" -C build "$1/package" "$1/build_info.h"
+    exit 0
+fi
+restore_runtime() {
+    tar --zstd -xf "build/$1.tar.zst" -C build "$1/package" "$1/build_info.h"
+    grep -Fq "kobaltBuildNumber = \"$number\"" "build/$1/build_info.h"
+    grep -Fq "kobaltCommit = \"$(git rev-parse --short HEAD)\"" "build/$1/build_info.h"
+}
 mkdir -p build/release
 softfp_image=
 armhf_image=
 if [[ $1 == android ]]; then
+    docker pull "$image"
     export KOBALT_ANDROID_RELEASE=1
     if [[ $mode == unsigned ]]; then
         exec bash cmake/android/build.sh --unsigned
@@ -48,19 +60,35 @@ if [[ $1 == android ]]; then
     cp "$package" "$package.signing.txt" build/release/
 elif [[ $1 == kindle ]]; then
     softfp_image=$(sh cmake/sdk-image.sh kindle-softfp)
-    docker pull --platform linux/amd64 "$softfp_image"
-    bash cmake/kindle/build.sh
+    if [[ $mode == assemble ]]; then
+        restore_runtime kindle
+        restore_runtime kindle-softfp
+        cmake -DBUILD="$root/build/kindle" -P cmake/kindle/archive.cmake
+    else
+        docker pull --platform linux/amd64 "$image"
+        docker pull --platform linux/amd64 "$softfp_image"
+        bash cmake/kindle/build.sh
+    fi
     package=build/kindle/Kobalt-kindle-universal.zip
     (cd build/kindle && shasum -a 256 -c Kobalt-kindle-universal.zip.sha256)
     cp "$package" "$package.sha256" build/release/
 elif [[ $1 == pocketbook ]]; then
     armhf_image=$(sh cmake/sdk-image.sh pocketbook-armhf)
-    export KOBALT_POCKETBOOK_SDK_IMAGE="$image" KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE="$armhf_image"
-    docker pull --platform linux/amd64 "$armhf_image"
-    bash cmake/pocketbook/build.sh
     package=build/pocketbook/Kobalt-pocketbook-universal.zip
+    if [[ $mode == assemble ]]; then
+        restore_runtime pocketbook
+        restore_runtime pocketbook-armhf
+        cmake -DSOFTFP="$root/build/pocketbook/package" -DARMHF="$root/build/pocketbook-armhf/package" \
+            -DOUTPUT="$root/$package" -P cmake/pocketbook/universal.cmake
+    else
+        export KOBALT_POCKETBOOK_SDK_IMAGE="$image" KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE="$armhf_image"
+        docker pull --platform linux/amd64 "$image"
+        docker pull --platform linux/amd64 "$armhf_image"
+        bash cmake/pocketbook/build.sh
+    fi
     cp "$package" build/release/
 else
+    docker pull "$image"
     export KOBALT_DOCKER_CPUS=${KOBALT_DOCKER_CPUS:-$JOBS}
     verbose=$(bash tools/ci/diagnostics.sh "$version")
     # The adapter tests run first, with the package's logging, so the package

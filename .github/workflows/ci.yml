@@ -172,15 +172,15 @@ jobs:
           path: build/costs-${{ matrix.shard }}.txt
           key: costs-v1-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  build-readers:
+  build-kobo:
     needs: validation
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        target: [qt5, qt6, kindle, pocketbook]
-    steps:
+        target: [qt5, qt6]
+    steps: &reader-steps
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -199,23 +199,91 @@ jobs:
                 hashFiles('cmake/targets/kobo.cmake', 'cmake/kobo/build.sh', 'cmake/kobo/sources.cmake',
                   'platforms/kobo/CMakeLists.txt', format('platforms/kobo/toolchains/{0}.cmake', matrix.target),
                   'tools/ci/diagnostics.sh') ||
-              matrix.target == 'kindle' &&
+              startsWith(matrix.target, 'kindle') &&
                 hashFiles('cmake/targets/kindle.cmake', 'cmake/standalone.cmake',
                   'cmake/kindle/build*.sh', 'cmake/kindle/target.sh') ||
                 hashFiles('cmake/targets/pocketbook.cmake', 'cmake/standalone.cmake',
                   'cmake/pocketbook/build*.sh') }}
-      - name: Build and verify reader package
+      - name: Build and verify Kobo package or compiled runtime
         env:
           TARGET: ${{ matrix.target }}
           KOBALT_UPDATE_API_URL: ${{ vars.KOBALT_UPDATE_API_URL }}
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
-        run: bash tools/ci/build.sh "$TARGET"
+        run: |
+          case "$TARGET" in
+            qt*) bash tools/ci/build.sh "$TARGET" ;;
+            *) bash tools/ci/build.sh "$TARGET" --runtime ;;
+          esac
       - uses: actions/upload-artifact@v7
+        if: startsWith(matrix.target, 'qt')
         with:
           name: kobalt-${{ matrix.target }}
           path: build/release/*
           if-no-files-found: error
           compression-level: 0
+      - uses: actions/upload-artifact@v7
+        if: ${{ !startsWith(matrix.target, 'qt') }}
+        with:
+          name: runtime-${{ matrix.target }}
+          path: build/${{ matrix.target }}.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  build-kindle:
+    needs: validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [kindle, kindle-softfp]
+    steps: *reader-steps
+
+  build-pocketbook:
+    needs: validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [pocketbook, pocketbook-armhf]
+    steps: *reader-steps
+
+  package-kindle:
+    needs: [validation, build-kindle]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TARGET: kindle
+    steps: &universal-steps
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: runtime-${{ env.TARGET }}*
+          merge-multiple: true
+          path: build
+      - name: Assemble and verify both runtimes
+        env:
+          KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
+        run: bash tools/ci/build.sh "$TARGET" --assemble
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kobalt-${{ env.TARGET }}
+          path: build/release/*
+          if-no-files-found: error
+          compression-level: 0
+
+  package-pocketbook:
+    needs: [validation, build-pocketbook]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TARGET: pocketbook
+    steps: *universal-steps
 
   build-android:
     needs: validation
@@ -332,7 +400,7 @@ jobs:
           compression-level: 0
 
   release-draft:
-    needs: [validation, native-tests, build-readers, sign-android, archive-source]
+    needs: [validation, native-tests, build-kobo, package-kindle, package-pocketbook, sign-android, archive-source]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     permissions:

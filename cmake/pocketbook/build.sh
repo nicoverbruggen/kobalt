@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ $# != 0 ]]; then echo 'Usage: bash cmake/pocketbook/build.sh' >&2; exit 2; fi
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 info=$(cmake -P "$root/cmake/source-info.cmake")
@@ -8,4 +7,6 @@ read -r KOBALT_SOURCE_COMMIT KOBALT_SOURCE_MODIFIED KOBALT_RESOLVED_VERSION <<< 
 export KOBALT_SOURCE_COMMIT KOBALT_SOURCE_MODIFIED KOBALT_RESOLVED_VERSION
 KOBALT_BUILD_NUMBER=$(cmake -DPRINT_BUILD_NUMBER=ON -P "$root/cmake/source-info.cmake")
 export KOBALT_BUILD_NUMBER
+if [[ $# == 1 ]]; then exec bash "$here/build-runtime.sh" "$1"; fi
+[[ $# == 0 ]] || exit 2
 exec cmake -DBUILD_RUNTIMES=ON -P "$here/universal.cmake"

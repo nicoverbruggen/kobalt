@@ -91,6 +91,47 @@ SH
 done
 jq -e '.armhfSdk == "fixture-pocketbook-armhf" and .sdk == "fixture-pocketbook"' "$scratch/ci/build/release/build-pocketbook.json" >/dev/null
 (cd "$scratch/ci/build/release" && shasum -a 256 -c Kobalt-kindle-universal.zip.sha256)
+# The ABI jobs transfer the install tree and compiled build identity. Exercise
+# both sides through the public wrapper, including a stale runtime rejection.
+(
+    cd "$scratch/ci"
+    export PATH="$scratch/ci-bin:$PATH" KOBALT_RELEASE_VERSION=v1.0-beta.6
+    cat > cmake/kindle/build-runtime.sh <<'SH'
+set -eu
+runtime=${KOBALT_KINDLE_TARGET:-$1}
+mkdir -p "build/$runtime/package/bin"
+printf 'kobaltCommit = "%s"\nkobaltBuildNumber = "%s"\n' "$(git rev-parse --short HEAD)" "${FIXTURE_NUMBER:-42001}" > "build/$runtime/build_info.h"
+touch "build/$runtime/package/bin/test"
+chmod +x "build/$runtime/package/bin/test"
+SH
+    cp cmake/kindle/build-runtime.sh cmake/pocketbook/build.sh
+    cat > cmake/kindle/archive.cmake <<'CMAKE'
+if(NOT EXISTS "${BUILD}/package/bin/test" OR NOT EXISTS "${BUILD}-softfp/package/bin/test")
+    message(FATAL_ERROR "Missing Kindle ABI")
+endif()
+set(file Kobalt-kindle-universal.zip)
+file(WRITE "${BUILD}/${file}" "assembled")
+file(SHA256 "${BUILD}/${file}" hash)
+file(WRITE "${BUILD}/${file}.sha256" "${hash}  ${file}\n")
+CMAKE
+    cat > cmake/pocketbook/universal.cmake <<'CMAKE'
+if(NOT EXISTS "${SOFTFP}/bin/test" OR NOT EXISTS "${ARMHF}/bin/test")
+    message(FATAL_ERROR "Missing PocketBook ABI")
+endif()
+file(WRITE "${OUTPUT}" "assembled")
+CMAKE
+    for abi in kindle kindle-softfp pocketbook pocketbook-armhf; do
+        bash tools/ci/build.sh "$abi" --runtime
+        mv "build/$abi" "build/original-$abi"
+    done
+    for device in kindle pocketbook; do
+        bash tools/ci/build.sh "$device" --assemble
+        [[ $(cat "build/release/Kobalt-$device-universal.zip") == assembled ]]
+    done
+    [[ -x build/kindle-softfp/package/bin/test && -x build/pocketbook-armhf/package/bin/test ]]
+    FIXTURE_NUMBER=42000 bash tools/ci/build.sh kindle-softfp --runtime
+    if bash tools/ci/build.sh kindle --assemble; then echo 'Accepted a stale ABI' >&2; exit 1; fi
+)
 env -u JOBS -u KOBALT_DOCKER_CPUS GITHUB_REF=refs/heads/develop KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
     bash "$scratch/ci/tools/ci/build.sh" qt6
 [[ $(cat "$scratch/ci/build/kobo-qt6/jobs") == "$(getconf _NPROCESSORS_ONLN)" ]]

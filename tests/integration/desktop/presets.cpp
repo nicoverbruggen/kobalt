@@ -199,6 +199,7 @@ void DesktopTests::settingsQuickTextPreset()
     QTemporaryDir logs;
     const auto gate = std::make_shared<EngineGate>();
     auto ready = std::make_shared<std::atomic_bool>(false);
+    const auto prepared = std::make_shared<std::atomic_int>(0);
     const auto quiet = renderingMode::buildQuietMilliseconds();
     const auto cleanup = qScopeGuard([&] {
         gate->release.release();
@@ -214,9 +215,12 @@ void DesktopTests::settingsQuickTextPreset()
         pauseDiagnostics(false);
         auto *worker = engineWorkerForIdle()->thread();
         auto *gui = QThread::currentThread();
-        setDiagnosticObserver([gate, ready, worker, gui](const QJsonObject &event) {
+        setDiagnosticObserver([gate, ready, prepared, worker, gui](const QJsonObject &event) {
             if (event.value("event") == "full-document-ready")
                 ready->store(true);
+            if (event.value("event") == "engine-work-end"
+                && event.value("work") == "Whole-book turn" && event.value("completed").toBool())
+                ++*prepared;
             if (event.value("event") == "operation-start"
                 && event.value("operation") == "engine-open" && QThread::currentThread() != worker
                 && QThread::currentThread() != gui && !gate->entered.exchange(true))
@@ -259,12 +263,16 @@ void DesktopTests::settingsQuickTextPreset()
         // The old layout cannot be adopted over the chosen font. Wait for
         // the new count and turn onto the completed whole-book layout.
         ready->store(false);
+        prepared->store(0);
         renderingMode::setBuildQuietMilliseconds(0);
         for (int i = 0; i < 2; ++i)
             QVERIFY(fixture.turnPage(1));
         QTRY_VERIFY_WITH_TIMEOUT(ready->load(), 15000);
-        for (int i = 0; i < 3 && fixture.state().contains("book_fraction"); ++i)
+        // A turn before the worker prepares the page can cancel the switch.
+        for (int i = 0; i < 3 && fixture.state().contains("book_fraction"); ++i) {
+            QTRY_VERIFY_WITH_TIMEOUT(prepared->load() > i, 10000);
             QVERIFY(fixture.turnPage(1));
+        }
         QVERIFY(!fixture.state().contains("book_fraction"));
         QCOMPARE(fixture.state().value("font_face").toString(), face);
     }

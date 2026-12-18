@@ -17,6 +17,21 @@
 #include <vector>
 
 namespace kobalt::test {
+inline QList<QStringList> screenshotBatches(const QStringList &cases, int jobs)
+{
+    // Limit the work under one hang guard even when only one process can run.
+    // Each batch still reuses its worker's font setup across cases.
+    constexpr int batchLimit = 150;
+    const int count = int(cases.size());
+    const int batches = qMin(count, qMax(jobs, (count + batchLimit - 1) / batchLimit));
+    QList<QStringList> result;
+    for (int i = 0; i < batches; ++i)
+        result.append(QStringList{});
+    for (int i = 0; i < count; ++i)
+        result[i % batches].append(cases.at(i));
+    return result;
+}
+
 // Each worker owns a process because CREngine fonts and caches are process globals.
 // All worker output stays in the parent's temporary tree until validation passes.
 // A selection maps a case to the scenes to capture in it. Each selected case
@@ -87,12 +102,7 @@ inline bool screenshotJobs(const QString &executable, const QString &root,
             batches.append(QStringList{ it.key() });
         }
     } else {
-        // Keep workers alive for several cases so immutable font inputs and Qt font
-        // registration are prepared once per worker, rather than once per case.
-        for (int i = 0; i < qMin(jobs, int(cases.size())); ++i)
-            batches.append(QStringList{});
-        for (int i = 0; i < cases.size(); ++i)
-            batches[i % batches.size()].append(cases.at(i));
+        batches = screenshotBatches(cases, jobs);
     }
 
     struct Worker

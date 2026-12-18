@@ -65,6 +65,24 @@ exit 7
 
 void DesktopTests::gallerySceneSelection()
 {
+    // A lower process limit must not give a single worker the full gallery.
+    QStringList cases;
+    for (int i = 0; i < 1157; ++i)
+        cases.append("case:" + QString::number(i));
+    auto expected = cases;
+    expected.sort();
+    for (int jobs : { 1, 2, 8, 32 }) {
+        const auto batches = test::screenshotBatches(cases, jobs);
+        QStringList assigned;
+        for (const auto &batch : batches) {
+            QVERIFY(!batch.isEmpty());
+            QVERIFY(batch.size() <= 150);
+            assigned.append(batch);
+        }
+        assigned.sort();
+        QCOMPARE(assigned, expected);
+    }
+
     QTemporaryDir directory(QDir::tempPath() + "/gallery scenes-XXXXXX");
     QVERIFY(directory.isValid());
     const auto script = directory.path() + "/worker.sh";

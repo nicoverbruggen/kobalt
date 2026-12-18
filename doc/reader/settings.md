@@ -23,7 +23,7 @@ System starts with System Integration, which contains Open books automatically i
   - Turning it off in Kobalt asks “Open books in the built-in reader by default?” The dialog explains that a long press offers Read with Kobalt. Cancel, or closing Settings without an answer, keeps it on.
   - Turning it on, and the switch in Nickel's settings, apply without a question. A failed save keeps the previous selection.
   - [Standalone Mode](library.md#kobo-standalone-mode) is off by default. On Kobo, turn on Debug mode under System > Developer. Open Debug > Experimental to turn on Standalone Mode. If Standalone Mode is already on, Kobalt shows the Debug tab even with Debug mode off. This does not enable the extra rendering or header options. On Tolino, use System > Experimental. Turning it on or off asks first. Restart now applies the choice. Cancel or close Settings to keep the current mode.
-  - On Kobo, the confirmation recommends leaving Standalone Mode off. It explains that the feature is for platforms without built-in library tools and may be removed from Kobo in a future release.
+  - On Kobo, the confirmation recommends leaving Standalone Mode off. It explains why Kobalt includes this option for readers who also use Android or other platforms without built-in library tools. A future release may remove it from Kobo.
   - Manage Kobalt in Nickel's More > Settings lets you turn off Standalone Mode on Kobo, or turn it on or off on Tolino. Nickel shows the same confirmation.
   - While Standalone Mode is on, Open books automatically in Kobalt is disabled with a note. Manage Kobalt greys out Open books in Kobalt with the same note.
 

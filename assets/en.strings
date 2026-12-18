@@ -1025,7 +1025,7 @@
 "settings.standalone_mode" = "Standalone Mode";
 "settings.standalone_mode_description" = "Use Kobalt as a separate reader with its own library, opened from its own tab.";
 "settings.standalone_mode_on_title" = "Turn on Standalone Mode?";
-"settings.standalone_mode_kobo_warning" = "We strongly recommend leaving Standalone Mode off on Kobo. This experimental feature is for Android and other platforms without built-in tools to organize books. We may remove it from Kobo in a future release.\n\nAfter restart, My Books will use Kobo's reader. Kobalt will keep its library, progress and reading time separate.";
+"settings.standalone_mode_kobo_warning" = "We strongly recommend leaving Standalone Mode off on Kobo. This experimental feature is included so you can use it if you also happen to use Android or other platforms without built-in tools to organize books. This mode may be removed from the Kobo version of Kobalt in a future release.\n\nAfter restart, My Books will use Kobo's reader. Kobalt will keep its library, progress and reading time separate.";
 "settings.standalone_mode_on_description" = "Kobalt will use its own Library and track its own reading progress, like KOReader. Books in your built-in library (My Books) always open in the built-in reader, and Kobalt no longer shares progress and reading sessions with it. Your device will restart to apply this change.";
 "settings.standalone_mode_off_title" = "Turn off Standalone Mode?";
 "settings.standalone_mode_off_description" = "Books in your library (My Books) will open in Kobalt again. Reading progress from Standalone Mode won't be copied to the built-in reader. Your device will restart to apply this.";

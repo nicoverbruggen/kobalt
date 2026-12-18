@@ -30,8 +30,9 @@ bool saved();
 // Kobalt screen, where no book is open.
 bool save(bool on);
 // The same for an open reader: the write runs on a worker, and `done` gets the
-// result on the main thread, after the restart has started.
+// result on the main thread after restart acceptance or the rollback attempt.
 void saveInBackground(bool on, std::function<void(bool)> done);
+void saveInBackgroundAt(const QString &path, bool on, std::function<void(bool)> done);
 // Loads Kobalt's interface fonts for the panel's logo; false while they cannot load.
 void setInterfaceFonts(std::function<bool()> load);
 // Watches for completed navigation bars when Standalone Mode is requested.

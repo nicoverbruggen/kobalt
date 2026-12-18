@@ -4,6 +4,7 @@
 #  include "app/library/library_view.h"
 #  include "tests/support/reader_inputs.h"
 #  include "support/main_thread.h"
+#  include "storage/reader_storage.h"
 #  include "hosts/kobo/common/library_session.h"
 #  include "hosts/kobo/common/nickel_page.h"
 #  include "hosts/kobo/common/reader_host_services.h"
@@ -18,6 +19,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QThreadPool>
 #include <QTimer>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -242,6 +244,36 @@ void waitFor(Predicate ready, const char *message)
     }
 }
 
+// Without a power manager the restart fails. The reader reloads the saved
+// choice as soon as the failure callback runs.
+void checkRestartRefused()
+{
+    using namespace kobalt;
+    QTemporaryDir directory;
+    require(directory.isValid(), "temporary restart profile");
+    const auto path = directory.path() + "/config.json";
+    QJsonObject config;
+    config["enabled"] = false;
+    for (bool previous : { false, true }) {
+        config["standalone_mode"] = previous;
+        require(storage::writeJson(path, config), "seed Standalone choice");
+        bool complete = false;
+        standalone::saveInBackgroundAt(path, !previous, [&](bool ok) {
+            check(!ok && QThread::currentThread() == qApp->thread(),
+                  "restart refusal reaches the UI thread");
+            check(storage::readJson(path) == config,
+                  "the reader sees the restored choice on failure");
+            complete = true;
+        });
+        require(QThreadPool::globalInstance()->waitForDone(10000), "write the requested choice");
+        require(storage::readJson(path).value("standalone_mode").toBool(previous) != previous,
+                "the requested choice reached disk before restart");
+        QCoreApplication::sendPostedEvents(qApp, QEvent::MetaCall);
+        check(!complete, "the restart refusal waits for the rollback worker");
+        waitFor([&] { return complete; }, "finish Standalone rollback");
+    }
+}
+
 void checkLibrary(const QString &fixtures, bool usb)
 {
     using namespace kobalt;
@@ -411,6 +443,7 @@ MainNavButton *button(QWidget *parent, QHBoxLayout *row, const char *name)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    checkRestartRefused();
     // Nickel's main window on firmware 4: a content widget holds the page
     // stack and, below it, the navigation bar.
     QWidget window;

@@ -597,13 +597,13 @@ struct Written
 };
 
 // Writes the choice and reports the one it replaced.
-Written write(bool on)
+Written write(bool on, const QString &path = configPath)
 {
-    auto config = storage::readJson(configPath);
+    auto config = storage::readJson(path);
     Written result;
     result.previous = config.value(key).toBool(false);
     config[key] = on;
-    result.saved = storage::writeJson(configPath, config);
+    result.saved = storage::writeJson(path, config);
     return result;
 }
 
@@ -645,11 +645,16 @@ bool save(bool on)
 
 void saveInBackground(bool on, std::function<void(bool)> done)
 {
-    inBackground([on, done] {
-        const auto written = write(on);
+    saveInBackgroundAt(configPath, on, std::move(done));
+}
+
+void saveInBackgroundAt(const QString &path, bool on, std::function<void(bool)> done)
+{
+    inBackground([path, on, done] {
+        const auto written = write(on, path);
         qt::invoke(
                 qApp,
-                [on, written, done] {
+                [path, on, written, done] {
                     if (!written.saved) {
                         done(false);
                         return;
@@ -658,9 +663,11 @@ void saveInBackground(bool on, std::function<void(bool)> done)
                         done(true);
                         return;
                     }
-                    // As in save(): keep the choice that is in effect.
-                    inBackground([restored = written.previous] { write(restored); });
-                    done(false);
+                    // The reader reloads the switch from disk in done(false).
+                    inBackground([path, restored = written.previous, done] {
+                        write(restored, path);
+                        qt::invoke(qApp, [done] { done(false); }, Qt::QueuedConnection);
+                    });
                 },
                 Qt::QueuedConnection);
     });

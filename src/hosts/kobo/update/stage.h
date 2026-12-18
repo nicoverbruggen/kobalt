@@ -8,5 +8,6 @@ namespace kobalt::update {
 // Publish the incoming directory only after every selected member has been written.
 bool stagePackage(QIODevice &archive, const QString &releases, const Package &release,
                   int installedBuild, QString &error, const Progress &progress = {},
-                  const std::function<bool()> &available = {});
+                  const std::function<bool()> &available = {},
+                  const std::function<bool(qint64)> &reserve = {});
 } // namespace kobalt::update

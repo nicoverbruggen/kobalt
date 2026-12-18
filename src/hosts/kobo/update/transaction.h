@@ -6,8 +6,28 @@
 
 namespace kobalt::update {
 bool hasUpdateApi();
-enum class Operation { Check, Update, Prepare, Start, Accept, Recover, FinishMigration };
-enum class State { Failed, Current, Available, Restart, Trial, Recovered, Done };
+enum class Operation {
+    Check,
+    Update,
+    Prepare,
+    VerifyRestart,
+    Start,
+    Accept,
+    Recover,
+    FinishMigration
+};
+enum class State {
+    Failed,
+    StorageFailed,
+    NoSpace,
+    RecoveryRequired,
+    Current,
+    Available,
+    Restart,
+    Trial,
+    Recovered,
+    Done
+};
 
 struct Result
 {

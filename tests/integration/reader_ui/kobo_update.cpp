@@ -30,6 +30,14 @@ void ReaderUiTests::updateWindowTakesTouch()
     window->retry = [&] { ++retries; };
     window->show();
     QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->progress(update::Phase::Storage, -1);
+    const auto shows = [&](const char *key) {
+        for (auto *item : window->findChildren<QLabel *>())
+            if (item->isVisible() && item->text() == strings::get(key))
+                return true;
+        return false;
+    };
+    QVERIFY(shows("about.update_storage"));
     auto *device = QTest::createTouchDevice();
     const auto tap = [&](const char *name) {
         auto *button = window->findChild<QPushButton *>(name);
@@ -46,6 +54,9 @@ void ReaderUiTests::updateWindowTakesTouch()
     window->finish(strings::get("about.update_failed"), true, true);
     tap("retryDownload");
     QCOMPARE(retries, 1);
+    window->finish(strings::get("about.update_recovery"), true);
+    QVERIFY(shows("about.update_recovery"));
+    QVERIFY(!window->findChild<QPushButton *>("retryDownload")->isVisible());
     window->finish(strings::get("about.update_failed"), true, true);
     tap("closeUpdate");
     QTRY_VERIFY(!window || !window->isVisible());

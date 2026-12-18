@@ -24,6 +24,7 @@ namespace kobalt {
 class NativeOpening;
 class NativePublication;
 class NativeLifecycle;
+struct PackagePermit;
 class NativeAuthorization;
 class NativeProgress;
 class ReaderSession;
@@ -32,6 +33,7 @@ class SourceLease;
 enum class ReaderBookRoute;
 
 namespace nickel {
+class UpdateWindow;
 
 // Nickel can request standby before a reader exists or after its window closes.
 inline std::function<const char *()> readerStandbyCheck(ReaderWindow *reader)
@@ -211,6 +213,7 @@ private:
     CheckForUpdate updateCheck();
     void installUpdate(const QString &receipt, UpdateChannel channel);
     void recoverFailedTrial();
+    void verifyUpdateRestart(UpdateWindow *window, PackagePermit permit);
     // Accepts a new package's trial, or finishes a profile migration, at the
     // first page a reader paints. `readerOpen` tells whether it is still open.
     std::function<void(std::function<void()>)>

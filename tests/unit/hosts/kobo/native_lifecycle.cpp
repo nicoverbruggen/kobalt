@@ -992,11 +992,15 @@ int main(int argc, char **argv)
                                                        "failed-save", state);
             },
             [&](bool ok) { saved = ok ? 1 : 0; });
+    const auto install = lifecycle.packagePermit();
+    require(lifecycle.canRestartPackage(install), "A fresh update lost its restart permit");
     const int beforeFailure = handoffs;
     kobalt::NativeLifecycle::interceptUsb(usb);
     drains.takeLast()();
     require(saved == 0 && handoffs == beforeFailure + 1, "A failed save prevented USB handoff");
     remount();
+    require(!lifecycle.canRestartPackage(install),
+            "An update restart survived a complete USB export and remount");
     // Power-off supersedes a pending USB drain. A cable disconnect cannot
     // release the shutdown's storage barrier.
     QSemaphore enteredSnapshot, releaseSnapshot;
@@ -1049,8 +1053,28 @@ int main(int argc, char **argv)
     kobalt::storage::closeProfile();
     kobalt::pauseDiagnostics(true);
 
-    // A stock shutdown wins over either USB signal, also across coordinator startup.
     owner.reset();
+    // Closing an interrupted update warning must leave the old reader locked
+    // out even when USB is cancelled or the computer returns the storage.
+    {
+        kobalt::NativeLifecycle changed(nullptr);
+        changed.prepareUsb = [](std::function<void()> ready) { ready(); };
+        changed.holdChangedPackage();
+        require(!available(), "A changed package did not block profile access");
+        kobalt::NativeLifecycle::beginUsb();
+        kobalt::NativeLifecycle::disconnected();
+        require(!available(), "USB cancellation reopened the old reader's profile");
+        const int before = handoffs;
+        kobalt::NativeLifecycle::interceptUsb(usb);
+        require(handoffs == before + 1, "Changed package blocked USB access");
+        emit usb->aboutToUnplug();
+        emit usb->doneProcessing();
+        require(!changed.storageBlocked() && !available(),
+                "USB remount reopened the old reader's profile");
+    }
+    kobalt::storage::reopenProfile();
+
+    // A stock shutdown wins over either USB signal, also across coordinator startup.
     require(!kobalt::NativeLifecycle::interceptUsb(usb), "Stock USB should continue in Nickel");
     emit usb->aboutToUnplug();
     require(!kobalt::NativeLifecycle::interceptShutdown(

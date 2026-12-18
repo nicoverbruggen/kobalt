@@ -39,6 +39,12 @@ private:
     QPointer<QObject> usb;
 };
 
+struct PackagePermit
+{
+    quint64 stock;
+    quint64 active;
+};
+
 // Construct only after firmwareSupported() accepts Nickel. Nickel owns power and storage;
 // this adapter prepares Kobalt before those native transitions continue.
 class NativeLifecycle : public QObject
@@ -48,8 +54,14 @@ public:
     enum class Shutdown { PowerOff, BatteryLow, Reboot };
     explicit NativeLifecycle(QObject *parent);
     static bool powerAvailable();
+
+    PackagePermit packagePermit() const { return { stockStorageGeneration(), generation }; }
+
+    bool canRestartPackage(PackagePermit permit) const;
+    void holdChangedPackage();
 #ifdef KOBALT_PACKAGE_READER
-    static void restartForPackageUpdate(bool progressWindowVisible = false);
+    static void restartForPackageUpdate();
+    bool restartInstalledPackage(PackagePermit permit);
 #endif
     bool requestRestart(const QString &message);
     // requestRestart on the running lifecycle, for callers that do not own it.
@@ -173,6 +185,7 @@ private:
     quint64 generation = 0;
     UsbRemoval usbRemoval;
     bool removalPending = false;
+    bool packageChanged = false;
     bool restartAfterRemoval();
 };
 } // namespace kobalt

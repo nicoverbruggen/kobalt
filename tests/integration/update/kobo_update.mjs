@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -78,6 +78,47 @@ try {
     for (const lane of [5, 6])
         assert.equal(await check(lane), tag + ' Kobalt-qt' + lane + '.zip');
     assert.equal(await check(6, 'v1.0-beta.9', ['--check-stable']), 'current');
+    // Use the full transaction, including the final check after the restart notice.
+    for (const [fault, expected] of [
+        ['replaced', 'storage'], ['rename', 'storage'], ['corrupt', 'storage'],
+        ['read-only', 'storage'], ['sync', 'storage'], ['full', 'space'], ['small', 'space'],
+        ['expand', 'space'], ['backup', 'storage'], ['usb', 'recovery'], ['late-sync', 'recovery'],
+        ['restart-usb', 'withheld'], ['restart-sync', 'withheld'], ['retry', 'restart'], ['healthy', 'restart'],
+    ]) {
+        const root = await mkdtemp(join(dir, 'install-'));
+        const releases = join(root, 'releases');
+        const current = join(releases, 'current');
+        await mkdir(join(current, 'package'), {recursive: true});
+        await writeFile(join(current, 'version'), 'v1.0-beta.9');
+        await mkdir(join(root, 'userdata'));
+        if (fault === 'retry') {
+            for (const name of ['incoming', '.preparing']) {
+                await mkdir(join(releases, name));
+                await writeFile(join(releases, name, 'stale'), 'partial backup or package');
+            }
+        }
+        const profile = 'x'.repeat(8192);
+        await writeFile(join(root, 'userdata/settings.json'), profile);
+        const before = payloadRequests;
+        const {stdout} = await run(probe, ['install', root, fault], {
+            env: {...process.env, KOBALT_TEST_PORT: String(server.address().port)},
+        });
+        assert.equal(stdout.trim(), expected, fault);
+        const early = ['replaced', 'rename', 'corrupt', 'read-only', 'sync', 'full', 'small'].includes(fault);
+        assert.equal(payloadRequests - before, early ? 0 : 1, fault);
+        const paths = await readdir(releases);
+        assert.ok(!paths.some(path => /^\.(check|archive|download)-/.test(path)), fault);
+        assert.equal(await readFile(join(root, 'userdata/settings.json'), 'utf8'), profile);
+        const published = expected === 'restart' || expected === 'withheld';
+        assert.equal(paths.includes('.trial'), published || expected === 'recovery', fault);
+        if (published) {
+            assert.equal(await readFile(join(current, 'version'), 'utf8'), tag);
+            assert.equal(await readFile(join(releases, 'rollback/userdata_backup/settings.json'), 'utf8'), profile);
+        }
+        const old = fault === 'replaced' ? join(root, 'detached/current')
+            : paths.includes('rollback') ? join(releases, 'rollback') : current;
+        assert.equal(await readFile(join(old, 'version'), 'utf8'), 'v1.0-beta.9');
+    }
     const originalEntries = entries;
     const installedNightly = 'v1.0-nightly.300';
     const older = { ...release, assets: assets.map(asset => ({ ...asset, label: 'Build 299' })) };

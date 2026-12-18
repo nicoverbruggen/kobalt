@@ -308,6 +308,10 @@
 "about.cancel_update" = "Cancel Update";
 "about.retry_download" = "Retry Download";
 "about.update_prepare" = "Preparing update…";
+"about.update_storage" = "Checking device storage…";
+"about.update_storage_failed" = "Kobalt couldn't verify your device's storage. Back up your books and check the storage before trying again.";
+"about.update_space" = "There isn't enough space for the update and a backup. Free up some space and try again.";
+"about.update_recovery" = "Kobalt stopped the update and won't restart your device. Back up your books and check the storage before restarting.";
 "about.update_download" = "Downloading update…";
 "about.update_verify" = "Verifying download…";
 "about.update_unpack" = "Unpacking update…";

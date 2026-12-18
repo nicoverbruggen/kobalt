@@ -114,6 +114,9 @@ public:
     {
         const char *key = nullptr;
         switch (phase) {
+        case update::Phase::Storage:
+            key = "about.update_storage";
+            break;
         case update::Phase::Download:
             key = "about.update_download";
             break;

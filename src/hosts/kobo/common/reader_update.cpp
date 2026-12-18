@@ -124,6 +124,29 @@ void ReaderCoordinator::recoverFailedTrial()
     });
 }
 
+void ReaderCoordinator::verifyUpdateRestart(UpdateWindow *dialog, PackagePermit permit)
+{
+    // Let Nickel paint the restart notice first. Recheck after the delay so a
+    // USB handoff cannot turn into a delayed reboot on a different mount.
+    dialog->finish(strings::get("about.update_restart_detail"), false);
+    qt::later(3000, this, [this, window = QPointer<UpdateWindow>(dialog), permit] {
+        if (!window)
+            return;
+        if (!lifecycle->canRestartPackage(permit)) {
+            window->finish(strings::get("about.update_recovery"), true);
+            return;
+        }
+        environment_.updatePackage(this, update::Operation::VerifyRestart, {},
+                                   [this, window, permit](update::Result checked) {
+                                       if (window
+                                           && (checked.state != update::State::Done
+                                               || !lifecycle->restartInstalledPackage(permit)))
+                                           window->finish(strings::get("about.update_recovery"),
+                                                          true);
+                                   });
+    });
+}
+
 void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel channel)
 {
     if (updating || lifecycle->blocked() || lifecycle->draining)
@@ -147,8 +170,8 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
         connect(this, &QObject::destroyed, window, &QObject::deleteLater);
         window->show();
         window->raise();
-        connect(window, &QDialog::finished, this, [this] { updating = false; });
-        const auto download = [this, window, receipt, channel](bool connected) {
+        const auto resume = connect(window, &QDialog::finished, this, [this] { updating = false; });
+        const auto download = [this, window, receipt, channel, resume](bool connected) {
             if (lifecycle->blocked() || lifecycle->draining) {
                 window->finish(strings::get("about.update_cancelled"), true);
                 return;
@@ -159,10 +182,29 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
             }
             environment_.updatePackage(
                     window, update::Operation::Update, receipt,
-                    [window](update::Result result) {
-                        if (result.state == update::State::Restart) {
-                            window->finish(strings::get("about.update_restart_detail"), false);
-                            NativeLifecycle::restartForPackageUpdate(true);
+                    [guard = QPointer<ReaderCoordinator>(this), window, resume,
+                     permit = lifecycle->packagePermit()](update::Result result) {
+                        if (!guard)
+                            return;
+                        if (result.state == update::State::Restart
+                            || result.state == update::State::RecoveryRequired) {
+                            // The installed files may no longer match the loaded reader.
+                            // Closing the warning must not resume this process's profile.
+                            QObject::disconnect(resume);
+                            guard->lifecycle->holdChangedPackage();
+                            if (result.state == update::State::RecoveryRequired) {
+                                window->finish(strings::get("about.update_recovery"), true);
+                                return;
+                            }
+                            guard->verifyUpdateRestart(window, permit);
+                            return;
+                        }
+                        if (result.state == update::State::StorageFailed
+                            || result.state == update::State::NoSpace) {
+                            window->finish(strings::get(result.state == update::State::NoSpace
+                                                                ? "about.update_space"
+                                                                : "about.update_storage_failed"),
+                                           true);
                             return;
                         }
 

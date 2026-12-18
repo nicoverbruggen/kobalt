@@ -26,6 +26,50 @@ int main(int argc, char **argv)
         QTimer::singleShot(10000, &app, [] { qFatal("Bootstrap did not load the reader"); });
         return app.exec();
     }
+    if (args.size() == 4 && args[1] == "install") {
+        using namespace kobalt::update;
+        const auto fault = args[3];
+        bool permit = true;
+        const auto progress = [&](Phase phase, qint64, qint64) {
+            if (phase == Phase::Storage && fault == "replaced") {
+                QDir root(args[2]);
+                if (!root.rename("releases", "detached")
+                    || !root.mkpath("releases/current/package"))
+                    qFatal("Could not replace the releases directory");
+            }
+            if (phase == Phase::Storage || (fault == "expand" && phase == Phase::Verify))
+                qputenv("KOBALT_TEST_FAULT",
+                        fault == "expand" && phase == Phase::Verify ? QByteArray("full")
+                                                                    : fault.toLatin1());
+            if (phase == Phase::Backup && fault == "backup")
+                permit = false;
+            if (phase == Phase::Install) {
+                if (fault == "late-sync")
+                    qputenv("KOBALT_TEST_FAULT", "sync");
+                if (fault == "usb")
+                    permit = false;
+            }
+        };
+        const auto available = [&] { return permit; };
+        const auto result = transact(args[2], Operation::Update, {}, available, progress);
+        if (result.state == State::Restart) {
+            if (fault == "restart-sync")
+                qputenv("KOBALT_TEST_FAULT", "sync");
+            if (fault == "restart-usb")
+                permit = false;
+            const auto checked = transact(args[2], Operation::VerifyRestart, {}, available);
+            puts(checked.state == State::Done ? "restart" : "withheld");
+        } else if (result.state == State::RecoveryRequired) {
+            puts("recovery");
+        } else if (result.state == State::StorageFailed) {
+            puts("storage");
+        } else if (result.state == State::NoSpace) {
+            puts("space");
+        } else {
+            qFatal("Unexpected install result: %s", qPrintable(result.detail));
+        }
+        return 0;
+    }
     if (args.size() == 3 && args[1] == "interrupt-prepare") {
         using namespace kobalt::update;
         const QString root = args[2];
@@ -34,7 +78,10 @@ int main(int argc, char **argv)
                 && !QDir().rename(root + "/releases/incoming", root + "/detached"))
                 qFatal("Cannot interrupt installation");
         };
-        return transact(root, Operation::Prepare, {}, {}, interrupt).state == State::Restart ? 0 : 1;
+        return transact(root, Operation::Prepare, {}, {}, interrupt).state
+                        == State::RecoveryRequired
+                ? 0
+                : 1;
     }
     if (args.size() == 4 && args[1] == "image") {
         QString error;
@@ -94,7 +141,8 @@ int main(int argc, char **argv)
     };
     QTemporaryFile file;
     if (!file.open() || !client.fetch(file, error, progress)) {
-        fprintf(stderr, "%s: %s\n", client.transferFailed() ? "retry download" : "failed", qPrintable(error));
+        fprintf(stderr, "%s: %s\n", client.transferFailed() ? "retry download" : "failed",
+                qPrintable(error));
         return 1;
     }
     if (args.size() == 5 && !nightly

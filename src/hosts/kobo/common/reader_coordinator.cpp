@@ -1253,7 +1253,7 @@ void ReaderCoordinator::releaseReaderPage()
 
 void ReaderCoordinator::openLibrary()
 {
-    if (!standalone::enabled() || lifecycle->blocked())
+    if (updating || !standalone::enabled() || lifecycle->blocked())
         return;
     if (library)
         return;

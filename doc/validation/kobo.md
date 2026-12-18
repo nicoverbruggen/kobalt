@@ -14,6 +14,8 @@ The portable platform checks keep their original assertions with path and fixtur
 
 An unavailable authorization check at wake closes the hidden reader through local-only disposal. It must not write native progress or reading time without a confirmed account. Active Qt 5 account checks retry failed reads between event-loop turns with no SQLite busy wait.
 
+The [standalone update tests](../building.md#kobo-update-verification) run the install worker against a local release feed. The test target can simulate storage errors without changing a real mount. Check that early failures leave the active package intact and that interrupted installations preserve the trial for recovery without requesting a restart.
+
 ## Qt6 display format guard
 
 On a MediaTek backend that reports `RGBA8888`, Kobalt checks premultiplied drawing before enabling the reader-window allocation hook. Already-optimized formats and other display drivers remain unchanged. The check uses the actual screen format rather than a firmware version or panel colour.

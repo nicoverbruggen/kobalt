@@ -4,6 +4,7 @@
 #include "transaction.h"
 #include "download.h"
 #include "stage.h"
+#include "storage_check.h"
 #include <QCryptographicHash>
 #include <QTemporaryFile>
 #include <QUuid>
@@ -57,9 +58,14 @@ struct Transaction
     {
     }
 
-    const Progress &progress;
     QByteArray releases, current, incoming, rollback, trial, data;
+    const Progress &progress;
     Result result{ State::Done, {} };
+    int releaseFd = -1;
+    quint64 backupBytes = 0;
+    bool spaceFor(quint64 bytes);
+    bool preflight(quint64 archiveBytes, const std::function<bool()> &available);
+    bool readyToRestart(const std::function<bool()> &available);
     bool prepare(const std::function<bool()> &available = {});
     bool update(UpdateChannel channel, Operation operation, const QString &confirmation,
                 const std::function<bool()> &available);
@@ -74,15 +80,6 @@ bool failure(const QByteArray &path)
 {
     std::fprintf(stderr, "%s: %s\n", path.constData(), std::strerror(errno));
     return false;
-}
-
-bool syncPath(const QByteArray &path)
-{
-    int fd = open(path.constData(), O_RDONLY | O_NOFOLLOW);
-    if (fd < 0)
-        return failure(path);
-    bool ok = fsync(fd) == 0 || failure(path);
-    return close(fd) == 0 ? ok : failure(path);
 }
 
 QByteArray parent(const QByteArray &path)
@@ -114,13 +111,26 @@ bool move(const QByteArray &from, const QByteArray &to)
 
 // Enumerate with readdir: an unreadable directory must fail the snapshot, even
 // when it happens to be the last directory in a profile.
-bool copyTree(const QByteArray &from, const QByteArray &to, const std::function<bool()> &available = {})
+bool copyTree(const QByteArray &from, const QByteArray &to,
+              const std::function<bool()> &available = {}, quint64 *size = nullptr)
 {
     if (available && !available())
         return false;
-    if (kind(from) == Kind::File) {
+    struct stat info;
+    if (lstat(from.constData(), &info))
+        return false;
+    if (size) {
+        const auto bytes = S_ISREG(info.st_mode) ? quint64(info.st_size) : 0;
+        if (bytes > UINT64_MAX - *size)
+            return false;
+        *size += bytes;
+    }
+    if (S_ISREG(info.st_mode)) {
+        if (size)
+            return true;
         QFile source(QFile::decodeName(from)), target(QFile::decodeName(to));
-        if (kind(to) != Kind::Missing || !source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly))
+        if (kind(to) != Kind::Missing || !source.open(QIODevice::ReadOnly)
+            || !target.open(QIODevice::WriteOnly))
             return false;
         QByteArray buffer(64 * 1024, '\0');
         while (!available || available()) {
@@ -132,7 +142,7 @@ bool copyTree(const QByteArray &from, const QByteArray &to, const std::function<
         }
         return false;
     }
-    if (kind(from) != Kind::Directory || mkdir(to.constData(), 0700))
+    if (!S_ISDIR(info.st_mode) || (!size && mkdir(to.constData(), 0700)))
         return false;
     DIR *dir = opendir(from.constData());
     if (!dir)
@@ -147,10 +157,9 @@ bool copyTree(const QByteArray &from, const QByteArray &to, const std::function<
         }
         const QByteArray name(entry->d_name);
         if (name != "." && name != "..")
-            ok = copyTree(from + '/' + name, to + '/' + name, available);
+            ok = copyTree(from + '/' + name, to + '/' + name, available, size);
     }
-    closedir(dir);
-    return ok && syncPath(to);
+    return closedir(dir) == 0 && ok && (size || syncPath(to));
 }
 
 bool discard(const QByteArray &path)
@@ -217,6 +226,58 @@ bool removeEntry(const QByteArray &path)
     return syncPath(parent(path));
 }
 
+bool Transaction::spaceFor(quint64 bytes)
+{
+    const State status = bytes > UINT64_MAX - backupBytes
+            ? State::NoSpace
+            : StorageCheck(releaseFd, releases).check(backupBytes + bytes);
+    if (status != State::Done)
+        result.state = status;
+    return status == State::Done;
+}
+
+bool Transaction::preflight(quint64 archiveBytes, const std::function<bool()> &available)
+{
+    if (progress)
+        progress(Phase::Storage, 0, 0);
+    if ((available && !available()) || kind(trial) != Kind::Missing || kind(data) != Kind::Directory
+        || kind(current + "/package") != Kind::Directory
+        || StorageCheck(releaseFd, releases).check() == State::StorageFailed) {
+        result.state = State::StorageFailed;
+        return false;
+    }
+    // A cancelled backup may consume the very space needed to retry it.
+    // The offline Prepare operation owns an already staged incoming release.
+    if (!discard(releases + "/.preparing") || (available && !available())
+        || (archiveBytes && !discard(incoming))) {
+        result.state = State::StorageFailed;
+        return false;
+    }
+    // Count the same files the snapshot will copy. The ZIP only gives us
+    // the expanded package size once its manifest has been read.
+    if (!copyTree(data, {}, available, &backupBytes) || (available && !available())) {
+        result.state = State::StorageFailed;
+        return false;
+    }
+    if (!spaceFor(archiveBytes))
+        return false;
+    if (!StorageCheck(releaseFd, releases).probe()) {
+        result.state = State::StorageFailed;
+        return false;
+    }
+    return !available || available();
+}
+
+bool Transaction::readyToRestart(const std::function<bool()> &available)
+{
+    return (!available || available()) && kind(trial) == Kind::Directory
+            && kind(trial + "/attempt") == Kind::Missing
+            && kind(current + "/package") == Kind::Directory && kind(incoming) == Kind::Missing
+            && kind(rollback + "/package") == Kind::Directory
+            && kind(rollback + '/' + snapshot) == Kind::Directory && kind(data) == Kind::Directory
+            && StorageCheck(releaseFd, releases).finish() && (!available || available());
+}
+
 bool Transaction::prepare(const std::function<bool()> &available)
 {
     const QByteArray scratch = releases + "/.preparing";
@@ -225,27 +286,37 @@ bool Transaction::prepare(const std::function<bool()> &available)
         || kind(incoming + "/package") != Kind::Directory || kind(data) != Kind::Directory
         || kind(current + '/' + snapshot) != Kind::Missing)
         return false;
-    if (!discard(releases + "/.recovered") || !discard(scratch) || mkdir(scratch.constData(), 0700))
+    if ((available && !available()) || !spaceFor(0))
+        return false;
+    if (!discard(releases + "/.recovered") || mkdir(scratch.constData(), 0700))
         return false;
     if (progress)
         progress(Phase::Backup, 0, 0);
-    if (!copyTree(data, scratch + '/' + snapshot, available) || !syncPath(scratch)
-        || (available && !available()) || !discard(rollback))
+    if (!copyTree(data, scratch + '/' + snapshot, available) || !syncPath(scratch)) {
+        result.state = State::StorageFailed;
         return false;
-    // From here every exit before acceptance is recoverable by inspecting the
-    // completed renames. The old package moves back last during recovery.
-    if (move(scratch, trial)) {
-        if (progress)
-            progress(Phase::Install, 0, 0);
-        if (move(current, rollback) && move(trial + '/' + snapshot, rollback + '/' + snapshot)
-            && move(incoming, current))
-            return true;
     }
-    // A rename can succeed before its directory sync fails. Keep the reader
-    // stopped until the bootstrap reconciles the published trial.
-    if (kind(trial) == Kind::Missing)
+    backupBytes = 0;
+    if ((available && !available()) || !spaceFor(0) || !discard(rollback)
+        || (available && !available()))
         return false;
-    result.state = State::Restart;
+
+    // A rename can succeed even when its directory sync fails. Once the trial
+    // may exist, keep Kobalt closed and leave recovery to the next normal boot.
+    if (!move(scratch, trial)) {
+        if (kind(trial) != Kind::Missing)
+            result.state = State::RecoveryRequired;
+        return false;
+    }
+    if (progress)
+        progress(Phase::Install, 0, 0);
+    const auto permitted = [&] { return !available || available(); };
+    if (!permitted() || !move(current, rollback) || !permitted()
+        || !move(trial + '/' + snapshot, rollback + '/' + snapshot) || !permitted()
+        || !move(incoming, current) || !readyToRestart(available)) {
+        result.state = State::RecoveryRequired;
+        return false;
+    }
     return true;
 }
 
@@ -271,7 +342,11 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
     }
     kobalt::update::Download client((QT_VERSION >> 16), available);
 #ifdef KOBALT_OTA_FIXTURE
+#  ifdef KOBALT_OTA_PROBE
+    client.useFixture(qgetenv("KOBALT_TEST_PORT").toUShort());
+#  else
     client.useDeviceFixture();
+#  endif
 #endif
     kobalt::update::Package release;
     QString error;
@@ -297,6 +372,8 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
         result.detail = QStringLiteral("The available update changed. Check for updates again.");
         return false;
     }
+    if (!preflight(release.size, available))
+        return false;
     QTemporaryFile archive(QFile::decodeName(releases + "/.archive-XXXXXX"));
     if (!archive.open())
         return false;
@@ -305,10 +382,15 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
         result.retryDownload = client.transferFailed();
         return false;
     }
-    if (!discard(incoming)
+    if ((available && !available())
         || !kobalt::update::stagePackage(archive, QFile::decodeName(releases), release,
-                                         installedBuild, error, progress, available)) {
+                                         installedBuild, error, progress, available,
+                                         [this](qint64 bytes) { return spaceFor(bytes); })) {
         result.detail = error;
+        return false;
+    }
+    if (!archive.remove()) {
+        result.state = State::StorageFailed;
         return false;
     }
     if ((available && !available()) || !prepare(available))
@@ -487,20 +569,25 @@ Result transact(const QString &root, Operation operation, const QString &confirm
 {
     const auto base = QFile::encodeName(QDir(root).absolutePath());
     Transaction tx(base, progress);
+    const auto unavailable = operation == Operation::Update ? State::StorageFailed : State::Failed;
     if (kind(base) != Kind::Directory || kind(tx.releases) != Kind::Directory)
-        return { State::Failed, QStringLiteral("Missing Kobo release directory") };
+        return { unavailable, QStringLiteral("Missing Kobo release directory") };
     const int fd = open(tx.releases.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
     if (fd < 0)
-        return { State::Failed, QStringLiteral("Cannot open Kobo release directory") };
+        return { unavailable, QStringLiteral("Cannot open Kobo release directory") };
     bool ok = false;
     if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+        tx.releaseFd = fd;
         switch (operation) {
         case Operation::Check:
         case Operation::Update:
             ok = tx.update(channel, operation, confirmation, storageAvailable);
             break;
         case Operation::Prepare:
-            ok = tx.prepare(storageAvailable);
+            ok = tx.preflight(0, storageAvailable) && tx.prepare(storageAvailable);
+            break;
+        case Operation::VerifyRestart:
+            ok = tx.readyToRestart(storageAvailable);
             break;
         case Operation::Start:
             ok = tx.startReader();
@@ -516,8 +603,10 @@ Result transact(const QString &root, Operation operation, const QString &confirm
             break;
         }
     }
-    close(fd);
-    if (!ok) {
+    if (close(fd) != 0
+        && (tx.result.state == State::Restart || operation == Operation::VerifyRestart))
+        return { State::RecoveryRequired, {} };
+    if (!ok && tx.result.state == State::Done) {
         tx.result.state = State::Failed;
         if (tx.result.detail.isEmpty())
             tx.result.detail = QStringLiteral("Kobo package transaction failed");

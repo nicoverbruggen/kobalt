@@ -900,7 +900,8 @@ void NativeLifecycle::disconnected()
     // while waiting for the gadget, so restore that lifecycle state too.
     const bool preparing = active->usbPending;
     const bool released = active->storageReady;
-    storage::reopenProfile();
+    if (!active->packageChanged)
+        storage::reopenProfile();
     storage::blockSleepSnapshotWork(false);
     sessionStorageAvailable.store(true);
     ++active->generation;
@@ -908,7 +909,7 @@ void NativeLifecycle::disconnected()
     active->pendingGadget.clear();
     active->storageReady = false;
     active->pendingWorkflow.clear();
-    if (released && active->storageRestored)
+    if (released && !active->packageChanged && active->storageRestored)
         active->storageRestored();
     if (preparing && active->usbCancelled)
         active->usbCancelled();
@@ -943,14 +944,15 @@ void NativeLifecycle::processingDone()
     ++generation;
     usbPending = exported = storageReady = false;
     pendingGadget.clear();
-    storage::reopenProfile();
+    if (!packageChanged)
+        storage::reopenProfile();
     storage::blockSleepSnapshotWork(false);
     sessionStorageAvailable.store(true);
     pauseDiagnostics(false);
     diagnostic("usb-storage-ready");
     if (restartAfterRemoval())
         return;
-    if (storageRestored)
+    if (!packageChanged && storageRestored)
         storageRestored();
     if (nativeSleeping()) {
         engineActivity().pause(true);
@@ -971,8 +973,38 @@ bool NativeLifecycle::restartAfterRemoval()
     return usbRemoval.finish(!missing) && requestRestart(strings::get("native_ui.removing_kobalt"));
 }
 
+void NativeLifecycle::holdChangedPackage()
+{
+    packageChanged = true;
+    storage::blockProfile();
+}
+
+bool NativeLifecycle::canRestartPackage(PackagePermit permit) const
+{
+    // An active reader handles USB itself. A full export and remount can leave
+    // the stock storage generation unchanged while advancing the active one.
+    return permit.stock && permit.stock == stockStorageGeneration() && permit.active == generation
+            && !blocked() && !draining;
+}
+
 #ifdef KOBALT_PACKAGE_READER
-void NativeLifecycle::restartForPackageUpdate(bool progressWindowVisible)
+// An install has already shown its progress window and rechecked storage on
+// the worker. Never retry a stale request after USB has taken ownership.
+bool NativeLifecycle::restartInstalledPackage(PackagePermit permit)
+{
+    if (!canRestartPackage(permit) || !nativeReboot
+        || !QFile::exists(QStringLiteral("/usr/local/Kobo/imageformats/libkobalt.so")))
+        return false;
+    const auto manager = symbol<QObject *(*)()>("_ZN22N3PowerWorkflowManager14sharedInstanceEv");
+    auto *power = manager ? manager() : nullptr;
+    if (!power)
+        return false;
+    removalPending = true;
+    kobalt_reboot(power);
+    return true;
+}
+
+void NativeLifecycle::restartForPackageUpdate()
 {
     // A reader trial can fail before it creates a coordinator. Let the core
     // finish its startup safeguard before rebooting into the restored core.
@@ -980,7 +1012,7 @@ void NativeLifecycle::restartForPackageUpdate(bool progressWindowVisible)
     if (retry)
         return;
     retry = new QTimer(qApp);
-    const auto restart = [progressWindowVisible] {
+    const auto restart = [] {
         if (stockStorageBlocked() || (active && active->storageBlocked())
             || !QFile::exists(QStringLiteral("/usr/local/Kobo/imageformats/libkobalt.so")))
             return;
@@ -990,9 +1022,7 @@ void NativeLifecycle::restartForPackageUpdate(bool progressWindowVisible)
         if (!power || !nativeReboot)
             return;
         if (active) {
-            if (active->requestRestart(progressWindowVisible
-                                               ? QString()
-                                               : strings::get("about.installing_update")))
+            if (active->requestRestart(strings::get("about.installing_update")))
                 retry->stop();
         } else {
             retry->stop();

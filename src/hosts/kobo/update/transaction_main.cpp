@@ -1,5 +1,6 @@
 #include "transaction.h"
 #include <QCoreApplication>
+#include <QStringList>
 #include <cstdio>
 
 int main(int argc, char **argv)
@@ -30,6 +31,15 @@ int main(int argc, char **argv)
         return 1;
     const auto result = transact(args[2], op, args.value(3));
     switch (result.state) {
+    case State::StorageFailed:
+        std::fputs("Storage check failed\n", stderr);
+        return 1;
+    case State::NoSpace:
+        std::fputs("Not enough space for update\n", stderr);
+        return 1;
+    case State::RecoveryRequired:
+        std::fputs("Installation interrupted, automatic restart withheld\n", stderr);
+        return 1;
     case State::Failed:
         std::fprintf(stderr, "%s\n", qPrintable(result.detail));
         return 1;

@@ -41,9 +41,13 @@ static void hideDuringSync(ReaderFixture &host, KosyncHttpState &http, qint64 &c
         QTRY_VERIFY(!window->automation().closeGuardActive());
         QTRY_VERIFY(!window->findChild<QWidget *>("settingsDisabledFeaturesPopup"));
     };
-    // The first presented page starts the interval without a request.
+    // Opening starts the interval after the first paint, before the opening
+    // snapshot. An exposed window alone does not mean that paint has run.
+    QTRY_VERIFY(QFile::exists(testPaths().stateReport));
     QVERIFY(host.session()->turn(1));
     QTRY_VERIFY(!host.session()->busy());
+    // Let the post-paint refresh observe this position before turning back.
+    QCoreApplication::processEvents();
     QCOMPARE(http.requests, 0);
     http.hold = true;
     turn(-1);

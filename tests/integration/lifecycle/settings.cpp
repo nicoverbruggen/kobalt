@@ -215,7 +215,7 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     auto *warning = ask->findChild<QLabel *>("modalDescription");
     QVERIFY(warning && warning->isVisible());
     QCOMPARE(warning->text(), strings::get("settings.standalone_mode_kobo_warning"));
-    QVERIFY(warning->text().contains("strongly recommend"));
+    QVERIFY(warning->text().startsWith("This experimental feature"));
     QVERIFY(warning->text().contains("Android"));
     QVERIFY(warning->text().contains("future release"));
     auto *card = ask->findChild<QWidget *>("modalCard");

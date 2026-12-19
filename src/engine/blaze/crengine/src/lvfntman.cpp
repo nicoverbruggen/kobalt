@@ -1768,6 +1768,11 @@ protected:
     LVFontVariations _variations; // variable font axis values applied to this instance
 #if USE_HARFBUZZ==1
     hb_font_t* _hb_font;
+    // Blaze: a face without kana, basic Han or their presentation forms can
+    // pass a whole run to the next fallback. Never share the check across maps.
+    FT_CharMap _checkedCharmap = nullptr;
+    bool _lacksCjk = false;
+    bool koblazeMissingCjkRun( const lChar32 * text, int len );
     hb_script_t _capsScript = HB_SCRIPT_INVALID;
     hb_language_t _capsLanguage = HB_LANGUAGE_INVALID;
     int _capsFeatures = 0;
@@ -2103,6 +2108,7 @@ public:
                                  unsigned int right_count, hb_codepoint_t left, hb_codepoint_t right,
                                  hb_script_t script, hb_language_t language );
     bool koblazeKernRun( hb_script_t script, hb_language_t language );
+    blaze::PairKerningHistory * koblazeTryKerning( bool usable, unsigned len );
     void koblazeShapeRun( bool usable );
     void koblazeClearWords();
     void koblazeShapeWord( const lChar32 * text, int count, const lChar32 * more = NULL, int more_count = 0 );
@@ -2125,6 +2131,7 @@ public:
         _vert_metrics_cache.clear();  // fork-only
         _vert_body_metrics_cache.clear();
         #if USE_HARFBUZZ==1
+        _checkedCharmap = nullptr;
         _singleGlyphs.clear();
         _shortRtlShapes.clear();
         _glyph_cache2.clear();
@@ -3340,8 +3347,6 @@ public:
             int glyph_count;
             hb_glyph_info_t* glyph_info = 0;
             hb_glyph_position_t* glyph_pos = 0;
-            HarfBuzzBufferScope bufferScope(_hb_buffer, _hb_buffer_active);
-            hb_buffer_clear_contents(_hb_buffer);
 
             // hb_buffer_set_replacement_codepoint(_hb_buffer, def_char);
             // /\ This would just set the codepoint to use when parsing
@@ -3373,6 +3378,27 @@ public:
                 ? getNextFallbackFont(is_vertical_subst)
                 : getFallbackFont(is_vertical_subst);
             bool has_fallback_font = !fallback.isNull();
+            // Blaze: a run of missing glyphs goes to the next face as a whole,
+            // with both paragraph flags intact. Do this before filling the buffer.
+            // The ordinary fallback path passes its character count as lUInt16.
+            if ( has_fallback_font && !allow_hyphenation && !letter_spacing && len <= 0xFFFF
+                    && !(hints & LFNT_HINT_DIRECTION_IS_RTL) && !koblaze_check
+                    && koblazeMissingCjkRun(text, len) ) {
+                if ( _hb_features_is_vertical != (is_vertical_subst ? 1 : 0) )
+                    setupHBFeatures(is_vertical_subst);
+                // koblazeKernRun would reject the first missing glyph. Keep
+                // the same history and sampling schedule for subsequent runs.
+                if ( len > 1 && !is_vertical_subst && !(hints & LFNT_HINT_DIRECTION_IS_TTB) ) {
+                    if ( auto * history = koblazeTryKerning(true, len) ) {
+                        history->record(false);
+                        ++_koblaze_kern_runs;
+                    }
+                }
+                return fallback->measureText(text, len, widths, flags, max_width, def_char,
+                                             lang_cfg, 0, false, hints | LFNT_HINT_IS_FALLBACK_FONT);
+            }
+            HarfBuzzBufferScope bufferScope(_hb_buffer, _hb_buffer_active);
+            hb_buffer_clear_contents(_hb_buffer);
             // Fork-only (Phase 5a of m-tky/koreader-tategumi#15): in vertical
             // writing modes, substitute selected codepoints to their CJK
             // Compatibility Forms vertical presentation variants (U+FE10..FE48)

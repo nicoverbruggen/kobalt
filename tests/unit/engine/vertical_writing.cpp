@@ -6,6 +6,7 @@
 #include <QGuiApplication>
 #include <QBuffer>
 #include <QColor>
+#include <algorithm>
 #include <cstdio>
 #include "engine/blaze/extensions/vertical/lvfntman_vert_buffer.h"
 #include "engine/blaze/extensions/vertical/lvtextfm_vert_diag.h"
@@ -64,6 +65,36 @@ static void checkNominalFallback()
     for (int px : { 32, 16, 32, 16 })
         check(px, 400, false, serif, japanese);
 
+    // Asking for hyphenation takes the full HarfBuzz path. Three characters
+    // are too few to insert a hyphen, so all widths and flags must agree.
+    auto font = fontMan->GetNominalFallbackFont(32, 400, false, lString8());
+    for (bool vertical : { false, true }) {
+        unsigned hints = LFNT_HINT_DIRECTION_KNOWN | LFNT_HINT_IS_FALLBACK_FONT
+                | LFNT_HINT_BEGINS_PARAGRAPH | LFNT_HINT_ENDS_PARAGRAPH;
+        if (vertical)
+            hints |= LFNT_HINT_IS_VERTICAL | LFNT_HINT_DIRECTION_IS_TTB;
+        for (const lString32 run : { U"字", U"日本語", U"がッー", U"「文」", U"字、。", U"字A文",
+                                     U"か\u3099き", U"漢\U000E0100字", U"字 文" }) {
+            const auto compare = [&](int limit, int expectedFit) {
+                lUInt16 widths[3]{}, reference[3]{};
+                lUInt8 flags[3]{}, referenceFlags[3]{};
+                const int fit =
+                        font->measureText(run.c_str(), run.length(), reference, referenceFlags,
+                                          limit, U'?', nullptr, 0, true, hints);
+                require(fit == expectedFit && reference[0] > 0,
+                        "Unexpected Japanese fallback width");
+                const int actual = font->measureText(run.c_str(), run.length(), widths, flags,
+                                                     limit, U'?', nullptr, 0, false, hints);
+                require(actual == fit && std::equal(widths, widths + fit, reference)
+                                && std::equal(flags, flags + run.length(), referenceFlags),
+                        "Fallback changed Japanese widths or cluster flags");
+                return reference[0];
+            };
+            const auto first = compare(512, run.length());
+            if (run == U"日本語")
+                compare(first, 1);
+        }
+    }
     require(fontMan->SetFallbackFontFaces(japanese + "|" + serif), "Cannot reorder fallback fonts");
     check(32, 700, true, lString8(), japanese);
     check(32, 700, true, japanese, serif);

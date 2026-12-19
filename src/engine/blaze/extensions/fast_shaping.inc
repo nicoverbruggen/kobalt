@@ -221,6 +221,73 @@ inline bool LVFreeTypeFace::koblazeKernRun( hb_script_t script, hb_language_t la
     return true;
 }
 
+// A fallback can lack all of the characters in a Japanese run. Check the
+// whole ranges once per charmap. Include both parts of decomposed kana and
+// the vertical forms of the punctuation below. Other characters, including
+// combining marks, variation selectors and spaces, always go through shaping.
+static bool koblazeNoCjkCoverage( FT_Face face, hb_font_t * font )
+{
+    const auto covers = [face]( FT_ULong first, FT_ULong last ) {
+        FT_UInt glyph = 0;
+        const FT_ULong next = FT_Get_Next_Char(face, first - 1, &glyph);
+        return glyph && next <= last;
+    };
+    if ( covers(0x3041, 0x30FF) || covers(0x4E00, 0x9FFF)
+            || covers(0x3001, 0x3002) || covers(0x300C, 0x300D)
+            || covers(0xFE11, 0xFE12) || covers(0xFE41, 0xFE42) )
+        return false;
+
+    // Only the OpenType path is known here. Even an unmapped character
+    // can produce a glyph if the font substitutes glyph zero (.notdef).
+    hb_face_t * hbFace = hb_font_get_face(font);
+    const char ** shapers = hb_shape_list_shapers();
+    if ( !shapers || !shapers[0] || strcmp(shapers[0], "ot") != 0 )
+        return false;
+    for ( auto tag : { HB_TAG('m','o','r','x'), HB_TAG('m','o','r','t') } ) {
+        hb_blob_t * table = hb_face_reference_table(hbFace, tag);
+        const bool present = hb_blob_get_length(table) != 0;
+        hb_blob_destroy(table);
+        if ( present )
+            return false;
+    }
+    hb_set_t * inputs = hb_set_create();
+    const unsigned count = hb_ot_layout_table_get_lookup_count(hbFace, HB_OT_TAG_GSUB);
+    for ( unsigned i = 0; i < count; ++i )
+        hb_ot_layout_lookup_collect_glyphs(hbFace, HB_OT_TAG_GSUB, i, nullptr, inputs, nullptr, nullptr);
+    const bool missing = hb_set_allocation_successful(inputs) && !hb_set_has(inputs, 0);
+    hb_set_destroy(inputs);
+    return missing;
+}
+
+inline bool LVFreeTypeFace::koblazeMissingCjkRun( const lChar32 * text, int len )
+{
+    if ( !_face->charmap || _face->charmap->encoding != FT_ENCODING_UNICODE )
+        return false;
+    if ( _checkedCharmap == _face->charmap && !_lacksCjk )
+        return false;
+    for ( int i = 0; i < len; ++i ) {
+        const lChar32 c = text[i];
+        if ( !( (c >= 0x3041 && c <= 0x3096) || (c >= 0x30A1 && c <= 0x30FA)
+                || (c >= 0x4E00 && c <= 0x9FFF) || c == 0x30FC
+                || c == 0x3001 || c == 0x3002 || c == 0x300C || c == 0x300D ) )
+            return false;
+    }
+    if ( _checkedCharmap != _face->charmap ) {
+        _checkedCharmap = _face->charmap;
+        _lacksCjk = koblazeNoCjkCoverage(_face, _hb_font);
+    }
+    return _lacksCjk;
+}
+
+inline blaze::PairKerningHistory * LVFreeTypeFace::koblazeTryKerning( bool usable, unsigned len )
+{
+    if ( !usable || _koblaze_kern_failed || !koblazePairKerning() )
+        return nullptr;
+    const int length_class = len < 16 ? 0 : len < 64 ? 1 : len < 256 ? 2 : 3;
+    auto & history = _koblaze_kern_history[length_class];
+    return history.shouldTry() ? &history : nullptr;
+}
+
 // koblaze: shapes the run in _hb_buffer. With pair kerning from memory
 // it shapes without the kern feature and adds the kerning; it checks the
 // result against HarfBuzz for the first runs of a face and for one run
@@ -232,15 +299,10 @@ inline bool LVFreeTypeFace::koblazeKernRun( hb_script_t script, hb_language_t la
 // whole, and tries one in thirty-two of them to notice a change.
 inline void LVFreeTypeFace::koblazeShapeRun( bool usable )
 {
-    if ( !usable || _koblaze_kern_failed || !koblazePairKerning() ) {
-        hb_shape(_hb_font, _hb_buffer, _hb_features.ptr(), (unsigned int)_hb_features.length());
-        return;
-    }
     unsigned int len = 0;
     hb_glyph_info_t * added = hb_buffer_get_glyph_infos(_hb_buffer, &len);
-    const int length_class = len < 16 ? 0 : len < 64 ? 1 : len < 256 ? 2 : 3;
-    auto & history = _koblaze_kern_history[length_class];
-    if ( !history.shouldTry() ) {
+    auto * history = koblazeTryKerning(usable, len);
+    if ( !history ) {
         hb_shape(_hb_font, _hb_buffer, _hb_features.ptr(), (unsigned int)_hb_features.length());
         return;
     }
@@ -261,7 +323,7 @@ inline void LVFreeTypeFace::koblazeShapeRun( bool usable )
     }
     hb_shape(_hb_font, _hb_buffer, _koblaze_features_nokern.ptr(), (unsigned int)_koblaze_features_nokern.length());
     const bool kerned = len >= 2 ? koblazeKernRun(script, language) : true;
-    history.record(kerned);
+    history->record(kerned);
     const bool check = kerned && ( _koblaze_kern_runs < 200 || _koblaze_kern_runs % 50 == 0 );
     _koblaze_kern_runs++;
     if ( kerned && !check )

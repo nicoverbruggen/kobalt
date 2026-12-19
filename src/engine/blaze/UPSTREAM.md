@@ -344,6 +344,18 @@ The cache must fill before it saves time, so it only pays off in large books. On
 
 **Upstream:** not upstream.
 
+### Skip fonts that cannot cover a Japanese run
+
+**Summary:** when a font has no glyphs for a run of kana, basic Han or selected punctuation, Blaze can measure the whole run with the next fallback font.
+
+Blaze checks the Unicode character map for the full ranges, including decomposed kana and vertical punctuation. It only uses this shortcut with the OpenType shaper. It rejects fonts with AAT substitutions or GSUB rules that can use glyph zero. Each face remembers the result until the character map changes or the font cache clears.
+
+The next face receives the original width limit and paragraph flags. Runs with combining marks, variation selectors, spaces, right-to-left direction, letter spacing or hyphenation use normal shaping. The pair kerning sampler still counts a failed probe when it would have tried to kern missing glyphs.
+
+**Code:** `koblazeMissingCjkRun` in [fast_shaping.inc](extensions/fast_shaping.inc) and `measureText` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
+
+**Upstream:** not compared with upstream.
+
 ### Lookups and draws start at the right spine item
 
 **Summary:** the document keeps the top and bottom of each child of the node that holds the spine items, so a lookup by position and a page draw start at the right child and do not read the layout record of every spine item.

@@ -24,7 +24,6 @@
 #include "support/strings.h"
 #include "support/reading_density.h"
 #include <QApplication>
-#include <QCryptographicHash>
 #include <QCloseEvent>
 #include <QDebug>
 #include <QDir>
@@ -113,7 +112,9 @@ public:
         connect(start, &standalone::StartScreen::markUnreadRequested, this,
                 [this](const QString &key) {
                     const auto book = store.index().books.value(key);
-                    const auto path = book.folder.isEmpty() ? key : cachePath(key);
+                    const auto path = book.folder.isEmpty()
+                            ? key
+                            : android::libraryCachePath(appData(), book);
                     if (controller.resetBook(path))
                         store.setMark(key, library::Book::Mark::Unread);
                     else
@@ -444,14 +445,6 @@ private:
         return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     }
 
-    QString cachePath(const QString &uri) const
-    {
-        return appData() + "/library-cache/"
-                + QString::fromLatin1(
-                        QCryptographicHash::hash(uri.toUtf8(), QCryptographicHash::Sha1).toHex())
-                + ".epub";
-    }
-
     void openLibraryBook(const QString &key, const QString &position = {},
                          const QString &fingerprint = {})
     {
@@ -467,7 +460,8 @@ private:
         // Library books are read in place; the reader opens a cached copy.
         const auto request = libraryOpen.begin(key, position, fingerprint);
         showOpening(key);
-        android::openLibraryBook(key, cachePath(key), book.size, book.modified, request);
+        android::openLibraryBook(key, android::libraryCachePath(appData(), book), book.size,
+                                 book.modified, request);
     }
 
     android::LibraryOpen libraryOpen;
@@ -499,7 +493,7 @@ private:
             // Document picking and Android Open With use the same library path.
             key = QFileInfo(path).absoluteFilePath();
             if (!store.index().books.contains(key))
-                store.addBook(path);
+                store.addBook(path, android::syncFilename(path));
             if (!store.index().books.contains(key))
                 key.clear();
         }

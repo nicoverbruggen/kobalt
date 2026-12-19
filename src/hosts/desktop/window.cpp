@@ -10,6 +10,7 @@
 #include "hosts/standalone/library_progress.h"
 #include "hosts/standalone/start_screen.h"
 #include "platform/api/safe_area.h"
+#include "publication/book_provider.h"
 #include "support/reading_density.h"
 #include "ui/style/scale.h"
 #include "ui/style/metrics.h"
@@ -505,7 +506,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     stack->addWidget(canvas);
     connect(start, &standalone::StartScreen::exitRequested, this, &QWidget::close);
     auto *file = menuBar()->addMenu(tr("File"));
-    auto *open = file->addAction(tr("Open EPUB…"), this, &Window::chooseBook);
+    auto *open = file->addAction(tr("Open Book…"), this, &Window::chooseBook);
     open->setShortcut(QKeySequence::Open);
     auto *folder = file->addAction(tr("Add Library Folder…"), this, &Window::chooseFolder);
     folder->setObjectName("desktopAddFolder");
@@ -1057,8 +1058,11 @@ void Window::chooseBook()
 {
     if (powerState != PowerState::Awake)
         return;
-    const auto path =
-            QFileDialog::getOpenFileName(this, tr("Open EPUB"), {}, tr("EPUB books (*.epub)"));
+    QStringList patterns;
+    for (const auto &suffix : BookProviders::builtIn().extensions())
+        patterns.append("*." + suffix);
+    const auto path = QFileDialog::getOpenFileName(this, tr("Open Book"), {},
+                                                   tr("Books (%1)").arg(patterns.join(' ')));
     if (!path.isEmpty())
         openBook(path);
 }
@@ -1271,18 +1275,22 @@ void Window::closeEvent(QCloseEvent *event)
     controller.close();
 }
 
+static bool supportedDrop(const QList<QUrl> &urls)
+{
+    return urls.size() == 1 && urls.first().isLocalFile()
+            && BookProviders::builtIn().resolve({ urls.first().toLocalFile() });
+}
+
 void Window::dragEnterEvent(QDragEnterEvent *event)
 {
-    const auto urls = event->mimeData()->urls();
-    if (urls.size() == 1 && urls.first().isLocalFile()
-        && QFileInfo(urls.first().toLocalFile()).suffix().compare("epub", Qt::CaseInsensitive) == 0)
+    if (supportedDrop(event->mimeData()->urls()))
         event->acceptProposedAction();
 }
 
 void Window::dropEvent(QDropEvent *event)
 {
     const auto urls = event->mimeData()->urls();
-    if (urls.size() == 1 && urls.first().isLocalFile()) {
+    if (supportedDrop(urls)) {
         openBook(urls.first().toLocalFile());
         event->acceptProposedAction();
     }

@@ -248,10 +248,11 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
             if (stop->load())
                 return;
             const QFileInfo file(key);
+            const auto name = index.books.value(key).name;
             readEntry(local,
                       { key,
                         {},
-                        file.fileName(),
+                        name.isEmpty() ? file.fileName() : name,
                         file.size(),
                         file.lastModified().toMSecsSinceEpoch() });
         }

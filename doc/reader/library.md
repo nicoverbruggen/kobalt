@@ -90,7 +90,7 @@ The reader checks the selected book again before closing. If it is unavailable o
 
 ## Markdown
 
-On Kobo, Tolino and PocketBook, open UTF-8 files with a `.md` or `.markdown` extension from Kobalt Library. Letter case does not matter. The Library uses the file name as the title. Blaze reads the document in memory and builds the table of contents from its headings. The file stays in place. Kobalt does not create an EPUB or register Markdown files with the device library.
+On Kobo, Tolino, PocketBook, Kindle, Android and desktop, open UTF-8 files with a `.md` or `.markdown` extension from Kobalt Library. Letter case does not matter. The Library uses the file name as the title. Blaze reads the document in memory and builds the table of contents from its headings. Android copies individual imports to private storage. Kobalt does not create an EPUB or register Markdown files with the device library.
 
 Kobalt keeps your Markdown position and annotations in its profile. Empty files, invalid UTF-8, binary files and Markdown files larger than 10 MiB are not supported.
 

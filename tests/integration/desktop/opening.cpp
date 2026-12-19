@@ -145,7 +145,10 @@ void DesktopTests::standaloneInspection()
         controller.close();
         QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
         opened.clear();
-        QFile note(directory.filePath(shortNote ? "short.markdown" : "note.Md"));
+        // Android stores imports and folder copies under hashed names.
+        controller.setOpeningResources(
+                [](OpenRequest &request) { request.syncFilename = QStringLiteral("Morning.md"); });
+        QFile note(directory.filePath(shortNote ? "short.markdown" : "c0ffee.Md"));
         QVERIFY(note.open(QIODevice::WriteOnly));
         const auto text = shortNote
                 ? QByteArray("# Hi\n\nA note.")
@@ -157,6 +160,8 @@ void DesktopTests::standaloneInspection()
         if (!failed.isEmpty())
             QFAIL(qPrintable(failed.first().first().toString()));
         QTRY_VERIFY(controller.window()->canReload());
+        QCOMPARE(controller.lastBook().value("title").toString(), "Morning");
+        QCOMPARE(controller.lastBook().value("path").toString(), note.fileName());
         QVERIFY(controller.reload(size));
         if (shortNote) {
             // A one-page note is on its last page. Answer the usual finish
@@ -172,6 +177,7 @@ void DesktopTests::standaloneInspection()
             QFAIL(qPrintable(failed.first().first().toString()));
         QTRY_VERIFY(controller.window()->canReload());
         QVERIFY(!controller.window()->findChild<QWidget *>("finishBook"));
+        QCOMPARE(controller.lastBook().value("title").toString(), "Morning");
         QCOMPARE(inspections.load(), 5); // No ZIP inspection on either opening.
     }
 }

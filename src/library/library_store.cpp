@@ -408,7 +408,7 @@ void Store::removeFolder(const QString &key)
     touch();
 }
 
-bool Store::addBook(const QString &path)
+bool Store::addBook(const QString &path, const QString &sourceName)
 {
     if (!ready)
         return false;
@@ -419,14 +419,22 @@ bool Store::addBook(const QString &path)
     QFile file(key);
     if (!file.open(QIODevice::ReadOnly))
         return false;
-    const auto metadata = readBookMetadata(file, info.fileName());
+    // A private copy can have a hashed name. Keep the source title without
+    // changing which provider opens the copy.
+    const QFileInfo original(sourceName);
+    auto name = original.fileName();
+    if (!name.isEmpty() && original.suffix().isEmpty())
+        name += '.' + info.suffix();
+    else if (name.isEmpty() || original.suffix().compare(info.suffix(), Qt::CaseInsensitive) != 0)
+        name = info.fileName();
+    const auto metadata = readBookMetadata(file, name);
     if (metadata.result != BookMetadata::Result::Ok)
         return false;
     // A file below a library folder already belongs to it.
     auto book = data.books.value(key);
     const bool known = !book.key.isEmpty();
     book.key = key;
-    book.name = info.fileName();
+    book.name = name;
     book.size = info.size();
     book.modified = info.lastModified().toMSecsSinceEpoch();
     book.title = metadata.title;

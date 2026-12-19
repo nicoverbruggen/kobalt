@@ -497,6 +497,8 @@ void DesktopTests::libraryDrop()
     QVERIFY(!enter({ url, QUrl::fromLocalFile(book) }));
     QVERIFY(!enter({ QUrl("https://fixture.invalid/book.epub") }));
     QVERIFY(!enter({ QUrl::fromLocalFile(path + ".txt") }));
+    for (const auto *suffix : { ".Md", ".MARKDOWN", ".epub3" })
+        QVERIFY(enter({ QUrl::fromLocalFile(path + suffix) }));
     QCOMPARE(opened.count(), 0);
     QVERIFY(enter({ url }));
     QDropEvent drop(fixture.window.rect().center(), Qt::CopyAction, &data, Qt::LeftButton,
@@ -513,6 +515,20 @@ void DesktopTests::libraryDrop()
     QTRY_COMPARE(opened.count(), 2);
     QTRY_VERIFY(fixture.readingReady());
     QCOMPARE(fixture.state().value("book").toString(), url.toString());
+    QVERIFY(returnToLibrary(fixture));
+    QFile note(fixture.directory.filePath("Morning.Md"));
+    QVERIFY(note.open(QIODevice::WriteOnly));
+    QVERIFY(note.write("# Morning\n\nCoffee and a book.") > 0);
+    note.close();
+    const auto noteUrl = QUrl::fromLocalFile(note.fileName());
+    QVERIFY(enter({ noteUrl }));
+    QDropEvent noteDrop(fixture.window.rect().center(), Qt::CopyAction, &data, Qt::LeftButton,
+                        Qt::NoModifier);
+    QApplication::sendEvent(&fixture.window, &noteDrop);
+    QVERIFY(noteDrop.isAccepted());
+    QTRY_COMPARE(opened.count(), 3);
+    QTRY_VERIFY(fixture.readingReady());
+    QCOMPARE(fixture.state().value("book").toString(), noteUrl.toString());
 }
 
 // A saved word leads back to its passage both inside the book and from the Library.

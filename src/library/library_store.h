@@ -75,7 +75,7 @@ public:
     void removeFolder(const QString &key);
     // Adds a local file opened on its own. Returns false for a file that is
     // not an unprotected EPUB.
-    bool addBook(const QString &path);
+    bool addBook(const QString &path, const QString &sourceName = {});
     void removeBook(const QString &key);
     void setMark(const QString &key, Book::Mark mark);
     void setOpened(const QString &key);

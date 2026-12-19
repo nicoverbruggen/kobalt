@@ -84,6 +84,27 @@ public class AndroidLifecycleTest {
         assertEquals(List.of("moveToNext", "close"), read);
     }
 
+    @Test public void folderListingRecognizesBookSuffixesEvenWithGenericMimeTypes() {
+        String[] names = {"Note.mD", "Text.txt", "Book.EPUB3", "Draft.MARKDOWN", ".hidden.md"};
+        int[] row = {-1};
+        Cursor cursor = (Cursor) Proxy.newProxyInstance(Cursor.class.getClassLoader(),
+                new Class<?>[] {Cursor.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "moveToNext": return ++row[0] < names.length;
+                        case "getString":
+                            int column = (Integer) args[0];
+                            if (column == 0) return Integer.toString(row[0]);
+                            return column == 1 ? names[row[0]] : "application/octet-stream";
+                        case "isNull": return true;
+                        case "close": return null;
+                        default: throw new AssertionError(method.getName());
+                    }
+                });
+        assertArrayEquals(new String[]{"0", "Note.mD", "0", "0", "2", "Book.EPUB3", "0", "0",
+                "3", "Draft.MARKDOWN", "0", "0"}, KobaltActivity.listLibraryFolder(
+                "tree", id -> cursor, id -> id, (c, key) -> null));
+    }
+
     private static Cursor listingCursor(List<String> read) {
         return (Cursor) Proxy.newProxyInstance(Cursor.class.getClassLoader(),
                 new Class<?>[] {Cursor.class}, (proxy, method, args) -> {

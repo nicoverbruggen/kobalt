@@ -587,7 +587,7 @@ public:
 
     QString alignment() const { return desired.value("text_alignment").toString(); }
 
-    QString title() const { return frame.title; }
+    QString title() const { return sourceTitle_.isEmpty() ? frame.title : sourceTitle_; }
 
     QString author() const { return documentAuthor; }
 
@@ -885,7 +885,7 @@ private:
     QByteArray fingerprint;
     QByteArray syncDigest_;
     QByteArray syncFilenameDigest_;
-    QString syncFilename_;
+    QString syncFilename_, sourceTitle_;
     bool savedMatched = false;
     bool reloadOpening = false;
     QString identity_;

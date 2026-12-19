@@ -419,6 +419,11 @@ void checkFixedLibrary(const QTemporaryDir &root)
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    for (const auto *suffix : { ".mD", ".Markdown", ".EPUB3", ".kepub.epub", ".epub" }) {
+        Book entry;
+        entry.name = QStringLiteral("Chapter.1") + suffix;
+        require(entry.displayTitle() == "Chapter.1", "Strip the book suffix from fallback titles");
+    }
 
     {
         QTemporaryDir root;

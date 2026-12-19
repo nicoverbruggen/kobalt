@@ -172,6 +172,13 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
             QFileInfo(request.syncFilename.isNull() ? request.path : request.syncFilename)
                     .fileName();
     session.syncFilenameDigest_ = kosync::filenameDigest(session.syncFilename_);
+    // Markdown has no title metadata. A private copy has a hash for a name.
+    session.sourceTitle_.clear();
+    if (!request.syncFilename.isEmpty()) {
+        const auto *provider = BookProviders::builtIn().resolve({ request.path });
+        if (provider && provider->input == BookProvider::Input::Document)
+            session.sourceTitle_ = QFileInfo(session.syncFilename_).completeBaseName();
+    }
     session.scheduler.beginOpening(request.lease);
     session.waitingForFirstPaint = request.waitForFirstPaint;
     session.positions_ = request.positions;

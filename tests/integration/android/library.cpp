@@ -10,6 +10,30 @@ class LibraryTests final : public QObject
     Q_OBJECT
 private slots:
 
+    void markdownCopies()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        library::Book book;
+        book.key = "content://provider/42";
+        const auto legacy = android::libraryCachePath(root.path(), book);
+        QVERIFY(legacy.endsWith(".epub"));
+        for (const auto *suffix : { ".Md", ".MARKDOWN", ".EPUB3", ".epub" }) {
+            book.name = QStringLiteral("Morning") + suffix;
+            QCOMPARE(android::libraryCachePath(root.path(), book),
+                     legacy.chopped(5) + QString::fromLatin1(suffix).toLower());
+        }
+        QFile copy(root.filePath("c0ffee.md"));
+        QVERIFY(copy.open(QIODevice::WriteOnly));
+        QVERIFY(copy.write("# Morning\n") > 0);
+        copy.close();
+        library::Store store(root.filePath("profile"), std::make_shared<library::LocalSource>());
+        QVERIFY(store.addBook(copy.fileName(), "Morning.MD"));
+        QCOMPARE(store.index().books.value(copy.fileName()).displayTitle(), "Morning");
+        QVERIFY(store.addBook(copy.fileName(), "Evening"));
+        QCOMPARE(store.index().books.value(copy.fileName()).displayTitle(), "Evening");
+    }
+
     // The reader is idle until the provider finishes copying a folder book.
     void backWhileCopying()
     {

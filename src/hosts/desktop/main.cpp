@@ -55,7 +55,7 @@ int main(int argc, char **argv)
     app.setOrganizationName("Kobalt");
     QCommandLineParser parser;
     parser.addHelpOption();
-    parser.addPositionalArgument("book", "EPUB to open", "[book]");
+    parser.addPositionalArgument("book", "Book to open", "[book]");
     parser.addOption({ "screen", "Press widget IDs in order and stop at the last visible ID.",
                        "library|reader/id/.../destination" });
     parser.process(app);

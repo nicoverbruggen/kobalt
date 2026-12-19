@@ -15,14 +15,36 @@ public final class LibraryFilesTest {
         byte[] bytes = Files.readAllBytes(original);
         LibraryFiles.Source provider = () -> Files.newInputStream(original);
         File books = root.resolve("books").toFile();
-        File imported = LibraryFiles.importBook(books, provider, () -> true);
+        File imported = LibraryFiles.importBook(books, "book.epub", null, provider, () -> true);
         check(imported.getParentFile().equals(books), "Import is outside private storage");
         check(imported.getName().equals("1050bc7af6a6b19267319c8b56965ca7cbf63abedfa8079ab5c4eacbb6c407ac.epub"),
                 "Wrong content key");
-        check(imported.equals(LibraryFiles.importBook(books, provider, () -> true)), "Duplicate import");
+        check(imported.equals(LibraryFiles.importBook(books, null, "application/epub+zip", provider, () -> true)), "Duplicate import");
 
+        for (String extension : new String[]{".Md", ".MARKDOWN", ".epub3"}) {
+            byte[] content = extension.equals(".epub3") ? bytes : "# Morning".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            File copy = LibraryFiles.importBook(books, "book" + extension, "text/plain",
+                    () -> new ByteArrayInputStream(content), () -> true);
+            check(Arrays.equals(content, Files.readAllBytes(copy.toPath())), "Keep the original content");
+            check(copy.getName().endsWith(extension.toLowerCase(java.util.Locale.ROOT)), "Preserve the book type");
+        }
+        check(LibraryFiles.importExtension(null, "text/markdown").equals(".md"), "Nameless Markdown");
+        try {
+            LibraryFiles.importExtension("notes.txt", "text/plain");
+            throw new AssertionError("Plain TXT is not Markdown");
+        } catch (IOException expected) { }
+        int imports = books.list().length;
+        try {
+            LibraryFiles.importBook(books, "long.markdown", null,
+                    () -> new ByteArrayInputStream(new byte[10 * 1024 * 1024 + 1]), () -> true);
+            throw new AssertionError("Oversized Markdown was saved");
+        } catch (IOException expected) {
+            check(books.list().length == imports, "Oversized Markdown left a private copy");
+        }
         Path cache = Files.createDirectory(root.resolve("library-cache"));
         Path previous = Files.write(cache.resolve("previous.epub"), bytes);
+        Path note = Files.write(cache.resolve("older.markdown"), bytes);
+        Path other = Files.write(cache.resolve("keep.txt"), bytes);
         File target = cache.resolve("book.epub").toFile();
         long date = 1700000000000L;
         PickerDelivery picker = new PickerDelivery();
@@ -68,6 +90,7 @@ public final class LibraryFilesTest {
         check(LibraryFiles.cache(target, bytes.length, date, unexpectedRead, () -> picker.current(latest)),
                 "Cache miss");
         check(!Files.exists(previous), "Current cache hit did not clean up the previous book");
+        check(!Files.exists(note) && Files.exists(other), "Evict Markdown and keep unrelated files");
         check(Arrays.equals(Files.readAllBytes(imported.toPath()), bytes), "Cache evicted the private import");
         check(Arrays.equals(Files.readAllBytes(original), bytes), "The original book changed");
         try (var files = Files.walk(root)) {

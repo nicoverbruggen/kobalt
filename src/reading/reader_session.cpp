@@ -297,6 +297,7 @@ std::unique_ptr<ReaderSession> ReaderSession::retained()
     retained->syncDigest_ = syncDigest_;
     retained->syncFilenameDigest_ = syncFilenameDigest_;
     retained->syncFilename_ = syncFilename_;
+    retained->sourceTitle_ = sourceTitle_;
     retained->desired = desired;
     retained->desiredChapterMode = desiredChapterMode;
     retained->temporaryAppearance = temporaryAppearance;

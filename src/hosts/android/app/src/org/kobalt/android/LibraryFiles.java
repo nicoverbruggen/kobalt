@@ -8,7 +8,27 @@ import java.util.function.BooleanSupplier;
 // The importer owns both kinds of copy. Only a folder book can evict the cache.
 final class LibraryFiles {
     private static final long MAX_BOOK_BYTES = 128L * 1024 * 1024;
+    private static final long MAX_MARKDOWN_BYTES = 10L * 1024 * 1024;
     interface Source { InputStream open() throws IOException; }
+
+    static String extension(String name) {
+        if (name == null) return "";
+        int dot = name.lastIndexOf('.');
+        if (dot <= 0) return "";
+        String suffix = name.substring(dot).toLowerCase(java.util.Locale.ROOT);
+        switch (suffix) {
+            case ".md": case ".markdown": case ".epub": case ".epub3": return suffix;
+            default: return "";
+        }
+    }
+
+    static String importExtension(String name, String type) throws IOException {
+        String suffix = extension(name);
+        if (!suffix.isEmpty()) return suffix;
+        if ("text/markdown".equals(type) || "text/x-markdown".equals(type)) return ".md";
+        if ("application/epub+zip".equals(type)) return ".epub";
+        throw new IOException("Choose an EPUB or Markdown file.");
+    }
 
     static boolean cache(File target, long size, long modified, Source source, BooleanSupplier current)
             throws IOException {
@@ -18,7 +38,7 @@ final class LibraryFiles {
         if (modified <= 0 || !target.isFile() || target.length() != size || target.lastModified() != modified) {
             File temporary = File.createTempFile("library-", ".part", folder);
             try {
-                if (!copy(source, temporary, null, current)) return false;
+                if (!copy(source, temporary, null, 0, current)) return false;
                 // A provider can replace a document with an older one.
                 temporary.setLastModified(Math.max(0L, modified));
                 if (!current.getAsBoolean()) return false;
@@ -30,7 +50,7 @@ final class LibraryFiles {
         File[] others = folder.listFiles();
         if (others != null) {
             for (File other : others) {
-                if (other.equals(target) || !other.getName().endsWith(".epub")) continue;
+                if (other.equals(target) || extension(other.getName()).isEmpty()) continue;
                 if (!current.getAsBoolean()) return false;
                 other.delete();
             }
@@ -38,16 +58,18 @@ final class LibraryFiles {
         return current.getAsBoolean();
     }
 
-    static File importBook(File books, Source source, BooleanSupplier current)
+    static File importBook(File books, String name, String type, Source source, BooleanSupplier current)
             throws IOException, NoSuchAlgorithmException {
+        String suffix = importExtension(name, type);
         if (!books.isDirectory() && !books.mkdirs()) throw new IOException("Cannot create book storage");
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
         File temporary = File.createTempFile("import-", ".part", books);
         try {
-            if (!copy(source, temporary, hash, current)) return null;
+            long limit = suffix.equals(".md") || suffix.equals(".markdown") ? MAX_MARKDOWN_BYTES : MAX_BOOK_BYTES;
+            if (!copy(source, temporary, hash, limit, current)) return null;
             StringBuilder key = new StringBuilder();
             for (byte value : hash.digest()) key.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
-            File destination = new File(books, key + ".epub");
+            File destination = new File(books, key + suffix);
             if (!destination.exists() && !temporary.renameTo(destination)) throw new IOException("Cannot save this document");
             return destination;
         } finally {
@@ -56,7 +78,7 @@ final class LibraryFiles {
     }
 
     // Private imports have a size limit and a content hash. Folder copies use provider metadata.
-    private static boolean copy(Source source, File temporary, MessageDigest hash, BooleanSupplier current)
+    private static boolean copy(Source source, File temporary, MessageDigest hash, long limit, BooleanSupplier current)
             throws IOException {
         try (InputStream input = source.open(); FileOutputStream output = new FileOutputStream(temporary)) {
             if (input == null) throw new IOException(hash == null ? "Cannot read this book" : "Cannot read this document");
@@ -67,7 +89,8 @@ final class LibraryFiles {
                 if (!current.getAsBoolean()) return false;
                 if (hash != null) {
                     total += count;
-                    if (total > MAX_BOOK_BYTES) throw new IOException("EPUB exceeds the 128 MiB import limit");
+                    if (total > limit) throw new IOException(limit == MAX_MARKDOWN_BYTES
+                            ? "Markdown files must be 10 MiB or smaller." : "Book exceeds the 128 MiB import limit");
                     hash.update(buffer, 0, count);
                 }
                 output.write(buffer, 0, count);

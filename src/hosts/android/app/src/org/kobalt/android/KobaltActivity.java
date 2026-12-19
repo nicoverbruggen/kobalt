@@ -372,7 +372,10 @@ public class KobaltActivity extends QtActivity {
     public void chooseBook() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/epub+zip");
+        intent.setType("*/*");
+        // Some document providers label Markdown as plain text. Check the suffix on import.
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                "application/epub+zip", "text/markdown", "text/x-markdown", "text/plain" });
         try { startActivityForResult(intent, PICK_BOOK); }
         catch (android.content.ActivityNotFoundException error) { toast("No document picker is installed."); }
     }
@@ -517,7 +520,7 @@ public class KobaltActivity extends QtActivity {
         }
     }
     // Called from the library's scan thread. Returns name, document URI, size
-    // and modification time for every EPUB below the folder, or null when the
+    // and modification time for every book below the folder, or null when the
     // folder cannot be read. Hidden folders are skipped.
     public String[] listLibraryFolder(String treeUri) {
         try {
@@ -559,7 +562,7 @@ public class KobaltActivity extends QtActivity {
                         String id = cursor.getString(0), name = cursor.getString(1), type = cursor.getString(2);
                         if (id == null || name == null || name.startsWith(".")) continue;
                         if (DocumentsContract.Document.MIME_TYPE_DIR.equals(type)) { folders.add(id); continue; }
-                        if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".epub")) continue;
+                        if (LibraryFiles.extension(name).isEmpty()) continue;
                         found.add(documentUri.apply(id));
                         found.add(name);
                         found.add(Long.toString(cursor.isNull(3) ? 0 : cursor.getLong(3)));
@@ -584,16 +587,17 @@ public class KobaltActivity extends QtActivity {
     public String syncFilename(String path) {
         return getSharedPreferences("book-filenames", MODE_PRIVATE).getString(path, "");
     }
-    private void rememberSyncFilename(Uri uri, String path) {
+    private String documentName(Uri uri) {
         try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                String name = cursor.getString(0);
-                if (name != null && !name.isEmpty())
-                    getSharedPreferences("book-filenames", MODE_PRIVATE).edit().putString(path, name).apply();
-            }
+            if (cursor != null && cursor.moveToFirst()) return cursor.getString(0);
         } catch (Exception error) {
             // Providers may omit names. Binary matching still works without one.
         }
+        return null;
+    }
+    private void rememberSyncFilename(String name, String path) {
+        if (name != null && !name.isEmpty())
+            getSharedPreferences("book-filenames", MODE_PRIVATE).edit().putString(path, name).apply();
     }
     // Copies a library book to the reader's cache path, unless the copy there
     // is current, then opens it. Only the open book is kept in the cache.
@@ -604,7 +608,7 @@ public class KobaltActivity extends QtActivity {
                 Uri document = Uri.parse(uri);
                 if (!LibraryFiles.cache(new File(destination), size, modified,
                         () -> getContentResolver().openInputStream(document), () -> picker.current(generation))) return;
-                rememberSyncFilename(document, destination);
+                rememberSyncFilename(documentName(document), destination);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     picker.book(generation, () -> openBook(destination, request, generation));
@@ -612,7 +616,7 @@ public class KobaltActivity extends QtActivity {
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (!picker.current(generation) || isDestroyed()) return;
-                    toast("Could not open EPUB: " + error.getMessage());
+                    toast("Could not open book. " + error.getMessage());
                     // An empty path returns the library from its loading view.
                     if (picker.ready()) openBook("", request, generation);
                 });
@@ -627,24 +631,26 @@ public class KobaltActivity extends QtActivity {
     }
     private void importBook(Uri uri) {
         if (uri == null || !"content".equals(uri.getScheme())) {
-            toast("Open an EPUB through Android's document picker.");
+            toast("Open a book through Android's document picker.");
             return;
         }
         final long generation = picker.beginBook();
         importer.execute(() -> {
             try {
-                File destination = LibraryFiles.importBook(new File(getFilesDir(), "books"),
+                String name = documentName(uri);
+                File destination = LibraryFiles.importBook(new File(getFilesDir(), "books"), name,
+                        LibraryFiles.extension(name).isEmpty() ? getContentResolver().getType(uri) : null,
                         () -> getContentResolver().openInputStream(uri), () -> picker.current(generation));
                 if (destination == null) return;
                 final String path = destination.getAbsolutePath();
-                rememberSyncFilename(uri, path);
+                rememberSyncFilename(name, path);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     picker.book(generation, () -> openBook(path, 0, generation));
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
-                    if (picker.current(generation) && !isDestroyed()) toast("Could not open EPUB: " + error.getMessage());
+                    if (picker.current(generation) && !isDestroyed()) toast("Could not open book. " + error.getMessage());
                 });
             }
         });

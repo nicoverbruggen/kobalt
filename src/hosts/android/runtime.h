@@ -18,6 +18,7 @@ void setCallbacks(QObject *owner, std::function<void(QString, qint64)> openBook,
                   std::function<void(int, int)> turnPage,
                   std::function<void(QString, QString)> folderChosen = {},
                   std::function<void(QSize, QMargins, int corner)> surfaceResized = {});
+QString syncFilename(const QString &path);
 void supersedeBookRequest();
 void setPageButtonsAvailable(bool available);
 void setLibraryDark(bool dark);

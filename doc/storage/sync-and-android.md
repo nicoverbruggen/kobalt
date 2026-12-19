@@ -44,6 +44,7 @@ Optional fields survive account edits in both schemas.
 
 Android keeps these in private SharedPreferences. They change no book, settings or database version. Android removes them when the app is uninstalled.
 
+- Individual imports use a content hash in `books/`. Folder books use a URI hash in `library-cache/`. Both copies retain the lower-case file extension so the reader can select the right format. Opening a folder book replaces the previous cached copy.
 - `book-filenames` keeps the source file name of imported and cached books. KOSync `filename` matching uses it instead of the internal hashed name. Books imported before this existed must be imported again. A missing name turns off filename matching for that book only.
 - `screen-brightness` holds an integer `level` from 0 to 100. Missing, invalid or negative values follow the system. Completed gestures, slider changes and Follow system are written on a separate worker. Cancelled gestures are not saved. It controls normal Android brightness, not the BOOX frontlight.
 - `screen-warmth` holds an integer `level` from 0 to 100 for the Android reader tint. Missing or invalid values use 0. Completed gestures and slider changes save on the same worker as brightness.

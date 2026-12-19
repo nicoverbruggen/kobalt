@@ -67,6 +67,15 @@ void chooseResourceFolder(int kind, bool clear)
     });
 }
 
+QString syncFilename(const QString &path)
+{
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    return context
+            .callObjectMethod("syncFilename", "(Ljava/lang/String;)Ljava/lang/String;",
+                              QJniObject::fromString(path).object<jstring>())
+            .toString();
+}
+
 void configureOpeningResources(OpenRequest &request)
 {
     // Materialize the selected document trees before the engine discovers
@@ -89,11 +98,7 @@ void configureOpeningResources(OpenRequest &request)
         }
         return resources(sizes, font, std::move(rejected));
     };
-    const QJniObject context = QNativeInterface::QAndroidApplication::context();
-    request.syncFilename =
-            context.callObjectMethod("syncFilename", "(Ljava/lang/String;)Ljava/lang/String;",
-                                     QJniObject::fromString(request.path).object<jstring>())
-                    .toString();
+    request.syncFilename = syncFilename(request.path);
     // An absent legacy name must not silently identify the internal hashed filename.
     if (request.syncFilename.isNull())
         request.syncFilename = QStringLiteral("");

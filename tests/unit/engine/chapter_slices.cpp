@@ -123,6 +123,7 @@ int main(int argc, char **argv)
             body += "<p>Paragraph " + QByteArray::number(i)
                     + ". On a clear afternoon the light spilled through the windows and across "
                       "the book on the table.</p>";
+        body.replace("<p>Paragraph 675.", "<p id='print675'>Paragraph 675.");
         const auto files = styledBook("", body);
         const QSize viewport(1072, 1352);
         const QJsonObject options{ { "font_pixels", 46 },          { "line_spacing", 150 },
@@ -130,8 +131,10 @@ int main(int argc, char **argv)
                                    { "bottom_margin_pixels", 21 }, { "font_face", "Libron" } };
         EngineDocument model(test::readerFonts());
         open(model, files, viewport, 1, options);
-        const int total = model.pages();
-        const auto late = model.pageStart(total - 2);
+        EngineDocument whole(test::readerFonts());
+        open(whole, files, viewport, 1, options);
+        const int total = whole.pages();
+        const auto late = whole.pageStart(total - 2);
         model.setChapterSlices(25);
         require(model.showSpineItems(0, 0) && model.go(0), "Cannot open the long chapter");
         const int initial = model.pages();
@@ -146,8 +149,20 @@ int main(int argc, char **argv)
         require(hits == 800 && batch.done, "Growing a slice skipped or repeated search results");
         require(model.go(initial - 1), "Cannot reach last complete page");
         const auto previous = pageRecord(model);
-        require(model.turnInWindow(1) && model.turnInWindow(-1) && pageRecord(model) == previous,
+        int checks = 0;
+        model.prepareAhead([&] { return ++checks < 10; });
+        require(checks >= 10 && model.pages() == initial && pageRecord(model) == previous,
+                "Stopping a growing layout changed the displayed page or visible count");
+        require(whole.go(initial) && model.turnInWindow(1)
+                        && pageRecord(model) == pageRecord(whole),
+                "The first turn after stopping a growing layout landed on the wrong page");
+        require(model.turnInWindow(-1) && pageRecord(model) == previous,
                 "Growing a slice changed the previous page");
+        const QString marker = QStringLiteral("#_doc_fragment_0_ print675");
+        require(whole.goTo(marker) && model.goTo(marker) && model.position() == whole.position()
+                        && pageRecord(model) == pageRecord(whole),
+                "A printed page beyond the initial layout landed on the wrong page");
+        require(model.showSpineItems(0, 0) && model.go(0), "Cannot reopen the long chapter");
         require(model.goTo(late) && model.pageStart(model.page()) == late,
                 "A saved position beyond the initial layout was lost");
         require(model.go(0) && pageRecord(model) == first, "Growing a slice changed page one");

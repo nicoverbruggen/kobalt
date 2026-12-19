@@ -1526,18 +1526,25 @@ bool EngineDocument::goTo(const QString &position)
         if (!target)
             return false;
         ldomXPointerEx pointer(target, 0);
-        if (!pointer.isVisible()) {
-            const auto fragment = [](ldomNode *node) {
-                while (node && !node->isNodeName("DocFragment"))
-                    node = node->getParentNode();
-                return node;
-            };
-            auto *chapter = fragment(target);
-            if (!pointer.nextVisibleText() || fragment(pointer.getNode()) != chapter) {
-                pointer = ldomXPointerEx(target, 0);
-                if (!pointer.prevVisibleText() || fragment(pointer.getNode()) != chapter)
-                    return false;
-                pointer.setOffset(pointer.getNode()->getText().length());
+        {
+#ifdef KOBLAZE_SOURCE_TEXT
+            // Only publisher-hidden markers need a nearby text anchor.
+            // Leave source-text mode before goTo() lays out the destination.
+            const KoblazeSourceText sourceText(slices() ? doc : nullptr);
+#endif
+            if (!pointer.isVisible()) {
+                const auto fragment = [](ldomNode *node) {
+                    while (node && !node->isNodeName("DocFragment"))
+                        node = node->getParentNode();
+                    return node;
+                };
+                auto *chapter = fragment(target);
+                if (!pointer.nextVisibleText() || fragment(pointer.getNode()) != chapter) {
+                    pointer = ldomXPointerEx(target, 0);
+                    if (!pointer.prevVisibleText() || fragment(pointer.getNode()) != chapter)
+                        return false;
+                    pointer.setOffset(pointer.getNode()->getText().length());
+                }
             }
         }
         return goTo(qstring(pointer.toString()));

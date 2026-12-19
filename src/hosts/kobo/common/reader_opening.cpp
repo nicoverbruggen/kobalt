@@ -250,6 +250,15 @@ void ReaderCoordinator::startLoading(QJsonObject preferences)
     }
     run.openingStep("authorized");
     if (discardRetained) {
+        // The last document releases the font manager. Give the next book
+        // its own empty session first so unchanged fonts stay registered.
+        // Closing for USB still releases both sessions and their mappings.
+        if (route == ReaderBookRoute::Direct && !preparedSession) {
+            auto fonts = environment_.fonts();
+            if (fonts == run.session->fontInputs())
+                preparedSession = std::make_unique<ReaderSession>(std::move(fonts),
+                                                                  environment_.placeholderFamily());
+        }
         if (run.sourceLease)
             run.sourceLease->cancel();
         run.session.reset();

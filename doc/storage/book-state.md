@@ -24,7 +24,7 @@ On PocketBook, the native progress field records the stock profile, book path, p
 
 - When Nickel marks a book as unread, Kobalt keeps the book identity and the fields listed below.
 - It removes only reading progress: the position and imported native location, page and chapter fields, percentages, `finished_position`, `suppress_finish_prompt`, `nickel_progress`, `native_import_checked`, `sync_pending` and the native write-back fields.
-- It keeps everything else: book-specific text preferences and `text_preset`, `dictionary_id`, `image_views`, annotations, `hide_book_on_sleep_screen`, `memory_limit_warning_dismissed`, `sleep_positions`, `main_text_marks` (with `fingerprint`) and `page_estimate`. The reopened book keeps its own settings.
+- It keeps everything else: book-specific text preferences and `text_preset`, `dictionary_id`, `image_views`, annotations, `hide_book_on_sleep_screen`, `memory_limit_warning_dismissed`, `sleep_positions`, `main_text_marks` (with `fingerprint`), `main_text_hints` and `page_estimate`. The reopened book keeps its own settings.
 - Reopening a finished book resets only the reading position and the finished status. Book-specific preferences and annotations stay.
 
 ## Optional fields
@@ -38,6 +38,7 @@ All fields keep record format 1, legacy JSON schema 1 and database schema 4. Mis
 | `suppress_finish_prompt` | Boolean | `false` | True suppresses this book's finish prompt only. |
 | `text_preset` | string | none | ID of the text preset last applied to this book. |
 | `sleep_positions` | object | global `sleep_positions` | Same format as the global setting. Wins over it for this book. |
+| `main_text_hints` | object | scan the EPUB | See [Main text marks](#main-text-marks). |
 | `main_text_marks` | object | publication defaults | See [Main text marks](#main-text-marks). |
 | `stats_main_percent`, `stats_volume_percent` | numbers | none | Saved progress for both `stats_word_scope` values, so the private sleep screen can follow the scope without opening the book. |
 | `native_import_checked` | Boolean | `false` | True when the reader recorded its native baseline without a failed import. Kobo retries a matching CFI from an older checkpoint when this field is missing and the position was never imported. |
@@ -51,6 +52,10 @@ All fields keep record format 1, legacy JSON schema 1 and database schema 4. Mis
 - If the boundaries cross on load, the reader drops the manual end first. It drops the manual start only if the range is still invalid.
 - The start points to the first included passage. The end points to the first excluded passage, or the end of the spine.
 - The reader recalculates page numbers after reflow. The resume position and bookmarks keep their source locations.
+
+For EPUBs eligible for the parsed-book cache, Kobalt saves the publisher’s boundaries separately in `main_text_hints` with the next checkpoint. Manual marks still take precedence. Version 1 stores the EPUB `fingerprint`, `spine_items`, source paths `start` and `end`, and their element order within each spine item (`start_order` and `end_order`, or -1 when unavailable). Two empty paths mean the scan found no boundaries.
+
+Kobalt scans again if the record is missing, the version is unsupported, the fingerprint changes or the spine count differs. A failed resource read leaves no record. If the checkpoint would exceed 16 KiB, Kobalt drops the hints first. Older builds can ignore the field.
 
 ### Image views
 

@@ -141,6 +141,10 @@ QJsonObject ReadingBook::persistedCheckpoint(const QJsonObject &state) const
         return QJsonDocument(checkpoint).toJson(QJsonDocument::Compact).size()
                 <= storage::maxJsonBytes;
     };
+    // Never carry publisher boundaries over from a replaced file. Drop this
+    // optional record first if it would displace any reading data.
+    if (!state.contains("main_text_hints") || (checkpoint.contains("main_text_hints") && !fits()))
+        checkpoint.remove("main_text_hints");
     // The page estimate is optional and can be rebuilt. Its read spine items
     // go first, then the whole record.
     if (checkpoint.contains("page_estimate") && !fits()) {

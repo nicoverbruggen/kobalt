@@ -144,6 +144,9 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
         }
     }
     auto hints = engine.mainTextHints(true);
+    const auto record = engine.mainTextHintRecord();
+    if (!record.isEmpty())
+        result.state["main_text_hints"] = record;
     bool deferred = false;
     if (!engine.validMainTextRange(hints.first, hints.second, &deferred))
         hints.second.clear();

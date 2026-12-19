@@ -3733,6 +3733,7 @@ static void lazyChapterFragments()
             },
             std::make_shared<std::atomic_bool>(false));
     EngineDocument model(test::readerFonts());
+    model.setDocumentCache({}, "book", {}, 0);
     QString error;
     require(model.openResources(resources, sizes, { 600, 800 },
                                 { { "koblaze_first_spine_item", -1 } }, &error),
@@ -3795,6 +3796,22 @@ static void lazyChapterFragments()
                     && model.chapterBoundaryPosition(links, 1) == after
                     && model.chapterBoundaryPosition(links, 3) == body,
             "Deferring TOC fragments changed duplicate IDs or anchors before malformed XML");
+    {
+        EngineDocument reopened(test::readerFonts());
+        reopened.setDocumentCache({}, "book", {}, 0);
+        const QJsonObject saved{ { "koblaze_first_spine_item", -1 },
+                                 { "main_text_hints", model.mainTextHintRecord() } };
+        require(reopened.openResources(resources->fresh(), sizes, { 600, 800 }, saved, &error),
+                qPrintable(error));
+        require(reopened.mainTextHints().first == body
+                        && !Probe::fragmentsPending(reopened, "second.xhtml"),
+                "Restoring boundaries read the TOC fragment index");
+        require(reopened.validMainTextRange(first, after)
+                        && !reopened.validMainTextRange(after, first)
+                        && reopened.chapterBoundaryPosition(reopened.chapters(), 0) == first
+                        && Probe::fragmentsPending(reopened, "second.xhtml"),
+                "Restored boundaries lost lazy chapter marks or source order");
+    }
     require(model.setChapterMode(true, {}, {}) && Probe::fragmentsPending(model, "second.xhtml")
                     && !Probe::fragmentsPending(model, "first.xhtml"),
             "Chapter mode lost the resolved or pending TOC fragments");

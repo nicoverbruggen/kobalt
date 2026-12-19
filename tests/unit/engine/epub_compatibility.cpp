@@ -35,7 +35,8 @@ struct ReaderLocationProbe
 
 namespace {
 std::shared_ptr<ResourceCache> openPublication(EngineDocument &model, const test::BookFiles &files,
-                                               std::function<bool(const QString &)> allowRead = {})
+                                               std::function<bool(const QString &)> allowRead = {},
+                                               const QJsonObject &saved = {})
 {
     QMap<QString, qint64> sizes;
     for (auto it = files.cbegin(); it != files.cend(); ++it)
@@ -53,7 +54,7 @@ std::shared_ptr<ResourceCache> openPublication(EngineDocument &model, const test
                 return name.endsWith("label.png") ? QSize(128, 64) : QSize();
             });
     QString error;
-    require(model.openResources(source, sizes, { 600, 800 }, {}, &error), qPrintable(error));
+    require(model.openResources(source, sizes, { 600, 800 }, saved, &error), qPrintable(error));
     return source;
 }
 
@@ -412,6 +413,67 @@ void checkBoundaryScanAcrossChapterMode()
                 "The chapter lost the complete boundaries of an unloaded spine item");
         require(failFirstScan ? reads > 0 : reads == 0,
                 "The chapter must retry an incomplete scan and reuse a complete one");
+    }
+}
+
+// A new engine can restore both a detected range and a completed scan with no
+// range. A replacement EPUB or a failed scan must read the source again.
+void checkSavedMainTextHints()
+{
+    for (bool marked : { false, true }) {
+        const auto files = test::publisherPackage(
+                "en", "Stored boundaries",
+                { { "front.xhtml", test::publisherHtml("<p>Front</p>") },
+                  { "story.xhtml",
+                    test::publisherHtml(
+                            marked ? "<section epub:type='bodymatter'><p>Main</p></section>"
+                                     "<section epub:type='backmatter'><p>Notes</p></section>"
+                                   : "<p>Body</p>") } },
+                "<itemref idref='front.xhtml'/><itemref idref='story.xhtml'/>");
+        int reads = 0;
+        bool fail = false;
+        const auto count = [&](const QString &name) {
+            if (name != "story.xhtml")
+                return true;
+            ++reads;
+            return !fail;
+        };
+        QJsonObject saved;
+        QPair<QString, QString> expected;
+        {
+            EngineDocument model(test::readerFonts());
+            model.setDocumentCache({}, "first", {}, 0);
+            auto resources = openPublication(model, files, count);
+            resources->releaseBytes();
+            reads = 0;
+            ReaderFrame frame;
+            captureChapters(frame, model);
+            expected = model.mainTextHints();
+            require(reads > 0 && marked == !expected.first.isEmpty(), "Missing first scan");
+            saved = frame.state;
+            require(!saved.value("main_text_hints").toObject().isEmpty(),
+                    "Missing boundary record");
+        }
+        for (bool replaced : { false, true }) {
+            EngineDocument model(test::readerFonts());
+            model.setDocumentCache({}, replaced ? "second" : "first", {}, 0);
+            auto resources = openPublication(model, files, count, saved);
+            resources->releaseBytes();
+            reads = 0;
+            require(model.mainTextHints() == expected && (replaced ? reads > 0 : reads == 0),
+                    "The publication fingerprint did not control boundary reuse");
+            if (marked)
+                require(model.validMainTextRange(expected.first, expected.second)
+                                && !model.validMainTextRange(expected.second, expected.first),
+                        "Lost source order inside one chapter");
+        }
+        EngineDocument model(test::readerFonts());
+        model.setDocumentCache({}, "first", {}, 0);
+        auto resources = openPublication(model, files, count);
+        resources->releaseBytes();
+        fail = true;
+        model.mainTextHints();
+        require(model.mainTextHintRecord().isEmpty(), "Saved an interrupted scan");
     }
 }
 
@@ -1632,6 +1694,7 @@ int main(int argc, char **argv)
     checkChapterGlossary();
     checkUnloadedMainTextRange();
     checkBoundaryScanAcrossChapterMode();
+    checkSavedMainTextHints();
     checkSavedMainTextBoundaries();
     checkBoxedMainTextBoundaries();
     checkUnresolvedSpineFallbacks();

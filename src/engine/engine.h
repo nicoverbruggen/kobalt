@@ -337,6 +337,9 @@ public:
     // During frame capture, both saved marks can make the publication defaults unnecessary.
     virtual QPair<QString, QString> mainTextHints(bool /* forFrame */ = false) const { return {}; }
 
+    // Publisher boundaries are source positions, independent of manual marks and layout.
+    virtual QJsonObject mainTextHintRecord() const { return {}; }
+
     virtual RoughPages roughPages() const = 0;
 
     // The page of the book, counted from one, of each position anywhere in

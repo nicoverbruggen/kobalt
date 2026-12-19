@@ -1,5 +1,7 @@
 #include "engine_document.h"
 #include "reader_source.h"
+#include "support/diagnostics.h"
+#include "support/qt_compat.h"
 #include "stop_point.h"
 #include "publication/publication.h"
 #include <QDir>
@@ -345,7 +347,8 @@ void scanSpineItem(FragmentAnchors &anchors, int item, const QByteArray &bytes,
 }
 
 QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
-                               const QVector<bool> &nonLinear, ReaderSource::Boundaries &index)
+                               const QVector<bool> &nonLinear, ReaderSource::Boundaries &index,
+                               bool tocOnly = false)
 {
     const auto read = [&](const QString &path) {
         auto bytes = resource(source, path);
@@ -363,8 +366,10 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
             break;
         }
     }
-    if (package.isEmpty())
+    if (package.isEmpty() || container.hasError()) {
+        index.status = ReaderSource::Boundaries::Incomplete;
         return {};
+    }
     QXmlStreamReader opf(read(package));
     QVector<Reference> refs;
     bool epub3 = false, guide = false;
@@ -393,8 +398,10 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
                 refs.append(reference(package, href, type == "text" ? Start : After));
         }
     }
-    if (opf.hasError())
+    if (opf.hasError()) {
+        index.status = ReaderSource::Boundaries::Incomplete;
         return {};
+    }
     if (!nav.isEmpty()) {
         QXmlStreamReader xml(read(nav));
         bool landmarks = false, toc = false;
@@ -402,11 +409,15 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
         while (!xml.atEnd()) {
             stopPoint();
             nextToken(xml);
-            const auto types = xml.attributes()
-                                       .value(ops, QStringLiteral("type"))
-                                       .toString()
-                                       .simplified()
-                                       .split(' ');
+            QStringList types;
+            if (xml.isStartElement()
+                && (xml.name() == QStringLiteral("nav")
+                    || (landmarks && xml.name() == QStringLiteral("a"))))
+                types = xml.attributes()
+                                .value(ops, QStringLiteral("type"))
+                                .toString()
+                                .simplified()
+                                .split(' ');
             if (xml.name() == QStringLiteral("nav")) {
                 landmarks = xml.isStartElement() && types.contains("landmarks");
                 toc = xml.isStartElement() && types.contains("toc");
@@ -434,6 +445,7 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
                                       semantics(types) | narrativeType(types)));
         }
         if (xml.hasError()) {
+            index.status = ReaderSource::Boundaries::Incomplete;
             refs.clear();
             index.tocAnchors.clear();
         }
@@ -463,8 +475,10 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
                 }
             }
         }
-        if (xml.hasError())
+        if (xml.hasError()) {
+            index.status = ReaderSource::Boundaries::Incomplete;
             index.tocAnchors.clear();
+        }
     }
     QHash<QString, QMultiHash<QString, int>> anchors;
     for (int row = 0; row < index.tocAnchors.size(); ++row) {
@@ -491,7 +505,7 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
                 narrative.boundaries.insert(position, before);
         }
         const auto ids = anchors.value(path);
-        if (epub3 || !targets.isEmpty()) {
+        if (!tocOnly && (epub3 || !targets.isEmpty())) {
             const auto bytes = read(path);
             // A namespace URI can contain character references. Include any
             // candidate prefixed type when TOC links used to force this parse.
@@ -521,6 +535,64 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
     return result;
 }
 } // namespace
+
+QJsonObject EngineDocument::mainTextHintRecord() const
+{
+    return source_ ? source_->boundaries.record : QJsonObject{};
+}
+
+void EngineDocument::restoreMainTextHints(const QJsonObject &record)
+{
+    if (cacheFingerprint_.isEmpty() || source_->markdown() || record.value("version").toInt() != 1
+        || record.value("fingerprint").toString().toLatin1() != cacheFingerprint_
+        || record.value("spine_items").toInt(-1) != spineItemCount_)
+        return;
+    ReaderSource::Boundaries restored;
+    const auto load = [&](const char *key, QString &position) {
+        const auto value = record.value(key);
+        if (!value.isString())
+            return false;
+        position = value.toString();
+        if (position.isEmpty())
+            return true;
+        const int item = spineItemIndex(position);
+        if (item < 0 || item >= spineItemCount_)
+            return false;
+        const auto root = fragment(item);
+        if (position != root && !position.startsWith(root + QStringLiteral("/body[1]")))
+            return false;
+        const int order = record.value(QString(key) + "_order").toInt(-1);
+        if (order >= 0)
+            restored.elementOrder.insert(position, order);
+        return true;
+    };
+    if (!load("start", restored.hints.first) || !load("end", restored.hints.second))
+        return;
+    restored.status = ReaderSource::Boundaries::Complete;
+    restored.tocPending = true;
+    restored.record = record;
+    source_->boundaries = std::move(restored);
+    diagnostic("main-text-hints-restored", {}, false);
+}
+
+// Restoring the two source positions skips both the package and chapter scans.
+// Editing a mark can still need the exact fragment of a TOC link. Read the
+// navigation files then and resolve only the requested chapter.
+bool EngineDocument::ensureBoundaryToc() const
+{
+    auto &index = source_->boundaries;
+    if (!index.tocPending)
+        return true;
+    ReaderSource::Boundaries toc;
+    toc.status = ReaderSource::Boundaries::Complete;
+    detect(*source_, spineItems(), nonLinearSpineItems(), toc, true);
+    if (toc.status != ReaderSource::Boundaries::Complete)
+        return false;
+    index.tocAnchors = std::move(toc.tocAnchors);
+    index.pendingTocFragments = std::move(toc.pendingTocFragments);
+    index.tocPending = false;
+    return true;
+}
 
 bool EngineDocument::resolveTocFragments(int item) const
 {
@@ -559,6 +631,11 @@ QString EngineDocument::chapterBoundaryPosition(const QVector<ChapterLink> &link
                                                 bool *deferred) const
 {
     const auto &link = links[index];
+    if (source_ && !externalChapters_ && !ensureBoundaryToc()) {
+        if (deferred)
+            *deferred = true;
+        return {};
+    }
     if (!source_ || source_->boundaries.tocAnchors.isEmpty() || externalChapters_)
         return link.position;
     const int item = spineItemIndex(link.position);
@@ -608,7 +685,21 @@ QPair<QString, QString> EngineDocument::mainTextHints(bool forFrame) const
         }
         ReaderSource::Boundaries index;
         index.status = ReaderSource::Boundaries::Complete;
+        DiagnosticOperation scan("main-text-scan");
         index.hints = detect(*source_, spineItems(), nonLinearSpineItems(), index);
+        if (index.status == ReaderSource::Boundaries::Complete && !cacheFingerprint_.isEmpty()
+            && !source_->markdown() && !engineCancellationRequested()) {
+            // An empty pair is a complete result too. Preserve source order
+            // when the main text starts and ends inside one spine item.
+            index.record = qt::object(
+                    { { "version", 1 },
+                      { "fingerprint", QString::fromLatin1(cacheFingerprint_) },
+                      { "spine_items", spineItemCount_ },
+                      { "start", index.hints.first },
+                      { "end", index.hints.second },
+                      { "start_order", index.elementOrder.value(index.hints.first, -1) },
+                      { "end_order", index.elementOrder.value(index.hints.second, -1) } });
+        }
         source_->boundaries = std::move(index);
     }
     return source_->boundaries.hints;

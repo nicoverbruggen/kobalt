@@ -76,6 +76,8 @@ struct ReaderSource
         QHash<QString, TocFragments> pendingTocFragments;
         QHash<QString, int> elementOrder;
         QPair<QString, QString> hints;
+        QJsonObject record;
+        bool tocPending = false;
     } boundaries;
 
     // EPUB spine flags, including fragments whose text the chapter window omitted.

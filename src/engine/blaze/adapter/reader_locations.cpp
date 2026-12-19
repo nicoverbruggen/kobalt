@@ -249,7 +249,10 @@ bool EngineDocument::validMainTextRange(const QString &first, const QString &aft
 
     // The chapter window may contain only placeholders for this spine item.
     // The source scan recorded the order of its TOC and structural anchors.
-    if (!resolveTocFragments(start)) {
+    const bool needToc = source_ && source_->boundaries.tocPending
+            && (first != source_->boundaries.hints.first
+                || after != source_->boundaries.hints.second);
+    if ((needToc && !ensureBoundaryToc()) || !resolveTocFragments(start)) {
         if (deferred)
             *deferred = true;
         return false;

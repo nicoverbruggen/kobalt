@@ -28,6 +28,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - After a successful load, it compacts the last partial block to the size of its content when the temporary copy fits within the existing 32 MiB budget. Compaction does not evict other resources.
   - This reduces unused space for small chapters and stylesheets without reducing the cache budget or changing resource contents. Saved reading data and disk cache formats stay unchanged.
 
+- The first scan for the start and end of the main text supplies both the chapter view and the background layout of the whole book. When the EPUB is eligible for the parsed-book cache, Kobalt reuses the [saved boundaries](../storage/book-state.md#main-text-marks). If you edit a mark, Kobalt can still read the table of contents and resolve the selected chapter’s target.
 - Kobalt removes the recognized original `kobostylehacks` CSS block from chapter input before rendering. This restores publisher heading and paragraph spacing, relative font sizes and link colours. The book file stays unchanged. The wrapper-only rule used by kepubify and blocks with unknown or custom additions remain intact.
 
 - Nickel stays responsible for authorization.

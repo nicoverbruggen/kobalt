@@ -771,8 +771,11 @@ bool EngineDocument::openResources(std::shared_ptr<ResourceCache> resources,
     source->resources = std::move(resources);
     source->sizes = sizes;
     source->container = LVContainerRef(new ResourceContainer(source->resources, sizes));
-    return openSource(std::move(source), size, saved, error, std::move(progress), result,
-                      std::move(coverReady), {}, std::move(cacheReady));
+    if (!openSource(std::move(source), size, saved, error, std::move(progress), result,
+                    std::move(coverReady), {}, std::move(cacheReady)))
+        return false;
+    restoreMainTextHints(saved.value("main_text_hints").toObject());
+    return true;
 }
 
 bool EngineDocument::rebindResources(const std::shared_ptr<ResourceCache> &resources,
@@ -1337,6 +1340,21 @@ bool EngineDocument::adoptLayout(EngineDocument &next, const std::function<bool(
     return true;
 }
 
+void EngineDocument::carryBoundaries(EngineDocument &next) const
+{
+    if (!source_ || !next.source_ || source_ == next.source_)
+        return;
+    const auto &from = *source_;
+    auto &to = *next.source_;
+    // The scan records source paths, including TOC anchors still awaiting resolution.
+    // A new layout of the same spine can use them without rereading its chapters.
+    if (from.boundaries.status == ReaderSource::Boundaries::Complete
+        && to.boundaries.status == ReaderSource::Boundaries::Unchecked && !from.parent && !to.parent
+        && from.fontIdentity == to.fontIdentity && spineItems() == next.spineItems()
+        && nonLinearSpineItems() == next.nonLinearSpineItems())
+        to.boundaries = from.boundaries;
+}
+
 void EngineDocument::carryTextKnowledge(EngineDocument &next) const
 {
     // A new layout of the book reads it through new resources. The images
@@ -1348,13 +1366,7 @@ void EngineDocument::carryTextKnowledge(EngineDocument &next) const
         return;
     const auto &from = *source_;
     auto &to = *next.source_;
-    // The scan records source paths, including TOC anchors still awaiting resolution.
-    // A new layout of the same spine can use them without rereading its chapters.
-    if (from.boundaries.status == ReaderSource::Boundaries::Complete
-        && to.boundaries.status == ReaderSource::Boundaries::Unchecked && !from.parent && !to.parent
-        && from.fontIdentity == to.fontIdentity && spineItems() == next.spineItems()
-        && nonLinearSpineItems() == next.nonLinearSpineItems())
-        to.boundaries = from.boundaries;
+    carryBoundaries(next);
     // Reuse wrapper results in this layout's TOC order and with its own probe limit.
     if (!from.parent && !to.parent && from.fontIdentity == to.fontIdentity
         && !from.chapterImageReadFailed && to.chapterImages.isEmpty())
@@ -2550,6 +2562,7 @@ Engine::FullDocument EngineDocument::prepareFullDocumentWith(const std::function
                    false);
     if (externalChapters_)
         next->setChapters(contents_, graph_);
+    carryBoundaries(*next);
     full_ = std::move(next);
     fullKey_ = key;
     fullSize_ = size_;

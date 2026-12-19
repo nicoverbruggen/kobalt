@@ -47,7 +47,18 @@ struct BookProvider
     // the scan worker. Leave it empty to use Kobalt's package and cover reader.
     QStringList extensions{};
     std::function<BookPreview(QIODevice &, const QString &, QSize)> preview{};
+    enum class Input { Epub, Document };
+    Input input = Input::Epub;
+
+    bool isLocalEpub() const { return access == BookAccess::Local && input == Input::Epub; }
 };
+
+inline constexpr int maxTextDocumentBytes = 10 * 1024 * 1024;
+using DocumentConverter = std::function<QByteArray(const QByteArray &)>;
+std::unique_ptr<native::PublicationEndpoint> openTextDocument(const BookRequest &request,
+                                                              BookInspection *inspection,
+                                                              QString *error,
+                                                              const DocumentConverter &convert);
 
 // Register before use. The first matching provider owns the opening. A null
 // result from resolve means unsupported. A null endpoint is an opening failure.

@@ -1,5 +1,6 @@
 #include "tests/pewter/database_formats.h"
 #include "hosts/kobo/common/book_menu.h"
+#include "hosts/kobo/common/provider_loader.h"
 #include "hosts/kobo/common/book_protection.h"
 #include "hosts/kobo/common/native_cover_cache.h"
 #include "hosts/kobo/common/library_catalogue.h"
@@ -308,7 +309,7 @@ static void checkRecentVolumes(QSqlDatabase database, const QString &directory)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    require(argc == 2, "EPUB fixture argument");
+    require(argc == 3, "EPUB and document module fixtures");
     QTemporaryDir directory;
     require(directory.isValid(), "temporary directory");
     const QString path = directory.path() + "/book.epub";
@@ -328,6 +329,57 @@ int main(int argc, char **argv)
     require(pewter::formats::createDatabase(database, pewter::formats::Format::Firmware6),
             "Nickel database");
     checkRecentVolumes(database, directory.path());
+    {
+        const auto note = directory.filePath("sample.note");
+        QFile text(note);
+        require(text.open(QIODevice::WriteOnly) && text.write("Title") == 5, "Plain document");
+        text.close();
+        identity = "file://" + note;
+        fields["MimeType"] = "text/x-kobalt-test";
+        require(!kobalt::readerBookFormatSupported(&fields), "Unknown type stays in Nickel");
+        require(QDir(directory.path()).mkdir("providers")
+                        && QFile::copy(argv[2], directory.filePath("providers/document.so")),
+                "Install document fixture");
+        kobalt::native::ProviderLoader documents;
+        documents.load(directory.path());
+        require(!documents.providers().hasNativeProvider(),
+                "Text converters only handle local files");
+        kobalt::configureBookMenu({}, {}, documents.providers());
+        const kobalt::BookProvider *provider = nullptr;
+        kobalt::BookInspection inspected;
+        require(kobalt::readerBookFormatSupported(&fields)
+                        && kobalt::readerBookRoute(&fields, nullptr, nullptr, &provider, &inspected)
+                                == kobalt::ReaderBookRoute::Direct
+                        && provider && provider->id == "test.document",
+                "Route a non-ZIP document to the installed provider");
+        require(!provider->isLocalEpub(), "A converted document cannot be preloaded as a ZIP");
+        const auto *epub = documents.providers().resolve({ path });
+        require(epub && epub->isLocalEpub(), "A local EPUB can still be preloaded");
+        QString error;
+        auto endpoint = provider->open({ note, identity }, &inspected, &error);
+        require(endpoint && inspected.publication.names() == QStringList{ "sample.note" },
+                "The provider supplies an inspected document");
+        const auto factory = endpoint->resources(std::make_shared<kobalt::SourceLease>());
+        require(bool(factory), "Document has an engine source");
+        auto resources = factory({}, {}, {});
+        char bytes[7];
+        require(resources && resources->format() == kobalt::ResourceCache::Format::Markdown
+                        && resources->read("sample.note", 0, bytes, 7) == 7
+                        && QByteArray(bytes, 7) == "# Title",
+                "The engine receives the converted bytes");
+        require(text.open(QIODevice::WriteOnly) && text.write("!") == 1,
+                "Oversized conversion fixture");
+        text.close();
+        require(!provider->open({ note, identity }, &inspected, &error),
+                "Reject oversized output including later chunks");
+        fields["AdobeLocation"] = "protected";
+        require(kobalt::readerBookRoute(&fields) == kobalt::ReaderBookRoute::Protected,
+                "Document routing keeps the host access check");
+        fields.remove("AdobeLocation");
+        kobalt::configureBookMenu({}, {});
+        identity = "file://" + path;
+        fields["MimeType"] = "application/epub+zip";
+    }
     kobalt::chooseKobaltForOpening(identity);
     require(kobalt::readerChoice(&fields, false) && !kobalt::readerChoice(&fields, false),
             "Switching requests Kobalt for one native opening only");

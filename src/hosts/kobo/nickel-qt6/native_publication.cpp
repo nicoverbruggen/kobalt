@@ -63,9 +63,9 @@ bool NativePublication::available()
 
 NativePublication::NativePublication(const BookProvider &provider) : provider_(provider) { }
 
-bool NativePublication::usesNativeResources() const
+bool NativePublication::isLocalEpub() const
 {
-    return provider_.access == BookAccess::Native;
+    return provider_.isLocalEpub();
 }
 
 bool NativePublication::active() const

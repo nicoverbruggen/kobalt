@@ -41,7 +41,7 @@ class NativePublication
 {
 public:
     explicit NativePublication(const BookProvider &provider);
-    bool usesNativeResources() const;
+    bool isLocalEpub() const;
     ~NativePublication();
     NativePublication(const NativePublication &) = delete;
     NativePublication &operator=(const NativePublication &) = delete;

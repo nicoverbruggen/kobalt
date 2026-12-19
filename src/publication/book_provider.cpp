@@ -1,6 +1,7 @@
 #include "book_provider.h"
 #include "local_resources.h"
 #include "support/strings.h"
+#include <QBuffer>
 #include <QFile>
 #include <QFileInfo>
 #include <utility>
@@ -23,7 +24,7 @@ std::unique_ptr<native::PublicationEndpoint> openEpub(const BookRequest &request
 // Enforce its input limit before allocating either buffer.
 QByteArray readMarkdown(QIODevice &file)
 {
-    constexpr int limit = 10 * 1024 * 1024;
+    constexpr int limit = maxTextDocumentBytes;
     const auto size = file.size();
     if (size > limit)
         return {};
@@ -94,9 +95,23 @@ private:
 std::unique_ptr<native::PublicationEndpoint>
 openMarkdown(const BookRequest &request, BookInspection *inspection, QString *error)
 {
+    return openTextDocument(request, inspection, error, {});
+}
+} // namespace
+
+std::unique_ptr<native::PublicationEndpoint> openTextDocument(const BookRequest &request,
+                                                              BookInspection *inspection,
+                                                              QString *error,
+                                                              const DocumentConverter &convert)
+{
     QFile file(request.path);
     const QFileInfo info(file);
     auto text = file.open(QIODevice::ReadOnly) ? readMarkdown(file) : QByteArray();
+    if (!text.isEmpty() && convert) {
+        auto output = convert(text);
+        QBuffer buffer(&output);
+        text = buffer.open(QIODevice::ReadOnly) ? readMarkdown(buffer) : QByteArray();
+    }
     if (text.isEmpty()) {
         if (error)
             *error = strings::get("error.cannot_read_the_publication");
@@ -111,12 +126,17 @@ openMarkdown(const BookRequest &request, BookInspection *inspection, QString *er
     }
     return std::make_unique<MarkdownDocument>(info.fileName(), std::move(text));
 }
-} // namespace
 
 BookProviders::BookProviders()
 {
     add({ "epub", BookAccess::Local, supportsEpub, openEpub, { "epub", "epub3" } });
-    add({ "markdown", BookAccess::Local, {}, openMarkdown, { "md", "markdown" }, markdownPreview });
+    add({ "markdown",
+          BookAccess::Local,
+          {},
+          openMarkdown,
+          { "md", "markdown" },
+          markdownPreview,
+          BookProvider::Input::Document });
 }
 
 const BookProviders &BookProviders::builtIn()

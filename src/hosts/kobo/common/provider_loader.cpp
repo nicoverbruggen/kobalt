@@ -109,13 +109,64 @@ std::unique_ptr<PublicationEndpoint> openBook(const KobaltBookProvider &provider
 }
 } // namespace
 
-bool ProviderLoader::add(KobaltBookEntry *entry, KobaltBookMatch *match)
+static bool validProviderId(const char *id)
 {
     static const QRegularExpression validId(
             QStringLiteral("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,95}\\z"));
+    return id && validId.match(QString::fromLatin1(id)).hasMatch();
+}
+
+static bool addDocument(BookProviders &registry, KobaltDocumentEntry *entry)
+{
+    const auto *provider = entry(&host);
+    if (!provider || provider->qtMajor != host.qtMajor || !validProviderId(provider->id)
+        || !provider->mediaType || !provider->extension || !provider->convert)
+        return false;
+    const auto mime = QString::fromLatin1(provider->mediaType);
+    const auto suffix = QString::fromLatin1(provider->extension);
+    static const QRegularExpression textType(QStringLiteral("\\Atext/[a-z0-9.+-]+\\z"));
+    static const QRegularExpression extension(QStringLiteral("\\A[a-z0-9]{1,32}\\z"));
+    if (!textType.match(mime).hasMatch() || !extension.match(suffix).hasMatch()
+        || registry.extensions().contains(suffix))
+        return false;
+    const auto convert = [provider](const QByteArray &input) {
+        struct Output
+        {
+            QByteArray bytes;
+            bool valid = true;
+        } output;
+        const auto append = [](void *context, const char *bytes, uint32_t size) {
+            auto &out = *static_cast<Output *>(context);
+            if (!bytes || size > uint32_t(maxTextDocumentBytes - out.bytes.size()))
+                out.valid = false;
+            if (out.valid)
+                out.bytes.append(bytes, int(size));
+        };
+        if (!provider->convert(input.constData(), uint32_t(input.size()), &output, append)
+            || !output.valid)
+            return QByteArray();
+        return output.bytes;
+    };
+    return registry.add(
+            { provider->id,
+              BookAccess::Local,
+              [mime, suffix](const BookRequest &request) {
+                  return request.mediaType == mime
+                          && request.path.endsWith("." + suffix, Qt::CaseInsensitive);
+              },
+              [convert](const BookRequest &request, BookInspection *inspection, QString *error) {
+                  return openTextDocument(request, inspection, error, convert);
+              },
+              { suffix },
+              {},
+              BookProvider::Input::Document });
+}
+
+bool ProviderLoader::add(KobaltBookEntry *entry, KobaltBookMatch *match)
+{
     const auto *provider = entry ? entry(&host) : nullptr;
-    if (!provider || provider->qtMajor != host.qtMajor || !provider->id || !provider->available
-        || !provider->open || !validId.match(QString::fromLatin1(provider->id)).hasMatch())
+    if (!provider || provider->qtMajor != host.qtMajor || !validProviderId(provider->id)
+        || !provider->available || !provider->open)
         return false;
     // The native ABI handles only books the host has classified for native
     // access. It never sees a plain file or receives a volume during matching.
@@ -182,7 +233,9 @@ void ProviderLoader::load(const QString &configDir)
         // binary compatible with providers that only report availability.
         const auto match =
                 reinterpret_cast<KobaltBookMatch *>(library.resolve("kobalt_book_supports_v1"));
-        if (!add(entryPoint, match)) {
+        const auto document = reinterpret_cast<KobaltDocumentEntry *>(
+                library.resolve("kobalt_document_provider_v1"));
+        if (!(document ? addDocument(registry, document) : add(entryPoint, match))) {
             diagnostic("provider-rejected", {}, DiagnosticSeverity::Warning);
             library.unload();
             continue;

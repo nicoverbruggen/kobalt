@@ -637,8 +637,7 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
               std::move(resources),
               positionCodec(run.nativeProgress->isKoboCloud()
                             || nativeCfiStart(run.baseline.location) >= 0),
-              run.nativePublication->usesNativeResources() ? QString()
-                                                           : environment_.paths.documentCache(),
+              run.nativePublication->isLocalEpub() ? environment_.paths.documentCache() : QString(),
               temporaryAppearance,
               originalAppearance,
               environment_.paths.directory + "/userstyle.css",

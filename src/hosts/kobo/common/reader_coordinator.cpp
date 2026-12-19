@@ -1025,7 +1025,7 @@ void ReaderCoordinator::rememberLastBook()
     if (!lastBook)
         lastBook = std::make_unique<storage::RecordWriter>();
     // A module may be gone at the next boot. Never preload its book as a local ZIP.
-    const auto record = run.nativePublication && run.nativePublication->usesNativeResources()
+    const auto record = !run.nativePublication || !run.nativePublication->isLocalEpub()
             ? QJsonObject()
             : qt::object({ { "book", run.identity }, { "path", run.filePath } });
     lastBook->post(

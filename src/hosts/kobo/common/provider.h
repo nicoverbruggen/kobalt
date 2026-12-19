@@ -62,6 +62,20 @@ struct KobaltBookProvider
     int (*open)(const struct KobaltBookRequest *request, struct KobaltBookSource *source);
 };
 
+// A document module exports kobalt_document_provider_v1 instead. Kobalt
+// supplies a bounded UTF-8 text document and consumes UTF-8 Markdown during
+// the call. Neither side retains the other's buffers.
+struct KobaltDocumentProvider
+{
+    const char *id;
+    uint32_t qtMajor;
+    const char *mediaType;
+    const char *extension;
+    int (*convert)(const char *bytes, uint32_t size, void *receiver, KobaltMemberSink sink);
+};
+
+typedef const struct KobaltDocumentProvider *KobaltDocumentEntry(const struct KobaltBookHost *host);
+
 // The C entry point returns a static provider or null.
 // Book callbacks run on Nickel's GUI thread.
 typedef const struct KobaltBookProvider *KobaltBookEntry(const struct KobaltBookHost *host);

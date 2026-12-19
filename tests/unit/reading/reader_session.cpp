@@ -537,10 +537,15 @@ static void mixedSpreadHandoff(const QDir &fixtures)
             frame.quit();
         });
         frame.exec();
-        reader.updated = [&reader, &frame] {
-            if (!reader.busy())
-                frame.quit();
-        };
+    };
+    // Background counts also call updated. They must not end the wait for
+    // an open, a prepared document, a preview or a different reader's turn.
+    const auto rendered = [](ReaderSession &reader) {
+        QEventLoop ready;
+        reader.updated = [&] { ready.quit(); };
+        while (reader.busy())
+            ready.exec();
+        reader.updated = {};
     };
     const auto prepare = [&](ReaderSession &hybrid) {
         qt::invoke(
@@ -565,7 +570,7 @@ static void mixedSpreadHandoff(const QDir &fixtures)
         open(hybrid, true, path);
         if (direction < 0) {
             require(hybrid.turn(1), "Cannot open the title before a reverse handoff");
-            frame.exec();
+            rendered(hybrid);
         }
         prepare(hybrid);
         const QSize bounds(536, 379);
@@ -585,7 +590,7 @@ static void mixedSpreadHandoff(const QDir &fixtures)
         const auto shown = hybrid.image();
         const auto layout = hybrid.layoutRevision();
         require(hybrid.turn(direction), "Cannot turn across the prepared two-column handoff");
-        frame.exec();
+        rendered(hybrid);
         require(hybrid.state().contains("book_fraction") && hybrid.image() != shown
                         && hybrid.turnDirection() == direction,
                 "A turn with shifted column pairs must stay in the chapter");
@@ -601,7 +606,7 @@ static void mixedSpreadHandoff(const QDir &fixtures)
             const auto cover = hybrid.image();
             ReaderLocationProbe::offer(hybrid, ReaderLocationProbe::revision(hybrid));
             require(hybrid.go(hybrid.page()), "Cannot select the chapter's cover by page number");
-            frame.exec();
+            rendered(hybrid);
             require(hybrid.state().contains("book_fraction") && hybrid.image() == cover
                             && hybrid.layoutRevision() == layout,
                     "A numbered jump to a one-column cover must keep the title off screen");
@@ -625,7 +630,7 @@ static void mixedSpreadHandoff(const QDir &fixtures)
         ReaderLocationProbe::offer(hybrid, ReaderLocationProbe::revision(hybrid));
         require(hybrid.goTo(coverPosition), "Cannot jump to the cover");
         hybrid.bookmarkLocations({ coverPosition }, answer(&during));
-        frame.exec();
+        rendered(hybrid);
         if (answered < 2)
             lookups.exec();
         require(answered == 2, "A bookmark lookup across the adopting jump did not answer");
@@ -638,16 +643,16 @@ static void mixedSpreadHandoff(const QDir &fixtures)
         require(hybrid.layoutRevision() != layout,
                 "Adopting the whole book kept lookups of the chapter layout");
         require(hybrid.turn(1) && whole.turn(1), "Cannot turn beyond the mixed cover spread");
-        while (hybrid.busy() || whole.busy())
-            frame.exec();
+        rendered(hybrid);
+        rendered(whole);
         require(hybrid.image() == whole.image(), "The turn after the handoff lost its next spread");
         // The rendering mode is global: each session resizes in its own.
         hybrid.resize(portrait);
         renderingMode::setOverride(0);
         whole.resize(portrait);
         renderingMode::setOverride(2);
-        while (hybrid.busy() || whole.busy())
-            frame.exec();
+        rendered(hybrid);
+        rendered(whole);
         require(hybrid.image() == whole.image(),
                 "Rotating after adoption lost the visible passage");
         require(hybrid.state().contains("book_fraction"),
@@ -655,9 +660,9 @@ static void mixedSpreadHandoff(const QDir &fixtures)
         if (direction > 0) {
             renderingMode::setOverride(0);
             whole.resize(landscape);
-            frame.exec();
+            rendered(whole);
             require(whole.go(0), "Cannot restore the reference cover");
-            frame.exec();
+            rendered(whole);
         }
     }
     for (const auto &jump : { qMakePair(3, 2), qMakePair(4, 2), qMakePair(4, 3) }) {
@@ -667,9 +672,9 @@ static void mixedSpreadHandoff(const QDir &fixtures)
         open(hybrid, true, book);
         require(hybrid.goTo("/body/DocFragment[2]/body/p[1]/text().0"),
                 "Cannot open the second chapter of the column-pairs book");
-        frame.exec();
+        rendered(hybrid);
         require(hybrid.go(page), "Cannot select the requested spread of the chapter");
-        frame.exec();
+        rendered(hybrid);
         const QImage requested = hybrid.image();
         const auto position = hybrid.state().value("position");
         if (page == 3) {
@@ -677,7 +682,7 @@ static void mixedSpreadHandoff(const QDir &fixtures)
             open(reference, false, book);
             require(reference.goTo(position.toString()),
                     "Cannot locate the spread in the whole book");
-            frame.exec();
+            rendered(reference);
             const QRect first(0, 0, landscape.width() / 2, landscape.height());
             require(reference.image().copy(first) == requested.copy(first)
                             && reference.image() != requested,
@@ -685,10 +690,10 @@ static void mixedSpreadHandoff(const QDir &fixtures)
             renderingMode::setOverride(2);
         }
         require(hybrid.go(0), "Cannot return to the start of the chapter");
-        frame.exec();
+        rendered(hybrid);
         prepare(hybrid);
         require(hybrid.go(page), "Cannot jump to the requested spread during handoff");
-        frame.exec();
+        rendered(hybrid);
         require(hybrid.image() == requested, "A numbered jump changed the requested column pair");
         require(hybrid.state().value("position") == position,
                 "A numbered jump changed the saved passage");

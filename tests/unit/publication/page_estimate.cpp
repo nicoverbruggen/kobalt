@@ -1750,6 +1750,16 @@ void nestedSliceHonorsCancellation()
     interrupt(true);
     turn(-1);
 
+    // Inside the opening paragraph the layout can grow from page one.
+    // Reach a real block boundary before testing the next independent slice.
+    while (Probe::visiblePages(reference) == reference.pages()) {
+        const int shown = reference.pages();
+        require(reference.go(shown - 1) && model.go(shown - 1), "Cannot reach the growing edge");
+        reference.prepareAhead();
+        model.prepareAhead();
+        require(reference.pages() > shown, "Preparing the long paragraph did not advance");
+        compare();
+    }
     const int boundary = Probe::sliceEnd(reference);
     require(boundary > 0 && boundary < Probe::spineItemText(reference),
             "The fixture must have a second slice");

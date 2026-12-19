@@ -42,8 +42,6 @@ struct OpeningJob
     OpeningProgress progress;
     std::function<void()> notifyReuse;
     std::function<void(QImage)> coverReady;
-    // False once a newer request replaced this one or the source is gone.
-    std::function<bool()> current;
 
     bool cancelled() const { return !lease || lease->revoked(); }
 

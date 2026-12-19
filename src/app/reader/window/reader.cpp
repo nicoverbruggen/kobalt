@@ -1063,6 +1063,7 @@ void Reader::showEvent(QShowEvent *event)
         kobalt::ui::afterNextPaint(page, [this] {
             pagePainted = true;
             reportShown();
+            session->firstPagePainted();
             // The first page takes priority. Start the optional lookup after its paint.
             qt::later(0, this, [this] {
                 if (recentBooksEnabled() && !recentPanel && canReload())

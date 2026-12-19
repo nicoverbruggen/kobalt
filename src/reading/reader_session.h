@@ -160,6 +160,7 @@ public:
     void open(OpenRequest request, std::function<void(OpeningResult)> finished,
               OpeningProgress progress = {}, std::function<void(QImage)> coverReady = {},
               std::function<void()> reusing = {});
+    void firstPagePainted();
     // A fresh facade prevents callbacks from the closed reader reaching a reopen.
     std::unique_ptr<ReaderSession> retained();
     // Debug mode, in place of retained() when the reader closes: drops the
@@ -766,6 +767,7 @@ private:
         {
             std::atomic<Build> build{ Build::CachedOnly };
             std::atomic_bool editing{ false };
+            std::atomic_bool wordsPending{ false };
             std::atomic<quint64> paginationGeneration{ 0 };
             std::atomic<HybridTurnPreparation> hybridTurn{ HybridTurnPreparation::Allowed };
         };
@@ -896,6 +898,7 @@ private:
     QJsonObject temporaryAppearance;
     appearance::SavedInput originalAppearance;
     QSize desiredSize;
+    bool waitingForFirstPaint = false;
     bool running = false;
     bool turning = false;
     bool loadingImage = false;

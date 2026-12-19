@@ -306,6 +306,7 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
     QPointer<ReaderController> guard(this);
     OpenRequest request{ identity, path, viewport, saved, {}, lease, input.source->resources };
     request.inspected = std::move(input.source);
+    request.waitForFirstPaint = true;
     request.dictionariesPath = userDictionaryDirectory;
     request.documentCachePath = documentCacheDirectory;
     request.positions = hostPositions;

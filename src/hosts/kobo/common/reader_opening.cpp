@@ -653,7 +653,8 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
               QT_VERSION < QT_VERSION_CHECK(6, 0, 0),
               false,
               false,
-              std::move(inspected) },
+              std::move(inspected),
+              true },
             [this](const kobalt::OpeningResult &outcome) {
                 run.openingTimings["load_and_layout_ms"] =
                         run.openingTimer.elapsed() - run.layoutStarted;

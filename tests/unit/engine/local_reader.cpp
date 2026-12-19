@@ -230,6 +230,7 @@ int main(int argc, char **argv)
                                  {},   lease, source->resources(lease) };
             inspected->leaseGeneration = stale ? SourceLease().generation() : lease->generation();
             request.inspected = inspected;
+            request.waitForFirstPaint = true;
             request.documentCachePath = cache;
             request.userStyleSheetPath = stylePath;
             QEventLoop opened;
@@ -268,6 +269,19 @@ int main(int argc, char **argv)
         require(!QFile::exists(stylePath), "Opening created an unsolicited user stylesheet");
         const auto first = pixels(session->image());
         const auto pages = session->state()["pages"].toInt();
+        require(session->totalWords() < 0, "Opening waited for word counts");
+        QEventLoop counted;
+        session->updated = [&] {
+            if (session->totalWords() >= 0)
+                counted.quit();
+        };
+        QTimer::singleShot(10000, &counted, &QEventLoop::quit);
+        session->firstPagePainted();
+        counted.exec();
+        session->updated = {};
+        require(session->totalWords() > 0 && !session->chapterGraph().isEmpty()
+                        && pixels(session->image()) == first,
+                "Background counts did not update the graph on the same page");
         release();
         require(!QDir(cache).entryList({ "*.cr3" }, QDir::Files).isEmpty(),
                 "Local opening did not save a document cache");

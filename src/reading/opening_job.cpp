@@ -399,17 +399,6 @@ OpeningOutput runOpening(OpeningJob &job)
         // From here only the engine keeps the resources, if it opened them.
         state.resources.reset();
     }
-    if (outcome.ready() && !job.cancelled()) {
-        QElapsedTimer counting;
-        counting.start();
-        const auto counts = job.engine->wordCounts(job.current);
-        captureChapters(state.frame, *job.engine);
-        diagnostic("chapter-count",
-                   { { "ready", counts.total >= 0 },
-                     { "chapters", counts.chapters.size() },
-                     { "cache_hit", counts.cached },
-                     { "milliseconds", double(counting.nsecsElapsed()) / 1000000 } });
-    }
     if (outcome.ready() && !state.frame.error.isEmpty())
         outcome = OpeningResult::failed(OpeningFailureKind::Io, "opening.resource-read",
                                         state.frame.error);

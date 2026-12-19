@@ -207,6 +207,8 @@ void DesktopTests::timingEvents()
         fixture.window.openBook(book);
         QTRY_VERIFY_WITH_TIMEOUT(!find("reader-shown").isEmpty(), 30000);
         QVERIFY(!fixture.window.readerWindow()->openingDiagnostics);
+        QTRY_VERIFY_WITH_TIMEOUT(find("chapter-count").value("ready").toBool(), 10000);
+        QVERIFY(!find("chapter-count").value("main_thread").toBool());
         // Check the log without closing the reader or forcing a flush.
         const auto logged = [&] {
             QFile file(logs.filePath("events.jsonl"));
@@ -224,6 +226,7 @@ void DesktopTests::timingEvents()
             for (const auto &event : events) {
                 if (event.value("event") == "reader-shown")
                     break;
+                QVERIFY(event.value("event") != "chapter-count");
                 const auto operation = event.value("operation").toString();
                 if (event.value("event") == "operation-end"
                     && operation.startsWith("reader-panel-"))

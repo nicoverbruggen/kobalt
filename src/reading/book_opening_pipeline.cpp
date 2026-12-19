@@ -173,6 +173,7 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
                     .fileName();
     session.syncFilenameDigest_ = kosync::filenameDigest(session.syncFilename_);
     session.scheduler.beginOpening(request.lease);
+    session.waitingForFirstPaint = request.waitForFirstPaint;
     session.positions_ = request.positions;
     const auto positions = session.positions_;
     const auto markup = session.markupQueries.request();
@@ -216,7 +217,6 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
     const auto retainedSettings = session.frame.state;
     session.frame.formattingWarning = false;
     const auto systemFont = session.placeholderFamily_;
-    const auto latest = session.scheduler.frames();
     const auto job = session.scheduler.revision();
     const auto notifyReuse = [guard, lease, job, reusing] {
         if (reusing)
@@ -232,9 +232,6 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
             if (guard && guard->scheduler.revision() == job && lease && !lease->revoked())
                 progress(stage, percent);
         });
-    };
-    const auto current = [latest, job, lease] {
-        return latest->load() == job && lease && !lease->revoked();
     };
     OpeningJob opening;
     opening.engine = engine;
@@ -275,7 +272,6 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
                             coverReady(std::move(image));
                     });
         };
-    opening.current = current;
     EngineScheduler::enqueue([guard, opening = std::move(opening), identity, finished, lease,
                               job]() mutable {
         EngineJob activity;
@@ -305,6 +301,10 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
                         guard->documentCover = result.cover;
                         guard->running = false;
                         guard->frame = result;
+                        // Chapter openings already count in the background as part of
+                        // pagination. Keep neighbour preparation on its usual schedule.
+                        if (result.state.contains("book_fraction"))
+                            guard->waitingForFirstPaint = false;
                         guard->openingResult_ = outcome;
                         guard->layoutReady_ = outcome.ready();
                         guard->customPins_ = outcome.ready() ? customPins : storage::CustomPins();
@@ -456,13 +456,22 @@ void ReaderSession::BookOpeningPipeline::pauseHybridTurnPreparation(bool paused)
     }
 }
 
+void ReaderSession::firstPagePainted()
+{
+    if (!waitingForFirstPaint)
+        return;
+    waitingForFirstPaint = false;
+    openingPipeline.resumeIdleWork(1, scheduler.revision());
+}
+
 void ReaderSession::BookOpeningPipeline::resumeIdleWork(int direction, quint64 job)
 {
     if (session.running || session.navigator.hasPendingTurn() || session.retiring
         || !session.scheduler.current(job) || !session.frame.error.isEmpty())
         return;
     session.loadImages();
-    if (session.loadingImage || session.preview_ || !session.openingResult_.ready())
+    if (session.waitingForFirstPaint || session.loadingImage || session.preview_
+        || !session.openingResult_.ready())
         return;
     const auto engine = session.scheduler.engine();
     const auto latest = session.scheduler.frames();
@@ -471,6 +480,9 @@ void ReaderSession::BookOpeningPipeline::resumeIdleWork(int direction, quint64 j
     // Two idle jobs can request pagination for the same frame. The newer
     // request takes over from any queued retry of the older one.
     const auto generation = ++background_->paginationGeneration;
+    // A turn can interrupt publication after the engine has finished counting.
+    // Retry until the displayed frame has received the count.
+    background_->wordsPending = session.frame.totalWords < 0;
     QPointer<ReaderSession> guard(&session);
     EngineScheduler::enqueue([engine, latest, direction, job, guard, lease, neighbours,
                               background = background_, generation] {
@@ -538,9 +550,17 @@ bool ReaderSession::BookOpeningPipeline::publishPageEstimate(
         Engine &engine, const std::function<bool()> &wanted, QPointer<ReaderSession> guard,
         quint64 job, const std::shared_ptr<SourceLease> &lease)
 {
-    {
+    if (engine.totalWords() < 0) {
         DiagnosticOperation words("page-estimate-words", [&wanted] { return !wanted(); });
-        engine.wordCounts(wanted);
+        QElapsedTimer counting;
+        counting.start();
+        const auto counts = engine.wordCounts(wanted);
+        if (counts.total >= 0 || !engine.partOfBook())
+            diagnostic("chapter-count",
+                       { { "ready", counts.total >= 0 },
+                         { "chapters", counts.chapters.size() },
+                         { "cache_hit", counts.cached },
+                         { "milliseconds", counting.nsecsElapsed() / 1e6 } });
     }
     if (!wanted())
         return false;
@@ -551,8 +571,8 @@ bool ReaderSession::BookOpeningPipeline::publishPageEstimate(
     }
     if (!wanted())
         return false;
-    estimate.state["page_estimate"] = engine.state().value("page_estimate");
     if (engine.partOfBook()) {
+        estimate.state["page_estimate"] = engine.state().value("page_estimate");
         estimate.state["whole_book_failed"] = engine.fullDocumentFailed();
         estimate.state["whole_book_memory_limited"] = engine.fullDocumentMemoryLimited();
         estimate.state["whole_book_cached"] = engine.wholeBookCached();
@@ -580,15 +600,15 @@ bool ReaderSession::BookOpeningPipeline::publishPageEstimate(
         // reader shows. Those do not refresh it. The record of the
         // estimate goes with the next save.
         // Ticks come once, from the prepared whole book: show them then.
+        const bool wordsChanged = frame.totalWords != estimate.totalWords
+                || frame.mainWordRange != estimate.mainWordRange;
         const bool newTicks = frame.chapterTicks != estimate.chapterTicks;
         const bool newChapterPaging =
                 frame.chapterPageCount.paging != estimate.chapterPageCount.paging;
         const bool mainPagePrecisionChanged =
                 frame.mainTextPagesEstimated != estimate.mainTextPagesEstimated;
         bool changed = mainPagePrecisionChanged || frame.chapters != estimate.chapters || newTicks
-                || newChapterPaging || frame.chapterGraph != estimate.chapterGraph
-                || frame.totalWords != estimate.totalWords
-                || frame.mainWordRange != estimate.mainWordRange
+                || newChapterPaging || frame.chapterGraph != estimate.chapterGraph || wordsChanged
                 || frame.contentsSelection != estimate.contentsSelection
                 || frame.graphSelection != estimate.graphSelection;
         for (auto it = estimate.state.begin(); it != estimate.state.end(); ++it) {
@@ -623,8 +643,9 @@ bool ReaderSession::BookOpeningPipeline::publishPageEstimate(
             guard->showFullDocument(job);
         // Saved locations can move to another spread even if both totals are the same.
         if (changed
-            && (shownCounts == 0 || step || newBookPages || newTicks || newChapterPaging
-                || mainPagePrecisionChanged || wasCounting != guard->paginationPending()
+            && (wordsChanged || shownCounts == 0 || step || newBookPages || newTicks
+                || newChapterPaging || mainPagePrecisionChanged
+                || wasCounting != guard->paginationPending()
                 || wasMemoryLimited != guard->wholeBookMemoryLimited())
             && guard->updated)
             guard->updated();
@@ -663,6 +684,15 @@ void ReaderSession::BookOpeningPipeline::refinePageEstimate(
         return current() ? Publish::Interrupted : Publish::Gone;
     };
     if (engine->bookFraction() < 0) {
+        // Whole-book layout has no estimate loop. Publish its counts before
+        // writing the parsed book so the next opening can reuse them.
+        if (background->wordsPending) {
+            const auto result = publish();
+            if (result == Publish::Interrupted)
+                resumeAfterWork();
+            if (result != Publish::Done)
+                return;
+        }
         // The whole book is shown. Its parsed-book cache is written in short
         // steps while nothing else needs the engine, so that closing the book
         // has little left to write and a crash keeps the parse.

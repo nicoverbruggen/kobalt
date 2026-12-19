@@ -240,7 +240,9 @@ The document keeps the break decisions of recent paragraphs, keyed by text, lang
 
 When the effective class is alphabetic and the last character was alphabetic or a space, only a space followed by a letter permits a break in this group. Blaze updates the previous and current input classes. It calls libunibreak for language overrides, special rule state, other characters and other library versions.
 
-**Code:** `nextLineBreak` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+For a paragraph in one text fragment, Blaze checks the context once for a run of letters and spaces. It does this only when CSS and the language leave these characters unchanged. English only substitutes dashes. Polish, Czech and Slovak can change a letter after a space, so they still check each character.
+
+**Code:** `nextLineBreak` and `paragraphBreaks` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp), and `keepsAsciiLettersAndSpaces` in [textlang.cpp](crengine/src/textlang.cpp).
 
 **Upstream:** not compared with upstream.
 

@@ -53,6 +53,30 @@ static inline hb_script_t koblazeUnicodeScript( hb_unicode_funcs_t * funcs, lCha
 #endif
 
 #if USE_LIBUNIBREAK == 1
+#if UNIBREAK_VERSION == 0x0700
+// Blaze: in libunibreak 7.0 the effective class stays alphabetic across
+// spaces. In this context only SP before AL allows a break. Keep both
+// previous input classes for the next general step.
+static bool alphabeticContext(const LineBreakContext *ctx)
+{
+    return ctx->lbcCur == LBP_AL && (ctx->lbcNew == LBP_AL || ctx->lbcNew == LBP_SP)
+            && (!ctx->lbpLang || ctx->lbpLang->start > 'z')
+            && !ctx->fLb8aZwj && !ctx->fLb21aHebrew && !ctx->cLb30aRI && ctx->eLb25 == LB25_NONE;
+}
+
+static bool alphabeticOrSpace(lChar32 ch)
+{
+    return ch == ' ' || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+}
+
+static int alphabeticBreak(LineBreakContext *ctx, lChar32 ch)
+{
+    ctx->lbcLast = ctx->lbcNew;
+    ctx->lbcNew = ch == ' ' ? LBP_SP : LBP_AL;
+    return ctx->lbcLast == LBP_SP && ch != ' ' ? LINEBREAK_ALLOWBREAK : LINEBREAK_NOBREAK;
+}
+#endif
+
 // Blaze: one libunibreak step, shared by the break loop and paragraphBreaks().
 // Upstream has this code inline in the loop.
 static int nextLineBreak(LineBreakContext *ctx, TextLangCfg *language, const lChar32 *text,
@@ -65,17 +89,8 @@ static int nextLineBreak(LineBreakContext *ctx, TextLangCfg *language, const lCh
     if (cssTweaks)
         ch = language->getCssLbCharSub(lineBreak, wordBreak, ctx, text, pos, remaining, ch);
 #if UNIBREAK_VERSION == 0x0700
-    // Blaze: in libunibreak 7.0 the effective class stays alphabetic across
-    // spaces. After language and CSS substitution, only SP before AL allows
-    // a break here. Keep the two previous classes for the next general step.
-    if ( (ch == ' ' || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))
-            && ctx->lbcCur == LBP_AL && (ctx->lbcNew == LBP_AL || ctx->lbcNew == LBP_SP)
-            && (!ctx->lbpLang || ctx->lbpLang->start > 'z')
-            && !ctx->fLb8aZwj && !ctx->fLb21aHebrew && !ctx->cLb30aRI && ctx->eLb25 == LB25_NONE ) {
-        ctx->lbcLast = ctx->lbcNew;
-        ctx->lbcNew = ch == ' ' ? LBP_SP : LBP_AL;
-        return ctx->lbcLast == LBP_SP && ch != ' ' ? LINEBREAK_ALLOWBREAK : LINEBREAK_NOBREAK;
-    }
+    if ( alphabeticOrSpace(ch) && alphabeticContext(ctx) )
+        return alphabeticBreak(ctx, ch);
 #endif
     return lb_process_next_char(ctx, (utf32_t)ch);
 }
@@ -111,9 +126,27 @@ const lUInt8 *ldomDocument::paragraphBreaks(ldomNode *node, const lChar32 *text,
     lb_init_break_context(&ctx, 0x200D, NULL);
     ctx.lbpLang = language->getLBProps();
     const bool cssTweaks = lineBreak > css_lb_auto || wordBreak > css_wb_break_word;
-    for (int i = 0; i < length; ++i)
+    int i = 0;
+#if UNIBREAK_VERSION == 0x0700
+    // A letter or space leaves this context valid for the next one.
+    // Only batch them when neither language nor CSS can substitute them.
+    const bool simple = !cssTweaks && language->keepsAsciiLettersAndSpaces();
+#endif
+    while (i < length) {
+#if UNIBREAK_VERSION == 0x0700
+        if (simple && alphabeticContext(&ctx)) {
+            while (i < length && alphabeticOrSpace(text[i])) {
+                entry.decisions[i] = alphabeticBreak(&ctx, text[i]);
+                ++i;
+            }
+            if (i == length)
+                break;
+        }
+#endif
         entry.decisions[i] = nextLineBreak(&ctx, language, text, i, length - 1 - i,
                                           lineBreak, wordBreak, cssTweaks);
+        ++i;
+    }
     return entry.decisions.data();
 }
 #endif

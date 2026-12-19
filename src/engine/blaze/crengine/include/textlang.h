@@ -308,6 +308,7 @@ public:
     #endif
 
     #if USE_LIBUNIBREAK==1
+    bool keepsAsciiLettersAndSpaces() const;
     bool hasLBCharSubFunc() const { return _lb_char_sub_func != NULL; }
     lb_char_sub_func_t getLBCharSubFunc() const { return _lb_char_sub_func; }
     struct LineBreakProperties * getLBProps() const { return (struct LineBreakProperties *)_lb_props; }

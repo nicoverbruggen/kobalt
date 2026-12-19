@@ -591,6 +591,12 @@ lChar32 lb_char_sub_func_english(struct LineBreakContext *lbpCtx, const lChar32 
     return text[pos];
 }
 
+// Blaze: English only substitutes dashes. Other callbacks can change
+// letters after spaces, so the formatter must call them individually.
+bool TextLangCfg::keepsAsciiLettersAndSpaces() const {
+    return !_lb_char_sub_func || _lb_char_sub_func == lb_char_sub_func_english;
+}
+
 lChar32 lb_char_sub_func_polish(struct LineBreakContext *lbpCtx, const lChar32 * text, int pos, int next_usable) {
     // https://github.com/koreader/koreader/issues/5645#issuecomment-559193057
     // Letters aiouwzAIOUWS are prepositions that should not be left at the

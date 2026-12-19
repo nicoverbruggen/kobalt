@@ -181,7 +181,8 @@ void ReaderLifecycleTests::preloadedBookOpensWithFreshHost()
                          {},
                          lease,
                          source->resources(lease) };
-    request.appearanceDefaults = appearance::bookDefaults(preferences);
+    preload.setScreenSize(nativeSize);
+    request.appearanceDefaults = appearance::bookDefaults(preferences, preload.marginLimit());
     preload.open(std::move(request), [&](OpeningResult result) {
         if (result.ready())
             kept = preload.retained();

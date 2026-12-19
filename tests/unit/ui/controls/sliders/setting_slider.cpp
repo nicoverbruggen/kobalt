@@ -94,10 +94,26 @@ void checkSettingSlider(QApplication &app, QWidget &panel, const QPalette &origi
     require(slider.value() == 23, "Minus from Small did not reach Off");
     slider.nudge(1);
     require(slider.value() == 24, "Plus from Off did not enable Small");
-    slider.setRange(100, 300);
     const QVector<int> spacingStops{ 100, 110, 120, 130, 140, 150, 175, 200, 250, 300 };
-    slider.setMarkers(spacingStops, kobalt::ui::SettingSlider::MarkerMode::Stops);
     const int inset = kobalt::ui::metrics::control::sliderInset;
+    // The last margin interval can be shorter than a full drag step.
+    slider.setRange(0, 267);
+    slider.setSingleStep(3);
+    slider.setDragStep(12);
+    slider.setMarkers({ 0, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240, 267 });
+    slider.resize(267 + 2 * inset, 72);
+    for (const auto point : { QPoint(0, 0), QPoint(38, 36), QPoint(251, 252), QPoint(265, 264),
+                              QPoint(266, 267), QPoint(267, 267) }) {
+        slide(QEvent::MouseButtonPress, inset + point.x());
+        slide(QEvent::MouseButtonRelease, inset + point.x());
+        require(slider.value() == point.y(), "Linear slider skipped a drag stop or endpoint");
+    }
+    slider.nudge(-1);
+    require(slider.value() == 264, "The button step must be independent of drag stops");
+    slider.setDragStep(0);
+    slider.setRange(100, 300);
+    slider.setSingleStep(1);
+    slider.setMarkers(spacingStops, kobalt::ui::SettingSlider::MarkerMode::Stops);
     slider.resize(360 + 2 * inset, 72);
     for (int index = 0; index < spacingStops.size(); ++index) {
         const int x = inset + 40 * index;

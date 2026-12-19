@@ -53,6 +53,14 @@
 
 namespace kobalt {
 namespace {
+// The session limits margins by screen size. Here the page can be shorter
+// than the screen, e.g. in landscape with a footer. Keep the old allowance
+// for narrow engine previews and let ColumnView fit their columns.
+int pageMarginBound(int width)
+{
+    return qMax(readingPixels(120), qRound(width / 4.0));
+}
+
 std::atomic<unsigned> liveDocuments{ 0 };
 bool fontsReady = false;
 EngineFontInputs activeFonts;
@@ -1115,6 +1123,20 @@ void EngineDocument::activateFontParameters() const
     LVRendSetBaseFontWeight(renderWeight_);
 }
 
+int EngineDocument::textHeight() const
+{
+    const int limit = verticalMarginLimitPixels(size_.height(), pixels_, spacing_);
+    return size_.height() - qMin(topMargin_, limit) - qMin(bottomMargin_, limit);
+}
+
+void EngineDocument::resizePage()
+{
+    const int limit = verticalMarginLimitPixels(size_.height(), pixels_, spacing_);
+    engine_->resizePage(
+            size_.width(), size_.height(),
+            lvRect(margin_, qMin(topMargin_, limit), margin_, qMin(bottomMargin_, limit)));
+}
+
 void EngineDocument::configure(QSize size, const QJsonObject &settings)
 {
     auto saved = settings;
@@ -1174,13 +1196,13 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     paragraphIndent_ = appearance::paragraphIndent(saved.value("paragraph_indent"));
     skipOpeningIndent_ = saved.value("paragraph_indent_skip_opening").toBool(true);
     margin_ = qBound(0, saved.value("margin_pixels").toInt(defaultMarginPixels()),
-                     maximumMarginPixels());
+                     pageMarginBound(size.width()));
     topMargin_ =
             qBound(0, saved.value("top_margin_pixels").toInt(defaultVerticalMarginPixels(margin_)),
-                   maximumMarginPixels());
+                   pageMarginBound(size.width()));
     bottomMargin_ = qBound(
             0, saved.value("bottom_margin_pixels").toInt(defaultVerticalMarginPixels(margin_)),
-            maximumMarginPixels());
+            pageMarginBound(size.width()));
     const auto hyphenation = saved.value("hyphenation");
     hyphenation_ = hyphenation.isBool() ? (hyphenation.toBool() ? "auto" : "off")
                                         : hyphenation.toString("off");
@@ -1227,7 +1249,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     columns_ = twoColumnsLandscape_ ? (size.width() > size.height() ? 2 : 1)
                                     : qBound(1, saved.value("columns").toInt(1), 2);
     columnSpacing_ = qBound(0, saved.value("column_spacing").toInt(readingPixels(60)),
-                            maximumMarginPixels());
+                            maximumLegacyColumnSpacingPixels());
     columnSpacingPercent_ = saved.value("column_spacing_percent").toInt(0);
     if (columnSpacingPercent_ < 100 || columnSpacingPercent_ > 300)
         columnSpacingPercent_ = 0;
@@ -1315,13 +1337,12 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     engine_->setFontSize(rootFontPixels());
     // CSS sets the line height; the engine must not multiply it again.
     engine_->setDefaultInterlineSpace(100);
-    engine_->setPageMargins(lvRect(margin_, topMargin_, margin_, bottomMargin_));
     engine_->setPageHeaderInfo(0);
     engine_->setShowCover(false);
     engine_->setBackgroundColor(0xffffff);
     engine_->setTextColor(0);
     applyStyleSheet();
-    engine_->Resize(size.width(), size.height());
+    resizePage();
 }
 
 int EngineDocument::page() const
@@ -1664,11 +1685,12 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
                                          : settings.value("column_spacing").toInt(columnSpacing_);
     const auto widowsOrphans = settings.value("widows_orphans").toString(widowsOrphans_);
     if (!engine_ || (gapPercent != 0 && (gapPercent < 100 || gapPercent > 300)) || columnSpacing < 0
-        || (!gapPercent && columnSpacing > maximumMarginPixels()) || columns < 1 || columns > 2
-        || pixels < minimumFontPixels() || pixels > maximumFontPixels() || spacing < 100
-        || spacing > maximumLineSpacing || margin < 0 || margin > maximumMarginPixels()
-        || topMargin < 0 || topMargin > maximumMarginPixels() || bottomMargin < 0
-        || bottomMargin > maximumMarginPixels() || weight < 0 || weight > 12
+        || (!gapPercent && columnSpacing > maximumLegacyColumnSpacingPixels()) || columns < 1
+        || columns > 2 || pixels < minimumFontPixels() || pixels > maximumFontPixels()
+        || spacing < 100 || spacing > maximumLineSpacing || margin < 0
+        || margin > pageMarginBound(size.width()) || topMargin < 0
+        || topMargin > pageMarginBound(size.width()) || bottomMargin < 0
+        || bottomMargin > pageMarginBound(size.width()) || weight < 0 || weight > 12
         || !validAlignment(alignment) || !appearance::validTracking(tracking)
         || !appearance::validWordSpacing(wordSpacing)
         || !appearance::validWidowsOrphans(widowsOrphans)
@@ -1834,7 +1856,6 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
         engine_->propsApply(properties);
         engine_->requestRender();
         applyPublisherFontFallbacks();
-        engine_->setPageMargins(lvRect(margin, topMargin, margin, bottomMargin));
         applyBodyFont();
         engine_->setDefaultInterlineSpace(100);
         applyStyleSheet();
@@ -1854,8 +1875,9 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
         engine_->setColumns(columns_);
         engine_->setColumnSpacing(columnSpacing_);
         size_ = size;
-        engine_->Resize(size.width(), size.height());
     }
+    if (styled || resized)
+        resizePage();
     cache_.clear();
     spareImage_ = {};
     damage_.clear();
@@ -1896,7 +1918,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
                 engine_->setColumns(columns_);
                 engine_->setColumnSpacing(columnSpacing_);
                 size_ = previousSize;
-                engine_->Resize(size_.width(), size_.height());
+                resizePage();
                 return false;
             }
         }
@@ -2361,7 +2383,7 @@ QImage EngineDocument::imageFromAnchor(bool stayInChapter)
     if (pageIndex < 0 || pageIndex >= list->length()
         || (list->get(pageIndex)->flags & RN_PAGE_TYPE_COVER))
         return image(current);
-    const int screen = size_.height() - topMargin_ - bottomMargin_;
+    const int screen = textHeight();
     auto chapterLimits = [&] {
         int first = 0;
         int last = list->get(list->length() - 1)->start + list->get(list->length() - 1)->height;

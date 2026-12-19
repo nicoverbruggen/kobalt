@@ -325,7 +325,8 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
     request.userStyleSheetPath = paths.directory + "/userstyle.css";
     if (request.customPinsPath.isNull())
         request.customPinsPath = paths.customPins();
-    request.appearanceDefaults = appearance::bookDefaults(settings);
+    opening->setScreenSize(pixels);
+    request.appearanceDefaults = appearance::bookDefaults(settings, opening->marginLimit());
     opening->setPublisherPageNumbers(settings.value("publisher_page_numbers").toBool());
     // Only ask the engine for the last-book image on a Library cache miss.
     request.captureThumbnail = book.thumbnail.isNull();

@@ -5,7 +5,7 @@
 
 namespace kobalt::appearance {
 // Defaults for a book without saved typography, in the current screen density.
-QJsonObject bookDefaults(const QJsonObject &preferences);
+QJsonObject bookDefaults(const QJsonObject &preferences, int marginLimit = 120);
 void applyBookDefaults(QJsonObject &saved, const QJsonObject &defaults);
 // Records only text. Global layout and reading position stay separate.
 void rememberTextLayout(QJsonObject &preferences, const QJsonObject &state);

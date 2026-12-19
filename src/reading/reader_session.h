@@ -540,6 +540,13 @@ public:
 
     int spacing() const { return desired.value("line_spacing").toInt(); }
 
+    void setScreenSize(QSize screen);
+
+    int marginLimit() const
+    {
+        return maximumMarginDesign(screenSize.isEmpty() ? desiredSize : screenSize);
+    }
+
     int margin() const { return desired.value("margin_pixels").toInt(); }
 
     int topMargin() const
@@ -897,7 +904,7 @@ private:
     bool viewportEditPending_ = false;
     QJsonObject temporaryAppearance;
     appearance::SavedInput originalAppearance;
-    QSize desiredSize;
+    QSize screenSize, desiredSize;
     bool waitingForFirstPaint = false;
     bool running = false;
     bool turning = false;

@@ -155,7 +155,7 @@ int EngineDocument::sliceSize() const
 {
     const double font = qMax(8, pixels_);
     const double width = qMax(100, size_.width() - 2 * margin_);
-    const double height = qMax(100, size_.height() - topMargin_ - bottomMargin_);
+    const double height = qMax(100, textHeight());
     // Typical values: a character is half the font size wide, and a line is
     // a fifth higher than the line spacing says.
     const double page = (width / (font / 2)) * (height / (font * spacing_ / 100.0 * 1.2));
@@ -220,7 +220,7 @@ PageEstimateLayout EngineDocument::estimateLayout() const
     layout.fontSize = pixels_;
     layout.lineHeight = pixels_ * spacing_ / 100.0;
     layout.width = qMax(1.0, (width - (columns - 1) * columnSpacing_) / columns);
-    layout.height = qMax(1, size_.height() - topMargin_ - bottomMargin_) * columns;
+    layout.height = qMax(1, textHeight()) * columns;
     layout.indent = paragraphIndent_ >= 0 ? pixels_ * paragraphIndent_ / 100.0 : pixels_;
     return layout;
 }

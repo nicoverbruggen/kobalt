@@ -267,6 +267,12 @@ void SettingSlider::moveTo(qreal x)
     const int raw = QStyle::sliderValueFromPosition(
             minimum(), maximum(), qRound(x) - metrics::control::sliderInset,
             qMax(1, width() - 2 * metrics::control::sliderInset));
+    if (dragStep > 0) {
+        const int lower = minimum() + (raw - minimum()) / dragStep * dragStep;
+        const int upper = qMin(maximum(), lower + dragStep);
+        setValue(raw - lower < upper - raw ? lower : upper);
+        return;
+    }
     setValue(qBound(minimum(),
                     minimum() + qRound(double(raw - minimum()) / singleStep()) * singleStep(),
                     maximum()));

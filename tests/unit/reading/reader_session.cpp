@@ -2310,15 +2310,26 @@ int run(int argc, char **argv)
         require(session->style(smallest, 120, QString(), 0),
                 "Cannot restore text after progress relayout");
         rendered.exec();
+        const int maximumMargin = readingPixels(session->marginLimit());
         require(!session->style(minimumFontPixels() - 1, 120, QString(), 0)
                         && !session->style(maximumFontPixels() + 1, 120, QString(), 0)
-                        && !session->style(smallest, 120, QString(), maximumMarginPixels() + 1),
+                        && !session->style(smallest, 120, QString(), maximumMargin + 1)
+                        && !session->setVerticalMargins(maximumMargin + 1),
                 "Session accepted settings outside this display's limits");
-        require(session->style(smallest, 140, QString(), maximumMarginPixels()),
+        const int previousVertical = session->topMargin();
+        require(session->setVerticalMargins(maximumMargin),
+                "Cannot select the largest vertical margin");
+        rendered.exec();
+        require(session->error().isEmpty() && session->topMargin() == maximumMargin
+                        && session->bottomMargin() == maximumMargin,
+                "The session lost the largest vertical margin");
+        require(session->setVerticalMargins(previousVertical), "Cannot restore vertical margins");
+        rendered.exec();
+        require(session->style(smallest, 140, QString(), maximumMargin),
                 "Small text prevented later spacing and margin changes");
         rendered.exec();
         require(session->error().isEmpty() && session->spacing() == 140
-                        && session->margin() == maximumMarginPixels(),
+                        && session->margin() == maximumMargin,
                 "The session lost the later typography changes");
         // Turns must keep applied appearance, but a viewport or pending
         // settings change must still reach the worker without a menu.
@@ -2606,7 +2617,7 @@ int run(int argc, char **argv)
         require(session->syncFilenameDigest() == kosync::filenameDigest("Original book.epub"),
                 "A materialized archive uses its supplied original filename");
         require(!session->image().isNull() && session->spacing() == 140
-                        && session->margin() == maximumMarginPixels(),
+                        && session->margin() == maximumMargin,
                 "Retained reopen through fresh access lost the readable layout");
         auto preview =
                 std::make_unique<ReaderSession>(test::readerFonts(), test::readerPlaceholder());

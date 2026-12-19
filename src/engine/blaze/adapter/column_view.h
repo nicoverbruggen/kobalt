@@ -43,14 +43,9 @@ public:
 
     void setColumnSpacing(int pixels) { spacing = pixels; }
 
-    void setPageMargins(lvRect value)
+    void resizePage(int w, int h, lvRect value)
     {
         margins = value;
-        Resize(viewportWidth, viewportHeight);
-    }
-
-    void Resize(int w, int h)
-    {
         viewportWidth = w;
         viewportHeight = h;
         // Side margins belong to the screen; spacing separates the text columns.

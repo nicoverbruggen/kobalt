@@ -9,6 +9,7 @@
 #include "engine/engine_worker.h"
 #include "render/page_content.h"
 #include "render/preview_paint.h"
+#include "settings/preferences.h"
 #include "settings/typography.h"
 #include "style_sample.h"
 #include "engine/engine_activity.h"
@@ -303,6 +304,7 @@ std::unique_ptr<ReaderSession> ReaderSession::retained()
     retained->temporaryAppearance = temporaryAppearance;
     retained->originalAppearance = originalAppearance;
     retained->desiredSize = desiredSize;
+    retained->screenSize = screenSize;
     retained->scheduler.borrowSource(scheduler);
     retained->identity_ = identity_;
     retained->positions_ = positions_;
@@ -393,6 +395,7 @@ void ReaderSession::openPreview(const ReaderSession &source, QSize size,
                                 std::function<void(ReaderSession &)> firstEdit)
 {
     scheduler.borrowSource(source.scheduler);
+    screenSize = source.screenSize;
     positions_ = source.positions_;
     usePublisherPageNumbers = source.usePublisherPageNumbers;
     markupQueries.copyRequest(source.markupQueries);
@@ -505,7 +508,7 @@ bool ReaderSession::setVerticalMargins(int margin)
 {
     if (temporaryTypography())
         return false;
-    if (margin < 0 || margin > maximumMarginPixels())
+    if (margin < 0 || margin > readingPixels(marginLimit()))
         return false;
     if (margin != topMargin() || margin != bottomMargin()) {
         desired["top_margin_pixels"] = margin;
@@ -656,7 +659,7 @@ bool ReaderSession::style(int pixels, int spacing, const QString &face, int marg
     if (temporaryTypography())
         return false;
     if (pixels < minimumFontPixels() || pixels > maximumFontPixels() || spacing < 100
-        || spacing > maximumLineSpacing || margin < 0 || margin > maximumMarginPixels()
+        || spacing > maximumLineSpacing || margin < 0 || margin > readingPixels(marginLimit())
         || (!face.isEmpty() && !frame.fonts.contains(face))
         || (alignment != "publisher" && alignment != "left" && alignment != "justify"
             && alignment != "center" && alignment != "right"))
@@ -1314,6 +1317,15 @@ void ReaderSession::rangeRectGroups(QVector<QPair<QString, QString>> ranges,
                                     std::function<void(QVector<QVector<QRect>>)> finished)
 {
     markupQueries.rangeRectGroups(std::move(ranges), std::move(finished));
+}
+
+void ReaderSession::setScreenSize(QSize screen)
+{
+    screenSize = screen;
+    const int limit = readingPixels(marginLimit());
+    for (const auto *key : appearance::marginKeys)
+        if (desired.value(key).toInt() > limit)
+            desired[key] = limit;
 }
 
 void ReaderSession::resize(QSize size)

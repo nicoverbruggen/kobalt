@@ -1126,8 +1126,8 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
     saved["avoid_wasteful_styling"] = preferences.value("avoid_wasteful_styling").toBool(true);
     if (!environment_.interface())
         return;
-    const auto size = environment_.interface()->readingViewport(
-            QGuiApplication::primaryScreen()->size(), preferences);
+    const auto screen = QGuiApplication::primaryScreen()->size();
+    const auto size = environment_.interface()->readingViewport(screen, preferences);
     // Kobalt's memory share counts from before the prepared book.
     markMemoryBase();
     preload.session =
@@ -1137,6 +1137,7 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
     diagnostic("book-preload-start");
     QPointer<ReaderCoordinator> guard(this);
     auto *session = preload.session.get();
+    session->setScreenSize(screen);
     session->setPublisherPageNumbers(preferences.value("publisher_page_numbers").toBool());
     session->open({ identity,
                     path,
@@ -1150,7 +1151,7 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                     {},
                     originalAppearance,
                     environment_.paths.directory + "/userstyle.css",
-                    appearance::bookDefaults(preferences),
+                    appearance::bookDefaults(preferences, session->marginLimit()),
                     {},
                     false,
                     environment_.paths.customPins(),

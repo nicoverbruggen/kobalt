@@ -29,7 +29,7 @@ QJsonObject readerPreferences(const QJsonObject &global, const QJsonObject &book
     return result;
 }
 
-QJsonObject bookDefaults(const QJsonObject &preferences)
+QJsonObject bookDefaults(const QJsonObject &preferences, int marginLimit)
 {
     auto defaults = typographyDefaults();
     const auto normalization = normalizationSettings(preferences);
@@ -56,7 +56,7 @@ QJsonObject bookDefaults(const QJsonObject &preferences)
                 legacy.value(key).isDouble()
                         ? qRound(legacy.value(key).toDouble() * 300 / legacyPpi)
                         : marginDesign(defaults.value(key).toInt()));
-        defaults[key] = readingPixels(qBound(0, design, 120));
+        defaults[key] = readingPixels(qBound(0, design, marginLimit));
     }
     defaults["inpage_footnotes"] = preferences.value("inpage_footnotes").toBool(false);
     defaults["word_spacing"] = preferences.value("word_spacing").toInt(100);
@@ -155,9 +155,12 @@ QJsonObject layoutMemory(const QJsonObject &state)
 {
     QJsonObject memory, margins;
     rememberTextLayout(memory, state);
-    for (const auto *key : marginKeys)
-        if (state.value(key).isDouble())
-            margins[key] = qBound(0, marginDesign(state.value(key).toInt()), 120);
+    for (const auto *key : marginKeys) {
+        if (!state.value(key).isDouble())
+            continue;
+        const int pixels = qMax(0, state.value(key).toInt());
+        margins[key] = sliderMarginDesign(pixels);
+    }
     if (!margins.isEmpty())
         memory[pageMarginsKey] = margins;
     return memory;

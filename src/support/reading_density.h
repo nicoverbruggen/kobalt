@@ -53,16 +53,34 @@ inline int maximumFontPixels()
     return qRound(48 * readingPpi.load() / 72.0);
 }
 
-// Page margin defaults in design pixels at 300 ppi.
+// Page margins in design pixels at 300 ppi.
 inline constexpr int defaultSideMarginDesign = 48;
 inline constexpr int defaultVerticalMarginDesign = 21;
+inline constexpr int marginStep = 3;
+inline constexpr int marginDragStep = 12;
+
+// Use the full screen before reserving space for the header, footer or cutouts.
+// Round down once, in slider steps, so rotation keeps the same endpoint.
+inline int maximumMarginDesign(QSize screen)
+{
+    const int edge = qMax(0, qMin(screen.width(), screen.height()));
+    return int(qint64(edge) * 300 / (4 * readingPpi.load() * marginStep)) * marginStep;
+}
 
 inline int defaultMarginPixels()
 {
     return readingPixels(defaultSideMarginDesign);
 }
 
-inline int maximumMarginPixels()
+// Fit the requested margins after the header and footer take their space.
+// Reserve three typical lines, using the same line estimate as sliceSize().
+inline int verticalMarginLimitPixels(int bodyHeight, int fontPixels, int spacing)
+{
+    const int textHeight = qRound(3 * 1.2 * fontPixels * spacing / 100.0);
+    return qMax(0, (bodyHeight - textHeight) / 2);
+}
+
+inline int maximumLegacyColumnSpacingPixels()
 {
     return readingPixels(120);
 }
@@ -87,9 +105,18 @@ inline int pixelHalfPoints(int pixels)
     return qRound(pixels * 144.0 / readingPpi.load());
 }
 
-// The margin control counts 300 ppi pixels, from 0 to 120 in steps of 3.
+// The margin control counts 300 ppi pixels.
 inline int marginDesign(int pixels)
 {
     return qRound(pixels * 300.0 / readingPpi.load());
+}
+
+// At 167 ppi both 267 and 268 units render as 149 pixels. Prefer the
+// selectable step when it gives the same pixels, including at the limit.
+inline int sliderMarginDesign(int pixels)
+{
+    const int design = marginDesign(pixels);
+    const int step = qRound(double(design) / marginStep) * marginStep;
+    return readingPixels(step) == pixels ? step : design;
 }
 } // namespace kobalt

@@ -136,7 +136,7 @@ void ReaderLifecycleTests::appearanceApplyOnNavigation()
         auto *slider = host.window()->findChild<QSlider *>(name);
         QVERIFY(slider);
         QCOMPARE(slider->minimum(), 0);
-        QCOMPARE(slider->maximum(), 120);
+        QCOMPARE(slider->maximum(), 315);
         QCOMPARE(slider->singleStep(), 3);
     }
     QCOMPARE(inspect()["preview_settings"].toObject()["font_pixels"], textDraft["font_pixels"]);

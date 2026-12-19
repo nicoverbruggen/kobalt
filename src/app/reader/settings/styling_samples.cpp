@@ -31,14 +31,16 @@ StyleSampleRequest sampleRequest(SettingsPanel &panel, Feature feature, QSize pa
             request.values = { draft.wordSpacing };
         }
         const int margin = settings.value("margin_pixels").toInt();
-        const int top = settings.value("top_margin_pixels").toInt();
         request.page = panel.stylingTextPageSize(page, margin);
+        // The sheet adds its own paper above and below the first lines.
+        // Its narrower page can fit different margins than the book.
+        request.settings["top_margin_pixels"] = 0;
+        request.settings["bottom_margin_pixels"] = 0;
         const auto crop = panel.stylingCropSize(request.page, margin);
         // Keep a little paper beside the text.
         const int side = qMin(margin, int(ui::px(16)));
-        request.cropOrigin = { margin - side, top };
-        request.crop = { qMin(request.page.width(), crop.width() + 2 * side),
-                         qMin(request.page.height() - top, crop.height()) };
+        request.cropOrigin = { margin - side, 0 };
+        request.crop = { qMin(request.page.width(), crop.width() + 2 * side), crop.height() };
         break;
     }
     case Feature::HangingPunctuation: {

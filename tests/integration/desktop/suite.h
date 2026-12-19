@@ -308,6 +308,8 @@ private slots:
     void fullWidthPanels_data();
     void fullWidthPanels();
     void globalLayout();
+    void pageMargins();
+    void phoneMargins();
     void columns_data();
     void columns();
     void opticalSize();

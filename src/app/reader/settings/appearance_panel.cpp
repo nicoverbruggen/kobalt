@@ -140,18 +140,13 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
                               ui::SettingSlider::MarkerMode::Stops);
     marginSlider = kobalt::ui::sliderRow(pageLayout, pageRows, "appearanceMargins", "marginsValue",
                                          strings::get("reader.margins"), "appearanceNarrower",
-                                         "appearanceWider", 0, 120, 3, {});
+                                         "appearanceWider", 0, 0, marginStep, {});
+    marginSlider->setDragStep(marginDragStep);
     verticalMarginSlider =
             kobalt::ui::sliderRow(pageLayout, pageRows, "verticalMargins", "verticalMarginsValue",
                                   strings::get("reader.vertical_margins"), "verticalMarginsLess",
-                                  "verticalMarginsMore", 0, 120, 3, {});
-    // A drag snaps to these presets. The plus and minus buttons keep steps of 3.
-    QVector<int> marginMarks;
-    for (int value = 0; value <= 120; value += 12) {
-        marginMarks.append(value);
-    }
-    marginSlider->setMarkers(marginMarks, ui::SettingSlider::MarkerMode::Stops);
-    verticalMarginSlider->setMarkers(marginMarks, ui::SettingSlider::MarkerMode::Stops);
+                                  "verticalMarginsMore", 0, 0, marginStep, {});
+    verticalMarginSlider->setDragStep(marginDragStep);
     typeRows->addSpacing(metrics::control::sectionGap);
     kobalt::ui::SegmentedRow alignment(typography, typeRows, "appearanceAlignment",
                                        strings::get("reader.alignment"));
@@ -558,16 +553,25 @@ void AppearancePanel::syncTypography(
         spacingSlider->setValue(settings.spacing());
         spacingSlider->valueLabel()->setText(strings::percentage(settings.spacing()));
     }
-    if (!marginSlider->interacting()) {
-        marginSlider->setValue(kobalt::marginDesign(settings.margin()));
-        marginSlider->valueLabel()->setText(
-                QString("%1").arg(kobalt::marginDesign(settings.margin())));
-    }
-    if (!verticalMarginSlider->interacting()) {
-        verticalMarginSlider->setValue(kobalt::marginDesign(settings.topMargin()));
-        verticalMarginSlider->valueLabel()->setText(
-                QString::number(kobalt::marginDesign(settings.topMargin())));
-    }
+    const auto syncMargin = [&](ui::SettingSlider *slider, int pixels) {
+        if (slider->interacting())
+            return;
+        const int limit = settings.marginLimit();
+        if (slider->maximum() != limit) {
+            slider->setMaximum(limit);
+            // Aim for ten intervals. Leave out a tick too close to the endpoint.
+            const int interval = qMax(1, qRound(limit / (10.0 * marginDragStep))) * marginDragStep;
+            QVector<int> marks{ 0 };
+            for (int value = interval; value <= limit - interval / 2; value += interval)
+                marks.append(value);
+            marks.append(limit);
+            slider->setMarkers(marks);
+        }
+        slider->setValue(kobalt::sliderMarginDesign(pixels));
+        slider->valueLabel()->setText(QString::number(slider->value()));
+    };
+    syncMargin(marginSlider, settings.margin());
+    syncMargin(verticalMarginSlider, settings.topMargin());
     fontButton->setFace(settings.fontFace());
     for (auto *button : hyphenButtons)
         button->setChecked(button->property("hyphenation").toString() == settings.hyphenation());

@@ -597,6 +597,119 @@ void DesktopTests::globalLayout()
     QTRY_VERIFY(relaunched.idle());
 }
 
+// A copied margin is capped and saved before input. Rotation keeps that limit and the edited value.
+void DesktopTests::pageMargins()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto settings = storage::readJson(fixture.paths.preferences());
+    settings["page_margins"] = QJsonObject{ { "margin_pixels", 330 },
+                                            { "top_margin_pixels", 330 },
+                                            { "bottom_margin_pixels", 330 } };
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), settings));
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(1);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    const auto saved = [&] {
+        return storage::readJson(fixture.paths.preferences()).value("page_margins").toObject();
+    };
+    QCOMPARE(saved().value("margin_pixels").toInt(), 267);
+    QCOMPARE(saved().value("top_margin_pixels").toInt(), 267);
+    QCOMPARE(saved().value("bottom_margin_pixels").toInt(), 267);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("margin_pixels").toInt(), 267);
+    openPrologueBody(fixture);
+    const auto openLayout = [&](int expected) {
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationLayout"));
+        QVERIFY(fixture.press("navigationLayout"));
+        QTRY_VERIFY(fixture.visible("appearanceMargins"));
+        for (const auto *name : { "appearanceMargins", "verticalMargins" }) {
+            auto *slider = qobject_cast<QSlider *>(fixture.widget(name));
+            QVERIFY(slider);
+            QCOMPARE(slider->maximum(), 267);
+            QCOMPARE(slider->value(), expected);
+        }
+    };
+    openLayout(267);
+    QVERIFY(fixture.press("appearanceNarrower"));
+    QVERIFY(fixture.press("verticalMarginsLess"));
+    QTRY_VERIFY(fixture.state().value("preview_ready").toBool()
+                && !fixture.state().value("preview_busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_COMPARE(fixture.state().value("margin_pixels").toInt(), 264);
+    QTRY_COMPARE(saved().value("margin_pixels").toInt(), 264);
+    QCOMPARE(saved().value("top_margin_pixels").toInt(), 264);
+    QCOMPARE(saved().value("bottom_margin_pixels").toInt(), 264);
+    auto *rotate = fixture.window.findChild<QAction *>("desktopRotateDevice");
+    QVERIFY(rotate);
+    const auto portrait = fixture.window.readerWindow()->size();
+    rotate->trigger();
+    QTRY_COMPARE(fixture.window.readerWindow()->size(), portrait.transposed());
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("margin_pixels").toInt(), 264);
+    openLayout(264);
+}
+
+// The largest strips and margins leave less than one line on a landscape phone.
+void DesktopTests::phoneMargins()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto layout = headerfooter::presetLayout(headerfooter::Preset::Default);
+    layout.headerSize = layout.footerSize = headerfooter::maximumSize;
+    layout.stripPadding = headerfooter::maximumExtraHeight;
+    layout.progressBar = true;
+    auto settings = storage::readJson(fixture.paths.preferences());
+    settings[headerfooter::presetKey] = "custom";
+    settings[headerfooter::customKey] = headerfooter::toJson(layout);
+    settings["page_margins"] =
+            QJsonObject{ { "top_margin_pixels", 180 }, { "bottom_margin_pixels", 180 } };
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), settings));
+    selectPreview(fixture, 3);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    auto *rotate = fixture.window.findChild<QAction *>("desktopRotateDevice");
+    QVERIFY(page && rotate);
+    const auto portrait = page->image.size();
+    rotate->trigger();
+    QTRY_COMPARE(page->height(), 720);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(page->showHeader() && page->showFooter() && page->progressAtBottom());
+    QVERIFY(page->image.height() < 450);
+    // Count separate bands of ink on the rendered page, excluding the strips.
+    const auto lines = [](const QImage &image) {
+        int count = 0, lastInk = -10;
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                if (qGray(image.pixel(x, y)) >= 128)
+                    continue;
+                if (y - lastInk > 5)
+                    ++count;
+                lastInk = y;
+                break;
+            }
+        }
+        return count;
+    };
+    QVERIFY(lines(page->image) >= 3);
+    QCOMPARE(fixture.state().value("top_margin_pixels").toInt(), 180);
+    QCOMPARE(fixture.state().value("bottom_margin_pixels").toInt(), 180);
+    rotate->trigger();
+    QTRY_COMPARE(page->image.size(), portrait);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(lines(page->image.copy(0, 0, portrait.width(), 180)), 0);
+    const auto saved =
+            storage::readJson(fixture.paths.preferences()).value("page_margins").toObject();
+    QCOMPARE(saved.value("top_margin_pixels").toInt(), 180);
+    QCOMPARE(saved.value("bottom_margin_pixels").toInt(), 180);
+}
+
 // Checks landscape columns in Settings > Display: the spacing choice, rotation, one global setting and the last-page hint.
 void DesktopTests::columns_data()
 {

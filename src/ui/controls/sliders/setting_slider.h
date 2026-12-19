@@ -52,6 +52,9 @@ public:
     // Extra Stops-mode targets use the existing rail positions without drawing marks or labels.
     void setAdditionalStops(const QVector<int> &values) { additionalStops = values; }
 
+    // On a linear slider, snap drags independently of the step buttons.
+    void setDragStep(int step) { dragStep = step; }
+
     // Checkpoints use equal spacing but allow values between the marks.
     void setMarkerLabels(const QStringList &labels);
     void nudge(int steps);
@@ -73,6 +76,7 @@ private:
     int original = 0;
     QVector<int> markers;
     QVector<int> additionalStops;
+    int dragStep = 0;
     QStringList markerLabels;
     MarkerMode markerMode = MarkerMode::Positions;
     int positionForValue(int value) const;

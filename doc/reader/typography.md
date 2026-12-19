@@ -8,7 +8,7 @@ New books start with the text style of the last book read.
 - Text size ranges from 6 to 48 pt.
   - Dragging snaps to evenly spaced marks at 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40 and 48 pt.
   - The plus and minus buttons change size by half a point when the current size is below 32 pt, and by one point at 32 pt or above. One-point steps preserve half-point offsets in existing books.
-- Margins are set in units of a 300 ppi pixel from 0 to 120, so both look the same on every screen. Kobalt saves them globally in 300 ppi units.
+- Kobalt saves margins for all books in units of one pixel at 300 ppi. A given value keeps the same physical size across screens.
 - Text and Layout open over the current page without waiting for a preview.
   - After the panel paints, Kobalt prepares the current-section preview in the background. This does not replace or refresh the reading page. A setting change uses that preview and applies when the panel closes.
   - The controls stay enabled while the preview opens or renders. A drag applies its final value on release, and a change made before the preview opens waits for it.
@@ -278,7 +278,9 @@ New books start with the text style of the last book read.
   - Before migration, the last text-style snapshot supplies the current margins. If no global header/footer or orientation choice exists, the first opened book supplies its old choice. Margins are stored in 300 ppi units and converted to the current screen density.
   - The advanced text options in Settings remain global. Android continues to follow system rotation.
 
-- Page layout has left/right and top/bottom margin sliders. Each slider changes both margins in its pair together. Both sliders have marks and drag stops at every 12 margin units. The plus and minus buttons change the margin by 3 units.
+- Page layout has horizontal and vertical margin sliders. Each slider changes both margins in its pair together. The plus and minus buttons change the margin by 3 units. Dragging stops every 12 units and at the maximum.
+  - Both sliders show about ten intervals. Each margin ranges from zero to one quarter of the screen’s shorter edge, rounded down to a multiple of 3 units. Rotating the reader keeps the same value and limit. If copied settings exceed the limit, Kobalt saves the smaller value when you open a book.
+  - After the header, footer and progress bar take their space, Kobalt reduces the top and bottom margins if necessary to leave room for about three lines at the current text size and line spacing. If the lines need more than the available height, Kobalt uses zero vertical margins. The slider keeps the selected value so the full margins return when there is enough room.
 - Rotation controls ignore input while layout recalculates and keep their current appearance, avoiding an extra refresh for temporary disabled styling. Top and bottom margins add space inside the reading area after the header and footer have reserved their space. The shared margin choice replaces old per-book insets.
 - Page layout also has orientation and the Header and footer row. When the book progress line is shown, the footer text uses the same edge spacing as the header.
 - On Kobo devices with an orientation sensor, the rotation choices are Portrait, Landscape and Both.

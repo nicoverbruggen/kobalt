@@ -1098,6 +1098,9 @@ void Reader::resizeText(QSize viewport)
               { "updates_enabled", updatesEnabled() },
               { "resize_pending", resizePending } },
             false);
+    session->setScreenSize(size());
+    if (auto *preview = appearanceEdit.preview())
+        preview->setScreenSize(size());
     appearanceEdit.resize(viewport);
     kobalt::diagnostic(
             "reader-resize-refresh-return",

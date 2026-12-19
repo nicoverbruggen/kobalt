@@ -766,7 +766,8 @@ int main(int argc, char **argv)
                                     kobalt::appearance::Patch({ { "column_spacing", -1 } }))
                                     && !model.applyAppearance(kobalt::appearance::Patch(
                                             { { "column_spacing",
-                                                kobalt::maximumMarginPixels() + 1 } })),
+                                                kobalt::maximumLegacyColumnSpacingPixels()
+                                                        + 1 } })),
                             "Invalid column spacing was accepted");
                 }
     for (bool rtl : { false, true }) {
@@ -789,6 +790,27 @@ int main(int argc, char **argv)
         for (const auto &rect : cramped.rangeRects(hit.start, hit.end))
             require(rect.left() >= 80 && rect.right() < 240,
                     "Tight viewport let column text escape outer margins");
+    // Both columns share the height left by the strips. With 40 px type at
+    // 100%, three estimated lines need 144 px of the remaining 420 px.
+    {
+        const QByteArray body = "<p>" + QByteArray("Amber birch cedar. ").repeated(100) + "</p>";
+        kobalt::EngineDocument phone(kobalt::test::readerFonts()),
+                fitted(kobalt::test::readerFonts());
+        open(phone, body, {},
+             { { "two_columns_landscape", true },
+               { "top_margin_pixels", 180 },
+               { "bottom_margin_pixels", 180 } },
+             { 720, 1300 });
+        const auto portrait = phone.image(0);
+        phone.resize({ 1480, 420 });
+        open(fitted, body, {},
+             { { "columns", 2 }, { "top_margin_pixels", 138 }, { "bottom_margin_pixels", 138 } },
+             { 1480, 420 });
+        require(phone.image(0) == fitted.image(0) && phone.pages() == fitted.pages(),
+                "Landscape columns did not fit the margins to the remaining text height");
+        phone.resize({ 720, 1300 });
+        require(phone.image(0) == portrait, "Portrait did not restore both vertical margins");
+    }
     const QByteArray sample = "<h2>Two columns</h2><p>"
             + QByteArray(
                       "A reader keeps the chapter ready. Changing the size of the words should preserve the passage. We can turn the page, visit another chapter, and return to the same place. ")

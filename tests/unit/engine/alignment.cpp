@@ -222,8 +222,8 @@ int main(int argc, char **argv)
     require(!model.applyAppearance(
                     kobalt::appearance::Patch(kobalt::qt::object({ { "top_margin_pixels", -1 } }))),
             "Accepted a negative top margin");
-    require(!model.applyAppearance(kobalt::appearance::Patch(kobalt::qt::object(
-                    { { "bottom_margin_pixels", kobalt::maximumMarginPixels() + 1 } }))),
+    require(!model.applyAppearance(kobalt::appearance::Patch(
+                    kobalt::qt::object({ { "bottom_margin_pixels", 201 } }))),
             "Accepted an excessive bottom margin");
     require(model.style(model.fontSize(), model.spacing(), model.fontFace(), 12),
             "Cannot change side margins");

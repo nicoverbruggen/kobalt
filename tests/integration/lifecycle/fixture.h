@@ -385,7 +385,8 @@ public:
                              {},
                              lease,
                              source->resources(lease) };
-        request.appearanceDefaults = appearance::bookDefaults(preferences);
+        opening->setScreenSize(size);
+        request.appearanceDefaults = appearance::bookDefaults(preferences, opening->marginLimit());
         request.positions = positions;
         if (benchmarkTypography)
             request.temporaryAppearance = appearance::benchmarkTypography();

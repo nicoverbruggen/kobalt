@@ -1243,9 +1243,11 @@ ReadingPage::ReflowLayout Reader::reflowLayout() const
             qRound(settings->fontSize()
                    * preferences.value("column_spacing_percent").toInt(defaultColumnSpacingPercent)
                    / 100.0);
+    const int limit = verticalMarginLimitPixels(bodySize().height(), settings->fontSize(),
+                                                settings->spacing());
     return { settings->fontSize(), settings->spacing(),
-             QMargins(settings->margin(), settings->topMargin(), settings->margin(),
-                      settings->bottomMargin()),
+             QMargins(settings->margin(), qMin(settings->topMargin(), limit), settings->margin(),
+                      qMin(settings->bottomMargin(), limit)),
              columns, gap };
 }
 

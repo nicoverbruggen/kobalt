@@ -30,7 +30,7 @@ function(register_desktop_tests lane)
         endif()
         math(EXPR ctest_timeout "${test_timeout} + 5")
         set(modes default)
-        if(check MATCHES "^(settingsTextPresetLatestChoice|advancedText|globalLayout|columns|publisherFontDefault|opticalSize)$")
+        if(check MATCHES "^(settingsTextPresetLatestChoice|advancedText|globalLayout|pageMargins|phoneMargins|columns|publisherFontDefault|opticalSize)$")
             list(APPEND modes fast hybrid)
         elseif(check MATCHES "^(contentsReturn|returnAfterReflow|navigationPageLabels|customPinnedBookmarks|features|links|pinnedBookmarks|reading)$")
             list(APPEND modes hybrid)
@@ -138,7 +138,7 @@ register_desktop_tests(fast settingChangesLogged)
 register_desktop_tests(integration publisherFontDefault fontPagingClearsCaptions)
 register_desktop_tests(fast interfaceFontSizeLimit kfFontVariants)
 register_desktop_tests(integration
-    advancedText globalLayout columns fullWidthPanels dictionarySafeArea)
+    advancedText globalLayout pageMargins phoneMargins columns fullWidthPanels dictionarySafeArea)
 register_desktop_tests(fast dictionaryReadingCards)
 register_desktop_tests(integration
     dictionaryRedraw dictionaryAppearance dictionaryEditing dictionaryVerticalJapaneseLookup

@@ -570,6 +570,8 @@ private:
 
     // The characters of text in one slice, for the current font and page.
     int sliceSize() const;
+    int textHeight() const;
+    void resizePage();
     // Asks for a new layout of the document for another slice.
     void relayout();
     // One neighbouring unit, prepared in the background or retained after

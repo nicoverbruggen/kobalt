@@ -541,10 +541,12 @@ void marginPreviewTour(Fixture &fixture, const std::function<bool(const QString 
                                          && !fixture.state().value("preview_busy").toBool();
                              }));
     QVERIFY(waitForPreview());
-    while (slider->value() > restored) {
-        QVERIFY(fixture.press("appearanceNarrower"));
-        QVERIFY(waitForPreview());
-    }
+    // Return in one edit even on a wide screen with many button steps.
+    const int inset = ui::metrics::control::sliderInset;
+    const int x =
+            inset + qRound(double(slider->width() - 2 * inset) * restored / slider->maximum());
+    QVERIFY(fixture.click(slider, { x, y }));
+    QVERIFY(waitForPreview());
     QCOMPARE(slider->value(), restored);
     for (int step = 0; step < 4; ++step) {
         QVERIFY(fixture.press("verticalMarginsMore"));

@@ -1118,6 +1118,38 @@ int main()
                 "Engine size limits do not match the 6 to 48 point controls");
     }
     readingPpi.store(300);
+    // Both orientations use the physical short edge, before reserving the strips.
+    require(maximumMarginDesign({ 1440, 1920 }) == 360 && maximumMarginDesign({ 1920, 1440 }) == 360
+                    && maximumMarginDesign({ 1072, 1448 }) == 267
+                    && maximumMarginDesign({ 1264, 1680 }) == 315,
+            "The margin limit must round down to a whole button step");
+    const auto copied = qt::object({ { appearance::pageMarginsKey,
+                                       qt::object({ { "margin_pixels", 330 },
+                                                    { "top_margin_pixels", 330 },
+                                                    { "bottom_margin_pixels", 330 } }) } });
+    const auto wide = appearance::bookDefaults(copied, 360);
+    const auto memory = appearance::layoutMemory(wide).value(appearance::pageMarginsKey).toObject();
+    const auto narrow = appearance::bookDefaults(copied, 267);
+    for (const auto *key : appearance::marginKeys)
+        require(wide.value(key).toInt() == 330 && memory.value(key).toInt() == 330
+                        && narrow.value(key).toInt() == 267,
+                "A copied margin must keep its physical size up to the receiving screen's limit");
+    readingPpi.store(212);
+    require(maximumMarginDesign({ 758, 1024 }) == 267
+                    && appearance::bookDefaults(copied, 267).value("margin_pixels").toInt() == 189,
+            "The margin limit must use the reading density");
+    readingPpi.store(167);
+    const auto rounded = appearance::layoutMemory(appearance::bookDefaults(copied, 267))
+                                 .value(appearance::pageMarginsKey)
+                                 .toObject();
+    for (const auto *key : appearance::marginKeys)
+        require(rounded.value(key).toInt() == 267,
+                "Rounding on a low-density reader raised the saved margin above its limit");
+    readingPpi.store(300);
+    require(verticalMarginLimitPixels(421, 46, 150) == 86
+                    && verticalMarginLimitPixels(421, 60, 150) == 48
+                    && verticalMarginLimitPixels(421, 60, 200) == 0,
+            "Vertical margins must leave room for three lines when the page is tall enough");
     auto inherited = appearance::typographyDefaults();
     inherited["columns"] = 2;
     inherited["column_spacing"] = 45;
@@ -1242,9 +1274,9 @@ int main()
     legacyMargins[appearance::pageMarginsKey] = qt::object({ { "margin_pixels", -5 },
                                                              { "top_margin_pixels", 999 },
                                                              { "bottom_margin_pixels", 12 } });
-    initial = appearance::bookDefaults(legacyMargins);
+    initial = appearance::bookDefaults(legacyMargins, 267);
     require(initial.value("margin_pixels").toInt() == 0
-                    && initial.value("top_margin_pixels").toInt() == 120
+                    && initial.value("top_margin_pixels").toInt() == 267
                     && initial.value("bottom_margin_pixels").toInt() == 12,
             "Shared margins did not override legacy values within slider bounds");
     const auto retired =

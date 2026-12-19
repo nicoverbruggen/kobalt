@@ -619,12 +619,14 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
     saved["dark_mode"] = preferences.value("dark_mode").toBool(false);
     saved["bold_reading"] = preferences.value("bold_reading").toString("off");
     saved["avoid_wasteful_styling"] = preferences.value("avoid_wasteful_styling").toBool(true);
-    const auto size =
-            run.interface->readingViewport(QGuiApplication::primaryScreen()->size(), preferences);
+    const auto screen = QGuiApplication::primaryScreen()->size();
+    const auto size = run.interface->readingViewport(screen, preferences);
     const auto nativeLocation = unread
             ? QString()
             : (useNative ? run.diskBaseline.location : run.nativePublication->location());
-    const auto bookDefaults = kobalt::appearance::bookDefaults(preferences);
+    run.session->setScreenSize(screen);
+    const auto bookDefaults =
+            kobalt::appearance::bookDefaults(preferences, run.session->marginLimit());
     const bool restart = run.diskBaseline.valid && run.diskBaseline.status == 2;
     run.session->setPublisherPageNumbers(preferences.value("publisher_page_numbers").toBool());
     run.session->open(

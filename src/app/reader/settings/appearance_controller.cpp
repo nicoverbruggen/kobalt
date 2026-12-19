@@ -5,6 +5,7 @@
 #include "render/page_content.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
+#include "support/reading_density.h"
 #include "support/strings.h"
 #include "ui/style/metrics.h"
 
@@ -364,7 +365,9 @@ void AppearanceController::showPage(AppearancePreview &view, QWidget &panel, con
     }
     content.sample = sample;
     const int inset = ui::px(16);
-    content.cropTop = qMax(0, settings.topMargin() - inset);
+    const int limit =
+            verticalMarginLimitPixels(content.bodyHeight, settings.fontSize(), settings.spacing());
+    content.cropTop = qMax(0, qMin(settings.topMargin(), limit) - inset);
     view.setGeometry(bounds);
     if (!view.isVisible())
         view.stackUnder(&panel);
@@ -374,6 +377,7 @@ void AppearanceController::showPage(AppearancePreview &view, QWidget &panel, con
             && settings.topMargin() == content.verticalMargin
             && settings.bottomMargin() == content.verticalMargin
             && settings.image().size() == callbacks.viewport() && (!edited() || ready());
+    content.verticalMargin = qMin(content.verticalMargin, limit);
     if (!settled)
         previewPageRequested = 0;
     // An unedited page already starts at the reading position. A short page has too little

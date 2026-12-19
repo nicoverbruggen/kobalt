@@ -274,6 +274,17 @@ ReaderSession::ReaderSession(std::shared_ptr<Engine> retainedEngine, QString pla
 {
 }
 
+void ReaderSession::prepareFonts()
+{
+    EngineScheduler::enqueue([engine = scheduler.engine()] {
+        EngineJob activity;
+        QElapsedTimer timer;
+        timer.start();
+        engine->prepareLayoutFonts();
+        diagnostic("reader-fonts-prepared", { { "elapsed_ms", double(timer.elapsed()) } });
+    });
+}
+
 std::unique_ptr<ReaderSession> ReaderSession::retained()
 {
     if (running || !openingResult_.ready() || !frame.error.isEmpty() || fingerprint.isEmpty())

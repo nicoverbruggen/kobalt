@@ -1668,11 +1668,17 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
     writer.OnTagBody();
     int fragmentCount = 0;
     size_t spineItemsNb = spineItems.length();
+    // Blaze: use the same resolved paths as the DocFragments. Leave an
+    // ambiguous or missing chapter to the normal position resolver.
+    KoblazeSpineTarget *target = koblazeSpineTarget();
+    int matchedItem = -1;
     for ( size_t i=0; i<spineItemsNb; i++ ) {
         if (relaxed_spine || spineItems[i]->is_xhtml) {
             // ldomDocumentFragmentWriter will get all id=, href=, src=... prefixed
             // with _doc_fragment_n, so they are unique in this single DOM.
             lString32 name = LVCombinePaths(codeBase, spineItems[i]->href);
+            if (target && name == target->path)
+                matchedItem = matchedItem == -1 ? (int)i : -2;
             lString32 subst = cs32("_doc_fragment_") + fmt::decimal(i);
             appender.addPathSubstitution( name, subst );
             if (originalItems[i] != spineItems[i])
@@ -1685,6 +1691,10 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
             }
             //CRLog::trace("subst: %s => %s", LCSTR(name), LCSTR(subst));
         }
+    }
+    if (target && matchedItem >= 0) {
+        target->index = matchedItem;
+        koblazeSetSpineWindow(matchedItem, matchedItem);
     }
     // Blaze: a direct spine reference owns its href even when another slot uses it as a fallback.
     for (size_t i = 0; i < spineItemsNb; ++i) {

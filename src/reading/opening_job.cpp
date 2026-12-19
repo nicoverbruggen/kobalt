@@ -9,6 +9,7 @@
 #include "sync/kosync.h"
 #include <QCryptographicHash>
 #include <QFileInfo>
+#include <QUrl>
 
 namespace kobalt {
 namespace {
@@ -324,9 +325,16 @@ void openCold(OpeningJob &job, OpeningState &state)
                              state.file.size());
     const auto modelStart = state.timer.elapsed();
     job.report(OpeningStage::Text, 0);
+    // Select the native chapter during import. Only locate() below decides
+    // whether the position is exact or needs a fallback.
+    auto settings = job.saved;
+    settings.remove("initial_chapter_path");
+    if (!state.initial.isEmpty() && state.initial.size() <= 8192 && job.positions)
+        settings["initial_chapter_path"] =
+                QUrl::fromPercentEncoding(job.positions.chapterStart(state.initial).toUtf8());
     if (outcome.ready()
         && engine->openResources(
-                state.resources, state.publication.sizes(), job.size, job.saved, nullptr,
+                state.resources, state.publication.sizes(), job.size, settings, nullptr,
                 job.progress, &outcome, [&job, &state] { publishCover(job, state); },
                 job.notifyReuse)) {
         if (state.restart)

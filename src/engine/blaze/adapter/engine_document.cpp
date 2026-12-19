@@ -893,6 +893,14 @@ QString EngineDocument::layoutFontDigest() const
     return registeredFontDigest;
 }
 
+void EngineDocument::prepareLayoutFonts()
+{
+    // The first page estimate needs the checksums even on a book with
+    // no saved position. They live as long as this font manager.
+    if (!fontCatalog().isEmpty())
+        layoutFontDigest();
+}
+
 QStringList EngineDocument::fontFaces()
 {
     if (!initializeFonts())

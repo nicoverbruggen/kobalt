@@ -4,8 +4,16 @@
 static int koblaze_first_spine_item = -1;
 static int koblaze_last_spine_item = -1;
 
-void koblazeSetSpineWindow(int first, int last)
+static KoblazeSpineTarget *spineTarget = nullptr;
+
+KoblazeSpineTarget *koblazeSpineTarget()
 {
+    return spineTarget;
+}
+
+void koblazeSetSpineWindow(int first, int last, KoblazeSpineTarget *target)
+{
+    spineTarget = target;
     koblaze_first_spine_item = first;
     koblaze_last_spine_item = last;
 }

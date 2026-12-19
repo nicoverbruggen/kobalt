@@ -1046,13 +1046,21 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
 #  endif
         // Experimental, with the koblaze fork only: load the text of a
         // window of spine items. The others stay empty.
-        koblazeSetSpineWindow(firstSpineItem, lastSpineItem);
+        const auto path = cre(saved.value("initial_chapter_path").toString());
+        KoblazeSpineTarget target{ path, -1 };
+        const bool selectChapter = firstSpineItem == 0 && lastSpineItem == 0
+                && !saved.contains("koblaze_first_spine_item") && !path.empty();
+        koblazeSetSpineWindow(firstSpineItem, lastSpineItem, selectChapter ? &target : nullptr);
 #endif
         loaded = source_->markdown()
                 ? engine_->LoadDocument(stream, false, LVContainerRef(), doc_format_md)
                 : engine_->LoadDocument(LVCreateMemoryStream(), false, source_->container);
 #if __has_include(<koblaze.h>)
         koblazeSetSpineWindow(-1, -1);
+        if (target.index >= 0) {
+            windowFirst_ = firstSpineItem = target.index;
+            windowLast_ = lastSpineItem = target.index;
+        }
 #endif
         // A parsed document is rendered only after Render(); one restored
         // from the cache arrives rendered.

@@ -965,6 +965,49 @@ static void chapterNavigation(const QString &path)
     require(cold.error().isEmpty() && cold.chapterTitle() != openingChapter,
             "A valid chapter jump must clear the passage error");
     cold.updated = {};
+    // The codec sees the initial window before it resolves the anchor. A
+    // matching path should already contain the second chapter's text.
+    const auto columns = QFileInfo(path).dir().filePath("column-pairs-3.epub");
+    ReaderSession native(test::readerFonts(), test::readerPlaceholder());
+    native.prepareFonts();
+    auto source = std::make_shared<SourceLease>();
+    OpenRequest imported{ columns,
+                          columns,
+                          QSize(758, 900),
+                          {},
+                          "second%2Exhtml#point",
+                          source,
+                          localResourceFactory(columns, source) };
+    imported.positions = { [](const Engine &engine, const QString &, QString *) {
+                              return engine.position().contains("DocFragment[2]")
+                                      ? engine.position()
+                                      : QString();
+                          },
+                           [](const Engine &model, QString *) { return model.position(); },
+                           [](const QString &location) { return location.section('#', 0, 0); } };
+    QImage firstBody;
+    native.open(std::move(imported), [&](OpeningResult result) {
+        require(result.ready() && !result.nativePositionFallback
+                        && native.state().value("position").toString().contains("DocFragment[2]"),
+                "The native chapter must be loaded before resolving its exact anchor");
+        firstBody = native.image();
+        require(!firstBody.isNull(), "The imported chapter must have a rendered page");
+        loop.quit();
+    });
+    loop.exec();
+    auto other = native.retained();
+    require(bool(other), "Cannot retain the imported book");
+    auto otherSource = std::make_shared<SourceLease>();
+    OpenRequest switched{
+        path, path, QSize(758, 900), {}, {}, otherSource, localResourceFactory(path, otherSource)
+    };
+    other->open(std::move(switched), [&](OpeningResult result) {
+        require(result.ready() && other->image() == openingPage && other->image() != firstBody
+                        && other->state().value("position") == openingAnchor,
+                "A different book inherited the native chapter or the first book's image");
+        loop.quit();
+    });
+    loop.exec();
     renderingMode::setOverride(-1);
     if (previous.isNull())
         qunsetenv("KOBALT_CHAPTER_PAGES");
@@ -2534,8 +2577,14 @@ int run(int argc, char **argv)
             QStringList shown;
             boundaryCalls = 0;
             session->updated = [&] {
-                if (!session->busy())
+                if (!session->busy()) {
                     shown.append(session->state().value("position").toString());
+                    // Finish on the second turn as recordTurn does above.
+                    // Waiting for the poll can also collect a pagination
+                    // update for the same passage in Hybrid mode.
+                    if (checkBurstCompletion)
+                        checkBurstCompletion();
+                }
             };
             require(session->turn(1) && session->turn(1), "Cannot buffer a cross-chapter turn");
             finishBurst([&] { return shown.size() >= 2; });

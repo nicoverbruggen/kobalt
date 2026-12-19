@@ -8,6 +8,14 @@
 
 #define KOBLAZE 1
 
+// Blaze: an optional native chapter hint, borrowed for one LoadDocument call.
+class lString32;
+struct KoblazeSpineTarget {
+    const lString32 &path;
+    int index;
+};
+KoblazeSpineTarget *koblazeSpineTarget();
+
 /// Load the text of only the spine items from `first` to `last` of the EPUB
 /// documents that are opened after this call. Every other spine item gets an
 /// empty DocFragment, so the index of each DocFragment stays the same as in
@@ -15,7 +23,7 @@
 /// default.
 /// Experimental: to show other spine items, the host opens the document
 /// again with another window.
-void koblazeSetSpineWindow(int first, int last);
+void koblazeSetSpineWindow(int first, int last, KoblazeSpineTarget *target = nullptr);
 /// True when the spine item is loaded with its text.
 bool koblazeSpineItemLoaded(int index);
 /// True when only a window of spine items is loaded with its text.

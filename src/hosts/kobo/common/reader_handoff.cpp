@@ -28,6 +28,8 @@ void ReaderCoordinator::disposeForTransition(std::function<void()> finished, boo
 {
     recentTarget.clear();
     environment_.cancelOpeningFontWait();
+    // Release font mappings before the engine drain that precedes USB export.
+    preparedSession.reset();
     cancelPreload();
     authorization->end();
     if (run.fallbackAlert)

@@ -56,6 +56,7 @@ public:
     const char *name() const override { return "crengine"; }
 
     bool initializeFonts() override;
+    void prepareLayoutFonts() override;
     QStringList fontFaces() override;
     QVector<ReadingFont> fontCatalog() override;
 

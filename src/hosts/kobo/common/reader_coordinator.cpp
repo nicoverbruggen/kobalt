@@ -1058,6 +1058,13 @@ void ReaderCoordinator::rememberLastBook()
             {});
 }
 
+std::unique_ptr<ReaderSession> ReaderCoordinator::takePreparedSession()
+{
+    if (preparedSession)
+        return std::move(preparedSession);
+    return std::make_unique<ReaderSession>(environment_.fonts(), environment_.placeholderFamily());
+}
+
 void ReaderCoordinator::prepareReaderControls()
 {
     if (library || updating || busy || run.reader || lifecycle->blocked() || lifecycle->draining
@@ -1070,6 +1077,10 @@ void ReaderCoordinator::prepareReaderControls()
     appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
     const auto services = readerHostServices();
+    if (!preparedSession && !run.session && !preload.session) {
+        preparedSession = takePreparedSession();
+        preparedSession->prepareFonts();
+    }
     if (!preparedPage)
         preparedPage = std::make_unique<NickelPage>();
     reader::prepareControls(preparedControls, services.display, services.hardware,
@@ -1154,8 +1165,7 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
     const auto size = environment_.interface()->readingViewport(screen, preferences);
     // Kobalt's memory share counts from before the prepared book.
     markMemoryBase();
-    preload.session =
-            std::make_unique<ReaderSession>(environment_.fonts(), environment_.placeholderFamily());
+    preload.session = takePreparedSession();
     preload.lease = std::make_shared<SourceLease>();
     preload.started.start();
     diagnostic("book-preload-start");
@@ -1337,6 +1347,7 @@ void ReaderCoordinator::openLibrary()
     }
     // Drop any speculative or retained document before the Library can
     // change its position or reopen the same book with a different layout.
+    preparedSession.reset();
     cancelPreload();
     authorization->end();
     run.session.reset();

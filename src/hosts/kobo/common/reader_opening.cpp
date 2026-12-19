@@ -147,25 +147,43 @@ void ReaderCoordinator::showLoading(QJsonObject preferences, bool splash)
     run.openingStep("controls");
     connect(run.loading->window(), &QDialog::rejected, this, [this] { cancelOpening(); });
     const auto epoch = generation;
-    run.loading->afterFirstPaint([this, epoch, preferences, splash] {
-        if (epoch == generation && busy && run.opening && run.loading)
-            afterLoadingPaint(preferences, splash);
+    run.loading->afterFirstPaint([this, epoch] {
+        if (epoch != generation || !busy || !run.loading)
+            return;
+        const auto elapsed = double(run.openingTimer.elapsed());
+        run.openingTimings["first_frame_ms"] = elapsed;
+        run.openingTimings["loading_frame_ms"] = elapsed;
+        diagnostic("opening-first-frame", { { "elapsed_ms", elapsed } });
     });
-    run.loading->window()->show();
-    run.loading->window()->raise();
+    // Leave Nickel's opener before touching its database. Showing a modal
+    // window can synchronously wait for a screen update on Kobo. Give the
+    // worker the authorized source before that wait.
+    qt::invoke(
+            this,
+            [this, epoch, preferences, splash] {
+                if (epoch != generation || !busy || !run.opening || !run.loading)
+                    return;
+                if (lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended()
+                    || !run.loading->window()) {
+                    cancelOpening();
+                    return;
+                }
+                startLoading(preferences, splash);
+                if (epoch == generation && busy && run.opening && run.loading
+                    && run.loading->window()) {
+                    run.loading->window()->show();
+                    run.loading->window()->raise();
+                }
+            },
+            Qt::QueuedConnection);
 }
 
 // Keep the first frame in place on a retained book until controls are needed.
 static constexpr int preparedLoadingDelay = 600;
 
-void ReaderCoordinator::afterLoadingPaint(QJsonObject preferences, bool splash)
+void ReaderCoordinator::startLoading(QJsonObject preferences, bool splash)
 {
-    const auto elapsed = double(run.openingTimer.elapsed());
-    run.openingTimings["first_frame_ms"] = elapsed;
-    run.openingTimings["loading_frame_ms"] = elapsed;
-    diagnostic("opening-first-frame", { { "elapsed_ms", elapsed } });
-    run.openingStep("after-paint");
-    // Keep Nickel's database checks and session writes behind the first paint.
+    run.openingStep("start-loading");
     QString nextIdentity, nextPath;
     const auto route = readerBookCandidateRoute(run.opening->volume(), &nextIdentity, &nextPath);
     run.openingTimings["candidate_ms"] = double(run.openingTimer.elapsed());
@@ -293,7 +311,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
                                        bool retry)
 {
     // Nickel initializes its own database and imports books during startup.
-    // Wait until a reading request, with the loading view already painted,
+    // Wait until a reading request, after Nickel returns from its opener,
     // before opening our database or importing the profile's saved files.
     if (!profilePrepared) {
         if (!storage::tryStartWriterThread()) {
@@ -416,7 +434,10 @@ void ReaderCoordinator::ReadingRun::updateOpening(kobalt::OpeningStage stage, in
     openingStage = stage;
     openingPercent = percent;
     progressPainted = now;
-    loading->showProgress(kobalt::openingProgressPercent(stage, percent, now));
+    // A progress repaint can hold the next E Ink update for hundreds of
+    // milliseconds. Leave the first refresh for the page on short openings.
+    if (now >= 1000)
+        loading->showProgress(kobalt::openingProgressPercent(stage, percent, now));
 }
 
 void ReaderCoordinator::hideLoading()
@@ -469,6 +490,10 @@ void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback stat
         const std::shared_ptr<kobalt::NativeOpening> retained(std::move(fallback));
         busy = true;
         watch();
+        if (!run.loading->window()->isVisible()) {
+            run.loading->window()->show();
+            run.loading->window()->raise();
+        }
         run.loading->showFallback(state, readerBrandName(readerBrand()));
         run.fallbackAlert = run.loading->window();
         kobalt::bindReaderFallback(
@@ -603,8 +628,7 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
         saved.remove("finished_position");
     }
     if (!run.session)
-        run.session = std::make_unique<kobalt::ReaderSession>(environment_.fonts(),
-                                                              environment_.placeholderFamily());
+        run.session = takePreparedSession();
     const auto originalAppearance = saved;
     QJsonObject temporaryAppearance;
 #if defined(KOBALT_BENCHMARK_API) || defined(KOBALT_SCENARIO_PLAYER)

@@ -64,6 +64,10 @@ public:
     virtual const char *name() const = 0;
 
     virtual bool initializeFonts() = 0;
+
+    // Prime the book-independent font data needed to identify a layout.
+    virtual void prepareLayoutFonts() { fontCatalog(); }
+
     virtual QStringList fontFaces() = 0;
     virtual QVector<ReadingFont> fontCatalog() = 0;
     virtual const EngineFontInputs &fontInputs() const = 0;

@@ -231,6 +231,8 @@ private:
     bool dictionariesPrepared = false;
     QString dictionariesToPrepare() const;
     std::shared_ptr<kobalt::reader::PreparedControls> preparedControls;
+    std::unique_ptr<ReaderSession> preparedSession;
+    std::unique_ptr<ReaderSession> takePreparedSession();
     // Shown by the next reader: a saved-data reset, or a benchmark result that
     // no reader was open to show.
     kobalt::ReaderNotice pendingNotice;
@@ -269,7 +271,7 @@ private:
     void retryOpeningWorker(const char *worker, std::function<void()> retry);
     bool configureLoading(QJsonObject &preferences);
     void showLoading(QJsonObject preferences, bool splash);
-    void afterLoadingPaint(QJsonObject preferences, bool splash);
+    void startLoading(QJsonObject preferences, bool splash);
     void missingAssets(bool assetsReady);
     void load(const QJsonObject &globalPreferences, const BookProvider &provider,
               std::shared_ptr<InspectedSource> inspected);

@@ -143,6 +143,8 @@ class ReaderSession : public QObject
 {
 public:
     ReaderSession(EngineFontInputs fonts, QString placeholderFamily);
+    // Queue discovery on the same worker that will open the first document.
+    void prepareFonts();
 
     const EngineFontInputs &fontInputs() const { return fonts_; }
 

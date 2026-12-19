@@ -2891,7 +2891,10 @@ QString chapterImage(ReaderSource &source, ldomNode *node)
         }
     }
     QString image;
-    if (!bytes.isEmpty()) {
+    // Most short chapters contain text only. Keep the XML path for wide
+    // encodings and entities that can supply markup.
+    if (bytes.contains("img") || bytes.contains("image") || bytes.contains(char(0))
+        || bytes.contains("<!ENTITY")) {
         QXmlStreamReader xml(bytes);
         bool body = false;
         while (!xml.atEnd()) {

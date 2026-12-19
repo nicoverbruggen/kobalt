@@ -92,7 +92,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
   - Find Hide labels in tabs in Nitpicks at the end of Theming. It hides the bottom tab labels and centers their icons while retaining their size and accessible names.
   - Text size is in the same section and on the Display tab. Both rows show the size in effect and open the same dialog. Screen zoom and book text keep their size.
     - The dialog sets the interface text size from 100% to 125% in steps of 5%, with a preview of two rows at the chosen size. Apply saves it. Cancel or a tap outside keeps the size.
-    - Icons in cells and the header and footer text follow the size in effect, from the platform or from a choice. Icons reach 110% at 125%. The strips keep their height, so the book keeps its layout.
+    - Icons in cells grow to 110% at 125% text size. The reading page and preview keep the header and footer sizes you chose in [Header and footer](interface.md#header-and-footer).
     - The platform's size is 125% with Kobo Large Print or a larger system text size on desktop and Android, and 100% otherwise. The dialog says so in a line below its slider. The size follows the platform until the reader applies a different one. A size chosen in Settings then overrides the platform's and stays when the platform's size changes.
     - Apply saves Settings and rebuilds the menus and panels at the new size. Settings keeps the Text size row in view, and the screen flashes once. Your reading position stays the same.
     - If the reader is busy, Settings stays open at the current size until the reader is ready. If you tap in Settings or press a key there while you wait, the new size takes effect when you close Settings.

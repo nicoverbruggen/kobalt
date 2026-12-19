@@ -17,6 +17,7 @@
 #include "ui/style/widget_theme.h"
 #include <QDir>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QTest>
 #include <QtMath>
 
@@ -364,6 +365,40 @@ void ReaderUiTests::readingStripChangesLeaveBodyUnpainted()
                                           page.bottomHeight()));
         else
             QVERIFY(page.stripSnapshot(true).isNull());
+    }
+}
+
+// The page and the slot preview keep independent strip sizes at every interface text size.
+void ReaderUiTests::stripSizesIgnoreInterfaceText()
+{
+    using namespace headerfooter;
+    const auto restore = qScopeGuard([ppi = ui::density(), percent = ui::interfaceTextSize()] {
+        ui::setDensity(ppi);
+        ui::setInterfaceTextSize(percent);
+    });
+    for (int ppi : { 300, 212 }) {
+        ui::setDensity(ppi);
+        ui::setInterfaceTextSize(100);
+        ReadingPage page(nullptr, [] { });
+        page.slotContents[0].text = "09:04";
+        page.slotContents[5].text = "42%";
+        reader::SlotMap preview(nullptr, false);
+        preview.resize(ui::px(900), preview.sizeHint().height());
+        preview.show();
+        for (int size = smallSize; size <= maximumSize; ++size) {
+            page.chrome.headerSize = size;
+            page.chrome.footerSize = maximumSize + smallSize - size;
+            preview.setSlots(page.chrome, page.slotContents);
+            const auto sample = preview.grab().toImage();
+            for (int percent = 105; percent <= ui::maximumInterfaceTextSize; percent += 5) {
+                ui::setInterfaceTextSize(percent);
+                QCOMPARE(page.headerTextPixels(), ui::px(page.chrome.headerSize));
+                QCOMPARE(page.footerTextPixels(), ui::px(page.chrome.footerSize));
+                preview.setSlots(page.chrome, page.slotContents);
+                QCOMPARE(preview.grab().toImage(), sample);
+            }
+            ui::setInterfaceTextSize(100);
+        }
     }
 }
 

@@ -126,6 +126,7 @@ private slots:
     void pagePaintsPaperAroundBody();
     void readingStripChangesLeaveBodyUnpainted_data();
     void readingStripChangesLeaveBodyUnpainted();
+    void stripSizesIgnoreInterfaceText();
     void chapterPageSurvivesLongTitles_data();
     void chapterPageSurvivesLongTitles();
     void connectionsBusyState();

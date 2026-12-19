@@ -305,9 +305,8 @@ inline int textPixels(int size, bool footer)
 {
     const int design =
             size + (footer ? defaultFooterText.design() - defaultHeaderText.design() : 0);
-    // The strip text follows the interface text size in effect. The strip
-    // keeps its height, so the page keeps its layout.
-    return textPx(design);
+    // The reader chooses each strip's text size. Only screen density scales it.
+    return px(design);
 }
 
 inline int stripDesignHeight(int size)

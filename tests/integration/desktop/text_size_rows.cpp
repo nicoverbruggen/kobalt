@@ -114,7 +114,7 @@ void DesktopTests::liveTextSizeRows()
     QCOMPARE(opened.count(), 1);
 }
 
-// Header and footer text at 125% fits its strip, from a larger system size or a chosen size.
+// The header and footer keep their sizes when the system or Settings enlarges interface text.
 void DesktopTests::liveTextSizeStripsFit_data()
 {
     QTest::addColumn<bool>("chosen");
@@ -148,8 +148,10 @@ void DesktopTests::liveTextSizeStripsFit()
     fixture.window.openBook(book);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
-    const int stripText = fixture.state().value("header_text_pixels").toInt();
-    const int topHeight = static_cast<ReadingPage *>(fixture.widget("readingPage"))->topHeight();
+    const auto *before = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(before);
+    const int headerText = before->headerTextPixels(), footerText = before->footerTextPixels();
+    const int topHeight = before->topHeight(), bottomHeight = before->bottomHeight();
     if (chosen) {
         QVERIFY(openTextSizeOption(fixture));
         QVERIFY(chooseTextSize(fixture, 125));
@@ -166,9 +168,10 @@ void DesktopTests::liveTextSizeStripsFit()
     }
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     QVERIFY(page);
-    QCOMPARE(page->headerTextPixels(), qRound(stripText * 1.25));
-    // The strips keep their height; only their text grows.
+    QCOMPARE(page->headerTextPixels(), headerText);
+    QCOMPARE(page->footerTextPixels(), footerText);
     QCOMPARE(page->topHeight(), topHeight);
+    QCOMPARE(page->bottomHeight(), bottomHeight);
     if (largest) {
         QVERIFY(page->chrome.progressBar);
         QTRY_VERIFY(!page->shownTicks().isEmpty());
@@ -176,10 +179,10 @@ void DesktopTests::liveTextSizeStripsFit()
     QVERIFY(page->headerTextRect().height() > 0 && page->footerTextRect().height() > 0);
     QVERIFY2(ui::interfaceLineHeight(ui::headerFooterFont(page->headerTextPixels()))
                      <= page->headerTextRect().height(),
-             "125% header text is taller than its strip");
+             "Header text is taller than its strip");
     QVERIFY2(ui::interfaceLineHeight(ui::headerFooterFont(page->footerTextPixels()))
                      <= page->footerTextRect().height(),
-             "125% footer text is taller than its strip");
+             "Footer text is taller than its strip");
 }
 
 void DesktopTests::liveTextSizeLegacyOption_data()

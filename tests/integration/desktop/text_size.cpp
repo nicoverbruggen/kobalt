@@ -54,7 +54,8 @@ void DesktopTests::liveTextSize()
     QCOMPARE(ui::textScale(), 1.0);
     QCOMPARE(fixture.state().value("position"), position);
     const auto fontSize = fixture.state().value("font_pixels");
-    const int stripText = fixture.state().value("header_text_pixels").toInt();
+    const auto headerText = fixture.state().value("header_text_pixels");
+    const auto footerText = fixture.state().value("footer_text_pixels");
     const int standardIcon = ui::iconPx(100);
     const auto openNitpicks = [&] {
         return fixture.press("readingPage") && fixture.press("readingMenuSettings")
@@ -94,7 +95,8 @@ void DesktopTests::liveTextSize()
     QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(115));
     QCOMPARE(clockText(), qRound(standardClock * 1.15));
     QCOMPARE(fixture.state().value("position"), position);
-    QCOMPARE(fixture.state().value("header_text_pixels").toInt(), qRound(stripText * 1.15));
+    QCOMPARE(fixture.state().value("header_text_pixels"), headerText);
+    QCOMPARE(fixture.state().value("footer_text_pixels"), footerText);
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     QVERIFY(ui::dividerColor(fixture.window.readerWindow()) != divider);
@@ -104,7 +106,8 @@ void DesktopTests::liveTextSize()
     QCOMPARE(ui::iconPx(100), qRound(standardIcon * 1.06));
     QCOMPARE(ui::dividerColor(fixture.window.readerWindow()), softer);
     QCOMPARE(fixture.state().value("font_pixels"), fontSize);
-    QCOMPARE(fixture.state().value("header_text_pixels").toInt(), qRound(stripText * 1.15));
+    QCOMPARE(fixture.state().value("header_text_pixels"), headerText);
+    QCOMPARE(fixture.state().value("footer_text_pixels"), footerText);
     QCOMPARE(fixture.state().value("position"), position);
     QCOMPARE(opened.count(), 3);
     // A larger platform size is only the default: the chosen size stays.
@@ -112,7 +115,8 @@ void DesktopTests::liveTextSize()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 4, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QCOMPARE(ui::textScale(), 1.15);
-    QCOMPARE(fixture.state().value("header_text_pixels").toInt(), qRound(stripText * 1.15));
+    QCOMPARE(fixture.state().value("header_text_pixels"), headerText);
+    QCOMPARE(fixture.state().value("footer_text_pixels"), footerText);
     QVERIFY(openNitpicks());
     // The chosen size stays, and the row shows it.
     QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(115));

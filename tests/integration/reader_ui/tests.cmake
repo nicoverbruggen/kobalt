@@ -79,6 +79,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         chapterCountRepaint
         pagePaintsPaperAroundBody
         readingStripChangesLeaveBodyUnpainted
+        stripSizesIgnoreInterfaceText
         landscapeStatsReturnKeepsDestination
         landscapeStatsReturnFitsTabLabels
         navigationPressKeepsDamageInItsTab

@@ -54,7 +54,7 @@ QHash<QString, NativeBook> nativeBooks;
 
 struct MenuCallbacks
 {
-    QElapsedTimer press;
+    QElapsedTimer press = noOpeningPress();
     std::function<bool()> ready, defaultReader;
     const BookProviders *providers = &BookProviders::builtIn();
 };
@@ -283,16 +283,22 @@ void chooseKobaltForOpening(const QString &identity, LibraryOpening opening)
     pendingChoice = std::make_unique<OpeningChoice>(OpeningChoice{ identity, true, opening });
 }
 
+QElapsedTimer takeOpeningPress()
+{
+    const auto press = menuCallbacks().press;
+    menuCallbacks().press.invalidate();
+    return press.isValid() && !press.hasExpired(1000) ? press : noOpeningPress();
+}
+
 bool readerChoice(const void *volume, bool preferred, LibraryOpening *opening)
 {
     auto choice = std::move(pendingChoice);
-    const auto press = menuCallbacks().press;
-    menuCallbacks().press.invalidate();
+    const auto press = takeOpeningPress();
     const bool matches = choice && choice->identity == bookIdentity(volume);
     if (opening) {
         *opening = matches ? choice->opening : LibraryOpening{};
         // A later automatic open must not inherit an old gesture.
-        if (press.isValid() && !press.hasExpired(1000))
+        if (!opening->press.isValid())
             opening->press = press;
     }
     if (!matches)

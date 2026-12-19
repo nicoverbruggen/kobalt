@@ -450,15 +450,15 @@ void ReaderSession::BookOpeningPipeline::requestPagination(bool navigate)
 
 void ReaderSession::BookOpeningPipeline::pauseHybridTurnPreparation(bool paused)
 {
-    if (paused) {
-        auto allowed = HybridTurnPreparation::Allowed;
-        background_->hybridTurn.compare_exchange_strong(allowed, HybridTurnPreparation::Paused,
-                                                        std::memory_order_relaxed);
-    } else if (background_->hybridTurn.exchange(HybridTurnPreparation::Allowed,
-                                                std::memory_order_relaxed)
-               == HybridTurnPreparation::Deferred) {
+    if (paused == pausedForExit_)
+        return;
+    pausedForExit_ = paused;
+    // Invalidate queued scans and retries as well as a running layout. A
+    // cancelled exit starts a fresh generation for the same reading position.
+    if (paused)
+        ++background_->paginationGeneration;
+    else
         resumeIdleWork(0, session.scheduler.revision());
-    }
 }
 
 void ReaderSession::readerPresented()
@@ -475,7 +475,7 @@ void ReaderSession::BookOpeningPipeline::resumeIdleWork(int direction, quint64 j
         || !session.scheduler.current(job) || !session.frame.error.isEmpty())
         return;
     session.loadImages();
-    if (session.waitingForFirstPaint || session.loadingImage || session.preview_
+    if (pausedForExit_ || session.waitingForFirstPaint || session.loadingImage || session.preview_
         || !session.openingResult_.ready())
         return;
     const auto engine = session.scheduler.engine();
@@ -830,29 +830,15 @@ void ReaderSession::BookOpeningPipeline::refinePageEstimate(
             // The turn that shows the whole book would draw its page and
             // find its place in the contents. Idle time does that now, in
             // steps that stop when other work waits. The turn does the rest.
-            // Only restart if the engine actually saw the pause. Keep this attempt
-            // stopped if the GUI has already resumed and queued its replacement.
-            bool paused = false;
-            const auto prepareWanted = [&] {
-                if (!paused) {
-                    auto state = background->hybridTurn.load(std::memory_order_relaxed);
-                    if (state == HybridTurnPreparation::Paused)
-                        paused = background->hybridTurn.compare_exchange_strong(
-                                state, HybridTurnPreparation::Deferred, std::memory_order_relaxed);
-                    paused = paused || state == HybridTurnPreparation::Deferred;
-                }
-                return !paused && wanted();
-            };
-            if (prepareWanted()) {
-                BackgroundDiagnostic diagnostic("Whole-book turn", *engine, prepareWanted);
-                EngineSlowdownScope slowdown(true, [&] { return !prepareWanted(); });
+            if (wanted()) {
+                BackgroundDiagnostic diagnostic("Whole-book turn", *engine, wanted);
+                EngineSlowdownScope slowdown(true, [&] { return !wanted(); });
                 engineActivity().checkpoint();
-                engine->prepareFullDocumentTurn(prepareWanted);
+                engine->prepareFullDocumentTurn(wanted);
             }
             // Closing before the next turn also releases the completed
             // layout. Give it the same idle save as an adopted book.
-            if (!paused)
-                saveCache();
+            saveCache();
             return;
         }
     }

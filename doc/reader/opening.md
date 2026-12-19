@@ -37,7 +37,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - Direct loading does not turn it into a sideloaded book.
   - If the device cannot start the profile worker or the worker that reads from Nickel, Kobalt tries again once after half a second. If both attempts fail, the reader can go back or open the book in Nickel. Kobalt does not mark the book as incompatible.
 
-- In Nickel on Kobo and Tolino, Kobalt starts opening the book immediately. It skips the loading screen once the first page is ready for presentation.
+- In Nickel on Kobo and Tolino, Kobalt starts opening the book immediately. The loading screen can still appear during a wait for sync or annotations before Kobalt shows the first page.
   - Hybrid and Fast show the centered Kobalt logo and Cancel only if loading takes more than one second from the tap. If Kobalt has started page layout or first-page rendering, it waits until 1.35 seconds from the tap. For an opening without a recent tap, the delay starts when Nickel hands over the request.
   - Accurate shows the progress screen if loading takes more than 700 ms from the handoff. Kobalt builds its controls just before showing them.
   - Cancel stops the engine at its next safe point during chapter parsing or layout. You can select another book without waiting for the rest of the chapter.
@@ -88,6 +88,8 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - If an ordinary close is still waiting after seven seconds, the reader offers Keep reading or Retry save and close. When Kobalt has already saved the place in the book and only Nickel's records wait, it also offers Close without waiting.
   - That closes the book at once. Kobo’s reading time and progress or Tolino’s built-in reader progress might still be waiting to update.
 - Nickel's database can stay busy for a while after a restart or a USB connection, which is when this wait is most likely. An outstanding write can still finish.
+- An exit request pauses background pagination, including a queued whole-book layout. Choosing Keep reading resumes the work at the current position.
+
 - Choosing Keep reading prevents a late reply from closing the book. On Kobo it also cancels the request to go Home, so a later exit from the reading menu returns to the previous screen. Going to sleep during an ordinary close also cancels the close request. The pending save can finish in the background, and the reader accepts page turns on wake.
 - If the reading-time save fails, Kobalt asks the platform to retry once the reader is awake. On Kobo, Nickel keeps the unsaved time for the next progress write so a database write cannot interrupt a page turn.
   - You can turn pages throughout. If the retry fails, Kobalt offers Retry save and Keep reading on the current page. When Kobalt saves a different position from the resumed reading session, it dismisses the old warning.
@@ -110,7 +112,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 
 - After Nickel starts, Kobalt prepares the last book on the engine worker while Home is visible.
   - It prepares only plain EPUBs still on the device. Books opened through an experimental native provider skip preloading and the parsed-book disk cache. The worker can restore the parsed book from disk. A tap during preparation cancels it. Once preparation finishes, Kobalt keeps the parsed document in memory, as it does after a normal close.
-  - Tapping a book that Kobalt has already prepared skips the cover lookup. This also applies when reopening the book kept after a normal close. Kobalt checks authorization, opens a fresh source through Nickel and reads the current progress and settings before it binds the book to the reader window.
+  - Prepared and retained books use the same cover setting as other books in Accurate mode. Hybrid and Fast skip the lookup. Kobalt checks authorization, opens a fresh source through Nickel and reads the current progress and settings before it binds the book to the reader window.
   - The `book-preload-start`, `book-preload-end` and `book-preload-cancelled` events record the background preparation.
 
 - On Kobo, Kobalt saves the parsed document and pages of a book opened through Nickel in `.adds/kobalt/userdata/.cache/` when using Hybrid or Accurate mode. Once the whole book is ready, Kobalt can start saving it while you read the chapter.

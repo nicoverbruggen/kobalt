@@ -69,6 +69,16 @@ public:
     // The content stays hidden until its owner shows it. Returns false for
     // content that is not a child of the page.
     bool place(QWidget *content);
+    // Keep Nickel on this page while a parked reader changes books. The
+    // page owns the hidden widget until the next place() or a stack clear.
+    bool holdForSwitch();
+
+    // On cancellation, move the reset reader off the page Nickel will delete.
+    std::unique_ptr<NickelPage> parkHeldReader();
+
+    QWidget *heldPage() const { return heldFrame ? page.data() : nullptr; }
+
+    void reveal();
     // Takes the content out and removes the page from Nickel's stack. Nickel
     // calls `disappearing` and `leaving`, deletes the page, and shows its
     // view underneath again.
@@ -82,6 +92,7 @@ public:
 private:
     QPointer<QWidget> pending;
     QPointer<QWidget> page, content_;
+    QPointer<QWidget> heldFrame, heldReader;
     // The content of an opened page, for Nickel's removal of that page.
     std::shared_ptr<QPointer<QWidget>> placed;
     QPointer<PageController> controller;

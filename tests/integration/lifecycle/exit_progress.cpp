@@ -319,7 +319,7 @@ void ReaderLifecycleTests::retryFailedSaveAfterWake()
 void ReaderLifecycleTests::hybridTurnPreparationDuringExit_data()
 {
     QTest::addColumn<QString>("exit");
-    for (const auto *exit : { "reading", "closed", "cancelled", "sleep", "failed" })
+    for (const auto *exit : { "reading", "closed", "cancelled", "sleep", "failed", "layout" })
         QTest::newRow(exit) << QString::fromLatin1(exit);
 }
 
@@ -339,7 +339,7 @@ void ReaderLifecycleTests::hybridTurnPreparationDuringExit()
     QVERIFY(book.isValid());
     QVERIFY(test::writeBook(book.path(), "songs.epub", test::songbook(200)));
     const auto paths = testPaths();
-    bool syncing = exit == "cancelled" || exit == "sleep";
+    bool syncing = exit == "cancelled" || exit == "sleep" || exit == "layout";
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
@@ -364,14 +364,14 @@ void ReaderLifecycleTests::hybridTurnPreparationDuringExit()
     const auto prep = std::make_shared<Preparation>();
     initializeDiagnostics(paths.directory + "/diagnostics", false);
     pauseDiagnostics(false);
-    setDiagnosticObserver([prep, syncing](const QJsonObject &event) {
+    setDiagnosticObserver([prep, syncing, exit](const QJsonObject &event) {
         const auto work = event.value("work").toString();
         const auto name = event.value("event").toString();
         // Interrupt the opening estimate with the explicit pagination request.
         if (syncing && work == "Page estimates" && name == "engine-work-start"
             && !prep->estimating.exchange(true) && !prep->paginationRequested.tryAcquire(1, 20000))
             prep->gateTimedOut = true;
-        if (work != "Whole-book turn")
+        if (work != (exit == "layout" ? "Full document" : "Whole-book turn"))
             return;
         if (name == "engine-work-start") {
             if (++prep->starts == 1 && !prep->release.tryAcquire(1, 20000))

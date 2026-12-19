@@ -106,6 +106,8 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening, LibraryOpening
     run.openingTimer = openingStarted;
     run.openingTimings = qt::object({ { "handoff_ms", double(openingStarted.elapsed()) } });
     const auto preferences = run.prepareLoading(environment_);
+    connect(run.loading->window(), &QDialog::rejected, this, [this] { cancelOpening(); });
+    run.openingInput = new OpeningInput(run.loading->window());
     const auto epoch = generation;
     const QPointer<ReaderCoordinator> guard(this);
     environment_.whenOpeningFontsReady([guard, epoch, preferences] {
@@ -172,7 +174,6 @@ void ReaderCoordinator::showLoading(QJsonObject preferences)
     ui::setInterfaceAddedWeight(preferences.value("ui_added_weight").toInt());
     run.startProgress();
     run.openingStep("surface");
-    connect(run.loading->window(), &QDialog::rejected, this, [this] { cancelOpening(); });
     const auto epoch = generation;
     run.loading->afterFirstPaint([this, epoch] {
         if (epoch != generation || !busy || !run.loading)
@@ -185,12 +186,11 @@ void ReaderCoordinator::showLoading(QJsonObject preferences)
     // A loading paint can block Nickel on the display driver even after the
     // worker has finished. Only expose the dialog while loading is pending.
     auto *dialog = run.loading->window();
-    run.openingInput = new OpeningInput(dialog);
     auto *delay = new QTimer(dialog);
     delay->setTimerType(Qt::PreciseTimer);
     delay->setSingleShot(true);
     connect(delay, &QTimer::timeout, this, [this, epoch, preferences, delay] {
-        if (epoch != generation || !busy || !run.loading || !run.opening || lifecycle->blocked()
+        if (epoch != generation || !busy || !run.loading || lifecycle->blocked()
             || lifecycle->draining || NativeLifecycle::suspended())
             return;
         const int remaining = run.loadingDelay();
@@ -483,6 +483,8 @@ void ReaderCoordinator::ReadingRun::updateOpening(kobalt::OpeningStage stage, in
 
 void ReaderCoordinator::hideLoading()
 {
+    if (!run.reader && readerPage && readerPage->heldPage())
+        releaseReaderPage();
     if (run.openingInput)
         qApp->removeEventFilter(run.openingInput);
     if (run.loading) {

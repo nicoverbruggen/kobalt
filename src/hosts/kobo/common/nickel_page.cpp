@@ -3,6 +3,7 @@
 #include "native_symbol.h"
 #include "support/diagnostics.h"
 #include <QCoreApplication>
+#include <QLabel>
 #include <QObject>
 #include <QVariant>
 #include <QStackedLayout>
@@ -249,6 +250,47 @@ bool NickelPage::place(QWidget *content)
     content->hide();
     page->layout()->addWidget(content);
     return true;
+}
+
+bool NickelPage::holdForSwitch()
+{
+    if (!shown() || !placed || !content() || heldFrame)
+        return false;
+    const auto frame = content_->grab();
+    if (frame.isNull())
+        return false;
+    content_->hide();
+    page->layout()->removeWidget(content_);
+    heldReader = content_;
+    content_.clear();
+    placed->clear();
+    auto *cover = new QLabel(page);
+    cover->setObjectName("recentBookFrame");
+    cover->setGeometry(page->rect());
+    cover->setPixmap(frame);
+    cover->show();
+    heldFrame = cover;
+    return true;
+}
+
+std::unique_ptr<NickelPage> NickelPage::parkHeldReader()
+{
+    if (!shown() || !heldPage() || content_ || !heldReader || !heldReader->isHidden()
+        || heldReader->parentWidget() != page)
+        return {};
+    auto next = std::make_unique<NickelPage>();
+    auto *host = next->prepare();
+    if (!host)
+        return {};
+    heldReader->setParent(host);
+    heldReader.clear();
+    return next;
+}
+
+void NickelPage::reveal()
+{
+    heldReader.clear();
+    delete heldFrame.data();
 }
 
 void NickelPage::pop()

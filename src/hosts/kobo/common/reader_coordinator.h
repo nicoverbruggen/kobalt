@@ -124,6 +124,7 @@ private:
     // Nickel then lays its own views and dialogs over the book.
     std::unique_ptr<nickel::NickelPage> readerPage;
     std::unique_ptr<nickel::NickelPage> preparedPage;
+    QWidget *openReaderPage();
     void presentReader(QWidget *reader);
     // Takes the reader out of its page, so that only Kobalt deletes it, and
     // pops the page. Nickel shows its view under the page again.
@@ -239,6 +240,7 @@ private:
     void finishRecentOpening();
     storage::RecordWriter recentWriter{ storage::RecordWriter::Delivery::All };
     QString recentTarget;
+    QElapsedTimer recentTap;
     QPointer<QObject> recentAction;
     HomeNavigation homeNavigation;
     void finishHomeNavigation();

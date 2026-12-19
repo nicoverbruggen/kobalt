@@ -28,6 +28,16 @@ void rememberNativeBook(const QString &identity, const QString &path, bool prote
 void configureBookMenu(std::function<bool()> available, std::function<bool()> preferred,
                        const BookProviders &providers = BookProviders::builtIn());
 
+// Qt 5.2 can report a default-constructed timer as valid.
+inline QElapsedTimer noOpeningPress()
+{
+    QElapsedTimer timer;
+    timer.invalidate();
+    return timer;
+}
+
+QElapsedTimer takeOpeningPress();
+
 // Nickel can authorize a book asynchronously. Carry the Library destination
 // and optional passage only with the one choice for that exact volume.
 struct LibraryOpening
@@ -35,7 +45,7 @@ struct LibraryOpening
     bool fromLibrary = false;
     QString passage{};
     QString fingerprint{};
-    QElapsedTimer press{};
+    QElapsedTimer press = noOpeningPress();
 };
 
 void chooseKobaltForOpening(const QString &identity, LibraryOpening opening = {});

@@ -340,6 +340,57 @@ void reuseOnNextPage()
     delete reader.data();
 }
 
+// Switching books keeps the same stack page through the save and open.
+void switchInPlace()
+{
+    auto *nickel = MainWindowController::sharedInstance();
+    for (const QString action : { "reuse", "rebuild", "cancel", "discard", "clear" }) {
+        NickelPage page;
+        QPointer<QWidget> host = page.open({});
+        QPointer<QWidget> reader = new QWidget(host);
+        check(page.place(reader), "place the first reader");
+        reader->show();
+        check(page.holdForSwitch() && !page.content() && page.heldPage() == host,
+              "the old page stays on the stack without a live book");
+        check(nickel->currentView() == host && host->findChild<QWidget *>("recentBookFrame"),
+              "the previous frame covers the switch");
+        const bool opening = action == "reuse" || action == "rebuild";
+        if (opening) {
+            if (action == "rebuild") {
+                // Changing the interface size can prevent widget reuse.
+                delete reader.data();
+                reader = new QWidget(host);
+            }
+            check(page.place(reader), "bind the next reader");
+            reader->show();
+            page.reveal();
+            check(!page.heldPage() && page.content() == reader && nickel->currentView() == host
+                          && !host->findChild<QWidget *>("recentBookFrame"),
+                  "reveal the next book without leaving the reader page");
+            page.pop();
+        } else if (action == "cancel") {
+            auto next = page.parkHeldReader();
+            check(next && reader && reader->isHidden() && reader->parentWidget() == next->prepare(),
+                  "cancel keeps the hidden reader on the next page");
+            check(!page.parkHeldReader(), "the hidden reader can only move once");
+            page.pop();
+            deliverDeletes();
+            check(!host && reader && next->open({}) == reader->parentWidget()
+                          && next->place(reader),
+                  "the next book can reuse the reader after cancelling");
+            next->pop();
+        } else if (action == "discard") {
+            page.pop();
+        } else {
+            nickel->clear();
+        }
+        deliverDeletes();
+        check(!host && bool(reader) == (opening || action == "cancel"),
+              "only the rebound reader survives a pop or stack clear");
+        delete reader.data();
+    }
+}
+
 // Content that is built inside an opened page never changes its parent.
 void openAndPlace()
 {
@@ -502,6 +553,7 @@ void runChecks(int argc, char **argv)
     check(NickelPage::available(), "the controller functions resolve");
     prepareBeforeOpen();
     reuseOnNextPage();
+    switchInPlace();
     homeAfterReaderClose();
     pushAndPop();
     clearedByNickel();

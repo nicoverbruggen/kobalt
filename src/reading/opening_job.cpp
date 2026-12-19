@@ -297,6 +297,7 @@ void openRetained(OpeningJob &job, OpeningState &state)
         state.outcome = engine->restoreSavedPosition(job.saved.value("position").toString());
     if (state.outcome.ready() && !job.cancelled()) {
         restoreHostPassage(job, state);
+        job.report(OpeningStage::Ready, 0);
         state.frame = capture(*engine, job.positions, false, job.markup, job.markupGeneration,
                               job.printed, diagnosticsActive() ? &state.captureTimes : nullptr);
         state.frame.author = engine->author();

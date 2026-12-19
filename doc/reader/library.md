@@ -22,6 +22,8 @@ The Library checks files in the background, newest first, until the row is full 
 
 On Kobo, Recent books uses the grid cover from My Books when available. For a local book, Kobalt can also use its own Library cover. If no cover is available, the panel shows the title on a plain cover.
 
+When switching between Nickel books, Kobalt finishes any save prompts and keeps the previous page visible until the next book appears. The [normal loading screen delays](opening.md) apply. Cancel during loading leaves the previous book closed. Kobalt keeps its reset controls on a hidden page for the next opening when Nickel allows it. If Nickel needs to show its own authorization prompt, Kobalt releases the page.
+
 The reader checks the selected book again before closing. If it is unavailable or the user cancels a save prompt, the current book stays open. After saving and closing, the host checks the selection once more. If the book disappeared during the save, Kobalt returns to the Library. On PocketBook, closing a book opened from Home returns to PocketBook.
 
 ## Library views

@@ -609,8 +609,9 @@ bool ReaderCoordinator::handleHomeKey(QKeyEvent *event)
         return true;
     }
     // Home also cancels a tap that is waiting for fonts before the first paint.
-    const bool opening = (run.loading && run.loading->window()
-                          && (run.loading->window()->isVisible() || (busy && run.opening)))
+    const bool opening = (readerPage && readerPage->heldPage())
+            || (run.loading && run.loading->window()
+                && (run.loading->window()->isVisible() || busy))
             || (run.fallbackAlert && run.fallbackAlert->isVisible());
     if (!homeNavigation.pending() && !readerVisible && !opening) {
         return false;
@@ -744,12 +745,6 @@ void ReaderCoordinator::watch()
         timer.start();
 }
 
-namespace {
-QWidget *openPageFor(std::unique_ptr<nickel::NickelPage> &slot,
-                     std::unique_ptr<nickel::NickelPage> prepared,
-                     std::shared_ptr<QPointer<QWidget>> content);
-} // namespace
-
 kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
 {
     run.nativeProgress->changeAvailable = [this] { checkProgressSoon(); };
@@ -776,9 +771,14 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     };
     // Push the hidden page before binding the book. Keeping the same parent
     // saves Qt from recomputing Nickel's style sheets for the entire reader.
-    auto pageContent = std::make_shared<QPointer<QWidget>>();
-    const QPointer<QWidget> host = openPageFor(readerPage, std::move(preparedPage), pageContent);
+    const QPointer<QWidget> host = openReaderPage();
     services.display.parent = host;
+    // A text-size change can leave no reusable window. Build its replacement
+    // in the held page so the following switch can park it again.
+    if (host && readerPage->heldPage() && !services.display.preparedControls)
+        reader::prepareControls(services.display.preparedControls, services.display,
+                                services.hardware, services.integrations,
+                                run.orientation->automaticAvailable(), nullptr, host);
     services.lifecycle.exitCancelled = [this] {
         homeNavigation.cancel();
         recentTarget.clear();
@@ -821,7 +821,6 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     reader->openingDiagnostics = std::move(run.openingDiagnostics);
     ignoreNativeFontScale(reader);
     if (host) {
-        *pageContent = reader;
         if (!readerPage || !readerPage->place(reader)) {
             // The page did not take the reader. It becomes a window again
             // and is shown as one, or pushed with a page of its own.
@@ -871,10 +870,12 @@ void ReaderCoordinator::showReader()
         QPointer<ReaderWindow> parked;
         if (retained && !lifecycle->blocked() && !NativeLifecycle::suspended() && run.reader
             && readerPage && readerPage->content() == run.reader) {
-            // Nickel deletes its stack page on pop. Move the hidden reader
-            // straight to the next page while both parents are still alive.
-            auto next = std::make_unique<NickelPage>();
-            if (auto controls = run.reader->park(next->prepare())) {
+            // A switch keeps this page in the stack. For a normal close,
+            // move the reader before Nickel deletes the page on pop.
+            const bool switching = !recentTarget.isEmpty() && readerPage->holdForSwitch();
+            auto next = switching ? nullptr : std::make_unique<NickelPage>();
+            auto *host = switching ? readerPage->heldPage() : next->prepare();
+            if (auto controls = run.reader->park(host)) {
                 preparedPage = std::move(next);
                 preparedControls = std::move(controls);
                 parked = run.reader;
@@ -883,7 +884,8 @@ void ReaderCoordinator::showReader()
         }
         // Do not let the visibility poll show the reader again.
         run.reader.clear();
-        releaseReaderPage();
+        if (!readerPage || !readerPage->heldPage())
+            releaseReaderPage();
         if (!retained || lifecycle->blocked() || kobalt::NativeLifecycle::suspended()) {
             // A Home press that closed this reader still goes Home.
             disposeForTransition([this] {
@@ -932,6 +934,8 @@ void ReaderCoordinator::showReader()
                     disposeForTransition([] { });
                     return;
                 }
+                if (lifecycle->blocked() || recentTarget.isEmpty())
+                    releaseReaderPage();
                 if (lifecycle->blocked() && !lifecycle->storageBlocked())
                     kobalt::engineActivity().pause(true);
                 else if (!lifecycle->blocked()) {
@@ -1284,20 +1288,19 @@ bool showAsPage(std::unique_ptr<nickel::NickelPage> &slot, QWidget *content,
 }
 } // namespace
 
-namespace {
-// Pushes the prepared page or a new one for the reader. `content`
-// receives the reader once it exists. Returns null where Nickel cannot show
-// a page, or while another page of the reader is still pushed.
-QWidget *openPageFor(std::unique_ptr<nickel::NickelPage> &slot,
-                     std::unique_ptr<nickel::NickelPage> prepared,
-                     std::shared_ptr<QPointer<QWidget>> content)
+QWidget *ReaderCoordinator::openReaderPage()
 {
-    if (slot || !nickel::NickelPage::available())
+    if (readerPage)
+        return readerPage->heldPage();
+    if (!nickel::NickelPage::available())
         return nullptr;
-    // As in showAsPage: the first appearance is the push itself.
+    // The first appearance is the push itself. A switch may have replaced
+    // the reader widget since then, so look up the current content on wake.
     auto appeared = std::make_shared<bool>(false);
-    const auto appearing = [content, appeared] {
-        const QPointer<QWidget> shown = *content;
+    const QPointer<ReaderCoordinator> guard(this);
+    const auto appearing = [guard, appeared] {
+        const QPointer<QWidget> shown =
+                guard && guard->readerPage ? guard->readerPage->content() : nullptr;
         if (!std::exchange(*appeared, true) || !shown)
             return;
         platform::requestScreenCleanup(shown);
@@ -1306,20 +1309,20 @@ QWidget *openPageFor(std::unique_ptr<nickel::NickelPage> &slot,
                 shown->update();
         });
     };
-    auto page = prepared ? std::move(prepared) : std::make_unique<nickel::NickelPage>();
+    auto page = preparedPage ? std::move(preparedPage) : std::make_unique<nickel::NickelPage>();
     QWidget *host = page->open({ appearing, {}, {} });
     if (!host)
         return nullptr;
-    slot = std::move(page);
+    readerPage = std::move(page);
     return host;
 }
-} // namespace
 
 void ReaderCoordinator::presentReader(QWidget *reader)
 {
     // A reader that was built inside its page is shown in place.
     if (readerPage && readerPage->content() == reader) {
         reader->show();
+        readerPage->reveal();
         return;
     }
     if (!showAsPage(readerPage, reader))
@@ -1328,6 +1331,15 @@ void ReaderCoordinator::presentReader(QWidget *reader)
 
 void ReaderCoordinator::releaseReaderPage()
 {
+    if (!run.reader && readerPage && readerPage->heldPage() && preparedControls) {
+        // The previous book has already released its controls. A cancelled
+        // switch can keep them just as a normal close does.
+        if (!updating && !lifecycle->blocked() && !lifecycle->draining
+            && !NativeLifecycle::suspended())
+            preparedPage = readerPage->parkHeldReader();
+        if (!preparedPage)
+            preparedControls.reset();
+    }
     readerPage.reset();
 }
 

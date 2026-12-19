@@ -245,6 +245,9 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
     reader->openRecentBook = [=](const QString &target) {
         if (!active() || drawer->checking || !drawer->offered.contains(target))
             return false;
+        guard->recentTap = takeOpeningPress();
+        if (!guard->recentTap.isValid())
+            guard->recentTap.start();
         drawer->checking = true;
         check(target, 1, {});
         return true;
@@ -255,16 +258,24 @@ void ReaderCoordinator::finishRecentOpening()
 {
     const auto target = std::exchange(recentTarget, {});
     if (target.isEmpty() || NativeLifecycle::suspended() || lifecycle->blocked()
-        || lifecycle->draining || busy || run.reader || updating)
+        || lifecycle->draining || busy || run.reader || updating) {
+        if (!busy)
+            hideLoading();
         return;
+    }
     // Keep Nickel's action alive through asynchronous authorization.
     if (recentAction)
         recentAction->deleteLater();
     // If the target vanished during the save, ask Nickel to resume the
     // previous book. Never retry after Nickel has accepted the action.
-    const LibraryOpening next{ run.libraryOpening.fromLibrary };
+    LibraryOpening next{ run.libraryOpening.fromLibrary };
+    next.press = recentTap;
     if (!openRecentVolume(target, this, recentAction, next) && !run.identity.isEmpty()
         && !lifecycle->blocked() && !NativeLifecycle::suspended())
         openRecentVolume(run.identity, this, recentAction, next);
+    // A native prompt can defer or refuse authorization. Release the old
+    // page unless begin() has taken ownership of the switch.
+    if (!busy)
+        hideLoading();
 }
 } // namespace kobalt::nickel

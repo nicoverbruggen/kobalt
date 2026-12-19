@@ -232,7 +232,7 @@ public:
     bool hasPendingTurn() const { return navigator.hasPendingTurn(); }
 
     void cancelPendingTurn();
-    // Suspend optional work for the next Hybrid turn while the reader is closing.
+    // Suspend idle pagination and turn preparation while the reader is closing.
     void pauseHybridTurnPreparation(bool paused);
     void setPaginationTiming(renderingMode::Pagination timing);
     void setEditingAppearance(bool editing);
@@ -770,7 +770,7 @@ private:
         void pauseHybridTurnPreparation(bool paused);
 
     private:
-        enum class HybridTurnPreparation { Allowed, Paused, Deferred };
+        bool pausedForExit_ = false;
         enum class Build { CachedOnly, WhenQuiet, Immediate, Deferred };
 
         struct BackgroundWork
@@ -779,7 +779,6 @@ private:
             std::atomic_bool editing{ false };
             std::atomic_bool wordsPending{ false };
             std::atomic<quint64> paginationGeneration{ 0 };
-            std::atomic<HybridTurnPreparation> hybridTurn{ HybridTurnPreparation::Allowed };
         };
 
         static bool publishPageEstimate(Engine &engine, const std::function<bool()> &wanted,

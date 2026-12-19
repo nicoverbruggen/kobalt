@@ -418,6 +418,15 @@ int main(int argc, char **argv)
             "the opening receives the start of the tap");
     require(kobalt::readerChoice(&fields, true, &selected) && !selected.press.isValid(),
             "an automatic reopening cannot reuse a previous tap");
+    kobalt::LibraryOpening recent;
+    require(!recent.press.isValid(), "a new opening has no inherited tap");
+    QApplication::sendEvent(&tile, &press);
+    recent.press = kobalt::takeOpeningPress();
+    require(recent.press.isValid() && !kobalt::takeOpeningPress().isValid(),
+            "a recent switch consumes the press before the save");
+    kobalt::chooseKobaltForOpening(identity, recent);
+    require(kobalt::readerChoice(&fields, false, &selected) && selected.press == recent.press,
+            "a recent switch includes the previous book's save time");
     kobalt::chooseKobaltForOpening(identity, passage);
     require(kobalt::readerChoice(&fields, false, &selected) && selected.fromLibrary
                     && selected.passage == passage.passage

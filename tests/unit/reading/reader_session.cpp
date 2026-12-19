@@ -2708,11 +2708,20 @@ int run(int argc, char **argv)
                                     nativeResourceFactory(path, server.serverPort(), lease),
                                     secondPositions };
         renamedRequest.syncFilename = "Original book.epub";
-        session->open(std::move(renamedRequest), [&](OpeningResult result) {
-            require(result.ready(), qPrintable(openingMessage(result)));
-            opened.quit();
-        });
+        QVector<int> retainedCapture;
+        session->open(
+                std::move(renamedRequest),
+                [&](OpeningResult result) {
+                    require(result.ready(), qPrintable(openingMessage(result)));
+                    opened.quit();
+                },
+                [&](OpeningStage stage, int percent) {
+                    if (stage == OpeningStage::Ready)
+                        retainedCapture.append(percent);
+                });
         opened.exec();
+        require(retainedCapture == QVector<int>({ 0, 100 }),
+                "A retained book must announce first-page capture before completion");
         require(session->syncFilenameDigest() == kosync::filenameDigest("Original book.epub"),
                 "A materialized archive uses its supplied original filename");
         require(!session->image().isNull() && session->spacing() == 140

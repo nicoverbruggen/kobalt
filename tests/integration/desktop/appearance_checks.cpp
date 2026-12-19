@@ -534,19 +534,24 @@ void marginPreviewTour(Fixture &fixture, const std::function<bool(const QString 
     QVERIFY(slider);
     const int restored = slider->value();
     const int y = slider->height() / 2;
-    QVERIFY(fixture.holdDrag(slider, { slider->width() / 2, y }, { slider->width() * 3 / 4, y },
-                             [&] {
-                                 return slider->value() != restored && slider->value() % 12 == 0
-                                         && fixture.visible("appearancePreview") == fits
-                                         && !fixture.state().value("preview_busy").toBool();
-                             }));
+    QVERIFY(fixture.holdDrag(
+            slider, { slider->width() / 2, y }, { slider->width() * 3 / 4, y }, [&] {
+                return slider->value() != restored && slider->value() % marginDragStep == 0
+                        && fixture.visible("appearancePreview") == fits
+                        && !fixture.state().value("preview_busy").toBool();
+            }));
     QVERIFY(waitForPreview());
-    // Return in one edit even on a wide screen with many button steps.
+    // A click snaps to a drag stop. Use the finer button steps for the remainder.
+    const int stop = restored - restored % marginDragStep;
     const int inset = ui::metrics::control::sliderInset;
-    const int x =
-            inset + qRound(double(slider->width() - 2 * inset) * restored / slider->maximum());
+    const int x = inset + qRound(double(slider->width() - 2 * inset) * stop / slider->maximum());
     QVERIFY(fixture.click(slider, { x, y }));
     QVERIFY(waitForPreview());
+    QCOMPARE(slider->value(), stop);
+    for (int value = stop; value < restored; value += slider->singleStep()) {
+        QVERIFY(fixture.press("appearanceWider"));
+        QVERIFY(waitForPreview());
+    }
     QCOMPARE(slider->value(), restored);
     for (int step = 0; step < 4; ++step) {
         QVERIFY(fixture.press("verticalMarginsMore"));

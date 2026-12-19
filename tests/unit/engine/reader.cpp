@@ -4,6 +4,7 @@
 #include "engine_fixtures.h"
 #include "reader_source_index_probe.h"
 #include "support/qt_compat.h"
+#include "support/reading_density.h"
 #include "assets/bundled_fonts.h"
 #include "assets/assets.h"
 #include <QTemporaryDir>
@@ -3202,8 +3203,16 @@ int main(int argc, char **argv)
     require(reopened.fontFace() == otherFace && reopened.margin() == 96
                     && hash(reopened.image(reopened.page())) == hash(model.image(model.page())),
             "Font or margins lost on reopen");
-    require(!model.style(34, 130, "Missing font", 96) && !model.style(34, 130, otherFace, 121),
-            "Invalid typography accepted");
+    require(!model.style(34, 130, "Missing font", 96), "Accepted a missing font");
+    // The slider rounds down to a whole step. The engine allows the full quarter width.
+    const auto screen = model.viewport();
+    const int sliderLimit = kobalt::readingPixels(kobalt::maximumMarginDesign(screen));
+    const int engineLimit = qRound(screen.width() / 4.0);
+    require(model.style(34, 130, otherFace, sliderLimit) && model.margin() == sliderLimit,
+            "Cannot set the largest selectable margin");
+    require(model.style(34, 130, otherFace, engineLimit) && model.margin() == engineLimit,
+            "Cannot set the largest engine margin");
+    require(!model.style(34, 130, otherFace, engineLimit + 1), "Accepted an excessive margin");
     require(model.style(34, 130, otherFace, 96, "left"), "Left alignment failed");
     const auto leftPage = hash(model.image(model.page()));
     require(model.style(34, 130, otherFace, 96, "justify")

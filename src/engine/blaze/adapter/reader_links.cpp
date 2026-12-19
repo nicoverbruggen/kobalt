@@ -7,6 +7,7 @@
 #include "reader_source.h"
 #include "engine/engine_activity.h"
 #include <lvdocview.h>
+#include <fb2def.h>
 #include <algorithm>
 #include <QRegularExpression>
 #include <QSet>
@@ -14,6 +15,14 @@
 #include <QXmlStreamReader>
 
 namespace kobalt {
+const lString32 &publisherClasses(ldomNode *node)
+{
+    // A KePub can wrap every sentence. Skip the regex and token checks only
+    // for the marker by itself. A second class may still identify a note.
+    const auto &classes = node->getAttributeValue(attr_class);
+    return classes == U"koboSpan" ? lString32::empty_str : classes;
+}
+
 void EngineDocument::markKoboLinkDecorations()
 {
     auto *document = engine_->getDocument();
@@ -250,11 +259,11 @@ bool token(ldomNode *node, const char *name, const char *value, bool anyNamespac
 
 bool semanticNote(ldomNode *node)
 {
-    const auto type = attributeOf(node, "type", true);
+    const auto &type = node->getAttributeValue(attr_type);
     for (const auto *value : { "footnote", "endnote", "note", "rearnote" })
         if (hasToken(type, value))
             return true;
-    const auto role = attributeOf(node, "role");
+    const auto &role = node->getAttributeValue(attr_role);
     for (const auto *value : { "doc-footnote", "doc-endnote", "doc-note", "doc-rearnote" })
         if (hasToken(role, value))
             return true;
@@ -269,7 +278,7 @@ NoteMarkup noteMarkup(ldomNode *node, std::initializer_list<const char *> extraC
 {
     if (semanticNote(node))
         return NoteMarkup::Container;
-    const auto classes = attributeOf(node, "class");
+    const auto &classes = publisherClasses(node);
     if (classes.empty())
         return NoteMarkup::None;
     // Split once: the body size measurement asks this of every element.

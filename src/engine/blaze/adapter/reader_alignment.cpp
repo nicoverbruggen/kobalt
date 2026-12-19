@@ -1,5 +1,6 @@
 #include "support/qt_compat.h"
 #include "reader_alignment.h"
+#include "reader_links.h"
 #include "stop_point.h"
 #include <lvtinydom.h>
 #include <fb2def.h>
@@ -63,7 +64,7 @@ bool heading(ldomNode *node, lUInt16 tag, const lString32 &type)
     static const QRegularExpression headingClass(
             "(?:^|[\\s_-])(?:title|subtitle|(?<!\\bwith-)heading)(?:$|[\\s_-])",
             QRegularExpression::CaseInsensitiveOption);
-    const auto &classes = node->getAttributeValue(attr_class);
+    const auto &classes = publisherClasses(node);
     return !classes.empty() && headingClass.match(text(classes)).hasMatch();
 }
 
@@ -304,7 +305,7 @@ void markBodyAlignment(ldomDocument *document)
                 return !value.empty() && specialClass.match(text(value)).hasMatch();
             };
             const bool specialBlock = special.contains(tag)
-                    || matchesSpecial(node->getAttributeValue(attr_class)) || matchesSpecial(type);
+                    || matchesSpecial(publisherClasses(node)) || matchesSpecial(type);
             frame.paragraphBlocked = frame.paragraphBlocked || frame.blocked || specialBlock;
             const auto style = node->getStyle();
             static const QSet<lUInt16> separateContent{

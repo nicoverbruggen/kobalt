@@ -1,4 +1,5 @@
 #include "reader_beautifier.h"
+#include "reader_links.h"
 #include "stop_point.h"
 #include <fb2def.h>
 #include <lvtinydom.h>
@@ -31,7 +32,7 @@ bool special(ldomNode *node, lUInt16 tag)
     const auto matchesName = [&](const lString32 &value) {
         return !value.empty() && names.match(text(value)).hasMatch();
     };
-    if (matchesName(node->getAttributeValue(attr_class)) || matchesName(types)
+    if (matchesName(publisherClasses(node)) || matchesName(types)
         || matchesName(node->getAttributeValue(attr_role)))
         return true;
     const auto style = node->getStyle();
@@ -52,7 +53,7 @@ bool initial(ldomNode *node, lUInt16 tag)
     // single letter is also evidence of a text initial, regardless of its name.
     const bool floated = !style.isNull() && style->float_ == css_f_left;
     if (!floated) {
-        const auto &classes = node->getAttributeValue(attr_class);
+        const auto &classes = publisherClasses(node);
         if (classes.empty() || !name.match(text(classes)).hasMatch())
             return false;
     }

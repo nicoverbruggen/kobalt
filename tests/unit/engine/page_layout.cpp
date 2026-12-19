@@ -830,6 +830,13 @@ void bodyTextKeepsTheReadingSize()
         open(ahead, first + "<p>x</p>" + second, css, on);
         require(ahead.image(0) == normal.image(0),
                 "A one-character majority did not scale the body");
+        kobalt::EngineDocument note(kobalt::test::readerFonts());
+        open(note, first + "<div class='koboSpan footnote'>" + second + "</div>", css, on);
+        require(note.image(0) == normal.image(0), "A KePub marker hid a footnote class");
+        kobalt::EngineDocument semantic(kobalt::test::readerFonts());
+        open(semantic, first + "<div class='koboSpan' role='doc-footnote'>" + second + "</div>",
+             css, on);
+        require(semantic.image(0) == normal.image(0), "A KePub marker hid a footnote role");
     }
     // Too little paragraph text gives no body size, so nothing scales, fixed
     // sizes included.

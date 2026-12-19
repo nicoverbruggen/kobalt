@@ -44,6 +44,8 @@ private slots:
     void standaloneReadingHistory_data();
     void standaloneReadingHistory();
     void menuOverIllustration();
+    void popupAfterRefresh_data();
+    void popupAfterRefresh();
     void navigationDismissalWaitsForPanel_data();
     void navigationDismissalWaitsForPanel();
     void uneditedPanelTransitions_data();

@@ -291,6 +291,7 @@ struct ReaderBookState
     bool restoringBrowserLookup = false;
     bool statusBoundaryPending = false;
     quint64 chapterActionRequest = 0;
+    QPointer<ui::ModalOverlay> chapterActions;
     ui::TapFilter pageTurnFilter;
     QElapsedTimer pageTurnClock;
     // Runs from a tap or swipe until its page is painted; invalid otherwise.

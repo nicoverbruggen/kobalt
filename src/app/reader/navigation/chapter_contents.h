@@ -34,6 +34,9 @@ public:
                       ChapterGroups groups = ChapterGroups::Current);
     bool useScreens = false;
     void setListMode(ContentsList active, const QVector<ContentsList> &available);
+
+    ui::ModalOverlay *listPopup() const { return listMenu; }
+
     void showPrintedPageInput(const QHash<QString, QString> &pages, bool hasOtherLabels,
                               std::function<void(QString)> jump, std::function<void()> other);
     std::function<void(ContentsList)> switchList;

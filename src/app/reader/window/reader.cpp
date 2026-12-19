@@ -517,6 +517,8 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { recentPanel ? recentPanel->confirmation() : nullptr, Role::Popup, Removal::Controls },
             { headerFooterView, Role::Popup, Removal::Controls },
             { fieldChooser, Role::Popup, Removal::Fields },
+            { choices.built() ? choices->listPopup() : nullptr, Role::Popup, Removal::Retained },
+            { chapterActions, Role::Popup, Removal::Actions },
             { busyNotice, Role::BusyNotice, Removal::Reading },
             { brightnessNotice, Role::PassiveNotice, Removal::Reading },
     });
@@ -583,7 +585,10 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { bookmarkPanel, Role::Panel, Removal::Controls },
     });
     dictionaryWords->addFeedback(inventory);
-    inventory.add({ { closeSaveError, Role::BookPrompt, Removal::Retained } });
+    inventory.add({
+            { closeSaveError, Role::BookPrompt, Removal::Retained },
+            { shutdownNotice, Role::Popup, Removal::Retained },
+    });
     dictionaryWords->addPanel(inventory);
     navigationController->addPanels(inventory);
     return inventory;
@@ -2380,8 +2385,8 @@ void Reader::syncNavigation()
     if (chromeSheet) {
         headerFooterView->setGeometry(
                 rect().adjusted(0, navigation->statusHeight(), 0, -safeArea().bottom));
-        if (!settingsSheet || !settingsSheet->isVisible())
-            headerFooterView->raise();
+        // A preview can finish while a confirmation is open above the sheet.
+        overlays.raisePopups();
     }
     if (searchPanel.shown()) {
         const auto safe = safeArea();
@@ -2603,6 +2608,7 @@ void Reader::showChapterActions(int index)
         ui::ActionMenuHeader header;
         header.title = title;
         auto *actionsMenu = new ui::ActionMenu(this, header, actions);
+        chapterActions = actionsMenu;
         for (const auto &item : actions)
             actionsMenu->action(item.name)->setEnabled(bool(item.triggered));
         actionsMenu->setObjectName("chapterActions");

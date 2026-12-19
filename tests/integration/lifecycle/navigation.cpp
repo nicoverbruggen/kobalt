@@ -5,6 +5,78 @@
 
 using namespace lifecycle;
 
+void ReaderLifecycleTests::popupAfterRefresh_data()
+{
+    QTest::addColumn<QStringList>("controls");
+    QTest::addColumn<QString>("targetName");
+    QTest::newRow("replace-custom")
+            << QStringList{ "navigationLayout", "headerFooter", "headerFooterProgressBar_top" }
+            << "keepCustomLayout";
+    QTest::newRow("contents-menu")
+            << QStringList{ "navigationChapters", "contentsMore" } << "contentsShowPrinted";
+    QTest::newRow("printed-page") << QStringList{ "navigationChapters", "contentsMore",
+                                                  "contentsShowPrinted" }
+                                  << "printedPageCancel";
+    QTest::newRow("chapter-actions") << QStringList{ "navigationChapters" } << "markStart";
+    QTest::newRow("shutdown") << QStringList{ "navigationChapters" } << "shutdownNotice";
+}
+
+// A session update must leave the open popup in front of the sheet or chapter list.
+void ReaderLifecycleTests::popupAfterRefresh()
+{
+    QFETCH(QStringList, controls);
+    QFETCH(QString, targetName);
+    QTemporaryDir directory;
+    auto files = test::engineBook(false, 3, 12);
+    files["OEBPS/toc.ncx"].replace(
+            "</ncx>",
+            "<pageList><pageTarget type='normal' value='42'><navLabel><text>42</text></navLabel>"
+            "<content src='c2.xhtml#kobo.10.1'/></pageTarget></pageList></ncx>");
+    QVERIFY(test::writeBook(directory.path(), "printed.epub", files));
+    const auto paths = testPaths();
+    QVERIFY(storage::writePreferences(
+            paths.preferences(),
+            QJsonObject{ { "header_footer", "default" },
+                         { "header_footer_custom", QJsonObject{ { "top_left", "title" } } } }));
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(directory.filePath("printed.epub"), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    auto *reader = host.window();
+    Canvas canvas(reader, nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    QVERIFY(clickAt(canvas, reader->rect().center()));
+    for (const auto &name : controls)
+        QVERIFY2(click(canvas, reader->findChild<QWidget *>(name)), qPrintable(name));
+    if (targetName == "markStart") {
+        auto *row = reader->findChild<QWidget *>("chapter1");
+        QVERIFY(row);
+        QTest::mousePress(row, Qt::LeftButton);
+        QTRY_VERIFY(panelVisible(reader, "chapterActions"));
+        QTest::mouseRelease(row, Qt::LeftButton);
+    }
+
+    if (targetName == "shutdownNotice")
+        reader->showShutdownNotice(false);
+    auto *control = reader->findChild<QWidget *>(targetName);
+    QVERIFY(control && control->isVisible());
+    const auto hit = [&] {
+        return reader->childAt(control->mapTo(reader, control->rect().center()));
+    };
+    const auto onControl = [&](QWidget *target) {
+        return target == control || (target && control->isAncestorOf(target));
+    };
+    QVERIFY(onControl(hit()));
+    QVERIFY(host.session()->updated);
+    host.session()->updated();
+    auto *target = hit();
+    QVERIFY2(onControl(target), target ? qPrintable(target->objectName()) : "No hit");
+}
+
 // Only the opening bars can cross an illustration with a partial refresh.
 void ReaderLifecycleTests::menuOverIllustration()
 {

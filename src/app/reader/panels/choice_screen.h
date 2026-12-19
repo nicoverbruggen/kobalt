@@ -51,6 +51,8 @@ public:
     std::function<void(ContentsList)> switchList;
     std::function<void(const QString &)> previewImage;
 
+    ui::ModalOverlay *listPopup() const { return contents->listPopup(); }
+
     void showPrintedPageInput(const QHash<QString, QString> &pages, bool hasOtherLabels,
                               std::function<void(QString)> jump, std::function<void()> other)
     {

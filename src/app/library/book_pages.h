@@ -12,6 +12,29 @@ struct ActionMenuHeader;
 }
 
 namespace kobalt::library {
+struct ScaledCoverKey
+{
+    qint64 imageKey;
+    int width;
+    int height;
+
+    bool operator==(const ScaledCoverKey &other) const
+    {
+        return imageKey == other.imageKey && width == other.width && height == other.height;
+    }
+};
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+inline size_t qHash(const ScaledCoverKey &key, size_t seed = 0) noexcept
+#else
+inline uint qHash(const ScaledCoverKey &key, uint seed = 0) noexcept
+#endif
+{
+    seed = ::qHash(key.imageKey, seed);
+    seed = ::qHash(key.width, seed) ^ (seed << 1);
+    return ::qHash(key.height, seed) ^ (seed << 1);
+}
+
 // The covers on screen, drawn as one widget so a page change repaints once.
 class BookPages final : public QWidget, public ui::WidgetTraits
 {
@@ -42,6 +65,7 @@ public:
 
 protected:
     bool event(QEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
     void resizeEvent(QResizeEvent *) override;
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
@@ -67,7 +91,9 @@ private:
     QString highlighted;
     std::function<QString(const QString &)> coverPath;
     QCache<QString, QImage> covers;
+    QCache<ScaledCoverKey, QImage> scaledCovers;
     QVector<Placement> placed;
+    int placedPage = -1;
     ui::HoldTimer hold;
     bool gestureActive = false;
     QPoint start;
@@ -82,6 +108,7 @@ private:
     bool dirty = true;
 
     QVector<Placement> placements();
+    void ensurePlaced();
     void triggerHold();
     void setHighlight(const QString &key);
     bool isHighlighted(const Placement &hit) const;
@@ -95,8 +122,8 @@ private:
     int hitAt(QPoint point) const;
     void paintCover(QPainter &painter, const QRect &box, const Book &book, const QColor &ink,
                     const QColor &paper, bool fit);
-    void paintList(QPainter &painter, const QColor &ink);
-    void paintGrid(QPainter &painter, const QColor &ink, const QColor &paper);
+    void paintList(QPainter &painter, const QColor &ink, const QRect &dirty);
+    void paintGrid(QPainter &painter, const QColor &ink, const QColor &paper, const QRect &dirty);
     static int percentHeight();
 };
 } // namespace kobalt::library

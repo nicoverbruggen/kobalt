@@ -12,6 +12,7 @@
 #include "ui/style/theme.h"
 #include <QApplication>
 #include <QContextMenuEvent>
+#include <QHideEvent>
 #include <QLocale>
 #include <QMouseEvent>
 #include <QPainter>
@@ -34,6 +35,7 @@ inline constexpr Px thumbWidth{ 120 }, thumbHeight{ 180 }, thumbPadding{ 20 }, p
 // A held finger may drift this far, about 4 mm, before the hold becomes a drag.
 inline constexpr Px holdSlop{ 48 };
 inline constexpr int coverCacheEntries = 64;
+inline constexpr int scaledCoverCacheBytes = 4 * 1024 * 1024;
 } // namespace metrics
 
 namespace {
@@ -91,6 +93,7 @@ BookPages::BookPages(std::function<QString(const QString &)> coverPath, QWidget 
     setOwnsSwipes(true);
     setAttribute(Qt::WA_OpaquePaintEvent);
     covers.setMaxCost(metrics::coverCacheEntries);
+    scaledCovers.setMaxCost(metrics::scaledCoverCacheBytes);
     hold.setSingleShot(true);
     hold.setInterval(ui::metrics::input::longPressMilliseconds);
     connect(&hold, &QTimer::timeout, this, [this] { triggerHold(); });
@@ -99,11 +102,15 @@ BookPages::BookPages(std::function<QString(const QString &)> coverPath, QWidget 
 void BookPages::rebuild(const Index &index, const QString &text, bool keepPage)
 {
     const auto &settings = index.settings;
+    const auto previousView = view;
+    const auto previousCoverSize = coverSize;
     home = settings.view == View::Home;
     // Home shows the largest covers; the cover grid uses the chosen size.
     coverSize = home ? CoverSize::Large : settings.coverSize;
     // Home shows books in progress, most recently opened first.
     view = home ? View::Grid : settings.view;
+    if (previousView != view || previousCoverSize != coverSize)
+        scaledCovers.clear();
     const auto filter = home        ? Filter::Reading
             : settings.hideFinished ? Filter::HideFinished
                                     : Filter::All;
@@ -226,6 +233,21 @@ bool BookPages::event(QEvent *event)
     return QWidget::event(event);
 }
 
+void BookPages::ensurePlaced()
+{
+    if (dirty || laidOut != size() || placedPage != page) {
+        placed = placements();
+        placedPage = page;
+    }
+}
+
+void BookPages::hideEvent(QHideEvent *event)
+{
+    // Release scaled display bitmaps while the Library is hidden behind the reader.
+    scaledCovers.clear();
+    QWidget::hideEvent(event);
+}
+
 void BookPages::resizeEvent(QResizeEvent *)
 {
     dirty = true;
@@ -238,7 +260,7 @@ void BookPages::paintEvent(QPaintEvent *event)
                ink = palette().color(QPalette::WindowText);
     painter.fillRect(event->rect(), paper);
     DiagnosticOperation timing("library-page-paint");
-    placed = placements();
+    ensurePlaced();
     if (placed.isEmpty() && !emptyText.isEmpty()) {
         painter.setFont(ui::interfaceFont(chrome::labelText));
         painter.setPen(ui::noteColor(this));
@@ -248,16 +270,16 @@ void BookPages::paintEvent(QPaintEvent *event)
         return;
     }
     if (view == View::List)
-        paintList(painter, ink);
+        paintList(painter, ink, event->rect());
     else
-        paintGrid(painter, ink, paper);
+        paintGrid(painter, ink, paper, event->rect());
 }
 
 void BookPages::mousePressEvent(QMouseEvent *event)
 {
     gestureActive = true;
     // The books can change between a paint and the next press.
-    placed = placements();
+    ensurePlaced();
     held = false;
     start = event->pos();
     const auto hit = hitAt(start);
@@ -300,7 +322,7 @@ void BookPages::mouseReleaseEvent(QMouseEvent *event)
             turnRequested(delta.x() < 0 ? 1 : -1);
         return;
     }
-    placed = placements();
+    ensurePlaced();
     const int released = hitAt(event->pos());
     if (!key.isEmpty() && released >= 0 && placed[released].book.key == key && openRequested)
         openRequested(key);
@@ -308,7 +330,7 @@ void BookPages::mouseReleaseEvent(QMouseEvent *event)
 
 void BookPages::contextMenuEvent(QContextMenuEvent *event)
 {
-    placed = placements();
+    ensurePlaced();
     const int hit = hitAt(event->pos());
     if (hit >= 0 && holdRequested) {
         held = true;
@@ -323,7 +345,7 @@ void BookPages::triggerHold()
 {
     if (held || pressed.isEmpty())
         return;
-    placed = placements();
+    ensurePlaced();
     const auto hit = hitAt(start);
     if (hit < 0 || placed[hit].book.key != pressed)
         return;
@@ -339,8 +361,18 @@ void BookPages::setHighlight(const QString &key)
 {
     if (highlighted == key)
         return;
-    highlighted = key;
-    update();
+    const auto previous = std::exchange(highlighted, key);
+    if (placed.isEmpty()) {
+        update();
+        return;
+    }
+    QRect area;
+    for (const auto &hit : placed) {
+        if (hit.book.key == previous || hit.book.key == highlighted)
+            area = area.united(hit.area);
+    }
+    if (!area.isEmpty())
+        update(area);
 }
 
 bool BookPages::isHighlighted(const Placement &hit) const
@@ -388,8 +420,11 @@ void BookPages::layout()
 {
     if (!dirty && laidOut == size())
         return;
+    const int previousCoverWidth = coverWidth;
+    const auto previousSize = laidOut;
     dirty = false;
     laidOut = size();
+    placedPage = -1;
     const int available = height();
     if (view == View::List) {
         const auto cells = listCells(parentWidget()->size(), available);
@@ -424,6 +459,8 @@ void BookPages::layout()
         pages = (books.size() + perPage - 1) / perPage;
     }
     page = qBound(0, page, qMax(0, pages - 1));
+    if (previousSize != laidOut || previousCoverWidth != coverWidth)
+        scaledCovers.clear();
 }
 
 int BookPages::hitAt(QPoint point) const
@@ -469,19 +506,51 @@ void BookPages::paintCover(QPainter &painter, const QRect &box, const Book &book
         target = QRect(box.left() + (box.width() - size.width()) / 2,
                        box.bottom() + 1 - size.height(), size.width(), size.height());
     }
-    painter.save();
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawImage(target, *image);
-    painter.restore();
+    if (target.isEmpty())
+        return;
+    if (painter.deviceTransform().type() > QTransform::TxTranslate) {
+        painter.save();
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.drawImage(target, *image);
+        painter.restore();
+        return;
+    }
+    if (image->size() == target.size()) {
+        painter.drawImage(target.topLeft(), *image);
+        return;
+    }
+    const ScaledCoverKey key{ image->cacheKey(), target.width(), target.height() };
+    if (const auto *scaled = scaledCovers.object(key)) {
+        painter.drawImage(target.topLeft(), *scaled);
+        return;
+    }
+    auto scaled = image->scaled(target.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const auto format =
+            scaled.hasAlphaChannel() ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32;
+    if (scaled.format() != format)
+        scaled = scaled.convertToFormat(format);
+    const qint64 bytes = qint64(scaled.bytesPerLine()) * scaled.height();
+    if (bytes > 0 && bytes <= scaledCovers.maxCost())
+        scaledCovers.insert(key, new QImage(scaled), int(bytes));
+    painter.drawImage(target.topLeft(), scaled);
 }
 
-void BookPages::paintList(QPainter &painter, const QColor &ink)
+void BookPages::paintList(QPainter &painter, const QColor &ink, const QRect &dirty)
 {
     const auto note = ui::noteColor(this), divider = ui::dividerColor(this);
     const auto paper = palette().color(QPalette::Window);
+    const auto title = ui::interfaceFont(chrome::labelText);
+    const auto author = ui::interfaceFont(chrome::descriptionText);
+    const auto caption = ui::captionFont();
+    const int titleHeight = ui::interfaceLineHeight(title),
+              authorHeight = ui::interfaceLineHeight(author),
+              captionHeight = ui::interfaceLineHeight(caption);
+    const int gap = ui::px(6);
     for (const auto &hit : placed) {
-        const auto &book = hit.book;
         const auto &area = hit.area;
+        if (!area.intersects(dirty))
+            continue;
+        const auto &book = hit.book;
         // A pressed row turns the reader's pressed gray, as list rows do.
         if (isHighlighted(hit))
             painter.fillRect(area, palette().color(QPalette::Midlight));
@@ -491,13 +560,6 @@ void BookPages::paintList(QPainter &painter, const QColor &ink)
         const int left = hit.cover.right() + 1 + chrome::inset,
                   right = area.right() - metrics::progressWidth;
         const int textWidth = qMax(1, right - left);
-        auto title = ui::interfaceFont(chrome::labelText);
-        auto author = ui::interfaceFont(chrome::descriptionText);
-        auto caption = ui::captionFont();
-        const int titleHeight = ui::interfaceLineHeight(title),
-                  authorHeight = ui::interfaceLineHeight(author),
-                  captionHeight = ui::interfaceLineHeight(caption);
-        const int gap = ui::px(6);
         // Center the lines the row has: title, then author and caption when present.
         const auto caption_ = seriesText(book);
         const int linesHeight = titleHeight + (book.author.isEmpty() ? 0 : gap + authorHeight)
@@ -543,9 +605,12 @@ void BookPages::paintList(QPainter &painter, const QColor &ink)
     }
 }
 
-void BookPages::paintGrid(QPainter &painter, const QColor &ink, const QColor &paper)
+void BookPages::paintGrid(QPainter &painter, const QColor &ink, const QColor &paper,
+                          const QRect &dirty)
 {
     for (const auto &hit : placed) {
+        if (!hit.area.intersects(dirty))
+            continue;
         const auto &book = hit.book;
         paintCover(painter, hit.cover, book, ink, paper, true);
         // A pressed cover gets a heavy frame along its own edge, clear of the

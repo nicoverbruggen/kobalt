@@ -5,6 +5,9 @@
 #include "ui/style/look.h"
 #include "ui/style/fonts.h"
 #include "support/strings.h"
+#include <QBrush>
+#include <QImage>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QResizeEvent>
 #include "ui/controls/paging.h"
@@ -45,6 +48,33 @@ protected:
         painter.drawPolyline(triangle);
     }
 };
+
+const QImage &backdropTile(int pitch, const QColor &fade, const QColor &pattern)
+{
+    struct CachedTile
+    {
+        int pitch = 0;
+        QRgb fade = 0;
+        QRgb pattern = 0;
+        QImage image;
+    };
+
+    static CachedTile cached;
+    if (cached.pitch == pitch && cached.fade == fade.rgba() && cached.pattern == pattern.rgba()
+        && !cached.image.isNull())
+        return cached.image;
+    // Pre-composite the 1-px diagonal hatch over the fade in one pitch x pitch
+    // tile so painting the backdrop is a single SourceOver tiled fill.
+    QImage tile(pitch, pitch, QImage::Format_ARGB32_Premultiplied);
+    tile.fill(Qt::transparent);
+    QPainter build(&tile);
+    build.fillRect(tile.rect(), fade);
+    for (int i = 0; i < pitch; ++i)
+        build.fillRect(i, i, 1, 1, pattern);
+    build.end();
+    cached = { pitch, fade.rgba(), pattern.rgba(), std::move(tile) };
+    return cached.image;
+}
 } // namespace
 
 ModalOverlay::ModalOverlay(QWidget *parent) : QWidget(parent), WidgetTraits(this)
@@ -103,19 +133,26 @@ void ModalOverlay::setDimmed(bool enabled)
     update();
 }
 
-void ModalOverlay::paintEvent(QPaintEvent *)
+void ModalOverlay::paintEvent(QPaintEvent *event)
 {
     if (dimmed && blocksInput) {
         QPainter painter(this);
         const auto &colors = themeColors(this);
-        painter.fillRect(rect(), colors.modalFade);
+        const int pitch = qMax(1, int(metrics::notice::backdropPitch));
+        if (painter.deviceTransform().type() <= QTransform::TxTranslate) {
+            const QBrush brush(backdropTile(pitch, colors.modalFade, colors.modalPattern));
+            // Match the diagonal phase of lines starting at (-height(), 0).
+            painter.setBrushOrigin((pitch - (height() % pitch)) % pitch, 0);
+            painter.fillRect(event->rect(), brush);
+            return;
+        }
+        // Keep diagonal strokes one physical pixel wide on scaled/HiDPI surfaces.
+        painter.fillRect(event->rect(), colors.modalFade);
         QPen lines(colors.modalPattern);
-        // Keep diagonal strokes one output pixel wide at Native resolution.
         lines.setWidth(1);
         lines.setCosmetic(true);
         painter.setPen(lines);
         painter.setRenderHint(QPainter::Antialiasing, false);
-        const int pitch = qMax(1, int(metrics::notice::backdropPitch));
         for (int x = -height(); x < width(); x += pitch)
             painter.drawLine(x, 0, x + height(), height());
     }

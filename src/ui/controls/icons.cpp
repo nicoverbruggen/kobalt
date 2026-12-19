@@ -1193,14 +1193,57 @@ private:
 } // namespace
 
 namespace {
+struct TintedIconKey
+{
+    qint64 icon;
+    int width;
+    int height;
+    QRgb color;
+    int density;
+    quint8 state;
+
+    bool operator==(const TintedIconKey &other) const
+    {
+        return icon == other.icon && width == other.width && height == other.height
+                && color == other.color && density == other.density && state == other.state;
+    }
+};
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+size_t qHash(const TintedIconKey &key, size_t seed = 0) noexcept
+#else
+uint qHash(const TintedIconKey &key, uint seed = 0) noexcept
+#endif
+{
+    seed = ::qHash(key.icon, seed);
+    seed = ::qHash(key.width, seed) ^ (seed << 1);
+    seed = ::qHash(key.height, seed) ^ (seed << 1);
+    seed = ::qHash(key.color, seed) ^ (seed << 1);
+    seed = ::qHash(key.density, seed) ^ (seed << 1);
+    return ::qHash(key.state, seed) ^ (seed << 1);
+}
+
 QImage tintedImage(const QIcon &icon, const QSize &pixels, const QColor &color, QIcon::State state)
 {
+    // Tinted icons are painted on every button and list row repaint; cache them
+    // by icon identity, pixel size, color, density and state so vector paths are
+    // not rasterized again on unchanged controls.
+    static QCache<TintedIconKey, QImage> cache(1024 * 1024);
+    const TintedIconKey key{ icon.cacheKey(), pixels.width(), pixels.height(),
+                             color.rgba(),    density(),      quint8(state) };
+    if (const auto *cached = cache.object(key))
+        return *cached;
+
     QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter tint(&image);
     icon.paint(&tint, image.rect(), Qt::AlignCenter, QIcon::Normal, state);
     tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
     tint.fillRect(image.rect(), color);
+    tint.end();
+    const qint64 bytes = qint64(image.bytesPerLine()) * image.height();
+    if (bytes > 0 && bytes <= cache.maxCost())
+        cache.insert(key, new QImage(image), int(bytes));
     return image;
 }
 } // namespace
@@ -1215,9 +1258,14 @@ void paintTintedIcon(QPainter &painter, const QIcon &icon, const QRect &rect, co
     const qreal scale =
             transform.type() <= QTransform::TxScale ? qMax<qreal>(1, transform.m11()) : 1;
     const QSize pixels(qRound(rect.width() * scale), qRound(rect.height() * scale));
+    const auto image = tintedImage(icon, pixels, color, state);
+    if (pixels == rect.size() && transform.type() <= QTransform::TxTranslate) {
+        painter.drawImage(rect.topLeft(), image);
+        return;
+    }
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawImage(QRectF(rect), tintedImage(icon, pixels, color, state));
+    painter.drawImage(QRectF(rect), image);
     painter.restore();
 }
 

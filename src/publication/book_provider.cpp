@@ -138,6 +138,14 @@ bool BookProviders::add(BookProvider provider)
     return true;
 }
 
+bool BookProviders::hasNativeProvider() const
+{
+    for (const auto &provider : providers)
+        if (provider.access == BookAccess::Native)
+            return true;
+    return false;
+}
+
 QStringList BookProviders::additionalIds() const
 {
     // Every registry starts with the same built-in providers.

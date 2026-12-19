@@ -241,6 +241,45 @@ static void checkRecentVolumes(QSqlDatabase database, const QString &directory)
     stopped = true;
     require(kobalt::nickel::catalogueBooks(database, directory, true, stopped).isEmpty(),
             "A cancelled catalogue scan must stop");
+    QSqlQuery filter(database);
+    require(filter.exec("UPDATE content SET Accessibility=6 WHERE Title='5'")
+                    && filter.exec("UPDATE content SET adobe_location='fixture' WHERE Title='4'")
+                    && filter.exec(
+                            "INSERT INTO content_keys (volumeId,elementId) SELECT ContentID,'fixture' FROM content WHERE Title='3'"),
+            "Set up unsupported history entries");
+    const auto availableBooks = recentVolumes(database, ids[8], dismissed, 2);
+    require(availableBooks.size() == 2 && availableBooks.first().id == ids[2]
+                    && availableBooks.last().id == ids[1],
+            "Unsupported entries must leave room for older readable books");
+    const auto native = recentVolumes(database, ids[8], dismissed, 2, {}, true);
+    require(native.size() == 2 && native.first().nativeRequest.identity == ids[3]
+                    && native.first().nativeRequest.access == kobalt::BookAccess::Native
+                    && native.last().nativeRequest.identity.isEmpty(),
+            "Only native candidates need matching on the GUI thread");
+    const auto refill = recentVolumes(database, ids[8], dismissed, 2, {}, true, { ids[3] });
+    require(refill.size() == 2 && refill.first().id == ids[2] && refill.last().id == ids[1],
+            "A provider refusal must leave room for the next readable book");
+    for (int i : { 3, 4, 5 })
+        require(recentVolumes(database, ids[8], dismissed, 1, ids[i]).isEmpty()
+                        && !dismissed.contains(ids[i]),
+                "Recheck the target without dismissing it permanently");
+    require(filter.exec(
+                    "UPDATE content SET Accessibility=0,adobe_location='' WHERE Title IN ('4','5')")
+                    && filter.exec("DELETE FROM content_keys"),
+            "Restore history");
+    const auto refused = ids[5].mid(7);
+    kobalt::rememberNativeBook(ids[5], refused, false);
+    const auto routes = kobalt::rememberedBooks();
+    const auto retry = recentVolumes(database, ids[8], dismissed, 1, {}, false, {}, routes);
+    require(retry.size() == 1 && retry.first().id == ids[4],
+            "A known opening failure must leave room for an older book");
+    QFile replacement(refused);
+    require(replacement.open(QIODevice::WriteOnly) && replacement.write("new") == 3,
+            "Replace a previously refused file");
+    replacement.close();
+    require(recentVolumes(database, ids[8], dismissed, 1, {}, false, {}, routes).first().id
+                    == ids[5],
+            "A replacement should be offered again");
     const auto choices = recentVolumes(database, ids[8], dismissed, 5);
     require(choices.size() == 5 && choices.first().title == "5" && choices.last().id == ids[1]
                     && choices.first().cover.endsWith("abc - N3_LIBRARY_GRID.parsed")

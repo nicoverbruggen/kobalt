@@ -12,7 +12,7 @@ Kobalt refreshes the list after a Library change or a removal. On Kobo, a sync o
 
 Press and hold a cover and choose **Remove** to remove a book from Recent books. This does not delete the file, change the Library order or reset your reading position. Opening the book again adds it back.
 
-When you open a book from My Books on Kobo or Tolino, Recent books uses Nickel’s reading history. Kobalt lists the EPUB and KEPUB books you read most recently in My Books, including books you read with the built-in reader. It skips the current book and files that are no longer available. Kobalt checks the file again when you tap a cover. It saves your place and asks Nickel to open the selected book in Kobalt. Removing a book from the drawer leaves My Books unchanged.
+When you open a book from My Books on Kobo or Tolino, Recent books uses Nickel’s reading history. Kobalt lists the EPUB and KEPUB books you read most recently in My Books, including books you read with the built-in reader. It skips the current book, previews, unavailable files and books that Kobalt cannot open. Kobalt checks the file again when you tap a cover. It saves your place and asks Nickel to open the selected book in Kobalt. Removing a book from the drawer leaves My Books unchanged.
 
 On PocketBook, open a book in Kobalt from Home or the PocketBook Library. Recent books uses the active PocketBook profile. It lists available EPUB and EPUB3 files in reading order, newest first. It skips the current book and hidden books. Kobalt uses PocketBook’s thumbnail when available. Otherwise, it shows the title on a plain cover without opening the EPUB. Removing a book from the panel leaves PocketBook’s history unchanged.
 

@@ -6,6 +6,7 @@
 #include "native_progress.h"
 #include "nickel_database.h"
 #include "recent_volumes.h"
+#include "reader_host_services.h"
 #include "app/reader_window.h"
 #include "library/book_metadata.h"
 #include "support/qt_compat.h"
@@ -19,6 +20,7 @@ using Books = QVector<ReaderWindow::RecentBook>;
 struct Result
 {
     Books books;
+    QVector<BookRequest> nativeRequests;
     QHash<QString, QString> offered;
 };
 
@@ -26,6 +28,7 @@ struct Drawer
 {
     quint64 request = 0;
     bool checking = false;
+    QSet<QString> skipped;
     ReaderWindow::RecentBooksReady waiting;
     std::shared_ptr<const Result> cached;
     quint64 revision = 0;
@@ -37,7 +40,9 @@ struct Drawer
 // Run only on the profile writer. Reads of Nickel's database use a separate
 // read-only connection and finish before any Kobalt state is written.
 bool loadBooks(const QString &directory, const QString &current, const QString &target,
-               const QString &remove, const QString &stamp, int capacity, Result &result)
+               const QString &remove, const QString &stamp, int capacity, Result &result,
+               bool allowNative = false, const QSet<QString> &skipped = {},
+               const RememberedBooks &remembered = {})
 {
     const auto name = QStringLiteral("nickel-recent-books");
     constexpr int limit = 256 * 1024;
@@ -52,9 +57,11 @@ bool loadBooks(const QString &directory, const QString &current, const QString &
     if (!remove.isEmpty()) {
         dismissed.insert(remove, stamp);
     } else {
-        const auto volumes =
-                recentVolumes(NickelDatabase().connection(), current, dismissed, capacity, target);
+        const auto volumes = recentVolumes(NickelDatabase().connection(), current, dismissed,
+                                           capacity, target, allowNative, skipped, remembered);
         for (const auto &volume : volumes) {
+            if (!volume.nativeRequest.identity.isEmpty())
+                result.nativeRequests.append(volume.nativeRequest);
             QImage cover;
             if (target.isEmpty() && !volume.cover.isEmpty()
                 && QFileInfo(volume.cover).size() <= 128 * 1024)
@@ -165,10 +172,15 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
         }
         const auto request = ++drawer->request;
         const auto result = std::make_shared<Result>();
+        const bool allowNative =
+                readerBrand() == ReaderBrand::Kobo && bookProviders().hasNativeProvider();
+        const auto remembered = rememberedBooks();
+        const auto skipped = std::exchange(drawer->skipped, {});
         guard->recentWriter.post(
                 [=] {
                     return NativeLifecycle::stockStorageGeneration() == storage
-                            && loadBooks(directory, current, target, {}, {}, capacity, *result);
+                            && loadBooks(directory, current, target, {}, {}, capacity, *result,
+                                         allowNative, skipped, remembered);
                 },
                 [=](bool ok) {
                     qt::invoke(
@@ -181,6 +193,17 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
                                 if (!active())
                                     return;
                                 if (target.isEmpty()) {
+                                    // Provider callbacks belong to the GUI thread. If a provider
+                                    // declines a candidate, refill its slot on the worker.
+                                    auto rejected = skipped;
+                                    for (const auto &book : result->nativeRequests)
+                                        if (!bookProviders().resolve(book))
+                                            rejected.insert(book.identity);
+                                    if (rejected.size() > skipped.size()) {
+                                        drawer->skipped = std::move(rejected);
+                                        reader->recentBooks(capacity, std::move(reply));
+                                        return;
+                                    }
                                     if (ok && !result->books.isEmpty()
                                         && revision == progress->recentBooksRevision()) {
                                         drawer->cached = result;

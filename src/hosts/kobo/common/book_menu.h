@@ -2,6 +2,7 @@
 #include "publication/book_provider.h"
 #include <QString>
 #include <functional>
+class QFileInfo;
 class QMenu;
 
 namespace kobalt {
@@ -11,6 +12,10 @@ const BookProviders &bookProviders();
 bool readerBookFormatSupported(const void *volume);
 bool isKoboCloudBook(const void *volume);
 enum class ReaderBookRoute { Unsupported, Direct, Protected, Failed, Remembered };
+
+// Capture on the GUI thread before checking files on the scan worker.
+using RememberedBooks = std::function<bool(const QString &, const QFileInfo &)>;
+RememberedBooks rememberedBooks();
 ReaderBookRoute readerBookRoute(const void *volume, QString *identity = nullptr,
                                 QString *path = nullptr, const BookProvider **provider = nullptr,
                                 BookInspection *inspection = nullptr);

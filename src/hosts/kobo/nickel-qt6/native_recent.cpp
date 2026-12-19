@@ -51,8 +51,8 @@ bool withRecentVolume(const QString &identity, const std::function<void(const Vo
         return false;
     const auto volume = native.get(identity, native.dbName(device));
     QString found;
-    if (readerBookCandidateRoute(&volume, &found) == ReaderBookRoute::Unsupported
-        || found != identity || !native.canRead(volume))
+    if (readerBookCandidateRoute(&volume, &found) != ReaderBookRoute::Direct || found != identity
+        || !native.canRead(volume))
         return false;
     if (use)
         use(volume);

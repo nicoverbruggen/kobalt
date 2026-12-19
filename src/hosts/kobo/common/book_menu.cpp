@@ -42,6 +42,11 @@ struct NativeBook
     qint64 size;
     QDateTime modified;
     ReaderBookRoute route;
+
+    bool matches(const QFileInfo &file) const
+    {
+        return path == file.filePath() && size == file.size() && modified == file.lastModified();
+    }
 };
 
 // Process-local only. A file replacement invalidates its remembered route.
@@ -123,6 +128,14 @@ bool isKoboCloudBook(const void *volume)
 #endif
 }
 
+RememberedBooks rememberedBooks()
+{
+    return [books = nativeBooks](const QString &id, const QFileInfo &file) {
+        const auto book = books.constFind(id);
+        return book != books.constEnd() && book->matches(file);
+    };
+}
+
 void rememberNativeBook(const QString &identity, const QString &path, bool protectedBook)
 {
     const QFileInfo file(path);
@@ -197,8 +210,7 @@ static ReaderBookRoute bookRoute(const void *volume, QString *identity, QString 
     const QFileInfo fileInfo(filename);
     const auto cached = nativeBooks.constFind(id);
     if (cached != nativeBooks.constEnd()) {
-        if (cached->path == filename && cached->size == fileInfo.size()
-            && cached->modified == fileInfo.lastModified())
+        if (cached->matches(fileInfo))
             return cached->route;
         nativeBooks.remove(id);
     }

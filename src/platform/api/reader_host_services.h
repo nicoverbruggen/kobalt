@@ -191,13 +191,11 @@ struct ReaderHardware
     std::function<int(QKeyEvent *)> pageButtonDirection;
     std::function<bool()> lightAvailable;
     std::function<std::unique_ptr<LightControls>(QWidget *)> light;
-    // Optional: turns Wi-Fi off for the Wi-Fi power saver, while an opened
-    // book waits to be presented or while the device goes to sleep. Both come
-    // before the reader takes input. The host leaves Wi-Fi alone unless it is
+    // Optional: turns Wi-Fi off after the first page paints and input goes
+    // quiet, or while going to sleep. The host leaves Wi-Fi alone unless it is
     // on, Bluetooth is known to be off and the host's own sync is idle, then
     // calls done with whether it turned Wi-Fi off. Deleting the context drops
-    // the request. The host checks that sleep has not ended before acting
-    // and declares the main-thread wait for this moment.
+    // the request. For a sleep request, the host checks that sleep has not ended.
     std::function<void(QObject *context, WifiPowerMoment moment, std::function<void(bool)> done)>
             turnOffWifi;
     // Optional: the host can skip its automatic reconnect after wake when

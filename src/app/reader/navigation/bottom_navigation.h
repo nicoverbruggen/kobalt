@@ -13,6 +13,7 @@ class BottomNavigation : public ui::Panel, public ui::WidgetTraits
 {
 public:
     explicit BottomNavigation(QWidget *parent);
+    void clearBook();
     std::function<void(NavigationDestination)> activated;
     void select(int destination, bool enabled, bool lightAvailable);
     static int barHeight();

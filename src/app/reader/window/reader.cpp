@@ -125,12 +125,13 @@ void Reader::detachBook()
             searchPanel.reset();
         }
     }
-    auto *popup = lightPopup;
     if (parked)
         tearDownOverlay(services.display.preparedControls.get());
-    else if (searchPanel.built())
-        searchPanel->detach();
-    delete popup;
+    else {
+        if (searchPanel.built())
+            searchPanel->detach();
+        delete lightPopup;
+    }
     light.reset();
     presentation->clearSleepScreen();
     presentation->resumeBackground();
@@ -317,6 +318,7 @@ Qt::ScreenOrientation Reader::readingOrientation() const
 
 void Reader::sleepReader(bool externalScreenVisible)
 {
+    delete openingWifiTimer.data();
     // The device is going to sleep; no tap can turn the page until it wakes.
     mainthread::AllowBlocking allow("sleep");
     cancelRotation();
@@ -733,6 +735,15 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
             || type == QEvent::MouseButtonDblClick || type == QEvent::MouseMove
             || type == QEvent::TouchBegin || type == QEvent::TouchUpdate || type == QEvent::TouchEnd
             || type == QEvent::KeyPress || type == QEvent::KeyRelease || type == QEvent::Shortcut;
+    if (openingWifiTimer
+        && (controlInput || type == QEvent::TouchCancel || type == QEvent::Wheel)) {
+        // Never start the radio shutdown in the middle of a held gesture.
+        if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick
+            || type == QEvent::TouchBegin || type == QEvent::KeyPress)
+            openingWifiTimer->stop();
+        else if (type != QEvent::MouseMove && type != QEvent::TouchUpdate)
+            openingWifiTimer->start();
+    }
     if (applicationQuitting
         && (controlInput || type == QEvent::Wheel || type == QEvent::InputMethod)) {
         auto *target = qobject_cast<QWidget *>(watched);
@@ -794,6 +805,9 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     // page is visible and no field needs them.
     if (type == QEvent::Show && watched == topControls && clockTimer && isVisible()
         && !services.lifecycle.suspended()) {
+        // A menu opened immediately can cover the entire reading page. Qt
+        // then skips its paint. Chapters still needs the background counts.
+        session->readerPresented();
         session->requestPagination();
         startClock();
         book->minuteTick();
@@ -1156,7 +1170,8 @@ void Reader::showEvent(QShowEvent *event)
         kobalt::ui::afterNextPaint(page, [this] {
             pagePainted = true;
             reportShown();
-            session->firstPagePainted();
+            session->readerPresented();
+            scheduleWifiPowerSaving();
             // The first page takes priority. Start the optional lookup after its paint.
             qt::later(0, bookContext.get(), [this] {
                 if (recentBooksEnabled() && !recentPanel && canReload())
@@ -1208,6 +1223,7 @@ void Reader::hideEvent(QHideEvent *event)
 {
     if (!readerEventsEnabled)
         return QWidget::hideEvent(event);
+    delete openingWifiTimer.data();
     if (services.lifecycle.readerVisible)
         services.lifecycle.readerVisible(false, false);
     cancelRotation();
@@ -1974,8 +1990,10 @@ void Reader::startClock(const QDateTime &now)
 
 void Reader::configureNavigation()
 {
-    navigation = std::make_unique<kobalt::reader::Navigation>(this, toolbarComposition);
-    // A new Text tab has no sample face yet, so the next sync sets it.
+    navigation = std::move(stagedNavigation);
+    if (!navigation)
+        navigation = std::make_unique<kobalt::reader::Navigation>(this, toolbarComposition);
+    // The next sync sets the Text tab sample for this book.
     navigationFontFace.clear();
     navigation->setScrubber(pageScrubber);
     navigation->setStatusVisible(!hideNativeStatus());

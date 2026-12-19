@@ -355,9 +355,9 @@ int ChoiceScreen::chapterPage() const
     return contents->currentPage();
 }
 
-void ChoiceScreen::setChapterPages(const QVector<int> &pages)
+void ChoiceScreen::refreshChapters(const QVector<ChapterLink> &chapters)
 {
-    contents->setPages(pages);
+    contents->refreshChapters(chapters);
 }
 
 void ChoiceScreen::setChapterPosition(const QString &text)

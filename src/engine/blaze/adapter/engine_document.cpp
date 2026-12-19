@@ -1018,6 +1018,10 @@ bool EngineDocument::saveDocumentCache()
 
 bool EngineDocument::saveDocumentCacheStep(int milliseconds)
 {
+    // A completed Hybrid build owns the cache even while the chapter is
+    // still visible. A turn can adopt it between two steps.
+    if (fullDocumentReady())
+        return full_->saveDocumentCacheStep(milliseconds);
     // The same book and key as saveDocumentCache(); a step that cannot write
     // leaves the rest to it.
     if (!engine_ || cacheDirectory_.isEmpty() || cacheFingerprint_.isEmpty()
@@ -2773,7 +2777,9 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
     // counting replaces the list of the document on screen with an equal one
     // after a unit was opened ahead with the old list: equal entries keep
     // the index as well.
-    if (index.layout == layout && index.toc == toc) {
+    // A window prepared ahead can predate the image probes on the shared source.
+    if (index.layout == layout && index.toc == toc
+        && (index.pendingImages.isEmpty() || source_->deferChapterImages)) {
         if (index.source.constData() == source.constData())
             return index;
         if (index.source == source) {
@@ -2804,8 +2810,8 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
         return index;
     }
     index.positions = std::make_shared<ChapterPositions>();
-    index.links =
-            toc ? tocChapters(index.positions.get()) : chapterPages(source, index.positions.get());
+    index.links = toc ? tocChapters(index.positions.get(), &index.pendingImages)
+                      : chapterPages(source, index.positions.get());
     if (&index == &contentsIndex_ && windowFirst_ >= 0 && !index.links.isEmpty()) {
         constexpr int noEntry = -1, several = -2;
         index.spineChapters.fill(noEntry, spineItemCount_);
@@ -2864,7 +2870,7 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
 }
 
 namespace {
-QString chapterImage(ReaderSource &source, ldomNode *node)
+QString chapterImage(ReaderSource &source, ldomNode *node, ResourceCache::ReadBatch &batch)
 {
     while (node && !node->isNodeName("DocFragment"))
         node = node->getParentNode();
@@ -2887,7 +2893,7 @@ QString chapterImage(ReaderSource &source, ldomNode *node)
     }
     QByteArray bytes;
     if (source.resources) {
-        bytes = source.resources->readOptional(path, maxWrapper);
+        bytes = source.resources->readOptional(path, maxWrapper, &batch);
     } else {
         auto stream = source.container->OpenStream(cre(path).c_str(), LVOM_READ);
         if (!stream.isNull() && stream->GetSize() <= maxWrapper) {
@@ -2961,11 +2967,39 @@ QString chapterImage(ReaderSource &source, ldomNode *node)
 }
 } // namespace
 
-QVector<ChapterLink> EngineDocument::tocChapters(ChapterPositions *positions) const
+bool EngineDocument::prepareChapterImages(const std::function<bool()> &current)
+{
+    if (!source_ || !source_->deferChapterImages)
+        return true;
+    if (!current())
+        return false;
+    // Keep the publisher's order for the 128-file limit. After interruption
+    // chapterImage reuses both positive and negative results from this source.
+    if (partOfBook() && contents_.isEmpty()) {
+        // A reflow or chapter jump may have replaced the opening index.
+        chapters();
+        auto &index = contentsIndex_;
+        ResourceCache::ReadBatch batch;
+        const auto &pending = index.pendingImages;
+        for (int row : pending) {
+            if (!current())
+                return false;
+            index.links[row].labelImage =
+                    chapterImage(*source_, index.positions->at(row).getNode(), batch);
+        }
+        index.pendingImages.clear();
+    }
+    source_->deferChapterImages = false;
+    return current();
+}
+
+QVector<ChapterLink> EngineDocument::tocChapters(ChapterPositions *positions,
+                                                 QVector<int> *pendingImages) const
 {
     QVector<ChapterLink> result;
     if (!engine_)
         return result;
+    ResourceCache::ReadBatch batch;
     ldomXPointer::PathCursor cursor;
     std::function<void(LVTocItem *, int)> visit = [&](LVTocItem *item, int depth) {
         if (!item || depth > 32 || result.size() >= maximumChapterEntries)
@@ -2977,8 +3011,12 @@ QVector<ChapterLink> EngineDocument::tocChapters(ChapterPositions *positions) co
                     ? engine_->placedPage(pointer)
                     : -1;
             auto image = qstring(child->getLabelImage());
-            if (image.isEmpty() && source_ && !pointer.isNull() && !child->getChildCount())
-                image = chapterImage(*source_, pointer.getNode());
+            if (image.isEmpty() && source_ && !pointer.isNull() && !child->getChildCount()) {
+                if (pendingImages && source_->deferChapterImages && partOfBook())
+                    pendingImages->append(result.size());
+                else
+                    image = chapterImage(*source_, pointer.getNode(), batch);
+            }
             result.append({ qstring(child->getName()),
                             pointer.isNull() ? QString() : qstring(child->getPath(&cursor)), start,
                             depth, 0, image });

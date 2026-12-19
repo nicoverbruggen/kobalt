@@ -3,6 +3,7 @@
 #include "platform/api/reader_update.h"
 #include "home_navigation.h"
 #include "book_menu.h"
+#include "opening_screen.h"
 #include "battery_tracker.h"
 #include "native_dialog_overlay.h"
 #include "nickel_page.h"
@@ -169,6 +170,7 @@ private:
         QPointer<kobalt::ReaderWindow> reader;
         QPointer<QDialog> fallbackAlert;
         std::unique_ptr<kobalt::ReaderOpeningView> loading;
+        QPointer<QObject> openingInput;
         const kobalt::ReaderInterface *interface = nullptr;
         std::unique_ptr<kobalt::NativeOpening> opening;
         std::unique_ptr<kobalt::NativePublication> nativePublication;
@@ -186,19 +188,15 @@ private:
         QJsonObject openingTimings;
         qint64 layoutStarted = 0;
 
-        struct LoadingFrame
-        {
-            QJsonObject preferences;
-            bool splash;
-        };
-
-        LoadingFrame prepareLoading(const ReaderEnvironment &environment);
+        QJsonObject prepareLoading(const ReaderEnvironment &environment);
         void openingStep(const char *name) const;
         void startProgress();
+        int loadingDelay() const;
         void showLateControls(const QJsonObject &preferences);
         void updateOpening(kobalt::OpeningStage stage, int percent);
 
     private:
+        OpeningScreen screen = OpeningScreen::Splash;
         kobalt::OpeningStage openingStage = kobalt::OpeningStage::Content;
         int openingPercent = -1;
         qint64 progressPainted = -1000;
@@ -270,8 +268,8 @@ private:
                         bool retry = true);
     void retryOpeningWorker(const char *worker, std::function<void()> retry);
     bool configureLoading(QJsonObject &preferences);
-    void showLoading(QJsonObject preferences, bool splash);
-    void startLoading(QJsonObject preferences, bool splash);
+    void showLoading(QJsonObject preferences);
+    void startLoading(QJsonObject preferences);
     void missingAssets(bool assetsReady);
     void load(const QJsonObject &globalPreferences, const BookProvider &provider,
               std::shared_ptr<InspectedSource> inspected);

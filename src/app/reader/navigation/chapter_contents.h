@@ -1,4 +1,5 @@
 #pragma once
+#include "model/chapter.h"
 #include "platform/api/reader_panel_events.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/labels/sample_label.h"
@@ -38,7 +39,7 @@ public:
     std::function<void(ContentsList)> switchList;
     std::function<void(const QString &)> previewImage;
     void setPosition(const QString &text);
-    void setPages(const QVector<int> &pages);
+    void refreshChapters(const QVector<ChapterLink> &chapters);
     void setBoundaries(int start, int end, int firstPage, int lastPage);
 
     int currentPage() const { return page; }

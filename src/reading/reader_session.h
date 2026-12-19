@@ -162,7 +162,8 @@ public:
     void open(OpenRequest request, std::function<void(OpeningResult)> finished,
               OpeningProgress progress = {}, std::function<void(QImage)> coverReady = {},
               std::function<void()> reusing = {});
-    void firstPagePainted();
+    // Release idle work after the first page paint or immediate menu input.
+    void readerPresented();
     // A fresh facade prevents callbacks from the closed reader reaching a reopen.
     std::unique_ptr<ReaderSession> retained();
     // Debug mode, in place of retained() when the reader closes: drops the

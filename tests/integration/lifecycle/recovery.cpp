@@ -116,13 +116,17 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
     bool presented = false;
     host.window()->preparePresentation([&](bool ready) { presented = ready; });
     QTRY_VERIFY(presented);
-    QCOMPARE(shutdowns, requests ? 0 : 1);
+    QCOMPARE(shutdowns, 0);
     Canvas canvas(host.window(), nativeSize);
     canvas.resize(900, 900);
     canvas.show();
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     QTRY_VERIFY(acceptTrial);
     QCOMPARE(checks, 0);
+    if (!requests)
+        QTRY_COMPARE(shutdowns, 1);
+    else
+        QCOMPARE(shutdowns, 0);
     const QByteArray scenario(QTest::currentDataTag());
     const bool failWrite = scenario.startsWith("viewer-error-");
     if (failWrite)

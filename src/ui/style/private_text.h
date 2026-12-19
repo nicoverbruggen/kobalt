@@ -30,6 +30,9 @@ bool initializePrivateInterfaceText(const AssetBundle &assets, bool opening = fa
 inline constexpr qint64 privateInterfaceFontBudget = 100LL * 1024 * 1024;
 // Count retained font buffers once, including collections with several faces.
 qint64 privateInterfaceFontBytes();
+// Warm the regular faces drawn on a new reader's page and controls. They
+// remain eligible for eviction under the normal private font budget.
+void prepareReaderText();
 // Shapes `text` once with a throwaway face on the calling thread. HarfBuzz
 // sets up its shared tables on first use, so the first interface text drawn
 // afterwards does not pay for it. Safe on any thread.

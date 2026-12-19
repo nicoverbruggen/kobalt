@@ -143,17 +143,12 @@ static QImage openingCover(const void *volume, const QString &book)
     return reader.read();
 }
 
-NativeOpeningFrame nativeOpeningFrame(const void *volume, const QString &preparedBook,
-                                      bool showCover)
+QImage nativeOpeningCover(const void *volume, OpeningScreen screen)
 {
-    if (!guiThread() || !volume)
+    if (screen != OpeningScreen::Cover || !guiThread() || !volume)
         return {};
     const auto book = identity(volume);
-    if (book.isEmpty())
-        return {};
-    if (book == preparedBook)
-        return { true, {} };
-    return { false, showCover ? openingCover(volume, book) : QImage() };
+    return book.isEmpty() ? QImage() : openingCover(volume, book);
 }
 
 extern "C" __attribute__((visibility("default"))) void

@@ -157,6 +157,43 @@ void checkChapterImageReuse()
     }
 }
 
+void checkDeferredChapterImages()
+{
+    auto files = test::engineBook(true, 3, 1);
+    files["OEBPS/c2.xhtml"] = files["OEBPS/c3.xhtml"] =
+            test::publisherHtml("<img src='colors.png'/>");
+    int reads = 0;
+    EngineDocument model(test::readerFonts());
+    model.deferOpeningScans = true;
+    model.setChapterSlices(25);
+    auto resources = openPublication(model, files,
+                                     [&](const QString &name) {
+                                         if (name == "OEBPS/c2.xhtml" || name == "OEBPS/c3.xhtml")
+                                             ++reads;
+                                         return true;
+                                     },
+                                     { { "koblaze_first_spine_item", 0 } });
+    resources->releaseBytes();
+    reads = 0;
+    ReaderFrame first;
+    captureChapters(first, model);
+    require(model.partOfBook() && reads == 0 && first.chapters.size() == 3
+                    && !first.chapters[2].position.isEmpty()
+                    && first.chapters[2].labelImage.isEmpty(),
+            "The first frame should have destinations without opening image wrappers");
+    require(!model.prepareChapterImages([&] { return reads == 0; }) && reads == 1,
+            "An interruption should stop the next wrapper read");
+    resources->releaseBytes();
+    require(model.prepareChapterImages([] { return true; }) && reads == 2,
+            "A resumed probe should reuse completed files");
+    const auto chapters = model.chapters();
+    require(chapters[1].labelImage == "OEBPS/colors.png"
+                    && chapters[2].labelImage == "OEBPS/colors.png"
+                    && chapters[2].position == first.chapters[2].position
+                    && first.chapters[1].labelImage.isEmpty(),
+            "Deferred images changed the original frame or its destinations");
+}
+
 void checkChapterImageProbeLimit()
 {
     auto files = test::engineBook(true, 129, 0);
@@ -509,6 +546,27 @@ void checkSavedMainTextHints()
             saved = frame.state;
             require(!saved.value("main_text_hints").toObject().isEmpty(),
                     "Missing boundary record");
+        }
+        {
+            EngineDocument model(test::readerFonts());
+            model.setDocumentCache({}, "first", {}, 0);
+            openPublication(model, files);
+            require(model.setChapterMode(true, {}, {}) && model.partOfBook(),
+                    "Cannot stage the boundary scan in chapter mode");
+            model.deferOpeningScans = true;
+            ReaderFrame frame;
+            captureChapters(frame, model);
+            require(model.mainTextScanPending() && !frame.state.contains("main_text_hints"),
+                    "An opening frame completed the boundary scan");
+            int checks = 0;
+            require(!model.prepareMainTextHints([&] { return ++checks == 1; })
+                            && model.mainTextScanPending() && model.mainTextHintRecord().isEmpty(),
+                    "An interrupted scan published incomplete boundaries");
+            require(model.prepareMainTextHints([] { return true; }) && !model.mainTextScanPending()
+                            && model.mainTextHints() == expected
+                            && model.mainTextHintRecord()
+                                    == saved.value("main_text_hints").toObject(),
+                    "A cancelled boundary scan failed to resume");
         }
         for (bool replaced : { false, true }) {
             EngineDocument model(test::readerFonts());
@@ -1780,6 +1838,7 @@ int main(int argc, char **argv)
     checkHeadStylesheets();
     checkChapterImageWrappers();
     checkChapterImageReuse();
+    checkDeferredChapterImages();
     checkChapterImageProbeLimit();
     checkChapterGlossary();
     checkUnloadedMainTextRange();

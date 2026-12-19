@@ -772,6 +772,14 @@ bool keepPrivateInterfaceFamilies(const QStringList &families)
     return loaded;
 }
 
+void prepareReaderText()
+{
+    for (const auto &family : { QStringLiteral("Libron"), defaultHeaderFooterFontFamily() }) {
+        if (const auto *face = registeredFace(QFont(family)))
+            fonts().face(face->file, face->index);
+    }
+}
+
 void warmTextShaping(const QByteArray &font, const QString &text)
 {
     // A library of its own, so this never touches the GUI thread's faces.

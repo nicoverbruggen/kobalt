@@ -276,7 +276,7 @@ int main(int argc, char **argv)
                 counted.quit();
         };
         QTimer::singleShot(10000, &counted, &QEventLoop::quit);
-        session->firstPagePainted();
+        session->readerPresented();
         counted.exec();
         session->updated = {};
         require(session->totalWords() > 0 && !session->chapterGraph().isEmpty()

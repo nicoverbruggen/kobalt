@@ -56,6 +56,7 @@ private:
     // paint delayed every loading screen, so it is built on first use.
     ui::ChoiceModal *failure(OpeningFallback state, const QString &brand);
 
+    void prepareCancel();
     void scheduleAfterPaint(std::function<void()> callback);
 
     // A rectangle in reference units, in pixels on this screen.
@@ -70,7 +71,7 @@ private:
 
     QImage cover;
     qreal lift = 0;
-    bool delayed = false;
+    bool delayed = false, reopening = false;
     QProgressBar *progress = nullptr;
     QLabel *brand = nullptr;
     QLabel *label = nullptr;

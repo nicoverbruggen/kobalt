@@ -13,6 +13,7 @@
 #include "support/strings.h"
 #include "sync/kosync.h"
 #include <QFileInfo>
+#include <algorithm>
 #include <utility>
 
 namespace kobalt {
@@ -260,6 +261,7 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
     opening.customPinsPath = request.customPinsPath;
     opening.dictionariesPath = request.dictionariesPath;
     opening.captureThumbnail = request.captureThumbnail;
+    opening.waitForFirstPaint = request.waitForFirstPaint;
     opening.pinnedAppearance = pinnedAppearance;
     opening.appearanceDefaults = appearanceDefaults;
     opening.restartAtStart = restartAtStart;
@@ -308,10 +310,6 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
                         guard->documentCover = result.cover;
                         guard->running = false;
                         guard->frame = result;
-                        // Chapter openings already count in the background as part of
-                        // pagination. Keep neighbour preparation on its usual schedule.
-                        if (result.state.contains("book_fraction"))
-                            guard->waitingForFirstPaint = false;
                         guard->openingResult_ = outcome;
                         guard->layoutReady_ = outcome.ready();
                         guard->customPins_ = outcome.ready() ? customPins : storage::CustomPins();
@@ -463,7 +461,7 @@ void ReaderSession::BookOpeningPipeline::pauseHybridTurnPreparation(bool paused)
     }
 }
 
-void ReaderSession::firstPagePainted()
+void ReaderSession::readerPresented()
 {
     if (!waitingForFirstPaint)
         return;
@@ -614,8 +612,16 @@ bool ReaderSession::BookOpeningPipeline::publishPageEstimate(
                 frame.chapterPageCount.paging != estimate.chapterPageCount.paging;
         const bool mainPagePrecisionChanged =
                 frame.mainTextPagesEstimated != estimate.mainTextPagesEstimated;
-        bool changed = mainPagePrecisionChanged || frame.chapters != estimate.chapters || newTicks
-                || newChapterPaging || frame.chapterGraph != estimate.chapterGraph || wordsChanged
+        const bool chaptersChanged = frame.chapters != estimate.chapters;
+        const bool imagesChanged = chaptersChanged
+                && frame.chapters.size() == estimate.chapters.size()
+                && !std::equal(frame.chapters.cbegin(), frame.chapters.cend(),
+                               estimate.chapters.cbegin(),
+                               [](const ChapterLink &a, const ChapterLink &b) {
+                                   return a.labelImage == b.labelImage;
+                               });
+        bool changed = mainPagePrecisionChanged || chaptersChanged || newTicks || newChapterPaging
+                || frame.chapterGraph != estimate.chapterGraph || wordsChanged
                 || frame.contentsSelection != estimate.contentsSelection
                 || frame.graphSelection != estimate.graphSelection;
         for (auto it = estimate.state.begin(); it != estimate.state.end(); ++it) {
@@ -650,8 +656,8 @@ bool ReaderSession::BookOpeningPipeline::publishPageEstimate(
             guard->showFullDocument(job);
         // Saved locations can move to another spread even if both totals are the same.
         if (changed
-            && (wordsChanged || shownCounts == 0 || step || newBookPages || newTicks
-                || newChapterPaging || mainPagePrecisionChanged
+            && (wordsChanged || imagesChanged || shownCounts == 0 || step || newBookPages
+                || newTicks || newChapterPaging || mainPagePrecisionChanged
                 || wasCounting != guard->paginationPending()
                 || wasMemoryLimited != guard->wholeBookMemoryLimited())
             && guard->updated)
@@ -684,11 +690,42 @@ void ReaderSession::BookOpeningPipeline::refinePageEstimate(
             });
         });
     };
+    if (!engine->prepareChapterImages(wanted)) {
+        if (current())
+            resumeAfterWork();
+        return;
+    }
+    if (engine->mainTextScanPending()) {
+        if (!engine->prepareMainTextHints(wanted)) {
+            if (current())
+                resumeAfterWork();
+            return;
+        }
+        // Keep the completed scan in the next checkpoint, even if a close
+        // interrupts pagination before it can publish the chapter counts.
+        const auto record = engine->mainTextHintRecord();
+        if (!record.isEmpty()) {
+            EngineScheduler::deliver([guard, job, lease, record] {
+                if (guard && guard->scheduler.matches(job, lease) && lease && !lease->revoked())
+                    guard->frame.state["main_text_hints"] = record;
+            });
+        }
+    }
     enum class Publish { Done, Gone, Interrupted };
     const auto publish = [&]() -> Publish {
         if (publishPageEstimate(*engine, wanted, guard, job, lease))
             return Publish::Done;
         return current() ? Publish::Interrupted : Publish::Gone;
+    };
+    const auto saveCache = [&] {
+        static constexpr int cacheStepMilliseconds = 20;
+        while (wanted()) {
+            engineActivity().checkpoint();
+            if (engine->saveDocumentCacheStep(cacheStepMilliseconds))
+                return;
+        }
+        if (current())
+            resumeAfterWork();
     };
     if (engine->bookFraction() < 0) {
         // Whole-book layout has no estimate loop. Publish its counts before
@@ -700,17 +737,7 @@ void ReaderSession::BookOpeningPipeline::refinePageEstimate(
             if (result != Publish::Done)
                 return;
         }
-        // The whole book is shown. Its parsed-book cache is written in short
-        // steps while nothing else needs the engine, so that closing the book
-        // has little left to write and a crash keeps the parse.
-        static constexpr int cacheStepMilliseconds = 20;
-        while (wanted()) {
-            engineActivity().checkpoint();
-            if (engine->saveDocumentCacheStep(cacheStepMilliseconds))
-                return;
-        }
-        if (current())
-            resumeAfterWork();
+        saveCache();
         return;
     }
     BackgroundDiagnostic diagnostic("Page estimates", *engine, wanted);
@@ -822,8 +849,10 @@ void ReaderSession::BookOpeningPipeline::refinePageEstimate(
                 engineActivity().checkpoint();
                 engine->prepareFullDocumentTurn(prepareWanted);
             }
-            if (!paused && current() && !wanted())
-                resumeAfterWork();
+            // Closing before the next turn also releases the completed
+            // layout. Give it the same idle save as an adopted book.
+            if (!paused)
+                saveCache();
             return;
         }
     }

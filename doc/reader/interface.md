@@ -90,9 +90,9 @@ The reader's return control combines the arrow and optically centered title in o
 
 ## Loading screen
 
-- On Kobo and Tolino, Kobalt shows the cached cover or logo, caption, progress bar and status together before it checks the EPUB. Only a prepared book starts with a centered logo drawn without fonts.
+- When a book opens slowly in Nickel, Hybrid and Fast show the centered Kobalt logo and Cancel. Accurate shows the cached cover or logo with the caption, progress bar, status and Cancel.
 
-- The loading screen reserves the same space for a cover or the Kobalt logo. It fits the cover to that area without stretching it. The controls keep their positions when a cover arrives, while the status changes and during a handoff to the built-in reader. Progress updates repaint the bar. The bar reaches 100% after Kobalt builds the reader window, just before the first page appears. See [Opening](opening.md).
+- The progress screen reserves the same space for a cover or the Kobalt logo. It fits the cover to that area without stretching it. The controls keep their positions when a cover arrives, while the status changes and during a handoff to the built-in reader. Progress updates repaint the bar. The bar reaches 100% after Kobalt builds the reader window, just before the first page appears. See [Opening](opening.md).
 
 ## Screen sizes and orientation
 

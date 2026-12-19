@@ -143,6 +143,12 @@ static void interruptedShutdown()
 static void openingPower()
 {
     QObject owner;
+    mainthread::Interaction reading([] { return true; });
+    int waits = 0;
+    mainthread::setViolationHandler([&](const char *name) {
+        check(QByteArray(name) == "wifi-off", "unexpected interactive wait");
+        ++waits;
+    });
     bool busy = false, wifi = true;
     NativeWifiPowerBindings api;
     api.wifiOn = [&] { return wifi; };
@@ -167,8 +173,10 @@ static void openingPower()
     check(wifi, "busy Wi-Fi must stay up");
     busy = false;
     open(BluetoothPower::Off, true);
-    check(!wifi, "idle Wi-Fi should turn off before input");
+    check(!wifi && waits == 1, "the visible reader must report Nickel's shutdown wait");
     open(BluetoothPower::Off, false);
+    check(waits == 1, "a radio already off must not block the reader");
+    mainthread::setViolationHandler({});
 }
 
 static void wakeReconnect()

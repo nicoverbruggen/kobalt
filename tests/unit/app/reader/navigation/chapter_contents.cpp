@@ -43,6 +43,12 @@ void checkChapterContents()
         ChoiceScreen choices(&host, events);
         choices.resize(host.size());
         choices.showChoices("Book", { { "Chapter", "1", "chapter1" } });
+        require(!choices.findChild<QPushButton *>("chapter1Image"),
+                "The Chapters list invented an image before the probe finished");
+        choices.refreshChapters({ { "Chapter", "target", -1, 0, 0, "map.png" } });
+        auto *preview = choices.findChild<QPushButton *>("chapter1Image");
+        require(preview && preview->isVisibleTo(&choices),
+                "An open Chapters list missed a new preview at the same page");
         const auto image = choices.grab();
         choices.hide();
         const auto beforeMark = [&](const QString &event, const QString &stage) {

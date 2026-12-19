@@ -851,11 +851,14 @@ static void chapterNavigation(const QString &path)
     QEventLoop loop;
     ReaderSession hybrid(test::readerFonts(), test::readerPlaceholder());
     auto lease = std::make_shared<SourceLease>();
-    hybrid.open({ path, path, QSize(758, 900), {}, {}, lease, localResourceFactory(path, lease) },
-                [&](OpeningResult result) {
-                    require(result.ready(), qPrintable(openingMessage(result)));
-                    loop.quit();
-                });
+    OpenRequest firstOpen{
+        path, path, QSize(758, 900), {}, {}, lease, localResourceFactory(path, lease)
+    };
+    firstOpen.waitForFirstPaint = true;
+    hybrid.open(std::move(firstOpen), [&](OpeningResult result) {
+        require(result.ready(), qPrintable(openingMessage(result)));
+        loop.quit();
+    });
     loop.exec();
     hybrid.updated = [&] {
         if (!hybrid.busy())
@@ -868,6 +871,19 @@ static void chapterNavigation(const QString &path)
     const auto before = hybrid.image();
     const auto anchor = hybrid.state().value("position");
     const auto chapter = hybrid.chapterTitle();
+    require(hybrid.state().contains("book_fraction") && !hybrid.state().contains("main_text_hints"),
+            "A turn before first paint waited for the main text scan");
+    hybrid.readerPresented();
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+    timeout.start(10000);
+    while (timeout.isActive() && !hybrid.state().contains("main_text_hints"))
+        loop.exec();
+    timeout.stop();
+    require(!hybrid.state().value("main_text_hints").toObject().isEmpty()
+                    && hybrid.state().value("position") == anchor && hybrid.image() == before,
+            "The idle scan did not publish its result on the same page");
     const QString missing = QStringLiteral("/body/DocFragment[3]/body/MissingParagraph/text().0");
     QString error;
     require(hybrid.goToSyncedPosition(missing,

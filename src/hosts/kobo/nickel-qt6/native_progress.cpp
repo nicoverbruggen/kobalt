@@ -238,20 +238,28 @@ bool NativeProgress::markReading()
                         { "FirstTimeReading", false },
                         { "ReadStateSynced", false },
                         { "HideFromHomePage", false } };
+    bool unchanged = false;
     if (!native.tolino(native.device())) {
         QSqlQuery query(native.connection(db, true));
         query.prepare(
-                "SELECT ReadStatus, ChapterIDBookmarked FROM content WHERE ContentID=? AND ContentType=6");
+                "SELECT ReadStatus, ChapterIDBookmarked, FirstTimeReading IN (0,'false') AND "
+                "HideFromHomePage IN (0,'false'), ReadStateSynced IN (0,'false') FROM content "
+                "WHERE ContentID=? AND ContentType=6");
         query.addBindValue(book);
         if (!query.exec() || !query.next()) {
             native.end(db, false);
             return false;
         }
-        if (query.value(0).toInt() == 1
-            && (koboCloud || nativeCfiStart(query.value(1).toString()) >= 0))
-            fields.remove("ReadStateSynced");
+        if (query.value(0).toInt() == 1) {
+            const bool stack = koboCloud || nativeCfiStart(query.value(1).toString()) >= 0;
+            if (stack)
+                fields.remove("ReadStateSynced");
+            // A Stack reopen keeps the sync flag, whatever its value.
+            unchanged = !koboCloud && book.startsWith("file:///") && query.value(2).toBool()
+                    && (stack || query.value(3).toBool());
+        }
     }
-    const bool saved = native.update(book, fields, { { "ContentID", book } }, db);
+    const bool saved = unchanged || native.update(book, fields, { { "ContentID", book } }, db);
     if (!saved || !native.end(db, true)) {
         native.end(db, false);
         return false;

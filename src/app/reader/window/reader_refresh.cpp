@@ -290,10 +290,7 @@ void Reader::syncFrameState()
         updateMenuSession();
     }
     if (choices.shown() && !choosingTypography) {
-        QVector<int> pages;
-        for (const auto &chapter : session->chapters())
-            pages.append(chapter.page);
-        choices->setChapterPages(pages);
+        choices->refreshChapters(session->chapters());
         syncChapterBoundaries();
         choices->setChapterPosition(displayedBookPosition());
     }

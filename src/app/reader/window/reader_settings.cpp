@@ -579,6 +579,9 @@ void Reader::fitSettings(bool opening)
 
 void Reader::fitAppearance()
 {
+    // openAppearance fits the current page before showing the sheet.
+    if (menu->isHidden() && !appearanceEdit->panelOpen())
+        return;
     const int top = navigation ? navigation->toolbarHeight() : int(metrics::panel::toolbarHeight);
     const int bottom = navigation ? navigation->contentBottom(size()) : height();
     // Leave space for the passage on short screens too. The sheet pages its controls.
@@ -936,6 +939,12 @@ void Reader::applyShowKobaltLibrary(bool enabled)
 namespace {
 constexpr auto preparedPalette = "kobalt_prepared_palette";
 
+bool hasPreparedPalette(const QWidget *widget)
+{
+    const auto prepared = widget->property(preparedPalette);
+    return prepared.isValid() && prepared.value<QPalette>() == widget->palette();
+}
+
 bool applyControlTheme(QWidget *widget, const QPalette &colors, QWidget *root)
 {
     // Native controls manage their own source colors and cached icons.
@@ -970,16 +979,25 @@ void PreparedControls::theme(const ReaderDisplay &display, ReaderBrand brand,
     const bool dark = preferences.value("dark_mode").toBool();
     const bool softer = preferences.value(appearance::softerDividersKey).toBool();
     const int iconColor = int(displayIconColor(style.iconColor, color, brand, paletteId));
+    const bool sameInputs = themeInputs == controlThemeInputs(root);
     root->setProperty("kobalt_palette", paletteId);
     ui::WidgetTheme::setDark(root, dark);
     root->setProperty(ui::softerDividersProperty, softer);
     root->setProperty("kobalt_icon_style", int(style.icons));
     root->setProperty("kobalt_icon_color", iconColor);
     const auto colors = ui::readerPalette(root->palette(), dark, paletteId, softer);
+    // On return to Home the toolbar may have new children. Only restore
+    // palettes that changed while the reader was attached to the book.
+    const bool reuse = sameInputs && matchesTheme(root, colors);
     themeColors = colors;
     themeInputs = controlThemeInputs(root);
-    ui::applyReaderPalette(root, colors);
+    if (!reuse || !hasPreparedPalette(root)) {
+        ui::applyReaderPalette(root, colors);
+        root->setProperty(preparedPalette, root->palette());
+    }
     for (auto *widget : root->findChildren<QWidget *>()) {
+        if (reuse && hasPreparedPalette(widget))
+            continue;
         if (applyControlTheme(widget, colors, root))
             widget->setProperty(preparedPalette, widget->palette());
     }
@@ -990,15 +1008,12 @@ bool PreparedControls::matchesTheme(const QWidget *reader, const QPalette &color
     return themeColors == colors && themeInputs == controlThemeInputs(reader);
 }
 
-void Reader::themeWidget(QWidget *widget, const QPalette &colors)
+bool Reader::themeWidget(QWidget *widget, const QPalette &colors)
 {
     // Reparenting under a host style sheet can replace a control's palette.
-    if (reusePreparedTheme) {
-        const auto prepared = widget->property(preparedPalette);
-        if (prepared.isValid() && prepared.value<QPalette>() == widget->palette())
-            return;
-    }
-    applyControlTheme(widget, colors, this);
+    if (reusePreparedTheme && hasPreparedPalette(widget))
+        return false;
+    return applyControlTheme(widget, colors, this);
 }
 
 void Reader::applyTheme(bool dark)
@@ -1021,13 +1036,24 @@ void Reader::applyTheme(bool dark)
     themePalette = colors;
     ui::WidgetTheme::setDark(this, dark);
     reusePreparedTheme = first && services.display.preparedControls->matchesTheme(this, colors);
-    ui::applyReaderPalette(this, colors);
+    // Resetting the root palette propagates through the entire widget tree.
+    // Preserve the staged palette when the host style has left it intact.
+    const bool resetRoot = !reusePreparedTheme || !hasPreparedPalette(this);
+    if (resetRoot)
+        ui::applyReaderPalette(this, colors);
     textRefresh(this);
+    const auto rootNs = theming.nsecsElapsed();
+    int themed = 0;
     for (auto *widget : findChildren<QWidget *>())
-        themeWidget(widget, colors);
+        themed += themeWidget(widget, colors);
     update();
-    if (first)
+    if (first) {
         openingStages["theme_ms"] = theming.nsecsElapsed() / 1e6;
+        openingStages["theme_root_ms"] = rootNs / 1e6;
+        openingStages["theme_reused"] = reusePreparedTheme;
+        openingStages["theme_root_reset"] = resetRoot;
+        openingStages["themed_widgets"] = themed;
+    }
 }
 
 // Resolve the displayed book face and retain its bytes for GUI text. Publisher

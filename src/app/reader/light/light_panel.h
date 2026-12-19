@@ -10,12 +10,14 @@ class DescribedOption;
 namespace kobalt {
 class LightControls;
 
-// The reader owns the light controller and destroys this panel before it.
+// A parked panel has no controller or book callbacks.
 class LightPanel : public ui::Panel
 {
 public:
     LightPanel(LightControls &light, QWidget *parent);
     ~LightPanel() override;
+    void bind(LightControls &controller);
+    void detach();
     bool open();
     void setEdgeGesturesEnabled(bool brightness, bool warmth);
     void setDarkModeShortcut(bool visible, bool checked, bool enabled);
@@ -28,7 +30,7 @@ protected:
     void hideEvent(QHideEvent *event) override;
 
 private:
-    LightControls &light;
+    LightControls *light = nullptr;
     ui::SettingSlider *brightnessSlider, *warmthSlider;
     QLabel *brightnessValue, *warmthValue, *swipeTip;
     QWidget *warmthRow, *swipeRow, *automaticRows;

@@ -21,6 +21,7 @@
 #include <QtMath>
 #include "menu_progress_strip.h"
 #include "zen_frame.h"
+#include "zen_stats_panel.h"
 #include "zen_view_base.h"
 
 namespace kobalt {
@@ -223,6 +224,32 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
         if (stayRequested)
             stayRequested();
     };
+}
+
+void Navigation::clearBook()
+{
+    // Keep the widget connections. configureNavigation supplies new book callbacks.
+    activated = {};
+    returnRequested = {};
+    stayRequested = {};
+    zenStatsToggled = {};
+    scrubber = nullptr;
+    safeTop = safeBottom = 0;
+    settingsOpen = zenTop = zenStatsShown = inlineStatus = splitToolbar = false;
+    bar->clearBook();
+    upperEdge->hide();
+    lowerEdge->hide();
+    rules->hide();
+    zenViewBase->hide();
+    resetZenToolbar();
+    zenStatsButton->setChecked(false);
+    zenStatsButton->setDown(false);
+    zenStatsPanel->setFigures({});
+    recent->hide();
+    recent->setChecked(false);
+    recent->setDown(false);
+    progressStrip->hide();
+    progressStrip->setPosition({}, -1, 0, {}, 0);
 }
 
 Navigation::~Navigation()

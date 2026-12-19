@@ -39,7 +39,7 @@ It checks for a changed committed position after Nickel's signals: the sync mana
 
 ### Reading status at opening
 
-`NativeProgress::markReading`, both packages. Under Nickel's transaction (`DatabaseAdapter::beginTransaction`), `VolumeManager::updateFields` sets `ReadStatus = 1`, `FirstTimeReading = false`, `ReadStateSynced = false` and `HideFromHomePage = false`, as Nickel's `updateReadingStatus` does on firmware 4.46 and 6.0. On firmware 6, reopening a Kobo Stack book already marked as reading preserves its sync flag. It does not change the position, the percentage, the estimates or `DateLastRead`. It runs once, before the reader takes input, and does not retry.
+`NativeProgress::markReading`, both packages. Under Nickel's transaction (`DatabaseAdapter::beginTransaction`), `VolumeManager::updateFields` sets `ReadStatus = 1`, `FirstTimeReading = false`, `ReadStateSynced = false` and `HideFromHomePage = false`, as Nickel's `updateReadingStatus` does on firmware 4.46 and 6.0. On firmware 6, reopening a Kobo Stack book already marked as reading preserves its sync flag. For a sideloaded book on Kobo, Kobalt checks the row in the same transaction. If all the fields it would set already match, it commits without calling `updateFields`. This avoids a redundant volume change notification. An unknown flag still requires a write. Opening does not change the position, the percentage, the estimates or `DateLastRead`. It runs once, before the reader takes input, and does not retry.
 
 ### Position and progress
 

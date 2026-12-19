@@ -51,7 +51,7 @@ protected:
 } // namespace
 
 LightPanel::LightPanel(LightControls &light, QWidget *parent)
-    : ui::Panel(parent, Qt::BottomEdge), light(light)
+    : ui::Panel(parent, Qt::BottomEdge), light(&light)
 {
     setObjectName("lightPanel");
     auto *outer = new QVBoxLayout(this);
@@ -98,11 +98,15 @@ LightPanel::LightPanel(LightControls &light, QWidget *parent)
         option->setPresentation(presentation);
     }
     connect(automaticBrightness, &QCheckBox::clicked, this, [this](bool enabled) {
-        this->light.setAutomaticBrightness(enabled);
+        if (!this->light)
+            return;
+        this->light->setAutomaticBrightness(enabled);
         refreshValues();
     });
     connect(automaticWarmth, &QCheckBox::clicked, this, [this](bool enabled) {
-        this->light.setAutomaticWarmth(enabled);
+        if (!this->light)
+            return;
+        this->light->setAutomaticWarmth(enabled);
         refreshValues();
     });
     brightnessSlider = ui::sliderRow(this, rows, "brightness", "brightnessValue",
@@ -155,25 +159,27 @@ LightPanel::LightPanel(LightControls &light, QWidget *parent)
     // runs on release; interrupted drags restore the original level.
     connect(brightnessSlider, &QSlider::valueChanged, this, [this](int value) {
         brightnessValue->setText(strings::localizedPercent(value));
-        if (!updating && this->light.beginGesture()) {
-            this->light.setGestureLevel(value);
-            automaticBrightness->setChecked(this->light.automaticBrightness());
+        if (!updating && this->light && this->light->beginGesture()) {
+            this->light->setGestureLevel(value);
+            automaticBrightness->setChecked(this->light->automaticBrightness());
         }
     });
     brightnessSlider->committed = [this](int) {
-        this->light.finishGesture(true);
+        if (!this->light)
+            return;
+        this->light->finishGesture(true);
         refreshValues();
     };
     connect(warmthSlider, &QSlider::valueChanged, this, [this](int value) {
-        if (!updating) {
+        if (!updating && this->light) {
             if (warmthOriginal < 0) {
-                warmthOriginal = this->light.warmth();
-                warmthAutomatic = this->light.automaticWarmth();
+                warmthOriginal = this->light->warmth();
+                warmthAutomatic = this->light->automaticWarmth();
             }
-            const int minimum = this->light.warmthMinimum(),
-                      range = this->light.warmthMaximum() - minimum;
-            this->light.setWarmth(minimum + qRound(range * value / 100.0));
-            automaticWarmth->setChecked(this->light.automaticWarmth());
+            const int minimum = this->light->warmthMinimum(),
+                      range = this->light->warmthMaximum() - minimum;
+            this->light->setWarmth(minimum + qRound(range * value / 100.0));
+            automaticWarmth->setChecked(this->light->automaticWarmth());
         }
     });
     warmthSlider->committed = [this](int) {
@@ -190,17 +196,33 @@ LightPanel::LightPanel(LightControls &light, QWidget *parent)
 
 LightPanel::~LightPanel()
 {
+    detach();
+}
+
+void LightPanel::bind(LightControls &controller)
+{
+    light = &controller;
+}
+
+void LightPanel::detach()
+{
+    changed = {};
+    darkModeChanged = {};
+    placement = {};
+    availableHeight = {};
     poll.stop();
-    light.finishGesture(false);
-    finishWarmth(false);
+    if (light) {
+        light->finishGesture(false);
+        finishWarmth(false);
+        light = nullptr;
+    }
 }
 
 bool LightPanel::open()
 {
-    if (!light.initialize())
+    if (!light || !light->initialize())
         return false;
     refreshValues();
-    layoutPanel();
     show();
     layoutPanel();
     raise();
@@ -215,7 +237,8 @@ void LightPanel::setEdgeGesturesEnabled(bool brightness, bool warmth)
     edgeGesturesEnabled = brightness;
     swipeTip->setText(
             strings::get(warmth ? "light_panel.swipe_hint" : "light_panel.brightness_swipe_hint"));
-    layoutPanel();
+    if (isVisible())
+        layoutPanel();
 }
 
 void LightPanel::setDarkModeShortcut(bool visible, bool checked, bool enabled)
@@ -284,28 +307,30 @@ void LightPanel::layoutPanel()
 
 void LightPanel::refreshValues()
 {
+    if (!light)
+        return;
     updating = true;
-    const bool sensor = light.hasAutomaticBrightness();
+    const bool sensor = light->hasAutomaticBrightness();
     automaticBrightness->setVisible(sensor);
-    if (!brightnessSlider->interacting() && light.gesturing())
-        light.finishGesture(false);
+    if (!brightnessSlider->interacting() && light->gesturing())
+        light->finishGesture(false);
     if (!warmthSlider->interacting())
         finishWarmth(false);
-    automaticBrightness->setChecked(light.automaticBrightness());
+    automaticBrightness->setChecked(light->automaticBrightness());
     if (!brightnessSlider->interacting())
-        brightnessSlider->setValue(light.brightness());
+        brightnessSlider->setValue(light->brightness());
     brightnessValue->setText(strings::localizedPercent(brightnessSlider->value()));
-    const bool warmth = light.hasWarmth();
+    const bool warmth = light->hasWarmth();
     warmthRow->setVisible(warmth);
-    automaticWarmth->setVisible(light.hasAutomaticWarmth());
-    automaticWarmth->setChecked(light.automaticWarmth());
-    automaticRows->setVisible(sensor || light.hasAutomaticWarmth());
+    automaticWarmth->setVisible(light->hasAutomaticWarmth());
+    automaticWarmth->setChecked(light->automaticWarmth());
+    automaticRows->setVisible(sensor || light->hasAutomaticWarmth());
     if (warmth) {
         if (!warmthSlider->interacting()) {
-            const int minimum = light.warmthMinimum(), range = light.warmthMaximum() - minimum;
+            const int minimum = light->warmthMinimum(), range = light->warmthMaximum() - minimum;
             const int step = warmthSlider->singleStep();
             const int percent = range > 0
-                    ? qRound((100.0 / step) * (light.warmth() - minimum) / range) * step
+                    ? qRound((100.0 / step) * (light->warmth() - minimum) / range) * step
                     : 0;
             warmthSlider->setValue(qBound(0, percent, 100));
         }
@@ -322,13 +347,13 @@ void LightPanel::finishWarmth(bool save)
         return;
     const int original = std::exchange(warmthOriginal, -1);
     if (save)
-        light.saveWarmth();
+        light->saveWarmth();
     else {
         // The native slider disables automatic warmth on manual adjustment.
         // A cancelled touch must restore both the light and that preference.
-        light.setWarmth(original);
+        light->setWarmth(original);
         if (warmthAutomatic)
-            light.setAutomaticWarmth(true);
+            light->setAutomaticWarmth(true);
     }
 }
 
@@ -336,8 +361,10 @@ void LightPanel::hideEvent(QHideEvent *event)
 {
     updating = true;
     poll.stop();
-    light.finishGesture(false);
-    finishWarmth(false);
+    if (light) {
+        light->finishGesture(false);
+        finishWarmth(false);
+    }
     ui::Panel::hideEvent(event);
     if (changed)
         changed();

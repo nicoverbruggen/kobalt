@@ -13,6 +13,7 @@
 #include <QLocale>
 #include <QProgressBar>
 #include <QResizeEvent>
+#include <QSignalSpy>
 #include <QTest>
 
 using namespace kobalt;
@@ -325,7 +326,11 @@ void ReaderUiTests::openingCoverFirstFrame()
     QImage thumbnail(355, 503, QImage::Format_RGB32);
     thumbnail.fill(Qt::red);
     opening->setCover(thumbnail);
+    opening->setReopening();
+    QVERIFY(view->findChildren<QProgressBar *>().isEmpty());
     opening->prepareControls({});
+    QCOMPARE(view->findChild<QLabel *>("openingHint")->text(),
+             QLocale().toUpper(strings::get("opening.reopening")));
     int frames = 0;
     opening->afterFirstPaint([&] {
         ++frames;
@@ -355,7 +360,10 @@ void ReaderUiTests::openingLogoSplash()
             bool first = false, controls = false;
             opening->afterFirstPaint([&] {
                 first = true;
-                const auto pixels = view->grab().toImage();
+                auto *cancel = view->findChild<QPushButton *>("openingCancel");
+                QVERIFY(cancel && cancel->isVisible());
+                QImage pixels(size, QImage::Format_RGB32);
+                view->render(&pixels, QPoint(), QRegion(), QWidget::DrawWindowBackground);
                 const auto background = dark ? qRgb(0, 0, 0) : qRgb(255, 255, 255);
                 QRect ink;
                 for (int y = 0; y < pixels.height(); ++y)
@@ -387,11 +395,15 @@ void ReaderUiTests::openingLogoSplash()
     bool prepared = false;
     splash->afterFirstPaint([&] { prepared = true; });
     splash->window()->show();
-    splash->window()->reject();
+    auto *cancel = splash->window()->findChild<QPushButton *>("openingCancel");
+    QVERIFY(cancel && cancel->isVisible());
+    QSignalSpy rejected(splash->window(), &QDialog::rejected);
+    cancel->click();
+    QCOMPARE(rejected.count(), 1);
     QCoreApplication::processEvents();
     QVERIFY(!prepared);
 
-    // A prepared book keeps the logo: progress and status calls
+    // A Hybrid opening keeps the logo. Progress and status calls
     // before the controls exist change nothing, and a fallback still
     // gets its controls.
     auto logoOnly = createOpeningSurface(&owner, false, test::makeHostPresentation);
@@ -401,6 +413,8 @@ void ReaderUiTests::openingLogoSplash()
     QVERIFY(!logoOnly->window()->findChild<QProgressBar *>("openingProgress"));
     logoOnly->showFallback(OpeningFallback::Protected);
     QVERIFY(logoOnly->window()->findChild<QProgressBar *>("openingProgress"));
+    QVERIFY(logoOnly->window()->findChild<QPushButton *>("openingCancel")->isHidden());
+    QCOMPARE(logoOnly->window()->findChildren<QPushButton *>("openingCancel").size(), 1);
 }
 
 void ReaderUiTests::openingFirstPaintCallback()

@@ -74,7 +74,7 @@ void WifiPowerRequest::start(NativeWifiPowerBindings api, WifiPowerMoment moment
                              std::function<void(bool)> done)
 {
     const bool sleep = moment == WifiPowerMoment::Sleep;
-    // Never wait for D-Bus on the way to the first interactive page.
+    // Use the observed state while the reader accepts input.
     // Unknown keeps Wi-Fi on. Sleep still makes its own fresh query.
     if (!sleep) {
         api.bluetooth = [openingPower](QObject *, std::function<void(BluetoothPower)> answer) {
@@ -84,8 +84,7 @@ void WifiPowerRequest::start(NativeWifiPowerBindings api, WifiPowerMoment moment
     api.busy = [this, busy = api.busy, sleep, sleeping] {
         return interrupted || (sleep && !sleeping()) || busy();
     };
-    const auto *reason = sleep ? "wifi-off at sleep" : "wifi-off before reader input";
-    saveNativeWifiPower(this, api, reason, [this, done](bool off) {
+    saveNativeWifiPower(this, api, moment, [this, done](bool off) {
         deleteLater();
         done(off);
     });

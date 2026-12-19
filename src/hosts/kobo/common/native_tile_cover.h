@@ -9,14 +9,8 @@ namespace kobalt {
 void initializeNativeTileCoverProbe();
 bool nativeTileCoverProbeEnabled();
 
-struct NativeOpeningFrame
-{
-    bool splash = false;
-    QImage cover;
-};
-
-NativeOpeningFrame nativeOpeningFrame(const void *volume, const QString &preparedBook,
-                                      bool showCover);
+enum class OpeningScreen { Splash, Cover, Progress };
+QImage nativeOpeningCover(const void *volume, OpeningScreen screen);
 extern void (*nativeTileSetImage)(QWidget *, const QImage &, const QString &);
 extern void (*nativeTileSetContent)(QWidget *, const void *, const QString &);
 extern void (*nativeTileImageLoaded)(QWidget *, const QString &);

@@ -2,6 +2,7 @@
 #include "browser_handoff.h"
 #include "native_sync_network.h"
 #include "update_wifi.h"
+#include "platform/api/reader_host_services.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
@@ -14,7 +15,7 @@
 
 namespace kobalt {
 void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindings,
-                         const char *reason, std::function<void(bool)> done)
+                         WifiPowerMoment moment, std::function<void(bool)> done)
 {
     if (!bindings.valid() || UpdateWifiUse::active() || !bindings.wifiOn() || bindings.busy()) {
         done(false);
@@ -22,7 +23,7 @@ void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindin
     }
     QPointer<QObject> guard(context);
     auto answered = std::make_shared<bool>(false);
-    const auto answer = [guard, bindings, reason, done, answered](BluetoothPower power) {
+    const auto answer = [guard, bindings, moment, done, answered](BluetoothPower power) {
         if (!guard || std::exchange(*answered, true))
             return;
         // Wi-Fi or Nickel's sync may have changed while the query ran.
@@ -32,14 +33,17 @@ void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindin
             done(false);
             return;
         }
-        {
-            // Nickel waits for child processes on this thread before it hands
-            // the radio to a worker. The opened book is not presented yet, or
-            // the device is going to sleep, so no tap can reach the reader
-            // before the wait ends.
-            mainthread::AllowBlocking allow(reason);
+        const auto turnOff = [&] {
             mainthread::BlockingOperation wait("wifi-off");
             bindings.turnOff();
+        };
+        if (moment == WifiPowerMoment::Sleep) {
+            mainthread::AllowBlocking allow("wifi-off at sleep");
+            turnOff();
+        } else {
+            // Nickel waits for child processes here. A quiet reader can
+            // still receive a tap, so report the wait as interactive.
+            turnOff();
         }
         // Nickel can notify listeners synchronously during shutdown.
         if (guard)

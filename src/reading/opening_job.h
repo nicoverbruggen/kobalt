@@ -24,6 +24,7 @@ struct OpeningJob
     PositionCodec positions;
     QString systemFont, documentCachePath, userStyleSheetPath;
     bool captureThumbnail = false;
+    bool waitForFirstPaint = false;
     QString customPinsPath, dictionariesPath;
     QJsonObject pinnedAppearance, appearanceDefaults;
     bool restartAtStart = false, keepPosition = false;
@@ -70,6 +71,7 @@ struct OpeningState
     QElapsedTimer timer;
     OpeningResult outcome;
     ReaderFrame frame;
+    QJsonObject captureTimes;
     QFile file;
     Publication publication;
     QByteArray digest, syncDigest;

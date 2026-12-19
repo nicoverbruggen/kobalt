@@ -134,9 +134,6 @@ int main(int argc, char **argv)
     kobalt_tile_set_image(&unrelated, cover, "unrelated");
     require(!unrelated.property("_kobaltTileAssignment").isValid(),
             "unrelated images bypass cover capture");
-    const auto nativeOpeningCover = [](const Volume *volume) {
-        return nativeOpeningFrame(volume, {}, true).cover;
-    };
     QImage retained;
     {
         VolumePixmapView tile;
@@ -144,46 +141,53 @@ int main(int argc, char **argv)
         kobalt_tile_set_image(&tile, cover, "cover-a");
         tile.show();
         app.processEvents();
-        const auto prepared = nativeOpeningFrame(&book, book.book, true);
-        require(prepared.splash && prepared.cover.isNull(), "prepared book keeps the logo");
-        const auto hidden = nativeOpeningFrame(&book, other.book, false);
-        require(!hidden.splash && hidden.cover.isNull(), "cover opt-out still shows progress");
-        const auto opening = nativeOpeningFrame(&book, other.book, true);
-        require(!opening.splash, "another book shows the loading screen immediately");
-        retained = opening.cover;
+        require(nativeOpeningCover(&book, OpeningScreen::Splash).isNull(),
+                "the quick splash skips a visible cover");
+        require(nativeOpeningCover(&book, OpeningScreen::Progress).isNull(),
+                "cover opt-out still shows progress");
+        retained = nativeOpeningCover(&book, OpeningScreen::Cover);
         require(retained.cacheKey() == cover.cacheKey(), "snapshot shares the assigned image");
-        require(gridLookups == 0, "prepared book and visible tile avoid disk lookup");
-        require(nativeOpeningCover(&other).isNull(), "different edition rejected");
+        require(gridLookups == 0, "the splash and visible tile avoid disk lookup");
+        require(nativeOpeningCover(&other, OpeningScreen::Cover).isNull(),
+                "different edition rejected");
         QImage taller(540, 810, QImage::Format_RGB32);
         kobalt_tile_set_image(&tile, taller, "cover-a");
-        require(nativeOpeningCover(&book).cacheKey() == taller.cacheKey(),
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).cacheKey() == taller.cacheKey(),
                 "larger tile shares its original dimensions");
         QImage large(1072, 1448, QImage::Format_RGB32);
         kobalt_tile_set_image(&tile, large, "cover-a");
-        require(nativeOpeningCover(&book).isNull(), "full-screen cover rejected");
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+                "full-screen cover rejected");
         kobalt_tile_set_image(&tile, cover, "cover-a");
         tile.hide();
-        require(nativeOpeningCover(&book).isNull(), "hidden tile rejected");
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(), "hidden tile rejected");
         tile.show();
         app.processEvents();
         kobalt_tile_image_loaded(&tile, "another-edition");
-        require(!nativeOpeningCover(&book).isNull(), "unrelated invalidation ignored");
+        require(!nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+                "unrelated invalidation ignored");
         kobalt_tile_image_loaded(&tile, "edition-a");
-        require(nativeOpeningCover(&book).isNull(), "native invalidation clears capture");
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+                "native invalidation clears capture");
         kobalt_tile_set_image(&tile, cover, "cover-a");
         tile.volume.image = "new-cover";
-        require(nativeOpeningCover(&book).isNull(), "changed image identity rejected");
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+                "changed image identity rejected");
         tile.volume = book;
         kobalt_tile_set_content(&tile, &book, "thumbnail");
-        require(!nativeOpeningCover(&book).isNull(), "unchanged content keeps capture");
+        require(!nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+                "unchanged content keeps capture");
         kobalt_tile_set_content(&tile, &book, "another-size");
-        require(nativeOpeningCover(&book).isNull(), "image type change clears capture");
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+                "image type change clears capture");
         kobalt_tile_set_image(&tile, cover, "cover-a");
         kobalt_tile_default_cover(&tile);
-        require(nativeOpeningCover(&book).isNull(), "generated placeholder rejected");
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+                "generated placeholder rejected");
         tile.volume.image = "default";
         kobalt_tile_set_image(&tile, cover, "default");
-        require(nativeOpeningCover(&tile.volume).isNull(), "default image ID rejected");
+        require(nativeOpeningCover(&tile.volume, OpeningScreen::Cover).isNull(),
+                "default image ID rejected");
         tile.volume = book;
         kobalt_tile_set_image(&tile, cover, "cover-a");
         {
@@ -192,11 +196,14 @@ int main(int argc, char **argv)
             kobalt_tile_set_image(&duplicate, cover, "cover-a");
             duplicate.show();
             app.processEvents();
-            require(nativeOpeningCover(&book).isNull(), "ambiguous visible tiles rejected");
+            require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+                    "ambiguous visible tiles rejected");
         }
-        require(!nativeOpeningCover(&book).isNull(), "destroyed duplicate no longer ambiguous");
+        require(!nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+                "destroyed duplicate no longer ambiguous");
         kobalt_tile_set_image(&tile, QImage(), "cover-a");
-        require(nativeOpeningCover(&book).isNull(), "null assignment clears capture");
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+                "null assignment clears capture");
     }
     require(retained.pixel(0, 0) == qRgb(0, 0, 255), "snapshot survives tile destruction");
     {
@@ -216,7 +223,7 @@ int main(int argc, char **argv)
             }
         };
         kobalt_tile_set_image(&tile, cover, "cover-a");
-        require(nativeOpeningCover(&book).cacheKey() == newer.cacheKey(),
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).cacheKey() == newer.cacheKey(),
                 "reentrant image assignment must keep the newer image");
         nativeTileSetImage = [](QWidget *, const QImage &, const QString &) { };
     }
@@ -238,7 +245,7 @@ int main(int argc, char **argv)
             --*activeDepth;
         };
         kobalt_tile_default_cover(&tile);
-        require(nativeOpeningCover(&book).isNull(),
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
                 "nested default generation must not admit a placeholder");
     }
     {
@@ -262,7 +269,7 @@ int main(int argc, char **argv)
             kobalt_tile_image_loaded(widget, "edition-a");
         };
         kobalt_tile_set_image(&tile, cover, "cover-a");
-        require(nativeOpeningCover(&book).isNull(),
+        require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
                 "invalidation during assignment must not restore an old capture");
     }
     {
@@ -276,19 +283,21 @@ int main(int argc, char **argv)
     QTemporaryDir directory;
     require(directory.isValid(), "temporary cover directory");
     gridPath = directory.path() + "/cover.parsed";
-    require(nativeOpeningCover(&book).isNull(), "missing grid file uses logo");
+    require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(),
+            "missing grid file uses logo");
     require(cover.save(gridPath, "PNG"), "write grid fixture");
-    require(nativeOpeningCover(&book).size() == cover.size(), "list uses grid file");
+    require(nativeOpeningCover(&book, OpeningScreen::Cover).size() == cover.size(),
+            "list uses grid file");
     const auto before = gridLookups;
-    require(nativeOpeningFrame(&book, book.book, true).splash, "prepared book skips grid file");
-    require(!nativeOpeningFrame(&book, {}, false).splash, "opt-out keeps the loading screen");
-    require(gridLookups == before, "prepared book and opt-out avoid disk lookup");
+    require(nativeOpeningCover(&book, OpeningScreen::Splash).isNull(), "splash skips grid file");
+    require(nativeOpeningCover(&book, OpeningScreen::Progress).isNull(), "opt-out skips grid file");
+    require(gridLookups == before, "the splash and opt-out avoid disk lookup");
     require(QFile::resize(gridPath, 128 * 1024 + 1), "pad grid file");
-    require(nativeOpeningCover(&book).isNull(), "grid file byte limit");
+    require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(), "grid file byte limit");
     QImage oversized(520, 530, QImage::Format_RGB32);
     oversized.fill(Qt::red);
     require(oversized.save(gridPath, "PNG"), "write oversized grid fixture");
-    require(nativeOpeningCover(&book).isNull(), "grid file pixel limit");
+    require(nativeOpeningCover(&book, OpeningScreen::Cover).isNull(), "grid file pixel limit");
     nativeTileSetContent = nullptr;
     initializeNativeTileCoverProbe();
     require(!nativeTileCoverProbeEnabled(), "missing invalidation hook disables the probe");

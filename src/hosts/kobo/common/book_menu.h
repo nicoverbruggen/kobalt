@@ -1,5 +1,6 @@
 #pragma once
 #include "publication/book_provider.h"
+#include <QElapsedTimer>
 #include <QString>
 #include <functional>
 class QFileInfo;
@@ -34,6 +35,7 @@ struct LibraryOpening
     bool fromLibrary = false;
     QString passage{};
     QString fingerprint{};
+    QElapsedTimer press{};
 };
 
 void chooseKobaltForOpening(const QString &identity, LibraryOpening opening = {});

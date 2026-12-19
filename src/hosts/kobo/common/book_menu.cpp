@@ -54,6 +54,7 @@ QHash<QString, NativeBook> nativeBooks;
 
 struct MenuCallbacks
 {
+    QElapsedTimer press;
     std::function<bool()> ready, defaultReader;
     const BookProviders *providers = &BookProviders::builtIn();
 };
@@ -86,7 +87,14 @@ class ChoiceLifetime final : public QObject
         switch (event->type()) {
         case QEvent::TouchBegin:
         case QEvent::MouseButtonPress:
+            menuCallbacks().press.start();
+            pendingChoice.reset();
+            break;
+        case QEvent::TouchCancel:
+            menuCallbacks().press.invalidate();
+            break;
         case QEvent::KeyPress:
+            menuCallbacks().press.invalidate();
             pendingChoice.reset();
             break;
         default:
@@ -278,12 +286,17 @@ void chooseKobaltForOpening(const QString &identity, LibraryOpening opening)
 bool readerChoice(const void *volume, bool preferred, LibraryOpening *opening)
 {
     auto choice = std::move(pendingChoice);
-    if (opening)
-        *opening = {};
-    if (!choice || choice->identity != bookIdentity(volume))
+    const auto press = menuCallbacks().press;
+    menuCallbacks().press.invalidate();
+    const bool matches = choice && choice->identity == bookIdentity(volume);
+    if (opening) {
+        *opening = matches ? choice->opening : LibraryOpening{};
+        // A later automatic open must not inherit an old gesture.
+        if (press.isValid() && !press.hasExpired(1000))
+            opening->press = press;
+    }
+    if (!matches)
         return preferred;
-    if (opening)
-        *opening = choice->opening;
     diagnostic("reader-choice-consumed", { { "kobalt", choice->kobalt } });
     return choice->kobalt;
 }

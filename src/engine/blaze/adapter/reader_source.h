@@ -53,6 +53,7 @@ struct ReaderSource
     QVector<qint64> spineBytes;
     // Positive and negative image-only chapter lookups survive chapter-window changes.
     QHash<QString, QString> chapterImages, previousChapterImages;
+    bool deferChapterImages = false;
     bool chapterImageReadFailed = false;
     int chapterImageProbes = 0;
 

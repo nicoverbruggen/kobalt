@@ -78,21 +78,31 @@ bool Reader::wifiPowerSaverApplies(bool sleeping) const
     return sleeping || !progressSync->automaticAccount();
 }
 
-void Reader::saveWifiPower(std::function<void()> next)
+void Reader::scheduleWifiPowerSaving()
 {
-    // The daily update check can only use an existing connection after first paint.
-    if (!wifiPowerSaverApplies() || !automaticUpdateDueDate().isEmpty()) {
-        next();
+    // Reserve the connection before the daily check records today's date.
+    if (!takesInput() || !wifiPowerSaverApplies() || !automaticUpdateDueDate().isEmpty())
         return;
-    }
-    BookGuard guard(this);
-    services.hardware.turnOffWifi(this, WifiPowerMoment::Opening, [guard, next](bool turnedOff) {
-        if (!guard)
+    // Nickel runs part of shutdown on the UI thread. Give the first tap
+    // priority, using the same quiet interval as the firmware 4 idle check.
+    auto *timer = new QTimer(bookContext.get());
+    timer->setObjectName("openingWifiTimer");
+    openingWifiTimer = timer;
+    timer->setSingleShot(true);
+    timer->setTimerType(Qt::PreciseTimer);
+    connect(timer, &QTimer::timeout, bookContext.get(), [this, timer] {
+        openingWifiTimer.clear();
+        timer->deleteLater();
+        if (!takesInput() || session->busy() || book->deviceTransition() || !wifiPowerSaverApplies()
+            || !automaticUpdateDueDate().isEmpty())
             return;
-        diagnostic("wifi-power-saver",
-                   qt::object({ { "turned_off", turnedOff }, { "moment", "open" } }));
-        next();
+        services.hardware.turnOffWifi(
+                bookContext.get(), WifiPowerMoment::Opening, [](bool turnedOff) {
+                    diagnostic("wifi-power-saver",
+                               qt::object({ { "turned_off", turnedOff }, { "moment", "open" } }));
+                });
     });
+    timer->start(1000);
 }
 
 // Nickel turns Wi-Fi off itself about 20 seconds after the sleep screen. With

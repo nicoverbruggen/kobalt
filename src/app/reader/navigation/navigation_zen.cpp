@@ -180,7 +180,7 @@ void Navigation::placeZenToolbar(QSize size, const NavigationState &state)
               strings::get("zen.chapter_left"),
               state.chapterMinutes >= 0 && state.chapterApproximate },
         };
-        static_cast<ZenStatsPanel *>(zenStatsPanel)->setFigures(figures);
+        zenStatsPanel->setFigures(figures);
         zenStatsPanel->setGeometry(left, statsTop, groupWidth,
                                    chrome::zenStatsHeight - int(chrome::zenRule));
     }

@@ -116,10 +116,15 @@ class SettingsPanel;
 class SleepGallery;
 class SleepEditor;
 
+class BookmarkTray;
 class Reader;
 
 struct PreparedWidgets
 {
+    BookmarkTray *pins = nullptr;
+    ui::ModalOverlay *busyNotice = nullptr;
+    ui::LightSwipeNotice *brightnessNotice = nullptr;
+    LightPanel *lightPanel = nullptr;
     DictionaryPanel *dictionary = nullptr;
     LinkPanel *link = nullptr;
     SearchPanel *search = nullptr;
@@ -185,6 +190,7 @@ struct ReaderBookState
     QPalette themePalette;
     // The power saver's request at sleep. Wake deletes it, which drops a
     // Bluetooth answer that arrives after wake.
+    QPointer<QTimer> openingWifiTimer;
     QPointer<QObject> wifiSleepRequest;
     bool manualWifi = false;
     bool controlsStale = false;
@@ -365,6 +371,9 @@ public:
     std::shared_ptr<PreparedControls> park(QWidget *parent) override;
     void releaseBook() override;
     Reader(QWidget *parent, Qt::WindowFlags flags);
+    // Navigation restores its toolbar on destruction, so it must live
+    // with the reader that owns the widgets, even before a book binds.
+    std::unique_ptr<Navigation> stagedNavigation;
     void bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
               kobalt::ReaderOrientation *orientation, kobalt::ReaderHostServices hostServices);
 
@@ -634,17 +643,16 @@ private:
     // book, 2 for every book.
     // What applyTheme gives each widget: the reader palette, its text and
     // button icons. Also for widgets built after the theme.
-    void themeWidget(QWidget *widget, const QPalette &colors);
+    bool themeWidget(QWidget *widget, const QPalette &colors);
     bool settingsVisible() const;
 
     void buildKosync();
     void updateKosyncToolbar();
-    // The Wi-Fi power saver runs as the last step before the reader takes
-    // input, and at sleep after the sleep sync. At opening it applies only
-    // when Kobalt would sync this book and automatic KOSync is off.
+    // At opening, wait for the first paint and a quiet reader. At sleep,
+    // wait for the final sync.
     bool wifiPowerSaverVisible() const;
     bool wifiPowerSaverApplies(bool sleeping = false) const;
-    void saveWifiPower(std::function<void()> next);
+    void scheduleWifiPowerSaving();
     void saveWifiPowerAtSleep();
     void cancelWifiPowerAtSleep();
     void prepareAnnotationPresentation(std::function<void(bool)> finished);

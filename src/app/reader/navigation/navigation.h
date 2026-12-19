@@ -97,6 +97,7 @@ struct NavigationState
 namespace kobalt::reader {
 class MenuProgressStrip;
 class ZenFrame;
+class ZenStatsPanel;
 class ZenViewBase;
 
 // Navigation arranges existing panels and reports actions. It does not own book state.
@@ -107,6 +108,7 @@ public:
     ~Navigation();
     Navigation(const Navigation &) = delete;
     Navigation &operator=(const Navigation &) = delete;
+    void clearBook();
     std::function<void(NavigationDestination)> activated;
     std::function<void()> returnRequested;
     std::function<void()> stayRequested;
@@ -193,7 +195,7 @@ private:
     bool zenTop = false, zenStatsShown = false;
     QLabel *zenMark;
     QPushButton *zenStatsButton;
-    QWidget *zenStatsPanel;
+    ZenStatsPanel *zenStatsPanel;
     bool inlineStatus = false;
     bool splitToolbar = false;
     int safeTop = 0, safeBottom = 0;

@@ -1,5 +1,6 @@
 #include "tests/pewter/database_formats.h"
 #include "hosts/kobo/common/book_menu.h"
+#include "hosts/kobo/common/opening_screen.h"
 #include "hosts/kobo/common/provider_loader.h"
 #include "hosts/kobo/common/book_protection.h"
 #include "hosts/kobo/common/native_cover_cache.h"
@@ -13,6 +14,7 @@
 #include <QFile>
 #include <QLabel>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -306,9 +308,32 @@ static void checkRecentVolumes(QSqlDatabase database, const QString &directory)
     require(database.rollback(), "Roll back native history fixture");
 }
 
+static void checkOpeningScreen()
+{
+    using namespace kobalt;
+    using renderingMode::Mode;
+    const auto quick = openingScreen(Mode::Hybrid, true);
+    require(quick == OpeningScreen::Splash && openingScreen(Mode::Fast, true) == quick,
+            "chapter loading skips the cover");
+    require(openingScreenDelay(quick, OpeningStage::Text, 865, 999) == 1
+                    && openingScreenDelay(quick, OpeningStage::Text, 866, 1000) == 0,
+            "Hybrid includes the time Nickel spent handling the tap");
+    require(openingScreenDelay(quick, OpeningStage::Pages, 866, 1000) == 350
+                    && openingScreenDelay(quick, OpeningStage::Ready, 1215, 1349) == 1
+                    && openingScreenDelay(quick, OpeningStage::Ready, 1216, 1350) == 0,
+            "layout and first page capture share one bounded extension");
+    const auto cover = openingScreen(Mode::Accurate, true);
+    const auto hidden = openingScreen(Mode::Accurate, false);
+    require(cover == OpeningScreen::Cover && hidden == OpeningScreen::Progress
+                    && openingScreenDelay(cover, OpeningStage::Pages, 699, 833) == 1
+                    && openingScreenDelay(hidden, OpeningStage::Pages, 700, 834) == 0,
+            "Accurate keeps its original delay with and without a cover");
+}
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    checkOpeningScreen();
     require(argc == 3, "EPUB and document module fixtures");
     QTemporaryDir directory;
     require(directory.isValid(), "temporary directory");
@@ -385,6 +410,14 @@ int main(int argc, char **argv)
             "Switching requests Kobalt for one native opening only");
     const kobalt::LibraryOpening passage{ true, "chapter", "edition" };
     kobalt::LibraryOpening selected;
+    QWidget tile;
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(), QPointF(), Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&tile, &press);
+    require(kobalt::readerChoice(&fields, true, &selected) && selected.press.isValid(),
+            "the opening receives the start of the tap");
+    require(kobalt::readerChoice(&fields, true, &selected) && !selected.press.isValid(),
+            "an automatic reopening cannot reuse a previous tap");
     kobalt::chooseKobaltForOpening(identity, passage);
     require(kobalt::readerChoice(&fields, false, &selected) && selected.fromLibrary
                     && selected.passage == passage.passage

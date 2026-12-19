@@ -289,8 +289,14 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
     buildOverlay(built);
     dictionaryWords->watchWords();
     textRefresh(this);
-    for (auto *widget : findChildren<QWidget *>())
+    // Polish the controls made while binding the book in the same pass
+    // that sets their refresh policy. The prepared controls are polished.
+    for (auto *widget : findChildren<QWidget *>()) {
+        if (!widget->testAttribute(Qt::WA_WState_Polished))
+            widget->ensurePolished();
         textRefresh(widget);
+    }
+    built("refresh");
     connect(header, &QPushButton::clicked, this, [this] {
         if (topControls->isVisible()) {
             flashAfterMenu = true;
@@ -506,6 +512,7 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     // The Sync button follows the account that buildKosync() read.
     updateKosyncToolbar();
     configureNavigation();
+    step("navigation");
     // Attach bottom to top. Panels with the same anchor keep this order.
     attachPanel("reader-panel-dictionary", &Reader::buildDictionaryPanel, topControls);
     attachPanel("reader-panel-link", &Reader::buildLinkPanel, topControls);
@@ -518,11 +525,13 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
                 feedback ? feedback : busyNotice);
     attachPanel("reader-panel-annotation", &Reader::buildAnnotationPopover, nullptr);
     placePieces();
+    step("panels");
     ensureAppearance();
+    step("appearance");
     ensureSettings();
     // Later text size changes rebuild the overlay on a reader that already owns a page.
     services.display.preparedControls->staged.clear();
-    step("panels");
+    step("settings");
     menu->hide();
     topControls->hide();
 }
@@ -533,6 +542,12 @@ void Reader::tearDownOverlay(PreparedControls *keep)
     auto overlay = overlays.teardown();
     lightGestures->detach();
     if (keep) {
+        menuSession->setCountingPages(false, false);
+        menuSession->clear();
+        pageScrubber->setLinksAction({});
+        pageScrubber->setReturnAction({}, {});
+        pageScrubber->setImageAction({});
+        pageScrubber->setActionsAttached(false);
         pageScrubber->setBookmarkedPages({});
         pageScrubber->setCurrentPageBookmarked(false);
         pageScrubber->setBook(0, 1, {}, {});
@@ -560,14 +575,20 @@ void Reader::tearDownOverlay(PreparedControls *keep)
         appearancePreview->followPanel(nullptr, {});
     if (general)
         settingsEdit.detach(*general);
-    lightPopup->changed = {};
-    // ~Navigation restores the toolbar buttons that it restyled, so it goes
-    // while they are still there.
-    navigation.reset();
+    lightPopup->detach();
+    if (keep) {
+        navigation->clearBook();
+        stagedNavigation = std::move(navigation);
+    } else {
+        // Navigation restores the toolbar buttons before the overlay deletes them.
+        navigation.reset();
+    }
     greetingKeyboard.reset();
     textPresets->detachPanels();
 
     overlay.hideAndDisconnect(this);
+    if (keep && keep->pins)
+        keep->pins->clearBook();
 
     // Settings and its controls.
     general = nullptr;
@@ -978,6 +999,23 @@ static void prepareBookmarkWords(PreparedControls &c, BookmarkList *marks)
     marks->addCoveringPanel(c.wordPage);
 }
 
+static void prepareNotices(PreparedWidgets &controls, QWidget *parent)
+{
+    if (!controls.busyNotice) {
+        auto *notice = new ui::ModalOverlay(parent);
+        notice->setDimmed(true);
+        notice->setDelayedProgress(false, 0, 0, strings::get("reader.applying_appearance_changes"));
+        notice->card()->fitToWidth(metrics::notice::cardWidth);
+        notice->centerCard();
+        controls.busyNotice = notice;
+    }
+    if (!controls.brightnessNotice) {
+        controls.brightnessNotice = new ui::LightSwipeNotice(parent);
+        controls.brightnessNotice->setObjectName("brightnessNotice");
+        controls.brightnessNotice->hide();
+    }
+}
+
 static void preparePanels(PreparedControls &c, const KeyboardFactory &keyboard,
                           const ReaderPanelEvents &panelEvents, bool downloadableDictionaries)
 {
@@ -987,6 +1025,8 @@ static void preparePanels(PreparedControls &c, const KeyboardFactory &keyboard,
         prepareToolbar(c);
     if (!c.scrubber)
         c.scrubber = new ui::PageScrubber(parent);
+    if (!c.pins)
+        c.pins = new BookmarkTray(parent);
     if (!c.menu) {
         c.menu = new AppearanceSheet(parent);
         c.headerFooter = new HeaderFooterView(parent);
@@ -1022,6 +1062,8 @@ static void preparePanels(PreparedControls &c, const KeyboardFactory &keyboard,
         c.settings->ensurePage(SettingsPage::Display);
         c.settings->ensurePage(SettingsPage::Zen);
     }
+    if (c.staged && !c.staged->stagedNavigation)
+        c.staged->stagedNavigation = std::make_unique<Navigation>(c.staged, c.toolbar);
     for (auto *child : parent->findChildren<QWidget *>())
         child->ensurePolished();
 }
@@ -1058,6 +1100,7 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
             // A book can select different metrics after the page was prepared.
             // Only the prebuilt panels are disposable. The window now owns the book.
             if (controls->staged) {
+                controls->staged->stagedNavigation.reset();
                 if (preparedPage)
                     delete controls->staged.data();
                 else
@@ -1092,12 +1135,16 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
         if (c.toolbar.exitAction)
             c.toolbar.exitAction->setCaption(returnLabel);
     }
-    if (c.toolbar.panel && c.menu && c.scrubber && c.dictionary && c.link && c.search && c.image
-        && c.stats && c.choices && c.marks && c.selection && c.settings) {
+    if (c.toolbar.panel && c.menu && c.scrubber && c.pins && c.dictionary && c.link && c.search
+        && c.image && c.stats && c.choices && c.marks && c.selection && c.settings) {
         // The display hook becomes available on the first opening.
         if (c.animations != animations) {
             c.animations = animations;
             c.settings->displayPage.setAnimationSupport(animations);
+        }
+        if (preparedPage && c.staged && themePreferences) {
+            DiagnosticOperation timing("reader-controls-prepare");
+            c.theme(display, hardware.brand, *themePreferences);
         }
         return;
     }
@@ -1105,6 +1152,16 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
     preparePanels(c, integrations.keyboard, display.panelEvents,
                   integrations.downloadableDictionaries);
     if (c.staged) {
+        if (themePreferences)
+            ui::prepareReaderText();
+        prepareNotices(c, c.staged);
+        // The panel needs only the capabilities at construction. Each book
+        // supplies a fresh controller for reading levels and handling gestures.
+        if (!c.lightPanel && hardware.light) {
+            auto controller = hardware.light(c.staged);
+            c.lightPanel = new LightPanel(*controller, c.staged);
+            c.lightPanel->detach();
+        }
         c.stagedPanels.clear();
         for (auto *panel : c.root()->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
             c.stagedPanels.append(panel);
@@ -1128,7 +1185,11 @@ void Reader::buildToolbar()
     menuWifi = toolbarComposition.wifi;
     updateMenuStatus();
     connect(toolbarComposition.exitAction, &QPushButton::clicked, this, [this] { close(); });
-    lightPopup = new kobalt::LightPanel(*light, this);
+    lightPopup = std::exchange(prepared.lightPanel, nullptr);
+    if (lightPopup)
+        lightPopup->bind(*light);
+    else
+        lightPopup = new kobalt::LightPanel(*light, this);
     applyEdgeLight();
     lightPopup->darkModeChanged = [this](bool enabled) { applyDarkMode(enabled); };
     lightPopup->changed = [this] {
@@ -1274,16 +1335,11 @@ QWidget *Reader::buildChoices()
 
 void Reader::buildPinnedBookmarks()
 {
-    pinnedBookmarks = new BookmarkTray(this);
-    pinnedBookmarks->setObjectName("pinnedBookmarks");
-    ui::setLook(pinnedBookmarks, ui::Look().transparent());
-    pinnedBookmarks->hide();
-    for (int i = 0; i < BookmarkStore::maxPins; ++i) {
-        auto *button = new ui::CellButton(ui::ControlIcon::Star, pinnedBookmarks,
-                                          qRound(1.2 * int(metrics::chrome::cellIcon)));
-        button->setCircular(true);
-        button->setObjectName(QString("pinnedBookmark%1").arg(i));
-        pinnedButtons.append(button);
+    auto *tray = takeControl(services.display.preparedControls->pins, this);
+    pinnedBookmarks = tray;
+    pinnedBookmarks->raise();
+    pinnedButtons = tray->buttons();
+    for (auto *button : tray->buttons()) {
         connect(button, &QPushButton::clicked, this, [this, button] {
             if (button->isEnabled())
                 goToPassage(button->property("bookmark_position").toString(), true);
@@ -1586,8 +1642,9 @@ void Reader::ensureAppearance()
     if (appearancePanel)
         return;
     QSet<QWidget *> before;
-    for (auto *widget : findChildren<QWidget *>())
-        before.insert(widget);
+    if (themeReady)
+        for (auto *widget : findChildren<QWidget *>())
+            before.insert(widget);
     const auto dark = ui::WidgetTheme::local(this);
     // In dark mode the controls can take their final colors as they are built.
     // Light mode needs the full palette pass for selection and disabled text.
@@ -1597,6 +1654,8 @@ void Reader::ensureAppearance()
     buildAppearance(appearanceLayout);
     if (!builtInDarkTheme)
         ui::WidgetTheme::set(this, dark);
+    if (!themeReady)
+        return;
     // As for Settings: polishing applies the style sheets, which replace the
     // gray roles, and the theme restores them, as for the window's widgets.
     QVector<QWidget *> added;
@@ -1605,12 +1664,8 @@ void Reader::ensureAppearance()
             widget->ensurePolished();
             added.append(widget);
         }
-    for (auto *widget : added) {
-        if (themeReady)
-            themeWidget(widget, themePalette);
-        else
-            textRefresh(widget);
-    }
+    for (auto *widget : added)
+        themeWidget(widget, themePalette);
 }
 
 void Reader::ensureSettings()
@@ -1619,7 +1674,8 @@ void Reader::ensureSettings()
         return;
     buildSettings(this);
     general->hide();
-    prepareNewWidgets(general);
+    if (themeReady)
+        prepareNewWidgets(general);
 }
 
 void Reader::prepareNewWidgets(QWidget *root)
@@ -1903,17 +1959,13 @@ void Reader::buildNoticeTimers()
 
 void Reader::buildNotices()
 {
-    busyNotice = new kobalt::ui::ModalOverlay(this);
-    busyNotice->setDimmed(true);
-    busyNotice->card()->message(strings::get("reader.applying_appearance_changes"), "updatingText");
-    // Create the bar before the initial refresh attributes are assigned.
-    busyNotice->setDelayedProgress(false, 0, 0);
-    busyNotice->card()->fitToWidth(metrics::notice::cardWidth);
-    busyNotice->centerCard();
-    brightnessNotice = new kobalt::ui::LightSwipeNotice(this);
-    brightnessNotice->setObjectName("brightnessNotice");
-    brightnessNotice->setAttribute(Qt::WA_TransparentForMouseEvents);
-    brightnessNotice->hide();
+    auto &controls = *services.display.preparedControls;
+    prepareNotices(controls, this);
+    busyNotice = takeControl(controls.busyNotice, this);
+    brightnessNotice = takeControl(controls.brightnessNotice, this);
+    // Keep both notices above the book controls created since preparation.
+    busyNotice->raise();
+    brightnessNotice->raise();
     lightGestures->attach(*brightnessNotice);
     annotationOverlays.buildNotice(*this);
 }

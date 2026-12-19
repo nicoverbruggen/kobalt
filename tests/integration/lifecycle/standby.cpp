@@ -186,9 +186,7 @@ void ReaderLifecycleTests::wifiPowerSaver_data()
     QTest::newRow("bluetooth-on") << "none" << on << true << false;
 }
 
-// The saver asks the host to turn Wi-Fi off only when automatic KOSync is
-// off or not set up, whatever the schedule, and the book is presented only
-// after the host answers.
+// The first page takes input before the host receives the power-saving request.
 void ReaderLifecycleTests::wifiPowerSaver()
 {
     QFETCH(QString, account);
@@ -273,11 +271,7 @@ void ReaderLifecycleTests::wifiPowerSaver()
         presented = true;
         ready = value;
     });
-    QCOMPARE(requests, expected ? 1 : 0);
-    if (expected) {
-        QVERIFY(!presented);
-        answer(true);
-    }
+    QCOMPARE(requests, 0);
     QVERIFY(presented && ready);
     QCOMPARE(network->requests, 0);
     Canvas canvas(host.window(), nativeSize);
@@ -286,6 +280,29 @@ void ReaderLifecycleTests::wifiPowerSaver()
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     QTRY_VERIFY(!host.session()->busy());
     QCOMPARE(holding(), expected);
+    if (expected) {
+        QPointer<QTimer> timer;
+        QTRY_VERIFY((timer = host.window()->findChild<QTimer *>("openingWifiTimer")));
+        QVERIFY(timer->isActive());
+        QTest::keyPress(host.window(), Qt::Key_Shift);
+        QVERIFY(!timer->isActive());
+        QCOMPARE(requests, 0);
+        QTest::keyRelease(host.window(), Qt::Key_Shift);
+        QVERIFY(timer->isActive());
+        if (account == "manual") {
+            host.window()->hide();
+            QVERIFY(!timer);
+            QCOMPARE(requests, 0);
+            return;
+        }
+        QTRY_COMPARE(requests, 1);
+        QVERIFY(host.window()->readyForPresentation());
+        QVERIFY(answer);
+        answer(true);
+    } else {
+        QCOMPARE(requests, 0);
+        QVERIFY(!host.window()->findChild<QTimer *>("openingWifiTimer"));
+    }
     if (setting.isNull()) {
         auto *panel = openSettings(host);
         QVERIFY(panel);

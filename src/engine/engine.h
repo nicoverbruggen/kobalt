@@ -277,6 +277,9 @@ public:
     // for idle time instead of holding up the turn.
     virtual void releaseRetired() { }
 
+    // Alternate layouts and neighbours still use the old publication lease.
+    virtual void dropSideDocuments() { }
+
     // Compares the cached images of two pages ahead of a turn between them.
     // Cache key of a page's cached image, or 0. Never draws.
     virtual qint64 cachedImageKey(int page) const = 0;
@@ -316,6 +319,14 @@ public:
     };
 
     QJsonObject mainTextMarks;
+    // A window can show the current chapter before scanning the rest of the EPUB.
+    bool deferOpeningScans = false;
+
+    virtual bool prepareChapterImages(const std::function<bool()> &) { return true; }
+
+    virtual bool mainTextScanPending() const { return false; }
+
+    virtual bool prepareMainTextHints(const std::function<bool()> &) { return true; }
 
     // Set deferred when a source fragment is temporarily unavailable.
     virtual QString chapterBoundaryPosition(const QVector<ChapterLink> &links, int index,

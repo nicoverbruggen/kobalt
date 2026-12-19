@@ -76,6 +76,10 @@ public:
 
     void setSampleFace(const QString &face)
     {
+        if (face.isEmpty()) {
+            sample = QFont();
+            return;
+        }
         auto next = ui::fontSample(face);
         // Samples are sized for the 40 pixel cell icons; grow with the tab icon.
         next.setPixelSize(qRound(next.pixelSize() * qreal(chrome::tabIcon) / chrome::cellIcon
@@ -265,6 +269,24 @@ void BottomNavigation::setProgressAttached(bool attached)
         setEdges(Qt::TopEdge);
 }
 
+void BottomNavigation::clearBook()
+{
+    hide();
+    clearMask();
+    setPanelOpen(false);
+    setProgressAttached(false);
+    setReturnLabel({}, {});
+    returnButton->setDown(false);
+    stay->setDown(false);
+    setTextFace({});
+    // The next menu update supplies the layout and enabled tabs.
+    zenAnnotating = zenBookmarksOpen = false;
+    for (auto *tab : tabs) {
+        tab->setDown(false);
+        tab->setChecked(false);
+    }
+}
+
 void BottomNavigation::select(int destination, bool enabled, bool lightAvailable)
 {
     using Nav = NavigationDestination;
@@ -410,7 +432,7 @@ void BottomNavigation::setReturnLabel(const QString &label, const QString &note,
     // Beside the tabs the undo arrow supplies the verb. Keep the destination visible.
     returnButton->setText(besideTabs && !compactLabel.isEmpty() ? compactLabel : label);
     returnButton->setCaption(besideTabs ? chapter : note);
-    returnButton->setAccessibleName(label + " " + note);
+    returnButton->setAccessibleName(label.isEmpty() ? QString() : label + " " + note);
 }
 
 // Large text makes the tab icon and label taller. The bar grows by the same

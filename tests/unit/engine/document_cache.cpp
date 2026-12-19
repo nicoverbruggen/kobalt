@@ -563,7 +563,7 @@ static void terminalStyleInvalidatesLayout()
 
 // A whole-book build that opened the parsed book from the cache and is given up leaves that
 // cache valid. One that parsed the book and is given up leaves no cache that looks valid.
-static void stoppedWholeBookBuild(const QByteArray &bytes)
+static void wholeBookBuild(const QByteArray &bytes, bool saveBeforeTurn)
 {
     QTemporaryDir cacheRoot;
     require(cacheRoot.isValid(), "Cannot create a document cache directory");
@@ -606,6 +606,17 @@ static void stoppedWholeBookBuild(const QByteArray &bytes)
                 chapter.prepareFullDocument([&] { return stopAt <= 0 || ++calls < stopAt; });
         require((result == kobalt::Engine::FullDocument::Ready) == (stopAt <= 0),
                 "The whole-book build did not stop where the test stopped it");
+        if (saveBeforeTurn) {
+            bool done = false;
+            for (int step = 0; !done && step < 100; ++step)
+                done = chapter.saveDocumentCacheStep(20);
+            const auto files = cacheFiles();
+            require(done && files.size() == 1 && dirty(files.first()) == 0,
+                    "The completed Hybrid layout did not save before the first turn");
+            require(chapter.bookFraction() >= 0 && chapter.fullDocumentReady(),
+                    "Saving the completed layout replaced the visible chapter");
+            return;
+        }
         if (result == kobalt::Engine::FullDocument::Ready)
             require(chapter.setChapterMode(false, kobalt::appearance::Patch(QJsonObject()), QSize(),
                                            {}, {}),
@@ -617,6 +628,12 @@ static void stoppedWholeBookBuild(const QByteArray &bytes)
         require(again.open(bytes, size, {}, &error), qPrintable(error));
         return again.openedFromCache();
     };
+
+    if (saveBeforeTurn) {
+        build(0);
+        require(opensFromCache(), "The idle Hybrid save did not reopen after closing on a chapter");
+        return;
+    }
 
     // Without a cache, a build that is given up while it parses leaves no valid cache.
     build(5);
@@ -668,7 +685,8 @@ int main(int argc, char **argv)
     temporaryFontCopies(bytes);
     parkedCache();
     nodeSaveYields();
-    stoppedWholeBookBuild(bytes);
+    wholeBookBuild(bytes, false);
+    wholeBookBuild(bytes, true);
     markdownDocuments();
     {
         // A book saved to the document cache opens without parsing. It must

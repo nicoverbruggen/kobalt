@@ -51,7 +51,7 @@ struct OpenRequest
     bool captureThumbnail = false;
     // The host checked this publication for this opening and lease.
     std::shared_ptr<const InspectedSource> inspected{};
-    // A window calls firstPagePainted(). Headless sessions have no paint event.
+    // A window calls readerPresented(). Headless sessions have no paint event.
     bool waitForFirstPaint = false;
 };
 } // namespace kobalt

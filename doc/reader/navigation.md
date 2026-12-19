@@ -9,7 +9,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 - An illustrated EPUB 3 chapter entry shows the publisher’s alternative text.
   - If the label contains only an image, tap the circled image icon before the page number to view the artwork without leaving your reading position.
-  - A text entry can also show this icon when its chapter contains only a single local image, such as a map plate. To limit opening work, Kobalt checks up to 128 short chapter files of at most 8 KiB each.
+  - A text entry can also show this icon when its chapter contains only a single local image, such as a map plate. Kobalt checks up to 128 chapter files of at most 8 KiB each. On Kobo, when the reader opens one chapter first, titles and destinations are ready immediately. Preview icons can appear later, even if Chapters is already open.
 
 - Normal page turns include non-linear EPUB sections, including covers marked as non-linear.
   - Settings > Books > Hide non-linear fragments skips other non-linear sections during page turns. It is off by default. With two columns and hidden fragments, each non-linear section starts on its own screen. Its text cannot share a screen with ordinary text.

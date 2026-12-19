@@ -9,7 +9,7 @@ std::unique_ptr<ReaderOpeningView> createOpening(QWidget *background,
 // The standalone host sizes this loading view and handles system Back itself.
 std::unique_ptr<ReaderOpeningView> createEmbeddedOpening(QWidget *parent,
                                                          PresentationFactory presentation);
-// Paint the centered logo without fonts, images or controls until prepareControls().
+// Show the centered logo and Cancel without building the progress controls.
 std::unique_ptr<ReaderOpeningView> createOpeningSurface(QWidget *parent, bool dark,
                                                         PresentationFactory presentation);
 

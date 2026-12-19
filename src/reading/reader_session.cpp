@@ -143,6 +143,12 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
             bookPages(graph);
         }
     }
+    // Foreground turns must not restart a scan that they just interrupted.
+    if (engine.mainTextScanPending()) {
+        result.state["book_fraction"] = engine.bookFraction();
+        result.state["slice_start"] = engine.pageStart(0);
+        return;
+    }
     auto hints = engine.mainTextHints(true);
     const auto record = engine.mainTextHintRecord();
     if (!record.isEmpty())
@@ -327,6 +333,12 @@ std::unique_ptr<ReaderSession> ReaderSession::retained()
     EngineScheduler::enqueue([engine] {
         EngineJob activity;
         engine->releaseRetired();
+        // The next lease cannot use these documents. Free them while the
+        // host returns to the library, before another open can need the worker.
+        {
+            DiagnosticOperation release("retained-layout-release");
+            engine->dropSideDocuments();
+        }
         engine->releaseImages();
         diagnostic("retained-images-released",
                    { { "cached_pages", engine->cachedPages() },

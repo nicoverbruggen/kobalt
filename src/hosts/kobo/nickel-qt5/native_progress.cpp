@@ -215,7 +215,18 @@ bool NativeProgress::markReading()
                               { "FirstTimeReading", false },
                               { "ReadStateSynced", false },
                               { "HideFromHomePage", false } };
-    const bool saved = native.update(book, fields, { { "ContentID", book } }, db);
+    // updateFields sends volumeChanged even for identical values. Check the
+    // current row inside this transaction, since sync can run while we open.
+    bool unchanged = false;
+    if (!koboCloud && book.startsWith("file:///")) {
+        QSqlQuery query(native.connection(db, true));
+        query.prepare("SELECT 1 FROM content WHERE ContentID=? AND ContentType=6 "
+                      "AND ReadStatus=1 AND FirstTimeReading IN (0,'false') "
+                      "AND ReadStateSynced IN (0,'false') AND HideFromHomePage IN (0,'false')");
+        query.addBindValue(book);
+        unchanged = query.exec() && query.next();
+    }
+    const bool saved = unchanged || native.update(book, fields, { { "ContentID", book } }, db);
     if (!saved || !native.end(db, true)) {
         native.end(db, false);
         return false;

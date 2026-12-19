@@ -298,7 +298,7 @@ void openRetained(OpeningJob &job, OpeningState &state)
     if (state.outcome.ready() && !job.cancelled()) {
         restoreHostPassage(job, state);
         state.frame = capture(*engine, job.positions, false, job.markup, job.markupGeneration,
-                              job.printed);
+                              job.printed, diagnosticsActive() ? &state.captureTimes : nullptr);
         state.frame.author = engine->author();
         if (job.captureThumbnail)
             state.frame.cover =
@@ -320,9 +320,9 @@ void openCold(OpeningJob &job, OpeningState &state)
                 || storage::prepareDocumentCache(
                         { QFileInfo(job.documentCachePath).absolutePath() },
                         [&job] { return job.cancelled(); }));
-    engine->setDocumentCache(cached ? job.documentCachePath : QString(),
-                             cached ? state.digest : QByteArray(), KOBALT_LAYOUT_POLICY,
-                             state.file.size());
+    // The fingerprint also keys source boundaries when the host disables parsed books.
+    engine->setDocumentCache(cached ? job.documentCachePath : QString(), state.digest,
+                             KOBALT_LAYOUT_POLICY, state.file.size());
     const auto modelStart = state.timer.elapsed();
     job.report(OpeningStage::Text, 0);
     // Select the native chapter during import. Only locate() below decides
@@ -345,7 +345,7 @@ void openCold(OpeningJob &job, OpeningState &state)
             restoreHostPassage(job, state);
             job.report(OpeningStage::Ready, 0);
             state.frame = capture(*engine, job.positions, false, job.markup, job.markupGeneration,
-                                  job.printed);
+                                  job.printed, diagnosticsActive() ? &state.captureTimes : nullptr);
             state.frame.author = engine->author();
             if (job.captureThumbnail)
                 state.frame.cover = state.thumbnail.isNull() ? engine->coverImage({ 120, 180 })
@@ -368,6 +368,7 @@ void logOpeningPhases(const OpeningJob &job, const OpeningState &state)
                { { "directory_ms", double(state.directoryMs) },
                  { "hash_ms", double(state.hashMs) },
                  { "model_load_ms", double(state.modelMs) },
+                 { "capture", state.captureTimes },
                  { "retained_book_hit", state.retainedHit },
                  { "document_cache_hit",
                    !state.retainedHit && outcome.ready() && job.engine->openedFromCache() } });
@@ -393,6 +394,7 @@ OpeningOutput runOpening(OpeningJob &job)
                 && !job.saved.value("position").toString().isEmpty()
                 && (job.saved.contains("fingerprint") || job.saved.contains("sha256"));
         mergeSavedState(job, state);
+        job.engine->deferOpeningScans = job.waitForFirstPaint;
         job.engine->mainTextMarks = job.saved.value("main_text_marks").toObject();
         bindResources(job, state);
         if (state.retainedHit && outcome.ready())

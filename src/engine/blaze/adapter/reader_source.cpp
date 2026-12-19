@@ -768,6 +768,7 @@ bool EngineDocument::openResources(std::shared_ptr<ResourceCache> resources,
                                    std::function<void()> cacheReady)
 {
     auto source = std::make_shared<ReaderSource>();
+    source->deferChapterImages = deferOpeningScans;
     source->resources = std::move(resources);
     source->sizes = sizes;
     source->container = LVContainerRef(new ResourceContainer(source->resources, sizes));

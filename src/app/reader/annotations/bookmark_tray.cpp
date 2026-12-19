@@ -1,4 +1,6 @@
 #include "bookmark_tray.h"
+#include "storage/bookmark_store.h"
+#include "ui/controls/buttons/cell_button.h"
 #include "ui/style/metrics.h"
 #include "ui/style/look.h"
 #include "ui/controls/icons.h"
@@ -18,7 +20,32 @@ namespace metrics = ui::metrics;
 
 BookmarkTray::BookmarkTray(QWidget *parent) : ui::Panel(parent)
 {
+    setObjectName("pinnedBookmarks");
+    ui::setLook(this, ui::Look().transparent());
     setAttribute(Qt::WA_OpaquePaintEvent, false);
+    hide();
+    for (int i = 0; i < BookmarkStore::maxPins; ++i) {
+        auto *button = new ui::CellButton(ui::ControlIcon::Star, this,
+                                          qRound(1.2 * int(metrics::chrome::cellIcon)));
+        button->setCircular(true);
+        button->setObjectName(QString("pinnedBookmark%1").arg(i));
+        pins.append(button);
+    }
+}
+
+void BookmarkTray::clearBook()
+{
+    setAttribute(Qt::WA_OpaquePaintEvent, false);
+    for (auto *button : pins) {
+        button->hide();
+        button->setDown(false);
+        button->setEnabled(true);
+        button->setGlyph(ui::ControlIcon::Star);
+        button->setGlyphMask({});
+        button->setAccessibleName({});
+        button->setToolTip({});
+        button->setProperty("bookmark_position", {});
+    }
 }
 
 void BookmarkTray::paintEvent(QPaintEvent *)

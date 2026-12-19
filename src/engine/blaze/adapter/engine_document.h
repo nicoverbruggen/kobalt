@@ -217,6 +217,9 @@ public:
     bool validMainTextRange(const QString &first, const QString &after,
                             bool *deferred = nullptr) const override;
     QPair<QString, QString> mainTextHints(bool forFrame = false) const override;
+    bool mainTextScanPending() const override;
+    bool prepareChapterImages(const std::function<bool()> &current) override;
+    bool prepareMainTextHints(const std::function<bool()> &current) override;
     QJsonObject mainTextHintRecord() const override;
     QString chapterBoundaryPosition(const QVector<ChapterLink> &links, int index,
                                     bool *deferred = nullptr) const override;
@@ -336,6 +339,7 @@ public:
     // pagesOf() numbers them: every column of a two-column screen.
     QSet<QString> imagesOnPages(const QVector<int> &pages);
     void releaseRetired() override;
+    void dropSideDocuments() override;
 
     // Compares the cached images of two pages ahead of a turn between them.
     // Cache key of a page's cached image, or 0. Never draws.
@@ -658,9 +662,6 @@ private:
     // The kept document of the unit that starts at `first`, when it was
     // opened with `settings` for the page of this document.
     std::unique_ptr<EngineDocument> takeKept(int first, const QJsonObject &settings);
-    // Drops every other document of the book, including the one opened
-    // ahead and the kept ones.
-    void dropSideDocuments();
     // Opens another document of the same book with `settings`. Null when it
     // cannot open or `current` stops it.
     std::unique_ptr<EngineDocument> openSide(const QJsonObject &settings,
@@ -831,7 +832,8 @@ private:
     using ChapterPositions = QVector<ldomXPointerEx>;
     QVector<ChapterLink> chapterPages(QVector<ChapterLink> links,
                                       ChapterPositions *positions) const;
-    QVector<ChapterLink> tocChapters(ChapterPositions *positions = nullptr) const;
+    QVector<ChapterLink> tocChapters(ChapterPositions *positions = nullptr,
+                                     QVector<int> *pendingImages = nullptr) const;
 
     // Chapter entries resolved for one pagination: their pages, and the
     // entries with a page sorted by source position. Resolving every entry
@@ -841,6 +843,7 @@ private:
         quint64 layout = 0;
         bool toc = false;
         QVector<ChapterLink> source, links;
+        QVector<int> pendingImages;
         // Keep resolved DOM positions for this layout. Parsing indexed XPath
         // strings again walks sibling nodes in large single-file songbooks.
         std::shared_ptr<ChapterPositions> positions;

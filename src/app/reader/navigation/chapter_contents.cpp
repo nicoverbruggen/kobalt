@@ -460,14 +460,21 @@ void ChapterContents::setBoundaries(int start, int end, int firstPage, int lastP
     redraw();
 }
 
-void ChapterContents::setPages(const QVector<int> &pages)
+void ChapterContents::refreshChapters(const QVector<ChapterLink> &chapters)
 {
-    if ((listMode != ContentsList::Chapters) || pages.size() != items.size())
+    if (listMode != ContentsList::Chapters || chapters.size() != items.size())
         return;
     bool changed = false;
     for (int i = 0; i < items.size(); ++i) {
-        changed = changed || items[i].page != pages[i];
-        items[i].page = pages[i];
+        auto &item = items[i];
+        const auto &chapter = chapters[i];
+        if (item.page == chapter.page && item.labelImage == chapter.labelImage)
+            continue;
+        changed = true;
+        item.page = chapter.page;
+        item.labelImage = chapter.labelImage;
+        if (chapter.title.isEmpty() && !item.labelImage.isEmpty())
+            item.label = strings::get("chapter_contents.illustrated_entry").arg(i + 1);
     }
     if (changed)
         redraw();

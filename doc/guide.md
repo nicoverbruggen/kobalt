@@ -122,7 +122,7 @@ If Wi-Fi turns on after the device goes to sleep on Kobo software 4, Kobalt wait
 
 On supported Kobo devices with firmware 4, **Smart Wi-Fi power saving** is on by default. You can turn it off under **Settings → System → Power Savings**.
 
-- To save battery, Kobalt can turn Wi-Fi off as soon as you open a book.
+- To save battery, Kobalt can turn Wi-Fi off after the first page appears. It waits for one second without input so you can turn a page or open the menu immediately.
   - With **Smart Wi-Fi power saving** on, Kobalt also turns Wi-Fi off at once when the device goes to sleep, after the sleep sync if KOSync syncs at sleep. Without it, Kobo's software does this about 20 seconds later.
   - If you turn Wi-Fi on in **Connections**, the power saver leaves it alone until you turn it off or close the book. Kobo's own timeouts still apply.
 
@@ -133,7 +133,7 @@ On supported Kobo devices with firmware 4, **Smart Wi-Fi power saving** is on by
   - Kobo's software is not syncing at that moment.
   - If you enabled automatic update checks and today's check is due, Kobalt keeps an existing connection for the check after the first page appears.
 
-- Turning Wi-Fi off takes a moment, so Kobalt does it while the book is still opening, before you can turn a page, or while the device goes to sleep.
+- Kobo's software takes a moment to turn Wi-Fi off. A tap during that step can take longer to respond.
 
 - When you wake the device, Kobalt skips Kobo's automatic Wi-Fi reconnect if it recognizes the request and the same rules as at book opening apply. Scheduled sync, **Sync now**, the store and the browser can still connect. While Kobalt Library or a local document is open, Kobalt can defer scheduled sync.
 

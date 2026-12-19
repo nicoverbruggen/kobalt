@@ -58,7 +58,7 @@ public:
     }
 
     void setChapterPosition(const QString &text);
-    void setChapterPages(const QVector<int> &pages);
+    void refreshChapters(const QVector<ChapterLink> &chapters);
 
     void setChapterBoundaries(int start, int end, int firstPage, int lastPage)
     {

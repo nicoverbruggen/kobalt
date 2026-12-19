@@ -264,6 +264,27 @@ void markReading(NativeProgress &progress)
     require(!pewter::row(book).value("ReadStateSynced").toBool(),
             "opening marks the reading state for upload");
     requireSame(pewter::row(book).value("DateLastRead"), openedAt, "opening keeps DateLastRead");
+    {
+        kobalt::mainthread::AllowBlocking allow("pewter: the book opens before input");
+        pewter::clearCalls();
+        require(progress.markReading(), "reopen a book already marked as reading");
+        requireNames(boundaries(),
+                     (QList<QByteArray>{ "DatabaseAdapter::beginTransaction",
+                                         "DatabaseAdapter::endTransaction" }),
+                     "a matching row needs no Volume update");
+        requireSame(pewter::find("DatabaseAdapter::endTransaction")->arguments.value("commit"),
+                    true, "the read-only opening transaction commits");
+        for (const auto &field : { "HideFromHomePage", "ReadStateSynced", "FirstTimeReading" }) {
+            QSqlQuery query(pewter::database());
+            query.prepare(QStringLiteral("UPDATE content SET %1=1 WHERE ContentID=?").arg(field));
+            query.addBindValue(book);
+            require(query.exec(), "change a status flag before reopening");
+            pewter::clearCalls();
+            require(progress.markReading() && pewter::find("VolumeManager::updateFields")
+                            && !pewter::row(book).value(field).toBool(),
+                    "a changed status flag still needs a Volume update");
+        }
+    }
     requireMainThread();
 }
 

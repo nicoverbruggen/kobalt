@@ -299,7 +299,7 @@ static void wifiPowerSaver()
         answer = std::move(reply);
     };
     bindings.turnOff = [&] {
-        require(!kobalt::mainthread::interactive(), "Wi-Fi off runs inside a declared wait");
+        require(kobalt::mainthread::interactive(), "A visible reader must report Wi-Fi waits");
         ++turnedOff;
         wifi = false;
     };
@@ -310,7 +310,7 @@ static void wifiPowerSaver()
     bool result = true;
     QEventLoop bluetoothWait;
     const auto save = [&] {
-        kobalt::saveNativeWifiPower(&context, bindings, "wifi-off before reader input",
+        kobalt::saveNativeWifiPower(&context, bindings, kobalt::WifiPowerMoment::Opening,
                                     [&](bool value) {
                                         ++replies;
                                         result = value;
@@ -341,7 +341,7 @@ static void wifiPowerSaver()
     answer(BluetoothPower::Off);
     require(replies == 6 && result && turnedOff == 1 && !wifi,
             "Bluetooth off turns Wi-Fi off once");
-    require(violations == 0, "the declared wait is not reported as a violation");
+    require(violations == 1, "The interactive shutdown wait must be reported");
     // A Bluetooth stack that never answers must not hold the opening.
     wifi = true;
     save();
@@ -366,10 +366,15 @@ static void wifiPowerSaver()
     }
     require(!kobalt::UpdateWifiUse::active(), "the last update releases Wi-Fi");
     auto *request = new QObject;
-    bindings.turnOff = [&] { delete request; };
-    kobalt::saveNativeWifiPower(request, bindings, "wifi-off at sleep", [&](bool) { ++replies; });
+    bindings.turnOff = [&] {
+        require(!kobalt::mainthread::interactive(), "Sleep must still declare the wait");
+        delete request;
+    };
+    kobalt::saveNativeWifiPower(request, bindings, kobalt::WifiPowerMoment::Sleep,
+                                [&](bool) { ++replies; });
     answer(BluetoothPower::Off);
     require(replies == 9, "shutdown that deletes the request must not call its completion");
+    require(violations == 1, "Sleep must not report an interactive wait");
     kobalt::mainthread::setViolationHandler({});
 }
 

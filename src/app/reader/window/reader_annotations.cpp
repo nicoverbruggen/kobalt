@@ -859,11 +859,8 @@ void Reader::preparePresentation(std::function<void(bool)> finished)
                 finished(false);
                 return;
             }
-            const auto present = [this, finished] {
-                book->markNativeReading();
-                saveWifiPower([this, finished] { finished(!closing() && !lifecycleHidden); });
-            };
-            present();
+            book->markNativeReading();
+            finished(!closing() && !lifecycleHidden);
         });
     });
 }

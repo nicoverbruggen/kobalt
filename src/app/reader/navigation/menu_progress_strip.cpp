@@ -35,7 +35,7 @@ MenuProgressStrip::MenuProgressStrip(QWidget *parent) : QWidget(parent)
 void MenuProgressStrip::setPosition(const QString &page, int progress, double fraction,
                                     const QVector<double> &ticks, int actionsHeight)
 {
-    const auto percent = strings::percentage(progress);
+    const auto percent = progress < 0 ? QString() : strings::percentage(progress);
     if (pageLabel == page && percentLabel == percent && bookFraction == fraction
         && chapterTicks == ticks && actionHeight == actionsHeight)
         return;

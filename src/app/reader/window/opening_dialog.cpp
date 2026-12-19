@@ -90,6 +90,23 @@ OpeningDialog::OpeningDialog(QWidget *background, bool dark, PresentationFactory
     platform::textRefresh(this);
 }
 
+void OpeningDialog::prepareCancel()
+{
+    if (cancel)
+        return;
+    cancel = new ui::BackButton(QString(), this);
+    cancel->setObjectName("openingCancel");
+    cancel->setAccessibleName(strings::get("common.cancel"));
+    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    namespace navigation = ui::metrics::navigation;
+    cancel->setGeometry(navigation::backLeft, navigation::headingTop, navigation::height,
+                        navigation::height);
+    auto cancelLook = ui::Look().bare().filled(ui::Tone::Paper).inked(ui::Tone::Ink);
+    cancelLook.pressed.fill = ui::Tone::Pressed;
+    ui::setLook(cancel, cancelLook);
+    cancel->setVisible(!embedded);
+}
+
 void OpeningDialog::prepareControls(const QJsonObject &preferences)
 {
     if (progress)
@@ -124,7 +141,8 @@ void OpeningDialog::prepareControls(const QJsonObject &preferences)
                                   this);
     hint->setObjectName("openingHint");
     hint->setAlignment(Qt::AlignCenter);
-    hint->setText(QLocale().toUpper(strings::get("opening.preparing")));
+    hint->setText(QLocale().toUpper(reopening ? strings::get("opening.reopening")
+                                              : strings::get("opening.preparing")));
     hintTimer.setSingleShot(true);
     hintTimer.setTimerType(Qt::PreciseTimer);
     connect(&hintTimer, &QTimer::timeout, this, [this] {
@@ -133,11 +151,7 @@ void OpeningDialog::prepareControls(const QJsonObject &preferences)
             hint->setText(QLocale().toUpper(strings::get("opening.may_take_a_while")));
         }
     });
-    cancel = new ui::BackButton(QString(), this);
-    cancel->setObjectName("openingCancel");
-    cancel->setAccessibleName(strings::get("common.cancel"));
-    cancel->setVisible(!embedded);
-    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    prepareCancel();
     for (auto *widget : findChildren<QWidget *>())
         platform::textRefresh(widget);
     platform::textRefresh(this);
@@ -245,6 +259,7 @@ void OpeningDialog::afterFirstPaint(std::function<void()> callback)
 
 void OpeningDialog::setReopening()
 {
+    reopening = true;
     if (hint && !fallback && !delayed)
         hint->setText(QLocale().toUpper(strings::get("opening.reopening")));
 }
@@ -277,6 +292,10 @@ void OpeningDialog::accept()
 void OpeningDialog::showEvent(QShowEvent *event)
 {
     QDialog::showEvent(event);
+    if (!progress) {
+        prepareCancel();
+        platform::textRefresh(cancel);
+    }
     if (progress && !fallback) {
         hint->show();
         hintTimer.start(ui::metrics::opening::hintDelayMilliseconds);
@@ -397,12 +416,6 @@ void OpeningDialog::layoutWidgets()
                               iconSize, iconSize);
         label->setGeometry(row.left() + iconSize + gap, row.top(), textWidth, row.height());
     }
-    namespace navigation = ui::metrics::navigation;
-    cancel->setGeometry(navigation::backLeft, navigation::headingTop, navigation::height,
-                        navigation::height);
-    auto cancelLook = ui::Look().bare().filled(ui::Tone::Paper).inked(ui::Tone::Ink);
-    cancelLook.pressed.fill = ui::Tone::Pressed;
-    ui::setLook(cancel, cancelLook);
 }
 
 ui::ChoiceModal *OpeningDialog::failure(OpeningFallback state, const QString &brand)

@@ -36,6 +36,37 @@
 #include <utility>
 
 namespace kobalt::nickel {
+namespace {
+// Until the modal is visible, a second tap could navigate Nickel away from
+// the book being opened. Leave power events and other windows alone.
+class OpeningInput final : public QObject
+{
+public:
+    explicit OpeningInput(QDialog *dialog) : QObject(dialog), dialog(dialog)
+    {
+        qApp->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject *target, QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+        case QEvent::TouchBegin: {
+            const auto *widget = qobject_cast<QWidget *>(target);
+            return widget && dialog && !dialog->isVisible() && dialog->parentWidget()
+                    && widget->window() == dialog->parentWidget()->window();
+        }
+        default:
+            return false;
+        }
+    }
+
+private:
+    QPointer<QDialog> dialog;
+};
+} // namespace
+
 // A profile path as the user finds it on the Kobo's storage over USB.
 QString ReaderCoordinator::usbPath(QString path)
 {
@@ -74,19 +105,18 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening, LibraryOpening
     watch();
     run.openingTimer = openingStarted;
     run.openingTimings = qt::object({ { "handoff_ms", double(openingStarted.elapsed()) } });
-    const auto frame = run.prepareLoading(environment_);
+    const auto preferences = run.prepareLoading(environment_);
     const auto epoch = generation;
     const QPointer<ReaderCoordinator> guard(this);
-    environment_.whenOpeningFontsReady([guard, epoch, frame] {
+    environment_.whenOpeningFontsReady([guard, epoch, preferences] {
         if (guard && epoch == guard->generation && guard->busy && guard->run.opening
             && guard->run.loading && guard->run.loading->window())
-            guard->showLoading(frame.preferences, frame.splash);
+            guard->showLoading(preferences);
     });
     return true;
 }
 
-ReaderCoordinator::ReadingRun::LoadingFrame
-ReaderCoordinator::ReadingRun::prepareLoading(const ReaderEnvironment &environment)
+QJsonObject ReaderCoordinator::ReadingRun::prepareLoading(const ReaderEnvironment &environment)
 {
     QWidget *background = QApplication::activeWindow();
     for (auto *window : QApplication::topLevelWidgets())
@@ -103,10 +133,10 @@ ReaderCoordinator::ReadingRun::prepareLoading(const ReaderEnvironment &environme
     const bool showCover = (settings.status == storage::ReadStatus::Ok
                             || settings.status == storage::ReadStatus::Missing)
             && preferences.value("show_opening_cover").toBool(true);
-    const auto frame =
-            nativeOpeningFrame(opening->volume(), session ? identity : QString(), showCover);
-    loading->setCover(frame.cover);
-    return { preferences, frame.splash };
+    const auto mode = renderingMode::effective(renderingMode::fromPreferences(preferences));
+    screen = openingScreen(mode, showCover);
+    loading->setCover(nativeOpeningCover(opening->volume(), screen));
+    return preferences;
 }
 
 void ReaderCoordinator::ReadingRun::openingStep(const char *name) const
@@ -134,17 +164,14 @@ bool ReaderCoordinator::configureLoading(QJsonObject &preferences)
     return true;
 }
 
-void ReaderCoordinator::showLoading(QJsonObject preferences, bool splash)
+void ReaderCoordinator::showLoading(QJsonObject preferences)
 {
     ignoreNativeFontScale(run.loading->window());
-    if (!splash) {
-        if (!configureLoading(preferences))
-            return;
-        NativeFontScaleScope building;
-        run.loading->prepareControls(preferences);
-    }
+    if (!configureLoading(preferences))
+        return;
+    ui::setInterfaceAddedWeight(preferences.value("ui_added_weight").toInt());
     run.startProgress();
-    run.openingStep("controls");
+    run.openingStep("surface");
     connect(run.loading->window(), &QDialog::rejected, this, [this] { cancelOpening(); });
     const auto epoch = generation;
     run.loading->afterFirstPaint([this, epoch] {
@@ -155,12 +182,35 @@ void ReaderCoordinator::showLoading(QJsonObject preferences, bool splash)
         run.openingTimings["loading_frame_ms"] = elapsed;
         diagnostic("opening-first-frame", { { "elapsed_ms", elapsed } });
     });
-    // Leave Nickel's opener before touching its database. Showing a modal
-    // window can synchronously wait for a screen update on Kobo. Give the
-    // worker the authorized source before that wait.
+    // A loading paint can block Nickel on the display driver even after the
+    // worker has finished. Only expose the dialog while loading is pending.
+    auto *dialog = run.loading->window();
+    run.openingInput = new OpeningInput(dialog);
+    auto *delay = new QTimer(dialog);
+    delay->setTimerType(Qt::PreciseTimer);
+    delay->setSingleShot(true);
+    connect(delay, &QTimer::timeout, this, [this, epoch, preferences, delay] {
+        if (epoch != generation || !busy || !run.loading || !run.opening || lifecycle->blocked()
+            || lifecycle->draining || NativeLifecycle::suspended())
+            return;
+        const int remaining = run.loadingDelay();
+        if (remaining > 0) {
+            delay->start(remaining);
+            return;
+        }
+        const QPointer<QDialog> window = run.loading->window();
+        if (window) {
+            run.showLateControls(preferences);
+            window->show();
+            if (window && window->isVisible())
+                window->raise();
+        }
+    });
+    delay->start(run.loadingDelay());
+    // Leave Nickel's opener before touching its database.
     qt::invoke(
             this,
-            [this, epoch, preferences, splash] {
+            [this, epoch, preferences] {
                 if (epoch != generation || !busy || !run.opening || !run.loading)
                     return;
                 if (lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended()
@@ -168,20 +218,12 @@ void ReaderCoordinator::showLoading(QJsonObject preferences, bool splash)
                     cancelOpening();
                     return;
                 }
-                startLoading(preferences, splash);
-                if (epoch == generation && busy && run.opening && run.loading
-                    && run.loading->window()) {
-                    run.loading->window()->show();
-                    run.loading->window()->raise();
-                }
+                startLoading(preferences);
             },
             Qt::QueuedConnection);
 }
 
-// Keep the first frame in place on a retained book until controls are needed.
-static constexpr int preparedLoadingDelay = 600;
-
-void ReaderCoordinator::startLoading(QJsonObject preferences, bool splash)
+void ReaderCoordinator::startLoading(QJsonObject preferences)
 {
     run.openingStep("start-loading");
     QString nextIdentity, nextPath;
@@ -207,22 +249,6 @@ void ReaderCoordinator::startLoading(QJsonObject preferences, bool splash)
         return;
     }
     run.openingStep("authorized");
-    if (splash) {
-        // Keep font registration and text layout off the fast logo path.
-        if (!configureLoading(preferences))
-            return;
-        const auto epoch = generation;
-        const auto showProgress = [this, epoch, preferences] {
-            if (epoch != generation || !busy || !run.loading || run.reader)
-                return;
-            run.showLateControls(preferences);
-        };
-        // A matching book ID can refer to a different file after a move.
-        if (prepared)
-            kobalt::qt::later(preparedLoadingDelay, this, showProgress);
-        else
-            showProgress();
-    }
     if (discardRetained) {
         if (run.sourceLease)
             run.sourceLease->cancel();
@@ -405,8 +431,23 @@ void ReaderCoordinator::ReadingRun::startProgress()
     updateOpening(OpeningStage::Content, 0);
 }
 
+int ReaderCoordinator::ReadingRun::loadingDelay() const
+{
+    const auto elapsed = openingTimer.elapsed();
+    const auto &press = libraryOpening.press;
+    return openingScreenDelay(screen, openingStage, elapsed,
+                              press.isValid() ? press.elapsed() : elapsed);
+}
+
 void ReaderCoordinator::ReadingRun::showLateControls(const QJsonObject &preferences)
 {
+    if (screen == OpeningScreen::Splash) {
+        const auto &press = libraryOpening.press;
+        diagnostic("opening-logo",
+                   { { "stage", int(openingStage) },
+                     { "tap_ms", press.isValid() ? double(press.elapsed()) : -1.0 } });
+        return;
+    }
     diagnostic("opening-controls-late");
     NativeFontScaleScope building;
     loading->prepareControls(preferences);
@@ -442,6 +483,8 @@ void ReaderCoordinator::ReadingRun::updateOpening(kobalt::OpeningStage stage, in
 
 void ReaderCoordinator::hideLoading()
 {
+    if (run.openingInput)
+        qApp->removeEventFilter(run.openingInput);
     if (run.loading) {
         if (auto *window = run.loading->window())
             window->disconnect(this);

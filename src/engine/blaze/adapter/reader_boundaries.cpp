@@ -605,6 +605,30 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
 }
 } // namespace
 
+bool EngineDocument::mainTextScanPending() const
+{
+    return deferOpeningScans && mainTextMarks.isEmpty() && source_ && !source_->parent
+            && !source_->container.isNull() && !source_->markdown() && partOfBook()
+            && source_->boundaries.status == ReaderSource::Boundaries::Unchecked;
+}
+
+bool EngineDocument::prepareMainTextHints(const std::function<bool()> &current)
+{
+    if (!current())
+        return false;
+#ifdef KOBLAZE_CANCEL_CHECK
+    try {
+        StopCheck check(current);
+        mainTextHints(true);
+    } catch (const KoblazeRenderCancelled &) {
+        return false;
+    }
+#else
+    mainTextHints(true);
+#endif
+    return current();
+}
+
 QJsonObject EngineDocument::mainTextHintRecord() const
 {
     return source_ ? source_->boundaries.record : QJsonObject{};
@@ -756,8 +780,11 @@ QPair<QString, QString> EngineDocument::mainTextHints(bool forFrame) const
         index.status = ReaderSource::Boundaries::Complete;
         DiagnosticOperation scan("main-text-scan");
         index.hints = detect(*source_, spineItems(), nonLinearSpineItems(), index);
+        // A cancelled scan must leave the source unchecked for the next idle job.
+        if (engineCancellationRequested())
+            return {};
         if (index.status == ReaderSource::Boundaries::Complete && !cacheFingerprint_.isEmpty()
-            && !source_->markdown() && !engineCancellationRequested()) {
+            && !source_->markdown()) {
             // An empty pair is a complete result too. Preserve source order
             // when the main text starts and ends inside one spine item.
             index.record = qt::object(

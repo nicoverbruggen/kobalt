@@ -1820,6 +1820,7 @@
 "reader.highlight_links" = "Highlight links · %1";
 "reader.highlight_links_short" = "Highlight";
 "reader.tap_revealed_link" = "Tap a highlighted link to follow it";
+"reader.tap_revealed_link_short" = "Tap a link";
 "reader.tap_elsewhere_to_exit" = "Tap elsewhere to exit";
 
 "reader.bold_reading" = "Bold Mode";

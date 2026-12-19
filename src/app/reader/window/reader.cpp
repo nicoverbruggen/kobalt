@@ -2080,8 +2080,7 @@ void Reader::syncLinkDiscovery()
         linkDiscovery->setAttribute(Qt::WA_TransparentForMouseEvents);
         auto *row = new QHBoxLayout(linkDiscovery);
         row->setSpacing(metrics::links::hintGap);
-        linkDiscoveryHint = new ui::InterfaceLabel(
-                strings::get("reader.tap_revealed_link").toUpper(), linkDiscovery);
+        linkDiscoveryHint = new ui::InterfaceLabel(linkDiscovery);
         linkDiscoveryHint->setObjectName("linkDiscoveryHint");
         linkDiscoveryHint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         row->addWidget(linkDiscoveryHint, 1);
@@ -2100,6 +2099,16 @@ void Reader::syncLinkDiscovery()
     ui::setLook(linkDiscoveryExit, look);
     if (first)
         prepareNewWidgets(linkDiscovery);
+    // Keep the exit instruction even if a large strip font leaves no room for the hint.
+    const int hintWidth = width() - 2 * metrics::reading::headerSide - metrics::links::hintGap
+            - linkDiscoveryExit->sizeHint().width();
+    auto hint = strings::get("reader.tap_revealed_link").toUpper();
+    if (ui::interfaceTextWidth(hint, linkDiscoveryHint->font()) > hintWidth) {
+        hint = strings::get("reader.tap_revealed_link_short").toUpper();
+        if (ui::interfaceTextWidth(hint, linkDiscoveryHint->font()) > hintWidth)
+            hint.clear();
+    }
+    linkDiscoveryHint->setText(hint);
     linkDiscovery->setGeometry(0, top ? 0 : height() - strip, width(), strip);
     linkDiscovery->show();
     linkDiscovery->raise();

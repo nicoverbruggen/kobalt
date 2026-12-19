@@ -299,14 +299,20 @@ void DesktopTests::footnoteHighlightShapes()
 
 void DesktopTests::linkDiscoveryStrip_data()
 {
-    bookmarks_data();
+    QTest::addColumn<bool>("dark");
+    QTest::addColumn<int>("preset");
+    QTest::newRow("light") << false << 1;
+    QTest::newRow("dark") << true << 1;
+    QTest::newRow("phone") << false << 3;
 }
 
 void DesktopTests::linkDiscoveryStrip()
 {
     QFETCH(bool, dark);
+    QFETCH(int, preset);
     Fixture fixture(dark);
     QVERIFY(fixture.prepared);
+    selectPreview(fixture, preset);
     auto chrome = headerfooter::presetLayout(headerfooter::Preset::Default);
     chrome.headerEnabled = chrome.footerEnabled = chrome.progressBar = false;
     auto saved = storage::readJson(fixture.paths.preferences());
@@ -368,14 +374,22 @@ void DesktopTests::linkDiscoveryStrip()
         QVERIFY(fixture.press("scrubberLinks"));
         QTRY_VERIFY(fixture.visible("linkDiscovery"));
         auto *bar = fixture.widget("linkDiscovery");
-        auto *hint = fixture.widget("linkDiscoveryHint");
-        auto *exit = fixture.widget("linkDiscoveryExit");
+        auto *hint = qobject_cast<QLabel *>(fixture.widget("linkDiscoveryHint"));
+        auto *exit = qobject_cast<QLabel *>(fixture.widget("linkDiscoveryExit"));
         QVERIFY(hint && exit && hint->isVisible() && exit->isVisible());
         const auto bounds = bar->parentWidget()->rect();
         QCOMPARE(bar->geometry(),
                  QRect(0, top ? 0 : bounds.height() - height, bounds.width(), height));
         QCOMPARE(hint->font().pixelSize(), pixels);
         QCOMPARE(exit->font().pixelSize(), pixels);
+        QCOMPARE(exit->text(), strings::get("reader.tap_elsewhere_to_exit").toUpper());
+        QVERIFY(ui::interfaceTextWidth(exit->text(), exit->font()) <= exit->width());
+        QVERIFY(ui::interfaceTextWidth(hint->text(), hint->font()) <= hint->width());
+        if (!top) {
+            const auto key =
+                    preset == 3 ? "reader.tap_revealed_link_short" : "reader.tap_revealed_link";
+            QCOMPARE(hint->text(), strings::get(key).toUpper());
+        }
         QCOMPARE(hint->palette().color(QPalette::WindowText),
                  bar->parentWidget()->palette().color(QPalette::WindowText));
         QVERIFY(bar->testAttribute(Qt::WA_TransparentForMouseEvents));

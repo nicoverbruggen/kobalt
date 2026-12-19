@@ -26,7 +26,8 @@ struct PreparedControls;
 // own controls themes them on first show.
 void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDisplay &display,
                      const ReaderHardware &hardware, const ReaderIntegrations &integrations,
-                     bool automaticRotation, const QJsonObject *themePreferences = nullptr);
+                     bool automaticRotation, const QJsonObject *themePreferences = nullptr,
+                     QWidget *preparedPage = nullptr);
 } // namespace reader
 enum class OpeningSaveState { Inactive, Sleeping, Awake, Required, LowBatteryShutdown };
 

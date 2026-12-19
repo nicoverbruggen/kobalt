@@ -481,6 +481,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         interfaceFontsLoaded = false;
         dictionariesPrepared = false;
         preparedControls.reset();
+        preparedPage.reset();
     };
     lifecycle->storageRestored = [this] {
         if (battery)
@@ -740,6 +741,7 @@ void ReaderCoordinator::watch()
 
 namespace {
 QWidget *openPageFor(std::unique_ptr<nickel::NickelPage> &slot,
+                     std::unique_ptr<nickel::NickelPage> prepared,
                      std::shared_ptr<QPointer<QWidget>> content);
 } // namespace
 
@@ -760,18 +762,17 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     if (run.libraryOpening.fromLibrary)
         services.display.backButtonLabel = strings::get("library.exit_to_library");
     provideBatteryReport(services);
-    services.display.preparedControls = preparedControls;
+    services.display.preparedControls = std::move(preparedControls);
 #ifdef KOBALT_SCENARIO_PLAYER
     services.diagnostics.sleepOverride = scenarioSleep;
 #endif
     services.lifecycle.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
         homeSleep->setPrivacy(identity, hidden);
     };
-    // Where Nickel can show the reader as a page, the page goes to Nickel
-    // first and the reader is built inside it. A reader that moved into the
-    // page afterwards had its style sheets worked out again at each move.
+    // Push the hidden page before binding the book. Keeping the same parent
+    // saves Qt from recomputing Nickel's style sheets for the entire reader.
     auto pageContent = std::make_shared<QPointer<QWidget>>();
-    const QPointer<QWidget> host = openPageFor(readerPage, pageContent);
+    const QPointer<QWidget> host = openPageFor(readerPage, std::move(preparedPage), pageContent);
     services.display.parent = host;
     services.lifecycle.exitCancelled = [this] {
         homeNavigation.cancel();
@@ -1048,9 +1049,11 @@ void ReaderCoordinator::prepareReaderControls()
     appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
     const auto services = readerHostServices();
+    if (!preparedPage)
+        preparedPage = std::make_unique<NickelPage>();
     reader::prepareControls(preparedControls, services.display, services.hardware,
                             services.integrations, nativeOrientationSensor() != nullptr,
-                            &preferences);
+                            &preferences, preparedPage->prepare());
 }
 
 void ReaderCoordinator::preloadLastBook()
@@ -1246,10 +1249,11 @@ bool showAsPage(std::unique_ptr<nickel::NickelPage> &slot, QWidget *content,
 } // namespace
 
 namespace {
-// Pushes an empty page for a reader that is then built inside it. `content`
+// Pushes the prepared page or a new one for the reader. `content`
 // receives the reader once it exists. Returns null where Nickel cannot show
 // a page, or while another page of the reader is still pushed.
 QWidget *openPageFor(std::unique_ptr<nickel::NickelPage> &slot,
+                     std::unique_ptr<nickel::NickelPage> prepared,
                      std::shared_ptr<QPointer<QWidget>> content)
 {
     if (slot || !nickel::NickelPage::available())
@@ -1266,7 +1270,7 @@ QWidget *openPageFor(std::unique_ptr<nickel::NickelPage> &slot,
                 shown->update();
         });
     };
-    auto page = std::make_unique<nickel::NickelPage>();
+    auto page = prepared ? std::move(prepared) : std::make_unique<nickel::NickelPage>();
     QWidget *host = page->open({ appearing, {}, {} });
     if (!host)
         return nullptr;

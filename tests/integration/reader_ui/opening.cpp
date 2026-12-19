@@ -1,5 +1,8 @@
 #include "reader_ui.h"
 #include "app/reader/window/opening.h"
+#include "app/reader_window.h"
+#include "platform/api/reader_host_services.h"
+#include "ui/controls/options/described_option.h"
 #include "support/strings.h"
 #include "tests/support/host_presentation.h"
 #include "tests/support/paint_regions.h"
@@ -9,10 +12,54 @@
 #include <QLabel>
 #include <QLocale>
 #include <QProgressBar>
+#include <QResizeEvent>
 #include <QTest>
 
 using namespace kobalt;
 using test::PaintRegions;
+
+// A hidden reader can resize before it has a book and keep its controls when the hook starts.
+void ReaderUiTests::preparedReaderSurvivesAnimationChange()
+{
+    ReaderDisplay display;
+    ReaderHardware hardware;
+    ReaderIntegrations integrations;
+    hardware.pageButtons = hardware.reverseLandscapeButtons = [] { return false; };
+    auto support = PageAnimationSupport::Unavailable;
+    display.animationSupport = [&] { return support; };
+    std::shared_ptr<reader::PreparedControls> controls;
+    QJsonObject preferences;
+    QPointer<QWidget> window;
+    {
+        QWidget host;
+        reader::prepareControls(controls, display, hardware, integrations, false, &preferences,
+                                &host);
+        window = host.findChild<QWidget *>("preparedReaderControls");
+        QVERIFY(window && window->isHidden());
+        QResizeEvent resize(QSize(1072, 1448), window->size());
+        QCoreApplication::sendEvent(window, &resize);
+        QVERIFY(window->isHidden());
+        QPointer<QWidget> menu = window->findChild<QWidget *>("readingMenuSettings");
+        QPointer<ui::DescribedOption> option = dynamic_cast<ui::DescribedOption *>(
+                window->findChild<QWidget *>("settingsPageAnimations"));
+        QVERIFY(menu && option && !option->isEnabled());
+        support = PageAnimationSupport::Supported;
+        display.backButtonLabel = strings::get("library.exit_to_library");
+        reader::prepareControls(controls, display, hardware, integrations, false, &preferences,
+                                &host);
+        QVERIFY(window && menu && option);
+        auto *title = window->findChild<QLabel *>("readingMenuReturnTitle");
+        QVERIFY(title);
+        QCOMPARE(title->text(), display.backButtonLabel);
+        QCOMPARE(title->parentWidget()->accessibleName(), display.backButtonLabel);
+        QVERIFY(option->isEnabled());
+        QCOMPARE(option->descriptionText(), strings::get("settings.animations_description"));
+    }
+    QVERIFY(!window);
+    QWidget next;
+    reader::prepareControls(controls, display, hardware, integrations, false, &preferences, &next);
+    QVERIFY(next.findChild<QWidget *>("readingMenuSettings"));
+}
 
 void ReaderUiTests::openingProgressPaintsAfterTheEventLoop()
 {

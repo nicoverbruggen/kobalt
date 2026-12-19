@@ -116,10 +116,16 @@ class SettingsPanel;
 class SleepGallery;
 class SleepEditor;
 
-// Only the reader and its hosts hold this object. The holder is never shown.
+class Reader;
+
+// A prepared window belongs to its host page. Other hosts use a detached holder.
 struct PreparedControls
 {
     std::unique_ptr<QWidget> holder;
+    QPointer<Reader> staged;
+    QWidget *root() const;
+    QList<QPointer<QWidget>> stagedPanels;
+    QVariantList themeInputs;
     QPalette themeColors;
     void theme(const ReaderDisplay &display, ReaderBrand brand, const QJsonObject &preferences);
     bool matchesTheme(const QWidget *reader, const QPalette &colors) const;
@@ -154,8 +160,9 @@ class Reader : public kobalt::ReaderWindow, private HostLifecycleController::Exi
 {
 public:
     ~Reader() override;
-    Reader(std::unique_ptr<kobalt::ReadingBook> openedBook, kobalt::ReaderOrientation *orientation,
-           kobalt::ReaderHostServices hostServices);
+    Reader(QWidget *parent, Qt::WindowFlags flags);
+    void bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
+              kobalt::ReaderOrientation *orientation, kobalt::ReaderHostServices hostServices);
 
     bool statsUseWholeVolume() const
     {
@@ -195,7 +202,7 @@ public:
 
     bool asleep() const override { return lifecycleHidden; }
 
-    bool pendingNetworkSync() const override { return progressSync.finalPending(); }
+    bool pendingNetworkSync() const override { return progressSync->finalPending(); }
 
     void prepareWake() override;
     void cancelWake() override;
@@ -475,7 +482,7 @@ private:
     kobalt::ReaderHostServices services;
     std::unique_ptr<kobalt::WindowPresentation> presentation;
     std::unique_ptr<kobalt::ReadingBook> book;
-    kobalt::ReaderSession *session;
+    kobalt::ReaderSession *session = nullptr;
     QPointer<kobalt::ReaderOrientation> orientation;
     QPointer<kobalt::ui::ModalOverlay> syncDialog, finishDialog;
     bool finishChoiceForExit = false;
@@ -634,7 +641,8 @@ private:
     bool clockNeeded() const;
     bool paceNeeded() const;
     kobalt::ui::SettingSlider *bookSlider = nullptr;
-    kobalt::reader::AppearanceController appearanceEdit;
+    // Controllers that reference the book are created once in bind(), after preparation.
+    std::unique_ptr<AppearanceController> appearanceEdit;
     using AppearanceDestination = kobalt::reader::AppearanceController::Destination;
     QStringList pickerNativeFamilies;
     bool resizePending = false;
@@ -677,10 +685,7 @@ private:
     void showSettingsFonts();
     void showSettingsFonts(SettingsPage section);
     void openSettingsFont(const QString &key);
-    NavigationController navigationController{
-        *session, [this] { return closing() || lifecycleHidden || services.lifecycle.suspended(); },
-        linkPanel, searchPanel
-    };
+    std::unique_ptr<NavigationController> navigationController;
     bool linkReturnAvailable = false;
     QString imageSuggestionPosition;
     bool imageSuggestionDismissed = false;
@@ -709,7 +714,7 @@ private:
     bool openLink(QPoint point, bool direct = false, quint32 sourceTime = 0);
     void presentLink(const LinkDetails &details, QRect bounds, ui::PanelTiming &timing);
     void goToPassage(const QString &target, bool pinnedShortcut = false);
-    DictionaryWordController dictionaryWords{ *book, preferences, dictionaryPanel };
+    std::unique_ptr<DictionaryWordController> dictionaryWords;
 
     QRect lookupBounds;
     bool lookupVertical = false;
@@ -724,10 +729,7 @@ private:
     QRect readingCardArea() const;
     bool readingCardsExpanded() const;
     void rememberReadingCardSize(bool expanded);
-    ActivityController activityController{
-        *book, services.lifecycle.activityMilliseconds, [this] { refresh(); },
-        [this](const ReaderNotice &notice) { showNotice(notice); }
-    };
+    std::unique_ptr<ActivityController> activityController;
     void resizeText(QSize viewport = {});
     // The host's cutout and corner bands for the requested screen size.
     kobalt::SafeArea safeArea(QSize screen = {}) const;
@@ -772,7 +774,7 @@ private:
     void showSleepHelp(const QString &name, const QString &title, const QString &description,
                        const QString &hintName = {});
     void editSleepGreeting();
-    TextPresetsController textPresets;
+    std::unique_ptr<TextPresetsController> textPresets;
     QRect readingPanelBounds() const;
     void openSessionTimeout();
     void applySleepPreferences(const QJsonObject &next);
@@ -987,18 +989,11 @@ private:
     void abandonExitActions() override;
     void resumeReading() override;
 
-    SleepSaveRecovery sleepSave{ *book, [this] { recoverSleepSave(); } };
+    std::unique_ptr<SleepSaveRecovery> sleepSave;
     void recoverSleepSave();
     QPointer<kobalt::ui::ChoiceModal> closeSaveError;
-    KosyncController progressSync{ *this, *book, preferences };
-    PreferencesStore preferenceStore{
-        book->paths(), preferences,
-        [this] {
-            if (!closing() && !exitPending())
-                showSettingsWriteError();
-        },
-        [this] { return settingsVisible() && !appearanceEdit.savingSettings(); }
-    };
+    std::unique_ptr<KosyncController> progressSync;
+    std::unique_ptr<PreferencesStore> preferenceStore;
     std::unique_ptr<HostLifecycleController> hostLifecycle;
     void saveSoon();
     void describe(QJsonObject &state);

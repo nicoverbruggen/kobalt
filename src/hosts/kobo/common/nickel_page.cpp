@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QObject>
 #include <QVariant>
+#include <QStackedLayout>
 #include <QVBoxLayout>
 #include <utility>
 
@@ -112,6 +113,7 @@ private:
 NickelPage::~NickelPage()
 {
     pop();
+    delete pending.data();
 }
 
 bool NickelPage::supported()
@@ -174,6 +176,32 @@ bool NickelPage::push(QWidget *content, Events events, Bars bars)
     return true;
 }
 
+namespace {
+QWidget *stackParent()
+{
+    if (!NickelPage::available() || !stack().current)
+        return nullptr;
+    auto *current = stack().current(stack().instance());
+    auto *parent = current ? current->parentWidget() : nullptr;
+    auto *layout = parent ? qobject_cast<QStackedLayout *>(parent->layout()) : nullptr;
+    return layout && layout->currentWidget() == current ? parent : nullptr;
+}
+} // namespace
+
+QWidget *NickelPage::prepare()
+{
+    if (controller)
+        return nullptr;
+    auto *parent = stackParent();
+    if (pending && pending->parentWidget() != parent)
+        delete pending.data();
+    if (parent && !pending) {
+        pending = new QWidget(parent);
+        pending->hide();
+    }
+    return pending;
+}
+
 QWidget *NickelPage::open(Events events, Bars bars)
 {
     if (controller || !available()) {
@@ -184,7 +212,10 @@ QWidget *NickelPage::open(Events events, Bars bars)
                    DiagnosticSeverity::Warning);
         return nullptr;
     }
-    page = new QWidget;
+    if (pending && pending->parentWidget() != stackParent())
+        delete pending.data();
+    page = pending ? pending.data() : new QWidget;
+    pending.clear();
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     content_.clear();

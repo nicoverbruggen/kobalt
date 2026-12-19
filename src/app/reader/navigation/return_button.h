@@ -7,6 +7,7 @@ class ReturnButton final : public ui::Button
 {
 public:
     ReturnButton(const QString &caption, QWidget *parent);
+    void setCaption(const QString &caption);
     QSize sizeHint() const override;
     void setArrowOnly(bool enabled);
     void setDivider(bool visible);

@@ -126,10 +126,11 @@ The opt-in `panel.percentage-format`, `panel.stats`, `panel.appearance.text.prep
 
 `panel-open` events time a panel from the input that opens it until its first paint has finished. They record `total_ms`, the synchronous `open_ms` and `paint_ms`, plus `range_ms` and `lookup_ms` for the dictionary and `details_ms` for a footnote. Settings splits its synchronous part into `build_ms` (ensuring the Settings panel is attached), `prepare_ms`, `fonts_ms` (the font rows), `controls_ms`, `fit_ms` (fitting the rows) and `open_ms`, which is then the reader refresh. `page-turn-painted` records the turn until the page paints. `render_ms` ends when the reader starts to paint: it covers the engine's page and the wait on the GUI thread. `paint_ms` covers the changed area, the paint and the flush. On some screens the flush only queues the update, and the screen composes it on the GUI thread later. That time is not part of the event, but a following input waits for it.
 
-`reader-shown` times a book opening from the open request until the first reader page has painted. `total_ms` is the sum of four stages:
+`reader-shown` times a book opening from the open request until the first reader page has painted. `total_ms` covers these stages.
 
-- `engine_ms`: until the reading engine has laid out the book. On Kobo, `prepare_ms` gives the part before the engine started.
-- `window_ms`: creating and sizing the reader window.
+- On Kobo, `prepare_ms` measures the time before loading the reading state. It is separate from `engine_ms`.
+- `engine_ms` ends when the reading engine has laid out the book.
+- `window_ms` includes creating or reusing the reader window, binding the book and sizing the window. On Kobo, `reader-prepared-window` records when Kobalt uses the hidden window it prepared in Nickel's page stack.
   - `build_ms` is the window's own construction, with one `build_<part>_ms` per part, such as `build_menu_ms`.
   - The reader prepares panels before showing the first page. The `reader-shown` event reports `upfront` in `panel_preparation`.
   - `reader-controls-prepare` includes applying the prepared theme and constructing the toolbar, scrubber, Text and Layout controls, hidden panels, and the Display and Zen pages of Settings. The host prepares them when Nickel starts, when the standalone Library loads, or during a direct book opening.

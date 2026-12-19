@@ -214,7 +214,7 @@ qint64 Reader::cachedCountHoldMilliseconds() const
 void Reader::syncStatusTimer()
 {
     const auto needed = [this] {
-        const auto *website = navigationController.websiteDialog();
+        const auto *website = navigationController->websiteDialog();
         return isVisible() && !lifecycleHidden && !closing() && countingPages() && bookStatusShown()
                 && !services.lifecycle.suspended() && !topControls->isVisible()
                 && !settingsVisible() && !dictionaryPanel.shown() && !searchPanel.shown()
@@ -259,8 +259,8 @@ void Reader::loadChrome()
     // The strips changed height, so the book gets a new viewport. With a
     // panel open the preview takes it, and closing the panel applies it.
     const QSize viewport = bodySize();
-    if (appearanceEdit.panelOpen())
-        appearanceEdit.mutate([viewport](ReaderSession &preview) { preview.resize(viewport); });
+    if (appearanceEdit->panelOpen())
+        appearanceEdit->mutate([viewport](ReaderSession &preview) { preview.resize(viewport); });
     updateAppearanceHeader();
 }
 
@@ -280,7 +280,7 @@ void Reader::applyStripText(const kobalt::headerfooter::Layout &layout)
     const auto next = qt::object({ { textKey, text }, { presetKey, presetValue(chromePreset) } });
     if (before == next)
         return;
-    preferenceStore.persistApplied(before, next);
+    preferenceStore->persistApplied(before, next);
     loadChrome();
     refresh();
 }
@@ -296,7 +296,7 @@ void Reader::saveChrome(kobalt::headerfooter::Preset preset,
         next[kobalt::headerfooter::customKey] = kobalt::headerfooter::toJson(*custom);
     if (next != preferences)
         applyPreferences(next);
-    appearanceEdit.clearError();
+    appearanceEdit->clearError();
     loadChrome();
     refresh();
     if (saved && headerFooterView->isVisible())
@@ -416,7 +416,7 @@ void Reader::refreshHostPresentation()
                                    && !devicePreview);
         settings->systemPage.showPowerManagement(wifiPowerSaverVisible());
     }
-    progressSync.updateFeatures();
+    progressSync->updateFeatures();
     updateMenuStatus(topControls->isVisible());
     resizeEvent(nullptr);
     refresh();
@@ -448,7 +448,7 @@ void Reader::openSettings()
     bookmarkList.hideIfBuilt();
     if (acknowledgments)
         acknowledgments->hide();
-    appearanceEdit.clearContinuation();
+    appearanceEdit->clearContinuation();
     if (services.integrations.showKobaltLibrary)
         panel->systemPage.setShowKobaltLibrary(services.integrations.showKobaltLibrary());
     settingsEdit.load(*panel, preferences, *session, services.display,
@@ -512,7 +512,7 @@ void Reader::showSettingsPage(SettingsPage section)
         break;
     case SettingsPage::Defaults: {
         panel->defaultsPage.resetRestoreButtons();
-        textPresets.showSettings();
+        textPresets->showSettings();
         showSettingsFonts(section);
         break;
     }
@@ -537,7 +537,7 @@ void Reader::showSettingsPage(SettingsPage section)
         showTextSizeRows();
         break;
     case SettingsPage::Kosync:
-        progressSync.showSettings();
+        progressSync->showSettings();
         break;
     case SettingsPage::Debug:
         panel->showDebugDetails();
@@ -583,7 +583,7 @@ void Reader::fitAppearance()
     const int bottom = navigation ? navigation->contentBottom(size()) : height();
     // Leave space for the passage on short screens too. The sheet pages its controls.
     const bool sample = panels->currentIndex() == int(AppearancePage::Typography)
-            && pageNeedsTextSample(appearanceEdit.current()->image());
+            && pageNeedsTextSample(appearanceEdit->current()->image());
     const int reserved = sample ? qMin(int(ui::px(320)), (bottom - top) * 9 / 20) : 0;
     const int height = menu->fitHeight(width(), bottom - top - reserved);
     menu->setGeometry(panelBounds(height));
@@ -652,7 +652,7 @@ pageButtons::Buttons Reader::buttonControls() const
 
 void Reader::saveButtonControls(const QJsonObject &actions)
 {
-    preferenceStore.persistApplied(
+    preferenceStore->persistApplied(
             qt::object({ { pageButtons::preferenceKey,
                            preferences.value(pageButtons::preferenceKey) } }),
             qt::object({ { pageButtons::preferenceKey, actions } }));
@@ -671,7 +671,7 @@ bool Reader::settingsVisible() const
 
 void Reader::saveMarksSort(const QString &order)
 {
-    dictionaryWords.setSortOrder(order);
+    dictionaryWords->setSortOrder(order);
     if (preferences.value("marks_sort") == order)
         return;
     auto next = preferences;
@@ -681,7 +681,7 @@ void Reader::saveMarksSort(const QString &order)
 
 void Reader::applyPreferences(const QJsonObject &next)
 {
-    preferenceStore.apply(next, session->state());
+    preferenceStore->apply(next, session->state());
     if (general)
         general->clearMessage();
 }
@@ -689,11 +689,11 @@ void Reader::applyPreferences(const QJsonObject &next)
 void Reader::applySettings()
 {
     // Settings applies the choices in its own controls.
-    if (closing() || !general || session->temporaryTypography() || appearanceEdit.applying())
+    if (closing() || !general || session->temporaryTypography() || appearanceEdit->applying())
         return;
     // Leaving an unanswered confirmation must not select or save defaults.
     general->dismissConfirmations();
-    if (!appearanceEdit.beginSettingsSave())
+    if (!appearanceEdit->beginSettingsSave())
         return;
     const auto next = settingsEdit.preferencesForSave(*general, preferences, services.display,
                                                       orientation->settings());
@@ -702,7 +702,7 @@ void Reader::applySettings()
     const auto finish = [this, hideBook, panel = QPointer<SettingsPanel>(general)](
                                 const QJsonObject &applied, bool saved) {
         sleepController->setPendingHide(false);
-        if (!appearanceEdit.savingSettings())
+        if (!appearanceEdit->savingSettings())
             return;
         // A saving transition waits for this acknowledgement before its final
         // book checkpoint. A USB handoff that discards writes drops this callback.
@@ -715,17 +715,17 @@ void Reader::applySettings()
             }
         }
         if (closing() || !panel || panel != general) {
-            appearanceEdit.cancelSettingsSave();
+            appearanceEdit->cancelSettingsSave();
             return;
         }
         if (saved)
             PreferencesStore::logChanges(preferences, applied, settingsEdit.restoringDefaults);
-        const bool reopen = appearanceEdit.destination() == AppearanceDestination::ReopenSettings;
+        const bool reopen = appearanceEdit->destination() == AppearanceDestination::ReopenSettings;
         finishSettingsWrite(applied, saved);
         if (saved && reopen)
             rebuildForTextSize();
     };
-    preferenceStore.saveDraft(next, session->state(), finish);
+    preferenceStore->saveDraft(next, session->state(), finish);
 }
 
 void Reader::syncLocationUnits()
@@ -737,7 +737,7 @@ void Reader::syncLocationUnits()
     if (searchPanel.built())
         searchPanel->useScreens = screens;
     pageScrubber->useScreens = screens;
-    dictionaryWords.setUseScreens(screens);
+    dictionaryWords->setUseScreens(screens);
 }
 
 void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
@@ -745,7 +745,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     if (!saved) {
         showSettingsWriteError();
         general->showMessage(strings::get("reader.could_not_save_reader_settings"));
-        appearanceEdit.cancelSettingsSave();
+        appearanceEdit->cancelSettingsSave();
         if (exitPending())
             hostLifecycle->cancelExit();
         else
@@ -770,14 +770,14 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         syncLocationUnits();
         pageScrubber->refreshPageLabels();
         if (publisherPagesEnabled()) {
-            const auto positions = navigationController.historyPositions();
+            const auto positions = navigationController->historyPositions();
             if (!positions.isEmpty()) {
                 QPointer<Reader> guard(this);
                 session->printedPageLabels(
                         positions, [guard](const QHash<QString, QString> &labels) {
                             if (!guard || !guard->publisherPagesEnabled())
                                 return;
-                            guard->navigationController.updatePrintedPages(labels);
+                            guard->navigationController->updatePrintedPages(labels);
                             guard->syncNavigation();
                         });
             }
@@ -785,9 +785,9 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     }
     const auto systemDraft = general ? general->systemPage.draft() : settingsEdit.detached.system;
     if (!features::enabled(preferences, features::Kosync))
-        progressSync.disable();
+        progressSync->disable();
     if (!features::enabled(preferences, features::Words))
-        dictionaryWords.disableSaving();
+        dictionaryWords->disableSaving();
     if (!features::enabled(preferences, features::Annotations) && annotation->mode())
         leaveAnnotations();
     // Panels that are not built yet read these settings when they are.
@@ -821,7 +821,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     applyEdgeLight();
     if (chapterGraph.built())
         chapterGraph->setDense(preferences.value("dense_stats_chart").toBool(false));
-    appearanceEdit.applySettings(settingsEdit.bookPatch(preferences, general), bodySize());
+    appearanceEdit->applySettings(settingsEdit.bookPatch(preferences, general), bodySize());
     updateAppearanceHeader();
     // The option or Restore defaults can change the text size. refresh()
     // rebuilds the overlay once the reader is free.
@@ -832,7 +832,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
 
 void Reader::setDenseGraph(bool dense)
 {
-    preferenceStore.persistApplied(
+    preferenceStore->persistApplied(
             qt::object({ { "dense_stats_chart", preferences.value("dense_stats_chart") } }),
             qt::object({ { "dense_stats_chart", dense } }));
     refresh();
@@ -842,8 +842,8 @@ void Reader::toggleZenStats()
 {
     // The panel changes at once; the choice saves on the writer thread.
     const bool shown = !preferences.value("zen_stats").toBool(false);
-    preferenceStore.persistApplied(qt::object({ { "zen_stats", !shown } }),
-                                   qt::object({ { "zen_stats", shown } }));
+    preferenceStore->persistApplied(qt::object({ { "zen_stats", !shown } }),
+                                    qt::object({ { "zen_stats", shown } }));
     syncNavigation();
 }
 
@@ -859,10 +859,10 @@ void Reader::applyDarkMode(bool enabled)
         general->clearMessage();
     }
     // Apply at once and save afterwards, so the screen never waits for storage.
-    preferenceStore.persistApplied(qt::object({ { "dark_mode", preferences.value("dark_mode") } }),
-                                   qt::object({ { "dark_mode", enabled } }));
+    preferenceStore->persistApplied(qt::object({ { "dark_mode", preferences.value("dark_mode") } }),
+                                    qt::object({ { "dark_mode", enabled } }));
     pendingDarkMode = enabled;
-    appearanceEdit.setDarkMode(enabled);
+    appearanceEdit->setDarkMode(enabled);
     refresh();
 }
 
@@ -874,7 +874,7 @@ void Reader::applyBoldReading(bool enabled)
     auto next = preferences;
     next["bold_reading"] = mode;
     applyPreferences(next);
-    appearanceEdit.applyBoldReading(mode);
+    appearanceEdit->applyBoldReading(mode);
     refresh();
 }
 
@@ -952,10 +952,20 @@ bool applyControlTheme(QWidget *widget, const QPalette &colors, QWidget *root)
 }
 } // namespace
 
+static QVariantList controlThemeInputs(const QWidget *widget)
+{
+    QVariantList inputs;
+    inputs << int(ui::WidgetTheme::local(widget));
+    for (const auto *key :
+         { "kobalt_palette", ui::softerDividersProperty, "kobalt_icon_style", "kobalt_icon_color" })
+        inputs << widget->property(key);
+    return inputs;
+}
+
 void PreparedControls::theme(const ReaderDisplay &display, ReaderBrand brand,
                              const QJsonObject &preferences)
 {
-    auto *root = holder.get();
+    auto *root = this->root();
     const auto style = savedInterfaceStyle(preferences);
     const bool color = display.colorDisplay && display.colorDisplay();
     const auto paletteId = display.colorSchemes && color ? style.palette : QString();
@@ -969,6 +979,7 @@ void PreparedControls::theme(const ReaderDisplay &display, ReaderBrand brand,
     root->setProperty("kobalt_icon_color", iconColor);
     const auto colors = ui::readerPalette(root->palette(), dark, paletteId, softer);
     themeColors = colors;
+    themeInputs = controlThemeInputs(root);
     ui::applyReaderPalette(root, colors);
     for (auto *widget : root->findChildren<QWidget *>()) {
         if (applyControlTheme(widget, colors, root))
@@ -978,15 +989,7 @@ void PreparedControls::theme(const ReaderDisplay &display, ReaderBrand brand,
 
 bool PreparedControls::matchesTheme(const QWidget *reader, const QPalette &colors) const
 {
-    if (themeColors != colors)
-        return false;
-    if (ui::WidgetTheme::local(holder.get()) != ui::WidgetTheme::local(reader))
-        return false;
-    for (const auto *key :
-         { "kobalt_palette", ui::softerDividersProperty, "kobalt_icon_style", "kobalt_icon_color" })
-        if (holder->property(key) != reader->property(key))
-            return false;
-    return true;
+    return themeColors == colors && themeInputs == controlThemeInputs(reader);
 }
 
 void Reader::themeWidget(QWidget *widget, const QPalette &colors)
@@ -1066,7 +1069,7 @@ void Reader::registerPickerFonts(const QString &family)
         if (!family.isEmpty() && font.family != family)
             continue;
         if (family.isEmpty() && font.origin == FontOrigin::Interface) {
-            const auto requested = appearanceEdit.settingsAppearance();
+            const auto requested = appearanceEdit->settingsAppearance();
             if (font.family != supplementalFontFamily(session->state().value("language").toString())
                 && font.family
                         != preferences.value("default_font_face").toString(kobalt::defaultFontFace)
@@ -1092,23 +1095,23 @@ void Reader::resizeText(QSize viewport)
             "reader-resize-text",
             { { "viewport_width", viewport.width() },
               { "viewport_height", viewport.height() },
-              { "target", appearanceEdit.preview() ? "preview" : "main" },
+              { "target", appearanceEdit->preview() ? "preview" : "main" },
               { "main_busy", session->busy() },
-              { "preview_busy", appearanceEdit.preview() && appearanceEdit.preview()->busy() },
+              { "preview_busy", appearanceEdit->preview() && appearanceEdit->preview()->busy() },
               { "updates_enabled", updatesEnabled() },
               { "resize_pending", resizePending } },
             false);
     session->setScreenSize(size());
-    if (auto *preview = appearanceEdit.preview())
+    if (auto *preview = appearanceEdit->preview())
         preview->setScreenSize(size());
-    appearanceEdit.resize(viewport);
+    appearanceEdit->resize(viewport);
     kobalt::diagnostic(
             "reader-resize-refresh-return",
             { { "viewport_width", viewport.width() },
               { "viewport_height", viewport.height() },
-              { "target", appearanceEdit.preview() ? "preview" : "main" },
+              { "target", appearanceEdit->preview() ? "preview" : "main" },
               { "main_busy", session->busy() },
-              { "preview_busy", appearanceEdit.preview() && appearanceEdit.preview()->busy() },
+              { "preview_busy", appearanceEdit->preview() && appearanceEdit->preview()->busy() },
               { "updates_enabled", updatesEnabled() },
               { "resize_pending", resizePending } },
             false);
@@ -1120,8 +1123,8 @@ void Reader::selectPanel(int index)
     lightPopup->hide();
     chapterGraph.hideIfBuilt();
     if (settingsVisible()) {
-        appearanceEdit.request(index == 0 ? AppearanceDestination::Text
-                                          : AppearanceDestination::Layout);
+        appearanceEdit->request(index == 0 ? AppearanceDestination::Text
+                                           : AppearanceDestination::Layout);
         applySettings();
     } else if (menu->isVisible()
                && (panels->currentIndex() == index
@@ -1129,7 +1132,7 @@ void Reader::selectPanel(int index)
                        && panels->currentIndex()
                                != int(kobalt::reader::AppearancePage::Typography)))) {
         // The Layout tab closes the header and footer pages too.
-        appearanceEdit.finishPreview();
+        appearanceEdit->finishPreview();
     } else
         openPanel(index);
 }
@@ -1142,13 +1145,13 @@ void Reader::openPanel(int index)
         return;
     ensureAppearance();
     session->cancelPendingTurn();
-    appearanceEdit.cancelDeferredApply();
+    appearanceEdit->cancelDeferredApply();
     // Only the selected font is drawn here. Load the other faces when the
     // font picker opens, and do not read font files for the Layout panel.
     if (index == 0 && !session->fontFace().isEmpty())
         registerPickerFonts(session->fontFace());
     panels->setCurrentIndex(index);
-    appearanceEdit.panelOpened(menu->isVisible());
+    appearanceEdit->panelOpened(menu->isVisible());
     if (general)
         general->hide();
     choices.hideIfBuilt();
@@ -1176,12 +1179,12 @@ void Reader::updateAppearanceHeader()
 // Continues a Settings or panel apply that waited for the preview to open.
 void Reader::resumeAppearanceApply()
 {
-    if (appearanceEdit.savingSettings())
+    if (appearanceEdit->savingSettings())
         return;
     if (settingsVisible())
         applySettings();
     else
-        appearanceEdit.finishPreview();
+        appearanceEdit->finishPreview();
 }
 
 // The right edge also needs adjustable warmth and can be turned off separately.
@@ -1307,7 +1310,7 @@ void Reader::applyTextSize()
     // Save the other drafts with the size. Keep the current panel until
     // the reader can replace it at the new size.
     if (settingsVisible()) {
-        appearanceEdit.request(AppearanceDestination::ReopenSettings);
+        appearanceEdit->request(AppearanceDestination::ReopenSettings);
         applySettings();
     } else {
         rebuildForTextSize();
@@ -1344,18 +1347,18 @@ bool Reader::overlayRebuildBlocked() const
     if (!canReload() || closingForReload || !isVisible() || lifecycleHidden
         || services.lifecycle.suspended() || book->deviceTransition() || session->busy()
         || session->temporaryTypography() || resizePending || resizeTimer.isActive()
-        || appearanceEdit.applying() || appearanceEdit.queued() || appearanceEdit.finishPending()
-        || appearanceEdit.panelOpen() || stylingSamples.busy())
+        || appearanceEdit->applying() || appearanceEdit->queued() || appearanceEdit->finishPending()
+        || appearanceEdit->panelOpen() || stylingSamples.busy())
         return true;
     // Navigate, a scrub of the page bar or a light swipe. The rebuild would
     // cancel the scrub, and a new light panel would reset the brightness.
     if (seekOpen || pageScrubber->selecting() || lightGestures->active())
         return true;
     // A selection, a lookup or a link that is still on its way.
-    if (annotation->blocksRebuild() || dictionaryWords.lookupPending()
-        || navigationController.linkPending() || revealingLinks)
+    if (annotation->blocksRebuild() || dictionaryWords->lookupPending()
+        || navigationController->linkPending() || revealingLinks)
         return true;
-    return shutdownNotice || activityController.isOpen() || overlays.blocksRebuild(*this);
+    return shutdownNotice || activityController->isOpen() || overlays.blocksRebuild(*this);
 }
 
 void Reader::rebuildOverlay(bool reopenSettings)
@@ -1796,8 +1799,8 @@ void Reader::openSettingsFont(const QString &key)
                 else if ((isMono || isHeaderFooter) && family != selected)
                     applyInterfaceFonts();
                 if (fromStripPanel && family != selected) {
-                    preferenceStore.persistApplied(qt::object({ { key, preferences.value(key) } }),
-                                                   qt::object({ { key, family } }));
+                    preferenceStore->persistApplied(qt::object({ { key, preferences.value(key) } }),
+                                                    qt::object({ { key, family } }));
                 }
                 showSettingsFonts();
                 refresh();

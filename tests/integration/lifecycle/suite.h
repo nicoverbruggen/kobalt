@@ -71,6 +71,7 @@ private slots:
     void appearanceDragsDuringPreview();
     void sleepDuringTurnResumesReadingClock();
     void pageTurnsResumeWhenReaderIsShownAfterSleep();
+    void readerAsPageOfAnotherWindow_data();
     void readerAsPageOfAnotherWindow();
     void closeWithPendingBookmark();
     void pageTurnTimingIgnoresNoopNavigation();

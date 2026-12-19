@@ -58,9 +58,11 @@ public:
     // Shows `content` in a new page. Returns false, and leaves `content` as it
     // was, when Nickel's functions are missing or a page is already pushed.
     bool push(QWidget *content, Events events, Bars bars = Bars::Hidden);
-    // Pushes an empty page and returns it, for content that is then built as
-    // its child and given to `place`. Such content never changes its parent,
-    // so Qt works out its style sheets once, at its first show. Returns null
+    // Reserve a hidden child without adding it to Nickel's history.
+    // open() will push it only if the stack is still the same.
+    QWidget *prepare();
+    // Pushes the prepared page or a new empty page. Give its child to
+    // `place` so it keeps the same parent and style sheets. Returns null
     // when Nickel's functions are missing or a page is already pushed.
     QWidget *open(Events events, Bars bars = Bars::Hidden);
     // Puts content that was created as a child of the opened page into it.
@@ -78,6 +80,7 @@ public:
     bool shown() const;
 
 private:
+    QPointer<QWidget> pending;
     QPointer<QWidget> page, content_;
     // The content of an opened page, for Nickel's removal of that page.
     std::shared_ptr<QPointer<QWidget>> placed;

@@ -99,11 +99,13 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 
 - Closing a book keeps its parsed document in memory. Reopening the same unchanged book is faster, but still goes through Nickel's opening and authorization checks. Opening another book, USB, account changes and restart discard the kept document.
 
-- Kobalt prepares its reader controls when Nickel and the verified assets are ready. Kobalt's Library prepares controls for local books. A cold book launch from PocketBook Home or Android Open With prepares the controls during the loading screen, after its first paint. Preparation also applies the reader theme. The reader keeps those colors when the book uses the same theme. During the loading screen, the reader attaches the panels and binds them to the book before showing the first page. When returning to the Library or Nickel, Kobalt prepares replacements for panels that were destroyed with the book.
+- When Nickel and the verified assets are ready, Kobalt prepares a hidden reader window and its controls in Nickel's page stack. The page stays out of the navigation history until a book opens. If the stack is unavailable or changes, Kobalt can build a new window at opening.
+  - Kobalt's Library prepares controls for local books. A cold book launch from PocketBook Home or Android Open With prepares the controls during the loading screen, after its first paint.
+  - Preparation applies the reader theme. The reader keeps those colors when the book uses the same theme. Kobalt binds the controls to the book before showing the first page. When returning to the Library or Nickel, Kobalt prepares replacements for panels that were destroyed with the book.
 
 - After Nickel starts, Kobalt prepares the last book on the engine worker while Home is visible.
   - It prepares only plain EPUBs still on the device. Books opened through an experimental native provider skip preloading and the parsed-book disk cache. The worker can restore the parsed book from disk. A tap during preparation cancels it. Once preparation finishes, Kobalt keeps the parsed document in memory, as it does after a normal close.
-  - Tapping a book that Kobalt has already prepared shows the logo and skips the cover lookup. This also applies when reopening the book kept after a normal close. Kobalt checks authorization, opens a fresh source through Nickel and reads the current progress and settings before it builds the reader window.
+  - Tapping a book that Kobalt has already prepared shows the logo and skips the cover lookup. This also applies when reopening the book kept after a normal close. Kobalt checks authorization, opens a fresh source through Nickel and reads the current progress and settings before it binds the book to the reader window.
   - For a matching book, the loading controls appear if opening takes longer than 600 ms. The `book-preload-start`, `book-preload-end` and `book-preload-cancelled` events record the background preparation.
 
 - On Kobo, closing a book opened through Nickel saves its parsed document and pages in `.adds/kobalt/userdata/.cache/` when using Hybrid or Accurate mode.

@@ -12,6 +12,16 @@ using settingsRows::section;
 using settingsRows::settingsOption;
 using ui::listAction;
 
+void DisplayPage::setAnimationSupport(PageAnimationSupport support)
+{
+    const bool available = pageAnimationsAvailable(support);
+    animationOption->setDescription(strings::get(
+            support == PageAnimationSupport::Uncertain ? "settings.animations_uncertain_description"
+                    : available                        ? "settings.animations_description"
+                                                       : "settings.unsupported_description"));
+    animationOption->setEnabled(available);
+}
+
 void DisplayPage::build(QWidget *displayPage, PageAnimationSupport animationSupport,
                         bool screenRefreshSupported)
 {
@@ -19,17 +29,10 @@ void DisplayPage::build(QWidget *displayPage, PageAnimationSupport animationSupp
     auto *generalOptions = new QVBoxLayout(displayPage);
     generalOptions->setContentsMargins(0, 0, 0, 0);
     generalOptions->setSpacing(0);
-    const bool animationsSupported = pageAnimationsAvailable(animationSupport);
-    const auto animationDescription =
-            strings::get(animationSupport == PageAnimationSupport::Uncertain
-                                 ? "settings.animations_uncertain_description"
-                                 : animationsSupported ? "settings.animations_description"
-                                                       : "settings.unsupported_description");
-    animationOption =
-            settingsOption(displayPage, "settingsPageAnimations",
-                           strings::get("reader.enable_page_animations"), animationDescription);
+    animationOption = settingsOption(displayPage, "settingsPageAnimations",
+                                     strings::get("reader.enable_page_animations"), {});
     animationOption->setLeadingIcon(ui::ControlIcon::Note);
-    animationOption->setEnabled(animationsSupported);
+    setAnimationSupport(animationSupport);
     section(displayPage, generalOptions, "settingsDisplayModesHeading",
             strings::get("settings.section_modes"));
     auto *cells = new ModeRow(displayPage);

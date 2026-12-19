@@ -28,6 +28,7 @@ public:
     };
 
     void build(QWidget *content, PageAnimationSupport animations, bool screenRefreshSupported);
+    void setAnimationSupport(PageAnimationSupport support);
     // The checks belong to the reader. Detach before replacing the controls
     // or destroying the reader, keeping the values for the next binding.
     void bind(QObject *context, Checks checks, Actions actions);

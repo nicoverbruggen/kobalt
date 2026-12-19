@@ -278,6 +278,47 @@ void ownerGoneFirst()
     check(MainWindowController::sharedInstance()->controllers.isEmpty(), "no controller is left");
 }
 
+// A hidden page stays out of history and can only open in its original stack.
+void prepareBeforeOpen()
+{
+    auto *nickel = MainWindowController::sharedInstance();
+    auto *home = nickel->currentView();
+    const int count = nickel->pages->count();
+    QPointer<QWidget> unused;
+    {
+        NickelPage page;
+        unused = page.prepare();
+        check(unused && unused->isHidden() && unused->parentWidget() == nickel->pages,
+              "the hidden page has its final parent");
+        check(page.prepare() == unused && nickel->pages->count() == count
+                      && nickel->currentView() == home && !page.shown(),
+              "preparing twice leaves the history unchanged");
+    }
+    check(!unused, "discarding a pending page releases it");
+
+    NickelPage page;
+    QPointer<QWidget> prepared = page.prepare();
+    QPointer<QWidget> child = new QWidget(prepared);
+    child->hide();
+    check(page.open({}) == prepared && page.shown(), "the prepared page is pushed");
+    check(page.place(child) && child->isHidden(), "the prebuilt reader stays hidden");
+    nickel->clear();
+    deliverDeletes();
+    check(!prepared && child && !child->parentWidget(), "the reader survives a clear");
+    delete child.data();
+
+    NickelPage stale;
+    QPointer<QWidget> old = stale.prepare();
+    QStackedWidget replacement;
+    replacement.addWidget(new QWidget(&replacement));
+    auto *original = nickel->pages;
+    nickel->pages = &replacement;
+    check(stale.open({}) && !old, "a different stack discards the old page");
+    stale.pop();
+    deliverDeletes();
+    nickel->pages = original;
+}
+
 // Content that is built inside an opened page never changes its parent.
 void openAndPlace()
 {
@@ -438,6 +479,7 @@ void runChecks(int argc, char **argv)
     pages.addWidget(new QWidget(&pages));
     MainWindowController::sharedInstance()->pages = &pages;
     check(NickelPage::available(), "the controller functions resolve");
+    prepareBeforeOpen();
     homeAfterReaderClose();
     pushAndPop();
     clearedByNickel();

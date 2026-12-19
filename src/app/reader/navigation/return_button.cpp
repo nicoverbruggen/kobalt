@@ -78,6 +78,17 @@ ReturnButton::ReturnButton(const QString &caption, QWidget *parent) : ui::Button
     QObject::connect(this, &QPushButton::released, title, repaintTitle);
 }
 
+void ReturnButton::setCaption(const QString &caption)
+{
+    setText(caption);
+    setAccessibleName(caption);
+    title->setText(caption);
+    layout()->itemAt(0)->spacerItem()->changeSize(labelStart(title->font()), 0, QSizePolicy::Fixed,
+                                                  QSizePolicy::Minimum);
+    layout()->invalidate();
+    updateGeometry();
+}
+
 int ReturnButton::labelStart(const QFont &captionFont) const
 {
     const int arrowLeft = (int(metrics::chrome::cellWidth) - glyph) / 2;

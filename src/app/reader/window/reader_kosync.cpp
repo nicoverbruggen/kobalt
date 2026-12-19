@@ -23,7 +23,7 @@ void Reader::buildKosync()
     callbacks.choiceBlocked = [this] {
         return closeSaveError || positionPromptOpen() || annotation->mode() || searchPanel.shown()
                 || dictionaryPanel.shown() || imageViewer.shown() || linksActive()
-                || dictionaryWords.lookupPending() || appearanceEdit.panelOpen();
+                || dictionaryWords->lookupPending() || appearanceEdit->panelOpen();
     };
     callbacks.progressBlocked = [this] { return progressBlocked(); };
     callbacks.publisherPagesEnabled = [this] { return publisherPagesEnabled(); };
@@ -35,9 +35,9 @@ void Reader::buildKosync()
     callbacks.savePosition = [this] {
         hostLifecycle->queueCheckpoint(HostLifecycleController::Report::Snapshot);
     };
-    progressSync.initialize(*page, services.integrations, services.hardware.brand,
-                            services.hardware.deviceName, services.lifecycle.monotonicMilliseconds,
-                            std::move(callbacks));
+    progressSync->initialize(*page, services.integrations, services.hardware.brand,
+                             services.hardware.deviceName, services.lifecycle.monotonicMilliseconds,
+                             std::move(callbacks));
 }
 
 void Reader::showZenSettings()
@@ -46,15 +46,15 @@ void Reader::showZenSettings()
         return;
     general->setZenLightAvailable(services.hardware.lightAvailable()
                                   && !general->controlsPage.draft().edgeLight);
-    progressSync.showZenSync(*general);
+    progressSync->showZenSync(*general);
 }
 
 void Reader::updateKosyncToolbar()
 {
     if (!toolbarComposition.sync)
         return;
-    toolbarComposition.sync->setVisible(progressSync.manualAvailable() && !zenMode());
-    toolbarComposition.sync->setEnabled(!progressSync.busy());
+    toolbarComposition.sync->setVisible(progressSync->manualAvailable() && !zenMode());
+    toolbarComposition.sync->setEnabled(!progressSync->busy());
 }
 
 bool Reader::wifiPowerSaverVisible() const
@@ -75,7 +75,7 @@ bool Reader::wifiPowerSaverApplies(bool sleeping) const
         return false;
     // Automatic KOSync expects a connection while the book is open. At sleep
     // its last sync has ended, and wake connects again if it syncs.
-    return sleeping || !progressSync.automaticAccount();
+    return sleeping || !progressSync->automaticAccount();
 }
 
 void Reader::saveWifiPower(std::function<void()> next)

@@ -69,6 +69,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         delayedProgressPaintsAfterTheEventLoop
         progressPaintsOnlyChangedPixels
         openingProgressPaintsAfterTheEventLoop
+        preparedReaderSurvivesAnimationChange
         openingProgressStepsPaintAtOnce
         openingLogoLayout
         openingCoverFirstFrame

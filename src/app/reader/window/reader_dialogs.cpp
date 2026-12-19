@@ -141,7 +141,7 @@ void Reader::showFontDefaultDialog(const QString &face, bool instructions)
 {
     if (session->temporaryTypography())
         return;
-    if (fontDefaultDialog || !appearanceEdit.panelOpen())
+    if (fontDefaultDialog || !appearanceEdit->panelOpen())
         return;
     const auto current = preferences.value("default_font_face").toString(defaultFontFace);
     const bool alreadyDefault = face == current;
@@ -199,14 +199,14 @@ void Reader::showFontDefaultDialog(const QString &face, bool instructions)
                     dismiss();
                     return;
                 }
-                if (appearanceEdit.preview() && appearanceEdit.preview()->busy())
+                if (appearanceEdit->preview() && appearanceEdit->preview()->busy())
                     return;
                 diagnostic("font-default-confirm", {}, false);
                 auto next = preferences;
                 next["default_font_face"] = face;
                 applyPreferences(next);
                 dismiss();
-                appearanceEdit.mutate([face](ReaderSession &preview) {
+                appearanceEdit->mutate([face](ReaderSession &preview) {
                     const auto patch = appearance::Patch(
                             qt::object({ { "default_font_face",
                                            face.isEmpty() ? QString(defaultFontFace) : face } }));
@@ -304,19 +304,19 @@ bool Reader::progressBlocked() const
     // The sync prompt is the choice itself, so positionPromptOpen() does not
     // apply here.
     return lifecycleHidden || closeSaveError || hostLifecycle->progressBlocked()
-            || bool(debugDialog) || bool(finishDialog) || bool(progressSync.dialog())
+            || bool(debugDialog) || bool(finishDialog) || bool(progressSync->dialog())
             || hasWarningOrErrorDialog() || book->deviceTransition()
             || services.lifecycle.suspended() || !isVisible() || session->busy() || sheetOpen()
-            || readingToolOpen() || appearanceEdit.applying() || imageViewer.shown()
+            || readingToolOpen() || appearanceEdit->applying() || imageViewer.shown()
             || annotation->mode() || bookmarkList.shown() || topControls->isVisible();
 }
 
 void Reader::recoverSleepSave()
 {
-    if (!sleepSave.pending() || !readerEventsEnabled || !takesInput() || book->deviceTransition()
+    if (!sleepSave->pending() || !readerEventsEnabled || !takesInput() || book->deviceTransition()
         || closeSaveError)
         return;
-    if (sleepSave.startBackgroundRetry())
+    if (sleepSave->startBackgroundRetry())
         return;
     auto *notice = new SaveErrorView(this);
     closeSaveError = notice;
@@ -325,7 +325,7 @@ void Reader::recoverSleepSave()
                     dialog = QPointer<SaveErrorView>(notice)] {
         if (!guard || !dialog || closeSaveError.data() != dialog.data())
             return;
-        sleepSave.dismiss();
+        sleepSave->dismiss();
         dismissSaveError();
         resumeProgressChoices();
     };
@@ -337,7 +337,7 @@ void Reader::recoverSleepSave()
         notice->primaryButton()->setEnabled(false);
         const QPointer<Reader> guard(this);
         const QPointer<SaveErrorView> dialog(notice);
-        sleepSave.retry([guard, dialog, dismiss](bool saved) {
+        sleepSave->retry([guard, dialog, dismiss](bool saved) {
             if (!guard || !dialog || guard->closeSaveError.data() != dialog.data())
                 return;
             if (!saved) {
@@ -540,7 +540,7 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
             return;
         const bool importFailed = !shown.location.isEmpty() && (!located || go->isHidden());
         book->acknowledge(shown, false, importFailed);
-        sleepSave.invalidateNativePosition();
+        sleepSave->invalidateNativePosition();
         dismissProgressChoice();
         hostLifecycle->queueCheckpoint();
         refresh();
@@ -570,7 +570,7 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
                 return;
             }
             book->acknowledge(shown, true);
-            sleepSave.invalidateNativePosition();
+            sleepSave->invalidateNativePosition();
             dismissProgressChoice();
             hostLifecycle->queueCheckpoint();
         };
@@ -785,7 +785,7 @@ void Reader::openBookmarks()
 {
     const bool bookmarksEnabled = features::enabled(preferences, features::Bookmarks);
     const bool annotationsEnabled = features::enabled(preferences, features::Annotations);
-    const bool wordsEnabled = dictionaryWords.wordsEnabled();
+    const bool wordsEnabled = dictionaryWords->wordsEnabled();
     if (!bookmarksEnabled && !annotationsEnabled && !wordsEnabled)
         return;
     bookmarkList->setFeatures(bookmarksEnabled, annotationsEnabled, wordsEnabled);
@@ -797,12 +797,12 @@ void Reader::openBookmarks()
         return;
     }
     session->cancelPendingTurn();
-    if (settingsVisible() || appearanceEdit.panelOpen()) {
-        appearanceEdit.request(AppearanceDestination::Bookmarks);
+    if (settingsVisible() || appearanceEdit->panelOpen()) {
+        appearanceEdit->request(AppearanceDestination::Bookmarks);
         if (settingsVisible())
             applySettings();
         else
-            appearanceEdit.finishPreview();
+            appearanceEdit->finishPreview();
         return;
     }
     lightPopup->hide();
@@ -815,7 +815,7 @@ void Reader::openBookmarks()
     // Bookmarks first, unless the book has annotations and no bookmarks. With
     // only My Words shown, the list opens on its words.
     if (!bookmarksEnabled && !annotationsEnabled) {
-        dictionaryWords.showWords();
+        dictionaryWords->showWords();
         refresh();
         return;
     }
@@ -971,11 +971,11 @@ void Reader::syncPinnedBookmarks()
     const bool canShow = !items.isEmpty() && topControls->isVisible()
             && features::enabled(preferences, features::Bookmarks) && !session->busy()
             && !lifecycleHidden && !closing() && !services.lifecycle.suspended()
-            && !annotation->mode() && !seekOpen && !appearanceEdit.panelOpen()
-            && !activityController.isOpen() && !settingsVisible() && !menu->isVisible()
+            && !annotation->mode() && !seekOpen && !appearanceEdit->panelOpen()
+            && !activityController->isOpen() && !settingsVisible() && !menu->isVisible()
             && !choices.shown() && !lightPopup->isVisible() && !bookmarkList.shown()
             && !acknowledgmentsVisible() && !searchPanel.shown() && !dictionaryPanel.shown()
-            && !linksActive() && !dictionaryWords.lookupPending() && !hasPositionDialog()
+            && !linksActive() && !dictionaryWords->lookupPending() && !hasPositionDialog()
             && !(fieldChooser && fieldChooser->isVisible())
             && !(headerFooterView && headerFooterView->isVisible());
     QVector<int> pins;

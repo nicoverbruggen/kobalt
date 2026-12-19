@@ -184,7 +184,7 @@ void Reader::enterAnnotations(bool notice)
 {
     if (!features::enabled(preferences, features::Annotations))
         return;
-    if (session->busy() || !highlights->writable() || appearanceEdit.panelOpen()
+    if (session->busy() || !highlights->writable() || appearanceEdit->panelOpen()
         || settingsVisible()) {
         return;
     }
@@ -823,7 +823,7 @@ void Reader::updateAnnotationRects(bool showActions)
 bool Reader::annotationMenuSelectionEnabled() const
 {
     return annotation->mode() && topControls->isVisible() && navigation && !settingsVisible()
-            && !appearanceEdit.panelOpen() && !choices.shown() && !chapterGraph.shown()
+            && !appearanceEdit->panelOpen() && !choices.shown() && !chapterGraph.shown()
             && !bookmarkList.shown() && !searchPanel.shown() && !dictionaryPanel.shown()
             && !lightPopup->isVisible();
 }
@@ -835,7 +835,7 @@ void Reader::syncAnnotationControls()
         return;
     toolbarComposition.annotate->setChecked(annotation->mode());
     const bool menuOpen = topControls->isVisible();
-    const bool readingOnly = !menuOpen && !settingsVisible() && !appearanceEdit.panelOpen()
+    const bool readingOnly = !menuOpen && !settingsVisible() && !appearanceEdit->panelOpen()
             && !choices.shown() && !chapterGraph.shown() && !bookmarkList.shown()
             && !searchPanel.shown() && !dictionaryPanel.shown() && !lightPopup->isVisible();
     const bool selectionEnabled = annotationMenuSelectionEnabled();
@@ -849,7 +849,7 @@ void Reader::preparePresentation(std::function<void(bool)> finished)
     DiagnosticOperation setup("reader-presentation-setup");
     auto waiting = std::make_shared<DiagnosticOperation>("reader-presentation-wait");
     finished = [waiting, finished = std::move(finished)](bool ready) { finished(ready); };
-    progressSync.preparePresentation([this, finished = std::move(finished)](bool ready) mutable {
+    progressSync->preparePresentation([this, finished = std::move(finished)](bool ready) mutable {
         if (!ready) {
             finished(false);
             return;
@@ -928,7 +928,7 @@ void Reader::finishAnnotationPresentation()
 QString Reader::annotationViewportKey() const
 {
     // Preview frames have separate geometry and cannot start a lookup.
-    if (appearanceEdit.panelOpen())
+    if (appearanceEdit->panelOpen())
         return "preview:" + QString::number(page->image.cacheKey());
     // Book page estimates can change without replacing the visible text layout.
     const auto &state = session->state();
@@ -965,7 +965,7 @@ void Reader::syncAnnotations()
     // Decoding an image changes pixels, not text geometry. Keep a pending
     // selection and its actions; the viewport key above invalidates stale text.
     const ReaderSession *displayed = session;
-    if (const auto *preview = appearanceEdit.preview()) {
+    if (const auto *preview = appearanceEdit->preview()) {
         if (preview->image().cacheKey() == imageKey) {
             displayed = preview;
         }

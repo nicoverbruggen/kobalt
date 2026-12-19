@@ -80,37 +80,58 @@ kobalt::ui::Button *iconButton(QWidget *parent, QBoxLayout *layout, const char *
 }
 } // namespace
 
-Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
-               kobalt::ReaderOrientation *orientation, kobalt::ReaderHostServices hostServices)
-    : ReaderWindow(hostServices.display.parent,
-                   hostServices.display.parent ? Qt::WindowFlags(Qt::Widget)
-                                               : hostServices.display.windowFlags),
-      services(std::move(hostServices)),
-      book(std::move(openedBook)),
-      session(book->session()),
-      orientation(orientation),
-      appearanceEdit(
-              *book, orientation, preferences,
-              { [this] { return bodySize(rotationTarget); },
-                [this] { return page->topHeight() + page->bottomHeight(); },
-                [this] { return menu->isVisible() && !settingsVisible() && !lifecycleHidden; },
-                [this] { return exitPending(); }, [this] { refresh(); },
-                [this] { syncAppearancePreview(); }, [this] { resumeAppearanceApply(); },
-                [this] { updateAppearanceHeader(); },
-                [this](AppearanceController::Dismissal reason, bool returnToReading) {
-                    dismissAppearance(reason, returnToReading);
-                },
-                [this](const QJsonObject &next) { applyPreferences(next); } }),
-      textPresets(*this, *book, appearanceEdit, preferences, services.integrations.keyboard,
-                  { [this](const QJsonObject &next) { applyPreferences(next); },
+Reader::Reader(QWidget *parent, Qt::WindowFlags flags) : ReaderWindow(parent, flags) { }
+
+void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
+                  kobalt::ReaderOrientation *sensor, kobalt::ReaderHostServices hostServices)
+{
+    Q_ASSERT(!book);
+    services = std::move(hostServices);
+    book = std::move(openedBook);
+    session = book->session();
+    orientation = sensor;
+    appearanceEdit = std::make_unique<AppearanceController>(
+            *book, orientation, preferences,
+            AppearanceController::Callbacks{
+                    [this] { return bodySize(rotationTarget); },
+                    [this] { return page->topHeight() + page->bottomHeight(); },
+                    [this] { return menu->isVisible() && !settingsVisible() && !lifecycleHidden; },
+                    [this] { return exitPending(); }, [this] { refresh(); },
+                    [this] { syncAppearancePreview(); }, [this] { resumeAppearanceApply(); },
+                    [this] { updateAppearanceHeader(); },
+                    [this](AppearanceController::Dismissal reason, bool returnToReading) {
+                        dismissAppearance(reason, returnToReading);
+                    },
+                    [this](const QJsonObject &next) { applyPreferences(next); } });
+    navigationController = std::make_unique<NavigationController>(
+            *session,
+            [this] { return closing() || lifecycleHidden || services.lifecycle.suspended(); },
+            linkPanel, searchPanel);
+    dictionaryWords =
+            std::make_unique<DictionaryWordController>(*book, preferences, dictionaryPanel);
+    activityController = std::make_unique<ActivityController>(
+            *book, services.lifecycle.activityMilliseconds, [this] { refresh(); },
+            [this](const ReaderNotice &notice) { showNotice(notice); });
+    textPresets = std::make_unique<TextPresetsController>(
+            *this, *book, *appearanceEdit, preferences, services.integrations.keyboard,
+            TextPresetsController::Callbacks{
+                    [this](const QJsonObject &next) { applyPreferences(next); },
                     [this] { refresh(); },
                     [this] {
                         if (menu && menu->isVisible())
                             fitAppearance();
                     },
                     [this] { fitSettings(); }, [this] { return readingPanelBounds(); },
-                    [this] { return darkTheme; } })
-{
+                    [this] { return darkTheme; } });
+    sleepSave = std::make_unique<SleepSaveRecovery>(*book, [this] { recoverSleepSave(); });
+    progressSync = std::make_unique<KosyncController>(*this, *book, preferences);
+    preferenceStore = std::make_unique<PreferencesStore>(
+            book->paths(), preferences,
+            [this] {
+                if (!closing() && !exitPending())
+                    showSettingsWriteError();
+            },
+            [this] { return settingsVisible() && !appearanceEdit->savingSettings(); });
     Q_ASSERT(services.complete());
     ui::retryFailedPrivateInterfaceFonts();
     if (services.integrations.annotationExporter)
@@ -131,18 +152,18 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
         timer->setParent(this);
     presentation = services.display.presentation(this);
     Q_ASSERT(presentation);
-    presentation->inputResumed = [this] { progressSync.resume(); };
-    dictionaryWords.initialize(services.integrations.dictionary(),
-                               services.integrations.downloadableDictionaries);
+    presentation->inputResumed = [this] { progressSync->resume(); };
+    dictionaryWords->initialize(services.integrations.dictionary(),
+                                services.integrations.downloadableDictionaries);
     setWindowModality(Qt::ApplicationModal);
-    const auto savedSettings = preferenceStore.load(book->layoutPreferences());
+    const auto savedSettings = preferenceStore->load(book->layoutPreferences());
     if (session->temporaryTypography())
         appearance::applyBenchmarkLayout(preferences);
     // Saved with the remembered layout below.
     appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
     if (kobalt::annotationDatabaseEnabled())
-        dictionaryWords.enableWords();
+        dictionaryWords->enableWords();
     session->setPublisherPageNumbers(publisherPagesEnabled());
     session->setPaginationTiming(renderingMode::pagination(preferences));
     const auto markLayout = [this] {
@@ -160,7 +181,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
             AnnotationController::Callbacks{
                     [this] { return !lifecycleHidden && !services.lifecycle.suspended(); },
                     [this] { return hasColorDisplay(); },
-                    [this] { return appearanceEdit.preview(); }, [this] { selectionResolved(); },
+                    [this] { return appearanceEdit->preview(); }, [this] { selectionResolved(); },
                     [this] { return annotationViewportKey(); },
                     [this] {
                         page->setAnnotationHandles(annotation->draft.geometry(),
@@ -238,7 +259,8 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     // Set only our window; native Nickel controls keep their own font.
     setFont(kobalt::ui::interfaceFont());
     kobalt::ui::keepInterfaceUnhinted(this);
-    ui::styleRoot(this);
+    if (!services.display.preparedControls || services.display.preparedControls->staged != this)
+        ui::styleRoot(this);
     QElapsedTimer part;
     part.start();
     const auto built = [this, &part](const char *name) {
@@ -257,13 +279,13 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     buildNoticeTimers();
     // Set up KOSync and the book's dictionary language before binding Settings.
     buildKosync();
-    dictionaryWords.setLanguage(session->state().value("language").toString());
+    dictionaryWords->setLanguage(session->state().value("language").toString());
     built("kosync");
     connectLightGestures();
     // Kobo installs its display hook here. Settings needs the result on the first opening.
     kobalt::platform::setReaderRefreshWindow(this);
     buildOverlay(built);
-    dictionaryWords.watchWords();
+    dictionaryWords->watchWords();
     textRefresh(this);
     for (auto *widget : findChildren<QWidget *>())
         textRefresh(widget);
@@ -301,7 +323,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     sleepController->prepareImages();
     book->onPositionSaved([this](const QString &position, quint64 epoch) {
         if (!lifecycleHidden && !closing() && !exitPending()
-            && sleepSave.positionSaved(position, epoch) && closeSaveError)
+            && sleepSave->positionSaved(position, epoch) && closeSaveError)
             closeSaveError->dismissed();
     });
     book->onCheckpointFailed([guard = QPointer<HostLifecycleController>(hostLifecycle.get())] {
@@ -315,7 +337,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { applicationQuitting = true; });
     qApp->installEventFilter(this);
     if (!session->temporaryTypography())
-        preferenceStore.rememberLayoutBeforeInput(savedSettings, session->state());
+        preferenceStore->rememberLayoutBeforeInput(savedSettings, session->state());
     startDeviceObservers();
 }
 
@@ -348,15 +370,15 @@ void Reader::buildHostLifecycleController()
         page->refreshContent();
     };
 
-    HostLifecycleController::Writes writes{ *bookmarks,      *highlights, preferenceStore,
-                                            dictionaryWords, *annotation, annotationExporter };
+    HostLifecycleController::Writes writes{ *bookmarks,       *highlights, *preferenceStore,
+                                            *dictionaryWords, *annotation, annotationExporter };
     HostLifecycleController::Host host{ services.lifecycle,
                                         services.diagnostics.continuousStateReports,
                                         services.integrations.nickelSyncing,
                                         services.integrations.deferKosync };
     HostLifecycleController::ExitView &view = *this;
     hostLifecycle = std::make_unique<HostLifecycleController>(
-            *this, view, *book, progressSync, preferences, writes, host, std::move(callbacks));
+            *this, view, *book, *progressSync, preferences, writes, host, std::move(callbacks));
 }
 
 void Reader::buildSleepController()
@@ -374,7 +396,7 @@ void Reader::buildSleepController()
     callbacks.readyForCapture = [this] {
         const auto *modal = QApplication::activeModalWidget();
         const bool foreground = !modal || modal == this || isAncestorOf(modal);
-        return isVisible() && foreground && readyForPresentation() && !appearanceEdit.panelOpen();
+        return isVisible() && foreground && readyForPresentation() && !appearanceEdit->panelOpen();
     };
     callbacks.wallpaperReady = [this](bool ready) { setProperty("sleepWallpaperReady", ready); };
 #ifdef KOBALT_SCENARIO_PLAYER
@@ -483,13 +505,15 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     attachPanel("reader-panel-image", &Reader::buildImageViewer, topControls);
     attachPanel("reader-panel-stats", &Reader::buildChapterGraph, navigation->bottomBar());
     attachPanel("reader-panel-choices", &Reader::buildChoices, pinnedBookmarks);
-    auto *feedback = dictionaryWords.wordFeedback();
+    auto *feedback = dictionaryWords->wordFeedback();
     attachPanel("reader-panel-bookmarks", &Reader::buildBookmarkList,
                 feedback ? feedback : busyNotice);
     attachPanel("reader-panel-annotation", &Reader::buildAnnotationPopover, nullptr);
     placePieces();
     ensureAppearance();
     ensureSettings();
+    // Later text size changes rebuild the overlay on a reader that already owns a page.
+    services.display.preparedControls->staged.clear();
     step("panels");
     menu->hide();
     topControls->hide();
@@ -501,16 +525,16 @@ void Reader::tearDownOverlay()
     auto overlay = overlays.teardown();
     lightGestures->detach();
     // Stop the work whose results land in overlay widgets.
-    navigationController.detachPanels();
+    navigationController->detachPanels();
     annotationOverlays.detach(annotation->menus);
     stylingSamples.cancel();
-    navigationController.detachControls();
+    navigationController->detachControls();
     seekOpen = false;
     ++imageRequest;
     restoringBrowserLookup = false;
-    dictionaryWords.detach();
+    dictionaryWords->detach();
     ++chapterActionRequest;
-    progressSync.dismissEditors();
+    progressSync->dismissEditors();
     if (connections)
         connections->dismiss();
     // Callbacks that overlay widgets run as they hide or go.
@@ -523,14 +547,14 @@ void Reader::tearDownOverlay()
     // while they are still there.
     navigation.reset();
     greetingKeyboard.reset();
-    textPresets.detachPanels();
+    textPresets->detachPanels();
 
     overlay.hideAndDisconnect(this);
 
     // Settings and its controls.
     general = nullptr;
     textSizePanel = TextSizePanel::None;
-    progressSync.detachSettings();
+    progressSync->detachSettings();
     // Text and Layout, which ensureAppearance() builds again when they open.
     appearancePanel.reset();
     appearanceLayout = {};
@@ -554,7 +578,7 @@ void Reader::tearDownOverlay()
     pageScrubber = nullptr;
     linkReturnAvailable = false;
     lightPopup = nullptr;
-    activityController.detach();
+    activityController->detach();
     chapterGraph.reset();
     choices.reset();
     pinnedBookmarks = nullptr;
@@ -564,7 +588,7 @@ void Reader::tearDownOverlay()
     linkDiscoveryHint = linkDiscoveryExit = nullptr;
     // The views over the page and the notices.
     bookmarkList.reset();
-    navigationController.resetPanels();
+    navigationController->resetPanels();
     imageViewer.reset();
     busyNotice = nullptr;
     brightnessNotice = nullptr;
@@ -578,9 +602,11 @@ void Reader::buildReadingPage()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     page = new kobalt::ReadingPage(this, services.display.cancelAnimation);
+    if (services.display.preparedControls && services.display.preparedControls->staged == this)
+        page->lower();
     page->setLongPressDuration(pageNavigation::longPressDuration(preferences));
     page->rightClickAnnotations = services.hardware.rightClickAnnotations;
-    auto &links = navigationController.links;
+    auto &links = navigationController->links;
     links.dismissLookup = [this] { dismissLookup(); };
     links.hideReveal = [this] {
         // Reveal opens a link over the page alone. Restoring the toolbars
@@ -612,7 +638,7 @@ void Reader::buildReadingPage()
     page->imageHeld = [this](QPoint point) {
         if (session->busy() || lifecycleHidden || closing() || exitPending() || annotation->saving()
             || services.lifecycle.suspended() || book->deviceTransition()
-            || appearanceEdit.panelOpen() || settingsVisible() || searchPanel.shown()
+            || appearanceEdit->panelOpen() || settingsVisible() || searchPanel.shown()
             || linksActive() || !pageImageAtPoint(page->image, point))
             return false;
         // Small image-only note references keep their link/selection behavior.
@@ -645,7 +671,7 @@ QWidget *Reader::buildDictionaryPanel()
     dictionaryPanel->setWebSearchProvider(preferences.value(websearch::preference).toString());
     dictionaryPanel->setLanguage(session->state().value("language").toString());
     dictionaryPanel->dismissed = [this] { dismissDictionary(); };
-    dictionaryWords.attachDictionary(
+    dictionaryWords->attachDictionary(
             [this] { return !lifecycleHidden && !services.lifecycle.suspended() && !closing(); },
             [this](bool record) { showDictionaryVisit(record); },
             [this] { showSettingsWriteError(); });
@@ -684,7 +710,7 @@ QWidget *Reader::buildSearchPanel()
     searchPanel.built()->pageLabel = [this](int page) {
         return session->displayPageLabel(page, secondaryNumberStyle());
     };
-    navigationController.attachSearch(
+    navigationController->attachSearch(
             *searchPanel.built(), [this] { closeSearch(); }, [this] { return lifecycleHidden; });
     syncLocationUnits();
     return searchPanel.built();
@@ -804,7 +830,7 @@ void Reader::startClockTimer()
 static void prepareToolbar(PreparedControls &controls)
 {
     auto &toolbarComposition = controls.toolbar;
-    auto *topControls = new kobalt::ui::Panel(controls.holder.get(), Qt::BottomEdge);
+    auto *topControls = new kobalt::ui::Panel(controls.root(), Qt::BottomEdge);
     topControls->setObjectName("readingMenuControlsTop");
     auto *toolbar = new QVBoxLayout(topControls);
     toolbarComposition.panel = topControls;
@@ -883,7 +909,8 @@ static T *takeControl(T *&prepared, QWidget *reader, Args &&...args)
     if (!prepared)
         return new T(reader, std::forward<Args>(args)...);
     auto *widget = std::exchange(prepared, nullptr);
-    widget->setParent(reader);
+    if (widget->parentWidget() != reader)
+        widget->setParent(reader);
     widget->hide();
     return widget;
 }
@@ -912,7 +939,7 @@ static void prepareBookmarkWords(PreparedControls &c, BookmarkList *marks)
 static void preparePanels(PreparedControls &c, const KeyboardFactory &keyboard,
                           const ReaderPanelEvents &panelEvents, bool downloadableDictionaries)
 {
-    auto *parent = c.holder.get();
+    auto *parent = c.root();
     parent->setFont(ui::interfaceFont());
     if (!c.toolbar.panel)
         prepareToolbar(c);
@@ -957,9 +984,15 @@ static void preparePanels(PreparedControls &c, const KeyboardFactory &keyboard,
         child->ensurePolished();
 }
 
+QWidget *PreparedControls::root() const
+{
+    return staged ? static_cast<QWidget *>(staged.data()) : holder.get();
+}
+
 void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDisplay &display,
                      const ReaderHardware &hardware, const ReaderIntegrations &integrations,
-                     bool automaticRotation, const QJsonObject *themePreferences)
+                     bool automaticRotation, const QJsonObject *themePreferences,
+                     QWidget *preparedPage)
 {
     const auto returnLabel = display.backButtonLabel.isEmpty() ? strings::get("reader.exit")
                                                                : display.backButtonLabel;
@@ -968,39 +1001,73 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
                                             display.systemRotation };
     const auto animations = display.animationSupport();
     const bool refresh = bool(display.screenRefreshSupported);
+    if (controls && !controls->root())
+        controls.reset();
     if (controls) {
         const auto &old = controls->appearanceInputs;
         if (controls->density != ui::density() || controls->scale != ui::textScale()
             || controls->iconScale != ui::detail::iconScale || controls->font != ui::interfaceFont()
             || controls->includeWords != annotationDatabaseEnabled()
-            || controls->returnLabel != returnLabel || controls->animations != animations
             || controls->refreshSupported != refresh || old.phone != appearance.phone
             || old.sideButtons != appearance.sideButtons
             || old.systemRotation != appearance.systemRotation
             || old.reverseLandscapeButtons != appearance.reverseLandscapeButtons
-            || old.automaticRotationAvailable != automaticRotation)
+            || old.automaticRotationAvailable != automaticRotation) {
+            // A book can select different metrics after the page was prepared.
+            // Only the prebuilt panels are disposable. The window now owns the book.
+            if (controls->staged) {
+                if (preparedPage)
+                    delete controls->staged.data();
+                else
+                    for (const auto &panel : controls->stagedPanels)
+                        delete panel.data();
+            }
             *controls = PreparedControls{};
+        }
     }
     if (!controls)
         controls = std::make_shared<PreparedControls>();
-    if (!controls->holder) {
-        controls->holder = std::make_unique<QWidget>();
-        controls->returnLabel = returnLabel;
+    if (!controls->root()) {
+        if (preparedPage) {
+            controls->staged = new Reader(preparedPage, Qt::Widget);
+            controls->staged->hide();
+            ui::keepInterfaceUnhinted(controls->staged);
+        } else {
+            controls->holder = std::make_unique<QWidget>();
+            controls->holder->setAttribute(Qt::WA_DontShowOnScreen);
+        }
         controls->appearanceInputs = appearance;
         controls->animations = animations;
         controls->refreshSupported = refresh;
-        controls->holder->setObjectName("preparedReaderControls");
-        controls->holder->setAttribute(Qt::WA_DontShowOnScreen);
-        platform::markReaderRoot(controls->holder.get());
-        ui::styleRoot(controls->holder.get());
+        controls->root()->setObjectName("preparedReaderControls");
+        platform::markReaderRoot(controls->root());
+        ui::styleRoot(controls->root());
     }
     auto &c = *controls;
+    // At startup we do not know whether Back will return to Home or the Library.
+    if (c.returnLabel != returnLabel) {
+        c.returnLabel = returnLabel;
+        if (c.toolbar.exitAction)
+            c.toolbar.exitAction->setCaption(returnLabel);
+    }
     if (c.toolbar.panel && c.menu && c.scrubber && c.dictionary && c.link && c.search && c.image
-        && c.stats && c.choices && c.marks && c.selection && c.settings)
+        && c.stats && c.choices && c.marks && c.selection && c.settings) {
+        // The display hook becomes available on the first opening.
+        if (c.animations != animations) {
+            c.animations = animations;
+            c.settings->displayPage.setAnimationSupport(animations);
+        }
+        if (!preparedPage)
+            c.stagedPanels.clear();
         return;
+    }
     DiagnosticOperation timing("reader-controls-prepare");
     preparePanels(c, integrations.keyboard, display.panelEvents,
                   integrations.downloadableDictionaries);
+    if (c.staged) {
+        for (auto *panel : c.root()->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+            c.stagedPanels.append(panel);
+    }
     if (themePreferences)
         c.theme(display, hardware.brand, *themePreferences);
 }
@@ -1010,7 +1077,8 @@ void Reader::buildToolbar()
     auto &prepared = *services.display.preparedControls;
     toolbarComposition = std::exchange(prepared.toolbar, ToolbarComposition{});
     topControls = toolbarComposition.panel;
-    topControls->setParent(this);
+    if (topControls->parentWidget() != this)
+        topControls->setParent(this);
     page->setRefreshControls(topControls);
     menuClock = toolbarComposition.clock;
     menuSession = static_cast<MenuSessionLabel *>(toolbarComposition.session);
@@ -1035,7 +1103,7 @@ void Reader::buildToolbar()
     connect(toolbarComposition.search, &QPushButton::clicked, this,
             [this] { activateNavigation(kobalt::NavigationDestination::Search); });
     connect(toolbarComposition.sync, &QPushButton::clicked, this,
-            [this] { progressSync.requestManual(); });
+            [this] { progressSync->requestManual(); });
     connect(toolbarComposition.bookmarks, &QPushButton::clicked, this, [this] { openBookmarks(); });
     connect(toolbarComposition.annotate, &QPushButton::clicked, this, [this] {
         if (annotation->mode())
@@ -1055,7 +1123,7 @@ void Reader::buildToolbar()
             return;
         // The button stays enabled while a panel's changes apply, so the
         // visible top bar does not repaint twice. Ignore taps then.
-        if (appearanceEdit.applying())
+        if (appearanceEdit->applying())
             return;
         if (settingsVisible())
             applySettings();
@@ -1086,7 +1154,7 @@ void Reader::buildScrubber()
         imageSuggestionDismissed = true;
         syncNavigation();
     };
-    navigationController.attachScrubber(
+    navigationController->attachScrubber(
             *pageScrubber, *page,
             [this] {
                 QStringList marked;
@@ -1129,7 +1197,7 @@ QWidget *Reader::buildChapterGraph()
     chapterGraph->wordScopeRequested = [this] { openStatsWordScope(); };
     chapterGraph->denseChanged = [this](bool dense) { setDenseGraph(dense); };
     chapterGraph->setDense(preferences.value("dense_stats_chart").toBool(false));
-    activityController.attach(*chapterGraph.built());
+    activityController->attach(*chapterGraph.built());
     if (navigation) {
         chapterGraph->setTopPadding(navigation->statsTopPadding());
         chapterGraph->setEdges(navigation->panelEdge());
@@ -1180,7 +1248,7 @@ void Reader::buildPinnedBookmarks()
                 goToPassage(button->property("bookmark_position").toString(), true);
         });
     }
-    dictionaryWords.buildFeedback(*this);
+    dictionaryWords->buildFeedback(*this);
 }
 
 QWidget *Reader::buildBookmarkList()
@@ -1239,9 +1307,9 @@ QWidget *Reader::buildBookmarkList()
             askRemoveBookmark(position);
         }
     };
-    if (dictionaryWords.hasStore()) {
+    if (dictionaryWords->hasStore()) {
         auto &prepared = *services.display.preparedControls;
-        dictionaryWords.attachWords(
+        dictionaryWords->attachWords(
                 *bookmarkList.built(), *std::exchange(prepared.words, nullptr),
                 *std::exchange(prepared.allWords, nullptr),
                 *std::exchange(prepared.wordPage, nullptr),
@@ -1266,7 +1334,7 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
         controls =
                 makeAppearance(menu, layout, services.display.preparedControls->appearanceInputs);
     appearancePanel = std::move(controls);
-    textPresets.attachSection(appearancePanel->presetSection());
+    textPresets->attachSection(appearancePanel->presetSection());
     appearancePreview = new kobalt::reader::AppearancePreview(this);
     appearancePreview->followPanel(menu, [this] { syncAppearancePreview(); });
     connect(panels, &QStackedWidget::currentChanged, this, [this] { syncAppearancePreview(); });
@@ -1281,7 +1349,7 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
         }
         showFontPicker();
     });
-    appearancePanel->bindTypography(this, appearanceEdit);
+    appearancePanel->bindTypography(this, *appearanceEdit);
     appearancePanel->bindRotation(
             this,
             [this](int value) {
@@ -1297,7 +1365,7 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
                           { "height", height() },
                           { "main_busy", session->busy() },
                           { "preview_busy",
-                            appearanceEdit.preview() && appearanceEdit.preview()->busy() },
+                            appearanceEdit->preview() && appearanceEdit->preview()->busy() },
                           { "updates_enabled", updatesEnabled() },
                           { "resize_pending", resizePending } },
                         false);
@@ -1312,7 +1380,7 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
                           { "height", height() },
                           { "main_busy", session->busy() },
                           { "preview_busy",
-                            appearanceEdit.preview() && appearanceEdit.preview()->busy() },
+                            appearanceEdit->preview() && appearanceEdit->preview()->busy() },
                           { "updates_enabled", updatesEnabled() },
                           { "resize_pending", resizePending } },
                         false);
@@ -1323,7 +1391,7 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
                     syncReadingControls();
                     return;
                 }
-                appearanceEdit.setError(
+                appearanceEdit->setError(
                         this->orientation->setAutomatic(true)
                                 ? QString()
                                 : strings::get("reader.the_orientation_sensor_is_unavailable"));
@@ -1332,7 +1400,7 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
             [this] {
                 if (!rotationControlsBlocked()) {
                     orientation->toggleLock();
-                    appearanceEdit.clearError();
+                    appearanceEdit->clearError();
                 }
                 refresh();
             });
@@ -1548,8 +1616,8 @@ void Reader::checkForAutomaticUpdate()
     if (today.isEmpty())
         return;
     const QString key = QStringLiteral("last_automatic_update_check");
-    preferenceStore.persistApplied(qt::object({ { key, preferences.value(key) } }),
-                                   qt::object({ { key, today } }));
+    preferenceStore->persistApplied(qt::object({ { key, preferences.value(key) } }),
+                                    qt::object({ { key, today } }));
     const auto channel = savedUpdateChannel();
     services.integrations.checkForUpdate(
             channel, UpdateCheckMode::Automatic,
@@ -1570,8 +1638,8 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.updateChannel = updatePreferencesFor(
             [this] { return preferences; },
             [this](QString key, QJsonValue value) {
-                preferenceStore.persistApplied(qt::object({ { key, preferences.value(key) } }),
-                                               qt::object({ { key, value } }));
+                preferenceStore->persistApplied(qt::object({ { key, preferences.value(key) } }),
+                                                qt::object({ { key, value } }));
             });
     settingsInputs.keyboard = services.integrations.keyboard;
     settingsInputs.downloadableDictionaries = services.integrations.downloadableDictionaries;
@@ -1603,9 +1671,9 @@ void Reader::buildSettings(QWidget *parent)
             takeControl(services.display.preparedControls->settings, parent, settingsInputs);
     general = settings;
     settingsEdit.attach(*settings);
-    textPresets.attachSettings(*settings);
-    progressSync.attachSettings(*settings);
-    settingsInputs.bindKosync = [this](KosyncPage &page) { progressSync.attachPage(page); };
+    textPresets->attachSettings(*settings);
+    progressSync->attachSettings(*settings);
+    settingsInputs.bindKosync = [this](KosyncPage &page) { progressSync->attachPage(page); };
     settingsInputs.acknowledgmentsRequested = [this] { openAcknowledgments(); };
     settingsInputs.debugProgressRequested = [this] { showProgressDebug(); };
     settings->refitRequested = [this] {
@@ -1613,10 +1681,10 @@ void Reader::buildSettings(QWidget *parent)
         refresh();
     };
     connect(settings->closeButton, &QPushButton::clicked, this, [this] {
-        if (appearanceEdit.applying())
+        if (appearanceEdit->applying())
             return;
         guardCloseTap();
-        appearanceEdit.request(AppearanceDestination::Reading);
+        appearanceEdit->request(AppearanceDestination::Reading);
         applySettings();
     });
     settings->showDictionaries(
@@ -1660,7 +1728,7 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.bindSystem = [this, settings](SystemPage &page) {
         page.bindChoices(*settings, [this] { showSettingsFonts(); });
         page.showPowerManagement(wifiPowerSaverVisible());
-        page.showDictionaryOptions(dictionaryWords.hasStore(),
+        page.showDictionaryOptions(dictionaryWords->hasStore(),
                                    services.integrations.browserAvailable());
         page.actions.sleepScreen = [this] { openSleepScreen(); };
         page.actions.sessionTimeout = [this] { openSessionTimeout(); };
@@ -1701,7 +1769,7 @@ void Reader::buildSettings(QWidget *parent)
                     settingsEdit.zenModeOption, settingsEdit.bionicOption },
                   std::move(actions));
     };
-    settingsInputs.defaults.newBookTextRequested = [this] { textPresets.openNewBookText(); };
+    settingsInputs.defaults.newBookTextRequested = [this] { textPresets->openNewBookText(); };
     settingsInputs.defaults.fontRequested = [this](const QString &key) { openSettingsFont(key); };
     settingsInputs.defaults.restoreConfirmed = [this](DefaultsPage::Restore which) {
         switch (which) {
@@ -1717,9 +1785,9 @@ void Reader::buildSettings(QWidget *parent)
         }
     };
     settingsInputs.bindDictionaries = [this](DictionariesPage &page) {
-        dictionaryWords.attachSettings(page, session->state().value("language").toString(),
-                                       services.integrations.syncNetwork,
-                                       services.integrations.dictionaryWifiFallback);
+        dictionaryWords->attachSettings(page, session->state().value("language").toString(),
+                                        services.integrations.syncNetwork,
+                                        services.integrations.dictionaryWifiFallback);
     };
     settingsInputs.bindDebug = [this](DebugPage &page) {
         page.bind(book->paths(), services.diagnostics, radioConnections(),
@@ -1814,16 +1882,16 @@ void Reader::connectLightGestures()
     lightGestures = std::make_unique<LightGestureController>(*this, *light, preferences, [this] {
         return !(!takesInput() || book->deviceTransition() || annotation->mode() || session->busy()
                  || sheetOpen() || topControls->isVisible() || dictionaryPanel.shown()
-                 || searchPanel.shown() || linksActive() || dictionaryWords.lookupPending()
+                 || searchPanel.shown() || linksActive() || dictionaryWords->lookupPending()
                  || positionPromptOpen() || lightPopup->isVisible());
     });
     page->lightStarted = [this](bool warmth) {
         if (annotation->mode() || !isVisible() || services.lifecycle.suspended()
-            || book->deviceTransition() || this->session->busy() || appearanceEdit.preview()
+            || book->deviceTransition() || this->session->busy() || appearanceEdit->preview()
             || settingsVisible() || topControls->isVisible() || choices.shown()
             || dictionaryPanel.shown() || searchPanel.shown() || linksActive()
-            || dictionaryWords.lookupPending() || hasPositionDialog()
-            || appearanceEdit.applyingText() || lightPopup->isVisible() || exitPending())
+            || dictionaryWords->lookupPending() || hasPositionDialog()
+            || appearanceEdit->applyingText() || lightPopup->isVisible() || exitPending())
             return false;
         return lightGestures->begin(warmth);
     };
@@ -1846,10 +1914,10 @@ void Reader::connectPageInput()
     page->annotationRequested = [this] {
         if (!usesAnnotationToggle() || annotation->saving() || !isEnabled() || !isVisible()
             || lifecycleHidden || closing() || exitPending() || services.lifecycle.suspended()
-            || book->deviceTransition() || session->busy() || appearanceEdit.panelOpen()
-            || appearanceEdit.applying() || settingsVisible() || choices.shown()
+            || book->deviceTransition() || session->busy() || appearanceEdit->panelOpen()
+            || appearanceEdit->applying() || settingsVisible() || choices.shown()
             || topControls->isVisible() || revealingLinks || dictionaryPanel.shown()
-            || searchPanel.shown() || linksActive() || dictionaryWords.lookupPending()
+            || searchPanel.shown() || linksActive() || dictionaryWords->lookupPending()
             || acknowledgmentsVisible() || bookmarkList.shown() || lightPopup->isVisible()
             || chapterGraph.shown() || !highlights->writable()) {
             return;
@@ -1873,7 +1941,7 @@ void Reader::connectPageInput()
             clearAnnotationDraft();
         }
         if (revealingLinks || searchPanel.shown() || linksActive()
-            || dictionaryWords.lookupPending() || appearanceEdit.preview() || settingsVisible()
+            || dictionaryWords->lookupPending() || appearanceEdit->preview() || settingsVisible()
             || choices.shown() || topControls->isVisible())
             return;
         const bool reverse = session->state().value("page_progression_rtl").toBool()
@@ -1886,7 +1954,7 @@ void Reader::connectPageInput()
         const auto gesture = pageNavigation::menuGesture(preferences);
         if ((gesture == swipe || gesture == MenuGesture::TapOrSwipe) && takesInput()
             && !book->deviceTransition() && !topControls->isVisible() && !sheetOpen()
-            && !readingToolOpen() && !positionPromptOpen() && !appearanceEdit.applying()
+            && !readingToolOpen() && !positionPromptOpen() && !appearanceEdit->applying()
             && !revealingLinks && !bookmarkList.shown()) {
             showControls();
         }
@@ -1913,12 +1981,12 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
     if (!annotation->draft.range().start.isEmpty() && !topControls->isVisible())
         dismissLookup(true);
     const qreal x = qreal(point.x()) / qMax(1, page->width());
-    if (searchPanel.shown() || linksActive() || dictionaryWords.lookupPending()) {
+    if (searchPanel.shown() || linksActive() || dictionaryWords->lookupPending()) {
         dismissLookup();
         updateLinkReturn();
         return;
     }
-    if (appearanceEdit.applying())
+    if (appearanceEdit->applying())
         return;
     if (revealingLinks) {
         if (!openLink(point - QPoint(0, page->topHeight())))
@@ -1940,7 +2008,7 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
         const bool basicMenu =
                 !seekOpen && !sheetOpen() && !readingToolOpen() && !bookmarkList.shown();
         // Page-turn tap zones only matter here for the panels that use them.
-        if (basicMenu || !devicePreview || menuTap || appearanceEdit.panelOpen()
+        if (basicMenu || !devicePreview || menuTap || appearanceEdit->panelOpen()
             || chapterGraph.shown() || lightPopup->isVisible()) {
             flashAfterMenu = true;
             dismissControls();
@@ -1987,9 +2055,9 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
 
 void Reader::showFontPicker()
 {
-    if (!appearanceEdit.panelOpen() || panels->currentIndex() != 0)
+    if (!appearanceEdit->panelOpen() || panels->currentIndex() != 0)
         return;
-    const auto *settings = appearanceEdit.current();
+    const auto *settings = appearanceEdit->current();
     diagnostic("font-picker-open", {}, false);
     QVector<Choice> items{ { strings::get("reader.publisher_fonts"), QString(), "fontChoice0",
                              strings::get("reader.recommended_fonts") } };
@@ -2063,11 +2131,11 @@ void Reader::showFontPicker()
         showFontDefaultDialog(face, instructions);
     };
     choices->selected = [this](const QString &face) {
-        const auto *current = appearanceEdit.current();
-        if (!appearanceEdit.queued() && face == current->fontFace())
+        const auto *current = appearanceEdit->current();
+        if (!appearanceEdit->queued() && face == current->fontFace())
             return;
         diagnostic("font-preview-request", {}, false);
-        appearanceEdit.mutate([this, face](ReaderSession &preview) {
+        appearanceEdit->mutate([this, face](ReaderSession &preview) {
             if (preview.style(preview.fontSize(), preview.spacing(), face, preview.margin()))
                 choices->selectValue(face);
         });

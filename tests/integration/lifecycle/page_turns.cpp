@@ -110,11 +110,22 @@ void ReaderLifecycleTests::pageTurnsResumeWhenReaderIsShownAfterSleep()
     QTRY_VERIFY(!host.session()->busy() && position() == beforeSleep);
 }
 
+void ReaderLifecycleTests::readerAsPageOfAnotherWindow_data()
+{
+    QTest::addColumn<bool>("prepared");
+    QTest::addColumn<bool>("changedRotation");
+    QTest::newRow("fresh") << false << false;
+    QTest::newRow("prepared") << true << false;
+    QTest::newRow("prepared-different-controls") << true << true;
+}
+
 // Runs the reader as a page of another window's view stack, as Nickel
 // holds it on Kobo: the window is not modal, and the reader keeps its
 // refresh hints, takes page keys, sleeps, wakes and closes as a page.
 void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
 {
+    QFETCH(bool, prepared);
+    QFETCH(bool, changedRotation);
     // Declared before the fixture, so the fixture deletes the reader
     // before the window goes away.
     QWidget mainWindow;
@@ -122,11 +133,6 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
     const QSize screenSize = QGuiApplication::primaryScreen()->geometry().size();
-    host.open(fixture(), screenSize);
-    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
-    auto *reader = host.window();
-    QPointer<QWidget> readerPage = reader;
-
     mainWindow.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     auto *layout = new QVBoxLayout(&mainWindow);
     layout->setContentsMargins({});
@@ -135,6 +141,35 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     // Stands in for the view under the reader, such as Nickel's library.
     auto *underneath = new QWidget;
     stack->addWidget(underneath);
+    QPointer<QWidget> window, search;
+    if (prepared) {
+        auto services = desktop::readerHostServices();
+        services.display.desktopUi = false;
+        std::shared_ptr<reader::PreparedControls> controls;
+        reader::prepareControls(controls, services.display, services.hardware,
+                                services.integrations, changedRotation, nullptr, stack);
+        window = stack->findChild<QWidget *>("preparedReaderControls");
+        QVERIFY(window && window->isHidden());
+        search = window->findChild<QWidget *>("search");
+        QVERIFY(search);
+        host.configureServices = [controls, stack](ReaderHostServices &services) {
+            services.display.parent = stack;
+            services.display.preparedControls = controls;
+        };
+    }
+    host.open(fixture(), screenSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    auto *reader = host.window();
+    QPointer<QWidget> readerPage = reader;
+    if (prepared) {
+        QCOMPARE(window.data(), reader);
+        auto *attached = reader->findChild<QWidget *>("search");
+        QVERIFY(attached);
+        if (changedRotation)
+            QVERIFY(!search);
+        else
+            QCOMPARE(search.data(), attached);
+    }
     reader->setWindowFlags(Qt::Widget);
     reader->setWindowModality(Qt::NonModal);
     stack->addWidget(reader);

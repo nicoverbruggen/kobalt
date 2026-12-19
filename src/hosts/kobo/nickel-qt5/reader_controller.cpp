@@ -478,12 +478,6 @@ public:
             finish();
             return;
         }
-        if (reentered) {
-            delete candidate;
-            waiting("reentrant-opening");
-            finish();
-            return;
-        }
 #ifdef KOBALT_READER_HARDWARE
         if (!kobalt_startup_recovered(startupPath, KOBALT_CONFIG_DIR "/startup-removed.txt")) {
             delete candidate;

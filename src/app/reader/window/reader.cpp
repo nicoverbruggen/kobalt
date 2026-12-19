@@ -56,6 +56,11 @@ using kobalt::ui::makeButton;
 
 Reader::~Reader()
 {
+    detachBook();
+}
+
+void Reader::detachBook()
+{
     // Member timers can send ChildRemoved after the lifecycle controller is gone.
     readerEventsEnabled = false;
     if (!book)
@@ -101,7 +106,8 @@ Reader::~Reader()
     session->idle = {};
     page->cancelHold();
     lightGestures->detach();
-    annotationOverlays.detach(annotation->menus);
+    if (!parked)
+        annotationOverlays.detach(annotation->menus);
     lightPopup->changed = {};
     // Only reusable controls with no remaining book callbacks go back to
     // the host. The rest leave with this window.
@@ -119,9 +125,12 @@ Reader::~Reader()
             searchPanel.reset();
         }
     }
-    if (searchPanel.built())
+    auto *popup = lightPopup;
+    if (parked)
+        tearDownOverlay(services.display.preparedControls.get());
+    else if (searchPanel.built())
         searchPanel->detach();
-    delete lightPopup;
+    delete popup;
     light.reset();
     presentation->clearSleepScreen();
     presentation->resumeBackground();
@@ -130,6 +139,83 @@ Reader::~Reader()
     kobalt::ui::setInterfaceMonoFontFamily({});
     kobalt::ui::setHeaderFooterFontFamily({});
     kobalt::ui::setHeaderFooterAddedWeight(2);
+}
+
+std::shared_ptr<PreparedControls> Reader::park(QWidget *parent)
+{
+    if (!parent || !reusable.toolbar.panel || !readerEventsEnabled || rebuildingOverlay)
+        return {};
+    DiagnosticOperation timing("reader-window-move");
+    setAttribute(Qt::WA_DeleteOnClose, false);
+    hide();
+    setParent(parent);
+    parked = true;
+    return services.display.preparedControls;
+}
+
+void Reader::releaseBook()
+{
+    if (!parked)
+        return;
+    DiagnosticOperation timing("reader-window-release");
+    auto controls = services.display.preparedControls;
+    detachBook();
+    if (platform::readerRefreshWindow() == this)
+        platform::setReaderRefreshWindow(nullptr);
+    bookContext.reset();
+    for (auto *timer : { &renderNoticeTimer, &resizeTimer, &rotationTimer,
+                         &annotationOverlays.noticeTimer, &cachedCountShown }) {
+        timer->stop();
+        timer->disconnect(this);
+        timer->setParent(nullptr);
+    }
+
+    hostLifecycle.reset();
+    preferenceStore.reset();
+    progressSync.reset();
+    sleepSave.reset();
+    annotation.reset();
+    highlights.reset();
+    bookmarks.reset();
+    sleepController.reset();
+    textPresets.reset();
+    activityController.reset();
+    dictionaryWords.reset();
+    navigationController.reset();
+    appearanceEdit.reset();
+    lightGestures.reset();
+    presentation.reset();
+    // Every remaining child added by bind() belongs to this book, including
+    // the reading page, clock and refresh hints. Only keep the original panels.
+    delete layout();
+    QList<QPointer<QObject>> discard;
+    for (auto *child : children()) {
+        auto *widget = qobject_cast<QWidget *>(child);
+        if (!widget || !controls->stagedPanels.contains(widget))
+            discard.append(child);
+    }
+    for (const auto &child : discard)
+        delete child.data();
+
+    book.reset();
+    services = {};
+    openingDiagnostics.reset();
+    finished = {};
+    reloadInterrupted = {};
+    switchSavePrompt = {};
+    recentBooks = {};
+    cancelRecentBooks = {};
+    removeRecentBook = {};
+    openRecentBook = {};
+    recentBookUnavailable = {};
+    minuteTicked = {};
+    static_cast<ReaderBookState &>(*this) = ReaderBookState{};
+    // The host disables input while the closing book saves.
+    setEnabled(true);
+    parked = false;
+    controls->staged = this;
+    setObjectName("preparedReaderControls");
+    diagnostic("reader-window-parked", { { "widgets", findChildren<QWidget *>().size() } }, false);
 }
 
 bool Reader::takesInput() const
@@ -356,7 +442,7 @@ void Reader::wakeReader()
     if (!closing() && !exitPending())
         session->pauseHybridTurnPreparation(false);
     sleepController->prepareWakeImages();
-    QTimer::singleShot(0, this, [this] { progressSync->synchronize(); });
+    QTimer::singleShot(0, bookContext.get(), [this] { progressSync->synchronize(); });
     if (finishDialog)
         finishDialog->show();
     // Showing the reader's own window again flushes it before its widgets
@@ -375,7 +461,7 @@ void Reader::wakeReader()
     book->invalidateProgress();
     startClock();
     refresh();
-    QTimer::singleShot(0, this, [this] {
+    QTimer::singleShot(0, bookContext.get(), [this] {
         for (auto *widget : findChildren<QWidget *>())
             QCoreApplication::sendPostedEvents(widget, QEvent::UpdateLater);
         QCoreApplication::sendPostedEvents(this, QEvent::UpdateLater);
@@ -621,6 +707,8 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     if (!readerEventsEnabled || rebuildingOverlay)
         return false;
     const auto type = event->type();
+    if (type == QEvent::Show && watched->parent() == this && reusable.toolbar.panel)
+        shownPanels.insert(watched);
     if (type == QEvent::UpdateRequest && watched != this && watched == window())
         prepareFrame();
     // This filter sees every event in the application. Leave at once for the
@@ -845,7 +933,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
             || type == QEvent::Resize)
         && !statusBoundaryPending) {
         statusBoundaryPending = true;
-        QTimer::singleShot(0, this, [this] {
+        QTimer::singleShot(0, bookContext.get(), [this] {
             statusBoundaryPending = false;
             syncStatusBoundary();
         });
@@ -974,7 +1062,7 @@ void Reader::reportShown()
 void Reader::locateText(const QString &text, std::function<void(QPoint)> found)
 {
     auto settled = std::make_shared<bool>(false);
-    QPointer<Reader> guard(this);
+    BookGuard guard(this);
     session->search(text, [guard, text, found, settled](kobalt::SearchBatch batch) {
         if (!guard || *settled)
             return;
@@ -1010,14 +1098,14 @@ void Reader::locateOnPage(const kobalt::SearchHit &hit, std::function<void(QPoin
             found({ -1, -1 });
             return;
         }
-        QPointer<Reader> guard(this);
-        kobalt::qt::later(20, this, [guard, hit, found, attempt] {
+        BookGuard guard(this);
+        kobalt::qt::later(20, bookContext.get(), [guard, hit, found, attempt] {
             if (guard)
                 guard->locateOnPage(hit, found, attempt + 1);
         });
         return;
     }
-    QPointer<Reader> guard(this);
+    BookGuard guard(this);
     session->rangeRects(hit.start, hit.end, [guard, found](QVector<QRect> rectangles) {
         if (!guard || rectangles.isEmpty())
             found({ -1, -1 });
@@ -1039,7 +1127,7 @@ void Reader::findLink(QVector<kobalt::PageLink> links, int index, QString label,
         return;
     }
     const auto link = links.at(index);
-    QPointer<Reader> guard(this);
+    BookGuard guard(this);
     session->linkDetails(
             link.source, [guard, links, index, label, found, link](kobalt::LinkDetails details) {
                 if (!guard)
@@ -1070,7 +1158,7 @@ void Reader::showEvent(QShowEvent *event)
             reportShown();
             session->firstPagePainted();
             // The first page takes priority. Start the optional lookup after its paint.
-            qt::later(0, this, [this] {
+            qt::later(0, bookContext.get(), [this] {
                 if (recentBooksEnabled() && !recentPanel && canReload())
                     recentBooks(RecentBooksPanel::capacity(width()), {});
             });
@@ -1078,7 +1166,7 @@ void Reader::showEvent(QShowEvent *event)
                 recordOpening();
             showStartupNotice();
             if (services.lifecycle.firstPagePainted) {
-                services.lifecycle.firstPagePainted([guard = QPointer<Reader>(this)] {
+                services.lifecycle.firstPagePainted([guard = BookGuard(this)] {
                     if (guard)
                         guard->checkForAutomaticUpdate();
                 });
@@ -1093,7 +1181,7 @@ void Reader::showEvent(QShowEvent *event)
     if (orientation) {
         orientation->start(kobalt::shownOrientation(QGuiApplication::primaryScreen()));
         if (!services.display.systemRotation && !services.display.desktopUi) {
-            orientation->prepareQuarterTurn = [guard = QPointer<Reader>(this)](auto turn) {
+            orientation->prepareQuarterTurn = [guard = BookGuard(this)](auto turn) {
                 if (guard)
                     guard->prepareRotation(guard->size().transposed(), std::move(turn));
                 else
@@ -1110,7 +1198,7 @@ void Reader::showEvent(QShowEvent *event)
     // opening once it is and its page has painted; a busy session retries from
     // its next refresh.
     if (!recordedOpening)
-        QTimer::singleShot(0, this, [this] {
+        QTimer::singleShot(0, bookContext.get(), [this] {
             if (!recordedOpening && pagePainted)
                 recordOpening();
         });
@@ -1206,7 +1294,7 @@ void Reader::presentRotation()
         return;
     // Applying the orientation normally delivers resizeEvent before returning.
     // A host can also decline the turn. Keep input usable at the actual size.
-    QPointer<Reader> guard(this);
+    BookGuard guard(this);
     auto rotate = std::exchange(pendingRotation, {});
     rotate();
     if (guard && !rotationTarget.isEmpty()) {
@@ -2465,7 +2553,7 @@ void Reader::showChapterActions(int index)
     if (index < 0 || index >= links.size())
         return;
     const auto title = links[index].title;
-    const QPointer<Reader> guard(this);
+    const BookGuard guard(this);
     const auto request = ++chapterActionRequest;
     session->chapterBoundaryActions(index, [this, guard, title, request](const auto &available) {
         if (!guard || request != chapterActionRequest || !choices.shown())

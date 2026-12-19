@@ -257,9 +257,33 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     // show next.
     int finishedCalls = 0;
     bool pageHiddenAtFinish = false;
+    const bool reuse = prepared && !changedRotation;
+    auto *nextPage = new QWidget;
+    stack->addWidget(nextPage);
+    QPointer<QWidget> oldPage = reader->findChild<QWidget *>("readingPage");
+    QPointer<QWidget> toolbar = reader->findChild<QWidget *>("readingMenuReturn");
+    if (reuse) {
+        auto *query = reader->findChild<QLineEdit *>("searchQuery");
+        QVERIFY(query);
+        query->setText("only in the first book");
+    }
     auto fixtureFinished = reader->finished;
     reader->finished = [&, fixtureFinished](std::unique_ptr<ReaderSession> session) {
         ++finishedCalls;
+        if (reuse) {
+            QVERIFY(session);
+            auto controls = reader->park(nextPage);
+            QVERIFY(controls);
+            host.configureServices = [controls, nextPage](ReaderHostServices &services) {
+                services.display.parent = nextPage;
+                services.display.preparedControls = controls;
+            };
+            QTimer::singleShot(0, &mainWindow, [&] {
+                pageHiddenAtFinish = readerPage && readerPage->isHidden();
+                host.releaseParkedReader();
+            });
+            return;
+        }
         // Runs after the close event returns and before the fixture
         // deletes the reader, which it also posts.
         QTimer::singleShot(0, &mainWindow,
@@ -270,8 +294,31 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     QTRY_COMPARE_WITH_TIMEOUT(finishedCalls, 1, 10000);
     QTRY_VERIFY(host.idle());
     QVERIFY(pageHiddenAtFinish);
-    QVERIFY(!readerPage);
     QVERIFY(mainWindow.isVisible());
+    if (!reuse) {
+        QVERIFY(!readerPage);
+        return;
+    }
+    QVERIFY(readerPage && search && toolbar);
+    QVERIFY(!oldPage);
+    QVERIFY(!platform::hasPageTurnHint(readerPage));
+    host.open(textBook, screenSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+    QCOMPARE(host.window(), reader);
+    QCOMPARE(reader->findChild<QWidget *>("search"), search.data());
+    QCOMPARE(reader->findChild<QWidget *>("readingMenuReturn"), toolbar.data());
+    QVERIFY(reader->findChild<QWidget *>("readingPage"));
+    stack->setCurrentWidget(nextPage);
+    reader->show();
+    QTRY_VERIFY(reader->isVisible() && !host.session()->busy());
+    QVERIFY(search->isHidden());
+    auto *query = reader->findChild<QLineEdit *>("searchQuery");
+    QVERIFY(query && query->text().isEmpty());
+    QVERIFY(reader->isEnabled() && toolbar->isEnabled());
+    QCOMPARE(host.session()->page(), 0);
+    reader->close();
+    QTRY_VERIFY(host.idle());
+    QVERIFY(!readerPage);
 }
 
 void ReaderLifecycleTests::closeWithPendingBookmark()

@@ -231,7 +231,7 @@ void Reader::presentNotice(ui::NoticeModal *notice, QPointer<ui::ModalOverlay> &
     const auto dismiss = [this, notice, &slot, afterDismiss] {
         if (slot != notice)
             return;
-        QPointer<Reader> guard(this);
+        BookGuard guard(this);
         notice->hide();
         if (!guard || slot != notice)
             return;
@@ -321,8 +321,7 @@ void Reader::recoverSleepSave()
     auto *notice = new SaveErrorView(this);
     closeSaveError = notice;
     notice->setGeometry(rect());
-    auto dismiss = [this, guard = QPointer<Reader>(this),
-                    dialog = QPointer<SaveErrorView>(notice)] {
+    auto dismiss = [this, guard = BookGuard(this), dialog = QPointer<SaveErrorView>(notice)] {
         if (!guard || !dialog || closeSaveError.data() != dialog.data())
             return;
         sleepSave->dismiss();
@@ -335,7 +334,7 @@ void Reader::recoverSleepSave()
         if (closeSaveError != notice)
             return;
         notice->primaryButton()->setEnabled(false);
-        const QPointer<Reader> guard(this);
+        const BookGuard guard(this);
         const QPointer<SaveErrorView> dialog(notice);
         sleepSave->retry([guard, dialog, dismiss](bool saved) {
             if (!guard || !dialog || guard->closeSaveError.data() != dialog.data())
@@ -382,9 +381,8 @@ void Reader::showSaveError(HostLifecycleController::SaveError error)
     closeSaveError = notice;
     notice->setGeometry(rect());
     using Answer = HostLifecycleController::SaveError::Answer;
-    const auto respond = [this, guard = QPointer<Reader>(this),
-                          dialog = QPointer<SaveErrorView>(notice), transition,
-                          answer = std::move(error.answer)](Answer choice) {
+    const auto respond = [this, guard = BookGuard(this), dialog = QPointer<SaveErrorView>(notice),
+                          transition, answer = std::move(error.answer)](Answer choice) {
         if (!guard || !dialog || closeSaveError.data() != dialog.data())
             return;
         dismissSaveError();
@@ -549,7 +547,7 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
     connect(go, &QPushButton::clicked, this, [this, choice, shown, message, go, keep] {
         if (syncDialog != choice || progressBlocked())
             return;
-        const auto imported = [this, owner = QPointer<Reader>(this),
+        const auto imported = [this, owner = BookGuard(this),
                                dialog = QPointer<ui::ChoiceModal>(choice), shown, message, go,
                                keep](const QString &error) {
             if (!owner)
@@ -700,11 +698,12 @@ void Reader::guardCloseTap()
     closeGuarded = true;
     closeGuardPressTime = lastPressTime;
     const int generation = ++closeGuardGeneration;
-    kobalt::qt::later(0, this, [this, generation] {
-        kobalt::qt::later(metrics::contents::closeGuardMilliseconds, this, [this, generation] {
-            if (generation == closeGuardGeneration)
-                closeGuarded = false;
-        });
+    kobalt::qt::later(0, bookContext.get(), [this, generation] {
+        kobalt::qt::later(metrics::contents::closeGuardMilliseconds, bookContext.get(),
+                          [this, generation] {
+                              if (generation == closeGuardGeneration)
+                                  closeGuarded = false;
+                          });
     });
 }
 
@@ -1524,7 +1523,7 @@ void Reader::editSleepGreeting()
             next[sleep::greetingKey] = text;
         // Native submission runs inside the controller; close after it returns.
         greetingEditor->hide();
-        qt::later(0, this, close);
+        qt::later(0, bookContext.get(), close);
         applySleepPreferences(next);
         if (sleepGallery)
             sleepGallery->setSample(sleepController->previewSample(sleepState()));

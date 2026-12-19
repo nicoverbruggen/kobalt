@@ -441,6 +441,14 @@ public:
                 {}, {}, [this] { emit reused(); });
     }
 
+    void releaseParkedReader()
+    {
+        window_->releaseBook();
+        window_.clear();
+        book_ = nullptr;
+        retire();
+    }
+
     void shutdown()
     {
         if (!active || closing)

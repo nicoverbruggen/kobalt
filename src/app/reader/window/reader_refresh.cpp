@@ -63,7 +63,7 @@ void Reader::queueTextSizeRebuild()
 {
     // Let the current refresh or dialog teardown finish before replacing widgets.
     if (textSizeRebuildPending && !std::exchange(textSizeRebuildQueued, true)) {
-        qt::later(0, this, [this] {
+        qt::later(0, bookContext.get(), [this] {
             if (!readerEventsEnabled)
                 return;
             textSizeRebuildQueued = false;
@@ -540,7 +540,7 @@ void Reader::paintTurn()
     // The screen composes the flushed page from the event loop. Return
     // to it now; the second pass finds the page unchanged and does the rest.
     turnPainted = true;
-    QTimer::singleShot(0, this, [this] { refresh(); });
+    QTimer::singleShot(0, bookContext.get(), [this] { refresh(); });
 }
 
 void Reader::syncAppearanceControls(bool pickingFont)

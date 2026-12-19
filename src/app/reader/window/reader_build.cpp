@@ -86,6 +86,7 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
                   kobalt::ReaderOrientation *sensor, kobalt::ReaderHostServices hostServices)
 {
     Q_ASSERT(!book);
+    bookContext = std::make_unique<QObject>();
     services = std::move(hostServices);
     book = std::move(openedBook);
     session = book->session();
@@ -212,7 +213,7 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
     highlights->saveFailed = [this] {
         if (annotation->finishNote(false) && !exitPending())
             return;
-        kobalt::qt::later(0, this, [this] {
+        kobalt::qt::later(0, bookContext.get(), [this] {
             if (exitPending()) {
                 hostLifecycle->annotationFailed(strings::get("annotations.change_not_saved"));
                 return;
@@ -239,7 +240,7 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
         saveSoon();
     };
     bookmarks->failed = [this] {
-        kobalt::qt::later(0, this, [this] {
+        kobalt::qt::later(0, bookContext.get(), [this] {
             if (exitPending()) {
                 hostLifecycle->annotationFailed(bookmarks->error());
                 return;
@@ -433,7 +434,7 @@ void Reader::startDeviceObservers()
 {
     startClock();
     if (services.hardware.observeBluetooth)
-        services.hardware.observeBluetooth(this, [this](BluetoothStatus state) {
+        services.hardware.observeBluetooth(bookContext.get(), [this](BluetoothStatus state) {
             radioConnections().bluetoothChanged(state);
             lastBluetooth = state;
             bluetoothReported = true;
@@ -443,13 +444,13 @@ void Reader::startDeviceObservers()
         });
     // Let the host skip its automatic reconnect after waking into this book.
     if (services.hardware.holdWifiOff)
-        services.hardware.holdWifiOff(this, [this] {
+        services.hardware.holdWifiOff(bookContext.get(), [this] {
             const bool returning = lifecycleHidden && wifiHeldBeforeSleep && !applicationQuitting
                     && !closing() && !exitPending();
             return (returning || takesInput()) && wifiPowerSaverApplies();
         });
     if (services.hardware.observeWifi)
-        services.hardware.observeWifi(this, [this](WifiStatus state) {
+        services.hardware.observeWifi(bookContext.get(), [this](WifiStatus state) {
             radioConnections().wifiChanged(state);
             wifiConnected = state.connected;
             lastWifi = state;
@@ -460,7 +461,7 @@ void Reader::startDeviceObservers()
         });
     hostLifecycle->updateBattery(services.hardware.battery());
     if (services.hardware.observeBattery) {
-        services.hardware.observeBattery(this, [this] {
+        services.hardware.observeBattery(bookContext.get(), [this] {
             const auto battery = services.hardware.battery();
             hostLifecycle->updateBattery(battery);
             if (lifecycleHidden)
@@ -484,6 +485,9 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     };
     prepareControls(services.display.preparedControls, services.display, services.hardware,
                     services.integrations, orientation->automaticAvailable());
+    auto &controls = *services.display.preparedControls;
+    reusable =
+            controls.staged == this ? static_cast<PreparedWidgets &>(controls) : PreparedWidgets{};
     buildToolbar();
     step("toolbar");
     buildScrubber();
@@ -519,11 +523,21 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     topControls->hide();
 }
 
-void Reader::tearDownOverlay()
+void Reader::tearDownOverlay(PreparedControls *keep)
 {
     // Snapshot the widgets before any controller releases its references.
     auto overlay = overlays.teardown();
     lightGestures->detach();
+    if (keep) {
+        pageScrubber->setBookmarkedPages({});
+        pageScrubber->setCurrentPageBookmarked(false);
+        pageScrubber->setBook(0, 1, {}, {});
+        pageScrubber->setChapterPosition(-1, 0, {}, 0, 0, 1, {});
+        navigationController->releaseSearch(*searchPanel.built());
+        removeEventFilter(bookmarkList.built());
+        static_cast<PreparedWidgets &>(*keep) = reusable;
+        keep->appearance = std::move(appearancePanel);
+    }
     // Stop the work whose results land in overlay widgets.
     navigationController->detachPanels();
     annotationOverlays.detach(annotation->menus);
@@ -593,7 +607,31 @@ void Reader::tearDownOverlay()
     busyNotice = nullptr;
     brightnessNotice = nullptr;
 
-    overlay.destroy();
+    if (!keep) {
+        overlay.destroy();
+        return;
+    }
+    // Content views that showed a book can hold results, images or selection
+    // callbacks. Replace just those views when we next prepare the controls.
+    auto discardShown = [this](auto *&panel) {
+        if (shownPanels.contains(panel)) {
+            delete panel;
+            panel = nullptr;
+        }
+    };
+    discardShown(keep->dictionary);
+    discardShown(keep->link);
+    discardShown(keep->image);
+    discardShown(keep->stats);
+    discardShown(keep->choices);
+    discardShown(keep->marks);
+    if (!keep->marks) {
+        keep->words = keep->allWords = nullptr;
+        keep->wordPage = nullptr;
+    }
+    discardShown(keep->selection);
+    shownPanels.clear();
+    reusable = {};
 }
 
 void Reader::buildReadingPage()
@@ -750,7 +788,7 @@ void Reader::openImagePreview(QPoint point, const QString &resource)
     observeReading();
     updateOrientationBlock();
     const auto request = ++imageRequest;
-    QPointer<Reader> guard(this);
+    BookGuard guard(this);
     session->imageAt(
             point,
             [guard, request](QImage image) {
@@ -1057,14 +1095,13 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
             c.animations = animations;
             c.settings->displayPage.setAnimationSupport(animations);
         }
-        if (!preparedPage)
-            c.stagedPanels.clear();
         return;
     }
     DiagnosticOperation timing("reader-controls-prepare");
     preparePanels(c, integrations.keyboard, display.panelEvents,
                   integrations.downloadableDictionaries);
     if (c.staged) {
+        c.stagedPanels.clear();
         for (auto *panel : c.root()->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
             c.stagedPanels.append(panel);
     }
@@ -1478,7 +1515,8 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
     // Every appearance page uses the same row gap.
     for (auto *rows : { typeRows, pageRows, layout.headerFooterRows }) {
         rows->setSpacing(metrics::control::rowGap);
-        rows->addStretch();
+        if (!rows->count() || !rows->itemAt(rows->count() - 1)->spacerItem())
+            rows->addStretch();
     }
 }
 
@@ -1621,8 +1659,7 @@ void Reader::checkForAutomaticUpdate()
     const auto channel = savedUpdateChannel();
     services.integrations.checkForUpdate(
             channel, UpdateCheckMode::Automatic,
-            [guard = QPointer<Reader>(this), channel](QString version,
-                                                      std::function<void()> install) {
+            [guard = BookGuard(this), channel](QString version, std::function<void()> install) {
                 if (guard && install && guard->savedUpdateChannel() == channel
                     && guard->preferences.value("automatic_update_checks").toBool())
                     guard->showUpdateOffer(version, std::move(install));

@@ -129,11 +129,12 @@ The opt-in `panel.percentage-format`, `panel.stats`, `panel.appearance.text.prep
 `reader-shown` times a book opening from the open request until the first reader page has painted. `total_ms` covers these stages.
 
 - On Kobo, `prepare_ms` measures the time before loading the reading state. It is separate from `engine_ms`.
-- `engine_ms` ends when the reading engine has laid out the book.
+- `engine_ms` includes the reading state and the first frame. In Hybrid mode, `full-document-ready` records when the layout of the whole book is ready. This can happen after the first page appears.
 - `window_ms` includes creating or reusing the reader window, binding the book and sizing the window. On Kobo, `reader-prepared-window` records when Kobalt uses the hidden window it prepared in Nickel's page stack.
   - `build_ms` is the window's own construction, with one `build_<part>_ms` per part, such as `build_menu_ms`.
   - The reader prepares panels before showing the first page. The `reader-shown` event reports `upfront` in `panel_preparation`.
   - `reader-controls-prepare` includes applying the prepared theme and constructing the toolbar, scrubber, Text and Layout controls, hidden panels, and the Display and Zen pages of Settings. The host prepares them when Nickel starts, when the standalone Library loads, or during a direct book opening.
+  - On a normal close in Nickel, `reader-window-move` measures hiding the reader and moving it to the next page. `reader-window-release` measures removing the book and its callbacks. `reader-window-parked` gives the remaining widget count. A subsequent `reader-controls-prepare` can replace discarded panels after `book-close`.
   - During opening the reader attaches the prepared controls and binds them to the book. The `reader-panel-<name>` operations time panel attachment. `build_panels_ms` includes panel attachment, appearance and Settings binding. `panels_built` counts attached overlay panels at first paint. `widgets` counts widgets in the reader.
 - `wait_ms`: waiting until the window may be shown, for example for a pending sync.
 - `show_ms`: from handing the window over until its page has painted. `theme_ms` is the first theme pass inside it.

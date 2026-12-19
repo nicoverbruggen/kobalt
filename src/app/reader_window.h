@@ -64,6 +64,12 @@ public:
     std::function<bool(const QString &key)> openRecentBook;
     std::function<void()> recentBookUnavailable;
 
+    // A page host can keep the hidden controls on normal close. Release the
+    // book after the close handler returns, before opening another book.
+    virtual std::shared_ptr<reader::PreparedControls> park(QWidget *) { return {}; }
+
+    virtual void releaseBook() { }
+
     virtual bool recentBooksEnabled() const { return false; }
 
     virtual bool readyForPresentation() const = 0;

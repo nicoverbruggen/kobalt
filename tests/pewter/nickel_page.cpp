@@ -319,6 +319,27 @@ void prepareBeforeOpen()
     nickel->pages = original;
 }
 
+// Nickel owns the stack page. Popping it must leave the parked reader alone.
+void reuseOnNextPage()
+{
+    NickelPage first, next;
+    QPointer<QWidget> old = first.prepare();
+    QPointer<QWidget> reader = new QWidget(old);
+    check(first.open({}) == old && first.place(reader), "open the first book");
+    auto *pending = next.prepare();
+    check(pending && pending != old, "reserve the next page while the first is current");
+    reader->hide();
+    reader->setParent(pending);
+    first.pop();
+    deliverDeletes();
+    check(!old && reader && reader->parentWidget() == pending, "the reader stays parked");
+    check(next.open({}) == pending && next.place(reader), "use the same reader again");
+    next.pop();
+    deliverDeletes();
+    check(reader && !reader->parentWidget(), "an ordinary pop still releases the reader");
+    delete reader.data();
+}
+
 // Content that is built inside an opened page never changes its parent.
 void openAndPlace()
 {
@@ -480,6 +501,7 @@ void runChecks(int argc, char **argv)
     MainWindowController::sharedInstance()->pages = &pages;
     check(NickelPage::available(), "the controller functions resolve");
     prepareBeforeOpen();
+    reuseOnNextPage();
     homeAfterReaderClose();
     pushAndPop();
     clearedByNickel();

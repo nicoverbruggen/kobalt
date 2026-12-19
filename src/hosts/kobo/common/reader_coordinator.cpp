@@ -863,8 +863,20 @@ void ReaderCoordinator::showReader()
     run.reader->finished = [this](std::unique_ptr<kobalt::ReaderSession> retained) {
         homeSleep->setOpeningBook({}, {});
         auto closing = run.reader ? run.reader->closingTiming() : kobalt::ActionTiming{};
-        // closeEvent has accepted this close. Do not let the visibility
-        // poll show the reader again before Qt processes deleteLater().
+        QPointer<ReaderWindow> parked;
+        if (retained && !lifecycle->blocked() && !NativeLifecycle::suspended() && run.reader
+            && readerPage && readerPage->content() == run.reader) {
+            // Nickel deletes its stack page on pop. Move the hidden reader
+            // straight to the next page while both parents are still alive.
+            auto next = std::make_unique<NickelPage>();
+            if (auto controls = run.reader->park(next->prepare())) {
+                preparedPage = std::move(next);
+                preparedControls = std::move(controls);
+                parked = run.reader;
+                lifecycle->beforeStandby = {};
+            }
+        }
+        // Do not let the visibility poll show the reader again.
         run.reader.clear();
         releaseReaderPage();
         if (!retained || lifecycle->blocked() || kobalt::NativeLifecycle::suspended()) {
@@ -880,11 +892,11 @@ void ReaderCoordinator::showReader()
         run.session = std::move(retained);
         if (run.sourceLease)
             run.sourceLease->cancel();
-        // The old facade dies with the window. Drain its last jobs before
-        // closing Nickel's service; idle RAM owns no native file handles.
+        // Let the close handler return before releasing the book and its
+        // callbacks. Drain its last jobs before closing Nickel's service.
         lifecycle->draining = true;
         ++generation;
-        drainReadingJobs([this, closing] {
+        auto drain = [this, closing] {
             if (run.session)
                 run.session->cancelSource();
             run.nativePublication.reset();
@@ -893,7 +905,7 @@ void ReaderCoordinator::showReader()
             kobalt::releaseResourceConnections([this, closing] {
                 lifecycle->draining = false;
                 QFile::remove(activePath);
-                // The reader and its savers are gone; leave one closed file
+                // The book and its savers are gone. Leave one closed file
                 // while Nickel shows Home.
                 QElapsedTimer profile;
                 profile.start();
@@ -928,7 +940,16 @@ void ReaderCoordinator::showReader()
                         prepareReaderControls();
                 }
             });
-        });
+        };
+        if (parked) {
+            qt::later(0, this, [this, parked, drain] {
+                if (parked)
+                    parked->releaseBook();
+                drainReadingJobs(drain);
+            });
+        } else {
+            drainReadingJobs(drain);
+        }
     };
     const auto epoch = generation;
     QPointer<ReaderCoordinator> guard(this);

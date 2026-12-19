@@ -772,7 +772,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         if (publisherPagesEnabled()) {
             const auto positions = navigationController->historyPositions();
             if (!positions.isEmpty()) {
-                QPointer<Reader> guard(this);
+                BookGuard guard(this);
                 session->printedPageLabels(
                         positions, [guard](const QHash<QString, QString> &labels) {
                             if (!guard || !guard->publisherPagesEnabled())
@@ -885,27 +885,25 @@ void Reader::applyAutomaticOpening(bool enabled)
         return;
     if (general)
         general->systemPage.enableAutomaticOpening(false);
-    services.integrations.setAutomaticBookOpening(
-            enabled, [guard = QPointer<Reader>(this)](bool saved) {
-                if (!guard)
-                    return;
-                // A text size change can rebuild Settings meanwhile.
-                const bool on = guard->services.integrations.automaticBookOpening();
-                if (guard->general) {
-                    guard->general->systemPage.setAutomaticOpening(on);
-                    guard->general->systemPage.enableAutomaticOpening(true);
-                } else {
-                    guard->settingsEdit.detached.system.automaticOpening = on;
-                }
-                if (!guard->general)
-                    return;
-                if (!saved) {
-                    guard->general->showMessage(
-                            strings::get("native_ui.could_not_save_reader_preference"));
-                    return;
-                }
-                guard->general->clearMessage();
-            });
+    services.integrations.setAutomaticBookOpening(enabled, [guard = BookGuard(this)](bool saved) {
+        if (!guard)
+            return;
+        // A text size change can rebuild Settings meanwhile.
+        const bool on = guard->services.integrations.automaticBookOpening();
+        if (guard->general) {
+            guard->general->systemPage.setAutomaticOpening(on);
+            guard->general->systemPage.enableAutomaticOpening(true);
+        } else {
+            guard->settingsEdit.detached.system.automaticOpening = on;
+        }
+        if (!guard->general)
+            return;
+        if (!saved) {
+            guard->general->showMessage(strings::get("native_ui.could_not_save_reader_preference"));
+            return;
+        }
+        guard->general->clearMessage();
+    });
 }
 
 void Reader::applyShowKobaltLibrary(bool enabled)
@@ -915,7 +913,7 @@ void Reader::applyShowKobaltLibrary(bool enabled)
     if (general)
         general->systemPage.enableLibraryOption(false);
     services.integrations.setShowKobaltLibrary(
-            enabled, [guard = QPointer<Reader>(this), enabled](bool saved) {
+            enabled, [guard = BookGuard(this), enabled](bool saved) {
                 if (!guard)
                     return;
                 // A text size change can rebuild Settings meanwhile.
@@ -1676,7 +1674,7 @@ void Reader::openTextSizeDialog(bool theming)
         showTextSizeRows();
         // The new size builds Settings again, with the row that was tapped.
         // That waits for the Apply click to return.
-        qt::later(0, this, [this] { applyTextSize(); });
+        qt::later(0, bookContext.get(), [this] { applyTextSize(); });
     };
     prepareNewWidgets(dialog);
     const int platform = platformTextSizePercent();

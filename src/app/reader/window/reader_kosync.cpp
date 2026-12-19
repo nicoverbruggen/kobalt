@@ -85,7 +85,7 @@ void Reader::saveWifiPower(std::function<void()> next)
         next();
         return;
     }
-    QPointer<Reader> guard(this);
+    BookGuard guard(this);
     services.hardware.turnOffWifi(this, WifiPowerMoment::Opening, [guard, next](bool turnedOff) {
         if (!guard)
             return;

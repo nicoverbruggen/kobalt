@@ -243,7 +243,7 @@ void Reader::settleQuickAnnotations()
 {
     // Wait for the current event: a new hold clears the old draft before it
     // starts its own.
-    qt::later(0, this, [this] {
+    qt::later(0, bookContext.get(), [this] {
         if (!quickAnnotations() || !annotation->canSettle() || annotationOverlays.popover.shown()
             || annotationOverlays.removeDialog)
             return;
@@ -810,7 +810,7 @@ void Reader::updateAnnotationRects(bool showActions)
         page->annotate({}, savedHighlightRects);
         return;
     }
-    QPointer<Reader> guard(this);
+    BookGuard guard(this);
     annotation->draft.refreshGeometry([guard, showActions] {
         if (!guard)
             return;
@@ -902,7 +902,7 @@ void Reader::finishAnnotationPresentation()
         return;
     }
     annotationPresentationCapture = true;
-    QPointer<Reader> guard(this);
+    BookGuard guard(this);
     session->captureMarkup([guard](bool ready) {
         if (!guard) {
             return;

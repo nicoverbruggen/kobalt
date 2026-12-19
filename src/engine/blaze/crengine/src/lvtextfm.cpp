@@ -2205,6 +2205,17 @@ public:
         int first_word_len = 0; // set to -1 when done with it (only used to check
                                 // for single char first word, see below)
         for ( i=0; i<=m_length; i++ ) {
+#if USE_HARFBUZZ == 1
+            // Blaze: printable ASCII continues a Latin run in the same text
+            // fragment. There are no tabs, script changes or ignored controls.
+            if ( prevScript == HB_SCRIPT_LATIN && !m_has_bidi && lastSrc
+                    && !(lastSrc->flags & LTEXT_SRC_IS_OBJECT) && i > start ) {
+                const int limit = std::min(m_length, start + MAX_TEXT_CHUNK_SIZE);
+                while ( i < limit && m_srcs[i] == lastSrc && m_text[i] >= ' ' && m_text[i] <= '~'
+                        && !(m_flags[i] & (LCHAR_IS_TO_IGNORE|LCHAR_MANDATORY_NEWLINE)) )
+                    ++i;
+            }
+#endif
             LVFont * newFont = NULL;
             lInt16 newLetterSpacing = 0;
             src_text_fragment_t * newSrc = NULL;
@@ -2391,6 +2402,12 @@ public:
                             // make it zero width: same cumulative width as previous char's
                             widths[k] = k>0 ? widths[k-1] : 0;
                             flags[k] = 0; // remove SPACE/WRAP/... flags
+                        }
+                        // Blaze: after two characters the opening word can no
+                        // longer lock a space. Unscaled spaces and letters
+                        // now need the same adjustment outside CJK text.
+                        else if ( !scale_space_width && !m_has_cjk && (first_word_len < 0 || first_word_len >= 2) ) {
+                            widths[k] -= cumulative_width_removed;
                         }
                         else if ( flags[k] & LCHAR_IS_SPACE ) {
                             // LCHAR_IS_SPACE has just been guessed, and is available in flags[], not yet in m_flags[]

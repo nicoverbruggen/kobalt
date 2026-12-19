@@ -320,7 +320,9 @@ On a Mac, preparing the search index for *Moby-Dick* took 68 ms before the chang
 
 `measureText` and `addLine` call `hb_unicode_script` for every character. For ASCII, Blaze returns Latin for letters and Common for everything else. This is a small gain that we did not measure on its own.
 
-**Code:** `koblazeUnicodeScript` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+Once a Latin run starts, the formatter scans printable ASCII up to the next fragment, control, mandatory break or measurement limit. Bidirectional paragraphs keep the full checks. When space widths are unchanged and the paragraph has no CJK text, the formatter stops checking for a single opening character once it has seen two.
+
+**Code:** `koblazeUnicodeScript` and `measureText` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
 
 **Upstream:** present upstream.
 

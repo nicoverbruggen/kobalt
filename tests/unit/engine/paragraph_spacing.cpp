@@ -160,6 +160,15 @@ void openingIndent(const QSize &size)
               "<hr/><p>Rulemarker follows a horizontal rule.</p>"
               "<p class='scene-break' style='text-align:center'>***</p>"
               "<p>Ornamentmarker follows a named separator.</p>"
+              "<p><span>************************</span></p>"
+              "<p>Shortmarker follows a short ornament.</p>"
+              "<p><span>*************************</span></p>"
+              "<p>Limitmarker follows an ornament at the limit.</p>"
+              "<p><span>“This paragraph starts with a quotation mark and has enough text to exceed "
+              "the separator limit even if each character needed four bytes.”</span></p>"
+              "<p>Longmarker follows long text.</p>"
+              "<p>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;"
+              "Prefixmarker follows enough spaces to fill the prefix but the rest is body text.</p>"
               "<p>Beforemarker precedes the scene gap.</p>"
               "<p class='scene-gap'>Gapmarker starts a scene with publisher spacing.</p>"
               "<p>Aftermarker continues the scene.</p>"
@@ -182,11 +191,12 @@ void openingIndent(const QSize &size)
             qPrintable(error));
     require(model.state().value("paragraph_indent_skip_opening").toBool(),
             "Older settings did not default to skipping opening indents");
-    QStringList openings{ "Chaptermarker", "Rulemarker", "Ornamentmarker", "Gapmarker",
-                          "Sectionmarker" };
-    QStringList continuation{ "Plainmarker", "Othermarker", "Followmarker", "Beforemarker",
-                              "Aftermarker", "Smallmarker", "Textmarker", "Pagebreakmarker",
-                              "Outsidemarker", "Quotemarker" };
+    QStringList openings{ "Chaptermarker", "Rulemarker",    "Ornamentmarker",
+                          "Gapmarker",     "Sectionmarker", "Shortmarker" };
+    QStringList continuation{ "Plainmarker",   "Othermarker", "Followmarker", "Beforemarker",
+                              "Aftermarker",   "Smallmarker", "Textmarker",   "Pagebreakmarker",
+                              "Outsidemarker", "Quotemarker", "Limitmarker",  "Longmarker",
+                              "Prefixmarker" };
     QMap<QString, int> flush;
     for (const auto &marker : openings + continuation)
         flush.insert(marker, word(model, marker).left());
@@ -260,7 +270,7 @@ int main(int argc, char **argv)
     kobalt::readingPpi.store(212);
     sceneBreakSpacing(size);
     sceneSpacingAfterFontChange(size);
-    openingIndent(QSize(size.width(), 2400));
+    openingIndent(QSize(size.width(), 3200));
     for (int ppi : { 212, 300 })
         for (bool dark : { false, true }) {
             kobalt::readingPpi.store(ppi);

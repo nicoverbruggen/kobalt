@@ -6,6 +6,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QString>
+#include <cstring>
 #include <vector>
 
 namespace kobalt {
@@ -15,14 +16,26 @@ QString text(const lString32 &value)
     return QString::fromUtf8(UnicodeToUtf8(value).c_str());
 }
 
-bool hasText(ldomNode *node)
+constexpr int separatorLimit = 25;
+
+bool hasText(ldomNode *node, bool &tooLongForSeparator)
 {
     const auto bytes = node->getText8();
+    // Blaze consumes at most four bytes per character and stops at NUL.
+    constexpr int prefixBytes = 4 * separatorLimit;
+    tooLongForSeparator =
+            bytes.length() >= prefixBytes && !std::memchr(bytes.c_str(), 0, prefixBytes);
     for (int i = 0; i < bytes.length(); ++i) {
         const auto c = static_cast<unsigned char>(bytes[i]);
         // Keep the existing Unicode and malformed-input handling.
-        if (c >= 0x80)
+        if (c >= 0x80) {
+            // A quotation mark often starts a long paragraph. If the prefix
+            // already contains text, there is no need to convert the rest.
+            if (tooLongForSeparator
+                && !text(Utf8ToUnicode(bytes.c_str(), separatorLimit)).trimmed().isEmpty())
+                return true;
             return !text(Utf8ToUnicode(bytes)).trimmed().isEmpty();
+        }
         if (c == 0)
             return false;
         if (c != ' ' && (c < '\t' || c > '\r'))
@@ -218,8 +231,8 @@ bool gapOpensScene(ldomNode *node, ldomNode *previous, bool extraLeadingSpace)
 
 bool separator(ldomNode *node, lUInt16 typeAttribute)
 {
-    const auto raw = node->getText(0, 25);
-    if (raw.length() >= 25)
+    const auto raw = node->getText(0, separatorLimit);
+    if (raw.length() >= separatorLimit)
         return false;
     const auto label = text(raw).trimmed();
     if (!label.isEmpty()) {
@@ -242,7 +255,8 @@ struct Frame
     ldomNode *node;
     int child = 0;
     bool blocked = false, words = false, protectedChild = false, blockChild = false, block = false;
-    bool paragraphBlocked = false, paragraph = false, sceneBreak = false;
+    bool paragraphBlocked = false, paragraph = false, sceneBreak = false,
+         tooLongForSeparator = false;
     bool boundaryBlocked = false, heading = false, fragment = false;
     bool section = false, outerOpening = false, hasParagraph = false;
     ldomNode *previousParagraph = nullptr;
@@ -340,7 +354,7 @@ void markBodyAlignment(ldomDocument *document)
             continue;
         }
         if (node->isText())
-            frame.words = hasText(node);
+            frame.words = hasText(node, frame.tooLongForSeparator);
         const bool block = frame.block;
         if (block && frame.words && !frame.blocked && !frame.protectedChild && !frame.blockChild)
             node->setAttributeValue(0, attribute, U"1");
@@ -349,7 +363,7 @@ void markBodyAlignment(ldomDocument *document)
         const bool sceneSeparator = node->isElement() && !frame.boundaryBlocked
                 && (node->getNodeId() == el_hr
                     || ((frame.paragraph || node->getNodeId() == el_div) && !frame.blockChild
-                        && separator(node, typeAttribute)));
+                        && !frame.tooLongForSeparator && separator(node, typeAttribute)));
         if (paragraph) {
             node->setAttributeValue(0, paragraphAttribute, U"1");
             auto *previous = stack.size() > 1 ? stack[stack.size() - 2].previousParagraph : nullptr;
@@ -374,6 +388,7 @@ void markBodyAlignment(ldomDocument *document)
         if (!stack.empty()) {
             auto &parent = stack.back();
             parent.words |= finished.words;
+            parent.tooLongForSeparator |= finished.tooLongForSeparator;
             parent.protectedChild |= finished.blocked || finished.protectedChild;
             parent.blockChild |= block || finished.blockChild;
             parent.hasParagraph |= finished.hasParagraph;

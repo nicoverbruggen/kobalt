@@ -47,6 +47,8 @@ void observeNativeBattery(QObject *context, std::function<void()> changed);
 // D-Bus getters.
 struct BluetoothStatus;
 void observeNativeBluetooth(QObject *context, std::function<void(BluetoothStatus)> changed);
+// Start the power-only observer or invalidate its snapshot after wake.
+void refreshNativeBluetoothPower(QObject *context);
 enum class BluetoothPower;
 BluetoothPower observedBluetoothPower(QObject *context);
 // Asks the Bluetooth stack once whether the adapter is powered. The answer

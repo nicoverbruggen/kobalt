@@ -14,8 +14,8 @@ class WifiPowerRequest final : public QObject
     Q_OBJECT
 public:
     using QObject::QObject;
-    void start(NativeWifiPowerBindings api, WifiPowerMoment moment, std::function<bool()> sleeping,
-               std::function<void(bool)> done);
+    void start(NativeWifiPowerBindings api, WifiPowerMoment moment, BluetoothPower openingPower,
+               std::function<bool()> sleeping, std::function<void(bool)> done);
 
 public slots:
 
@@ -63,7 +63,7 @@ private:
 };
 
 void watchSleepWifi(QObject *owner);
-void configureWifiPower(ReaderHostServices &services);
+void configureWifiPower(ReaderHostServices &services, QObject *lifecycle);
 bool skipWakeReconnect(quintptr caller, quintptr verifiedReturn, BluetoothPower bluetooth,
                        const NativeWifiPowerBindings &api);
 } // namespace nickel_qt5

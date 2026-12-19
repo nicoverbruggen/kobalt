@@ -69,7 +69,7 @@ struct CoordinatorBindings
     void (*setShowKobaltLibrary)(bool, std::function<void(bool)>) = nullptr;
     // -1 clears the in-memory benchmark choice; 0 and 1 select a reader.
     bool (*setBenchmarkReader)(int) = nullptr;
-    void (*configureWifiPower)(ReaderHostServices &) = nullptr;
+    void (*configureWifiPower)(ReaderHostServices &, QObject *) = nullptr;
     void (*holdLibraryWifi)(QObject *, std::function<bool(quintptr)>) = nullptr;
 };
 

@@ -142,6 +142,8 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     auto *underneath = new QWidget;
     stack->addWidget(underneath);
     QPointer<QWidget> window, search;
+    QPointer<QObject> firstObserver;
+    std::function<bool()> firstHold;
     if (prepared) {
         auto services = desktop::readerHostServices();
         services.display.desktopUi = false;
@@ -152,7 +154,15 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
         QVERIFY(window && window->isHidden());
         search = window->findChild<QWidget *>("search");
         QVERIFY(search);
-        host.configureServices = [controls, stack](ReaderHostServices &services) {
+        host.configureServices = [controls, stack, &firstObserver,
+                                  &firstHold](ReaderHostServices &services) {
+            services.hardware.observeBluetooth = [&](QObject *context,
+                                                     std::function<void(BluetoothStatus)>) {
+                firstObserver = context;
+            };
+            services.hardware.holdWifiOff = [&](QObject *, std::function<bool()> decision) {
+                firstHold = std::move(decision);
+            };
             services.display.parent = stack;
             services.display.preparedControls = controls;
         };
@@ -163,6 +173,7 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     QPointer<QWidget> readerPage = reader;
     if (prepared) {
         QCOMPARE(window.data(), reader);
+        QVERIFY(firstObserver && firstObserver->parent() == reader && firstHold);
         auto *attached = reader->findChild<QWidget *>("search");
         QVERIFY(attached);
         if (changedRotation)
@@ -300,11 +311,13 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
         return;
     }
     QVERIFY(readerPage && search && toolbar);
+    QVERIFY(!firstObserver && !firstHold());
     QVERIFY(!oldPage);
     QVERIFY(!platform::hasPageTurnHint(readerPage));
     host.open(textBook, screenSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     QCOMPARE(host.window(), reader);
+    QVERIFY(!firstHold());
     QCOMPARE(reader->findChild<QWidget *>("search"), search.data());
     QCOMPARE(reader->findChild<QWidget *>("readingMenuReturn"), toolbar.data());
     QVERIFY(reader->findChild<QWidget *>("readingPage"));

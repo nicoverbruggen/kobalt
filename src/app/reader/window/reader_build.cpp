@@ -86,7 +86,8 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
                   kobalt::ReaderOrientation *sensor, kobalt::ReaderHostServices hostServices)
 {
     Q_ASSERT(!book);
-    bookContext = std::make_unique<QObject>();
+    // The host finds the current book's radio observers through the reader window.
+    bookContext = std::make_unique<QObject>(this);
     services = std::move(hostServices);
     book = std::move(openedBook);
     session = book->session();
@@ -442,9 +443,12 @@ void Reader::startDeviceObservers()
                 && !lifecycleHidden)
                 syncNavigation();
         });
-    // Let the host skip its automatic reconnect after waking into this book.
+    // Nickel identifies the browser by its reader window. A parked window
+    // can outlive this book, so expire the decision with the book.
     if (services.hardware.holdWifiOff)
-        services.hardware.holdWifiOff(bookContext.get(), [this] {
+        services.hardware.holdWifiOff(this, [this, guard = BookGuard(this)] {
+            if (!guard)
+                return false;
             const bool returning = lifecycleHidden && wifiHeldBeforeSleep && !applicationQuitting
                     && !closing() && !exitPending();
             return (returning || takesInput()) && wifiPowerSaverApplies();

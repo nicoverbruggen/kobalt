@@ -20,7 +20,7 @@ struct NativeWifiPowerBindings
     bool valid() const { return wifiOn && busy && bluetooth && turnOff; }
 };
 
-// How long an opened book waits for the Bluetooth answer.
+// How long the sleep request waits for the Bluetooth answer.
 inline constexpr int nativeWifiPowerDeadlineMs = 1000;
 // Turns Wi-Fi off while an opened book waits to be presented or while the
 // device goes to sleep. Wi-Fi stays on while Bluetooth is on or its state is

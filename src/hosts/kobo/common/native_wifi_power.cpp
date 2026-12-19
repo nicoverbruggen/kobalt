@@ -21,8 +21,6 @@ void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindin
         return;
     }
     QPointer<QObject> guard(context);
-    // The opened book waits for this answer. A Bluetooth stack that never
-    // replies counts as unknown after the deadline, which keeps Wi-Fi on.
     auto answered = std::make_shared<bool>(false);
     const auto answer = [guard, bindings, reason, done, answered](BluetoothPower power) {
         if (!guard || std::exchange(*answered, true))
@@ -47,8 +45,11 @@ void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindin
         if (guard)
             done(true);
     };
-    qt::later(nativeWifiPowerDeadlineMs, context, [answer] { answer(BluetoothPower::Unknown); });
     bindings.bluetooth(context, answer);
+    // Opening has a synchronous snapshot. Only pending queries need a deadline.
+    if (guard && !*answered)
+        qt::later(nativeWifiPowerDeadlineMs, context,
+                  [answer] { answer(BluetoothPower::Unknown); });
 }
 
 void (*nativeConnectWirelessSilently)(void *);

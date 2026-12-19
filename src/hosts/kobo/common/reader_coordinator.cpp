@@ -227,7 +227,7 @@ ReaderHostServices ReaderCoordinator::servicesForReader() const
     services.integrations.showKobaltLibrary = bindings_.showKobaltLibrary;
     services.integrations.setShowKobaltLibrary = bindings_.setShowKobaltLibrary;
     if (bindings_.configureWifiPower)
-        bindings_.configureWifiPower(services);
+        bindings_.configureWifiPower(services, lifecycle);
     return services;
 }
 
@@ -292,11 +292,14 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
                 sampleBattery(battery->lastStatus());
         });
         sampleBattery(nativeReaderBattery(), true);
+        if (bindings_.configureWifiPower)
+            refreshNativeBluetoothPower(lifecycle);
         lifecycle->radioSnapshot = [this, wifi = observeWifiDiagnostics(lifecycle),
                                     syncing = NativeProgress::syncQuery()](QJsonObject &fields) {
             wifi(fields);
             auto *reader = library && library->reading() ? library->reader() : run.reader.data();
-            const auto bluetooth = observedBluetoothPower(reader);
+            const auto bluetooth = observedBluetoothPower(
+                    bindings_.configureWifiPower ? static_cast<QObject *>(lifecycle) : reader);
             fields["bluetooth_enabled"] = bluetooth == BluetoothPower::Unknown
                     ? QJsonValue()
                     : QJsonValue(bluetooth == BluetoothPower::On);
@@ -428,6 +431,8 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         }
     };
     lifecycle->wake = [this] {
+        if (bindings_.configureWifiPower)
+            refreshNativeBluetoothPower(lifecycle);
         homeSleep->pauseBookUpdates(false);
         homeSleep->clear();
         if (heldSave) {

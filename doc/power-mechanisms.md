@@ -49,7 +49,7 @@ KOSync while reading has no timer. When the reader shows a new position, after a
 | Light panel | 500 ms | The light panel is open |
 | [Hybrid engine pagination](reader/settings.md) | 15 or 60 s, once | After a layout edit. Text and Layout pause the timer. Quick uses no timer. Battery Efficient waits for any remaining turns without polling. |
 | Startup | 250 ms, at most 30 s | Kobalt waits for Nickel to finish starting |
-| Wi-Fi saver deadline | 1 s, once | A book opens or the device goes to sleep, and the saver waits for the Bluetooth answer |
+| Wi-Fi saver deadline | 1 s, once | At sleep, the saver waits for the Bluetooth answer |
 | Late Wi-Fi activation (`SleepWifi`, firmware 4) | 20 s, once per activation | Wi-Fi turns on after sleep entry. Wake, radio shutdown or Nickel's own sleep permission check cancels it |
 | Save retries at sleep, USB and shutdown | 10 to 100 ms, bounded (2.5 s at sleep) | Saves drain at a lifecycle boundary |
 | UI timers (resize, notices, hold gestures, search updates, orientation debounce) | 100 ms to 4 s, once | After user input |
@@ -66,7 +66,7 @@ The diagnostic log and the profile writer each use their own thread. They wait w
 | Battery | `battery_level`, `battery_changed`, plug and AC signals | `common/native_battery.cpp` |
 | Wi-Fi | `WirelessManager::wifiEnabled`, `networkConnected`, `networkDisconnected`, `linkQualityForConnectedNetwork` | `common/native_wifi.cpp` |
 | Wi-Fi during sleep (firmware 4) | `N3PowerWorkflowManager::aboutToSleep`, `resumingFromSleep`, `aboutToKillWifiOnSleep`, `WirelessManager::wifiEnabled`, `BluetoothManager::adapterPowered` | `nickel-qt5/sleep_wifi.cpp` |
-| Bluetooth | `BluetoothManager::adapterPowered`; the D-Bus owner of `org.bluez` (or `com.kobo.mtk.bluedroid` on firmware 4 MediaTek devices); one asynchronous `Properties.Get` of `Adapter1.Powered` at start and when the owner changes. For connected devices, the same service's `PropertiesChanged` of `Device1.Connected`, `InterfacesAdded` and `InterfacesRemoved`, and one asynchronous `ObjectManager.GetManagedObjects` each time the adapter powers on. Nickel has no signal for a disconnected device | `common/native_bluetooth.cpp` |
+| Bluetooth | `BluetoothManager::adapterPowered`; the D-Bus owner of `org.bluez` (or `com.kobo.mtk.bluedroid` on firmware 4 MediaTek devices); one asynchronous `Properties.Get` of `Adapter1.Powered` at start and when the owner changes. Firmware 4 also keeps a power observer at Home. It refreshes on wake, follows `Adapter1.Powered` changes and checks again when the adapter appears, disappears or invalidates the property. For connected devices, the same service's `PropertiesChanged` of `Device1.Connected`, `InterfacesAdded` and `InterfacesRemoved`, and one asynchronous `ObjectManager.GetManagedObjects` each time the adapter powers on. Nickel has no signal for a disconnected device | `common/native_bluetooth.cpp` |
 
 The reader once checked Nickel's state every 250 ms. That poll is gone; the minute tick above is what remains.
 
@@ -141,11 +141,11 @@ The sleep sync uses only a connection that is already up. If a sync that turned 
 `Reader::saveWifiPower` runs at the end of `preparePresentation`, before the book takes input. `Reader::saveWifiPowerAtSleep` runs after `flushForSleep` finishes the last sync or immediately if there is none. The Kobo firmware 4 adapter provides `ReaderHardware::turnOffWifi` through `configureWifiPower` in `nickel-qt5/sleep_wifi.cpp`. It calls `saveNativeWifiPower` in `common/native_wifi_power.cpp` under these conditions.
 
 - Smart Wi-Fi power saving is on in Settings → System → Power Savings (`turn_off_wifi_on_open`, default on). Turning Wi-Fi on in Connections suspends the saver for this book until the user switches it off or closes the book. Nickel's own timeouts still apply.
-- Kobalt's Bluetooth indicator is off, and a fresh D-Bus query answers that the adapter is off. A stopped Bluetooth stack counts as off. No answer within 1 s counts as unknown and keeps Wi-Fi on.
+- Kobalt's Bluetooth indicator is off. At opening, the firmware 4 observer must also report off. It listens from startup until Nickel exits. It discards replies older than the last change and clears its state on wake. Opening never waits for a reply. At sleep the saver requests a fresh reading with a 1 s deadline. A stopped Bluetooth stack counts as off. Unknown state keeps Wi-Fi on.
 - The book is not one that Nickel's sync carries (`ReadingBook::usesNativeCloudSync`).
 - When a book opens only: KOSync is signed out, or automatic sync is off. Automatic KOSync expects a connection while the book is open. At sleep its last sync has ended, so this condition does not apply.
 - At opening, a due automatic update check keeps the existing connection. It runs after the first page appears and cannot reconnect on its own.
-- Wi-Fi is up (`WirelessManager::up`). No connection or sync is in progress. Kobalt checks this again after the Bluetooth reply. It leaves Wi-Fi on if storage is unavailable or the developer setting `ForceWifiOn` is set.
+- Wi-Fi is up (`WirelessManager::up`). No connection or sync is in progress. Kobalt checks this again before shutdown. It leaves Wi-Fi on if storage is unavailable or the developer setting `ForceWifiOn` is set.
 
 It then calls Nickel's `WirelessWorkflowManager::turnWifiOff()`. Nickel does not check `ForceWifiOn` in this function on 4.46.23836. The call waits on the main thread for child processes (see below), inside the declared scope `wifi-off before reader input` when a book opens and `wifi-off at sleep` at sleep. A Bluetooth power-on signal or native resume invalidates the pending request. If the final sync finishes while a PIN screen delays the reader's return, the host checks that the device is still asleep before requesting shutdown.
 

@@ -45,6 +45,34 @@ static void checkParagraphBreaks()
     checkBreak(U"x\u00a0y", U"en", css_lb_auto, css_wb_normal, 2, false);
     checkBreak(U"x\u00a0y", U"en", css_lb_cr_loose, css_wb_normal, 2, true);
     checkBreak(U"x \u2060y", U"en", css_lb_auto, css_wb_normal, 3, false);
+
+    // Check both sides of each shortcut against the unmodified state machine.
+    // The following punctuation, combining marks and digits need the context
+    // left by the preceding letters and spaces.
+    const lString32 sample(U"A   word next. X a t A\u0301bb  cc\u200Ddd ee\u2060ff "
+                           U"אב-Hello 42.7% xyz (abc)日本語 zz\r\nHello 🇯🇵abc");
+    for (const auto *tag : { U"en", U"pl", U"ja" }) {
+        auto *language = TextLangMan::getTextLangCfg(lString32(tag), true);
+        for (auto mode : { css_wb_normal, css_wb_break_all, css_wb_keep_all }) {
+            const auto *actual = document.paragraphBreaks(node, sample.c_str(), sample.length(),
+                                                          language, css_lb_auto, mode);
+            require(actual, "Missing paragraph break decisions");
+            LineBreakContext context;
+            lb_init_break_context(&context, 0x200D, nullptr);
+            context.lbpLang = language->getLBProps();
+            for (int i = 0; i < sample.length(); ++i) {
+                const int remaining = sample.length() - i - 1;
+                auto ch = sample[i];
+                if (language->hasLBCharSubFunc())
+                    ch = language->getLBCharSubFunc()(&context, sample.c_str(), i, remaining);
+                if (mode > css_wb_break_word)
+                    ch = language->getCssLbCharSub(css_lb_auto, mode, &context, sample.c_str(), i,
+                                                   remaining, ch);
+                require(actual[i] == lb_process_next_char(&context, ch),
+                        "A line break differs from libunibreak");
+            }
+        }
+    }
 }
 
 static void open(kobalt::EngineDocument &model, const QByteArray &content, QSize size)

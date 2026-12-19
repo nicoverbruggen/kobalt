@@ -234,6 +234,16 @@ The document keeps the break decisions of recent paragraphs, keyed by text, lang
 
 **Upstream:** present upstream.
 
+### Breaks between ASCII letters and spaces
+
+**Summary:** after language and CSS substitutions, Blaze handles a common transition in libunibreak 7.0 directly.
+
+When the effective class is alphabetic and the last character was alphabetic or a space, only a space followed by a letter permits a break in this group. Blaze updates the previous and current input classes. It calls libunibreak for language overrides, special rule state, other characters and other library versions.
+
+**Code:** `nextLineBreak` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+
+**Upstream:** not compared with upstream.
+
 ### Light formatting places a plain line as one word
 
 **Summary:** during pagination, a line of plain text from one source fragment needs only one height and baseline calculation.

@@ -64,6 +64,19 @@ static int nextLineBreak(LineBreakContext *ctx, TextLangCfg *language, const lCh
         ch = language->getLBCharSubFunc()(ctx, text, pos, remaining);
     if (cssTweaks)
         ch = language->getCssLbCharSub(lineBreak, wordBreak, ctx, text, pos, remaining, ch);
+#if UNIBREAK_VERSION == 0x0700
+    // Blaze: in libunibreak 7.0 the effective class stays alphabetic across
+    // spaces. After language and CSS substitution, only SP before AL allows
+    // a break here. Keep the two previous classes for the next general step.
+    if ( (ch == ' ' || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))
+            && ctx->lbcCur == LBP_AL && (ctx->lbcNew == LBP_AL || ctx->lbcNew == LBP_SP)
+            && (!ctx->lbpLang || ctx->lbpLang->start > 'z')
+            && !ctx->fLb8aZwj && !ctx->fLb21aHebrew && !ctx->cLb30aRI && ctx->eLb25 == LB25_NONE ) {
+        ctx->lbcLast = ctx->lbcNew;
+        ctx->lbcNew = ch == ' ' ? LBP_SP : LBP_AL;
+        return ctx->lbcLast == LBP_SP && ch != ' ' ? LINEBREAK_ALLOWBREAK : LINEBREAK_NOBREAK;
+    }
+#endif
     return lb_process_next_char(ctx, (utf32_t)ch);
 }
 

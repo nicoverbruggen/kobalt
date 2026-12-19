@@ -5,6 +5,7 @@
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include <QGuiApplication>
+#include <algorithm>
 #include <QTemporaryDir>
 #include <koblaze.h>
 #include <lvfntman.h>
@@ -249,6 +250,43 @@ void checkReentrantFallback()
     ShutdownFontManager();
 }
 
+void checkCachedWordFlags()
+{
+    require(InitFontManager(lString8()), "Cannot initialize word width fonts");
+    for (auto path : { KOBALT_FONT_DIRECTORY "/NotoSerif-Regular.ttf",
+                       KOBALT_FONT_DIRECTORY "/IBMPlexMono-Regular.ttf" })
+        require(fontMan->RegisterFont(lString8(path)), "Cannot register word width font");
+    fontMan->SetKerningMode(KERNING_MODE_HARFBUZZ);
+    require(fontMan->SetFallbackFontFaces(lString8("IBM Plex Mono")), "Cannot set fallback");
+    auto font = fontMan->GetFont(32, 400, false, css_ff_serif, lString8("Noto Serif"));
+    require(!font.isNull(), "Cannot find word width font");
+    const lChar32 run[] = U"read-it next/word office\u00a0desk—again";
+    constexpr int length = sizeof(run) / sizeof(*run) - 1;
+    lUInt16 widths[length]{}, expected[length]{};
+    lUInt8 flags[length]{}, reference[length]{};
+    const auto measure = [&](int limit, lUInt16 *out, lUInt8 *bits) {
+        return font->measureText(run, length, out, bits, limit, U'?', nullptr, 0, false,
+                                 LFNT_HINT_DIRECTION_KNOWN);
+    };
+    const bool saved = koblazeWordWidths();
+    koblazeSetWordWidths(false);
+    require(measure(4096, expected, reference) == length, "Incomplete word width fixture");
+    koblazeSetWordWidths(true);
+    // Exercise cache hits after the initial comparisons with HarfBuzz.
+    for (int i = 0; i < 210; ++i)
+        measure(4096, widths, flags);
+    for (int fit : { 7, 10, length }) {
+        std::fill_n(flags, length, 0xff);
+        require(measure(expected[fit - 1], widths, flags) == fit
+                        && std::equal(expected, expected + fit, widths)
+                        && std::equal(reference, reference + fit, flags),
+                "Cached word widths, flags or cutoff changed");
+    }
+    koblazeSetWordWidths(saved);
+    font.Clear();
+    ShutdownFontManager();
+}
+
 void checkPairKerningRecovery()
 {
     blaze::PairKerningHistory history;
@@ -424,6 +462,7 @@ int main(int argc, char **argv)
     checkFallbackChainChange();
     checkReentrantFallback();
     checkPairKerningRecovery();
+    checkCachedWordFlags();
     checkWordCache();
     checkExtendedLatin();
     checkLongRuns();

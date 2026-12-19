@@ -1814,7 +1814,8 @@ protected:
     // Blaze: long runs can fail often while short runs still benefit.
     blaze::PairKerningHistory _koblaze_kern_history[4];
     blaze::WordCache _word_cache;
-    enum { KW_BIT_GLYPH = 1, KW_BIT_ADVANCE = 2 };
+    // Blaze: keep the character flags above the shaping bits in the same word.
+    enum { KW_BIT_GLYPH = 1, KW_BIT_ADVANCE = 2, KW_FLAGS_SHIFT = 8 };
     enum { KW_MAX_LEN = 48, KW_EXTENDED = 0x250, KW_PUNCT = KW_EXTENDED + 0x100,
            KW_CHARS = KW_PUNCT + 0x203B - 0x2010 };
     bool _koblaze_build_failed = false;

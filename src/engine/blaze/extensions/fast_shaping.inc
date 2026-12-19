@@ -452,7 +452,8 @@ inline bool LVFreeTypeFace::koblazeBuildWord( const lChar32 * text, int len, int
         }
         word[KW_TEXT + 4 * t + 1] = raw ? raw + _synth_weight_strength : 0;
         word[KW_TEXT + 4 * t + 2] = raw ? FONT_METRIC_TO_PX(raw + _synth_weight_strength) : 0;
-        word[KW_TEXT + 4 * t + 3] = raw ? KW_BIT_GLYPH | KW_BIT_ADVANCE : KW_BIT_GLYPH;
+        word[KW_TEXT + 4 * t + 3] = (raw ? KW_BIT_GLYPH | KW_BIT_ADVANCE : KW_BIT_GLYPH)
+                                    | (GET_CHAR_FLAGS(text[t]) << KW_FLAGS_SHIFT);
         if ( t == len - 1 ) {
             word[KW_LAST_GLYPH] = glyph;
             word[KW_LAST_CLUSTER] = t;
@@ -496,7 +497,7 @@ inline void LVFreeTypeFace::koblazeFillWord( const lChar32 * text, int len, int 
         }
         word[KW_TEXT + 4 * t + 1] = advance_64;
         word[KW_TEXT + 4 * t + 2] = advance;
-        word[KW_TEXT + 4 * t + 3] = bits;
+        word[KW_TEXT + 4 * t + 3] = bits | (GET_CHAR_FLAGS(text[t]) << KW_FLAGS_SHIFT);
     }
     word[KW_FIRST_GLYPH] = (int)info[0].codepoint;
     word[KW_FIRST_END] = len;
@@ -603,7 +604,10 @@ inline bool LVFreeTypeFace::koblazeMeasureWords( const lChar32 * text, int len, 
             if ( kind < 2 )
                 return false;
             for ( end = from; end < len && text[end] != space; end++ ) {
-                kind = koblazeWordChar(text[end]);
+                // After the first Latin letter, digits, letters and punctuation
+                // in printable ASCII all qualify, including at the word edge.
+                kind = has_latin && text[end] > space && text[end] < 0x7f
+                        ? 2 : koblazeWordChar(text[end]);
                 if ( kind == 0 )
                     return false;
                 has_latin = has_latin || kind == 3;
@@ -676,7 +680,7 @@ inline bool LVFreeTypeFace::koblazeMeasureWords( const lChar32 * text, int len, 
                 flags[t] = LCHAR_IS_CLUSTER_TAIL;
             }
             else {
-                flags[t] = GET_CHAR_FLAGS(text[t]);
+                flags[t] = (lUInt8)(record[3] >> KW_FLAGS_SHIFT);
                 if ( !has_advance ) {
                     flags[t] |= LCHAR_IS_CLUSTER_TAIL;
                 }
@@ -689,10 +693,12 @@ inline bool LVFreeTypeFace::koblazeMeasureWords( const lChar32 * text, int len, 
                 }
             }
             widths[t] = (lUInt16)cur_width;
-            if ( cur_width > max_width )
+            if ( cur_width > max_width ) {
+                last_fit = (lUInt16)t;
                 return has_latin; // measureText() stops here too
-            last_fit = (lUInt16)(t + 1);
+            }
         }
+        last_fit = (lUInt16)end;
         if ( !more )
             break;
         start = end;

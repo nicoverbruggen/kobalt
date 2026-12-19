@@ -26,6 +26,7 @@ The experimental PocketBook package targets these models.
 | Verse | Verse Lite (PB619), Verse (PB629), Verse Pro (PB634), Verse Pro Color (PB634K3) |
 | Era | Era Lite (PB710), Era (PB700), Era Color (PB700K3) |
 | InkPad | InkPad 4 (PB743G), InkPad Color 3 (PB743K3) |
+| Q | Q (PB5084) |
 
 ## Kindle
 

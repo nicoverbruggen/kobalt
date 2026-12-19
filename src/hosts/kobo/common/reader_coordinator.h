@@ -226,6 +226,8 @@ private:
     bool profilePrepared = false;
     // The interface fonts are registered; the Home sleep screen reuses them.
     bool interfaceFontsLoaded = false;
+    bool dictionariesPrepared = false;
+    QString dictionariesToPrepare() const;
     std::shared_ptr<kobalt::reader::PreparedControls> preparedControls;
     // Shown by the next reader: a saved-data reset, or a benchmark result that
     // no reader was open to show.

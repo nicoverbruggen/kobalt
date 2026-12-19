@@ -479,6 +479,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         environment_.invalidateAssets();
         // The files can change while the computer has the storage.
         interfaceFontsLoaded = false;
+        dictionariesPrepared = false;
         preparedControls.reset();
     };
     lifecycle->storageRestored = [this] {
@@ -1100,6 +1101,11 @@ void ReaderCoordinator::preloadLastBook()
         diagnostic("reader-preload-worker-unavailable", {}, DiagnosticSeverity::Warning);
 }
 
+QString ReaderCoordinator::dictionariesToPrepare() const
+{
+    return dictionariesPrepared ? QString() : QStringLiteral(KOBALT_CONFIG_DIR "/dictionaries");
+}
+
 void ReaderCoordinator::startPreload(const QString &identity, const QString &path,
                                      QJsonObject saved, const QJsonObject &stored,
                                      const native::PublicationEndpoint &source)
@@ -1148,7 +1154,7 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                     {},
                     false,
                     environment_.paths.customPins(),
-                    QStringLiteral(KOBALT_CONFIG_DIR "/dictionaries"),
+                    dictionariesToPrepare(),
                     true },
                   [guard, session, identity, path](const OpeningResult &outcome) {
                       if (!guard || guard->preload.session.get() != session)
@@ -1162,6 +1168,8 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                       auto kept = usable ? self.preload.session->retained() : nullptr;
                       diagnostic("book-preload-end",
                                  { { "ready", bool(kept) }, { "elapsed_ms", elapsed } });
+                      if (usable)
+                          self.dictionariesPrepared = true;
                       self.preload.lease->cancel();
                       self.preload.session.reset();
                       self.preload.lease.reset();

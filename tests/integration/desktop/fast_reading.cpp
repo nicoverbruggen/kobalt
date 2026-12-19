@@ -537,6 +537,7 @@ void DesktopTests::fastConsecutiveChapterJumps()
     struct Trace
     {
         std::atomic_bool preview{ false }, boundary{ false };
+        std::atomic_int cancelled{ 0 };
         std::atomic<double> queued{ -1 }, waited{ -1 };
     };
 
@@ -545,8 +546,11 @@ void DesktopTests::fastConsecutiveChapterJumps()
         const auto name = event.value("event").toString();
         if (event.value("work") == "Adjacent page preview") {
             trace->preview = name == "engine-work-start";
-            if (name == "engine-work-end")
+            if (name == "engine-work-end") {
+                if (trace->boundary && event.value("completed") == false)
+                    ++trace->cancelled;
                 trace->boundary = false;
+            }
         }
         if (trace->preview && name == "operation-start"
             && event.value("operation") == "chapter-turn")
@@ -561,12 +565,15 @@ void DesktopTests::fastConsecutiveChapterJumps()
     Fixture fixture;
     QVERIFY(fixture.prepared);
     selectPreview(fixture, 1);
+    // Both neighbours of the one-page chapter need separate layouts. Only
+    // one can be prepared, so at least one preview must load a chapter.
+    auto files = test::engineBook(false, 3, 200);
+    files["OEBPS/c2.xhtml"] = test::publisherHtml("<h1>Chapter 2</h1>");
+    QVERIFY(writeBook(fixture.directory.path(), "boundary.epub", files));
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
-    fixture.window.openBook(book);
+    fixture.window.openBook(fixture.directory.filePath("boundary.epub"));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
-    fixture.window.readerWindow()->pageButton(1);
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(fixture.readingReady());
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("navigationSeek"));
     auto *navigator = dynamic_cast<ui::PageScrubber *>(fixture.widget("pageScrubber"));
@@ -574,8 +581,8 @@ void DesktopTests::fastConsecutiveChapterJumps()
     QTRY_VERIFY(navigator->previewReady());
     setEngineSlowdownEnabled(true);
     for (int jump = 0; jump < 3; ++jump) {
-        trace->boundary = false;
-        navigator->chapterRequested(9);
+        const int cancelled = trace->cancelled.load();
+        navigator->chapterRequested(1);
         QTRY_VERIFY_WITH_TIMEOUT(trace->boundary.load(), 30000);
         QVERIFY(!fixture.state().value("busy").toBool());
         const auto position = fixture.state().value("position");
@@ -584,6 +591,7 @@ void DesktopTests::fastConsecutiveChapterJumps()
         QTRY_VERIFY_WITH_TIMEOUT(trace->waited.load() >= 0, 10000);
         QVERIFY2(trace->waited.load() < 100,
                  "A cancelled adjacent preview delayed the next chapter jump");
+        QVERIFY(trace->cancelled.load() > cancelled);
         QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("position") != position, 30000);
         QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
         QVERIFY(navigator->isVisible());

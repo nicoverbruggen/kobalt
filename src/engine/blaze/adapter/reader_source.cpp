@@ -1760,13 +1760,9 @@ QPair<int, int> EngineDocument::neighbouringUnit(int item, int direction) const
 
     // Forward and backward grouping can choose different ranges of short
     // items. Keep the actual adjacent range when it is already available.
-    if (ahead_ && (direction > 0 ? ahead_->windowFirst_ == item : ahead_->windowLast_ == item)) {
-        auto settings = windowSettings(ahead_->windowFirst_, ahead_->windowLast_);
-        settings.remove("position");
-        if (settings == aheadSettings_ && size_ == aheadSize_
-            && userStyleSheet_ == ahead_->userStyleSheet_ && slicePages_ == ahead_->slicePages_)
-            return { ahead_->windowFirst_, ahead_->windowLast_ };
-    }
+    if (ahead_ && (direction > 0 ? ahead_->windowFirst_ == item : ahead_->windowLast_ == item)
+        && matchesAhead(ahead_->windowFirst_, ahead_->windowLast_))
+        return { ahead_->windowFirst_, ahead_->windowLast_ };
     return direction > 0 ? unitFrom(item) : unitUntil(item);
 }
 
@@ -1875,11 +1871,10 @@ EngineDocument *EngineDocument::openAhead(int item, const std::function<bool()> 
     if (windowFirst_ < 0 || !source_ || !engine_ || item < 0 || item >= spineItemCount_)
         return nullptr;
     const auto unit = last >= item ? qMakePair(item, last) : unitFrom(item);
+    if (matchesAhead(unit.first, unit.second))
+        return ahead_.get();
     auto settings = windowSettings(unit.first, unit.second);
     settings.remove("position");
-    if (ahead_ && aheadItem_ == item && aheadSettings_ == settings && aheadSize_ == size_
-        && ahead_->userStyleSheet_ == userStyleSheet_ && ahead_->slicePages_ == slicePages_)
-        return ahead_.get();
     // The document that was here stays in memory while there is room.
     keepUnit(std::move(ahead_), aheadSettings_, aheadSize_);
     // Following a previewed link can adopt the unit that supplied the preview.
@@ -2702,15 +2697,20 @@ void EngineDocument::dropSideDocuments()
     kept_.clear();
 }
 
-bool EngineDocument::adoptAhead(int first, int last)
+bool EngineDocument::matchesAhead(int first, int last) const
 {
-    if (!ahead_ || aheadItem_ != first)
+    if (!ahead_ || aheadItem_ != first || size_ != aheadSize_
+        || ahead_->userStyleSheet_ != userStyleSheet_ || ahead_->slicePages_ != slicePages_)
         return false;
     // The settings hold the unit: another range does not match.
     auto settings = windowSettings(first, last);
     settings.remove("position");
-    if (settings != aheadSettings_ || size_ != aheadSize_
-        || ahead_->userStyleSheet_ != userStyleSheet_ || ahead_->slicePages_ != slicePages_)
+    return settings == aheadSettings_;
+}
+
+bool EngineDocument::adoptAhead(int first, int last)
+{
+    if (!matchesAhead(first, last))
         return false;
     lookupUnit_ = {};
     auto next = std::move(ahead_);
@@ -2875,6 +2875,25 @@ bool EngineDocument::turnInWindow(int delta)
     return next > 0 && go(next - 1);
 }
 
+bool EngineDocument::canPreviewAhead(int direction) const
+{
+    // Hidden sections can make a turn skip the edge page or an entire unit.
+    if (!ahead_ || slicePages_ <= 0 || hideNonlinearFragments_)
+        return false;
+    // Both documents must already show the two sides of the same boundary.
+    // A turn within a long spine item needs another slice of that item.
+    const auto &other = *ahead_;
+    const auto &before = direction > 0 ? *this : other;
+    const auto &after = direction > 0 ? other : *this;
+    if (before.windowLast_ + 1 != after.windowFirst_ || after.page() != 0
+        || before.page() != before.pages() - 1 || (after.slices() && after.sliceFirst_ != 0)
+        || (before.slices() && before.sliceEnd_ < before.spineItemText()))
+        return false;
+    // A previous visit may have grouped the same short chapters differently.
+    const auto unit = neighbouringUnit(adjacentSpineItem(direction), direction);
+    return matchesAhead(unit.first, unit.second);
+}
+
 PagePreview EngineDocument::previewTurn(int direction,
                                         const QVector<QPair<QString, QString>> &ranges,
                                         const std::function<bool()> &current,
@@ -2886,18 +2905,21 @@ PagePreview EngineDocument::previewTurn(int direction,
     const int spread = adoptingFullDocument ? preparedSpreadTurn(direction) : -1;
     const int target = spread >= 0 ? spread : turnTarget(page(), direction);
     const bool tail = direction > 0 && slices() && visiblePages_ > 0 && target >= visiblePages_;
-    if (spread >= 0 || ((!direction || target != page()) && !tail)) {
-        auto &document = spread >= 0 ? *full_ : *this;
+    const auto capture = [&](EngineDocument &document, int page) {
         PagePreview result;
-        result.image = document.image(target);
-        result.position = document.pageStart(target);
-        result.ranges = document.pageRangeRects(target, ranges);
-        result.bookmarked = !bookmarkPositions.isEmpty()
-                && document.pagesOf(bookmarkPositions).contains(target);
+        result.image = document.image(page);
+        result.position = document.pageStart(page);
+        result.ranges = document.pageRangeRects(page, ranges);
+        result.bookmarked =
+                !bookmarkPositions.isEmpty() && document.pagesOf(bookmarkPositions).contains(page);
         return current && !current() ? PagePreview{} : result;
-    }
+    };
+    if (spread >= 0 || ((!direction || target != page()) && !tail))
+        return capture(spread >= 0 ? *full_ : *this, target);
     if (windowFirst_ < 0 || !source_)
         return {};
+    if (!tail && canPreviewAhead(direction))
+        return capture(*ahead_, ahead_->page());
     auto preview = std::make_unique<EngineDocument>(fonts_);
     preview->slicePages_ = slicePages_;
     preview->visitedUnits_ = visitedUnits_;
@@ -2920,13 +2942,7 @@ PagePreview EngineDocument::previewTurn(int direction,
         if (!preview->openSource(source_, size_, settings, &error) || (current && !current())
             || !preview->turnInWindow(direction))
             return {};
-        PagePreview result;
-        result.image = preview->image(preview->page());
-        result.position = preview->pageStart(preview->page());
-        result.ranges = preview->pageRangeRects(preview->page(), ranges);
-        result.bookmarked = !bookmarkPositions.isEmpty()
-                && preview->pagesOf(bookmarkPositions).contains(preview->page());
-        return current && !current() ? PagePreview{} : result;
+        return capture(*preview, preview->page());
 #ifdef KOBLAZE_CANCEL_CHECK
     } catch (const KoblazeRenderCancelled &) {
         koblazeSetSpineWindow(-1, -1);

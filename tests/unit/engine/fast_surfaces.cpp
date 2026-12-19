@@ -69,6 +69,27 @@ void nestedCancellationRestoresCaller()
 #endif
 }
 
+// Navigate can borrow the page prepared for a turn without consuming it.
+void previewPreparedNeighbour(const QByteArray &bytes)
+{
+    EngineDocument model(test::readerFonts());
+    openFast(model, bytes);
+    const auto cover = model.pageStart(model.page());
+    const auto image = model.image(model.page());
+    model.prepareAhead();
+    const auto next = model.previewTurn(1, {});
+    require(!next.image.isNull() && model.pageStart(model.page()) == cover,
+            "Forward preview missing or moved the reader");
+    require(model.turnInWindow(1) && model.pageStart(model.page()) == next.position
+                    && model.cachedImageKey(model.page()) == next.image.cacheKey(),
+            "Preview and turn did not share the prepared page");
+    const auto previous = model.previewTurn(-1, {}, {}, { cover });
+    require(previous.bookmarked && previous.position == cover
+                    && previous.image.cacheKey() == image.cacheKey(),
+            "Backward preview lost the retained cover or its bookmark");
+    require(model.pageStart(model.page()) == next.position, "Backward preview moved the reader");
+}
+
 // Cancel after entering the nested chapter load, not before the preview starts.
 void previewChapterLoadStops(const QByteArray &bytes)
 {
@@ -166,6 +187,7 @@ int main(int argc, char **argv)
     openFast(fast, bytes);
     nestedCancellationRestoresCaller();
     previewChapterLoadStops(bytes);
+    previewPreparedNeighbour(bytes);
     jumpsLandOnTheSamePage(accurate, fast);
     bookPagesMatchTheHeader(accurate, fast);
     std::printf("PASS: fast surfaces\n");

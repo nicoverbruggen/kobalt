@@ -675,6 +675,8 @@ private:
     // slice.
     void prepareNextItem(const std::function<bool()> &current);
     void preparePreviousItem(const std::function<bool()> &current);
+    bool matchesAhead(int first, int last) const;
+    bool canPreviewAhead(int direction) const;
     const QVector<bool> &nonLinearSpineItems() const;
     int adjacentSpineItem(int direction) const;
     QPair<int, int> neighbouringUnit(int item, int direction) const;

@@ -1,3 +1,4 @@
+#include "browser_layout.h"
 #include "support/qt_compat.h"
 #include "hosts/kobo/common/native_symbol.h"
 #include "hosts/kobo/common/native_ui.h"
@@ -9,12 +10,9 @@
 #include "hosts/kobo/common/browser_handoff.h"
 #include "platform/api/reader_host_services.h"
 #include <link.h>
-#include <QPointer>
-#include <QThread>
 #include <new>
 #include <cstddef>
 #include <cstdint>
-#include <QCryptographicHash>
 #include <QFont>
 #include <QGuiApplication>
 #include <QScreen>
@@ -175,39 +173,6 @@ QFont nativeReaderUiFont()
 
 namespace kobalt {
 namespace {
-bool browserReadable(const void *address, size_t bytes, unsigned flags)
-{
-    struct Range
-    {
-        uintptr_t address;
-        size_t bytes;
-        unsigned flags;
-        bool valid;
-    };
-
-    Range range{ reinterpret_cast<uintptr_t>(address), bytes, flags, false };
-    if (!address || !bytes)
-        return false;
-    dl_iterate_phdr(
-            [](dl_phdr_info *info, size_t, void *opaque) {
-                auto &range = *static_cast<Range *>(opaque);
-                for (unsigned i = 0; i < info->dlpi_phnum; ++i) {
-                    const auto &segment = info->dlpi_phdr[i];
-                    if (segment.p_type != PT_LOAD || (segment.p_flags & range.flags) != range.flags)
-                        continue;
-                    const auto start = info->dlpi_addr + segment.p_vaddr;
-                    if (range.address >= start && range.address - start < segment.p_memsz
-                        && range.bytes <= segment.p_memsz - (range.address - start)) {
-                        range.valid = true;
-                        return 1;
-                    }
-                }
-                return 0;
-            },
-            &range);
-    return range.valid;
-}
-
 struct BrowserApi
 {
     void (*construct)(void *, QObject *) =
@@ -215,24 +180,31 @@ struct BrowserApi
     void (*open)(void *, bool, const QUrl &, const QString &) =
             symbol<decltype(open)>("_ZN22BrowserWorkflowManager11openBrowserEbRK4QUrlRK7QString");
 
-    size_t bytes() const
+    size_t verifiedSize() const
     {
         if (!construct || !open)
             return 0;
-        // The inspected Qt5 constructor belongs to the 20-byte QObject layout.
-        const auto *code = reinterpret_cast<const char *>(reinterpret_cast<uintptr_t>(construct)
-                                                          & ~uintptr_t(1));
+        const auto entry = reinterpret_cast<uintptr_t>(construct);
+        const auto start = entry & ~uintptr_t(1);
         Dl_info info{};
         void *extra = nullptr;
-        if (!dladdr1(reinterpret_cast<void *>(construct), &info, &extra, RTLD_DL_SYMENT) || !extra
-            || static_cast<const ElfW(Sym) *>(extra)->st_size != 68
-            || !browserReadable(code, 68, PF_R | PF_X))
+        const auto &signature = nickel_qt5::browserConstructor();
+        if (!(entry & 1)
+            || !dladdr1(reinterpret_cast<void *>(construct), &info, &extra, RTLD_DL_SYMENT)
+            || !extra || static_cast<const ElfW(Sym) *>(extra)->st_size != signature.size)
             return 0;
-        return QCryptographicHash::hash(QByteArray(code, 68), QCryptographicHash::Sha256).toHex()
-                        == "835e8969b06415b443cf38e0b31a233a99b0dc2df61d3f5aa1beef3b0db89b85"
-                ? 20
-                : 0;
+
+        const auto memory = nfx::ModuleMemory::containing(reinterpret_cast<void *>(construct));
+        const auto opener = reinterpret_cast<uintptr_t>(open) & ~uintptr_t(1);
+        if (!memory.contains(opener, 2, nfx::Read | nfx::Execute)
+            || !nfx::matchesCode(memory, start, signature, [](const char *name) {
+                   return reinterpret_cast<uintptr_t>(dlsym(RTLD_DEFAULT, name));
+               }))
+            return 0;
+        return 20;
     }
+
+    const size_t bytes = verifiedSize();
 };
 
 const BrowserApi &browserApi()
@@ -256,7 +228,7 @@ struct BrowserRequest : QObject
 
 bool nativeReaderBrowserAvailable()
 {
-    return qApp && QThread::currentThread() == qApp->thread() && browserApi().bytes();
+    return qApp && QThread::currentThread() == qApp->thread() && browserApi().bytes;
 }
 
 bool nativeReaderOpenBrowser(const QUrl &url, QWidget *reader, BrowserMode mode)
@@ -267,7 +239,7 @@ bool nativeReaderOpenBrowser(const QUrl &url, QWidget *reader, BrowserMode mode)
     static QPointer<BrowserRequest> request;
     if (!request) {
         request = new BrowserRequest(url);
-        void *memory = ::operator new(browserApi().bytes(), std::nothrow);
+        void *memory = ::operator new(browserApi().bytes, std::nothrow);
         if (!memory) {
             delete request.data();
             return false;

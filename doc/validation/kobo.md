@@ -94,6 +94,10 @@ These checks leave device gaps. Full loader removal and restart after a failed s
 
 ## Native allocations
 
+Nickel’s `WebSearchMixin::openUrl` allocates 20 bytes for `BrowserWorkflowManager` on firmware 4.38.21908, 4.38.23852, 4.40.23081, 4.42.23296, 4.44.23552 and 4.46.23852. Kobalt checks the constructor before allocating the manager. It verifies the call targets, the global offset table, the vtable and the empty string data before it compares the remaining instructions. A relink can move these references. A different field offset or target disables browser actions.
+
+On a device, check that Settings > System > Dictionary lets you select a web search provider. Look up a word, open Search the Web and Search Wikipedia in turn, then close each pop-up. Check that the selected word and dictionary panel stay open.
+
 The Qt5 light, dictionary and settings adapters were checked against the ARM32 libraries from firmware 4.38.21908, 4.38.23828, 4.40.23081, 4.45.23697 and 4.46.23836. The constructors and native allocation sites agree with the storage the adapters use. ContentSettings has a 72-byte array stride, including alignment padding. Each adapter checks its required symbols and available type metadata before use.
 
 Nickel allocates 28 bytes for KeyboardFrame and 36 for KeyboardReceiver in the minimum supported firmware, 4.38.21908 (Kobo channel 3), and in 4.40.23081 and 4.46.23836 (channel 13). These sizes come from allocation calls in each firmware's `libnickel.so.1.0.0`. Qt5 has no metatype size for either class.

@@ -16,6 +16,7 @@
 #include "hosts/kobo/display/reader_screen.h"
 #include "hosts/kobo/display/sleep_refresh.h"
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#  include "hosts/kobo/nickel-qt5/browser_layout.h"
 #  include "hosts/kobo/nickel-qt5/refresh.h"
 #else
 #  include "hosts/kobo/nickel-qt6/refresh.h"
@@ -96,6 +97,67 @@ extern "C" void *__wrap_dlsym(void *handle, const char *name)
         ++batteryLookups;
     return __real_dlsym(handle, name);
 }
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+// Exercise the browser references with synthetic Thumb calls and no Nickel code.
+static void checkBrowserLayout()
+{
+    auto signature = kobalt::nickel_qt5::browserConstructor();
+    alignas(4) unsigned char image[128]{};
+    const auto start = reinterpret_cast<uintptr_t>(image);
+    nfx::ModuleMemory memory;
+    memory.ranges.push_back({ start, start + sizeof(image), nfx::Read | nfx::Execute });
+    memory.got = start + 80;
+    auto put = [&](size_t offset, uint32_t word) {
+        std::memcpy(image + offset, &word, sizeof(word));
+    };
+    // Keep the real reference positions and names. Hash a synthetic field store
+    // with blank references so this fixture can move each target independently.
+    put(38, 0x7308); // strb r0, [r1, #12]
+    const QByteArray body(reinterpret_cast<const char *>(image), 68);
+    const auto digest = QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex();
+    signature.sha256 = digest.constData();
+    auto matches = [&](unsigned shift) {
+        const auto resolve = [&](const char *name) -> uintptr_t {
+            if (!std::strcmp(name, "_ZN7QObjectC2EPS_"))
+                return start + 13 + shift;
+            if (!std::strcmp(name, "_ZN4QUrlC1Ev"))
+                return start + 31 + shift;
+            if (!std::strcmp(name, "_ZN7QObjectD2Ev"))
+                return start + 51 + shift;
+            if (!std::strcmp(name, "__cxa_end_cleanup"))
+                return start + 55 + shift;
+            if (!std::strcmp(name, "_ZTV22BrowserWorkflowManager"))
+                return start + 112;
+            if (!std::strcmp(name, "_ZN10QArrayData11shared_nullE"))
+                return start + 116;
+            return 0;
+        };
+        return nfx::matchesCode(memory, start, signature, resolve);
+    };
+    for (unsigned shift : { 0u, 8u }) {
+        for (auto offset : { 8, 26, 46, 50 })
+            put(offset, 0xf800f000u + (shift << 15)); // Thumb BL to PC + shift
+        put(56, 80 - 18);
+        put(60, shift);
+        put(64, shift + 4);
+        put(80 + shift, start + 112);
+        put(84 + shift, start + 116);
+        require(matches(shift), "Relinking the browser changed its detected layout");
+    }
+    require(!matches(0), "Browser accepted a different callee");
+    put(38, 0x7348); // strb r0, [r1, #13]
+    require(!matches(8), "Browser ignored a changed field offset");
+    put(38, 0x7308);
+    // The earlier pair of slots still resolves both symbols with this wrong base.
+    put(56, 72 - 18);
+    require(!matches(8), "Browser accepted the wrong global offset table");
+    put(56, 80 - 18);
+    put(88, start + 116);
+    require(!matches(8), "Browser accepted the wrong vtable");
+    require(!kobalt::nativeReaderBrowserAvailable(), "Pewter has no browser manager");
+}
+#endif
 
 static void checkBattery()
 {
@@ -511,6 +573,9 @@ int main(int argc, char **argv)
     checkSleepRefresh();
     checkReaderRefresh();
     checkBattery();
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    checkBrowserLayout();
+#endif
     pewter::options().powerBook = { { "ContentID", "finished" }, { "ReadStatus", 2 } };
     pewter::clearCalls();
     require(kobalt::nickel::nativePowerBook() == pewter::options().powerBook,

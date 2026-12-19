@@ -9,11 +9,11 @@ The reader saves global preferences in `reader-settings.json` by default. On pac
 - The standalone Library saves its `library` object in `reader-settings.json` in the profile directory. On Kobo this is `.adds/kobalt/userdata/reader-settings.json`, separate from the reader settings. On hosts that use the default file, the reader and Library share it.
 - The profile writer applies only changed fields. Removing a setting removes its field.
 - Independent settings and unknown keys survive edits, also inside the `library` object. That object holds the Library view, sort and filter preferences.
-- Kobo keeps `.adds/kobalt/config.json` outside the profile. `enabled` holds Open books automatically in Kobalt. `standalone_mode` controls Standalone Mode. It defaults to off. Saving a change restarts the Kobo to apply it.
+- Kobo keeps `.adds/kobalt/config.json` outside the profile. `enabled` holds Open books automatically in Kobalt. `standalone_mode` holds Show Kobalt Library. It defaults to off. Kobalt updates the tab after it saves the setting. Each setting preserves the other. Existing installations retain both saved choices.
 
 Every key below is optional and keeps settings schema 1. Missing or invalid values use the default. Older builds ignore keys they do not know, unless a row says otherwise.
 
-On PocketBook, `pocketbook_standalone_mode` is a Boolean. It defaults to off. It controls whether the Applications tile opens Kobalt’s Library. Changing it takes effect immediately.
+On PocketBook, `pocketbook_standalone_mode` holds Show Kobalt Library. This Boolean defaults to off. It controls whether the Applications tile opens Kobalt's Library. The firmware's EPUB associations are independent.
 
 Kobo and Android store the selected update channel in `update_channel`. Values are `stable`, `beta` and `nightly`. Missing or invalid values use Stable on final builds and Beta on prereleases. Before v1.0, a stored Stable choice uses Beta without changing the saved value. `automatic_update_checks` is `true` when Daily is chosen; missing means off. `last_automatic_update_check` holds the local date of the last automatic check, so Kobalt checks at most once a day.
 
@@ -129,7 +129,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `menu_gesture` | `tap`, `swipe_up`, `swipe_down`, `tap_or_swipe` | `tap` | How to open the reader menu from the reading page. If this key is missing, the retired `swipe_up_for_menu` Boolean migrates to `swipe_up` when true or `tap` when false. |
 | `navigation_bar_buttons` | `chapters`, `pages` | `chapters` | Whether the jump buttons of the Navigate page bar move by chapter or by page. |
 | `default_menu_view` | `minimal`, `none`, `seek`, `stats` | `minimal` | View shown when the reading menu opens. `none` selects Standard, the former Default style. Older profiles map enabled `pin_stats` to `stats` and enabled `show_navigation_thumbnails` to `seek`. |
-| `show_recent_books` | Boolean | `false` | Shows the recent books shortcut. On Kobo and PocketBook it also works outside Standalone Mode. Turning it off preserves reading history. |
+| `show_recent_books` | Boolean | `false` | Shows the recent books shortcut. On Kobo and PocketBook it also works when the Library is hidden. Turning it off preserves reading history. |
 | `annotation_interaction` | `toggle`, `quick` | `toggle` | Toggle: holding text starts a highlight in Annotate mode and looks it up outside that mode. Quick: holding text starts a highlight, and the Annotate button is hidden. |
 | `menu_reading_time` | `session`, `today`, `off` | `session` | Selects the reading menu’s time counter. Off hides only the message. The recent books shortcut hides the message without changing this value. |
 | `ignore_inactive_reading_time` | Boolean | `true` | Pauses Kobalt reading time in the reading menu and Settings. |

@@ -13,7 +13,6 @@
 #include "native_radios.h"
 #include "native_ui.h"
 #include "hosts/kobo/display/page_animation.h"
-#include "standalone_entry.h"
 #include "support/strings.h"
 #include "window_presentation.h"
 #include <QPointer>
@@ -248,8 +247,7 @@ ReaderHostServices readerHostServices()
     result.hardware.brand = deviceBrand(device, model);
     // Tolino can cache the first reading page as the full-size book cover.
     result.lifecycle.preferEmbeddedSleepCover = result.hardware.brand == ReaderBrand::Tolino;
-    if (!standalone::enabled())
-        result.display.backButtonLabel = strings::get("reader.home");
+    result.display.backButtonLabel = strings::get("reader.home");
     result.display.colorDisplay = [] { return pageAnimationPanel() == AnimationPanel::Color; };
     result.integrations.downloadableDictionaries = false;
     result.integrations.browserAvailable = nativeReaderBrowserAvailable;

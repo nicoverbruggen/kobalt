@@ -7,9 +7,15 @@ inline const QString userExtensions = QStringLiteral("/mnt/ext1/system/config/ex
 inline const QString firmwareExtensions = QStringLiteral("/ebrmain/config/extensions.cfg");
 QString associationRecord();
 
+struct IntegrationChoices
+{
+    bool automatic;
+    bool showLibrary;
+};
+
 enum class IntegrationResult { Saved, PreferencesError, AssociationError, RestoreError };
-IntegrationResult selectIntegration(bool wasStandalone, bool useStandalone,
-                                    const std::function<bool(bool)> &saveMode,
+IntegrationResult selectIntegration(IntegrationChoices before, IntegrationChoices after,
+                                    const std::function<bool(bool)> &saveLibrary,
                                     const QString &extensionsPath, const QString &recordPath,
                                     const QString &firmwarePath = firmwareExtensions);
 // The installer and the app share a restore record for each EPUB extension.

@@ -1,8 +1,9 @@
 #include "standalone_entry.h"
-#include "native_lifecycle.h"
 #include "native_symbol.h"
 #include "nickel_page.h"
-#include "platform/api/reader_brand.h"
+#ifndef Q_MOC_RUN
+#  include "storage/record_writer.h"
+#endif
 #include "storage/reader_storage.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
@@ -19,8 +20,6 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QResizeEvent>
-#include <QRunnable>
-#include <QThreadPool>
 #include <QShowEvent>
 #include <QTouchEvent>
 #include <QVBoxLayout>
@@ -30,11 +29,6 @@
 #include <new>
 
 namespace kobalt {
-// From reader_host_services.h, whose C++17 namespace Qt 5.2's moc cannot read.
-namespace nickel {
-ReaderBrand readerBrand();
-}
-
 namespace standalone {
 SystemFonts systemFonts(const QString &nativeFamily)
 {
@@ -322,10 +316,7 @@ private:
         column->addWidget(mark);
         // The logo stands apart from the text, as a title above it.
         column->addSpacing(px(this, 128));
-        auto *body = new QLabel(strings::get(nickel::readerBrand() == ReaderBrand::Tolino
-                                                     ? "standalone.panel_body_tolino"
-                                                     : "standalone.panel_body"),
-                                this);
+        auto *body = new QLabel(strings::get("standalone.panel_body"), this);
         body->setObjectName("kobaltStandaloneBody");
         body->setAlignment(Qt::AlignCenter);
         body->setWordWrap(true);
@@ -375,12 +366,35 @@ public:
 
     void inspect(QWidget *view);
 
-    bool registered() const { return tab_ && !tab_->isHidden(); }
+    bool requested() const { return wanted; }
+
+    bool registered() const { return wanted && tab_ && !tab_->isHidden(); }
+
+    bool hasPanel() const { return bool(page); }
+
+    void setRequested(bool on)
+    {
+        wanted = on;
+        if (tab_)
+            tab_->setVisible(on);
+        if (!on) {
+            // A reader may still cover the panel. Keep its page stack intact
+            // until the panel next appears, then return to the previous tab.
+            if (page && page->shown())
+                markTabLater();
+            return;
+        }
+        for (auto *view : QApplication::allWidgets())
+            if (view->isVisible())
+                inspect(view);
+    }
 
 public slots:
 
     void showFromTab()
     {
+        if (!registered() || sender() != tab_)
+            return;
         diagnostic("standalone-tab-tapped");
         if (!page || !page->shown()) {
             // A view of Nickel's own covers an earlier panel. Replace it.
@@ -416,6 +430,8 @@ public slots:
     // page under it was already that tab's, remove it here.
     void otherTabTapped()
     {
+        if (!wanted)
+            return;
         setTabActive(false);
         QPointer<QWidget> tapped = qobject_cast<QWidget *>(sender());
         QPointer<TabController> guard(this);
@@ -433,7 +449,7 @@ public slots:
 protected:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (event->type() == QEvent::Show && object->isWidgetType())
+        if (wanted && event->type() == QEvent::Show && object->isWidgetType())
             inspect(static_cast<QWidget *>(object));
         // Nickel marks its current tab after wake. Restore the Kobalt mark
         // while the panel shows.
@@ -447,6 +463,7 @@ private:
     void addNavigationTab(QWidget *view);
 
     QPointer<QWidget> navigation_, tab_;
+    bool wanted = false;
     QList<QPointer<QWidget>> others_;
     std::unique_ptr<nickel::NickelPage> page;
 
@@ -455,8 +472,12 @@ private:
     {
         QPointer<TabController> guard(this);
         qt::later(0, this, [guard] {
-            if (guard && guard->page && guard->page->shown())
+            if (!guard || !guard->page || !guard->page->shown())
+                return;
+            if (guard->wanted)
                 guard->setTabActive(true);
+            else
+                guard->page.reset();
         });
     }
 
@@ -496,7 +517,7 @@ void TabController::inspect(QWidget *view)
     // NickelMenu changes stock tabs by layout index in the constructor.
     // Wait until it and Nickel have both finished setting up the bar.
     qt::later(0, this, [this, guard = QPointer<QWidget>(view)] {
-        if (guard && guard->isVisible() && (navigation_ != guard || !tab_)
+        if (wanted && guard && guard->isVisible() && (navigation_ != guard || !tab_)
             && nickel::NickelPage::available())
             addNavigationTab(guard);
     });
@@ -545,6 +566,7 @@ void TabController::addNavigationTab(QWidget *view)
 }
 } // namespace
 
+// Keep the original key so an existing tab remains visible after an update.
 const QString key = QStringLiteral("standalone_mode");
 // The same file as nickel::selectionPath, which also holds the reader choice.
 const QString configPath = QStringLiteral(KOBALT_CONFIG_DIR "/config.json");
@@ -556,13 +578,19 @@ bool supported()
 
 bool requested()
 {
-    return !tabController().isNull();
+    return tabController() && tabController()->requested();
 }
 
 bool enabled()
 {
     const auto &controller = tabController();
     return controller && controller->registered();
+}
+
+bool allowsLocalLookup()
+{
+    const auto &controller = tabController();
+    return controller && (controller->registered() || controller->hasPanel());
 }
 
 void setInterfaceFonts(std::function<bool()> load)
@@ -572,16 +600,13 @@ void setInterfaceFonts(std::function<bool()> load)
 
 void watchNavigation(bool requested, std::function<void()> openLibrary)
 {
-    if (!requested || !supported())
+    if (!supported())
         return;
     openAction() = std::move(openLibrary);
     auto &controller = tabController();
-    if (controller)
-        return;
-    controller = new TabController();
-    for (auto *view : QApplication::allWidgets())
-        if (view->isVisible())
-            controller->inspect(view);
+    if (!controller)
+        controller = new TabController();
+    controller->setRequested(requested);
 }
 
 bool saved()
@@ -599,7 +624,12 @@ struct Written
 // Writes the choice and reports the one it replaced.
 Written write(bool on, const QString &path = configPath)
 {
-    auto config = storage::readJson(path);
+    const auto read = storage::readJsonFile(path);
+    if (read.status != storage::ReadStatus::Ok && read.status != storage::ReadStatus::Missing)
+        return {};
+    auto config = read.object;
+    if (read.status == storage::ReadStatus::Missing)
+        config["enabled"] = true;
     Written result;
     result.previous = config.value(key).toBool(false);
     config[key] = on;
@@ -607,41 +637,19 @@ Written write(bool on, const QString &path = configPath)
     return result;
 }
 
-bool restartWith(bool on, bool previous)
-{
-    diagnostic("setting-changed",
-               qt::object({ { "setting", key }, { "previous", previous }, { "value", on } }),
-               DiagnosticSeverity::Activity);
-    return NativeLifecycle::restart(strings::get("native_ui.applying_standalone_mode"));
-}
-
+// Both integration switches edit config.json. Queue the whole read and write
+// on the same thread as the automatic opening preference.
 void inBackground(std::function<void()> work)
 {
-    struct Job final : QRunnable
-    {
-        std::function<void()> work;
-
-        void run() override { work(); }
-    };
-
-    auto *job = new Job;
-    job->work = std::move(work);
-    QThreadPool::globalInstance()->start(job);
+    static storage::RecordWriter writer(storage::RecordWriter::Delivery::All);
+    writer.post(
+            [work = std::move(work)] {
+                work();
+                return true;
+            },
+            {});
 }
 } // namespace
-
-bool save(bool on)
-{
-    const auto written = write(on);
-    if (!written.saved)
-        return false;
-    if (restartWith(on, written.previous))
-        return true;
-    // Without the restart the change would only apply at the next start.
-    // Keep the choice that is in effect, as the failed save reports.
-    write(written.previous);
-    return false;
-}
 
 void saveInBackground(bool on, std::function<void(bool)> done)
 {
@@ -654,20 +662,17 @@ void saveInBackgroundAt(const QString &path, bool on, std::function<void(bool)> 
         const auto written = write(on, path);
         qt::invoke(
                 qApp,
-                [path, on, written, done] {
-                    if (!written.saved) {
-                        done(false);
-                        return;
+                [on, written, done] {
+                    if (written.saved) {
+                        if (tabController())
+                            tabController()->setRequested(on);
+                        diagnostic("setting-changed",
+                                   qt::object({ { "setting", key },
+                                                { "previous", written.previous },
+                                                { "value", on } }),
+                                   DiagnosticSeverity::Activity);
                     }
-                    if (restartWith(on, written.previous)) {
-                        done(true);
-                        return;
-                    }
-                    // The reader reloads the switch from disk in done(false).
-                    inBackground([path, restored = written.previous, done] {
-                        write(restored, path);
-                        qt::invoke(qApp, [done] { done(false); }, Qt::QueuedConnection);
-                    });
+                    done(written.saved);
                 },
                 Qt::QueuedConnection);
     });

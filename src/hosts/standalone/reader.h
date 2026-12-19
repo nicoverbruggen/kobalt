@@ -29,9 +29,10 @@ public:
                      std::function<void(bool)> rotationOwnership = {},
                      std::function<bool()> nativeRotationAllowed = {}, QObject *parent = nullptr);
     ~ReaderController() override;
-    // An opening may show a saved passage when the book becomes ready.
+    // Reject a saved passage if the inspected book no longer matches it.
     void open(const QString &path, QSize pixels, QString sourceKey = {},
-              bool restartAtStart = false, QString position = {}, QImage thumbnail = {});
+              bool restartAtStart = false, QString position = {}, QImage thumbnail = {},
+              QString passageFingerprint = {});
 
     void setHostProgress(PositionCodec positions, ReadingProgress progress)
     {
@@ -96,7 +97,7 @@ public:
     const QString &sourceKey() const { return currentSourceKey; }
 
     // How a book file is named in saved data. By default a file URL; Kobo's
-    // Standalone Mode uses Nickel's ContentID, so both modes share a book's data.
+    // Kobalt Library uses Nickel's ContentID so both readers share a book's data.
     void setIdentity(std::function<QString(const QString &path)> identity)
     {
         identityOf = std::move(identity);
@@ -135,6 +136,7 @@ private:
         QSize pixels;
         bool restartAtStart = false;
         QImage thumbnail;
+        QString passageFingerprint{};
     } pending;
 
     std::shared_ptr<ReadingHistory::Profile> historyProfile;

@@ -16,7 +16,8 @@ set(kobalt_engine_archives
     "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
     "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" ${kobalt_freetype_libraries}
     "${prefix}/lib/libwebpdemux.a" "${prefix}/lib/libwebpdecoder.a"
-    "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a")
+    "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a"
+    "${prefix}/lib/libmd4c-html.a" "${prefix}/lib/libmd4c.a")
 
 # Redirect only the engine's FreeType calls. Qt keeps its own glyph functions.
 function(kobalt_prepare_reader_engine target output)

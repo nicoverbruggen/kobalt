@@ -54,7 +54,19 @@ void DesktopTests::standaloneOpeningPassageFollowsRequest()
     QVERIFY(QFile::copy(original, first));
     QVERIFY(QFile::copy(original, skipped));
     QVERIFY(QFile::copy(original, replacement));
-    controller.open(first, pixels, {}, false, abandoned);
+    // The Library need not read a whole document to offer My Words. Verify
+    // the edition on the inspected file before moving to a saved passage.
+    QFile note(directory.filePath("changed.md"));
+    QVERIFY(note.open(QIODevice::WriteOnly));
+    QVERIFY(note.write("# A different edition\n") > 0);
+    note.close();
+    QSignalSpy failed(&controller, &standalone::ReaderController::failed);
+    controller.open(note.fileName(), pixels, {}, false, requested, {}, "old-edition");
+    QTRY_VERIFY(controller.idle());
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.takeFirst().first().toString(), strings::get("words.passage_missing"));
+    QCOMPARE(opened.count(), 1);
+    controller.open(first, pixels, {}, false, abandoned, {}, "abandoned-edition");
     controller.open(skipped, pixels);
     controller.open(replacement, pixels, {}, false, requested);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);

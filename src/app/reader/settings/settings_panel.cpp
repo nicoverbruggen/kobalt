@@ -507,9 +507,6 @@ void SettingsPanel::ensurePage(SettingsPage page)
         auto *rows = new QVBoxLayout(content);
         rows->setContentsMargins(0, 0, 0, 0);
         rows->setSpacing(0);
-        if (inputs.standaloneInDebug())
-            systemPage.buildStandalone(content, rows,
-                                       [this](bool on) { confirmStandaloneMode(on); });
         debugPage.build(content, rows, inputs.radioSimulation);
         debugPage.showRadioHosts = [this](SimulatedRadios current, DebugPage::RadioChosen chosen) {
             showRadioHosts(current, std::move(chosen));
@@ -690,7 +687,10 @@ void SettingsPanel::buildSystem(QWidget *page)
         showConfirmation(dialog);
         dialog->secondaryButton()->setFocus();
     };
-    router.confirmStandalone = [this](bool on) { confirmStandaloneMode(on); };
+    router.libraryVisibility = [this](bool on) {
+        if (showKobaltLibraryChosen)
+            showKobaltLibraryChosen(on);
+    };
     router.showDebug = [this]() { refreshDebugTab(); };
     systemPage.build(page, inputs, router);
 }
@@ -1199,8 +1199,6 @@ SettingsPanel::~SettingsPanel()
     delete restoreBookDialog;
     delete standbyDialog;
     delete automaticOpeningDialog;
-    delete standaloneOnDialog;
-    delete standaloneOffDialog;
     // The host owns these siblings. Deleting the active sheet also clears
     // any cached QPointer to it.
     delete sheet.data();
@@ -1900,35 +1898,6 @@ ui::ChoiceModal *SettingsPanel::automaticOpeningConfirmation()
             });
 }
 
-void SettingsPanel::confirmStandaloneMode(bool on)
-{
-    auto *dialog = standaloneModeConfirmation(on);
-    showConfirmation(dialog);
-    dialog->secondaryButton()->setFocus();
-}
-
-ui::ChoiceModal *SettingsPanel::standaloneModeConfirmation(bool on)
-{
-    const auto enableDescription = inputs.standaloneInDebug()
-            ? "settings.standalone_mode_kobo_warning"
-            : "settings.standalone_mode_on_description";
-    return confirmation(
-            on ? standaloneOnDialog : standaloneOffDialog,
-            on ? "settingsStandaloneModeOnConfirmation" : "settingsStandaloneModeOffConfirmation",
-            { strings::get(on ? enableDescription : "settings.standalone_mode_off_description"),
-              strings::get(on ? "settings.standalone_mode_on_title"
-                              : "settings.standalone_mode_off_title"),
-              {} },
-            { strings::get("common.cancel"), "settingsKeepStandaloneMode" },
-            { strings::get("settings.restart_now"), "settingsConfirmStandaloneMode" },
-            [this] { dismissStandaloneModeConfirmation(); },
-            [this, on] {
-                dismissStandaloneModeConfirmation();
-                if (standaloneModeChosen)
-                    standaloneModeChosen(on);
-            });
-}
-
 ui::ChoiceModal *SettingsPanel::standbyConfirmation()
 {
     return confirmation(
@@ -1950,7 +1919,6 @@ void SettingsPanel::dismissConfirmations()
     dismissRestore();
     dismissStandbyConfirmation();
     dismissAutomaticOpeningConfirmation();
-    dismissStandaloneModeConfirmation();
 }
 
 void SettingsPanel::dismissRestore()
@@ -1975,18 +1943,6 @@ void SettingsPanel::dismissAutomaticOpeningConfirmation()
         return;
     automaticOpeningDialog->hide();
     systemPage.focusAutomaticOpening();
-}
-
-void SettingsPanel::dismissStandaloneModeConfirmation()
-{
-    bool dismissed = false;
-    for (auto *dialog : { standaloneOnDialog.data(), standaloneOffDialog.data() })
-        if (dialog && !dialog->isHidden()) {
-            dialog->hide();
-            dismissed = true;
-        }
-    if (dismissed)
-        systemPage.focusStandaloneMode();
 }
 
 void SettingsPanel::dismissStandbyConfirmation()
@@ -2038,10 +1994,7 @@ void SettingsPanel::showDictionaries(bool visible)
 
 void SettingsPanel::refreshDebugTab()
 {
-    // Keep an existing Kobo user's way out of Standalone Mode without
-    // enabling the other debug features or writing a profile preference.
-    const auto draft = systemPage.draft();
-    const bool visible = draft.debug || (inputs.standaloneInDebug() && draft.standaloneMode);
+    const bool visible = systemPage.debugMode();
     auto *button = settingsTabButtons[int(SettingsPage::Debug)];
     if (button->isVisibleTo(this) == visible && button->isEnabled() == visible)
         return;

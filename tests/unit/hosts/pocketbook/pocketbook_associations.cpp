@@ -38,8 +38,8 @@ static void joinedPdfRow(const QTemporaryDir &directory)
     put(cfg, joined);
     if (defaultForEpub(cfg, firmware) || get(cfg) != joined)
         qFatal("Checking the default must not rewrite the associations");
-    const auto finish =
-            selectIntegration(false, false, [](bool) { return true; }, cfg, record, firmware);
+    const auto finish = selectIntegration(
+            { false, false }, { true, false }, [](bool) { return true; }, cfg, record, firmware);
     const bool librarySaved = finish == IntegrationResult::Saved && get(cfg) == expected;
     put(cfg, QByteArray(joined).replace("\n", "\r\n"));
     expected.replace("\n", "\r\n");
@@ -71,7 +71,8 @@ static void inkViewEntries(const QTemporaryDir &directory)
         R"({"schema":1,"phase":"installed","previous":{"epub":" kobalt.app","epub3":"old.app"}})");
     if (defaultForEpub(cfg, firmware)
         || selectIntegration(
-                   false, false, [](bool) { return true; }, cfg, record, firmware)
+                   { false, false }, { true, false }, [](bool) { return true; }, cfg, record,
+                   firmware)
                 != IntegrationResult::Saved
         || !defaultForEpub(cfg, firmware)
         || get(cfg)
@@ -185,7 +186,8 @@ int main()
     put(firmware, "epub:@EPUB:1:stock.app:ICON\nepub3:@EPUB:1:other.app:ICON\n");
     put(era, QByteArray(stock).replace(":1:eink-reader_with", ":1:kobalt.app,eink-reader_with"));
     if (selectIntegration(
-                false, false, [](bool) { return true; }, era, eraRecord, firmware)
+                { false, false }, { true, false }, [](bool) { return true; }, era, eraRecord,
+                firmware)
                 != IntegrationResult::Saved
         || !get(era).contains("epub3:@EPUB:1:kobalt.app,other.app:ICON")
         || !setDefaultForEpub(era, eraRecord, false, firmware)
@@ -218,26 +220,40 @@ int main()
         || get(history) != "invalid")
         qFatal("An unreadable restore record must be preserved");
 
-    QVector<bool> modeWrites;
-    auto saveMode = [&modeWrites](bool on) {
-        modeWrites.append(on);
+    QVector<bool> libraryWrites;
+    auto saveLibrary = [&libraryWrites](bool on) {
+        libraryWrites.append(on);
         return true;
     };
+    const IntegrationChoices onlyLibrary{ false, true }, onlyDefault{ true, false };
+    const IntegrationChoices both{ true, true }, neither{ false, false };
     if (selectIntegration(
-                true, false, [](bool) { return false; }, manual, history, firmware)
+                onlyLibrary, onlyDefault, [](bool) { return false; }, manual, history, firmware)
                 != IntegrationResult::PreferencesError
         || get(manual) != before)
         qFatal("A failed preference write must leave the EPUB defaults intact");
-    if (selectIntegration(true, false, saveMode, manual, history, firmware)
+    if (selectIntegration(onlyLibrary, onlyDefault, saveLibrary, manual, history, firmware)
                 != IntegrationResult::AssociationError
-        || modeWrites != QVector<bool>({ false, true }))
-        qFatal("A failed registration must restore Standalone Mode");
+        || libraryWrites != QVector<bool>({ false, true }))
+        qFatal("A failed registration must restore the Library setting");
     if (selectIntegration(
-                true, false, [](bool on) { return !on; }, manual, history, firmware)
+                onlyLibrary, onlyDefault, [](bool on) { return !on; }, manual, history, firmware)
         != IntegrationResult::RestoreError)
-        qFatal("Report a failure to restore Standalone Mode");
-    if (selectIntegration(false, true, saveMode, manual, history, firmware)
+        qFatal("Report a failure to restore the Library setting");
+    libraryWrites.clear();
+    if (selectIntegration(neither, onlyLibrary, saveLibrary, manual, history, firmware)
                 != IntegrationResult::Saved
-        || get(manual) != before)
-        qFatal("Entering Standalone Mode must preserve EPUB defaults");
+        || selectIntegration(onlyLibrary, neither, saveLibrary, manual, history, firmware)
+                != IntegrationResult::Saved
+        || get(manual) != before || get(history) != "invalid"
+        || libraryWrites != QVector<bool>({ true, false }))
+        qFatal("A Library-only change must leave the EPUB associations untouched");
+    libraryWrites.clear();
+    if (selectIntegration(neither, both, saveLibrary, era, eraRecord, firmware)
+                != IntegrationResult::Saved
+        || !defaultForEpub(era, firmware)
+        || selectIntegration(both, onlyLibrary, saveLibrary, era, eraRecord, firmware)
+                != IntegrationResult::Saved
+        || defaultForEpub(era, firmware) || libraryWrites != QVector<bool>({ true }))
+        qFatal("Turning off automatic opening must leave the Library visible");
 }

@@ -20,5 +20,5 @@ This document describes what Kobalt does on a device today: which builds exist, 
 | [Display refresh](reader/display.md) | Refresh policies, page animations and the time remaining format |
 | [Sleep, USB and power](reader/sleep.md) | Sleep screens, USB, power-off and power management |
 | [Progress sync](reader/sync.md) | KOSync accounts and sync |
-| [Library](reader/library.md) | The standalone Library |
+| [Library](reader/library.md) | Kobalt Library |
 | [Android standalone reader](reader/android.md) | Android behavior without Nickel |

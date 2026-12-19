@@ -43,7 +43,7 @@ QString ReaderCoordinator::usbPath(QString path)
     return path;
 }
 
-bool ReaderCoordinator::begin(const RetainOpening &retainOpening)
+bool ReaderCoordinator::begin(const RetainOpening &retainOpening, LibraryOpening opening)
 {
     QElapsedTimer openingStarted;
     openingStarted.start();
@@ -56,7 +56,7 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening)
     if (!bindings_.enabled() || kobalt::NativeLifecycle::suspended())
         return false;
     // Ignore another opening while this request owns the modal loading UI.
-    if (busy || run.reader || run.fallbackAlert)
+    if (!library.isNull() || busy || run.reader || run.fallbackAlert)
         return true;
     auto request = retainOpening();
     if (!request)
@@ -68,6 +68,7 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening)
     // One that finished is the kept book in run.session.
     cancelPreload();
     run.opening = std::move(request);
+    run.libraryOpening = std::move(opening);
     busy = true;
     watch();
     run.openingTimer = openingStarted;
@@ -426,13 +427,18 @@ void ReaderCoordinator::hideLoading()
 
 void ReaderCoordinator::cancelOpening()
 {
+    const auto cancelled = [this] {
+        status("cancelled");
+        if (run.libraryOpening.fromLibrary)
+            openLibrary();
+    };
     if (run.reader && busy) {
-        disposeForTransition([this] { status("cancelled"); });
+        disposeForTransition(cancelled);
         return;
     }
     release();
-    status("cancelled");
     run.openingDiagnostics.reset();
+    cancelled();
 }
 
 void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback state,
@@ -481,12 +487,14 @@ void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback stat
                 },
                 automatic ? 3000 : -1);
         if (run.fallbackAlert)
-            connect(run.fallbackAlert.data(), &QDialog::finished, this, [this, epoch] {
+            connect(run.fallbackAlert.data(), &QDialog::finished, this, [this, epoch](int result) {
                 if (epoch == generation) {
                     busy = false;
                     run.fallbackAlert.clear();
                     hideLoading();
                     authorization->end();
+                    if (result == QDialog::Rejected && run.libraryOpening.fromLibrary)
+                        openLibrary();
                 }
             });
     } else {

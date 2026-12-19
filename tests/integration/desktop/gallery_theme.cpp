@@ -263,6 +263,15 @@ void ScreenshotTests::activityHiddenEntry()
     QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-stats-activity-hidden-entry"));
 }
 
+static void koboIntegrationSettings(ReaderHostServices &services)
+{
+    services.integrations.automaticBookOpening = [] { return true; };
+    services.integrations.showKobaltLibrary = [] { return false; };
+    const auto accept = [](bool, std::function<void(bool)> done) { done(true); };
+    services.integrations.setAutomaticBookOpening = accept;
+    services.integrations.setShowKobaltLibrary = accept;
+}
+
 void ScreenshotTests::standbySettings_data()
 {
     screenshotVariants();
@@ -369,10 +378,7 @@ void ScreenshotTests::standbySettings()
             prior.sleep = { 2112840000, 37 };
             QTimer::singleShot(0, qApp, [reply, prior] { reply(true, prior); });
         };
-        services.integrations.automaticBookOpening = [] { return true; };
-        services.integrations.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) {
-            done(true);
-        };
+        koboIntegrationSettings(services);
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
@@ -621,13 +627,7 @@ void ScreenshotTests::automaticOpeningConfirmation()
 {
     QFETCH(int, preset);
     QFETCH(bool, dark);
-    // A Kobo host supplies the reader choice. The desktop app has none.
-    Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.integrations.automaticBookOpening = [] { return true; };
-        services.integrations.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) {
-            done(true);
-        };
-    });
+    Fixture fixture(dark, false, false, true, false, false, koboIntegrationSettings);
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -643,4 +643,10 @@ void ScreenshotTests::automaticOpeningConfirmation()
                     screenshotVariant(preset, dark) + "-settings-automatic-opening-confirmation"));
     QVERIFY(fixture.press("settingsKeepAutomaticBookOpening"));
     QTRY_VERIFY(!fixture.visible("settingsAutomaticBookOpeningConfirmation"));
+    QVERIFY(revealSettingsOption(fixture, "settingsShowKobaltLibrary"));
+    auto *library = qobject_cast<QCheckBox *>(fixture.widget("settingsShowKobaltLibrary"));
+    QVERIFY(library && library->isEnabled() && !library->isChecked());
+    QVERIFY(fixture.press("settingsShowKobaltLibrary"));
+    QTRY_VERIFY(library->isChecked() && library->isEnabled());
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-settings-library-visible"));
 }

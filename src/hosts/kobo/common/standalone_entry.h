@@ -19,23 +19,20 @@ SystemFonts systemFonts(const QString &nativeFamily);
 
 // Whether the firmware has the functions for Nickel's tab and view stack.
 bool supported();
-// Whether this start requested Standalone Mode on supported firmware.
+// The tab can be requested while Nickel's navigation bar is hidden.
 bool requested();
-// Whether the Kobalt tab is registered. Until then, Nickel's books can
-// still open in Kobalt.
+// Whether the Kobalt tab is registered.
 bool enabled();
-// The saved choice for the next start, in config.json.
+// Hiding the tab must not interrupt dictionary lookup in an open book.
+bool allowsLocalLookup();
+// The persisted choice in config.json.
 bool saved();
-// Saves the choice and restarts the device to apply it. For Nickel's Manage
-// Kobalt screen, where no book is open.
-bool save(bool on);
-// The same for an open reader: the write runs on a worker, and `done` gets the
-// result on the main thread after restart acceptance or the rollback attempt.
+// Save on the profile writer and apply successful changes on the GUI thread.
 void saveInBackground(bool on, std::function<void(bool)> done);
 void saveInBackgroundAt(const QString &path, bool on, std::function<void(bool)> done);
 // Loads Kobalt's interface fonts for the panel's logo; false while they cannot load.
 void setInterfaceFonts(std::function<bool()> load);
-// Watches for completed navigation bars when Standalone Mode is requested.
+// Watches for completed navigation bars when the Kobalt tab is requested.
 void watchNavigation(bool requested, std::function<void()> openLibrary);
 } // namespace standalone
 } // namespace kobalt

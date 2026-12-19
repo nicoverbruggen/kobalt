@@ -3,19 +3,14 @@
 #include "native_labels.h"
 #include "native_symbol.h"
 #include "standalone_entry.h"
-#ifndef Q_MOC_RUN
-#  include "reader_host_services.h"
-#endif
 #include "build_info.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include <QApplication>
 #include <QBoxLayout>
-#include <QGridLayout>
 #include <QCheckBox>
 #include <QCoreApplication>
-#include <QDialog>
 #include <QFontInfo>
 #include <QEvent>
 #include <QLabel>
@@ -64,23 +59,11 @@ struct SettingsApi
 #endif
     void (*enableBack)(QWidget *,
                        bool) = symbol<decltype(enableBack)>("_ZN8N3Dialog16enableBackButtonEb");
-    QDialog *(*confirmation)(QWidget *) = symbol<decltype(confirmation)>(
-            "_ZN25ConfirmationDialogFactory21getConfirmationDialogEP7QWidget");
-    void (*confirmationTitle)(QDialog *, const QString &) =
-            symbol<decltype(confirmationTitle)>("_ZN18ConfirmationDialog8setTitleERK7QString");
-    void (*confirmationText)(QDialog *, const QString &) =
-            symbol<decltype(confirmationText)>("_ZN18ConfirmationDialog7setTextERK7QString");
-    void (*acceptText)(QDialog *, const QString &) =
-            symbol<decltype(acceptText)>("_ZN18ConfirmationDialog19setAcceptButtonTextERK7QString");
-    void (*rejectText)(QDialog *, const QString &) =
-            symbol<decltype(rejectText)>("_ZN18ConfirmationDialog19setRejectButtonTextERK7QString");
 
     bool valid() const
     {
         return checkBox && paging && addWidget && setPage && nextPage && prevPage
-                && setGestureDelegate && dialog && setTitle && setLargeTitle && enableBack
-                && confirmation && confirmationTitle && confirmationText && acceptText
-                && rejectText;
+                && setGestureDelegate && dialog && setTitle && setLargeTitle && enableBack;
     }
 };
 
@@ -227,59 +210,6 @@ QLabel *heading(QWidget *parent, const QString &text, const ListLook &look)
     heading->setStyleSheet(look.headingFont);
     heading->setIndent(look.indent);
     return heading;
-}
-
-// What Standalone Mode changes, as a table with Off and On columns. Its
-// cells are plain labels, without the row padding of Nickel's settings.
-// Each value column has the width of Nickel's switch, so On lines up
-// under the switch's own On.
-QWidget *standaloneTable(QWidget *parent, const ListLook &look, int columnWidth)
-{
-    auto *table = new QWidget(parent);
-    table->setObjectName("kobaltStandaloneTable");
-    auto *grid = new QGridLayout(table);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(0);
-    grid->setVerticalSpacing(0);
-    // One black pixel, as Nickel's separators: a rule under every row and
-    // one before each value column.
-    const auto cell = [table, &look](const QString &text, int row, int column) {
-        auto *label = new QLabel(text, table);
-        label->setWordWrap(column == 0);
-        label->setStyleSheet(look.font
-                             + QString("font-style:%1;padding-top:6px;padding-bottom:6px;"
-                                       "border:0 solid black;border-bottom-width:1px;"
-                                       "border-left-width:%2px;")
-                                       .arg(row == 0 ? "italic" : "normal")
-                                       .arg(column == 0 ? 0 : 1));
-        label->setIndent(look.indent);
-        label->setAlignment((column == 0 ? Qt::AlignLeft : Qt::AlignHCenter) | Qt::AlignVCenter);
-        return label;
-    };
-    const auto yes = strings::get("native_ui.yes"), no = strings::get("native_ui.no");
-    grid->addWidget(cell(QString(), 0, 0), 0, 0);
-    grid->addWidget(cell(strings::get("native_ui.standalone_off"), 0, 1), 0, 1);
-    grid->addWidget(cell(strings::get("native_ui.standalone_on"), 0, 2), 0, 2);
-
-    const struct
-    {
-        const char *label;
-        bool off, on;
-    } rows[] = { { "native_ui.standalone_row_my_books", true, false },
-                 { "native_ui.standalone_row_progress", true, false },
-                 { "native_ui.standalone_row_activity", true, false } };
-
-    int line = 1;
-    for (const auto &row : rows) {
-        grid->addWidget(cell(strings::get(row.label), line, 0), line, 0);
-        grid->addWidget(cell(row.off ? yes : no, line, 1), line, 1);
-        grid->addWidget(cell(row.on ? yes : no, line, 2), line, 2);
-        ++line;
-    }
-    grid->setColumnStretch(0, 1);
-    grid->setColumnMinimumWidth(1, columnWidth);
-    grid->setColumnMinimumWidth(2, columnWidth);
-    return table;
 }
 
 // A label with its value on the right, as in Nickel's Device information.
@@ -490,56 +420,31 @@ public slots:
         screen = nullptr;
     }
 
-    void standaloneToggled(bool on)
-    {
-        // The switch shows the saved choice until the confirmation is accepted.
-        {
-            const qt::SignalBlocker blocked(standaloneSwitch);
-            standaloneSwitch->setChecked(!on);
-        }
-        const auto &api = settingsApi();
-        auto *dialog = api.confirmation(nullptr);
-        if (!dialog)
-            return;
-        api.confirmationTitle(dialog,
-                              strings::get(on ? "settings.standalone_mode_on_title"
-                                              : "settings.standalone_mode_off_title"));
-        api.confirmationText(dialog,
-                             strings::get(on ? "settings.standalone_mode_on_description"
-                                             : "settings.standalone_mode_off_description"));
-        api.acceptText(dialog, strings::get("settings.restart_now"));
-        api.rejectText(dialog, strings::get("common.cancel"));
-        dialog->setAttribute(Qt::WA_DeleteOnClose);
-        pendingStandalone = on;
-        connect(dialog, SIGNAL(accepted()), this, SLOT(applyStandalone()));
-        dialog->setModal(true);
-        dialog->show();
-    }
+    void libraryToggled(bool on) { save(librarySwitch, on, bindings.setShowKobaltLibrary); }
 
-    void applyStandalone()
-    {
-        // save() restarts the device when it succeeds.
-        if (!standalone::save(pendingStandalone) && pages)
-            pages->showError(true);
-    }
-
-    void automaticToggled(bool on)
-    {
-        if (bindings.setAutomaticOpening && bindings.setAutomaticOpening(on)) {
-            pages->showError(false);
-            return;
-        }
-        const qt::SignalBlocker blocked(automaticSwitch);
-        automaticSwitch->setChecked(!on);
-        pages->showError(true);
-    }
+    void automaticToggled(bool on) { save(automaticSwitch, on, bindings.setAutomaticOpening); }
 
 private:
     QPointer<QWidget> view, screen;
     KobaltSettingsBindings bindings;
-    QPointer<QCheckBox> standaloneSwitch, automaticSwitch;
+    QPointer<QCheckBox> librarySwitch, automaticSwitch;
     QPointer<SettingsPages> pages;
-    bool pendingStandalone = false;
+
+    void save(QPointer<QCheckBox> toggle, bool on,
+              const std::function<void(bool, std::function<void(bool)>)> &write)
+    {
+        toggle->setEnabled(false);
+        write(on, [toggle, page = pages, on](bool saved) {
+            if (!toggle || !page)
+                return;
+            if (!saved) {
+                const qt::SignalBlocker blocked(toggle);
+                toggle->setChecked(!on);
+            }
+            toggle->setEnabled(true);
+            page->showError(!saved);
+        });
+    }
 
     QWidget *settingsDialog() const
     {
@@ -561,13 +466,10 @@ private:
         pages = content;
 
         automaticSwitch = nativeCheckBox(content);
-        // Kobo opt-in lives in Debug. Keep a way out even with an empty Library.
-        const bool supported = standalone::supported();
-        const bool standaloneSaved = supported && bindings.standaloneMode();
-        const bool showStandalone =
-                standaloneSaved || (supported && readerBrand() == ReaderBrand::Tolino);
-        standaloneSwitch = showStandalone ? nativeCheckBox(content) : nullptr;
-        if (!automaticSwitch || (showStandalone && !standaloneSwitch)) {
+        const bool supported = standalone::supported() && bindings.showKobaltLibrary
+                && bindings.setShowKobaltLibrary;
+        librarySwitch = supported ? nativeCheckBox(content) : nullptr;
+        if (!automaticSwitch || !bindings.setAutomaticOpening || (supported && !librarySwitch)) {
             delete content;
             return nullptr;
         }
@@ -577,36 +479,21 @@ private:
         automaticSwitch->setObjectName("kobaltAutomaticOpening");
         automaticSwitch->setChecked(bindings.automaticOpening && bindings.automaticOpening());
         connect(automaticSwitch, SIGNAL(toggled(bool)), this, SLOT(automaticToggled(bool)));
-        auto *automaticRow = switchRow(content, strings::get("native_ui.open_books_in_kobalt"),
-                                       automaticSwitch, "kobaltAutomaticOpeningRow", look);
-        integration->addWidget(automaticRow);
-        // In Standalone Mode, Nickel opens every book itself.
-        if (standalone::enabled()) {
-            automaticRow->setEnabled(false);
-            auto *unavailable = label(
-                    content, strings::get("settings.automatic_book_opening_standalone"), look);
-            unavailable->setObjectName("kobaltAutomaticOpeningUnavailable");
-            unavailable->setEnabled(false);
-            content->addRow(unavailable);
-        }
-
-        if (showStandalone) {
-            auto *mode = content->addSection(
-                    heading(content, strings::get("settings.standalone_mode"), look));
-            standaloneSwitch->setObjectName("kobaltStandaloneMode");
-            standaloneSwitch->setChecked(standaloneSaved);
-            connect(standaloneSwitch, SIGNAL(toggled(bool)), this, SLOT(standaloneToggled(bool)));
-            mode->addWidget(switchRow(content, strings::get("settings.standalone_mode"),
-                                      standaloneSwitch, "kobaltStandaloneModeRow", look));
-            content->addRow(standaloneTable(content, look, standaloneSwitch->sizeHint().width()));
-            content->addRow(label(content, strings::get("native_ui.standalone_mode_note"), look));
+        integration->addWidget(switchRow(content, strings::get("native_ui.open_books_in_kobalt"),
+                                         automaticSwitch, "kobaltAutomaticOpeningRow", look));
+        if (librarySwitch) {
+            librarySwitch->setObjectName("kobaltShowLibrary");
+            librarySwitch->setChecked(bindings.showKobaltLibrary());
+            connect(librarySwitch, SIGNAL(toggled(bool)), this, SLOT(libraryToggled(bool)));
+            integration->addWidget(separator(content));
+            integration->addWidget(switchRow(content, strings::get("settings.show_kobalt_library"),
+                                             librarySwitch, "kobaltShowLibraryRow", look));
         }
 
         auto *about = content->addSection(heading(content, strings::get("library.about"), look));
         about->addWidget(valueRow(content, strings::get("debug.version"),
                                   QStringLiteral(KOBALT_VERSION), "kobaltVersionRow", look));
-        // The build number and commit share a row, so the screen fits on one
-        // page in Standalone Mode on firmware 4. * marks uncommitted changes.
+        // The build number and commit share a row. * marks uncommitted changes.
         QString commit = QString::fromLatin1(kobaltCommit);
         if (!commit.isEmpty() && KOBALT_COMMIT_MODIFIED)
             commit += QLatin1Char('*');

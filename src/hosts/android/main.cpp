@@ -109,10 +109,7 @@ public:
         connect(start, &standalone::StartScreen::exitRequested, this, &QWidget::close);
         connect(start, &standalone::StartScreen::bookRequested, this,
                 [this](const QString &key) { openLibraryBook(key); });
-        connect(start, &standalone::StartScreen::passageRequested, this,
-                [this](const QString &key, const QString &position) {
-                    openLibraryBook(key, position);
-                });
+        connect(start, &standalone::StartScreen::passageRequested, this, &Window::openLibraryBook);
         connect(start, &standalone::StartScreen::markUnreadRequested, this,
                 [this](const QString &key) {
                     const auto book = store.index().books.value(key);
@@ -455,7 +452,8 @@ private:
                 + ".epub";
     }
 
-    void openLibraryBook(const QString &key, const QString &position = {})
+    void openLibraryBook(const QString &key, const QString &position = {},
+                         const QString &fingerprint = {})
     {
         const auto book = store.index().books.value(key);
         if (book.key.isEmpty() || closing)
@@ -463,11 +461,11 @@ private:
         if (book.folder.isEmpty()) {
             android::supersedeBookRequest();
             libraryOpen.cancel();
-            openBook(key, { {}, position });
+            openBook(key, { {}, position, fingerprint });
             return;
         }
         // Library books are read in place; the reader opens a cached copy.
-        const auto request = libraryOpen.begin(key, position);
+        const auto request = libraryOpen.begin(key, position, fingerprint);
         showOpening(key);
         android::openLibraryBook(key, cachePath(key), book.size, book.modified, request);
     }
@@ -532,7 +530,7 @@ private:
         auto open = [this, path, key, restart, selection] {
             if (!closing && openingPath == path)
                 controller.open(path, pixels(), key, restart, selection.position,
-                                start->openingThumbnail());
+                                start->openingThumbnail(), selection.fingerprint);
         };
         // Replace an active request before its completion can dismiss this loader.
         if (controller.idle())

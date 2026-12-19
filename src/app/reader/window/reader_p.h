@@ -809,7 +809,7 @@ private:
     void showNavigationBarButtons();
     void openNavigationBarButtons();
     void applyAutomaticOpening(bool enabled);
-    void applyStandaloneMode(bool enabled);
+    void applyShowKobaltLibrary(bool enabled);
     void applySettings();
     void applyPreferences(const QJsonObject &next);
     void finishSettingsWrite(const QJsonObject &next, bool saved);

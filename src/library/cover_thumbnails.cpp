@@ -33,6 +33,15 @@ public:
             QFile file(book.second);
             bool missing = book.second.isEmpty() || !file.exists();
             if (!missing && file.open(QIODevice::ReadOnly)) {
+                const auto *provider = BookProviders::builtIn().resolve({ book.second });
+                if (provider && provider->preview) {
+                    const auto preview = provider->preview(file, book.second, size);
+                    missing = preview.result != BookPreview::Result::Ok
+                            || (book.first.startsWith("file-")
+                                && book.first.mid(5).toLatin1() != preview.fingerprint);
+                    done(book.first, missing ? QImage() : preview.cover, missing);
+                    continue;
+                }
                 Publication publication;
                 QString error;
                 if (publication.inspect(file, &error) && !publication.protectedBook()) {

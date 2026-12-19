@@ -25,11 +25,9 @@
 #include "lvtinydom.h"
 #include "mdfmt.h"
 
-#include <string.h>
+#include <string>
 
 #include <md4c-html.h>
-
-#define TEXT_PARSER_CHUNK_SIZE 16384
 
 bool DetectMarkdownFormat(LVStreamRef stream, const lString32& fileName) {
     // Check file extension
@@ -48,85 +46,88 @@ bool DetectMarkdownFormat(LVStreamRef stream, const lString32& fileName) {
     return res;
 }
 
-typedef struct cre_md4c_parse_data_tag
-{
-    lString8* htmlData;
-} cre_md4c_parse_data;
+namespace {
+// Blaze: keep a named fragment even in a one-document book. Shared locations,
+// highlights and chapter boundaries can then address its text like any other
+// reading section. Markdown documents have no host-provided image resources.
+class MarkdownWriter final : public ldomDocumentFragmentWriter {
+public:
+    explicit MarkdownWriter(ldomDocumentWriter *writer)
+        : ldomDocumentFragmentWriter(writer, cs32("body"), cs32("DocFragment"), lString32::empty_str) {}
 
-static void my_md4c_process_output(const MD_CHAR* chunk, MD_SIZE sz, void* userData) {
-    cre_md4c_parse_data* data = (cre_md4c_parse_data*)userData;
-    data->htmlData->append(chunk, sz);
+    void OnAttribute(const lChar32 *ns, const lChar32 *name, const lChar32 *value) override {
+        if (lStr_cmp(name, "src") != 0)
+            ldomDocumentFragmentWriter::OnAttribute(ns, name, value);
+    }
+};
+
+struct MarkdownOutput {
+    std::string html;
+    bool overflow = false;
+};
+
+void appendMarkup(const MD_CHAR *chunk, MD_SIZE size, void *context) {
+    auto &output = *static_cast<MarkdownOutput *>(context);
+    if (output.overflow || size > 2 * MARKDOWN_MAX_FILE_SIZE - output.html.size()) {
+        output.overflow = true;
+        return;
+    }
+    output.html.append(chunk, size);
 }
+} // namespace
 
-bool ImportMarkdownDocument(LVStreamRef stream, const lString32& fileName, ldomDocument* doc, LVDocViewCallback* progressCallback, CacheLoadingCallback* formatCallback) {
-    if (doc->openFromCache(formatCallback)) {
-        if (progressCallback) {
-            progressCallback->OnLoadFileEnd();
-        }
+bool ImportMarkdownDocument(LVStreamRef stream, const lString32 &fileName, ldomDocument *doc,
+                            LVDocViewCallback *progressCallback, CacheLoadingCallback *formatCallback) {
+    const auto length = stream->GetSize();
+    if (!length || length > MARKDOWN_MAX_FILE_SIZE)
+        return false;
+    if (doc->openFromCache(formatCallback))
         return true;
+
+    MarkdownOutput output;
+    output.html.reserve(length + 128);
+    output.html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/></head><body>";
+    {
+        std::string rawData(length, '\0');
+        lvsize_t count = 0;
+        stream->SetPos(0);
+        if (stream->Read(&rawData[0], length, &count) != LVERR_OK || count != length)
+            return false;
+        // Raw HTML must remain text. Only MD4C can introduce markup.
+        if (md_html(rawData.c_str(), rawData.length(), appendMarkup, &output,
+                    MD_DIALECT_GITHUB | MD_FLAG_NOHTML, MD_HTML_FLAG_XHTML | MD_HTML_FLAG_SKIP_UTF8_BOM)
+                || output.overflow)
+            return false;
     }
-    bool res = false;
-    // Read stream
-    lString8 rawData;
-    lString8 htmlData;
-    char buffer[TEXT_PARSER_CHUNK_SIZE];
-    lvsize_t bytesRead = 0;
-    stream->SetPos(0);
-    while (stream->Read(buffer, TEXT_PARSER_CHUNK_SIZE, &bytesRead) == LVERR_OK) {
-        rawData.append(buffer, bytesRead);
-        if (bytesRead < TEXT_PARSER_CHUNK_SIZE)
+    output.html += "</body></html>";
+    // The parser consumes the generated document before this buffer goes away.
+    LVStreamRef markup = LVCreateMemoryStream(&output.html[0], (int)output.html.size(), false, LVOM_READ);
+    if (markup.isNull())
+        return false;
+    ldomDocumentWriter writer(doc);
+    MarkdownWriter fragment(&writer);
+    fragment.setCodeBase(fileName, cs32("_doc_fragment_0"));
+    writer.OnStart(NULL);
+    writer.OnTagOpenNoAttr(U"", U"body");
+    LVHTMLParser parser(markup, &fragment);
+    parser.setProgressCallback(progressCallback);
+    bool parsed = parser.CheckFormat() && parser.Parse() && fragment.hasMetBaseTag();
+    writer.OnTagClose(U"", U"body");
+    writer.OnStop();
+    if (!parsed)
+        return false;
+    // LVExtractFilenameWithoutExtension keeps suffixes longer than six
+    // characters, which would leave ".markdown" in the book title.
+    lString32 title = LVExtractFilename(fileName);
+    for (int i = title.length() - 1; i > 0; --i) {
+        if (title[i] == U'.') {
+            title = title.substr(0, i);
             break;
+        }
     }
-    // Parse and convert to html
-    cre_md4c_parse_data parseData;
-    parseData.htmlData = &htmlData;
-    int parse_res = md_html(rawData.c_str(), rawData.length(), my_md4c_process_output, (void*)&parseData,
-                            MD_FLAG_COLLAPSEWHITESPACE | MD_DIALECT_GITHUB,
-                            MD_HTML_FLAG_XHTML);
-    rawData.clear();
-    if (0 != parse_res) {
-        // Parse failed
-        CRLog::error("MD4C: Failed to parse Markdown document!");
-        return res;
-    }
-    // Write document content to stream to parse them
-    lvsize_t result_len = htmlData.length();
-    lString32 title = LVExtractFilenameWithoutExtension(fileName);
-    lString8 gen_preamble = cs8(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-            "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\">"
-            "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>"
-    ) + UnicodeToUtf8(title) + cs8("</title></head><body>");
-    lString8 gen_tail = cs8("</body></html>");
-    lvsize_t dw;
-    LVStreamRef memStream = LVCreateMemoryStream();
-    res = !memStream.isNull();
-    if (res)
-        res = LVERR_OK == memStream->Write(gen_preamble.c_str(), gen_preamble.length(), &dw);
-    if (res)
-        res = dw == (lvsize_t)gen_preamble.length();
-    if (res) {
-        res = LVERR_OK == memStream->Write(htmlData.data(), result_len, &dw);
-    }
-    htmlData.clear();
-    if (res)
-        res = dw == result_len;
-    if (res)
-        res = LVERR_OK == memStream->Write(gen_tail.c_str(), gen_tail.length(), &dw);
-    if (res)
-        res = dw == (lvsize_t)gen_tail.length();
-    if (res) {
-        // Parse stream to document
-        ldomDocumentWriter writer(doc);
-        LVHTMLParser parser(memStream, &writer);
-        parser.setProgressCallback(progressCallback);
-        res = parser.CheckFormat() && parser.Parse();
-    }
-    if (res) {
-        doc->getProps()->setString(DOC_PROP_TITLE, title);
-        doc->buildTocFromHeadings();
-    }
-    return res;
+    doc->getProps()->setString(DOC_PROP_TITLE, title);
+    doc->buildTocFromHeadings();
+    return true;
 }
 
 #endif

@@ -49,10 +49,52 @@ int main(int argc, char **argv)
                     && registry.resolve({ "no-extension", "id", "application/x-kobo-epub+zip" })
                             == epub,
             "resolve EPUB by extension or media type");
-    require(!registry.resolve({ "title.md" }) && !registry.resolve({ path, {}, "application/pdf" })
+    require(!registry.resolve({ "title.txt" }) && !registry.resolve({ "title.mdown" })
+                    && !registry.resolve({ "title.mkd" })
+                    && !registry.resolve({ path, {}, "application/pdf" })
                     && !registry.resolve({ path, {}, {}, BookAccess::Native }),
             "unknown, different media type and native-only requests stay unsupported");
     require(!epub->open(request, nullptr, nullptr), "recognized but missing file fails to open");
+    const BookRequest note{ directory.filePath("note.MaRkDoWn") };
+    const auto *markdown = registry.resolve(note);
+    require(markdown && markdown->id == "markdown" && registry.resolve({ "note.MD" }) == markdown
+                    && registry.extensions().contains("markdown")
+                    && registry.extensions().contains("md")
+                    && !registry.resolve({ note.path, {}, "application/pdf" })
+                    && !registry.resolve({ note.path, {}, {}, BookAccess::Native }),
+            "Markdown must match only local files by suffix");
+    const auto save = [&](const QByteArray &text) {
+        QFile file(note.path);
+        require(file.open(QIODevice::WriteOnly) && file.write(text) == text.size(),
+                "write Markdown");
+    };
+    for (const auto &invalid : { QByteArray(), QByteArray(" \r\n"), QByteArray("a\0b", 3),
+                                 QByteArray("\xff\xfe"), QByteArray(10 * 1024 * 1024 + 1, 'a') }) {
+        save(invalid);
+        require(!markdown->open(note, nullptr, nullptr), "invalid Markdown was accepted");
+    }
+    save("\xef\xbb\xbf# Hi");
+    BookInspection inspected;
+    auto endpoint = markdown->open(note, &inspected, nullptr);
+    require(endpoint && endpoint->active() && !endpoint->port(), "open a short UTF-8 note");
+    auto access = std::make_shared<SourceLease>();
+    auto factory = endpoint->resources(access);
+    endpoint.reset();
+    auto noteResources = factory(inspected.publication.sizes(), {}, {});
+    require(noteResources && noteResources->format() == ResourceCache::Format::Markdown
+                    && noteResources->fresh()->format() == ResourceCache::Format::Markdown
+                    && noteResources->readBounded("note.MaRkDoWn", 4) == "# Hi"
+                    && !noteResources->contains("../other.md")
+                    && !noteResources->contains("https://example.org/image.png"),
+            "a Markdown provider supplies only its named document");
+    save("# Ho");
+    BookInspection changed;
+    require(markdown->open(note, &changed, nullptr)
+                    && changed.publication.fingerprint() != inspected.publication.fingerprint(),
+            "a same-length Markdown change kept the old cache key");
+    access->revoke();
+    require(noteResources->fresh()->readBounded("note.MaRkDoWn", 4).isEmpty(),
+            "a revoked Markdown source still returned its text");
     auto rejected = std::make_shared<std::atomic_bool>(false);
     for (bool compressed : { false, true }) {
         write(compressed);

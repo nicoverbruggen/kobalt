@@ -7,7 +7,6 @@
 #include "hosts/kobo/common/nickel_controller.h"
 #include <QApplication>
 #include <QCheckBox>
-#include <QDialog>
 #include <QLabel>
 #include <QPointer>
 #include <QStackedWidget>
@@ -15,6 +14,7 @@
 #include <QVBoxLayout>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 // Fake Nickel settings classes under the names and signatures that
 // kobalt_settings.cpp resolves. The executable exports them (ENABLE_EXPORTS).
@@ -41,8 +41,7 @@ void check(bool condition, const char *message)
 }
 
 QWidget *createdDialog = nullptr;
-QDialog *createdConfirmation = nullptr;
-QString largeTitle, confirmationTitle;
+QString largeTitle;
 bool backEnabled = false;
 } // namespace
 
@@ -169,40 +168,6 @@ N3Dialog *N3DialogFactory::getDialog(QWidget *content, bool paged)
     return dialog;
 }
 
-class ConfirmationDialog : public QDialog
-{
-public:
-    using QDialog::QDialog;
-    void setTitle(const QString &title);
-    void setText(const QString &text);
-    void setAcceptButtonText(const QString &text);
-    void setRejectButtonText(const QString &text);
-};
-
-void ConfirmationDialog::setTitle(const QString &title)
-{
-    confirmationTitle = title;
-}
-
-void ConfirmationDialog::setText(const QString &) { }
-
-void ConfirmationDialog::setAcceptButtonText(const QString &) { }
-
-void ConfirmationDialog::setRejectButtonText(const QString &) { }
-
-class ConfirmationDialogFactory
-{
-public:
-    static ConfirmationDialog *getConfirmationDialog(QWidget *parent);
-};
-
-ConfirmationDialog *ConfirmationDialogFactory::getConfirmationDialog(QWidget *parent)
-{
-    auto *dialog = new ConfirmationDialog(parent);
-    createdConfirmation = dialog;
-    return dialog;
-}
-
 // Nickel's settings rows signal tapped(bool).
 class RegularTouchLabelVPadded : public QLabel
 {
@@ -221,8 +186,7 @@ extern "C" void *nh_dlhook(void *, const char *, void *)
     return nullptr;
 }
 
-// Nickel's view stack functions, which Standalone Mode needs. Their presence
-// makes the firmware support the mode; this test never calls them.
+// The Library tab requires Nickel's view stack. The test only checks availability.
 class MainWindowController
 {
 public:
@@ -281,15 +245,27 @@ int main(int argc, char **argv)
     root.show();
 
     bool automatic = true, saveFails = false;
+    std::function<void(bool)> pending;
+    bool deferSave = true;
     kobalt::nickel::KobaltSettingsBindings bindings;
-    bool savedMode = false;
-    bindings.standaloneMode = [&savedMode] { return savedMode; };
+    bool showLibrary = false;
+    bindings.showKobaltLibrary = [&showLibrary] { return showLibrary; };
+    bindings.setShowKobaltLibrary = [&](bool on, std::function<void(bool)> done) {
+        pending = [&, on, done](bool saved) {
+            if (saved)
+                showLibrary = on;
+            done(saved);
+        };
+    };
     bindings.automaticOpening = [&automatic] { return automatic; };
-    bindings.setAutomaticOpening = [&automatic, &saveFails](bool on) {
-        if (saveFails)
-            return false;
-        automatic = on;
-        return true;
+    bindings.setAutomaticOpening = [&](bool on, std::function<void(bool)> done) {
+        if (deferSave) {
+            pending = std::move(done);
+            return;
+        }
+        if (!saveFails)
+            automatic = on;
+        done(!saveFails);
     };
     kobalt::nickel::installKobaltSettings(list, bindings);
     QWidget unsupported;
@@ -325,59 +301,76 @@ int main(int argc, char **argv)
           "the dialog keeps the Settings title");
     check(createdDialog && createdDialog->parentWidget() == &root,
           "the dialog lies over the Settings list");
-    auto *standalone =
-            createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltStandaloneMode") : nullptr;
+    auto *librarySwitch =
+            createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltShowLibrary") : nullptr;
     auto *opening = createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltAutomaticOpening")
                                   : nullptr;
-    check(createdDialog && !standalone
-                  && !createdDialog->findChild<QWidget *>("kobaltStandaloneTable"),
-          "Manage Kobalt does not offer a second opt-in on Kobo");
+    check(librarySwitch && !librarySwitch->isChecked() && librarySwitch->isEnabled(),
+          "Manage Kobalt offers the Library on Kobo");
     check(opening && opening->isChecked(), "Open books in Kobalt shows the saved choice");
 
     if (opening) {
         opening->setChecked(false);
-        check(!automatic, "Open books in Kobalt saves the choice");
+        check(pending && !opening->isEnabled() && librarySwitch && librarySwitch->isEnabled(),
+              "only the pending switch is disabled");
     }
     if (createdDialog)
         emit static_cast<N3Dialog *>(createdDialog)->backTapped();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    // A user with no books cannot reach the reader's Debug tab.
-    savedMode = true;
+    // Completing a save after Back must not access the old page.
+    deferSave = false;
+    automatic = false;
+    if (pending)
+        pending(true);
+    pending = {};
+    // Changing the visibility of the Library does not change automatic opening.
+    showLibrary = true;
     createdDialog = nullptr;
     emit about->tapped(true);
-    standalone =
-            createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltStandaloneMode") : nullptr;
-    check(standalone && standalone->isChecked(), "Kobo keeps a way to leave Standalone Mode");
-    if (standalone) {
-        standalone->click();
-        check(createdConfirmation
-                      && confirmationTitle
-                              == kobalt::strings::get("settings.standalone_mode_off_title"),
-              "Kobo asks before returning to integrated mode");
-        if (createdConfirmation)
-            createdConfirmation->reject();
-        check(standalone->isChecked(), "cancel keeps Standalone Mode on");
+    librarySwitch =
+            createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltShowLibrary") : nullptr;
+    check(librarySwitch && librarySwitch->isChecked(), "Kobo shows the saved Library choice");
+    opening = createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltAutomaticOpening")
+                            : nullptr;
+    check(opening && opening->isEnabled() && !opening->isChecked(),
+          "My Books keeps its saved default with the Library visible");
+    if (librarySwitch && opening) {
+        auto *error = createdDialog->findChild<QLabel *>("kobaltSettingsError");
+        librarySwitch->click();
+        check(pending && !librarySwitch->isEnabled() && !librarySwitch->isChecked()
+                      && opening->isEnabled() && !opening->isChecked(),
+              "hiding the Library leaves the default reader available");
+        if (pending)
+            pending(false);
+        check(librarySwitch->isEnabled() && librarySwitch->isChecked() && showLibrary && error
+                      && error->isVisible(),
+              "a failed save restores the Library switch and shows the error");
+        pending = {};
+        librarySwitch->click();
+        if (pending)
+            pending(true);
+        check(!showLibrary && !librarySwitch->isChecked() && librarySwitch->isEnabled()
+                      && !automatic && error && !error->isVisible(),
+              "retry hides the Library and clears the error");
     }
     if (createdDialog)
         emit static_cast<N3Dialog *>(createdDialog)->backTapped();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    createdConfirmation = nullptr;
-    savedMode = false;
+    pending = {};
     app.setProperty("tolino", true);
     createdDialog = nullptr;
     emit about->tapped(true);
-    standalone =
-            createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltStandaloneMode") : nullptr;
-    check(standalone && !standalone->isChecked(),
-          "Tolino keeps Standalone Mode and its saved choice");
-    if (standalone) {
-        standalone->setChecked(true);
-        check(createdConfirmation, "Standalone Mode asks before it changes");
-        check(confirmationTitle == kobalt::strings::get("settings.standalone_mode_on_title"),
-              "the question names the change");
-        check(!standalone->isChecked(), "the switch keeps the saved choice while it asks");
-        if (createdConfirmation)
-            createdConfirmation->reject();
+    librarySwitch =
+            createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltShowLibrary") : nullptr;
+    check(librarySwitch && !librarySwitch->isChecked(), "Tolino shows the saved Library choice");
+    if (librarySwitch) {
+        librarySwitch->click();
+        check(pending && librarySwitch->isChecked() && !librarySwitch->isEnabled(),
+              "the Library switch shows the requested state during a save");
+        if (pending)
+            pending(true);
+        check(showLibrary && librarySwitch->isChecked() && librarySwitch->isEnabled() && !automatic,
+              "Tolino shows the Library without changing automatic opening");
     }
 
     QPointer<QWidget> shown = createdDialog;
@@ -402,16 +395,20 @@ int main(int argc, char **argv)
         check(createdDialog, "Manage Kobalt reopens after a size change");
         if (!createdDialog)
             return EXIT_FAILURE;
-        auto *table = createdDialog->findChild<QWidget *>("kobaltStandaloneTable");
+        auto *library = createdDialog->findChild<QCheckBox *>("kobaltShowLibrary");
         auto *dialog = static_cast<N3Dialog *>(createdDialog);
         auto *pager = dialog->findChild<PagingContainer *>();
         auto *qt = createdDialog->findChild<QWidget *>("kobaltQtRow");
         auto *content = createdDialog->findChild<QWidget *>("kobaltSettingsContent");
         auto *toggle = createdDialog->findChild<QCheckBox *>("kobaltAutomaticOpening");
         auto *error = createdDialog->findChild<QLabel *>("kobaltSettingsError");
-        if (!table || !pager || !qt || !content || !toggle || !error)
+        if (!library || !pager || !qt || !content || !toggle || !error)
             return EXIT_FAILURE;
-        check(toggle->isVisible() && dialog->page == 1, "the first page shows the switch");
+        check(library->isChecked(), "reopening the page restores the saved Library choice");
+        check(toggle->isVisible() && library->isVisible() && dialog->page == 1,
+              "the first page shows both switches");
+        check(toggle->mapTo(content, QPoint()).y() < library->mapTo(content, QPoint()).y(),
+              "the Library switch follows the default reader");
         check(dialog->pages == pager->count() && pager->gestureDelegate == dialog,
               "the dialog knows the page count and accepts swipes");
         for (auto *box : content->findChildren<QCheckBox *>()) {
@@ -425,20 +422,19 @@ int main(int argc, char **argv)
             check(error->isVisible() && !toggle->isChecked(), "a failed save shows the error");
             saveFails = false;
             toggle->click();
-            check(!error->isVisible() && toggle->isChecked(), "a successful retry hides the error");
+            check(!error->isVisible() && toggle->isChecked() && automatic,
+                  "a successful retry saves the choice and hides the error");
         }
-        bool sawTable = false;
 
         const auto labels = content->findChildren<QLabel *>();
         for (int page = 1; page <= pager->count(); ++page) {
             if (page > 1)
                 emit dialog->nextPage();
             check(dialog->page == page, "the dialog numbers each page from one");
-            sawTable |= table->isVisible();
             for (auto *cell : labels) {
                 if (!cell->isVisible() || cell->text().isEmpty())
                     continue;
-                if (table->isAncestorOf(cell) || cell->inherits("RegularLabelVPadded"))
+                if (cell->inherits("RegularLabelVPadded"))
                     check(cell->font().pixelSize() == about->font().pixelSize(),
                           "text matches Nickel's Settings row");
                 const int needed = cell->wordWrap() ? cell->heightForWidth(cell->width())
@@ -449,7 +445,7 @@ int main(int argc, char **argv)
                 check(content->rect().contains(bounds), "each label is inside the page");
             }
         }
-        check(sawTable && qt->isVisible(), "table and version information are reachable");
+        check(qt->isVisible(), "version information is reachable");
         emit dialog->prevPage();
         check(dialog->page == dialog->pages - 1, "Back one page updates the count");
         emit dialog->goToPage(1);

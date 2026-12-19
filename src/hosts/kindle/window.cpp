@@ -259,7 +259,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     connect(device.get(), &Device::initializedChanged, this, [this] {
         if (device->initialized() && !pendingOpen.isEmpty()) {
             const auto path = pendingOpen;
-            openBook(path, std::exchange(pendingPosition, {}));
+            openBook(path, std::exchange(pendingPosition, {}),
+                     std::exchange(pendingFingerprint, {}));
         }
         if (device->initialized()) {
             platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
@@ -411,13 +412,14 @@ void Window::resizeEvent(QResizeEvent *event)
     updateSleepView();
 }
 
-void Window::openBook(const QString &path, const QString &position)
+void Window::openBook(const QString &path, const QString &position, const QString &fingerprint)
 {
     if (closing || !controller.idle())
         return;
     if (!device->initialized()) {
         pendingOpen = path;
         pendingPosition = position;
+        pendingFingerprint = fingerprint;
         start->showOpening(QFileInfo(path).absoluteFilePath());
         return;
     }
@@ -440,7 +442,7 @@ void Window::openBook(const QString &path, const QString &position)
         if (showCover && !thumbnail.isNull())
             start->setCover(thumbnail);
     }
-    controller.open(absolute, readerPixels(), {}, false, position, thumbnail);
+    controller.open(absolute, readerPixels(), {}, false, position, thumbnail, fingerprint);
 }
 
 void Window::closeBook()
@@ -448,6 +450,7 @@ void Window::closeBook()
     if (!pendingOpen.isEmpty()) {
         pendingOpen.clear();
         pendingPosition.clear();
+        pendingFingerprint.clear();
         start->showLibrary();
     }
     controller.close();

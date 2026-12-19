@@ -3,6 +3,9 @@
 #include "native_cover_cache.h"
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QVariant>
 #include <QVector>
 
 namespace kobalt::nickel {

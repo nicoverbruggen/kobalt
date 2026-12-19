@@ -35,7 +35,8 @@ class Window final : public QWidget
 public:
     Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString libraryRoot);
     ~Window() override;
-    void openBook(const QString &path, const QString &position = {});
+    void openBook(const QString &path, const QString &position = {},
+                  const QString &fingerprint = {});
     void closeBook();
 
     ReaderWindow *readerWindow() const { return controller.window(); }
@@ -71,7 +72,7 @@ private:
     QPointer<QStackedWidget> stack;
     standalone::ReaderController controller;
     library::Store store;
-    QString openedKey, libraryRoot, pendingOpen, pendingPosition;
+    QString openedKey, libraryRoot, pendingOpen, pendingPosition, pendingFingerprint;
     standalone::StartScreen *start;
     standalone::WidgetCanvas *canvas;
     QLabel *sleepView, *retirementView;

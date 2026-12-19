@@ -103,149 +103,68 @@ void ReaderLifecycleTests::settingsTeardownReleasesConfirmation()
     QVERIFY2(!dialog, "The detached confirmation still refers to the deleted Settings panel");
 }
 
-void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
+// Changing Library visibility leaves the default reader alone.
+void ReaderLifecycleTests::settingsKobaltLibraryVisibility()
 {
     {
         QWidget window;
         reader::SettingsPanel settings(&window, {});
         settings.settingsTabButtons[int(reader::SettingsPage::System)]->click();
-        QVERIFY2(!settings.findChild<QCheckBox *>("settingsStandaloneMode"),
-                 "A host without Standalone Mode still showed its row");
+        QVERIFY2(!settings.findChild<QCheckBox *>("settingsShowKobaltLibrary"),
+                 "A host without a Library switch still showed its row");
     }
     QWidget window;
     reader::SettingsPanelInputs inputs;
     inputs.automaticBookOpeningSupported = true;
-    inputs.standaloneModeSupported = true;
-    inputs.brand = ReaderBrand::Tolino;
-    window.resize(720, 1440);
-    auto settings = std::make_unique<reader::SettingsPanel>(&window, inputs);
-    window.show();
-    settings->settingsTabButtons[int(reader::SettingsPage::System)]->click();
-    QList<bool> chosen;
-    settings->standaloneModeChosen = [&](bool on) { chosen.append(on); };
-    auto *mode = settings->findChild<QCheckBox *>("settingsStandaloneMode");
-    QVERIFY(mode && mode->isEnabled() && !mode->isChecked());
-    // It has its own Experimental section, right above Developer.
-    auto *rows = mode->parentWidget()->layout();
-    auto *experimental = settings->findChild<QWidget *>("settingsSystemExperimentalHeading");
-    auto *developer = settings->findChild<QWidget *>("settingsSystemDeveloperHeading");
-    QVERIFY(experimental && developer);
-    QCOMPARE(rows->indexOf(mode), rows->indexOf(experimental) + 1);
-    QCOMPARE(rows->indexOf(developer), rows->indexOf(mode) + 1);
-    auto *automatic = settings->findChild<QCheckBox *>("settingsAutomaticBookOpening");
-    QVERIFY(automatic && automatic->isEnabled());
+    inputs.showKobaltLibrarySupported = true;
+    for (auto brand : { ReaderBrand::Tolino, ReaderBrand::PocketBook }) {
+        inputs.brand = brand;
+        reader::SettingsPanel settings(&window, inputs);
+        settings.settingsTabButtons[int(reader::SettingsPage::System)]->click();
+        auto *library = settings.findChild<QCheckBox *>("settingsShowKobaltLibrary");
+        auto *defaultReader = settings.findChild<QCheckBox *>("settingsAutomaticBookOpening");
+        auto *visibility = settings.findChild<QWidget *>("settingsSystemVisibilityHeading");
+        QVERIFY(library && library->isEnabled() && !library->isChecked());
+        QVERIFY(defaultReader && defaultReader->isEnabled() && visibility);
+        auto *rows = library->parentWidget()->layout();
+        QCOMPARE(rows->indexOf(library), rows->indexOf(defaultReader) + 1);
+        QCOMPARE(rows->indexOf(visibility), rows->indexOf(library) + 1);
 
-    // Turning it on asks first, because saving it restarts the device.
-    mode->click();
-    QVERIFY2(!mode->isChecked(), "The row changed before the confirmation");
-    QPointer<QWidget> on = window.findChild<QWidget *>("settingsStandaloneModeOnConfirmation");
-    QVERIFY(on && on->isVisible());
-    QCOMPARE(on->findChild<QLabel *>("modalDescription")->text(),
-             strings::get("settings.standalone_mode_on_description"));
-    on->findChild<QPushButton *>("settingsKeepStandaloneMode")->click();
-    QVERIFY(!on->isVisible() && !mode->isChecked() && chosen.isEmpty());
-    mode->click();
-    on->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
-    QCOMPARE(chosen, QList<bool>{ true });
-
-    // Turning it off asks too.
-    mode->setChecked(true);
-    mode->click();
-    QVERIFY2(mode->isChecked(), "The row changed before the confirmation");
-    QPointer<QWidget> off = window.findChild<QWidget *>("settingsStandaloneModeOffConfirmation");
-    QVERIFY(off && off->isVisible());
-    off->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
-    QCOMPARE(chosen, (QList<bool>{ true, false }));
-
-    // The restart prompts belong to the window and outlive a hidden panel.
-    for (bool enabled : { false, true }) {
-        settings->show();
-        settings->settingsTabButtons[int(reader::SettingsPage::System)]->click();
-        mode->setChecked(enabled);
-        mode->click();
-        const auto prompt = enabled ? off : on;
-        QVERIFY(prompt && prompt->isVisible());
-        settings->hide();
-        QVERIFY(prompt && prompt->isHidden());
-        QCOMPARE(mode->isChecked(), enabled);
-        QCOMPARE(chosen, (QList<bool>{ true, false }));
+        QList<bool> changes;
+        settings.showKobaltLibraryChosen = [&](bool visible) { changes.append(visible); };
+        for (bool enabled : { false, true }) {
+            settings.systemPage.setAutomaticOpening(enabled);
+            library->click();
+            QVERIFY(library->isChecked() && defaultReader->isEnabled());
+            QCOMPARE(defaultReader->isChecked(), enabled);
+            library->click();
+            QVERIFY(!library->isChecked() && defaultReader->isEnabled());
+            QCOMPARE(defaultReader->isChecked(), enabled);
+        }
+        QCOMPARE(changes, (QList<bool>{ true, false, true, false }));
     }
 
-    // A settings rebuild keeps the window that parents both confirmations.
-    settings.reset();
-    QVERIFY(!on);
-    QVERIFY(!off);
-
-    // In Standalone Mode, Nickel always opens its own books.
-    QWidget activeWindow;
-    inputs.standaloneModeActive = true;
-    reader::SettingsPanel active(&activeWindow, inputs);
-    active.settingsTabButtons[int(reader::SettingsPage::System)]->click();
-    auto *disabled = active.findChild<QCheckBox *>("settingsAutomaticBookOpening");
-    QVERIFY2(disabled && !disabled->isEnabled(),
-             "Open books automatically stayed available in Standalone Mode");
-
-    // On Kobo an opt-in requires Debug. Opening System must not reveal it.
-    inputs.brand = ReaderBrand::Kobo;
-    inputs.standaloneModeActive = false;
-    QWidget freshWindow;
-    freshWindow.resize(758, 1024);
-    reader::SettingsPanel fresh(&freshWindow, inputs);
-    freshWindow.show();
-    QList<bool> confirmed;
-    fresh.standaloneModeChosen = [&](bool on) { confirmed.append(on); };
-    const auto debugIndex = int(reader::SettingsPage::Debug);
-    auto *debug = fresh.settingsTabButtons[debugIndex];
-    fresh.settingsTabButtons[int(reader::SettingsPage::System)]->click();
-    QVERIFY(debug->isHidden() && !debug->isEnabled());
-    QVERIFY(!fresh.findChild<QCheckBox *>("settingsStandaloneMode"));
-    QVERIFY(!fresh.findChild<QWidget *>("settingsSystemExperimentalHeading"));
-    auto *optIn = fresh.findChild<QCheckBox *>("settingsDebugMode");
-    QVERIFY(optIn);
-    optIn->click();
-    QVERIFY(!debug->isHidden() && debug->isEnabled());
-    debug->click();
-    auto *debugPage = fresh.findChild<QWidget *>("settingsDebugOptions");
-    QVERIFY(debugPage && debugPage->findChild<QWidget *>("settingsSystemExperimentalHeading"));
-    auto *opt = debugPage->findChild<QCheckBox *>("settingsStandaloneMode");
-    QVERIFY(opt && !opt->isChecked());
-    opt->click();
-    auto *ask = freshWindow.findChild<QWidget *>("settingsStandaloneModeOnConfirmation");
-    QVERIFY(ask && ask->isVisible() && !opt->isChecked());
-    auto *warning = ask->findChild<QLabel *>("modalDescription");
-    QVERIFY(warning && warning->isVisible());
-    QCOMPARE(warning->text(), strings::get("settings.standalone_mode_kobo_warning"));
-    QVERIFY(warning->text().startsWith("This experimental feature"));
-    QVERIFY(warning->text().contains("Android"));
-    QVERIFY(warning->text().contains("future release"));
-    auto *card = ask->findChild<QWidget *>("modalCard");
-    QVERIFY(card && ask->rect().contains(card->geometry()));
-    freshWindow.resize(1024, 758);
-    QTRY_COMPARE(ask->size(), freshWindow.size());
-    QVERIFY(ask->rect().contains(card->geometry()));
-    QVERIFY(ask->findChild<QPushButton *>("settingsKeepStandaloneMode")->isVisible());
-    QVERIFY(ask->findChild<QPushButton *>("settingsConfirmStandaloneMode")->isVisible());
-    QVERIFY(confirmed.isEmpty());
-    ask->findChild<QPushButton *>("settingsKeepStandaloneMode")->click();
-    QVERIFY(confirmed.isEmpty() && !opt->isChecked());
-    opt->click();
-    ask->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
-    QCOMPARE(confirmed, QList<bool>{ true });
-    fresh.settingsTabButtons[int(reader::SettingsPage::System)]->click();
-    optIn->click();
-    QVERIFY(debug->isHidden() && !debug->isEnabled());
-
-    // A saved choice also works when Debug is the first page opened, before
-    // the tab has registered or the System controls have been constructed.
-    QList<bool> restart;
+    // Existing Kobo profiles keep the tab without exposing Debug.
+    bool useKobalt = false, showLibrary = true;
+    std::function<void(bool)> finishSave;
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
         services.hardware.brand = ReaderBrand::Kobo;
-        services.integrations.standaloneMode = [] { return true; };
-        services.integrations.setStandaloneMode = [&](bool on, std::function<void(bool)> done) {
-            restart.append(on);
-            done(false);
+        services.integrations.showNativeReaderOptions = true;
+        services.integrations.automaticBookOpening = [&] { return useKobalt; };
+        services.integrations.setAutomaticBookOpening = [&](bool on,
+                                                            std::function<void(bool)> done) {
+            useKobalt = on;
+            done(true);
+        };
+        services.integrations.showKobaltLibrary = [&] { return showLibrary; };
+        services.integrations.setShowKobaltLibrary = [&](bool on, std::function<void(bool)> done) {
+            finishSave = [&, on, done](bool saved) {
+                if (saved)
+                    showLibrary = on;
+                done(saved);
+            };
         };
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -254,23 +173,37 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     QTRY_VERIFY(!host.session()->busy());
     auto *upgrade = dynamic_cast<reader::SettingsPanel *>(openSettings(host));
     QVERIFY(upgrade);
-    auto *upgradeDebug = upgrade->settingsTabButtons[debugIndex];
-    QVERIFY(upgradeDebug->isEnabled() && !upgradeDebug->isHidden());
+    auto *upgradeDebug = upgrade->settingsTabButtons[int(reader::SettingsPage::Debug)];
+    QVERIFY(upgradeDebug->isHidden() && !upgradeDebug->isEnabled());
     QVERIFY(!upgrade->systemPage.debugMode());
-    upgradeDebug->click();
-    auto *existing = upgrade->findChild<QCheckBox *>("settingsStandaloneMode");
-    QVERIFY(existing && existing->isChecked());
-    QVERIFY(!upgrade->findChild<QCheckBox *>("settingsDebugMode"));
-    existing->click();
-    auto *stop = host.window()->findChild<QWidget *>("settingsStandaloneModeOffConfirmation");
-    QVERIFY(stop && existing->isChecked());
-    QCOMPARE(stop->findChild<QLabel *>("modalDescription")->text(),
-             strings::get("settings.standalone_mode_off_description"));
-    stop->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
-    QCOMPARE(restart, QList<bool>{ false });
     upgrade->settingsTabButtons[int(reader::SettingsPage::System)]->click();
-    QCOMPARE(upgrade->findChildren<QCheckBox *>("settingsStandaloneMode").size(), 1);
-    QVERIFY(existing->isChecked() && upgradeDebug->isEnabled());
+    auto *existing = upgrade->findChild<QCheckBox *>("settingsShowKobaltLibrary");
+    auto *opening = upgrade->findChild<QCheckBox *>("settingsAutomaticBookOpening");
+    QVERIFY(existing && existing->isChecked());
+    QVERIFY(opening && opening->isEnabled() && !opening->isChecked());
+    opening->click();
+    QVERIFY(useKobalt && opening->isChecked() && existing->isChecked());
+    existing->click();
+    QVERIFY(finishSave && !existing->isEnabled() && !existing->isChecked());
+    QVERIFY(opening->isEnabled() && opening->isChecked());
+    finishSave(false);
+    QVERIFY(existing->isEnabled() && existing->isChecked() && showLibrary);
+
+    // Retry and switch back without leaving the page.
+    for (bool visible : { false, true }) {
+        finishSave = {};
+        existing->click();
+        QVERIFY(finishSave && !existing->isEnabled());
+        QCOMPARE(existing->isChecked(), visible);
+        finishSave(true);
+        QVERIFY(existing->isEnabled());
+        QCOMPARE(existing->isChecked(), visible);
+        QCOMPARE(showLibrary, visible);
+    }
+    upgrade->settingsTabButtons[int(reader::SettingsPage::System)]->click();
+    QCOMPARE(upgrade->findChildren<QCheckBox *>("settingsShowKobaltLibrary").size(), 1);
+    QVERIFY(opening->isEnabled() && opening->isChecked() && useKobalt);
+    QVERIFY(upgradeDebug->isHidden() && !upgradeDebug->isEnabled());
 }
 
 void ReaderLifecycleTests::settingsChoiceSheetReusesRows()
@@ -835,10 +768,10 @@ void ReaderLifecycleTests::settingsPageBindings()
     };
     QCOMPARE(globals, expectedSystem);
     reader::SystemPage::Draft unsupported;
-    unsupported.automaticOpening = unsupported.standaloneMode = true;
+    unsupported.automaticOpening = unsupported.showKobaltLibrary = true;
     unsupported.loadPreferences(globals, { false, false });
     QVERIFY(!unsupported.wifiPowerSaver && !unsupported.disableStandby);
-    QVERIFY(unsupported.automaticOpening && unsupported.standaloneMode);
+    QVERIFY(unsupported.automaticOpening && unsupported.showKobaltLibrary);
     unsupported.applyToPreferences(globals, { false, false });
     QCOMPARE(globals, expectedSystem);
     QCOMPARE(panel.pageIsBuilt(SettingsPage::System), otherPagesPrepared);

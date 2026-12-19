@@ -264,14 +264,11 @@ struct ReaderIntegrations
     // together; a successful write affects future book openings.
     std::function<bool()> automaticBookOpening;
     std::function<void(bool, std::function<void(bool)>)> setAutomaticBookOpening;
-    // Optional Kobo Standalone Mode. standaloneModeActive tells whether this
-    // start runs in it; standaloneMode reports the saved choice. Both
-    // callbacks are supplied together. setStandaloneMode saves off the main
-    // thread and reports on it whether the choice was saved; a saved choice
-    // restarts the device, because the mode applies from the next start.
-    bool standaloneModeActive = false;
-    std::function<bool()> standaloneMode;
-    std::function<void(bool, std::function<void(bool)>)> setStandaloneMode;
+    // Optional Library entry in the host UI, independent of automatic opening.
+    // Both callbacks are supplied together. The setter saves in the background
+    // and reports the result on the main thread.
+    std::function<bool()> showKobaltLibrary;
+    std::function<void(bool, std::function<void(bool)>)> setShowKobaltLibrary;
     std::function<std::unique_ptr<DictionaryService>()> dictionary;
     KeyboardFactory keyboard;
     // Optional on hosts whose operating system already supplies connectivity.
@@ -307,7 +304,7 @@ struct ReaderHostServices
     bool complete() const
     {
         return bool(integrations.automaticBookOpening) == bool(integrations.setAutomaticBookOpening)
-                && bool(integrations.standaloneMode) == bool(integrations.setStandaloneMode)
+                && bool(integrations.showKobaltLibrary) == bool(integrations.setShowKobaltLibrary)
                 && lifecycle.clock && hardware.battery && hardware.pageButtons
                 && hardware.reverseLandscapeButtons && hardware.pageButtonDirection
                 && display.fontFamilies && display.uiFont && lifecycle.suspended

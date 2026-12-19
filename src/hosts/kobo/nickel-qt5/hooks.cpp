@@ -254,7 +254,7 @@ static nh_hook readerHooks[] = {
       .sym_new = "kobalt_connect_wireless_silently",
       .lib = "libnickel.so.1.0.0",
       .out = nh_symoutptr(kobalt::nativeConnectWirelessSilently),
-      .desc = "Keep Nickel's background connections off for the Wi-Fi power saver and Standalone Mode",
+      .desc = "Keep Nickel's background connections off for the Wi-Fi power saver and Kobalt Library",
       .optional = true },
 #ifndef KOBALT_READER_HARDWARE
     { .sym = "_ZN11ReadingViewC1EP7QWidget",

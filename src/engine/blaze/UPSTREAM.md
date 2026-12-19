@@ -1407,6 +1407,16 @@ When the build is done, the reader switches to the whole book on a page turn, at
 
 ## Changes for Kobalt's reader
 
+### A named Markdown document
+
+**Summary:** A provider can select the Markdown importer explicitly for a validated UTF-8 stream. A short note can then have a heading even when the text detector would reject it.
+
+The importer uses MD4C with the GitHub dialect. It treats raw HTML as text and discards image sources. Only the original document is available to the reader. A single named `DocFragment` gives headings, bookmarks and highlights the same source positions as other reading sections. The title goes directly into the document properties so a filename cannot introduce markup. The importer bounds the input and generated HTML and rejects short reads.
+
+**Code:** [lvdocview.cpp](crengine/src/lvdocview.cpp), [mdfmt.cpp](crengine/src/mdfmt.cpp) and [document_cache.cpp](../../../tests/unit/engine/document_cache.cpp).
+
+**Upstream:** The inherited importer uses the text detector and passes the generated HTML to the document writer directly.
+
 These changes serve Kobalt's reader on slow single-core devices. They add host interfaces that KOReader does not use. They are listed so that a maintainer who reads the diff knows what they are. [How Blaze opens a book in parts](#how-blaze-opens-a-book-in-parts) explains how they work together.
 
 ### Reader line spacing and floats

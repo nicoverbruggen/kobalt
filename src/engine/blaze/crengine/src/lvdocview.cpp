@@ -4613,7 +4613,8 @@ void LVDocView::createDefaultDocument(lString32 title, lString32 message) {
 // Blaze: `epubContainer` is an archive that is already open. When it is set, the
 // stream is not tested for PDB or EPUB, and the container goes to
 // ImportEpubDocument().
-bool LVDocView::LoadDocument(LVStreamRef stream, bool metadataOnly, LVContainerRef epubContainer) {
+bool LVDocView::LoadDocument(LVStreamRef stream, bool metadataOnly, LVContainerRef epubContainer,
+                             doc_format_t format) {
 
 
 	m_swapDone = false;
@@ -4644,6 +4645,33 @@ bool LVDocView::LoadDocument(LVStreamRef stream, bool metadataOnly, LVContainerR
 		clearImageCache();
 		m_filesize = stream->GetSize();
 		m_stream = stream;
+
+#if (USE_MD4C == 1)
+        // Blaze: a provider already validated this named stream. Even very
+        // short Markdown notes should use MD4C, never the text fallback.
+        if (format == doc_format_md ||
+                (epubContainer.isNull() && DetectMarkdownFormat(m_stream, stream->GetName()))) {
+            createEmptyDocument();
+            m_doc->setProps(m_doc_props);
+            setRenderProps(0, 0);
+            setDocFormat(doc_format_md);
+            if (m_callback)
+                m_callback->OnLoadFileFormatDetected(doc_format_md);
+            updateDocStyleSheet();
+            if (!ImportMarkdownDocument(m_stream, stream->GetName(), m_doc, m_callback, this)) {
+                setDocFormat(doc_format_none);
+                createDefaultDocument(cs32("ERROR: Error reading Markdown format"), cs32("Cannot open document"));
+                if (m_callback)
+                    m_callback->OnLoadFileError(cs32("Error reading Markdown document"));
+                return false;
+            }
+            setRenderProps(0, 0);
+            REQUEST_RENDER("loadDocument")
+            if (m_callback)
+                m_callback->OnLoadFileEnd();
+            return true;
+        }
+#endif
 
 #if (USE_ZLIB==1)
 
@@ -4878,37 +4906,6 @@ bool LVDocView::LoadDocument(LVStreamRef stream, bool metadataOnly, LVContainerR
                     m_doc->dumpStatistics();
                 }
                 m_arc = m_doc->getContainer();
-                return true;
-            }
-        }
-#endif
-
-#if (USE_MD4C == 1)
-        if (DetectMarkdownFormat(m_stream, stream->GetName())) {
-            CRLog::info("Markdown format detected");
-            createEmptyDocument();
-            m_doc->setProps(m_doc_props);
-            setRenderProps(0, 0);
-            setDocFormat(doc_format_md);
-            if (m_callback)
-                m_callback->OnLoadFileFormatDetected(doc_format_md);
-            updateDocStyleSheet();
-            bool res = ImportMarkdownDocument(m_stream, stream->GetName(), m_doc, m_callback, this);
-            if (!res) {
-                setDocFormat(doc_format_none);
-                createDefaultDocument(cs32("ERROR: Error reading Markdown format"), cs32("Cannot open document"));
-                if (m_callback) {
-                    m_callback->OnLoadFileError(cs32("Error reading Markdown document"));
-                }
-                return false;
-            } else {
-                setRenderProps(0, 0);
-                REQUEST_RENDER("loadDocument")
-                if (m_callback) {
-                    m_callback->OnLoadFileEnd();
-                    //m_doc->compact();
-                    m_doc->dumpStatistics();
-                }
                 return true;
             }
         }

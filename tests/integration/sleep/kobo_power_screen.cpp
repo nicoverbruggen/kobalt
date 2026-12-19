@@ -1138,9 +1138,8 @@ private slots:
         QTest::newRow("ambiguous-last-book") << false << true;
     }
 
-    // In Standalone Mode the Library's last book takes the place of Nickel's
-    // last-read book, with the Library's details, also for a book Nickel
-    // does not know.
+    // While Kobalt Library is open, its last book takes the place of
+    // Nickel's last-read book, even for a book outside My Books.
     void homeScreenFollowsLibraryBook()
     {
         using namespace kobalt;

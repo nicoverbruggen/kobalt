@@ -14,6 +14,7 @@
 #include "sleep_wifi.h"
 #include "native_settings.h"
 #include "storage/reader_storage.h"
+#include "storage/record_writer.h"
 #include "storage/preview_store.h"
 #include "hosts/kobo/common/native_lifecycle.h"
 #include "hosts/kobo/common/native_publication.h"
@@ -73,7 +74,9 @@ kobalt_home_key_filter(void *filter, QObject *watched, QKeyEvent *event)
     return nativeHomeKeyFilter(filter, watched, event);
 }
 
-std::function<bool(const void *, const kobalt::nickel_qt5::OpeningContext &)> beginOpening;
+std::function<bool(const void *, const kobalt::nickel_qt5::OpeningContext &,
+                   kobalt::LibraryOpening)>
+        beginOpening;
 bool alternativeEnabled();
 bool nativeInitialized = false;
 bool nativeFinishing = false;
@@ -101,9 +104,10 @@ kobalt_show_reader(void *mixin, const void *volume, const void *keys, void *libr
     kobalt::nickel::forgetHomeSleepScreen();
     // Firmware 4 passes the accepted opening as separate arguments. They are
     // valid only during this call, so the controller retains its own copies.
-    if (!kobalt::NativeLifecycle::stockStorageBlocked() && !kobalt::standalone::enabled()
-        && kobalt::readerChoice(volume, alternativeEnabled()) && beginOpening
-        && beginOpening(volume, { keys, library, bookmark }))
+    kobalt::LibraryOpening opening;
+    if (!kobalt::NativeLifecycle::stockStorageBlocked()
+        && kobalt::readerChoice(volume, alternativeEnabled(), &opening) && beginOpening
+        && beginOpening(volume, { keys, library, bookmark }, opening))
         return;
     nativeShowReader(mixin, volume, keys, library, bookmark);
 }
@@ -165,9 +169,11 @@ void logReaderChoice(bool previous, bool on, const char *source)
 
 bool setAlternativeEnabled(bool on, const char *source)
 {
-    auto config = readJson(selectionPath);
-    // Reuse this read for the log. An empty object is a missing file, which
-    // means Kobalt opens books, as alternativeEnabled() treats it.
+    const auto read = kobalt::storage::readJsonFile(selectionPath);
+    if (read.status != kobalt::storage::ReadStatus::Ok
+        && read.status != kobalt::storage::ReadStatus::Missing)
+        return false;
+    auto config = read.object;
     const bool previous = config.value("enabled").toBool(config.isEmpty());
     config["enabled"] = on;
     if (!writeJson(selectionPath, config))
@@ -176,14 +182,23 @@ bool setAlternativeEnabled(bool on, const char *source)
     return true;
 }
 
-bool setAlternativeFromKobalt(bool on)
+void saveReaderChoice(bool on, const char *source, std::function<void(bool)> done)
 {
-    return setAlternativeEnabled(on, "kobalt");
+    static kobalt::storage::RecordWriter writer(kobalt::storage::RecordWriter::Delivery::All);
+    writer.post([on, source] { return setAlternativeEnabled(on, source); },
+                [done = std::move(done)](bool saved) {
+                    kobalt::qt::invoke(qApp, [saved, done] { done(saved); }, Qt::QueuedConnection);
+                });
 }
 
-bool setAlternativeFromNickel(bool on)
+void setAlternativeFromKobalt(bool on, std::function<void(bool)> done)
 {
-    return setAlternativeEnabled(on, "nickel");
+    saveReaderChoice(on, "kobalt", std::move(done));
+}
+
+void setAlternativeFromNickel(bool on, std::function<void(bool)> done)
+{
+    saveReaderChoice(on, "nickel", std::move(done));
 }
 #ifdef KOBALT_READER_HARDWARE
 #  ifdef KOBALT_READER_TEMPORARY
@@ -279,7 +294,8 @@ public:
         kobalt::qt::later(0, this, [this] { attempt(false); });
     }
 
-    bool open(const void *volume, const kobalt::nickel_qt5::OpeningContext &context)
+    bool open(const void *volume, const kobalt::nickel_qt5::OpeningContext &context,
+              kobalt::LibraryOpening opening)
     {
         kobalt::diagnostic("startup-opener",
                            kobalt::qt::object({ { "native_initialized", nativeInitialized },
@@ -291,12 +307,15 @@ public:
             return false;
         }
         attempt(true);
-        return controller && controller->begin([&] {
-            auto request = std::make_unique<kobalt::NativeOpening>();
-            if (!request->retain(volume, &context))
-                return std::unique_ptr<kobalt::NativeOpening>();
-            return request;
-        });
+        return controller
+                && controller->begin(
+                        [&] {
+                            auto request = std::make_unique<kobalt::NativeOpening>();
+                            if (!request->retain(volume, &context))
+                                return std::unique_ptr<kobalt::NativeOpening>();
+                            return request;
+                        },
+                        opening);
     }
 
     void attempt(bool fromOpener)
@@ -420,10 +439,10 @@ public:
         CoordinatorBindings bindings{ readerAvailable };
         bindings.holdLibraryWifi = holdLibraryWifi;
         bindings.automaticBookOpening = alternativeEnabled;
-        // The setting shows only where the mode can run.
+        // Show the switch only on firmware that supports the tab.
         if (kobalt::standalone::supported()) {
-            bindings.standaloneMode = kobalt::standalone::saved;
-            bindings.setStandaloneMode = kobalt::standalone::saveInBackground;
+            bindings.showKobaltLibrary = kobalt::standalone::saved;
+            bindings.setShowKobaltLibrary = kobalt::standalone::saveInBackground;
         }
         bindings.setAutomaticBookOpening = setAlternativeFromKobalt;
         bindings.installInput = kobalt::nickel_qt5::installTouchInput;
@@ -474,9 +493,10 @@ public:
         }
 #endif
         watchSettings(candidate, [](QWidget *view) {
-            kobalt::nickel::installKobaltSettings(
-                    view,
-                    { alternativeEnabled, setAlternativeFromNickel, kobalt::standalone::saved });
+            kobalt::nickel::installKobaltSettings(view,
+                                                  { alternativeEnabled, setAlternativeFromNickel,
+                                                    kobalt::standalone::saved,
+                                                    kobalt::standalone::saveInBackground });
         });
         controller = candidate;
         watchSleepWifi(candidate);
@@ -596,20 +616,16 @@ int initialize()
         kobalt::diagnostic("sync-exclusion-failed", {}, kobalt::DiagnosticSeverity::Warning);
     kobalt::initializeNativeTileCoverProbe();
     auto *startup = new Startup(qApp);
-    beginOpening = [startup](const void *volume,
-                             const kobalt::nickel_qt5::OpeningContext &context) {
-        return startup->open(volume, context);
+    beginOpening = [startup](const void *volume, const kobalt::nickel_qt5::OpeningContext &context,
+                             kobalt::LibraryOpening opening) {
+        return startup->open(volume, context, opening);
     };
     nativeInitializationFinished = [startup] {
         kobalt::qt::later(0, startup, [startup] { startup->attempt(false); });
     };
     const auto &providers = kobalt::native::loadBookProviders(QStringLiteral(KOBALT_CONFIG_DIR));
-    // Keep Kobalt in book menus until the Standalone Mode tab is registered.
-    kobalt::configureBookMenu(
-            [] {
-                return !kobalt::standalone::enabled() && readerAvailable() && bool(beginOpening);
-            },
-            alternativeEnabled, providers);
+    kobalt::configureBookMenu([] { return readerAvailable() && bool(beginOpening); },
+                              alternativeEnabled, providers);
     startup->start();
 #ifdef KOBALT_PACKAGE_READER
     // The bootstrap can now leave recovery to the core, even if the reader

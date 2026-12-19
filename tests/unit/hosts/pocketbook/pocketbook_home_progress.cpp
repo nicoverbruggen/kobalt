@@ -24,13 +24,13 @@ static void checkHistory(QSqlDatabase db, const QString &path, const QString &ro
     run("ALTER TABLE files ADD COLUMN id INTEGER");
     run("CREATE TABLE books_impl(id INTEGER PRIMARY KEY,title TEXT,hidden INTEGER)");
     run("INSERT INTO books_impl VALUES(21,'First',0),(22,'Second',0),(23,'Missing',0),"
-        "(24,'Hidden',1),(25,'Current',0),(26,'Guest',0),(27,'PDF',0)");
+        "(24,'Hidden',1),(25,'Current',0),(26,'Guest',0),(27,'PDF',0),(28,'Notes',0)");
     run("INSERT INTO folders VALUES(9,1,'" + root + "'),(10,2,'" + root + "/card')");
     run("INSERT INTO files VALUES(21,9,1,'first.epub',1),(22,10,2,'second.epub3',2),"
         "(23,9,1,'gone.epub',3),(24,9,1,'hidden.epub',4),(25,9,1,'current.epub',5),"
-        "(26,9,1,'guest.epub',6),(27,9,1,'wrong.pdf',7)");
+        "(26,9,1,'guest.epub',6),(27,9,1,'wrong.pdf',7),(28,9,1,'notes.md',8)");
     run("INSERT INTO books_settings(bookid,profileid,opentime) VALUES"
-        "(21,1,1),(22,1,2),(22,2,2),(23,1,3),(24,1,4),(25,1,5),(26,2,6),(27,1,7)");
+        "(21,1,1),(22,1,2),(22,2,2),(23,1,3),(24,1,4),(25,1,5),(26,2,6),(27,1,7),(28,1,8)");
     const auto first = root + "/first.epub", second = root + "/card/second.epub3";
     const auto current = root + "/current.epub";
     const auto profile = root + "/kobalt";
@@ -39,11 +39,14 @@ static void checkHistory(QSqlDatabase db, const QString &path, const QString &ro
           "Create storage and firmware cache");
     // The EPUB has an embedded cover, but PocketBook has no thumbnail for it.
     check(QFile::copy(fixture, first), "Copy Type Tester");
-    for (const auto &file :
-         { second, current, root + "/hidden.epub", root + "/guest.epub", root + "/wrong.pdf" }) {
+    for (const auto &file : { second, current, root + "/hidden.epub", root + "/guest.epub",
+                              root + "/wrong.pdf", root + "/notes.md" }) {
         QFile book(file);
         check(book.open(QIODevice::WriteOnly), "Create book");
     }
+    HomeProgress notes(path, root + "/notes.md", "default");
+    check(!notes.capture() && !notes.observed().valid && !notes.save(1, 2, false),
+          "A Library-only book never shares PocketBook progress");
     QImage cover(24, 36, QImage::Format_RGB32);
     cover.fill(Qt::black);
     check(cover.save(thumbs + "/second.epub3.png"), "Create a cached thumbnail");
@@ -86,6 +89,12 @@ int main(int argc, char **argv)
     QTemporaryDir directory;
     const auto path = directory.filePath("explorer-3.db");
     const auto book = QStringLiteral("/mnt/ext1/books/Test.epub");
+    check(HomeProgress::supportsFileName("Book.EPUB")
+                  && HomeProgress::supportsFileName("Book.epub3")
+                  && !HomeProgress::supportsFileName(".hidden.epub")
+                  && !HomeProgress::supportsFileName("notes.md")
+                  && !HomeProgress::supportsFileName("path/book.epub"),
+          "PocketBook launches use only the firmware EPUB associations");
     HomeProgress missing(path, book, "default");
     check(!missing.capture() && !QFileInfo::exists(path),
           "Never create a missing firmware database");

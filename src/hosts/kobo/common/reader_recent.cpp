@@ -1,4 +1,5 @@
 #include "reader_coordinator.h"
+#include "library_session.h"
 #include "storage/reader_storage.h"
 #include "native_lifecycle.h"
 #include "native_recent.h"
@@ -69,6 +70,39 @@ bool loadBooks(const QString &directory, const QString &current, const QString &
     return storage::writeRecord(directory, name, {}, state, limit);
 }
 } // namespace
+
+void ReaderCoordinator::enableLibraryOpening()
+{
+    library->openNativeBook = [this](const QString &identity, LibraryOpening opening) {
+        const auto storage = NativeLifecycle::stockStorageGeneration();
+        if (!storage || !library || updating || busy || lifecycle->blocked() || lifecycle->draining
+            || NativeLifecycle::suspended() || !available() || !bindings_.enabled()
+            || !canOpenRecentVolume(identity))
+            return false;
+        // A book chosen while the previous reader drains must wait for that
+        // reader and the Library scanner to release the profile. Recheck the
+        // volume after the handoff, before Nickel can authorize it.
+        library->finish([this, session = library, identity, opening, storage] {
+            if (!session || session != library || lifecycle->blocked())
+                return;
+            connect(
+                    session.data(), &QObject::destroyed, this,
+                    [this, identity, opening, storage, epoch = generation] {
+                        if (epoch != generation || updating || !idle() || lifecycle->blocked()
+                            || NativeLifecycle::suspended()
+                            || NativeLifecycle::stockStorageGeneration() != storage)
+                            return;
+                        if (recentAction)
+                            recentAction->deleteLater();
+                        if (!openRecentVolume(identity, this, recentAction, opening))
+                            openLibrary();
+                    },
+                    Qt::QueuedConnection);
+            closeLibrary();
+        });
+        return true;
+    };
+}
 
 void ReaderCoordinator::enableRecentBooks(const QString &directory,
                                           QPointer<NativeProgress> progress)
@@ -205,8 +239,9 @@ void ReaderCoordinator::finishRecentOpening()
         recentAction->deleteLater();
     // If the target vanished during the save, ask Nickel to resume the
     // previous book. Never retry after Nickel has accepted the action.
-    if (!openRecentVolume(target, this, recentAction) && !run.identity.isEmpty()
+    const LibraryOpening next{ run.libraryOpening.fromLibrary };
+    if (!openRecentVolume(target, this, recentAction, next) && !run.identity.isEmpty()
         && !lifecycle->blocked() && !NativeLifecycle::suspended())
-        openRecentVolume(run.identity, this, recentAction);
+        openRecentVolume(run.identity, this, recentAction, next);
 }
 } // namespace kobalt::nickel

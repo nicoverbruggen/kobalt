@@ -66,9 +66,20 @@ public:
     // `index` is a snapshot: it only decides which files need reading.
     void start(const Index &index, QVector<Folder> folders, QStringList singles = {},
                QString preferred = {}, bool useCache = false);
+
+    struct HostBook
+    {
+        Book book;
+        QString coverPath;
+        // Native provider callbacks can only inspect metadata on the UI thread.
+        std::function<bool()> supported;
+    };
+
+    using Catalogue = std::function<QVector<HostBook>(const std::atomic_bool &)>;
+    Catalogue catalogue;
     // For a fixed local Library, choose its visible folder before reporting
     // removals or new books. An empty path means the normal root.
-    std::function<void(const QString &)> selected;
+    std::function<void(const QString &, const QVector<HostBook> &)> selected;
     // Stops the worker and delivers completed reads before the owner saves on close.
     void finish();
 

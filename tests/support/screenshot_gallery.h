@@ -481,6 +481,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "settings-features-stats-hidden", "Hide features with Stats hidden" },
         { "settings-standby-confirmation", "Disable reader standby confirmation" },
         { "settings-automatic-opening-confirmation", "Turn off automatic opening confirmation" },
+        { "settings-library-visible", "Show Kobalt Library enabled" },
         { "settings-debug", "Debug settings" },
         { "settings-power-savings", "Power Savings" },
         { "settings-battery-match", "Battery information search result" },

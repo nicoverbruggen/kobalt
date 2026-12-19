@@ -70,7 +70,8 @@ bool canOpenRecentVolume(const QString &identity)
     return withRecentVolume(identity, {});
 }
 
-bool openRecentVolume(const QString &identity, QObject *parent, QPointer<QObject> &action)
+bool openRecentVolume(const QString &identity, QObject *parent, QPointer<QObject> &action,
+                      LibraryOpening opening)
 {
     bool dispatched = false;
     withRecentVolume(identity, [&](const Volume &volume) {
@@ -79,7 +80,7 @@ bool openRecentVolume(const QString &identity, QObject *parent, QPointer<QObject
             return;
         api().construct(storage, parent, volume);
         action = static_cast<QObject *>(storage);
-        chooseKobaltForOpening(identity);
+        chooseKobaltForOpening(identity, opening);
         dispatched = true;
         api().select(action);
     });

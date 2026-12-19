@@ -10,8 +10,9 @@ namespace nickel {
 struct KobaltSettingsBindings
 {
     std::function<bool()> automaticOpening;
-    std::function<bool(bool)> setAutomaticOpening;
-    std::function<bool()> standaloneMode;
+    std::function<void(bool, std::function<void(bool)>)> setAutomaticOpening;
+    std::function<bool()> showKobaltLibrary;
+    std::function<void(bool, std::function<void(bool)>)> setShowKobaltLibrary;
 };
 
 // Turns the About row of Nickel's More > Settings list into a Kobalt row. The

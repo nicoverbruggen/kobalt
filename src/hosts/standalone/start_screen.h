@@ -99,7 +99,7 @@ signals:
     // a single book.
     void bookRequested(QString key);
     // From My Words: open a library book at a saved position.
-    void passageRequested(QString key, QString position);
+    void passageRequested(QString key, QString position, QString fingerprint);
     void addFolderRequested();
     void libraryOpenRequested();
     void removeBookRequested(QString key);

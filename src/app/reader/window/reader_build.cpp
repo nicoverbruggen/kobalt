@@ -1585,9 +1585,8 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.sleepScreenSupported = presentation->supportsSleepScreen();
     settingsInputs.automaticBookOpeningSupported = services.integrations.automaticBookOpening
             && services.integrations.setAutomaticBookOpening;
-    settingsInputs.standaloneModeSupported =
-            services.integrations.standaloneMode && services.integrations.setStandaloneMode;
-    settingsInputs.standaloneModeActive = services.integrations.standaloneModeActive;
+    settingsInputs.showKobaltLibrarySupported =
+            services.integrations.showKobaltLibrary && services.integrations.setShowKobaltLibrary;
     settingsInputs.wifiPowerSaverSupported = bool(services.hardware.turnOffWifi);
     settingsInputs.colorDisplay = hasColorDisplay();
     settingsInputs.colorSchemes = hasColorSchemes();
@@ -1665,6 +1664,9 @@ void Reader::buildSettings(QWidget *parent)
         page.actions.sleepScreen = [this] { openSleepScreen(); };
         page.actions.sessionTimeout = [this] { openSessionTimeout(); };
         settings->automaticOpeningChosen = [this](bool enabled) { applyAutomaticOpening(enabled); };
+        settings->showKobaltLibraryChosen = [this](bool enabled) {
+            applyShowKobaltLibrary(enabled);
+        };
     };
     settingsInputs.bindControls = [this](ControlsPage &controls) {
         controls.requested = [this](ControlsPage::Row row) { openControl(row); };
@@ -1743,8 +1745,6 @@ void Reader::buildSettings(QWidget *parent)
     nitpicks.refreshStrength = [this] { openPageTurnRefreshStrength(); };
     settings->bindReader(settingsInputs,
                          [this](SettingsPage section) { showSettingsPage(section); });
-    // Debug can open before System has been built.
-    settings->standaloneModeChosen = [this](bool enabled) { applyStandaloneMode(enabled); };
 }
 
 void Reader::openAcknowledgments()

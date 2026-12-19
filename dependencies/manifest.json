@@ -19,6 +19,11 @@
     "sha256": "aae608dfe8213dfd05d909a57718ef82f30722c392344583d3f39050c7f29a80",
     "directory": "xxHash-0.8.3"
   },
+  "md4c": {
+    "url": "https://codeload.github.com/mity/md4c/tar.gz/refs/tags/v0.6.0",
+    "sha256": "4d151298125a81da3b2efa2e0eed8bdb7a9318569804e4fa4d7a2375ab83ef70",
+    "directory": "md4c-0.6.0"
+  },
   "lunasvg": {
     "url": "https://codeload.github.com/sammycage/lunasvg/tar.gz/v2.3.9",
     "sha256": "088bc9fd1191a004552c65bdcc260989b83da441b0bdaa965e79d984feba88fa",

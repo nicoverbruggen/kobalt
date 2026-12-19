@@ -200,7 +200,7 @@ void ScreenshotTests::pocketbookIntegration()
     pocketbookLibrary.openPocketBookIntegration = [&] {
         page.show();
         page.raise();
-        notice = new pocketbook::Integration(&page, &pocketbookLibrary, true, true);
+        notice = new pocketbook::Integration(&page, &pocketbookLibrary, { true, true });
         notice->show();
     };
     pocketbookLibrary.findChild<QPushButton *>("libraryMore")->click();
@@ -209,34 +209,37 @@ void ScreenshotTests::pocketbookIntegration()
     QVERIFY(capture(fixture, name + "menu"));
     entry->click();
     QTRY_VERIFY(notice && notice->isVisible());
-    QVERIFY(notice->standaloneChoice->isChecked() && notice->apply->isEnabled());
-    auto *standaloneHint = notice->findChild<QLabel *>("pocketbookChangeModeHint");
-    QVERIFY(standaloneHint && standaloneHint->isVisible());
-    QCOMPARE(standaloneHint->text(), strings::get("pocketbook.change_standalone"));
+    QVERIFY(notice->choices().automatic && notice->choices().showLibrary);
+    auto *libraryHint = notice->findChild<QLabel *>("pocketbookChangeIntegrationHint");
+    QVERIFY(libraryHint);
+    QCOMPARE(libraryHint->text(), strings::get("pocketbook.change_library"));
     QVERIFY(capture(fixture, name + "integration"));
     delete notice;
-    pocketbook::Integration firstLaunch(&page, &pocketbookLibrary, false, false);
+    pocketbook::Integration firstLaunch(&page, &pocketbookLibrary, { false, false });
     firstLaunch.show();
     auto *defaultReader = firstLaunch.findChild<QCheckBox *>("pocketbookDefaultReader");
-    QVERIFY(defaultReader && !defaultReader->isChecked()
-            && !firstLaunch.standaloneChoice->isChecked());
-    auto *changeMode = firstLaunch.findChild<QLabel *>("pocketbookChangeModeHint");
-    QVERIFY(changeMode && changeMode->isHidden());
-    QVERIFY(!firstLaunch.apply->isEnabled());
+    auto *showLibrary = firstLaunch.findChild<QCheckBox *>("pocketbookShowLibrary");
+    QVERIFY(defaultReader && showLibrary && !defaultReader->isChecked()
+            && !showLibrary->isChecked());
+    auto *hint = firstLaunch.findChild<QLabel *>("pocketbookChangeIntegrationHint");
+    QVERIFY(hint && firstLaunch.apply->isEnabled());
     QVERIFY(capture(fixture, name + "setup"));
     defaultReader->click();
-    QVERIFY(defaultReader->isChecked() && firstLaunch.apply->isEnabled());
-    QVERIFY(changeMode->isVisible());
-    QCOMPARE(changeMode->text(), strings::get("pocketbook.change_default"));
+    QVERIFY(defaultReader->isChecked() && !showLibrary->isChecked());
+    QCOMPARE(hint->text(), strings::get("pocketbook.change_default"));
     QCOMPARE(firstLaunch.apply->text(), strings::get("pocketbook.finish"));
     QVERIFY(capture(fixture, name + "default-reader"));
-    firstLaunch.standaloneChoice->click();
-    QVERIFY(!defaultReader->isChecked() && firstLaunch.standaloneChoice->isChecked());
-    QCOMPARE(changeMode->text(), strings::get("pocketbook.change_standalone"));
+    showLibrary->click();
+    QVERIFY(firstLaunch.choices().automatic && firstLaunch.choices().showLibrary);
+    QCOMPARE(hint->text(), strings::get("pocketbook.change_library"));
     QCOMPARE(firstLaunch.apply->text(), strings::get("pocketbook.continue"));
-    pocketbook::Integration configured(&page, &pocketbookLibrary, true, false);
-    QVERIFY(configured.findChild<QCheckBox *>("pocketbookDefaultReader")->isChecked());
-    QVERIFY(!configured.standaloneChoice->isChecked() && configured.apply->isEnabled());
+    defaultReader->click();
+    QVERIFY(!firstLaunch.choices().automatic && firstLaunch.choices().showLibrary);
+    showLibrary->click();
+    QVERIFY(!firstLaunch.choices().automatic && !firstLaunch.choices().showLibrary);
+    QVERIFY(firstLaunch.apply->isEnabled());
+    pocketbook::Integration configured(&page, &pocketbookLibrary, { true, false });
+    QVERIFY(configured.choices().automatic && !configured.choices().showLibrary);
 }
 
 void ScreenshotTests::library_data()

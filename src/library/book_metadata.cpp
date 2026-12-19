@@ -162,6 +162,14 @@ QImage decodeCover(const QByteArray &bytes, QSize maxCover)
 }
 } // namespace
 
+BookMetadata readBookMetadata(QIODevice &source, const QString &name, QSize maxCover)
+{
+    const auto *provider = BookProviders::builtIn().resolve({ name });
+    if (provider && provider->preview)
+        return provider->preview(source, name, maxCover);
+    return readBookMetadata(source, maxCover);
+}
+
 BookMetadata readBookMetadata(QIODevice &source, QSize maxCover)
 {
     BookMetadata metadata;

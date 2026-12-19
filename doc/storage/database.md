@@ -22,7 +22,7 @@
 | `saved_words` | My Words. See [Saved words](annotations.md#saved-words). |
 | `imports(source, digest, record)` | Completed JSON imports. |
 
-- On Kobo, Standalone Mode uses the Library tables. In integrated mode, Nickel manages the library.
+- On Kobo, Kobalt Library stores local entries in the Library tables. It adds shared books from Nickel to the visible shelf at scan time. Nickel keeps its own catalogue.
 - `book_state` and `profile_state` payloads are compact UTF-8 JSON, checked by the app without SQLite JSON extensions. Their record format is 1, apart from the schema version.
 - An unsupported record format, or a malformed or oversized payload, blocks updates.
 - Optional fields, nested values, Unicode and embedded NUL characters survive import and edits.

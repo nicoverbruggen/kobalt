@@ -21,6 +21,10 @@ namespace kobalt {
 class ResourceCache
 {
 public:
+    enum class Format { Epub, Markdown };
+
+    Format format() const { return format_; }
+
     enum class Failure { None, Transfer, Limit, Cancelled, Changed };
     static constexpr qint64 blockBytes = 64 * 1024;
     static constexpr qint64 budgetBytes = 32 * 1024 * 1024;
@@ -59,6 +63,7 @@ public:
         std::function<bool()> cancelled;
         Statistics statistics;
         ImageProbe imageProbe;
+        Format format = Format::Epub;
     };
 
     ~ResourceCache();
@@ -206,6 +211,7 @@ private:
         std::vector<std::unique_ptr<char[]>> blocks;
     };
 
+    Format format_;
     QStringList names_;
     bool searchNamesByBisection_;
     Loader loader_;

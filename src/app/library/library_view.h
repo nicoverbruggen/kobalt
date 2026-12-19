@@ -62,7 +62,7 @@ public:
 
     std::function<void(const QString &key)> openBook, removeFolder, removeBook;
     // Opens a book at a saved word's position.
-    std::function<void(const QString &key, const QString &position)> openPassage;
+    std::function<void(const QString &key, const SavedWord &word)> openPassage;
     // Adds My Words to the menu. Words live in the profile database there.
     void setWordsDirectory(const QString &directory);
 
@@ -74,9 +74,8 @@ public:
     }
 
     const QJsonObject &readerPreferences();
-    // The Library book a saved word came from, found by its path first and
-    // then by the content fingerprint of books with the same title. Empty when
-    // the book is not in the Library.
+    // Native books match by catalogue identity. The host checks the fingerprint
+    // after authorization. Local EPUBs also match by content after a move.
     QString bookFor(const SavedWord &word) const;
     std::function<void(const QString &key, Book::Mark mark)> markBook;
     CheckForUpdate checkForUpdate;

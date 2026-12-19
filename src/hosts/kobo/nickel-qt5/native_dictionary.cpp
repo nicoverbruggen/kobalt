@@ -171,7 +171,7 @@ bool NativeDictionary::select(const QString &book, const QString &id, QString *e
     const auto database = a.dbName(a.device());
     const auto volume = a.volume(book, database);
     const auto values = a.values(&volume);
-    if (nickel::dictionaryBook(book, values, standalone::enabled())
+    if (nickel::dictionaryBook(book, values, standalone::allowsLocalLookup())
         == nickel::DictionaryBook::Missing) {
         *error = strings::get("error.the_book_is_no_longer_available");
         return false;
@@ -217,7 +217,7 @@ DictionaryResult NativeDictionary::lookup(const QString &book, const QString &wo
     }
     const auto volume = a.volume(book, a.dbName(a.device()));
     const auto values = a.values(&volume);
-    const auto kind = nickel::dictionaryBook(book, values, standalone::enabled());
+    const auto kind = nickel::dictionaryBook(book, values, standalone::allowsLocalLookup());
     if (kind == nickel::DictionaryBook::Missing) {
         result.error = strings::get("error.the_book_is_no_longer_available");
         return result;

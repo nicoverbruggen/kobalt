@@ -7,8 +7,7 @@
 #include "hosts/standalone/canvas.h"
 #include "library/book_metadata.h"
 #include "app/library/library_view.h"
-#include "nickel_database.h"
-#include "native_cover_cache.h"
+#include "library_catalogue.h"
 #include "local_book_path.h"
 #include "native_lifecycle.h"
 #include "orientation.h"
@@ -17,12 +16,11 @@
 #include "platform/api/reader_root.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
+#include "support/strings.h"
 #include <QApplication>
 #include <QScreen>
 #include <QFile>
 #include <QFileInfo>
-#include <QSqlDatabase>
-#include <QThread>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -31,32 +29,32 @@
 namespace kobalt {
 namespace nickel {
 namespace {
-// Nickel's ContentID of a sideloaded book: a literal file URL. Both modes then
-// name a book the same way.
+// Nickel's ContentID of a sideloaded book is a literal file URL.
 QString contentId(const QString &path)
 {
     return QStringLiteral("file://") + path;
 }
 
-// Kobalt reads only books without DRM. Kobo's DRM shows only in Nickel's
-// database, which holds the content keys, so the files themselves cannot tell.
-bool protectedBook(const QString &path)
+bool excludedBook(const QString &path)
 {
-    thread_local NickelDatabase database;
-    const auto protection = database.protection(contentId(path));
+    // Nickel's converted text books need its own chapter paths.
+    if (path.endsWith(QLatin1String(".txt.epub"), Qt::CaseInsensitive))
+        return true;
+    const auto protection = libraryDatabase().protection(contentId(path));
     return protection != BookProtection::None && protection != BookProtection::Unavailable;
 }
 
 std::shared_ptr<library::LocalSource> bookSource()
 {
     library::LocalSource::Options options;
-    options.excluded = protectedBook;
+    options.excluded = excludedBook;
     return std::make_shared<library::LocalSource>(std::move(options));
 }
 } // namespace
 
 LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
-                               std::function<ReaderHostServices()> services, QString root)
+                               std::function<ReaderHostServices()> services, QString root,
+                               library::Scanner::Catalogue catalogue)
     : QWidget(nullptr),
       // A book rotates as a book opened from Nickel does.
       controller(paths, std::move(fonts), std::move(placeholder), services, turnReaderScreen,
@@ -64,22 +62,14 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
       store(paths.directory, bookSource()),
       root(QFileInfo(root).absoluteFilePath())
 {
-    // Standalone Mode skips the Nickel book opening that normally sets both
-    // the UI and reading density. Set them before building Library controls.
+    // The Library can open before the first book has set the screen density.
     ui::setDensity(currentScreenDensity());
-    store.recentCovers = [](library::Store::CheckedBooks &books,
-                            const std::atomic_bool &cancelled) {
-        NickelDatabase database;
-        for (auto &entry : books) {
-            if (cancelled)
-                break;
-            const auto path = libraryGridCover(database.connection(), contentId(entry.first));
-            if (!path.isEmpty() && QFileInfo(path).size() <= 128 * 1024)
-                entry.second = library::readShelfCover(path);
-        }
-    };
     store.setFixedFolder({ this->root, QFileInfo(this->root).fileName() },
                          this->root + "/.adds/kobalt/books");
+    if (catalogue)
+        store.setHostCatalogue(std::move(catalogue));
+    else
+        configureLibraryCatalogue(store);
     setObjectName("kobaltLibrarySession");
     // Kobalt's Qt 5 touch filter turns taps into clicks in Kobalt's widgets,
     // and the refresh hooks and panels find the Library's hints here.
@@ -117,6 +107,10 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     connect(start, &standalone::StartScreen::removeBookRequested, &store,
             &library::Store::removeBook);
     connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
+        const auto &books = store.index().books;
+        const auto book = books.constFind(key);
+        if (book == books.constEnd() || !book->nativeId.isEmpty())
+            return;
         if (controller.resetBook(key))
             store.setMark(key, library::Book::Mark::Unread);
         else
@@ -199,14 +193,21 @@ QString LibrarySession::lastBookIdentity() const
     for (const auto &book : store.index().books)
         if (book.opened > 0 && (!latest || book.opened > latest->opened))
             latest = &book;
-    return latest ? contentId(latest->key) : QString();
+    if (!latest)
+        return {};
+    return latest->nativeId.isEmpty() ? contentId(latest->key) : latest->nativeId;
 }
 
 const library::Book *LibrarySession::bookFor(const QString &identity) const
 {
     const auto &books = store.index().books;
-    const auto found = books.constFind(localReaderBookPath(identity));
-    return found == books.constEnd() ? nullptr : &found.value();
+    const auto local = localReaderBookPath(identity);
+    const auto found =
+            books.constFind(local.isEmpty() ? downloadedReaderBookPath(identity) : local);
+    if (found == books.constEnd()
+        || (found->nativeId.isEmpty() ? local.isEmpty() : found->nativeId != identity))
+        return nullptr;
+    return &found.value();
 }
 
 bool LibrarySession::bookDetails(const QString &identity, QString *title, QString *author,
@@ -224,10 +225,16 @@ bool LibrarySession::bookDetails(const QString &identity, QString *title, QStrin
 QImage LibrarySession::cover(const QString &identity, QSize screen) const
 {
     const auto *book = bookFor(identity);
-    QFile file(book ? book->key : QString());
-    if (!book || !file.open(QIODevice::ReadOnly))
+    if (!book)
         return {};
-    return library::readBookMetadata(file, screen).cover;
+    if (!book->nativeId.isEmpty()) {
+        const auto path = store.coverPath(book->cover);
+        return path.isEmpty() ? QImage() : library::readShelfCover(path);
+    }
+    QFile file(book->key);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return library::readBookMetadata(file, book->name, screen).cover;
 }
 
 QImage LibrarySession::screen()
@@ -241,20 +248,32 @@ LibrarySession::~LibrarySession()
     delete stack;
 }
 
-void LibrarySession::openBook(const QString &path, const QString &position)
+void LibrarySession::openBook(const QString &path, const QString &position,
+                              const QString &fingerprint)
 {
     // While a closed book drains, the Library already shows, and the
     // controller opens the chosen book once the drain ends.
     if ((!controller.idle() && !returnedEarly) || afterClose)
         return;
     const auto absolute = QFileInfo(path).absoluteFilePath();
-    if (!store.index().books.contains(absolute))
+    const auto &books = store.index().books;
+    const auto found = books.constFind(absolute);
+    if (found == books.constEnd() || found->hidden)
         return;
+    if (!found->nativeId.isEmpty()) {
+        // Never retry a failed or unavailable Nickel action as a local file.
+        const auto id = found->nativeId;
+        if (!openNativeBook || !openNativeBook(id, { true, position, fingerprint }))
+            start->showLibraryError(strings::get("error.the_book_is_no_longer_available"));
+        return;
+    }
     failed = false;
     start->showOpening(absolute);
     stack->setCurrentWidget(start);
     layout()->activate();
-    controller.open(absolute, stack->size(), {}, false, position, start->openingThumbnail());
+    // Keep literal #, ? and % in the file name when saving a word's source.
+    controller.open(absolute, stack->size(), absolute, false, position, start->openingThumbnail(),
+                    fingerprint);
 }
 
 void LibrarySession::closed()

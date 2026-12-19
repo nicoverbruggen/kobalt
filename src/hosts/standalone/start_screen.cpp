@@ -16,6 +16,7 @@
 #include "ui/style/widget_theme.h"
 #include "support/strings.h"
 #include "storage/reader_storage.h"
+#include "storage/saved_words.h"
 #include "storage/record_writer.h"
 #include <QApplication>
 #include <QDialog>
@@ -70,8 +71,8 @@ void StartScreen::buildLibrary()
     // Complete the subtree before embedding it; proxy resize can disable new children.
     canvas->setContent(view);
     view->openBook = [this](const QString &key) { emit bookRequested(key); };
-    view->openPassage = [this](const QString &key, const QString &position) {
-        emit passageRequested(key, position);
+    view->openPassage = [this](const QString &key, const SavedWord &word) {
+        emit passageRequested(key, word.position, word.fingerprint);
     };
     view->setWordsDirectory(store.profileDirectory());
     view->addFolder = [this] { emit addFolderRequested(); };

@@ -10,6 +10,12 @@ The engine knows a fixed list of hyphenation pattern names. `src/engine/blaze/da
 
 Preserve the GPLv2 notice in `src/engine/blaze/README.TXT`, the license text in `src/engine/blaze/COPYING`, the image-scaler license, and the copyright headers. Keep self-contained Blaze code in `extensions/`. Edit the inherited files where the parser, formatter or font manager needs to call it. The former `dependencies/crengine-patches.txt` series and its patch files are retained in Git history. Their changes are integrated into this source; builds do not apply a second engine patch stack.
 
+## Markdown
+
+The built-in Markdown provider accepts UTF-8 files with the `.md` or `.markdown` suffix, in any case. It supplies one named stream. Blaze reads that stream directly through MD4C, using the GitHub dialect. It parses the generated markup in memory and builds the table of contents from headings. The reader uses one document fragment for bookmarks, highlights and shared positions. The filename supplies the title.
+
+The provider rejects empty files, binary control characters and input above 10 MiB. Blaze limits generated HTML to 20 MiB and checks the whole-book memory budget before layout. Raw HTML appears as text. The importer does not load image sources, neighbouring files or remote resources.
+
 ## Flex layout
 
 Blaze runs flex layout when the computed display is `flex` or `inline-flex`. Horizontal text rows support wrapping, grow and shrink factors, flex basis, percentage item widths, length gaps and main-axis alignment. Single-line rows can center, stretch or align items at either end of the cross axis. Inline containers use the inline box formatter and measure the row for an automatic width.
@@ -71,6 +77,8 @@ Laying out a whole book also fills the word and glyph caches of each font face. 
 A book over the limit is slow in the same way. The fix for such a book is to stop the lookups and the page draw from visiting every spine item, not a larger factor.
 
 ## Cache compatibility
+
+Parsed-book format 27 adds the named Markdown fragment. Its cache key includes the document name and UTF-8 source. A source change invalidates the parsed book and its page counts.
 
 Parsed-book format 16 added DTBook chapters, manifest fallbacks and illustrated labels. Format 17 rebuilds earlier caches so printed pages have publication paths and EPUB landmarks are available. Format 18 comes with the upstream fix for raw `style` and `script` elements, which changes the parsed DOM of some books. Format 19 adds `object-fit` to stored styles.
 

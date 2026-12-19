@@ -11,6 +11,8 @@ namespace kobalt::pocketbook {
 class HomeProgress
 {
 public:
+    // Only the EPUB handlers registered with PocketBook use its progress and startup files.
+    static bool supportsFileName(const QString &name);
     HomeProgress(QString database, QString book, QString profile);
     bool capture();
     library::Store::RecentSource recentSource(const QString &directory, const QString &internal,

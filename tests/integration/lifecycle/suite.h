@@ -20,7 +20,7 @@ private slots:
     void teardownRemovesApplicationFilter_data();
     void teardownRemovesApplicationFilter();
     void settingsTeardownReleasesConfirmation();
-    void settingsStandaloneModeAsksBeforeRestart();
+    void settingsKobaltLibraryVisibility();
     void settingsChoiceSheetReusesRows();
     void interfaceFontSections_data();
     void interfaceFontSections();

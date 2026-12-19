@@ -154,6 +154,17 @@
   },
   {
     "group": "engine",
+    "name": "MD4C",
+    "version": "0.6.0",
+    "description": "Markdown parsing and HTML generation, by Martin Mitáš.",
+    "license": "MIT",
+    "url": "https://github.com/mity/md4c",
+    "notices": [
+      "MD4C"
+    ]
+  },
+  {
+    "group": "engine",
     "name": "libjpeg-turbo",
     "version": "3.1.4.1",
     "description": "JPEG decoding. This software is based in part on the work of the Independent JPEG Group.",

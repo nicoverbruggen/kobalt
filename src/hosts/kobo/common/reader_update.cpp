@@ -98,7 +98,7 @@ ReaderCoordinator::firstPageAcceptance(std::function<bool()> readerOpen)
 void ReaderCoordinator::recoverFailedTrial()
 {
     updating = true;
-    // In Standalone Mode the trial's book is open in the Library. Close and
+    // A local trial book can be open in Kobalt Library. Close and
     // save it first, as USB and shutdown do, so nothing takes input while
     // the disposal below closes the profile.
     if (library) {

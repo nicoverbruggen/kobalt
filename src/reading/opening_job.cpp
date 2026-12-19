@@ -111,7 +111,8 @@ void bindResources(OpeningJob &job, OpeningState &state)
     if (!appearance::same(job.saved, job.retainedSettings))
         state.retainedHit = false;
     for (const auto &name : state.publication.names()) {
-        if (name.endsWith(".xhtml", Qt::CaseInsensitive)
+        if ((state.resources && state.resources->format() != ResourceCache::Format::Epub)
+            || name.endsWith(".xhtml", Qt::CaseInsensitive)
             || name.endsWith(".html", Qt::CaseInsensitive)) {
             state.probe = name;
             break;

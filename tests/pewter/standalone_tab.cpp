@@ -5,6 +5,8 @@
 #  include "tests/support/reader_inputs.h"
 #  include "support/main_thread.h"
 #  include "storage/reader_storage.h"
+#  include "storage/saved_words.h"
+#  include "storage/record_writer.h"
 #  include "hosts/kobo/common/library_session.h"
 #  include "hosts/kobo/common/nickel_page.h"
 #  include "hosts/kobo/common/reader_host_services.h"
@@ -17,9 +19,9 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QThread>
-#include <QThreadPool>
 #include <QTimer>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -244,34 +246,79 @@ void waitFor(Predicate ready, const char *message)
     }
 }
 
-// Without a power manager the restart fails. The reader reloads the saved
-// choice as soon as the failure callback runs.
-void checkRestartRefused()
+// The fake firmware has no restart API. The tab must update in the running process.
+void checkLiveVisibility()
 {
     using namespace kobalt;
     QTemporaryDir directory;
-    require(directory.isValid(), "temporary restart profile");
+    require(directory.isValid(), "temporary Library profile");
     const auto path = directory.path() + "/config.json";
     QJsonObject config;
-    config["enabled"] = false;
-    for (bool previous : { false, true }) {
-        config["standalone_mode"] = previous;
-        require(storage::writeJson(path, config), "seed Standalone choice");
+    config["custom"] = QStringLiteral("unchanged");
+    for (bool on : { false, true }) {
+        config["enabled"] = !on;
+        config["standalone_mode"] = !on;
+        require(storage::writeJson(path, config), "seed the saved Library choice");
         bool complete = false;
-        standalone::saveInBackgroundAt(path, !previous, [&](bool ok) {
-            check(!ok && QThread::currentThread() == qApp->thread(),
-                  "restart refusal reaches the UI thread");
-            check(storage::readJson(path) == config,
-                  "the reader sees the restored choice on failure");
+        standalone::saveInBackgroundAt(path, on, [&](bool ok) {
+            check(ok && QThread::currentThread() == qApp->thread(),
+                  "the saved change reaches the UI thread");
+            check(standalone::enabled() == on && standalone::requested() == on,
+                  "the existing navigation bar applies the saved choice");
             complete = true;
         });
-        require(QThreadPool::globalInstance()->waitForDone(10000), "write the requested choice");
-        require(storage::readJson(path).value("standalone_mode").toBool(previous) != previous,
-                "the requested choice reached disk before restart");
-        QCoreApplication::sendPostedEvents(qApp, QEvent::MetaCall);
-        check(!complete, "the restart refusal waits for the rollback worker");
-        waitFor([&] { return complete; }, "finish Standalone rollback");
+        require(storage::drainWriterThread(), "write the requested choice");
+        config["standalone_mode"] = on;
+        check(storage::readJson(path) == config, "changing the tab preserves the default reader");
+        check(!complete && standalone::enabled() != on, "the worker cannot change the tab");
+        waitFor([&] { return complete; }, "finish the Library update");
     }
+    QFile file(path);
+    require(file.open(QIODevice::WriteOnly) && file.write("{") == 1, "seed a damaged config");
+    file.close();
+    bool complete = false;
+    standalone::saveInBackgroundAt(path, false, [&](bool ok) {
+        check(!ok && standalone::enabled(), "a damaged config leaves the current tab alone");
+        complete = true;
+    });
+    waitFor([&] { return complete; }, "report a damaged config");
+    check(file.open(QIODevice::ReadOnly) && file.readAll() == "{", "preserve a damaged config");
+}
+
+// A catalogue record owns the opening even if its file is a readable local
+// EPUB. A refused action must leave the Library in place.
+void checkCatalogueOpening(kobalt::nickel::LibrarySession &session,
+                           kobalt::standalone::StartScreen &start, const QString &path)
+{
+    using namespace kobalt;
+    const auto id = "file://" + path;
+    QString selected;
+    LibraryOpening request;
+    session.openNativeBook = [&](const QString &identity, LibraryOpening opening) {
+        selected = identity;
+        request = opening;
+        return false;
+    };
+    auto *view = start.library();
+    view->openBook(path);
+    require(session.idle() && !session.reader() && selected == id && request.fromLibrary
+                    && request.passage.isEmpty(),
+            "A refused Nickel action must not try the standalone reader");
+    require(start.dismissModal(), "dismiss the unavailable book notice");
+    SavedWord word;
+    word.identity = id;
+    word.sourceKey = path;
+    word.position = "chapter";
+    word.fingerprint = "edition";
+    require(view->bookFor(word) == path, "The catalogue identity selects a saved word's book");
+    view->openPassage(path, word);
+    require(session.idle() && selected == id && request.passage == word.position
+                    && request.fingerprint == word.fingerprint,
+            "A saved passage follows Nickel's opening and keeps the edition to check");
+    require(start.dismissModal(), "dismiss the unavailable passage notice");
+    word.identity = id + ".other";
+    require(view->bookFor(word).isEmpty(), "A path alone must not match another native book");
+    session.openNativeBook = {};
 }
 
 void checkLibrary(const QString &fixtures, bool usb)
@@ -291,15 +338,29 @@ void checkLibrary(const QString &fixtures, bool usb)
         preferences["rendering_mode"] = QStringLiteral("accurate");
         require(storage::writePreferences(paths.preferences(), preferences), "set Accurate mode");
     }
-    const QString root = directory.path() + "/books";
-    const QString first = root + "/first.kepub.epub";
+    const QString root = QDir(directory.path()).absoluteFilePath("books");
+    const QString first = root + "/first #1%20.kepub.epub";
     const QString second = root + "/second.kepub.epub";
     require(QDir().mkpath(root) && QFile::copy(fixtures + "/kobalt-benchmark.kepub.epub", first)
                     && QFile::copy(fixtures + "/trevelyans-type-tester.kepub.epub", second),
             "copy the two Standalone books");
     require(test::readerAssets().available(), "staged Standalone reader assets");
+    const auto shared = root + "/book#2%20.epub";
+    const auto converted = root + "/converted.TXT.EPUB";
+    require(QFile::copy(first, shared) && QFile::copy(first, converted),
+            "copy a shared EPUB and a Nickel text conversion");
+    const auto catalogue = [root, shared](const std::atomic_bool &) {
+        library::Scanner::HostBook entry;
+        entry.book.key = shared;
+        entry.book.folder = root;
+        entry.book.name = QFileInfo(shared).fileName();
+        entry.book.nativeId = "file://" + shared;
+        entry.book.opened = 1;
+        entry.book.percent = 43;
+        return QVector<library::Scanner::HostBook>{ entry };
+    };
     nickel::LibrarySession session(paths, test::readerFonts(), test::readerPlaceholder(),
-                                   nickel::readerHostServices, root);
+                                   nickel::readerHostServices, root, catalogue);
     nickel::NickelPage page;
     auto *panel = MainWindowController::sharedInstance()->currentView();
     bool exited = false;
@@ -322,6 +383,15 @@ void checkLibrary(const QString &fixtures, bool usb)
                         && percent(second) >= 0;
             },
             "scan both Standalone books");
+    if (percent(shared) != 43 || session.lastBookIdentity() != identity(shared)
+        || percent(converted) != -1)
+        qWarning() << "Shared book:" << identity(shared) << percent(shared)
+                   << "last:" << session.lastBookIdentity() << "converted:" << percent(converted);
+    require(percent(shared) == 43, "The Library uses Nickel's progress for a shared book");
+    require(session.lastBookIdentity() == identity(shared),
+            "The latest book keeps its exact identity");
+    require(percent(converted) == -1, "The Library excludes converted text books");
+    checkCatalogueOpening(session, *start, shared);
     const auto reading = [&](const QString &path) {
         if (session.idle() && start->library()->findChild<QWidget *>("libraryNoticeOk")) {
             for (auto *label : start->library()->findChildren<QLabel *>())
@@ -443,7 +513,6 @@ MainNavButton *button(QWidget *parent, QHBoxLayout *row, const char *name)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    checkRestartRefused();
     // Nickel's main window on firmware 4: a content widget holds the page
     // stack and, below it, the navigation bar.
     QWidget window;
@@ -493,17 +562,29 @@ int main(int argc, char **argv)
     QCoreApplication::processEvents();
     check(!navigation->findChild<QWidget *>("kobaltButton") && !kobalt::standalone::enabled()
                   && !kobalt::standalone::requested(),
-          "turning Standalone Mode off leaves the bar and opening mode alone");
+          "hiding the Kobalt tab leaves the bar alone");
 
     kobalt::standalone::watchNavigation(true, openLibrary);
     check(kobalt::standalone::requested() && !kobalt::standalone::enabled(),
-          "a pending tab skips startup preload but keeps Nickel book opening");
+          "the tab waits for the navigation bar");
+    kobalt::standalone::watchNavigation(false, openLibrary);
+    QCoreApplication::processEvents();
+    check(!navigation->findChild<QWidget *>("kobaltButton"),
+          "a queued registration respects a newer choice");
+    navigation->hide();
+    kobalt::standalone::watchNavigation(true, openLibrary);
+    QCoreApplication::processEvents();
+    check(!kobalt::standalone::enabled(), "a hidden footer can wait until the reader closes");
+    navigation->show();
     QCoreApplication::processEvents();
     auto *tab = navigation->findChild<MainNavButton *>("kobaltButton");
     check(tab, "the Kobalt tab is added to an existing bar without NickelMenu");
     if (!tab)
         return EXIT_FAILURE;
-    check(kobalt::standalone::enabled(), "a registered tab activates Standalone Mode");
+    check(kobalt::standalone::enabled(), "the Kobalt tab is registered");
+    checkLiveVisibility();
+    check(navigation->findChildren<MainNavButton *>("kobaltButton").size() == 1 && tab->isVisible(),
+          "toggling reuses the tab");
     check(row->indexOf(tab) == row->indexOf(more) - 1, "the Kobalt tab comes before More");
     check(row->stretch(row->indexOf(tab)) == row->stretch(row->indexOf(more)),
           "the Kobalt tab has the width of the other tabs");
@@ -561,6 +642,29 @@ int main(int argc, char **argv)
           "a tap on another tab removes the panel and shows Nickel's page again");
     check(calls.contains(QStringLiteral("kobaltButton.setActive(0)")),
           "the Kobalt tab is no longer active");
+
+    // A book covers the panel when the setting changes. Nickel must finish
+    // returning from the book before the panel can leave the stack.
+    emit tab->tapped();
+    panel = window.findChild<QWidget *>("kobaltStandalonePanel");
+    require(panel && !MainWindowController::sharedInstance()->controllers.isEmpty(),
+            "open the panel for the covered-page check");
+    auto *entry = MainWindowController::sharedInstance()->controllers.last();
+    entry->viewWillDisappear();
+    pages->setCurrentWidget(otherPage);
+    kobalt::standalone::watchNavigation(false, openLibrary);
+    QCoreApplication::processEvents();
+    require(panel && pages->currentWidget() == otherPage && tab->isHidden()
+                    && kobalt::standalone::allowsLocalLookup(),
+            "hiding the tab leaves a covered page and local reader alone");
+    pages->setCurrentWidget(panel->parentWidget());
+    entry->viewWillAppear();
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    check(!panel && pages->currentWidget() == home && !kobalt::standalone::allowsLocalLookup(),
+          "the retired panel returns to Nickel when the reader closes");
+    kobalt::standalone::watchNavigation(true, openLibrary);
+    check(tab->isVisible(), "show the tab again after returning from a book");
 
     // Nickel rebuilds the bar on USB remount. A layout without a usable stock
     // anchor must leave opening through Nickel available.
@@ -620,7 +724,7 @@ int main(int argc, char **argv)
               "registration preserves renamed, enabled, hidden and custom tabs");
 
         navigation->hide();
-        check(kobalt::standalone::enabled(), "a hidden footer does not deactivate Standalone Mode");
+        check(kobalt::standalone::enabled(), "a hidden footer keeps the Kobalt tab registered");
         navigation->show();
         QCoreApplication::processEvents();
         check(navigation->findChildren<MainNavButton *>("kobaltButton").size() == 1,

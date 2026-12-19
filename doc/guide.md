@@ -4,20 +4,20 @@ This guide explains how Kobalt works, what it does with your reading data, how i
 
 ## How Kobalt works on a Kobo
 
-- Kobalt is a reader for EPUB books. On a Kobo it runs inside Kobo's own software, which Kobo calls Nickel. Kobo's software stays in charge of everything outside the book: the Home screen, your library, the store, sync, Wi-Fi, sleep and the dictionaries. Kobalt only replaces the screen you read on.
+- On a Kobo, Kobalt runs inside Kobo's own software, Nickel. You can read EPUBs from My Books and browse EPUBs and Markdown documents in Kobalt Library. Nickel still manages Home, the store, sync, Wi-Fi, sleep and dictionaries.
 
 - You can make Kobalt your default reader, or open a book with it from the book's long-press menu. When you close the book, you return to Kobo's own screens.
 
-- In Standalone Mode, Kobalt works on its own, as KOReader does. A Kobalt tab at the bottom of the screen opens Kobalt's own library, and Kobo's software opens your books in My Books itself. Kobalt then keeps your progress to itself and does not tell Kobo's software where you are. To try this experimental feature, turn on Debug mode in Settings > System, then turn on Standalone Mode in Settings > Debug. If you already use Standalone Mode, the Debug tab appears automatically. Your Kobo restarts to apply it. To give Kobalt its own collection, put at least one readable EPUB in `.adds/kobalt/books`. Kobalt then shows only books in that folder and its subfolders. Remove the last book to bring back the usual library on the next scan.
+- To show the Kobalt tab, turn on **Settings > System > Show Kobalt Library**. Tap **Open Library** to browse your books. You can still choose the default reader for My Books independently. To show only a private collection, put at least one readable book in `.adds/kobalt/books`. Remove the last readable book from this folder to see the normal shelf again.
 
 - To find a setting, open **Settings** and tap the magnifying glass. Type a word from the name or description, such as `spacing`. Tap a result to go to its page. A line marks the setting so you can find it before you make a change.
 
-- Kobalt keeps its reader settings, bookmarks, highlights and notes in `.adds/kobalt/userdata/` on your Kobo. In integrated mode, it also tells Kobo's software where you are in each book, so the Home screen, your library and Kobo's sync show the right progress.
+- Kobalt keeps its reader settings, bookmarks, highlights and notes in `.adds/kobalt/userdata/` on your Kobo. For books in My Books, it also tells Kobo's software where you are, so the Home screen, your library and Kobo's sync show the right progress.
 
 ## What Kobalt cannot do
 
 - **Protected books.** Books with any kind of DRM open in Kobo's own reader instead. This includes protected Kobo store books and library loans. Kobalt contains nothing that can remove or work around DRM.
-- **Other formats.** PDFs, comics, previews and other formats that are not EPUB also open in Kobo's own reader. You see "Opening in built-in reader" when this happens.
+- **Other formats.** PDFs, comics and previews also open in Kobo's own reader. You see "Opening in built-in reader" when this happens.
 - **Highlights and notes in Kobo's cloud.** Kobalt keeps your bookmarks, highlights and notes on the device. They are not sent to Kobo or to a sync server, and they do not appear in Kobo's own reader.
 - **Firmware.** Kobalt needs a supported Kobo software version: 4.38 or later 4.x with the Qt 5 package, or 5.18 or later with the Qt 6 package. Check your version before you install.
 
@@ -135,7 +135,7 @@ On supported Kobo devices with firmware 4, **Smart Wi-Fi power saving** is on by
 
 - Turning Wi-Fi off takes a moment, so Kobalt does it while the book is still opening, before you can turn a page, or while the device goes to sleep.
 
-- When you wake the device, Kobalt skips Kobo's automatic Wi-Fi reconnect if it recognizes the request and the same rules as at book opening apply. Scheduled sync, **Sync now**, the store and the browser can still connect. Standalone Mode has its own rules for background connections.
+- When you wake the device, Kobalt skips Kobo's automatic Wi-Fi reconnect if it recognizes the request and the same rules as at book opening apply. Scheduled sync, **Sync now**, the store and the browser can still connect. While Kobalt Library or a local document is open, Kobalt can defer scheduled sync.
 
 ### Bluetooth
 

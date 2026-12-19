@@ -10,6 +10,7 @@
 int main(int argc, char **argv)
 {
     using namespace kobalt::native;
+    const int builtIns = kobalt::BookProviders::builtIn().count();
     QCoreApplication app(argc, argv);
     require(argc == 3, "two module fixtures");
     QTemporaryDir config;
@@ -24,7 +25,7 @@ int main(int argc, char **argv)
     require(QFile::copy(argv[1], config.filePath("outside.so")), "module outside providers");
     ProviderLoader empty;
     empty.load(config.path());
-    require(empty.providers().count() == 1 && !selected(empty), "absent directory");
+    require(empty.providers().count() == builtIns && !selected(empty), "absent directory");
     require(root.mkpath("."), "create providers directory");
     require(QFile::copy(argv[1], path), "copy module");
     require(QFile::copy(argv[2], root.filePath("unrelated.so")), "copy unrelated library");
@@ -37,13 +38,15 @@ int main(int argc, char **argv)
         qputenv("KOBALT_TEST_MODE", mode);
         ProviderLoader invalid;
         invalid.load(config.path());
-        require(invalid.providers().count() == 1 && !selected(invalid), "invalid registration");
+        require(invalid.providers().count() == builtIns && !selected(invalid),
+                "invalid registration");
     }
     qunsetenv("KOBALT_TEST_MODE");
     qunsetenv("KOBALT_TEST_PROVIDER");
     ProviderLoader unavailable;
     unavailable.load(config.path());
-    require(unavailable.providers().count() == 2 && !selected(unavailable), "unavailable provider");
+    require(unavailable.providers().count() == builtIns + 1 && !selected(unavailable),
+            "unavailable provider");
     qputenv("KOBALT_TEST_PROVIDER", "1");
     require(selected(unavailable), "provider availability is checked for each request");
     request.identity = "other";
@@ -72,7 +75,8 @@ int main(int argc, char **argv)
     require(QFile::copy(path, second), "duplicate ID");
     ProviderLoader duplicate;
     duplicate.load(config.path());
-    require(duplicate.providers().count() == 2 && selected(duplicate), "one registration per ID");
+    require(duplicate.providers().count() == builtIns + 1 && selected(duplicate),
+            "one registration per ID");
     require(QFile::remove(second), "remove duplicate");
     const auto folder = root.filePath("example");
     const auto module = folder + QStringLiteral("/qt%1.so").arg(QT_VERSION >> 16);
@@ -80,15 +84,16 @@ int main(int argc, char **argv)
     require(QDir().mkdir(folder) && QFile::rename(path, other), "only a different ABI installed");
     ProviderLoader wrong;
     wrong.load(config.path());
-    require(wrong.providers().count() == 1, "never try another firmware's module");
+    require(wrong.providers().count() == builtIns, "never try another firmware's module");
     require(QFile::copy(argv[1], module), "matching ABI installed");
     ProviderLoader universal;
     universal.load(config.path());
-    require(universal.providers().count() == 2 && selected(universal), "matching module in folder");
+    require(universal.providers().count() == builtIns + 1 && selected(universal),
+            "matching module in folder");
     require(QDir().rename(folder, folder + ".disabled"), "disable folder");
     ProviderLoader disabledFolder;
     disabledFolder.load(config.path());
-    require(disabledFolder.providers().count() == 1, "disabled folder skipped on restart");
+    require(disabledFolder.providers().count() == builtIns, "disabled folder skipped on restart");
     require(QDir().rename(folder + ".disabled", folder) && QFile::rename(module, path)
                     && QFile::remove(other) && QDir().rmdir(folder),
             "restore loose module");
@@ -103,12 +108,12 @@ int main(int argc, char **argv)
     require(QFile::rename(path, disabled), "disable module");
     ProviderLoader restarted;
     restarted.load(config.path());
-    require(restarted.providers().count() == 1 && !selected(restarted),
+    require(restarted.providers().count() == builtIns && !selected(restarted),
             "disabled module skipped on restart");
     require(QFile::remove(disabled), "delete module");
     ProviderLoader removed;
     removed.load(config.path());
-    require(removed.providers().count() == 1 && !selected(removed),
+    require(removed.providers().count() == builtIns && !selected(removed),
             "removed module skipped on restart");
     QFile input(request.path);
     const auto zip = kobalt::test::zipFixture::zip({ { "title", "book" } });

@@ -474,8 +474,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     applyLibraryTheme();
     connect(start, &standalone::StartScreen::bookRequested, this,
             [this](const QString &path) { openBook(path); });
-    connect(start, &standalone::StartScreen::passageRequested, this,
-            [this](const QString &key, const QString &position) { openBook(key, position); });
+    connect(start, &standalone::StartScreen::passageRequested, this, &Window::openBook);
     connect(start, &standalone::StartScreen::libraryOpenRequested, this, &Window::chooseBook);
     connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
         if (controller.resetBook(key))
@@ -1082,7 +1081,7 @@ QWidget *Window::libraryWidget()
     return start->library();
 }
 
-void Window::openBook(const QString &path, const QString &position)
+void Window::openBook(const QString &path, const QString &position, const QString &fingerprint)
 {
     const auto absolute = QFileInfo(path).absoluteFilePath();
     if (closing || powerState != PowerState::Awake
@@ -1112,7 +1111,8 @@ void Window::openBook(const QString &path, const QString &position)
                     stack->setCurrentWidget(start);
             };
     }
-    controller.open(absolute, pixels(), {}, restart, position, start->openingThumbnail());
+    controller.open(absolute, pixels(), {}, restart, position, start->openingThumbnail(),
+                    fingerprint);
 }
 
 void Window::turnPage(int direction, bool hardware)

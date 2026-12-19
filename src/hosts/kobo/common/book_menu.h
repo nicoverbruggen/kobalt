@@ -6,6 +6,7 @@ class QMenu;
 
 namespace kobalt {
 bool previewBook(const void *volume);
+const BookProviders &bookProviders();
 // Metadata only: enough to show feedback, never permission to read a book.
 bool readerBookFormatSupported(const void *volume);
 bool isKoboCloudBook(const void *volume);
@@ -19,8 +20,18 @@ ReaderBookRoute readerBookCandidateRoute(const void *volume, QString *identity =
 void rememberNativeBook(const QString &identity, const QString &path, bool protectedBook);
 void configureBookMenu(std::function<bool()> available, std::function<bool()> preferred,
                        const BookProviders &providers = BookProviders::builtIn());
-void chooseKobaltForOpening(const QString &identity);
-bool readerChoice(const void *volume, bool preferred);
+
+// Nickel can authorize a book asynchronously. Carry the Library destination
+// and optional passage only with the one choice for that exact volume.
+struct LibraryOpening
+{
+    bool fromLibrary = false;
+    QString passage{};
+    QString fingerprint{};
+};
+
+void chooseKobaltForOpening(const QString &identity, LibraryOpening opening = {});
+bool readerChoice(const void *volume, bool preferred, LibraryOpening *opening = nullptr);
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 extern void (*nativeBookMenu)(void *, void *, const void *, QMenu *, const QString &,
                               const QString &, const void *);

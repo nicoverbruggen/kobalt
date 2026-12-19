@@ -111,8 +111,7 @@ void DesktopTests::standaloneInspection()
         controller.open(path, size);
         QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
         QCOMPARE(failed.count(), 1);
-        QCOMPARE(failed.takeFirst().first().toString(),
-                 QStringLiteral("This file could not be opened as an unprotected EPUB."));
+        QCOMPARE(failed.takeFirst().first().toString(), QStringLiteral("Couldn't open this book"));
         QCOMPARE(inspections.load(), attempt);
         QVERIFY(corrupt.open(QIODevice::ReadOnly));
         QCOMPARE(corrupt.readAll(), QByteArray("{"));
@@ -141,6 +140,40 @@ void DesktopTests::standaloneInspection()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     QCOMPARE(inspections.load(), 5);
     QCOMPARE(onGui.load(), 0);
+    failed.clear();
+    for (bool shortNote : { false, true }) {
+        controller.close();
+        QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
+        opened.clear();
+        QFile note(directory.filePath(shortNote ? "short.markdown" : "note.Md"));
+        QVERIFY(note.open(QIODevice::WriteOnly));
+        const auto text = shortNote
+                ? QByteArray("# Hi\n\nA note.")
+                : "# Hello\n\n" + QByteArray("One **short** paragraph.\n\n").repeated(100);
+        QCOMPARE(note.write(text), text.size());
+        note.close();
+        controller.open(note.fileName(), size);
+        QTRY_VERIFY_WITH_TIMEOUT(opened.count() == 1 || !failed.isEmpty(), 5000);
+        if (!failed.isEmpty())
+            QFAIL(qPrintable(failed.first().first().toString()));
+        QTRY_VERIFY(controller.window()->canReload());
+        QVERIFY(controller.reload(size));
+        if (shortNote) {
+            // A one-page note is on its last page. Answer the usual finish
+            // question during the close and let the requested reload continue.
+            QPushButton *choice = nullptr;
+            QTRY_VERIFY(controller.window()
+                        && (choice = controller.window()->findChild<QPushButton *>("stillReading"))
+                        && choice->isVisible() && choice->isEnabled());
+            choice->click();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(opened.count() == 2 || !failed.isEmpty(), 5000);
+        if (!failed.isEmpty())
+            QFAIL(qPrintable(failed.first().first().toString()));
+        QTRY_VERIFY(controller.window()->canReload());
+        QVERIFY(!controller.window()->findChild<QWidget *>("finishBook"));
+        QCOMPARE(inspections.load(), 5); // No ZIP inspection on either opening.
+    }
 }
 
 // Checks that a standalone host with a parsed-book folder saves the book

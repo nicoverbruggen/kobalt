@@ -96,7 +96,7 @@ kobalt_benchmark_typography_v1(const char *contentId, int enable)
 {
     if (!qApp || QThread::currentThread() != qApp->thread() || !contentId
         || (enable != 0 && enable != 1) || !benchmarkPublication(QString::fromUtf8(contentId))
-        || !activeCoordinator || (enable && !activeCoordinator->idleForBenchmark()))
+        || !activeCoordinator || (enable && !activeCoordinator->idle()))
         return 0;
     if (!enable && !activeCoordinator->clearBenchmarkReader())
         return 0;
@@ -151,8 +151,7 @@ kobalt_benchmark_reader_v1(const char *contentId, int enable)
 
 bool ReaderCoordinator::selectBenchmarkReader(bool enabled)
 {
-    return idleForBenchmark() && bindings_.setBenchmarkReader
-            && bindings_.setBenchmarkReader(enabled ? 1 : 0);
+    return idle() && bindings_.setBenchmarkReader && bindings_.setBenchmarkReader(enabled ? 1 : 0);
 }
 
 bool ReaderCoordinator::clearBenchmarkReader()
@@ -223,6 +222,10 @@ void ReaderCoordinator::sampleBattery(NativeBatteryStatus status, bool fresh)
 ReaderHostServices ReaderCoordinator::servicesForReader() const
 {
     auto services = readerHostServices();
+    services.integrations.automaticBookOpening = bindings_.automaticBookOpening;
+    services.integrations.setAutomaticBookOpening = bindings_.setAutomaticBookOpening;
+    services.integrations.showKobaltLibrary = bindings_.showKobaltLibrary;
+    services.integrations.setShowKobaltLibrary = bindings_.setShowKobaltLibrary;
     if (bindings_.configureWifiPower)
         bindings_.configureWifiPower(services);
     return services;
@@ -625,9 +628,9 @@ void ReaderCoordinator::finishHomeNavigation()
         homeNavigation.finish(lifecycle->blocked() || kobalt::NativeLifecycle::suspended());
 }
 
-bool ReaderCoordinator::idleForBenchmark() const
+bool ReaderCoordinator::idle() const
 {
-    return !busy && !run.reader && !run.fallbackAlert && !lifecycle->draining;
+    return !library && !busy && !run.reader && !run.fallbackAlert && !lifecycle->draining;
 }
 
 void ReaderCoordinator::finishStartup()
@@ -753,6 +756,8 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.baseline, run.diskBaseline, QString(), kobalt::ReadingHistory::UtcClock(),
             nickel::bootTimeClock());
     auto services = servicesForReader();
+    if (run.libraryOpening.fromLibrary)
+        services.display.backButtonLabel = strings::get("library.exit_to_library");
     provideBatteryReport(services);
     services.display.preparedControls = preparedControls;
 #ifdef KOBALT_SCENARIO_PLAYER
@@ -789,14 +794,16 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     services.lifecycle.coverImagePath =
             run.nativePublication ? run.nativePublication->coverPath() : QString();
     services.lifecycle.startupNotice = std::exchange(pendingNotice, kobalt::ReaderNotice{});
-    services.integrations.automaticBookOpening = bindings_.automaticBookOpening;
-    if (bindings_.setAutomaticBookOpening)
-        services.integrations.setAutomaticBookOpening =
-                [save = bindings_.setAutomaticBookOpening](
-                        bool enabled, std::function<void(bool)> done) { done(save(enabled)); };
-    services.integrations.standaloneMode = bindings_.standaloneMode;
-    services.integrations.setStandaloneMode = bindings_.setStandaloneMode;
-    services.integrations.standaloneModeActive = kobalt::standalone::enabled();
+    // Only the authorized publication can confirm the saved word's edition.
+    if (!run.libraryOpening.passage.isEmpty()
+        && (run.expectedHash.isEmpty()
+            || run.libraryOpening.fingerprint != QString::fromLatin1(run.expectedHash))) {
+        run.libraryOpening.passage.clear();
+        if (services.lifecycle.startupNotice.message.isEmpty())
+            services.lifecycle.startupNotice = { strings::get("words.title"),
+                                                 strings::get("words.passage_missing"),
+                                                 QStringLiteral("libraryPassageMissing") };
+    }
     const auto suspended = services.lifecycle.suspended;
     services.lifecycle.suspended = [this, suspended] {
         return NativeDialogOverlay::activeFor(run.reader) || suspended();
@@ -860,7 +867,12 @@ void ReaderCoordinator::showReader()
         releaseReaderPage();
         if (!retained || lifecycle->blocked() || kobalt::NativeLifecycle::suspended()) {
             // A Home press that closed this reader still goes Home.
-            disposeForTransition([this] { finishHomeNavigation(); });
+            disposeForTransition([this] {
+                if (homeNavigation.pending())
+                    finishHomeNavigation();
+                else if (run.libraryOpening.fromLibrary)
+                    openLibrary();
+            });
             return;
         }
         run.session = std::move(retained);
@@ -891,6 +903,8 @@ void ReaderCoordinator::showReader()
                 timing.add("profile", profile);
                 kobalt::reportBookClose(timing);
                 status("closed");
+                const bool returnToLibrary =
+                        run.libraryOpening.fromLibrary && !homeNavigation.pending();
                 if (homeNavigation.pending())
                     recentTarget.clear();
                 finishHomeNavigation();
@@ -906,6 +920,8 @@ void ReaderCoordinator::showReader()
                     timer.start();
                     if (!recentTarget.isEmpty())
                         finishRecentOpening();
+                    else if (returnToLibrary)
+                        openLibrary();
                     else
                         prepareReaderControls();
                 }
@@ -929,6 +945,8 @@ void ReaderCoordinator::showReader()
             return;
         }
         guard->busy = false;
+        if (!guard->run.libraryOpening.passage.isEmpty())
+            reader->showPosition(std::exchange(guard->run.libraryOpening.passage, {}));
         if (guard->run.loading)
             guard->run.loading->setProgress(100);
         const auto &timings = guard->run.openingTimings;
@@ -1019,9 +1037,8 @@ void ReaderCoordinator::rememberLastBook()
 
 void ReaderCoordinator::prepareReaderControls()
 {
-    if (standalone::requested() || standalone::enabled() || updating || busy || run.reader
-        || lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended()
-        || !environment_.assetsAvailable() || !loadInterfaceFonts())
+    if (library || updating || busy || run.reader || lifecycle->blocked() || lifecycle->draining
+        || NativeLifecycle::suspended() || !environment_.assetsAvailable() || !loadInterfaceFonts())
         return;
     NativeFontScaleScope building;
     ui::setDensity(currentScreenDensity());
@@ -1037,9 +1054,8 @@ void ReaderCoordinator::prepareReaderControls()
 
 void ReaderCoordinator::preloadLastBook()
 {
-    // Skip speculative work while the requested Standalone tab is still being set up.
-    if (standalone::requested() || updating || !bindings_.enabled() || busy || run.reader
-        || run.session || preload.session || lifecycle->blocked() || lifecycle->draining
+    if (library || updating || !bindings_.enabled() || busy || run.reader || run.session
+        || preload.session || lifecycle->blocked() || lifecycle->draining
         || NativeLifecycle::suspended() || !environment_.assetsAvailable())
         return;
     if (!lastBook)
@@ -1088,8 +1104,9 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                                      QJsonObject saved, const QJsonObject &stored,
                                      const native::PublicationEndpoint &source)
 {
-    if (updating || !bindings_.enabled() || busy || run.reader || run.session || preload.session
-        || lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended())
+    if (library || updating || !bindings_.enabled() || busy || run.reader || run.session
+        || preload.session || lifecycle->blocked() || lifecycle->draining
+        || NativeLifecycle::suspended())
         return;
     if (saved.value("book").toString() != identity)
         saved = {};
@@ -1269,7 +1286,7 @@ void ReaderCoordinator::openLibrary()
 {
     if (updating || !standalone::enabled() || lifecycle->blocked())
         return;
-    if (library)
+    if (!idle() || NativeLifecycle::suspended())
         return;
     // The Library is a page of Nickel's view stack. Without Nickel's
     // controller functions it would be a window over Nickel's sleep and USB
@@ -1284,28 +1301,30 @@ void ReaderCoordinator::openLibrary()
                            kobalt::DiagnosticSeverity::Warning);
         return;
     }
+    // Drop any speculative or retained document before the Library can
+    // change its position or reopen the same book with a different layout.
+    cancelPreload();
+    authorization->end();
+    run.session.reset();
+    run.sourceLease.reset();
     loadInterfaceFonts();
     auto services = [this] {
         auto services = servicesForReader();
+        services.display.backButtonLabel.clear();
         provideBatteryReport(services);
         services.lifecycle.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
             homeSleep->setPrivacy(identity, hidden);
         };
 #ifdef KOBALT_PACKAGE_READER
-        // In Standalone Mode only the Library opens books, so its first page
-        // accepts a new package and finishes a profile migration.
+        // A Library book can be the first reader shown after an update.
         services.lifecycle.firstPagePainted =
                 firstPageAcceptance([this] { return library && library->reader(); });
 #endif
         // The session holds Nickel's silent Wi-Fi connections off for as long
         // as it exists, so the reader must not replace that hold with its own.
         services.hardware.holdWifiOff = nullptr;
-        // Nickel's sync cannot change a Library book, so closing one does not
-        // wait for it.
+        // Shared books open through Nickel. Only local documents use this reader.
         services.integrations.nickelSyncing = nullptr;
-        services.integrations.standaloneModeActive = true;
-        services.integrations.standaloneMode = bindings_.standaloneMode;
-        services.integrations.setStandaloneMode = bindings_.setStandaloneMode;
         // As for a Nickel book: a dialog of Nickel's over the book holds it.
         services.lifecycle.suspended = [this, suspended = services.lifecycle.suspended] {
             auto *reader = library ? library->reader() : nullptr;
@@ -1325,6 +1344,7 @@ void ReaderCoordinator::openLibrary()
     library = new LibrarySession(environment_.paths, environment_.fonts(),
                                  environment_.placeholderFamily(), services,
                                  QStringLiteral("/mnt/onboard"));
+    enableLibraryOpening();
     // The adapter must be able to defer periodic sync before suppressing
     // silent requests. Nickel's browser can also open over the book.
     if (bindings_.holdLibraryWifi)
@@ -1349,8 +1369,7 @@ void ReaderCoordinator::openLibrary()
     source.page = [this] { return library ? library->screen() : QImage(); };
     source.open = [this] { return bool(library); };
     homeSleep->setLibrarySource(std::move(source));
-    // Kobalt's reader never opens Nickel's books in this mode, so the
-    // Library's book owns standby.
+    // The active reader owns standby until its page is dismissed.
     lifecycle->beforeStandby = [this] {
         auto *reader = library && library->reading() ? library->reader() : nullptr;
         return reader ? reader->prepareForStandby() : nullptr;
@@ -1377,13 +1396,15 @@ void ReaderCoordinator::closeLibrary()
     if (battery)
         sampleBattery(battery->lastStatus());
     library->deleteLater();
+    library.clear();
+    lifecycle->beforeStandby = {};
     homeSleep->setLibrarySource({});
 }
 
 void ReaderCoordinator::routeLifecycleToLibrary()
 {
     // The coordinator keeps its own part of each transition: its sleep screen
-    // and authorization. It has no Nickel book open in Standalone Mode.
+    // and authorization. A shared book closes the Library before opening.
     const auto route = [this](std::function<void()> &callback, auto toLibrary) {
         callback = [this, original = std::move(callback), toLibrary] {
             if (original)

@@ -343,6 +343,20 @@ QString Publication::packagePath(const QByteArray &container)
     return {};
 }
 
+Publication Publication::document(const QString &name, const QByteArray &bytes)
+{
+    Publication publication;
+    publication.names_ << name;
+    publication.sizes_.insert(name, bytes.size());
+    QCryptographicHash digest(QCryptographicHash::Sha256);
+    digest.addData(QByteArray("document\0", 9));
+    digest.addData(name.toUtf8());
+    digest.addData(QByteArray(1, '\0'));
+    digest.addData(bytes);
+    publication.fingerprint_ = digest.result().toHex();
+    return publication;
+}
+
 bool Publication::inspect(const QByteArray &source, QString *error, OpeningResult *result)
 {
     if (result)

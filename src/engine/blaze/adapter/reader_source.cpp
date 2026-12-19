@@ -437,7 +437,8 @@ public:
     ResourceContainer(std::shared_ptr<ResourceCache> resources, const QMap<QString, qint64> &sizes)
         : resources(std::move(resources)), sizes(sizes)
     {
-        SetName(U"publication.epub");
+        if (this->resources->format() == ResourceCache::Format::Epub)
+            SetName(U"publication.epub");
         for (const auto &name : this->resources->names()) {
             auto *item = new LVCommonContainerItemInfo;
             item->SetItemInfo(cre(name), lvsize_t(sizes.value(name)), 0);
@@ -898,20 +899,29 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     shapingOverride_ = shaping == "0" ? 0 : shaping == "1" ? 1 : -1;
     QElapsedTimer phase;
     phase.start();
-    // Supplying a container skips format detection in the engine. Keep the
-    // EPUB media-type check at this boundary for every resource provider.
-    const QByteArray expectedType("application/epub+zip");
-    auto mime = source->container->OpenStream(U"mimetype", LVOM_READ);
-    QByteArray mediaType(expectedType.size(), '\0');
-    lvsize_t read = 0;
-    if (mime.isNull() || mime->GetSize() != lvsize_t(mediaType.size())
-        || mime->Read(mediaType.data(), mediaType.size(), &read) != LVERR_OK
-        || read != lvsize_t(mediaType.size()) || mediaType != expectedType) {
-        if (source->resources && !source->resources->error().isEmpty())
-            return fail(OpeningFailureKind::Io, "opening.resource-read",
-                        source->resources->error());
-        return fail(OpeningFailureKind::Unsupported,
-                    strings::key("error.the_publication_is_not_an_epub"));
+    LVStreamRef stream;
+    if (source->markdown()) {
+        const auto &names = source->resources->names();
+        if (names.size() == 1)
+            stream = source->container->OpenStream(cre(names.first()).c_str(), LVOM_READ);
+        if (stream.isNull())
+            return fail(OpeningFailureKind::Io, strings::key("error.cannot_read_the_publication"));
+    } else {
+        // Supplying a container skips format detection in the engine. Keep the
+        // EPUB media-type check at this boundary for every resource provider.
+        const QByteArray expectedType("application/epub+zip");
+        auto mime = source->container->OpenStream(U"mimetype", LVOM_READ);
+        QByteArray mediaType(expectedType.size(), '\0');
+        lvsize_t read = 0;
+        if (mime.isNull() || mime->GetSize() != lvsize_t(mediaType.size())
+            || mime->Read(mediaType.data(), mediaType.size(), &read) != LVERR_OK
+            || read != lvsize_t(mediaType.size()) || mediaType != expectedType) {
+            if (source->resources && !source->resources->error().isEmpty())
+                return fail(OpeningFailureKind::Io, "opening.resource-read",
+                            source->resources->error());
+            return fail(OpeningFailureKind::Unsupported,
+                        strings::key("error.the_publication_is_not_an_epub"));
+        }
     }
     if (!initializeFonts())
         return fail(OpeningFailureKind::HostUnavailable,
@@ -936,7 +946,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // book, so a window does not use it.
     int firstSpineItem = saved.value("koblaze_first_spine_item").toInt(-1);
     int lastSpineItem = saved.value("koblaze_last_spine_item").toInt(firstSpineItem);
-    const qint64 markupBytes = uncompressedMarkupBytes(source->sizes);
+    const qint64 markupBytes =
+            source->markdown() ? qint64(stream->GetSize()) : uncompressedMarkupBytes(source->sizes);
     const auto openMemory = currentMemorySample();
     const auto openBudget = wholeBookMemoryBudget(openMemory.totalKib, openMemory.availableKib);
     // A retry of a cold opening that already declined the whole book keeps
@@ -949,8 +960,14 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // the spine item of the saved position and its two neighbors only.
     // A book whose markup exceeds the device's whole-book memory budget also
     // opens in chapter mode so it stays responsive and avoids OOM.
-    if ((chapterMode() || !wholeBookAllowed) && !saved.contains("koblaze_first_spine_item")
-        && !source->parent) {
+    if (source->markdown()) {
+        // A single stream has no independent chapters to page in on demand.
+        if (!wholeBookAllowed)
+            return fail(OpeningFailureKind::InvalidContent,
+                        strings::key("error.cannot_read_the_publication"));
+        firstSpineItem = lastSpineItem = -1;
+    } else if ((chapterMode() || !wholeBookAllowed) && !saved.contains("koblaze_first_spine_item")
+               && !source->parent) {
         wholeBookDeclinedOnOpen = !chapterMode() && !wholeBookAllowed;
         const int item = qMax(0, spineItemIndex(saved.value("position").toString()));
         slicePages_ = chapterSlicePages();
@@ -985,9 +1002,11 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
                                                           : cacheBytes_ > INT_MAX ? INT_MAX
                                                                                   : cacheBytes_)));
     } else
-        properties->setString(DOC_PROP_FILE_NAME, lString32(U"publication.epub"));
+        properties->setString(DOC_PROP_FILE_NAME,
+                              source->markdown() ? lString32(stream->GetName())
+                                                 : lString32(U"publication.epub"));
     // Once for a source: showSpineItems() opens the same source again.
-    if (!source->parent && !source->contentContainer) {
+    if (!source->markdown() && !source->parent && !source->contentContainer) {
         source->container =
                 LVContainerRef(new ContentContainer(source->container, std::move(skippedFonts)));
         source->contentContainer = true;
@@ -1022,7 +1041,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         // window of spine items. The others stay empty.
         koblazeSetSpineWindow(firstSpineItem, lastSpineItem);
 #endif
-        loaded = engine_->LoadDocument(LVCreateMemoryStream(), false, source_->container);
+        loaded = source_->markdown()
+                ? engine_->LoadDocument(stream, false, LVContainerRef(), doc_format_md)
+                : engine_->LoadDocument(LVCreateMemoryStream(), false, source_->container);
 #if __has_include(<koblaze.h>)
         koblazeSetSpineWindow(-1, -1);
 #endif
@@ -1050,7 +1071,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         engine_.reset();
         return resourceFailure.isEmpty()
                 ? fail(OpeningFailureKind::InvalidContent,
-                       strings::key("error.the_reading_engine_could_not_open_this_epub"))
+                       source_->markdown()
+                               ? strings::key("error.cannot_read_the_publication")
+                               : strings::key("error.the_reading_engine_could_not_open_this_epub"))
                 : fail(OpeningFailureKind::Io, "opening.resource-read", resourceFailure);
     }
     // A saved chapter may have disappeared. Start the first window at the book
@@ -1409,6 +1432,8 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
 #if __has_include(<koblaze.h>)
     if (!source_ || !engine_ || (current && !current()))
         return false;
+    if (source_->markdown())
+        return applyAppearance(patch, size, std::move(progress));
     // Hybrid rendering prepared the whole book for this appearance: show
     // that document. Nothing is loaded and nothing moves on the page. The
     // appearance compares without the page estimate, which costs more to

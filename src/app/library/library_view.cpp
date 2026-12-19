@@ -23,6 +23,7 @@
 #include "app/reader/dictionaries/word_list.h"
 #include "app/reader/dictionaries/word_page.h"
 #include "publication/publication.h"
+#include "publication/book_provider.h"
 #include "storage/annotation_database.h"
 #include "settings/features.h"
 #include "settings/preferences.h"
@@ -654,21 +655,23 @@ void LibraryView::showBookMenu(const QString &key)
                                                : "library.continue_reading"),
             "libraryBookMenuOpen", ui::ControlIcon::Dictionary,
             [this, key] { openListedBook(key); }) };
-    if (status != Status::Finished)
+    // A device catalogue owns the reading status and membership of its books.
+    if (book.nativeId.isEmpty() && status != Status::Finished)
         items.append(ui::actionItem(strings::get("library.mark_finished"), "libraryBookMenuMark",
                                     ui::ControlIcon::Check, [this, key] {
                                         if (markBook)
                                             markBook(key, Book::Mark::Finished);
                                     }));
     // The host resets the book's settings and position before marking it unread.
-    if (status != Status::New)
+    if (book.nativeId.isEmpty() && status != Status::New)
         items.append(ui::actionItem(strings::get("library.mark_unread"), "libraryBookMenuUnread",
                                     ui::ControlIcon::Undo, [this, key] {
                                         if (markBook)
                                             markBook(key, Book::Mark::Unread);
                                     }));
-    items.append(ui::actionItem(strings::get("library.remove_book"), "libraryBookMenuRemove",
-                                ui::ControlIcon::Trash, [this, key] { confirmRemove(key); }));
+    if (book.nativeId.isEmpty())
+        items.append(ui::actionItem(strings::get("library.remove_book"), "libraryBookMenuRemove",
+                                    ui::ControlIcon::Trash, [this, key] { confirmRemove(key); }));
     showMenu(new ui::ActionMenu(this, header, items), "libraryBookMenu");
 }
 
@@ -930,7 +933,7 @@ void LibraryView::showWords()
                 return;
             wordPage->hide();
             wordList->hide();
-            openPassage(key, word.position);
+            openPassage(key, word);
         };
         setDark(dark);
     }
@@ -977,26 +980,41 @@ QString LibraryView::bookFor(const SavedWord &word) const
 {
     if (!inScope(word.sourceKey))
         return {};
-    // A local file is checked by its fingerprint, which reads only the archive's
-    // directory. An Android document can only be matched by its key.
+    // A provider preview can read the entire file. Match these books and
+    // Android documents by key and check the fingerprint on opening. The
+    // EPUB directory also lets us find a local book the user moved.
     const auto matches = [&word](const QString &key) {
         if (!key.startsWith('/'))
             return true;
+        const auto *provider = BookProviders::builtIn().resolve({ key });
+        if (provider && provider->preview)
+            return key == word.sourceKey && !word.fingerprint.isEmpty();
         QFile file(key);
+        if (!file.open(QIODevice::ReadOnly))
+            return false;
         Publication publication;
         QString error;
-        return file.open(QIODevice::ReadOnly) && publication.inspect(file, &error)
+        return publication.inspect(file, &error)
                 && QString::fromLatin1(publication.fingerprint()) == word.fingerprint;
     };
-    if (visibleBook(word.sourceKey) && matches(word.sourceKey))
+    const auto *source = visibleBook(word.sourceKey);
+    if (source && source->nativeId.isEmpty() && matches(word.sourceKey))
         return word.sourceKey;
     if (word.fingerprint.isEmpty())
         return {};
-    for (auto it = index.books.cbegin(); it != index.books.cend(); ++it)
-        if (!it->hidden && inScope(it.key()) && it.key() != word.sourceKey
-            && it.key().startsWith('/') && !word.title.isEmpty()
-            && it.value().title.compare(word.title, Qt::CaseInsensitive) == 0 && matches(it.key()))
-            return it.key();
+    for (const auto &book : index.books) {
+        if (book.hidden || !inScope(book.key))
+            continue;
+        // Only Nickel can authorize access. Never inspect a catalogue book here.
+        if (!book.nativeId.isEmpty()) {
+            if (book.nativeId == word.identity)
+                return book.key;
+        } else if (book.key != word.sourceKey && book.key.startsWith('/') && !word.title.isEmpty()
+                   && book.title.compare(word.title, Qt::CaseInsensitive) == 0
+                   && matches(book.key)) {
+            return book.key;
+        }
+    }
     return {};
 }
 } // namespace kobalt::library

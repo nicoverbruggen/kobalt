@@ -48,6 +48,9 @@ struct Book
     // Protected and unreadable files stay in the index so a quick check does
     // not read them again, but the library does not show them.
     bool hidden = false;
+    // A native catalogue owns this opening. Recheck membership on every
+    // scan, including cached scans. Never persist the association.
+    QString nativeId{};
     QString displayTitle() const;
     Status status() const;
     const char *storedMark() const;

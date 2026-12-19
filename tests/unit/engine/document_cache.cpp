@@ -3,6 +3,8 @@
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "engine/blaze/adapter/document_cache.h"
+#include "publication/book_provider.h"
+#include "publication/local_resources.h"
 #include "support/qt_compat.h"
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
@@ -33,6 +35,74 @@ static QByteArray hash(const QImage &image)
 }
 
 namespace {
+void markdownDocuments()
+{
+    using namespace kobalt;
+    QTemporaryDir directory;
+    require(directory.isValid(), "Cannot create a Markdown fixture folder");
+    const auto cache = directory.filePath("cache");
+    require(QDir().mkpath(cache), "Cannot create a Markdown cache folder");
+    const BookRequest request{ directory.filePath("Letters & Notes.MARKDOWN") };
+    const auto *provider = BookProviders::builtIn().resolve(request);
+    require(provider && provider->id == "markdown", "Markdown provider is missing");
+    auto write = [&](const QByteArray &text) {
+        QFile file(request.path);
+        require(file.open(QIODevice::WriteOnly) && file.write(text) == text.size(),
+                "Cannot save the Markdown fixture");
+    };
+    auto open = [&](EngineDocument &document, const QJsonObject &settings = {}) {
+        QString error;
+        BookInspection inspection;
+        auto endpoint = provider->open(request, &inspection, &error);
+        require(bool(endpoint), qPrintable(error));
+        auto factory = endpoint->resources(std::make_shared<SourceLease>());
+        const auto &publication = inspection.publication;
+        auto resources = factory(publication.sizes(), {}, {});
+        document.setDocumentCache(cache, publication.fingerprint(), "markdown", inspection.size);
+        require(document.openResources(resources, publication.sizes(), QSize(600, 800), settings,
+                                       &error),
+                qPrintable(error));
+    };
+    // Blaze only writes a parsed-book cache for files of at least 30,000 bytes.
+    write("# First\n\nAn **important** word.\n\n"
+          "![Remote](https://example.org/image.jpg)\n\n<img src=\"file:///book.jpg\">\n\n"
+          + QByteArray("A paragraph of ordinary *text*.\n\n").repeated(1000) + "## Second\n\nFin.");
+    QString anchor;
+    {
+        EngineDocument parsed(test::readerFonts());
+        open(parsed);
+        const auto chapters = parsed.chapters();
+        require(!parsed.openedFromCache() && parsed.pages() > 1,
+                "A new Markdown document did not paginate");
+        require(parsed.title() == "Letters & Notes",
+                qPrintable("Wrong Markdown title: " + parsed.title()));
+        require(chapters.size() == 2 && chapters.first().title == "First"
+                        && chapters.last().title == "Second",
+                "Markdown headings did not produce the book contents");
+        while (!parsed.prepareSearch()) { }
+        require(!parsed.searchText("important word", {}, 5).hits.isEmpty(),
+                "Search found Markdown syntax instead of the rendered passage");
+        anchor = chapters.last().position;
+        Location location;
+        require(parsed.locationOf(anchor, &location) && parsed.goTo(anchor) && parsed.page() > 0,
+                "A Markdown heading had no usable source position");
+        require(parsed.saveDocumentCache(), "Could not cache a parsed Markdown document");
+    }
+    {
+        EngineDocument restored(test::readerFonts());
+        open(restored, { { "position", anchor } });
+        require(restored.openedFromCache(), "Reopening Markdown parsed the source again");
+        require(restored.page() > 0, "Restoring Markdown lost its position");
+        require(restored.chapters().size() == 2, "Restoring Markdown lost its headings");
+    }
+    write("# Hi");
+    EngineDocument shortNote(test::readerFonts());
+    open(shortNote);
+    require(!shortNote.openedFromCache() && shortNote.chapters().size() == 1
+                    && shortNote.chapters().first().title == "Hi",
+            "A short note fell back to plain text or stale cache data");
+}
+
 void nameTableCacheRestoresAndCopiesEntries()
 {
     LDOMNameIdMap names(2);
@@ -599,6 +669,7 @@ int main(int argc, char **argv)
     parkedCache();
     nodeSaveYields();
     stoppedWholeBookBuild(bytes);
+    markdownDocuments();
     {
         // A book saved to the document cache opens without parsing. It must
         // match a parsed book, including Kobalt's prose markers, and a changed
@@ -648,7 +719,10 @@ int main(int argc, char **argv)
                         != kobalt::documentCacheChecksum(policy, 1, 25),
                 "A cache that treated a whole Vellum chapter as a heading still matches");
         require(kobalt::documentCacheChecksum(policy, 1)
-                        == kobalt::documentCacheChecksum(policy, 1, 26),
+                        != kobalt::documentCacheChecksum(policy, 1, 26),
+                "A cache from before named Markdown documents still matches");
+        require(kobalt::documentCacheChecksum(policy, 1)
+                        == kobalt::documentCacheChecksum(policy, 1, 27),
                 "The document cache did not use its declared format version");
         require(kobalt::documentCacheChecksum(policy, 1, 16)
                         != kobalt::documentCacheChecksum(policy, 1, 15),

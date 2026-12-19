@@ -67,6 +67,7 @@ struct OpeningChoice
 {
     QString identity;
     bool kobalt;
+    LibraryOpening opening{};
 };
 
 std::unique_ptr<OpeningChoice> pendingChoice;
@@ -93,6 +94,11 @@ public:
     explicit ChoiceLifetime(QObject *parent) : QObject(parent) { }
 };
 } // namespace
+
+const BookProviders &bookProviders()
+{
+    return *menuCallbacks().providers;
+}
 
 bool previewBook(const void *volume)
 {
@@ -240,16 +246,20 @@ void configureBookMenu(std::function<bool()> available, std::function<bool()> pr
     qApp->installEventFilter(lifetime);
 }
 
-void chooseKobaltForOpening(const QString &identity)
+void chooseKobaltForOpening(const QString &identity, LibraryOpening opening)
 {
-    pendingChoice = std::make_unique<OpeningChoice>(OpeningChoice{ identity, true });
+    pendingChoice = std::make_unique<OpeningChoice>(OpeningChoice{ identity, true, opening });
 }
 
-bool readerChoice(const void *volume, bool preferred)
+bool readerChoice(const void *volume, bool preferred, LibraryOpening *opening)
 {
     auto choice = std::move(pendingChoice);
+    if (opening)
+        *opening = {};
     if (!choice || choice->identity != bookIdentity(volume))
         return preferred;
+    if (opening)
+        *opening = choice->opening;
     diagnostic("reader-choice-consumed", { { "kobalt", choice->kobalt } });
     return choice->kobalt;
 }

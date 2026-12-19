@@ -10,11 +10,12 @@ public:
     struct Selection
     {
         QString key, position;
+        QString fingerprint{};
     };
 
-    qint64 begin(QString key, QString position)
+    qint64 begin(QString key, QString position, QString fingerprint = {})
     {
-        requested = { std::move(key), std::move(position) };
+        requested = { std::move(key), std::move(position), std::move(fingerprint) };
         return ++generation;
     }
 

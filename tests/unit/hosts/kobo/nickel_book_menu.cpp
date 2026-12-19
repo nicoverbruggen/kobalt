@@ -2,6 +2,7 @@
 #include "hosts/kobo/common/book_menu.h"
 #include "hosts/kobo/common/book_protection.h"
 #include "hosts/kobo/common/native_cover_cache.h"
+#include "hosts/kobo/common/library_catalogue.h"
 #include "hosts/kobo/common/recent_volumes.h"
 #include "support/strings.h"
 #include "check.h"
@@ -218,6 +219,27 @@ static void checkRecentVolumes(QSqlDatabase database, const QString &directory)
                 "Add native history");
     }
     QJsonObject dismissed;
+    std::atomic_bool stopped{ false };
+    for (const QString &suffix : { QString(".md"), QString(".MARKDOWN"), QString(".txt.epub") }) {
+        QFile local(directory + "/local-only" + suffix);
+        require(local.open(QIODevice::WriteOnly), "Create local-only file");
+        require(pewter::formats::addContent(database,
+                                            { { "ContentID", "file://" + local.fileName() } }),
+                "A stale EPUB record for another format");
+    }
+    const auto host = kobalt::nickel::catalogueBooks(database, directory, true, stopped);
+    require(host.size() == 8, "Include unread books and skip missing files in the Library");
+    for (const auto &entry : host) {
+        const auto &book = entry.book;
+        require(book.nativeId == "file://" + book.key && ids.contains(book.nativeId)
+                        && book.key.contains(" #?") && !entry.supported,
+                "Keep Nickel's literal identity for shared books");
+        require((book.opened > 0) == (book.nativeId != ids[6]),
+                "An unread volume must not appear in reading history");
+    }
+    stopped = true;
+    require(kobalt::nickel::catalogueBooks(database, directory, true, stopped).isEmpty(),
+            "A cancelled catalogue scan must stop");
     const auto choices = recentVolumes(database, ids[8], dismissed, 5);
     require(choices.size() == 5 && choices.first().title == "5" && choices.last().id == ids[1]
                     && choices.first().cover.endsWith("abc - N3_LIBRARY_GRID.parsed")
@@ -269,17 +291,26 @@ int main(int argc, char **argv)
     kobalt::chooseKobaltForOpening(identity);
     require(kobalt::readerChoice(&fields, false) && !kobalt::readerChoice(&fields, false),
             "Switching requests Kobalt for one native opening only");
-    const QString imported = "file:///mnt/onboard/An imported book.epub";
-    require(pewter::formats::addContent(database,
-                                        { { "ContentID", imported }, { "ImageId", "abc" } }),
-            "Kobo cover metadata");
-    require(kobalt::nickel::libraryGridCover(database, imported)
+    const kobalt::LibraryOpening passage{ true, "chapter", "edition" };
+    kobalt::LibraryOpening selected;
+    kobalt::chooseKobaltForOpening(identity, passage);
+    require(kobalt::readerChoice(&fields, false, &selected) && selected.fromLibrary
+                    && selected.passage == passage.passage
+                    && selected.fingerprint == passage.fingerprint,
+            "The Library passage stays with the authorized volume");
+    require(kobalt::readerChoice(&fields, true, &selected) && !selected.fromLibrary
+                    && selected.passage.isEmpty(),
+            "A later opening from My Books must not return to the Library");
+    kobalt::chooseKobaltForOpening(identity + ".other", passage);
+    require(!kobalt::readerChoice(&fields, false, &selected) && !selected.fromLibrary
+                    && selected.passage.isEmpty(),
+            "A different book cannot inherit the requested passage");
+    require(kobalt::nickel::nativeCoverPath("abc", "N3_LIBRARY_GRID")
                     == "/mnt/onboard/.kobo-images/131/103/abc - N3_LIBRARY_GRID.parsed",
-            "The exact imported book uses Nickel's grid cover");
-    require(kobalt::nickel::libraryGridCover(database, identity).isEmpty()
-                    && kobalt::nickel::libraryGridCover(QSqlDatabase{}, imported).isEmpty()
+            "The catalogue's image ID uses Nickel's grid cover");
+    require(kobalt::nickel::nativeCoverPath({}, "N3_LIBRARY_GRID").isEmpty()
                     && kobalt::nickel::nativeCoverPath("../invalid", "N3_LIBRARY_GRID").isEmpty(),
-            "No cover path for a missing book, database or invalid image id");
+            "No cover path for a missing or invalid image id");
     using Protection = kobalt::BookProtection;
     const auto metadata = [&] { return kobalt::bookProtection(database, identity); };
     kobalt::BookProtectionSchema scan;

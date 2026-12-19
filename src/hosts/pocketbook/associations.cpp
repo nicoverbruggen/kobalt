@@ -196,17 +196,19 @@ bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath,
     return replaceFile(extensionsPath, handlers.lines.join('\n'));
 }
 
-IntegrationResult selectIntegration(bool wasStandalone, bool useStandalone,
-                                    const std::function<bool(bool)> &saveMode,
+IntegrationResult selectIntegration(IntegrationChoices before, IntegrationChoices after,
+                                    const std::function<bool(bool)> &saveLibrary,
                                     const QString &extensionsPath, const QString &recordPath,
                                     const QString &firmwarePath)
 {
-    if (wasStandalone != useStandalone && !saveMode(useStandalone))
+    const bool libraryChanged = before.showLibrary != after.showLibrary;
+    if (libraryChanged && !saveLibrary(after.showLibrary))
         return IntegrationResult::PreferencesError;
-    if (useStandalone || defaultForEpub(extensionsPath, firmwarePath)
-        || setDefaultForEpub(extensionsPath, recordPath, true, firmwarePath))
+    // A Library-only change must leave even a partial EPUB association alone.
+    if (before.automatic == after.automatic
+        || setDefaultForEpub(extensionsPath, recordPath, after.automatic, firmwarePath))
         return IntegrationResult::Saved;
-    if (wasStandalone && !saveMode(true))
+    if (libraryChanged && !saveLibrary(before.showLibrary))
         return IntegrationResult::RestoreError;
     return IntegrationResult::AssociationError;
 }

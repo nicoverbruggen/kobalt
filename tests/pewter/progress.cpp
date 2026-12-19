@@ -216,8 +216,8 @@ QList<QByteArray> boundaries()
     return result;
 }
 
-// The production archive reaches the display hooks through Standalone Mode's
-// Library, which requests screen refreshes. This test never installs hooks.
+// Kobalt Library requests screen refreshes through the display hooks.
+// This test never installs hooks.
 extern "C" void *nh_dlhook(void *, const char *, void *)
 {
     require(false, "the progress test attempted to install a loader hook");

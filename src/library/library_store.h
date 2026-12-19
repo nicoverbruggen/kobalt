@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QThreadPool>
 #include <atomic>
+#include <utility>
 
 namespace kobalt::library {
 // The library a host shows: its index file, the cover folder and the scanner.
@@ -18,6 +19,13 @@ public:
     // Configure before a view takes its index reference. The scan chooses
     // the preferred subfolder if it contains at least one readable book.
     void setFixedFolder(const Folder &root, const QString &preferred);
+
+    // The device catalogue is a view over the normal shelf. It owns its
+    // books, covers and progress, including when a file also exists locally.
+    void setHostCatalogue(Scanner::Catalogue catalogue)
+    {
+        scanner.catalogue = std::move(catalogue);
+    }
 
     const Index &index() const { return fixed ? *fixed : data; }
 
@@ -46,9 +54,6 @@ public:
     void setRecentSource(RecentSource source);
 
     const Index &recentIndex() const { return native.load ? offered : index(); }
-
-    // Optional host thumbnails for the checked keys. Runs on the worker.
-    std::function<void(CheckedBooks &, const std::atomic_bool &)> recentCovers;
 
     // The profile directory the index is kept in.
     const QString &profileDirectory() const { return directory; }
@@ -90,8 +95,10 @@ private:
     // Keep out-of-scope books in the catalogue with their original marks,
     // progress and covers. Only the active shelf is exposed to the UI.
     std::unique_ptr<Index> fixed;
+    QHash<QString, QString> hostCovers;
     QString preferredFolder;
     bool inScope(const QString &key) const;
+    bool canEdit(const QString &key) const;
     QSet<QString> editedBooks, removedFolders;
     QHash<QString, quint64> obsoleteCovers;
     // A replacement write includes every edit since the last successful commit.

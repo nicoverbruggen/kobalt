@@ -1,7 +1,5 @@
 #pragma once
-#include <QSqlDatabase>
-#include <QSqlQuery>
-#include <QVariant>
+#include <QString>
 
 namespace kobalt::nickel {
 // Nickel names the two folders after Qt 4's string hash of the image id.
@@ -21,18 +19,4 @@ inline QString nativeCoverPath(const QString &imageId, const QString &variant)
             + imageId + QStringLiteral(" - ") + variant + QStringLiteral(".parsed");
 }
 
-// Standalone books do not have a live Nickel volume. Only an exact match
-// in the imported library can supply an image id.
-inline QString libraryGridCover(const QSqlDatabase &database, const QString &identity)
-{
-    if (!database.isOpen() || identity.isEmpty())
-        return {};
-    QSqlQuery query(database);
-    if (!query.prepare("SELECT ImageId FROM content WHERE ContentID = ? AND ContentType = 6"))
-        return {};
-    query.addBindValue(identity);
-    if (!query.exec() || !query.next())
-        return {};
-    return nativeCoverPath(query.value(0).toString(), QStringLiteral("N3_LIBRARY_GRID"));
-}
 } // namespace kobalt::nickel

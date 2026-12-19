@@ -96,16 +96,8 @@ struct SettingsPanelInputs
     bool downloadableDictionaries = true;
     bool sleepScreenSupported = false;
     bool automaticBookOpeningSupported = false;
-    bool standaloneModeSupported = false;
+    bool showKobaltLibrarySupported = false;
 
-    // Both Nickel brands share a package. Tolino keeps its System entry.
-    bool standaloneInDebug() const
-    {
-        return standaloneModeSupported && brand != ReaderBrand::Tolino;
-    }
-
-    // This start runs in Standalone Mode, so Nickel always opens its own books.
-    bool standaloneModeActive = false;
     // The host can turn Wi-Fi off when a book opens, or previews a host that can.
     bool wifiPowerSaverSupported = false;
     bool readerStandbySupported = false;
@@ -164,9 +156,7 @@ public:
     // Receives a confirmed choice for Open books automatically in Kobalt.
     // Turning it off asks first; turning it on applies at once.
     std::function<void(bool)> automaticOpeningChosen;
-    // Receives a confirmed Standalone Mode choice. Both directions ask first,
-    // because saving it restarts the device.
-    std::function<void(bool)> standaloneModeChosen;
+    std::function<void(bool)> showKobaltLibraryChosen;
     // Prepares newly built sections and widgets outside them, such as dialogs.
     std::function<void(QWidget *)> widgetCreated;
     // With `interfaceFonts`, a family too large for the interface shows
@@ -279,7 +269,7 @@ public:
         batteryView.detach();
         systemPage.actions = {};
         automaticOpeningChosen = {};
-        standaloneModeChosen = {};
+        showKobaltLibraryChosen = {};
     }
 
     void showDebugDetails()
@@ -360,7 +350,6 @@ private:
     void dismissRestore();
     void dismissStandbyConfirmation();
     void dismissAutomaticOpeningConfirmation();
-    void dismissStandaloneModeConfirmation();
     bool detached = false;
     bool connectionsShown = false;
 
@@ -437,7 +426,6 @@ private:
 
     QPointer<ui::ChoiceModal> standbyDialog;
     QPointer<ui::ChoiceModal> automaticOpeningDialog;
-    QPointer<ui::ChoiceModal> standaloneOnDialog, standaloneOffDialog;
     // Builds a confirmation once and keeps it in `dialog`. Cancel and
     // dismissal run `dismiss`, and the primary button runs `confirmed`.
     ui::ChoiceModal *confirmation(QPointer<ui::ChoiceModal> &dialog, const char *name,
@@ -448,8 +436,6 @@ private:
     ui::ChoiceModal *restoreConfirmation(DefaultsPage::Restore which);
     ui::ChoiceModal *standbyConfirmation();
     ui::ChoiceModal *automaticOpeningConfirmation();
-    ui::ChoiceModal *standaloneModeConfirmation(bool on);
-    void confirmStandaloneMode(bool on);
     void dialogCreated(ui::ChoiceModal *dialog);
     QPointer<SettingsFontSheet> fontSheet;
     void releaseFontChoice();

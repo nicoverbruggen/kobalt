@@ -59,6 +59,13 @@ QVariantList read(QSqlDatabase &db, const QString &book, const QString &profile)
 }
 } // namespace
 
+bool HomeProgress::supportsFileName(const QString &name)
+{
+    return !name.startsWith('.') && !name.contains('/')
+            && (name.endsWith(".epub", Qt::CaseInsensitive)
+                || name.endsWith(".epub3", Qt::CaseInsensitive));
+}
+
 HomeProgress::HomeProgress(QString database, QString book, QString profile)
     : database(std::move(database)), book(std::move(book)), profile(std::move(profile))
 {
@@ -66,6 +73,8 @@ HomeProgress::HomeProgress(QString database, QString book, QString profile)
 
 bool HomeProgress::capture()
 {
+    if (!supportsFileName(QFileInfo(book).fileName()))
+        return false;
     mainthread::blocking("PocketBook library progress read");
     Connection connection(database, false);
     baseline = connection.db.isOpen() ? read(connection.db, book, profile) : QVariantList{};
@@ -187,7 +196,7 @@ library::Store::RecentSource HomeProgress::recentSource(const QString &directory
             const auto folder = query.value(0).toString();
             const auto file = query.value(1).toString();
             const auto id = query.value(5).toLongLong();
-            if (seen.contains(id) || !library::isBookName(file) || file.contains('/'))
+            if (seen.contains(id) || !supportsFileName(file))
                 continue;
             const auto key = QDir(folder).filePath(file);
             const auto stamp = query.value(2).toLongLong();

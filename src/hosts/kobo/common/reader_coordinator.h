@@ -2,6 +2,7 @@
 #include "app/reader_interface.h"
 #include "platform/api/reader_update.h"
 #include "home_navigation.h"
+#include "book_menu.h"
 #include "battery_tracker.h"
 #include "native_dialog_overlay.h"
 #include "nickel_page.h"
@@ -24,7 +25,6 @@ namespace kobalt {
 namespace native {
 class PublicationEndpoint;
 }
-struct BookProvider;
 class NativeOpening;
 class NativePublication;
 class NativeLifecycle;
@@ -34,7 +34,6 @@ class NativeProgress;
 class ReaderSession;
 class ReaderOrientation;
 class SourceLease;
-enum class ReaderBookRoute;
 
 namespace nickel {
 class UpdateWindow;
@@ -63,10 +62,10 @@ struct CoordinatorBindings
     void (*publicationMismatch)(const NativePublication &, const QString &,
                                 const QString &) = nullptr;
     bool (*automaticBookOpening)() = nullptr;
-    bool (*setAutomaticBookOpening)(bool) = nullptr;
-    // The saved Standalone Mode choice; saving restarts the device.
-    bool (*standaloneMode)() = nullptr;
-    void (*setStandaloneMode)(bool, std::function<void(bool)>) = nullptr;
+    void (*setAutomaticBookOpening)(bool, std::function<void(bool)>) = nullptr;
+    // Library visibility and automatic book opening are independent.
+    bool (*showKobaltLibrary)() = nullptr;
+    void (*setShowKobaltLibrary)(bool, std::function<void(bool)>) = nullptr;
     // -1 clears the in-memory benchmark choice; 0 and 1 select a reader.
     bool (*setBenchmarkReader)(int) = nullptr;
     void (*configureWifiPower)(ReaderHostServices &) = nullptr;
@@ -88,7 +87,7 @@ public:
     ~ReaderCoordinator() override;
     bool available() const;
     void finishStartup();
-    bool idleForBenchmark() const;
+    bool idle() const;
 #if defined(KOBALT_BENCHMARK_API) || defined(KOBALT_SCENARIO_PLAYER)
     QJsonObject benchmarkState(const QString &identity) const;
     bool selectBenchmarkReader(bool enabled);
@@ -96,7 +95,7 @@ public:
     bool benchmarkCommand(const QString &identity, int command, int argument,
                           const QString &anchor = {});
 #endif
-    bool begin(const RetainOpening &retainOpening);
+    bool begin(const RetainOpening &retainOpening, LibraryOpening opening = {});
     bool handleHomeKey(QKeyEvent *event);
     void forgetSleepScreen();
     // Opens the book that Kobalt showed last in the background, when it is
@@ -105,8 +104,7 @@ public:
     // other transition cancels a preload that is still running.
     void preloadLastBook();
     void prepareReaderControls();
-    // Standalone Mode: shows Kobalt's own Library over Nickel. Books opened
-    // there never use Nickel's opening, progress or reading sessions.
+    // Shared books leave the Library through Nickel's normal opening path.
     void openLibrary();
     // Kobalt's interface fonts, loaded once. The home sleep screen and the
     // Kobalt tab's logo use them outside a book.
@@ -116,6 +114,7 @@ private:
     QPointer<nickel::LibrarySession> library;
     // The Library's page in Nickel's view stack.
     std::unique_ptr<nickel::NickelPage> libraryPage;
+    void enableLibraryOpening();
     // Removes the Library page and deletes its session.
     void closeLibrary();
     // A Nickel book's reader shows as a page of Nickel's view stack, as
@@ -179,6 +178,7 @@ private:
         std::shared_ptr<kobalt::SourceLease> sourceLease;
         QByteArray expectedHash;
         QString identity, filePath, statePath;
+        LibraryOpening libraryOpening;
         std::unique_ptr<OpeningDiagnostics> openingDiagnostics;
         QElapsedTimer openingTimer;
         QJsonObject openingTimings;

@@ -246,6 +246,65 @@ void checkFixedLibrary(const QTemporaryDir &root)
         store.setProgress(outside, 38, false);
         store.setMark(outside, Book::Mark::Finished);
 
+        // The native shelf is rebuilt from the host, including on a cached
+        // scan. An exact match shares one tile without replacing local state.
+        const auto providerKey = device + "/protected.epub";
+        const auto cover = device + "/host-cover.png";
+        QImage thumbnail(31, 44, QImage::Format_RGB32);
+        thumbnail.fill(Qt::black);
+        require(thumbnail.save(cover), "Write the host's recent cover");
+        bool enabled = true;
+        store.setHostCatalogue([&](const std::atomic_bool &) {
+            Scanner::HostBook shared, provider;
+            shared.book.key = outside;
+            shared.book.nativeId = "shared-id";
+            shared.book.percent = 62;
+            shared.book.opened = 100;
+            shared.coverPath = cover;
+            provider.book.key = providerKey;
+            provider.book.nativeId = "provider-id";
+            provider.supported = [&] { return enabled; };
+            return QVector<Scanner::HostBook>{ shared, provider };
+        });
+        scan(store);
+        const auto shared = store.index().books.value(outside);
+        require(store.index().visibleCount() == 2 && shared.nativeId == "shared-id"
+                        && shared.status() == Status::Reading && shared.percent == 62
+                        && store.coverPath(shared.cover) == cover
+                        && store.index().books.value(providerKey).nativeId == "provider-id",
+                "The host owns the shared tile's progress, cover and opening");
+        const auto revision = store.indexRevision();
+        store.setMark(outside, Book::Mark::Unread);
+        store.removeBook(outside);
+        require(store.indexRevision() == revision
+                        && sameBook(store.index().books.value(outside), shared),
+                "Stale Library actions edited a host-owned book");
+        Store::CheckedBooks recent;
+        bool ready = false;
+        store.checkRecentBooks({}, {}, 5, [&](const Store::CheckedBooks &books, bool) {
+            recent = books;
+            ready = true;
+        });
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (!ready && elapsed.elapsed() < 5000)
+            QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+        require(ready && recent.size() == 1 && recent.first().first == outside
+                        && recent.first().second.size() == thumbnail.size(),
+                "Recent books must resolve a catalogue thumbnail on its worker");
+        enabled = false;
+        scan(store);
+        require(store.index().visibleCount() == 1 && !store.index().books.contains(providerKey),
+                "Disabling a provider left an unavailable book on the shelf");
+        store.setHostCatalogue({});
+        scan(store);
+        require(store.coverPath(shared.cover).isEmpty(),
+                "A retired catalogue thumbnail must not resolve in Kobalt's cover cache");
+        require(store.index().books.value(outside).nativeId.isEmpty()
+                        && store.index().books.value(outside).percent == 38
+                        && store.index().books.value(outside).status() == Status::Finished,
+                "Removing the native catalogue changed Kobalt's saved book");
+
         // A slow Nickel lookup must not keep the cached Library blank once
         // Kobalt has ruled out a private collection.
         pauseListing.store(true);
@@ -325,6 +384,32 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
 
     {
+        QTemporaryDir root;
+        require(root.isValid(), "Cannot create a Markdown Library");
+        const auto books = root.filePath("books");
+        const auto note = books + "/A small note.Md";
+        const auto list = books + "/nested/Groceries.markdown";
+        write(note, "# Hi");
+        write(list, "- Apples\n- Pears");
+        write(books + "/binary.md", QByteArray("x\0z", 3));
+        write(books + "/.hidden.md", "ignored");
+        write(books + "/other.txt", "ignored");
+        Store store(root.filePath("profile"), std::make_shared<LocalSource>());
+        require(store.addBook(note) && store.index().books.value(note).title == "A small note",
+                "Could not add a single Markdown document");
+        store.addFolder({ books, "Notes" });
+        store.scan(false);
+        QElapsedTimer timer;
+        timer.start();
+        while (store.scanning() && timer.elapsed() < 10000)
+            QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+        require(!store.scanning() && store.index().visibleCount() == 2
+                        && store.index().books.value(list).title == "Groceries"
+                        && store.index().books.value(list).cover.isEmpty(),
+                "A Library scan must list only the readable Markdown documents");
+    }
+
+    {
         Index index;
         const auto choices = [&] {
             return titles(index.recentBooks("current", 5, [](const Book &) { return true; }));
@@ -398,9 +483,10 @@ int main(int argc, char **argv)
     // The Android Library applies a passage only after its own provider copy.
     {
         kobalt::android::LibraryOpen pending;
-        const auto request = pending.begin("book-a", "/body/p[2]");
+        const auto request = pending.begin("book-a", "/body/p[2]", "edition-a");
         const auto match = pending.complete(request);
-        require(match.key == "book-a" && match.position == "/body/p[2]",
+        require(match.key == "book-a" && match.position == "/body/p[2]"
+                        && match.fingerprint == "edition-a",
                 "Matching provider result lost its passage");
         require(pending.complete(request).key.isEmpty(), "Provider result was delivered twice");
 
@@ -411,13 +497,13 @@ int main(int argc, char **argv)
         require(pending.complete(current).position == "/body/p[6]",
                 "An obsolete copy consumed the newer passage");
 
-        const auto cancelled = pending.begin("book-a", "/body/p[8]");
+        const auto cancelled = pending.begin("book-a", "/body/p[8]", "edition-a");
         pending.cancel();
         require(pending.complete(cancelled).key.isEmpty(),
                 "An external open left the cancelled provider request active");
         const auto ordinary = pending.begin("book-b", {});
         const auto book = pending.complete(ordinary);
-        require(book.key == "book-b" && book.position.isEmpty(),
+        require(book.key == "book-b" && book.position.isEmpty() && book.fingerprint.isEmpty(),
                 "An ordinary book open inherited a cancelled passage");
 
         const auto failed = pending.begin("book-a", "/body/p[10]");

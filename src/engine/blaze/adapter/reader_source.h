@@ -26,6 +26,12 @@ struct ReaderSource
     std::shared_ptr<ResourceCache> resources;
     QMap<QString, qint64> sizes;
     LVContainerRef container;
+
+    bool markdown() const
+    {
+        return resources && resources->format() == ResourceCache::Format::Markdown;
+    }
+
     // True when `container` already cleans the content that it reads.
     bool contentContainer = false;
     // A number for this source and no other, also after it is destroyed.

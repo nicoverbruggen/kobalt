@@ -449,8 +449,8 @@ void Reader::openSettings()
     if (acknowledgments)
         acknowledgments->hide();
     appearanceEdit.clearContinuation();
-    if (services.integrations.standaloneMode)
-        panel->systemPage.setStandaloneMode(services.integrations.standaloneMode());
+    if (services.integrations.showKobaltLibrary)
+        panel->systemPage.setShowKobaltLibrary(services.integrations.showKobaltLibrary());
     settingsEdit.load(*panel, preferences, *session, services.display,
                       book->hideBookOnSleepScreen());
     radioConnections().refresh();
@@ -908,31 +908,30 @@ void Reader::applyAutomaticOpening(bool enabled)
             });
 }
 
-void Reader::applyStandaloneMode(bool enabled)
+void Reader::applyShowKobaltLibrary(bool enabled)
 {
-    if (!services.integrations.standaloneMode || !services.integrations.setStandaloneMode)
+    if (!services.integrations.showKobaltLibrary || !services.integrations.setShowKobaltLibrary)
         return;
-    // A saved choice restarts the device, which applies it.
-    services.integrations.setStandaloneMode(
+    if (general)
+        general->systemPage.enableLibraryOption(false);
+    services.integrations.setShowKobaltLibrary(
             enabled, [guard = QPointer<Reader>(this), enabled](bool saved) {
                 if (!guard)
                     return;
                 // A text size change can rebuild Settings meanwhile.
-                const bool on = saved ? enabled : guard->services.integrations.standaloneMode();
-                if (guard->general)
-                    guard->general->systemPage.setStandaloneMode(on);
-                else
-                    guard->settingsEdit.detached.system.standaloneMode = on;
-                if (!saved) {
-                    if (guard->general) {
-                        guard->general->showMessage(
-                                strings::get("native_ui.could_not_save_reader_preference"));
-                    }
+                const bool on = saved ? enabled : guard->services.integrations.showKobaltLibrary();
+                if (!guard->general) {
+                    guard->settingsEdit.detached.system.showKobaltLibrary = on;
                     return;
                 }
-                if (guard->general) {
-                    guard->general->showMessage(strings::get("native_ui.restarting_device"));
+                guard->general->systemPage.setShowKobaltLibrary(on);
+                guard->general->systemPage.enableLibraryOption(true);
+                if (!saved) {
+                    guard->general->showMessage(
+                            strings::get("native_ui.could_not_save_reader_preference"));
+                    return;
                 }
+                guard->general->clearMessage();
             });
 }
 

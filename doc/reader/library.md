@@ -12,23 +12,23 @@ Kobalt refreshes the list after a Library change or a removal. On Kobo, a sync o
 
 Press and hold a cover and choose **Remove** to remove a book from Recent books. This does not delete the file, change the Library order or reset your reading position. Opening the book again adds it back.
 
-On Kobo, you can use Recent books with Standalone Mode off. Kobalt lists the EPUB and KEPUB books you read most recently in My Books, including books you read with the built-in reader. It skips the current book and files that are no longer available. Kobalt checks the file again when you tap a cover. It saves your place and asks Nickel to open the selected book in Kobalt. Removing a book from the drawer leaves My Books unchanged.
+When you open a book from My Books on Kobo or Tolino, Recent books uses Nickel’s reading history. Kobalt lists the EPUB and KEPUB books you read most recently in My Books, including books you read with the built-in reader. It skips the current book and files that are no longer available. Kobalt checks the file again when you tap a cover. It saves your place and asks Nickel to open the selected book in Kobalt. Removing a book from the drawer leaves My Books unchanged.
 
-On PocketBook with Standalone Mode off, open a book in Kobalt from Home or the PocketBook Library. Recent books uses the active PocketBook profile. It lists available EPUB and EPUB3 files in reading order, newest first. It skips the current book and hidden books. Kobalt uses PocketBook’s thumbnail when available. Otherwise, it shows the title on a plain cover without opening the EPUB. Removing a book from the panel leaves PocketBook’s history unchanged.
+On PocketBook, open a book in Kobalt from Home or the PocketBook Library. Recent books uses the active PocketBook profile. It lists available EPUB and EPUB3 files in reading order, newest first. It skips the current book and hidden books. Kobalt uses PocketBook’s thumbnail when available. Otherwise, it shows the title on a plain cover without opening the EPUB. Removing a book from the panel leaves PocketBook’s history unchanged.
 
 When you use Kobalt’s Library, the panel lists the most recently opened books in that Library, newest first. It skips the current book, hidden books, books marked unread and books you have never opened. Hide finished books applies here too. Turning off the shortcut leaves the Library’s reading history intact.
 
 The Library checks files in the background, newest first, until the row is full or it runs out of candidates. A missing file, a directory or an unavailable document makes room for an older book. A missing local file leaves Recent books until you open it again. A document that temporarily loses access can return when access is restored. On Android the check uses the document provider even if the cached copy still exists.
 
-On Kobo, Recent books uses the grid cover from My Books when available. Standalone Mode can also use the cover in Kobalt’s Library. If no cover is available, the panel shows the title on a plain cover.
+On Kobo, Recent books uses the grid cover from My Books when available. For a local book, Kobalt can also use its own Library cover. If no cover is available, the panel shows the title on a plain cover.
 
-The reader checks the selected book again before closing. If it is unavailable or the user cancels a save prompt, the current book stays open. After saving and closing, the host checks the selection once more. If the book disappeared during the save, Kobalt returns to the Library. On PocketBook with Standalone Mode off, it returns to the screen that opened the book.
+The reader checks the selected book again before closing. If it is unavailable or the user cancels a save prompt, the current book stays open. After saving and closing, the host checks the selection once more. If the book disappeared during the save, Kobalt returns to the Library. On PocketBook, closing a book opened from Home returns to PocketBook.
 
 ## Library views
 
-- The Library shows books in the folders the user adds and books opened individually, including external Open With requests. Closing a book returns to the library. On PocketBook, the Applications tile opens PocketBook integration when Standalone Mode is off. Select Kobalt as the default EPUB reader to open books from PocketBook, or turn on Standalone Mode to browse Kobalt’s Library. Select Finish to save the default reader and exit Kobalt. Select Continue for Standalone Mode to open Kobalt’s Library. Standalone Mode keeps the current EPUB association. Open More > PocketBook integration in Kobalt’s Library to switch back to the PocketBook Library. To restore the previous EPUB readers, turn off Use Kobalt as the default EPUB reader in the reader’s System settings. An EPUB selected in PocketBook Home or Library opens directly in the reader in either mode. Closing that book exits to PocketBook. On Kobo the library appears only in [Standalone Mode](#kobo-standalone-mode); otherwise Nickel shows the books.
+- The Library shows books in the folders you add and books opened individually. On Kobo and Tolino, turn on [Show Kobalt Library](#kobo-and-tolino) to add a tab. On PocketBook, open Kobalt in Applications and select **Show Kobalt Library**. You can change this choice later in More > PocketBook integration. The default EPUB reader is a separate choice. Opening an EPUB from PocketBook Home or Library still opens that book directly. Closing it returns to PocketBook.
 
-- In PocketBook Standalone Mode, the Library scans the internal books folder and EPUBs at the root of a mounted SD card (`/mnt/ext2`) and in its subfolders. The scanner skips hidden files, hidden folders and symbolic links. After inserting a card, choose More > Rescan books. Scanning with the card removed keeps its catalog entries.
+- On PocketBook, the Library scans the internal books folder and supported files at the root of a mounted SD card (`/mnt/ext2`) and in its subfolders. The scanner skips hidden files, hidden folders and symbolic links. After inserting a card, choose More > Rescan books. Scanning with the card removed keeps its catalog entries.
 
 - On first use, the library header stays visible above a compact empty state with Open a single book and Choose folder. Sorting, view choices and paging stay hidden until books or a folder are added.
 
@@ -60,7 +60,7 @@ The reader checks the selected book again before closing. If it is unavailable o
 - Each view shares the space a page cannot use equally above, between and below its rows, so pages look the same on every screen size.
 
 - Tap a book to open it; a pressed cover gets a heavy frame and a pressed row turns gray.
-  - Long-press a book for Cancel sync or Start reading, Mark as finished, Mark as unread and Remove from library; a patterned backdrop covers the library behind this menu.
+  - Long-press a book for Cancel sync or Start reading. For local books, the menu also offers Mark as finished, Mark as unread and Remove from library. For Kobo and Tolino books listed in My Books, use My Books to change their status or remove them.
   - Mark as unread returns a book to Not started, clears its book-specific settings and restarts it at the beginning. Bookmarks and annotations stay saved. On its next opening, the book uses the current text defaults, including inherited settings when enabled.
   - On Kobo, marking a book unread in Nickel also clears Kobalt’s saved settings and position when it is next opened. Removal asks first.
   - It does not delete a book file in a folder, and the book comes back when the folder is scanned again. On Android, removing a book opened on its own deletes Kobalt's copy of it. Reading progress stays on the device.
@@ -77,9 +77,9 @@ The reader checks the selected book again before closing. If it is unavailable o
   - Tapping outside closes the menu without opening a book. Library folders lists each folder with its number of books. Remove a folder to take its books out of the library; the files and reading progress stay on the device.
   - Check for new books at start is on by default. Rescan all folders checks every folder now.
 
-- The first scan of a folder reads the title, author, series and cover of every EPUB in it.
+- The first scan of a folder reads the title, author, series and cover of each supported book. When a provider has no cover, Kobalt draws a title card.
   - Later scans compare file names, sizes and dates, and read only new or changed books. After a metadata update, Kobalt reads folder books and individually added books again in the background. A complete folder scan removes entries whose files are gone. On Android, an incomplete listing keeps the folder’s existing entries.
-  - Protected and unreadable files are not shown. While a scan runs, the sort caption shows the number of books found, with the six-square loading indicator, and the library redraws at most once a second.
+  - Folder scans skip unreadable files and books that require the built-in reader. While a scan runs, the sort caption shows the number of books found, with the six-square loading indicator, and the library redraws at most once a second.
   - The library catalogue is saved in `kobalt.sqlite`, with cover thumbnails in `library-covers/`. Library preferences stay in `reader-settings.json`. Existing `library.json` catalogues are imported and retained under `migration-backup/`. Damaged or unsupported catalogues are preserved and block saves until the problem is resolved.
 
 - List rows share all the space between the view toolbar and the pager, without the cover grid's top gap. Rounding is distributed across row boundaries, so no strip is left below the last full row.
@@ -88,32 +88,35 @@ The reader checks the selected book again before closing. If it is unavailable o
 
 - On Android, the Qt window and activity both use edge-to-edge layout. The activity reports its surface bounds and visible system-bar and cutout insets together. The Library reserves this space on cold launch as well as after closing a book. Showing or hiding the bars updates the content area even when the screen dimensions stay the same.
 
-## Kobo Standalone Mode
+## Markdown
 
-- Standalone Mode makes Kobalt a separate reader on Kobo and Tolino, with its own library, as KOReader is. It is off by default. See [Settings](settings.md) for how to turn it on or off.
+On Kobo, Tolino and PocketBook, open UTF-8 files with a `.md` or `.markdown` extension from Kobalt Library. Letter case does not matter. The Library uses the file name as the title. Blaze reads the document in memory and builds the table of contents from its headings. The file stays in place. Kobalt does not create an EPUB or register Markdown files with the device library.
 
-- Once the Kobalt tab is available, Nickel keeps its own books.
-  - My Books opens every book in the built-in reader, and book menus have no Read with Kobalt.
-  - Kobalt writes no progress, reading sessions or read status to Nickel's database, and Nickel's progress is not copied to Kobalt.
-  - Kobalt does not prepare Nickel's last book in the background at startup, because Nickel's books never open in Kobalt.
+Kobalt keeps your Markdown position and annotations in its profile. Empty files, invalid UTF-8, binary files and Markdown files larger than 10 MiB are not supported.
+
+## Kobo and Tolino
+
+- In Settings > System, turn on **Show Kobalt Library**. The tab appears the next time you see the navigation bar. You can hide it without closing your book. This choice is off by default. It leaves **Open books automatically in Kobalt** and the long-press reader choice available. Your previous Library visibility setting carries over.
+- For a book already in My Books, Kobalt asks Nickel to authorize the same volume and uses the same progress and reading session as an opening from My Books. The Library shows Nickel’s reading status and most recent reading date. Manage these books in My Books.
+- Files outside Nickel’s catalogue open directly. Kobalt keeps their progress locally. Hiding the tab leaves your reading data intact.
 
 - Nickel's navigation bar gets a Kobalt tab before More, with Kobalt's mark drawn on the canvas and in the ink colors of Nickel's icons. Kobalt adds the tab after NickelMenu applies its tab settings, including when More is hidden. If Kobalt cannot add its tab, books can still open in Kobalt from Nickel.
-  - The tab shows a panel as one of Nickel's own pages, as Home and My Books are, between Nickel's status bar and navigation bar. Kobalt pushes it through its own controller, as Nickel pushes its pages, so a USB connect removes it with Nickel's other pages. In Nickel's own fonts and sizes, it shows Kobalt's logo as on its About page, with the wordmark as far below the mark as on the loading screen, says that Kobalt is in Standalone Mode and offers Open Library.
+  - Tap the tab, then **Open Library**. The tab uses Nickel’s navigation and shares its status bar and controls.
   - Another tab shows that tab's page again. Nickel's own views, such as its settings, the USB screen and the sleep and power-off view, cover the panel as they cover Home.
 
-- Open Library shows this library as a page of Nickel's view stack, as Nickel shows its own reader. A book opened from the library replaces it inside that page, so opening and closing a book never shows Nickel in between. Nickel's own dialogs and views, such as the USB question and the sleep view, lie over the page as they lie over Nickel's reader. See [Nickel views and display](../nickel-views.md).
+- Kobalt Library opens as a page in Nickel. Local documents open inside that page. For a book from My Books, Kobalt closes the shelf before it asks Nickel to open the book. The USB and sleep screens can cover either page. See [Nickel views and display](../nickel-views.md).
   - A firmware without the functions for that page does not open the library. Firmware 4 and 6 have them.
   - Kobalt uses the screen density of the device for the Library and for the default text size in a new book. It keeps existing text size choices.
-  - Each time the Library opens or rescans, Kobalt checks `.adds/kobalt/books` first. If it finds at least one readable EPUB or EPUB3 there or in a subfolder, it scans only that folder and its subfolders. My Words in the Library shows words from that folder. There is no setting to turn this on.
+  - Each time the Library opens or rescans, Kobalt checks `.adds/kobalt/books` first. If it finds at least one readable book there or in a subfolder, it scans only that folder and its subfolders. My Words in the Library shows words from that folder. There is no setting to turn this on.
   - Remove the last readable book to return to the usual Library on the next scan. Kobalt keeps the progress, marks and covers of books outside the folder while they are out of view.
-  - Kobalt skips hidden files and subfolders, symbolic links, unreadable books and books that Nickel marks as protected. The usual scan skips hidden folders such as `.kobo/kepub` and `.Trashes`. Kobalt keeps `.adds/kobalt` out of Nickel's library scan.
+  - File scans skip hidden folders and symbolic links. The normal shelf also uses Nickel’s catalogue to find available downloads. A native provider must accept books that require one. Unavailable downloads and previews are excluded.
 
-- Books open straight from their files. The reader's arrow reads Library and returns there. Closing a book shows the library at once, with one clean refresh, while the book finishes saving. A book chosen meanwhile opens when that ends, and the closed book's progress appears on its cover then. Exit Kobalt, in the library's More menu, returns to the Kobalt tab.
+- The reader’s Library arrow returns to the shelf. When you close a local document, the Library can appear before the save finishes. Kobalt waits for that save before opening another book. Choose More > Exit Kobalt to return to the tab.
 
-- On supported firmware, the open Library holds Nickel's silent Wi-Fi connections off, including while you read a Library book. It lets Nickel reschedule automatic sync before Nickel starts waiting for a connection. If either firmware hook is unavailable, Nickel keeps its usual behavior. Nickel usually connects after every wake and for image downloads, and it can sync on that connection. Kobalt's own connections still work, such as KOSync and a page that opens in the browser. Exit Kobalt ends the hold.
+- On supported firmware, the open Library holds Nickel's silent Wi-Fi connections off, including while you read a local document. It lets Nickel reschedule automatic sync before Nickel starts waiting for a connection. If either firmware hook is unavailable, Nickel keeps its usual behavior. Nickel usually connects after every wake and for image downloads, and it can sync on that connection. Kobalt's own connections still work, such as KOSync and a page that opens in the browser. Opening a shared book or exiting the Library ends the hold.
 
-- Kobalt names each book by Nickel's ContentID, a literal `file://` path. Settings, positions, highlights and statistics are therefore the same in both modes.
+- A shared book keeps its exact Nickel ContentID. For a local document, the identity is a literal `file://` path.
 
-- Sleep and power-off while the library shows draw the [sleep screen](sleep.md) that Home gets, for the library's most recently opened book instead of Nickel's last-read book. The title, author and progress come from the library, and the full-size cover from the book file, so it also works for books that Nickel does not know. Before the library has opened any book, the sleep screen shows Kobalt's logo with the status bookmark instead of Nickel's last book: black on white while asleep, white on black when powered off. This screen does not follow the sleep style.
-- A book from the library shows its own sleep screen, as in normal mode. USB and power-off close a book from the library and save the library first; sleep keeps it open.
+- Sleep and power-off while the library shows draw the [sleep screen](sleep.md) that Home gets, for the library's most recently opened book instead of Nickel's last-read book. The title, author and progress come from the library, and the cover from the book or the device catalogue, so it also works for books that Nickel does not know. Before the library has opened any book, the sleep screen shows Kobalt's logo with the status bookmark instead of Nickel's last book: black on white while asleep, white on black when powered off. This screen does not follow the sleep style.
+- A book from the library shows its own sleep screen, as when opened from My Books. USB and power-off close a book from the library and save the library first; sleep keeps it open.
 - While the library shows, Nickel's own dialogs, such as the USB connection question, open above it, as they do above an open book, and Nickel's screen does not draw through it. Sleep goes straight from the library to the sleep screen, and wake straight back.

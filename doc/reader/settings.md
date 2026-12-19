@@ -2,7 +2,7 @@
 
 Closing Settings saves the draft, including choices confirmed in a popup. Some controls, such as dark mode, also update the reader immediately. Outside Settings, Kobalt saves confirmed changes in the background. If a save fails, Kobalt shows an error and keeps the changes for retry.
 
-System starts with System Integration, which contains Open books automatically in Kobalt.
+On Kobo, Tolino and PocketBook, System starts with System Integration. You can choose your default reader and show or hide Kobalt's Library independently.
 
 - Feature Visibility follows it. Do not show book cover while opening is under Nitpicks and is off by default. Select it to use the Kobalt logo while opening and reopening books. This global choice also applies to the built-in reader handoff screen. Sleep screens keep their own settings.
 
@@ -18,14 +18,12 @@ System starts with System Integration, which contains Open books automatically i
   - It is off by default. Selecting it opens a confirmation that warns about reduced battery life and says it may help with intermittent freezes or missed page turns. Cancel leaves standby enabled. Confirm selects the setting; closing Settings applies and saves it.
   - Clearing the checkbox restores standby without a warning. The setting affects standby while reading, not the sleep screen, closing a book, USB export or shutdown.
 
-- On Kobo, the System tab sits above About.
-  - Open books automatically in Kobalt uses the same preference as Open books in Kobalt in Manage Kobalt, in Nickel's More > Settings. A change in either place appears when the other settings page opens. Turning it off keeps the current book open and uses the built-in reader for future library openings.
-  - Turning it off in Kobalt asks “Open books in the built-in reader by default?” The dialog explains that a long press offers Read with Kobalt. Cancel, or closing Settings without an answer, keeps it on.
-  - Turning it on, and the switch in Nickel's settings, apply without a question. A failed save keeps the previous selection.
-  - [Standalone Mode](library.md#kobo-standalone-mode) is off by default. On Kobo, turn on Debug mode under System > Developer. Open Debug > Experimental to turn on Standalone Mode. If Standalone Mode is already on, Kobalt shows the Debug tab even with Debug mode off. This does not enable the extra rendering or header options. On Tolino, use System > Experimental. Turning it on or off asks first. Restart now applies the choice. Cancel or close Settings to keep the current mode.
-  - On Kobo, the confirmation explains why Kobalt includes this option for readers who also use Android or other platforms without built-in library tools. A future release may remove it from Kobo.
-  - Manage Kobalt in Nickel's More > Settings lets you turn off Standalone Mode on Kobo, or turn it on or off on Tolino. Nickel shows the same confirmation.
-  - While Standalone Mode is on, Open books automatically in Kobalt is disabled with a note. Manage Kobalt greys out Open books in Kobalt with the same note.
+- On Kobo and Tolino, the System tab sits above About.
+  - Open books automatically in Kobalt controls which reader opens supported books from My Books. The same choice appears as Open books in Kobalt under More > Settings > Manage Kobalt. Turning it off keeps the current book open.
+  - Turning it off in Kobalt asks “Open books in the built-in reader by default?” The dialog explains that a long press offers Read with Kobalt. Cancel or close Settings without an answer to keep it on.
+  - Turning it on, and changing the default in Manage Kobalt, apply without a question. A failed save keeps the previous selection.
+  - [Show Kobalt Library](library.md#kobo-and-tolino) appears below the default reader in both places when the firmware supports the Kobalt tab. It is off by default. Kobalt shows or hides the tab as soon as it saves the change. If the save fails, the switch returns to its previous setting. The tab does not require Debug mode.
+- On PocketBook, Use Kobalt as the default EPUB reader controls EPUB and EPUB3 associations. Show Kobalt Library controls whether Applications > Kobalt opens the Library or PocketBook integration. The reader saves each choice immediately. You can also change both in PocketBook integration. Choose Continue to open the Library or Finish to save and exit.
 
 - Settings uses section headings within Display, Controls, Defaults, Styling and System. Defaults contains new-book choices, fallback fonts and Restore defaults. Styling contains text spacing, page breaks, book normalization and Book Content. Dictionaries keeps its existing installed and available groups; About keeps its identity and version block.
 - Settings fills the screen below the top toolbar and covers the reading tab bar while open.
@@ -86,7 +84,7 @@ System starts with System Integration, which contains Open books automatically i
 - Styling: Words and Letters, Paragraphs, Page Breaks, Book Beautifier and Book Content group the book-formatting choices.
 - Sync: account, book matching and sync mode. On Kobo, Kindle and PocketBook, [Automatic sync](sync.md#automatic-and-manual-sync) includes sleep and wake and the Wi-Fi choice for sync while reading.
 - System: Each row has an icon beside its title. Unsupported options remain visible and explain why they are disabled.
-  - System Integration comes first, followed by Feature Visibility, User Interface, Sleep and Power, Dictionary, Experimental (Tolino only) and Developer. Rendering engine is the first row in Developer.
+  - System Integration comes first on supported devices, followed by Feature Visibility, User Interface, Sleep and Power, Dictionary and Developer. Rendering engine is the first row in Developer.
   - Sleep and Power contains the sleep and power-off design, the session timeout, Hide this book while asleep and Power Savings.
   - Power Savings opens a submenu. All devices offer Hybrid engine pagination. Supported Kobo devices also show Battery information and Disable standby. On supported Kobo firmware 4 devices, Smart Wi-Fi power saving appears above Hybrid engine pagination. Back from Battery information returns to Power Savings. Back again returns to the Power Savings row in System.
   - Open Nitpicks below Theming in User Interface. Controls contains [Open reader menu](navigation.md), [Immediately save highlight](annotations.md), and [Page turn refresh strength](display.md), which appears on supported MediaTek Kobo and BOOX devices and in Desktop for testing. Progress and time remaining contains Ignore inactive reading time (on by default), [Never ask whether the book is finished](progress.md) (off by default), Reading time in status bar, Time remaining format and Progress percentages. Page numbers contains Secondary page numbers and Always display publisher provided page numbers. Startup contains Do not show book cover while opening. Typography contains Show sideloaded fonts first.
@@ -218,7 +216,7 @@ System starts with System Integration, which contains Open books automatically i
 
 - System > Developer > Debug mode is off by default. Checking it shows the Debug tab after About at once. Closing Settings saves the choice. Debug mode also offers Faster in Rendering engine and the Page turn time, Chapter load time and Book status fields in the header and footer picker.
 
-The Debug tab includes these sections. On supported Kobo devices, Experimental comes first with the Standalone Mode switch.
+The Debug tab includes these sections.
 
 - Caches.
   - Evict book cache removes the parsed copy and the pages of the open book. Clear all caches removes the parsed copies of all books and the preview tiles.

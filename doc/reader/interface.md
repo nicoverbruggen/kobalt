@@ -3,7 +3,7 @@
 The reader's return control combines the arrow and optically centered title in one button.
 
 - The arrow and title share a pressed state, with a 6-point gap between the visible arrow and text and a divider after the label.
-  - The arrow and label have small optical vertical offsets. In Standalone Mode, Library returns to Kobalt's library. When you open a book from Nickel, Home closes the book and returns to Nickel. Closing the book remains separate from exiting a standalone app.
+  - The arrow and label have small optical vertical offsets. For a book opened from Kobalt Library, Library returns to that shelf. When you open a book from Nickel, Home closes the book and returns to Nickel. Closing the book remains separate from exiting a standalone app.
 
 - In the light theme, list rows draw their secondary lines in black, as their titles: the words and definitions in My Words, chapter page numbers, bookmark excerpts, sizes, licences and folder paths. A lighter grey is dithered on e-ink. The dark theme keeps a softer secondary ink.
 

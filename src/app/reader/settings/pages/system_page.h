@@ -3,7 +3,6 @@
 #include <QStringList>
 #include <functional>
 
-class QBoxLayout;
 class QWidget;
 
 namespace kobalt::ui {
@@ -25,7 +24,7 @@ public:
     struct Router
     {
         std::function<void()> hiddenFeatures, theming, nitpicks, powerSavings;
-        std::function<void(bool)> automaticOpening, confirmStandalone;
+        std::function<void(bool)> automaticOpening, libraryVisibility;
         std::function<void()> showDebug;
     };
 
@@ -45,18 +44,17 @@ public:
 
     struct Draft
     {
-        bool automaticOpening = false, standaloneMode = false, saveWords = false;
+        bool automaticOpening = false, showKobaltLibrary = false, saveWords = false;
         bool hideBookOnSleep = false, wifiPowerSaver = false, disableStandby = false, debug = false;
         QString webSearchProvider, rendering;
         QString pagination = QStringLiteral("default");
 
-        // The host owns opening and standalone mode. Sleep privacy belongs to the book.
+        // The host owns opening and Library visibility. Sleep privacy belongs to the book.
         void loadPreferences(const QJsonObject &preferences, PowerSupport power);
         void applyToPreferences(QJsonObject &next, PowerSupport power) const;
     };
 
     void build(QWidget *page, const SettingsPanelInputs &inputs, const Router &router);
-    void buildStandalone(QWidget *page, QBoxLayout *rows, const std::function<void(bool)> &confirm);
     void buildPower(QWidget *page, const SettingsPanelInputs &inputs,
                     const std::function<void()> &battery,
                     const std::function<void()> &confirmStandby);
@@ -72,10 +70,10 @@ public:
 
     void setAutomaticOpening(bool on);
     void enableAutomaticOpening(bool enabled);
-    void setStandaloneMode(bool on);
+    void setShowKobaltLibrary(bool on);
+    void enableLibraryOption(bool enabled);
     void confirmDisableStandby();
     void focusAutomaticOpening();
-    void focusStandaloneMode();
     void focusStandby();
 
     void showPowerManagement(bool visible);
@@ -90,7 +88,7 @@ public:
 private:
     void showPowerDraft();
     Draft initial;
-    ui::DescribedOption *automaticOpeningOption = nullptr, *standaloneModeOption = nullptr,
+    ui::DescribedOption *automaticOpeningOption = nullptr, *showKobaltLibraryOption = nullptr,
                         *saveWordsOption = nullptr, *hideBookOnSleepOption = nullptr,
                         *wifiPowerSaverOption = nullptr, *disableStandbyOption = nullptr,
                         *debugModeOption = nullptr;

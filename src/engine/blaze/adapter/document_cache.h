@@ -57,7 +57,7 @@ inline QString documentCacheName(const QByteArray &fingerprint)
 }
 
 // Incompatible parser changes can alter both the cached book and its page counts.
-inline constexpr int documentCacheFormat = 26;
+inline constexpr int documentCacheFormat = 27;
 
 inline lUInt32 documentCacheChecksum(const QByteArray &policy, int domVersion,
                                      int formatVersion = documentCacheFormat)

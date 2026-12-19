@@ -139,13 +139,14 @@ void ReaderController::prepareReaderControls(QSize pixels)
 }
 
 void ReaderController::open(const QString &path, QSize pixels, QString sourceKey,
-                            bool restartAtStart, QString position, QImage thumbnail)
+                            bool restartAtStart, QString position, QImage thumbnail,
+                            QString passageFingerprint)
 {
     if (phase == Phase::Reading && path == current)
         return;
     recentTarget.clear();
-    BookOpen request{ path,   std::move(sourceKey), std::move(position),
-                      pixels, restartAtStart,       std::move(thumbnail) };
+    BookOpen request{ path,           std::move(sourceKey), std::move(position),          pixels,
+                      restartAtStart, std::move(thumbnail), std::move(passageFingerprint) };
     if (!idle()) {
         pending = std::move(request);
         retire();
@@ -253,7 +254,14 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
     const auto &path = book.path;
     auto pixels = book.pixels;
     if (!input.source) {
-        emit failed(tr("This file could not be opened as an unprotected EPUB."));
+        emit failed(strings::get("opening.failed"));
+        retire();
+        return;
+    }
+    if (!book.passageFingerprint.isEmpty()
+        && book.passageFingerprint
+                != QString::fromLatin1(input.source->publication.fingerprint())) {
+        emit failed(strings::get("words.passage_missing"));
         retire();
         return;
     }

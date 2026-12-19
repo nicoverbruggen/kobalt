@@ -172,7 +172,7 @@ FolderChoice listPreferred(Source &source, const Index &index, const Folder &roo
         }
         auto device = source.open(file);
         if (device) {
-            inspected.metadata = readBookMetadata(*device);
+            inspected.metadata = readBookMetadata(*device, file.name);
             found = inspected.metadata.result == BookMetadata::Result::Ok;
             if (found)
                 inspected.key = file.key;
@@ -200,6 +200,7 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
     QPointer<Scanner> guard(this);
     auto stop = cancelled;
     auto access = source;
+    const auto hostBooks = catalogue;
     const auto directory = covers;
     worker = new FunctionThread([=] {
         QDir().mkpath(directory);
@@ -225,7 +226,7 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
                 auto device = reader.open(entry);
                 if (!device)
                     return;
-                metadata = readBookMetadata(*device);
+                metadata = readBookMetadata(*device, entry.name);
             }
             book.hidden = metadata.result != BookMetadata::Result::Ok;
             if (book.hidden && (entry.folder.isEmpty() || !reader.available(entry.folder)))
@@ -261,9 +262,14 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
             QString scope;
             bool switchingToRoot = false;
             const auto selectFolder = [&] {
-                deliver([scope](Scanner &scanner) {
+                // A private shelf must not reveal books from the device catalogue.
+                const auto books =
+                        scope.isEmpty() && hostBooks ? hostBooks(*stop) : QVector<HostBook>();
+                if (*stop)
+                    return;
+                deliver([scope, books](Scanner &scanner) {
                     if (scanner.selected)
-                        scanner.selected(scope);
+                        scanner.selected(scope, books);
                 });
             };
             if (!preferred.isEmpty()) {

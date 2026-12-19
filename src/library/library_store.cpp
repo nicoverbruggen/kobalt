@@ -20,6 +20,16 @@ qint64 now()
     return QDateTime::currentMSecsSinceEpoch();
 }
 
+// A host alias belongs only to the current catalogue. Never interpret a
+// missing alias as a file name in Kobalt's own cover cache.
+QString coverFile(const QString &name, const QString &directory,
+                  const QHash<QString, QString> &hostCovers)
+{
+    if (name.startsWith(QLatin1String("host:")))
+        return hostCovers.value(name);
+    return name.isEmpty() ? QString() : directory + '/' + name;
+}
+
 // Qt 5.2 requires a QRunnable even for a single operation.
 class RecentTask final : public QRunnable
 {
@@ -41,7 +51,7 @@ public:
     int capacity = 0;
     Store::Checked done;
     QPointer<Store> owner;
-    decltype(Store::recentCovers) recentCovers;
+    QHash<QString, QString> hostCovers;
     std::shared_ptr<std::atomic_bool> cancelled;
 
     void run() override
@@ -69,13 +79,11 @@ public:
         };
         if (target.isEmpty()) {
             const auto books = snapshot.recentBooks(current, capacity, readable);
-            for (const auto *book : books)
-                keys.append(qMakePair(book->key, QImage()));
-            if (recentCovers && !keys.isEmpty() && !*cancelled)
-                recentCovers(keys, *cancelled);
-            for (int i = 0; i < books.size() && !*cancelled; ++i) {
-                if (keys[i].second.isNull() && !books[i]->cover.isEmpty())
-                    keys[i].second = readShelfCover(covers + '/' + books[i]->cover);
+            for (const auto *book : books) {
+                if (*cancelled)
+                    return;
+                const auto path = coverFile(book->cover, covers, hostCovers);
+                keys.append(qMakePair(book->key, path.isEmpty() ? QImage() : readShelfCover(path)));
             }
         } else {
             const auto book = snapshot.books.constFind(target);
@@ -114,13 +122,41 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
     saving.setSingleShot(true);
     saving.setInterval(500);
     connect(&saving, &QTimer::timeout, this, &Store::queueSave);
-    scanner.selected = [this](const QString &scope) {
+    scanner.selected = [this](const QString &scope, const QVector<Scanner::HostBook> &host) {
         fixed->restrictedFolder = scope;
         fixed->books.clear();
+        hostCovers.clear();
         const auto &books = data.books;
         for (const auto &book : books)
             if (!book.hidden && inScope(book.key))
                 fixed->books.insert(book.key, book);
+        for (const auto &entry : host) {
+            auto book = entry.book;
+            if (book.nativeId.isEmpty() || !inScope(book.key))
+                continue;
+            if (entry.supported && !entry.supported()) {
+                fixed->books.remove(book.key);
+                continue;
+            }
+            const auto local = fixed->books.constFind(book.key);
+            if (local != fixed->books.cend()) {
+                book.added = local->added;
+                book.cover = local->cover;
+                if (book.title.isEmpty())
+                    book.title = local->title;
+                if (book.author.isEmpty())
+                    book.author = local->author;
+                if (book.series.isEmpty()) {
+                    book.series = local->series;
+                    book.seriesIndex = local->seriesIndex;
+                }
+            }
+            if (!entry.coverPath.isEmpty()) {
+                book.cover = QStringLiteral("host:") + book.nativeId;
+                hostCovers.insert(book.cover, entry.coverPath);
+            }
+            fixed->books.insert(book.key, book);
+        }
         if (changed)
             changed(Change::Books);
     };
@@ -129,7 +165,7 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
             return;
         for (const auto &key : removed) {
             if (!editedBooks.contains(key)) {
-                if (fixed)
+                if (fixed && fixed->books.value(key).nativeId.isEmpty())
                     fixed->books.remove(key);
                 dirtyBooks.insert(key, ++revision);
                 restoreRecent(key);
@@ -189,7 +225,7 @@ Store::~Store()
 
 QString Store::coverPath(const QString &name) const
 {
-    return name.isEmpty() ? QString() : coverDirectory + '/' + name;
+    return coverFile(name, coverDirectory, hostCovers);
 }
 
 void Store::setRecentSource(RecentSource source)
@@ -232,7 +268,7 @@ void Store::checkRecentBooks(const QString &currentKey, const QString &target, i
     check->source = scanner.bookSource();
     check->snapshot = index();
     check->covers = coverDirectory;
-    check->recentCovers = recentCovers;
+    check->hostCovers = hostCovers;
     check->current = currentKey;
     check->target = target;
     check->capacity = capacity;
@@ -253,6 +289,7 @@ bool Store::scanning() const
 
 void Store::setFixedFolder(const Folder &root, const QString &preferred)
 {
+    hostCovers.clear();
     fixed = std::make_unique<Index>();
     fixed->folders = { root };
     fixed->settings = data.settings;
@@ -292,6 +329,7 @@ void Store::scan(bool onOpen)
             // A rescan can switch to a private collection. Retire global
             // rows and actions while the worker checks the preferred folder.
             fixed->books.clear();
+            hostCovers.clear();
             fixed->restrictedFolder = preferredFolder;
         }
         if (!known) {
@@ -373,7 +411,7 @@ bool Store::addBook(const QString &path)
     QFile file(key);
     if (!file.open(QIODevice::ReadOnly))
         return false;
-    const auto metadata = readBookMetadata(file);
+    const auto metadata = readBookMetadata(file, info.fileName());
     if (metadata.result != BookMetadata::Result::Ok)
         return false;
     // A file below a library folder already belongs to it.
@@ -408,9 +446,19 @@ bool Store::addBook(const QString &path)
     return true;
 }
 
+bool Store::canEdit(const QString &key) const
+{
+    // A rescan can retire the shelf or hand a book to the host while the
+    // user has a menu open. Never edit the hidden local copy in either case.
+    if (!fixed)
+        return true;
+    const auto book = fixed->books.constFind(key);
+    return book != fixed->books.cend() && book->nativeId.isEmpty();
+}
+
 void Store::removeBook(const QString &key)
 {
-    if (!ready)
+    if (!ready || !canEdit(key))
         return;
     if (scanning())
         editedBooks.insert(key);
@@ -421,7 +469,7 @@ void Store::removeBook(const QString &key)
 
 void Store::setMark(const QString &key, Book::Mark mark)
 {
-    if (!data.books.contains(key))
+    if (!canEdit(key) || !data.books.contains(key))
         return;
     auto &book = data.books[key];
     book.mark = mark;
@@ -591,7 +639,16 @@ void Store::touchBook(const QString &key, Change change)
 {
     if (fixed) {
         const auto book = data.books.constFind(key);
-        if (book != data.books.constEnd() && !book->hidden && inScope(key))
+        const auto host = fixed->books.find(key);
+        if (host != fixed->books.end() && !host->nativeId.isEmpty()) {
+            // Metadata can arrive after the host row. Keep its opening route
+            // and progress, even when the file reader cannot parse the book.
+            if (book != data.books.constEnd() && !book->hidden) {
+                if (!host->cover.startsWith(QLatin1String("host:")))
+                    host->cover = book->cover;
+                host->added = book->added;
+            }
+        } else if (book != data.books.constEnd() && !book->hidden && inScope(key))
             fixed->books.insert(key, *book);
         else
             fixed->books.remove(key);

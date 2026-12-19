@@ -23,7 +23,8 @@ ResourceCache::ResourceCache(QStringList names, Loader loader,
 }
 
 ResourceCache::ResourceCache(QStringList names, Access access)
-    : names_(std::move(names)),
+    : format_(access.format),
+      names_(std::move(names)),
       searchNamesByBisection_(names_.size() >= 64
                               && std::is_sorted(names_.cbegin(), names_.cend())),
       loader_(std::move(access.loader)),
@@ -45,7 +46,7 @@ bool ResourceCache::contains(const QString &name) const
 std::shared_ptr<ResourceCache> ResourceCache::fresh() const
 {
     auto result = std::make_shared<ResourceCache>(
-            names_, Access{ loader_, cancelled_, transferStatistics_, imageProbe_ });
+            names_, Access{ loader_, cancelled_, transferStatistics_, imageProbe_, format_ });
     result->checkedLoader_ = checkedLoader_;
     result->imageLoader_ = imageLoader_;
     result->nativeImages_ = nativeImages_;
@@ -55,8 +56,8 @@ std::shared_ptr<ResourceCache> ResourceCache::fresh() const
 
 bool ResourceCache::rebind(const ResourceCache &fresh)
 {
-    if (this == &fresh || names_ != fresh.names_ || !fresh.error_.isEmpty()
-        || (fresh.cancelled_ && fresh.cancelled_()))
+    if (this == &fresh || format_ != fresh.format_ || names_ != fresh.names_
+        || !fresh.error_.isEmpty() || (fresh.cancelled_ && fresh.cancelled_()))
         return false;
     // A fresh readability probe must agree with any previously read member.
     for (const auto &entry : fresh.fingerprints_) {

@@ -131,7 +131,7 @@ void ReaderCoordinator::runScenarios(const QString &path)
                 && (run.reader->automation().busy()
                     || run.reader->property("eval_sleep_cover_pending").toBool());
     };
-    host.idle = [this] { return idleForBenchmark(); };
+    host.idle = [this] { return idle(); };
     host.wifiControl = [] { return NativeSyncNetwork::canTurnOff(); };
     host.nativeSync = [this]() -> QString {
         static const NativeSync native;

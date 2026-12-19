@@ -1,4 +1,5 @@
 #pragma once
+#include "book_menu.h"
 #include "hosts/standalone/reader.h"
 #include "library/library_store.h"
 #include <QWidget>
@@ -13,19 +14,18 @@ class StartScreen;
 }
 
 namespace nickel {
-// Standalone Mode's Library, shown as a page of Nickel's view stack. It opens
-// book files directly, like the standalone apps: no Nickel volume, no Nickel
-// progress and no reading sessions in Nickel's database. It shares Kobalt's
-// profile, so settings, positions and annotations stay the same in both
-// modes. A book's reader replaces the Library inside the session, as it does
-// in the standalone apps' windows.
+// The Library is a page in Nickel's view stack. Local documents open inside
+// the page. A book from My Books must go through Nickel's own opening action.
 class LibrarySession final : public QWidget
 {
     Q_OBJECT
 public:
     LibrarySession(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
-                   std::function<ReaderHostServices()> services, QString root);
+                   std::function<ReaderHostServices()> services, QString root,
+                   library::Scanner::Catalogue catalogue = {});
     ~LibrarySession() override;
+
+    std::function<bool(const QString &identity, LibraryOpening opening)> openNativeBook;
 
     ReaderWindow *reader() const { return controller.window(); }
 
@@ -77,7 +77,8 @@ private:
     bool failed = false, asleep = false;
     // The Library returned when the book hid, before its engine drained.
     bool returnedEarly = false;
-    void openBook(const QString &path, const QString &position = {});
+    void openBook(const QString &path, const QString &position = {},
+                  const QString &fingerprint = {});
     void closed();
     // Shows the Library in the session's stack, in the book's theme.
     void showLibrary();

@@ -983,7 +983,8 @@ public:
     /// load document from file
     bool LoadDocument( const lChar32 * fname, bool metadataOnly = false );
     /// load document from stream
-    bool LoadDocument( LVStreamRef stream, bool metadataOnly = false, LVContainerRef epubContainer = LVContainerRef() );
+    bool LoadDocument( LVStreamRef stream, bool metadataOnly = false, LVContainerRef epubContainer = LVContainerRef(),
+                       doc_format_t format = doc_format_none );
 
     /// save last file position
     void savePosition();

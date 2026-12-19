@@ -16,7 +16,7 @@
 namespace kobalt::nickel {
 struct ReaderEnvironment;
 
-// Standalone Mode: Kobalt's own Library stands in for Nickel's last-read book.
+// While Kobalt Library is open, it supplies the last-read book.
 struct LibrarySleepSource
 {
     struct Book

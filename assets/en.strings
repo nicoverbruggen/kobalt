@@ -221,15 +221,13 @@
 "library.search" = "Search library";
 "library.search_placeholder" = "Title, author or series";
 "pocketbook.integration" = "PocketBook integration";
-"pocketbook.integration_intro" = "How would you like to use Kobalt?";
-"pocketbook.integration_default" = "Keep browsing in the PocketBook Library. EPUBs you open there will open in Kobalt.";
-"pocketbook.standalone" = "Use Standalone Mode";
-"pocketbook.integration_standalone" = "Browse and manage books in Kobalt's own Library.";
+"pocketbook.integration_intro" = "Choose how to open your books and where to browse them.";
+"pocketbook.show_kobalt_library_description" = "Open Kobalt's Library when you choose Kobalt in Applications.";
 "pocketbook.change_default" = "To change this later, open Kobalt from PocketBook's Applications menu.";
-"pocketbook.change_standalone" = "To change this later, open More (⋯) > PocketBook integration in Kobalt's Library.";
+"pocketbook.change_library" = "To change this later, open More (⋯) > PocketBook integration in Kobalt's Library.";
 "pocketbook.continue" = "Continue";
 "pocketbook.finish" = "Finish";
-"pocketbook.integration_restore_error" = "PocketBook could not change the default EPUB reader. Standalone Mode is off. Choose a mode to try again.";
+"pocketbook.integration_restore_error" = "Couldn't change the default EPUB reader or restore your Library setting. Check both choices and try again.";
 "pocketbook.integration_error" = "Couldn't update the EPUB readers. Check that the device storage is writable and the EPUB entries in extensions.cfg are valid.";
 "pocketbook.default_reader" = "Use Kobalt as the default EPUB reader";
 "pocketbook.default_reader_description" = "Open EPUB and EPUB3 books from PocketBook in Kobalt.";
@@ -270,7 +268,7 @@
 "library.home_empty" = "Books you are reading appear here.";
 "library.now_reading" = "Now reading";
 "library.empty_title" = "Add your first book";
-"library.empty_body" = "Open a book to add it to your library and start reading. Or choose a folder to discover EPUBs in it and its subfolders.";
+"library.empty_body" = "Open a book to start reading, or choose a folder to find books in it and its subfolders.";
 "library.empty_folders" = "No books were found in your folders yet.";
 "library.choose_folder" = "Choose folder";
 "library.open_book" = "Open a single book";
@@ -283,7 +281,7 @@
 "library.check_at_start_description" = "Looks for added, changed and removed files.";
 "library.rescan" = "Rescan all folders";
 "library.rescan_books" = "Rescan books";
-"library.fixed_folder_body" = "Copy EPUBs to %1, then rescan for books.";
+"library.fixed_folder_body" = "Copy books to %1, then rescan.";
 "library.folders_description" = "Removing a folder removes its books from your library without deleting the files or your reading progress.";
 "library.continue_reading" = "Continue reading";
 "library.start_reading" = "Start reading";
@@ -753,14 +751,6 @@
 "native_ui.could_not_save_reader_preference" = "Could not save reader preference.";
 "native_ui.open_books_in_kobalt" = "Open books in Kobalt";
 "native_ui.manage_kobalt" = "Manage Kobalt";
-"native_ui.standalone_mode_note" = "Kobalt tracks its own progress, highlights and statistics in both modes. Your device will restart when you change this.";
-"native_ui.standalone_off" = "Off";
-"native_ui.standalone_on" = "On";
-"native_ui.standalone_row_my_books" = "Can open books from My Books";
-"native_ui.standalone_row_progress" = "Progress in My Books";
-"native_ui.standalone_row_activity" = "Reading time in Activity";
-"native_ui.yes" = "Yes";
-"native_ui.no" = "No";
 "native_ui.build" = "Build";
 "native_ui.read_with_kobalt" = "Read with Kobalt";
 "native_ui.read_with_nickel" = "Read with Nickel";
@@ -987,7 +977,6 @@
 "settings.dark_mode_subtitle" = "White text on black.";
 "settings.section_opening" = "Opening Books";
 "settings.section_developer" = "Developer";
-"settings.section_experimental" = "Experimental";
 "settings.section_power_savings" = "Power Savings";
 "settings.power_savings_description" = "Choose how Kobalt saves power while you read.";
 "settings.power_battery" = "Battery";
@@ -1017,19 +1006,12 @@
 "settings.mono_font" = "Monospace typeface";
 "settings.system" = "System";
 "settings.automatic_book_opening" = "Open books automatically in Kobalt";
-"settings.automatic_book_opening_description" = "Opens supported books in Kobalt by default. You can also change this in Manage Kobalt.";
+"settings.automatic_book_opening_description" = "Use Kobalt as the default reader for supported books.";
 "settings.automatic_book_opening_off_title" = "Open books in the built-in reader by default?";
-"settings.automatic_book_opening_off_description" = "Books from your library will open in the built-in reader. To open a book in Kobalt, long-press it and choose Read with Kobalt.";
+"settings.automatic_book_opening_off_description" = "Books from My Books will open in the built-in reader. To open a book in Kobalt, long-press it and choose Read with Kobalt.";
 "settings.automatic_book_opening_off" = "Use built-in reader";
-"settings.automatic_book_opening_standalone" = "Not used in Standalone Mode. My Books always opens the built-in reader.";
-"settings.standalone_mode" = "Standalone Mode";
-"settings.standalone_mode_description" = "Use Kobalt as a separate reader with its own library, opened from its own tab.";
-"settings.standalone_mode_on_title" = "Turn on Standalone Mode?";
-"settings.standalone_mode_kobo_warning" = "This experimental feature is included so you can use it if you also happen to use Android or other platforms without built-in tools to organize books. This mode may be removed from the Kobo version of Kobalt in a future release.\n\nAfter restart, My Books will use Kobo's reader. Kobalt will keep its library, progress and reading time separate.";
-"settings.standalone_mode_on_description" = "Kobalt will use its own Library and track its own reading progress, like KOReader. Books in your built-in library (My Books) always open in the built-in reader, and Kobalt no longer shares progress and reading sessions with it. Your device will restart to apply this change.";
-"settings.standalone_mode_off_title" = "Turn off Standalone Mode?";
-"settings.standalone_mode_off_description" = "Books in your library (My Books) will open in Kobalt again. Reading progress from Standalone Mode won't be copied to the built-in reader. Your device will restart to apply this.";
-"settings.restart_now" = "Restart now";
+"settings.show_kobalt_library" = "Show Kobalt Library";
+"settings.show_kobalt_library_description" = "Add a Kobalt tab to browse your books.";
 "settings.hide_book_on_sleep_screen" = "Hide this book while asleep";
 "settings.hide_book_on_sleep_screen_description" = "Hide the cover and book details while asleep or off.";
 "settings.sleep_screen" = "Sleep and power-off screen";
@@ -1848,10 +1830,8 @@
 
 "native_ui.removing_kobalt" = "Removing Kobalt";
 "native_ui.restarting_device" = "Restarting your device…";
-"native_ui.applying_standalone_mode" = "Applying Standalone Mode";
 "standalone.tab" = "Kobalt";
-"standalone.panel_body" = "Kobalt is installed and currently set to Standalone Mode, which means it's no longer integrated with your Kobo's books.";
-"standalone.panel_body_tolino" = "Kobalt is installed and currently set to Standalone Mode, which means it's no longer integrated with your tolino's books.";
+"standalone.panel_body" = "Browse your books in Kobalt's Library. You can also open books from My Books.";
 "standalone.open" = "Open Library";
 
 "reader.lock_portrait" = "Lock portrait";

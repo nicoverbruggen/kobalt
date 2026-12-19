@@ -82,6 +82,11 @@ public:
                   paths, std::move(fonts), std::move(placeholder),
                   [this, profile = paths.directory] {
                       auto host = services(profile);
+                      host.integrations.showKobaltLibrary = [this] { return showLibraryOnLaunch; };
+                      host.integrations.setShowKobaltLibrary =
+                              [this](bool on, std::function<void(bool)> done) {
+                                  setLibraryVisible(on, std::move(done));
+                              };
                       if (external)
                           host.display.backButtonLabel = strings::get("reader.exit");
                       host.lifecycle.bookClosed = [this](int page, int pages, bool finished,
@@ -160,8 +165,9 @@ public:
                                             QGraphicsItem::NoCache);
         start->setLibraryExitAction([this] { close(); }, [this] { showIntegration(true); });
         start->setKeyboardFactory(host.integrations.keyboard);
-        start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
-                                 host.display.colorSchemes);
+        const auto preferences = controller.preferences();
+        showLibraryOnLaunch = preferences.value("pocketbook_standalone_mode").toBool();
+        start->applyLibraryTheme(preferences, controller.fontSources(), host.display.colorSchemes);
         canvas = new standalone::WidgetCanvas(this, QGraphicsItem::NoCache);
         addWidget(start);
         addWidget(canvas);
@@ -297,8 +303,8 @@ public:
                     start->showLibraryError(error);
                 });
         if (!external) {
-            if (controller.preferences().value("pocketbook_standalone_mode").toBool())
-                showStandalone();
+            if (showLibraryOnLaunch)
+                showLibrary();
             else
                 showIntegration(false);
         }
@@ -333,7 +339,7 @@ public:
     bool openFromHome(const QString &path)
     {
         if (closing || !QDir::isAbsolutePath(path)
-            || !library::isBookName(QFileInfo(path).fileName()))
+            || !HomeProgress::supportsFileName(QFileInfo(path).fileName()))
             return false;
         SetActiveTask(GetCurrentTask(), 0);
         nextHomeBook = path;
@@ -343,7 +349,8 @@ public:
         return true;
     }
 
-    void openBook(const QString &path, const QString &position = {})
+    void openBook(const QString &path, const QString &position = {},
+                  const QString &fingerprint = {})
     {
         if (closing || openingBook || !controller.idle())
             return;
@@ -364,17 +371,17 @@ public:
         start->showOpening(absolute);
         // Queue the read behind the previous book's close, even when the user
         // immediately reopens it from Kobalt's Library.
-        ++pendingHomeWrites;
-        homeWrites.post(
+        ++pendingWrites;
+        writes.post(
                 [snapshot = homeProgress] {
                     DiagnosticOperation timing("pocketbook-progress-read");
                     return snapshot->capture();
                 },
-                [this, snapshot = homeProgress, absolute, position](bool) {
+                [this, snapshot = homeProgress, absolute, position, fingerprint](bool) {
                     qt::invoke(
                             this,
-                            [this, snapshot, absolute, position] {
-                                --pendingHomeWrites;
+                            [this, snapshot, absolute, position, fingerprint] {
+                                --pendingWrites;
                                 if (snapshot != homeProgress)
                                     return;
                                 if (closing) {
@@ -389,14 +396,17 @@ public:
                                         || book.mark != library::Book::Mark::None
                                         || (!external && !observed.valid
                                             && book.status() == library::Status::Finished);
-                                controller.setHostProgress(positionCodec(), observed);
-                                start->afterOpeningPaint(
-                                        [this, snapshot, absolute, restart, position] {
-                                            if (!closing && homeProgress == snapshot)
-                                                controller.open(absolute, contentsRect().size(), {},
-                                                                restart, position,
-                                                                start->openingThumbnail());
-                                        });
+                                const bool epub = HomeProgress::supportsFileName(
+                                        QFileInfo(absolute).fileName());
+                                controller.setHostProgress(epub ? positionCodec() : PositionCodec{},
+                                                           observed);
+                                start->afterOpeningPaint([this, snapshot, absolute, restart,
+                                                          position, fingerprint] {
+                                    if (!closing && homeProgress == snapshot)
+                                        controller.open(absolute, contentsRect().size(), {},
+                                                        restart, position,
+                                                        start->openingThumbnail(), fingerprint);
+                                });
                             },
                             Qt::QueuedConnection);
                 });
@@ -503,7 +513,7 @@ protected:
 
     void closeEvent(QCloseEvent *event) override
     {
-        if (controller.idle() && pendingHomeWrites) {
+        if (controller.idle() && pendingWrites) {
             closing = true;
             event->ignore();
             return;
@@ -520,8 +530,10 @@ protected:
 private:
     void markCurrentBook(const QString &path, bool open)
     {
-        ++pendingHomeWrites;
-        homeWrites.post(
+        if (!HomeProgress::supportsFileName(QFileInfo(path).fileName()))
+            return;
+        ++pendingWrites;
+        writes.post(
                 [bytes = QFile::encodeName(path), open] {
                     mainthread::blocking("PocketBook current book marker");
                     const auto marker = QString::fromLatin1(CURRENTBOOK);
@@ -543,36 +555,36 @@ private:
                             [this, saved] {
                                 if (!saved)
                                     qInfo("PocketBook current book marker unavailable");
-                                homeWriteFinished();
+                                writeFinished();
                             },
                             Qt::QueuedConnection);
                 });
     }
 
-    void homeWriteFinished()
+    void writeFinished()
     {
-        --pendingHomeWrites;
-        if (closing && controller.idle() && !pendingHomeWrites)
+        --pendingWrites;
+        if (closing && controller.idle() && !pendingWrites)
             close();
     }
 
     void saveHomeProgress(int page, int pages, bool finished, const QString &position)
     {
-        if (!homeProgress)
+        if (!homeProgress || !HomeProgress::supportsFileName(QFileInfo(opened).fileName()))
             return;
-        ++pendingHomeWrites;
-        homeWrites.post([snapshot = homeProgress, page, pages, finished,
-                         position] { return snapshot->save(page, pages, finished, position); },
-                        [this](bool saved) {
-                            qt::invoke(
-                                    this,
-                                    [this, saved] {
-                                        if (!saved)
-                                            qInfo("PocketBook library progress unchanged");
-                                        homeWriteFinished();
-                                    },
-                                    Qt::QueuedConnection);
-                        });
+        ++pendingWrites;
+        writes.post([snapshot = homeProgress, page, pages, finished,
+                     position] { return snapshot->save(page, pages, finished, position); },
+                    [this](bool saved) {
+                        qt::invoke(
+                                this,
+                                [this, saved] {
+                                    if (!saved)
+                                        qInfo("PocketBook library progress unchanged");
+                                    writeFinished();
+                                },
+                                Qt::QueuedConnection);
+                    });
     }
 
     void finishOpening()
@@ -631,26 +643,52 @@ private:
         }
     }
 
-    void showIntegration(bool standalone)
+    // Keep the existing key so updates preserve the Applications tile choice.
+    static bool saveLibraryPreference(const QString &path, bool visible)
     {
-        if (modeNotice)
-            modeNotice->deleteLater();
-        auto *notice = new Integration(this, start, defaultForEpub(userExtensions), standalone);
-        modeNotice = notice;
-        notice->dismissed = [this, standalone] {
-            if (standalone)
+        return storage::updatePreferences(
+                path, {}, { { QStringLiteral("pocketbook_standalone_mode"), visible } });
+    }
+
+    void setLibraryVisible(bool visible, std::function<void(bool)> done)
+    {
+        ++pendingWrites;
+        writes.post(
+                [path = preferencesPath, visible] { return saveLibraryPreference(path, visible); },
+                [this, visible, done = std::move(done)](bool saved) {
+                    qt::invoke(
+                            this,
+                            [this, visible, saved, done] {
+                                if (saved)
+                                    showLibraryOnLaunch = visible;
+                                done(saved);
+                                writeFinished();
+                            },
+                            Qt::QueuedConnection);
+                });
+    }
+
+    void showIntegration(bool fromLibrary)
+    {
+        if (integrationNotice)
+            integrationNotice->deleteLater();
+        const IntegrationChoices initial{ defaultForEpub(userExtensions), showLibraryOnLaunch };
+        auto *notice = new Integration(this, start, initial);
+        integrationNotice = notice;
+        notice->dismissed = [this, fromLibrary] {
+            if (fromLibrary)
                 setCurrentWidget(start);
             else
                 close();
         };
-        connect(notice->apply, &QPushButton::clicked, this, [this, notice, standalone] {
-            saveIntegration(standalone, notice->standaloneChoice->isChecked());
+        connect(notice->apply, &QPushButton::clicked, this, [this, notice, fromLibrary, initial] {
+            saveIntegration(fromLibrary, initial, notice->choices());
         });
         addWidget(notice);
         setCurrentWidget(notice);
     }
 
-    void showStandalone()
+    void showLibrary()
     {
         start->showLibrary();
         setCurrentWidget(start);
@@ -666,44 +704,47 @@ private:
             store.scan();
     }
 
-    void saveIntegration(bool wasStandalone, bool useStandalone)
+    void saveIntegration(bool fromLibrary, IntegrationChoices initial, IntegrationChoices selected)
     {
         setEnabled(false);
+        ++pendingWrites;
         auto result = std::make_shared<IntegrationResult>(IntegrationResult::PreferencesError);
-        modeWrites.post(
-                [path = preferencesPath, wasStandalone, useStandalone, result] {
-                    const auto saveMode = [&path](bool on) {
-                        return storage::updatePreferences(
-                                path, {}, { { QStringLiteral("pocketbook_standalone_mode"), on } });
-                    };
-                    *result = selectIntegration(wasStandalone, useStandalone, saveMode,
-                                                userExtensions, associationRecord());
+        writes.post(
+                [path = preferencesPath, initial, selected, result] {
+                    const auto save = [&path](bool on) { return saveLibraryPreference(path, on); };
+                    *result = selectIntegration(initial, selected, save, userExtensions,
+                                                associationRecord());
                     return *result == IntegrationResult::Saved;
                 },
-                [this, wasStandalone, useStandalone, result](bool saved) {
+                [this, fromLibrary, selected, result](bool) {
                     qt::invoke(
                             this,
-                            [this, wasStandalone, useStandalone, status = *result, saved] {
+                            [this, fromLibrary, selected, status = *result] {
+                                writeFinished();
                                 setEnabled(true);
-                                if (external)
+                                if (closing || external)
                                     return;
-                                if (!saved) {
-                                    if (status == IntegrationResult::RestoreError) {
-                                        showIntegration(false);
-                                        modeNotice->showWriteError(
-                                                "pocketbook.integration_restore_error");
-                                    } else {
-                                        modeNotice->showWriteError(
-                                                status == IntegrationResult::AssociationError
-                                                        ? "pocketbook.integration_error"
-                                                        : "reader.settings_write_error_description");
-                                    }
-                                } else if (!useStandalone) {
-                                    close();
-                                } else if (wasStandalone) {
-                                    setCurrentWidget(start);
+                                if (status == IntegrationResult::RestoreError) {
+                                    showLibraryOnLaunch =
+                                            controller.preferences()
+                                                    .value("pocketbook_standalone_mode")
+                                                    .toBool();
+                                    showIntegration(fromLibrary);
+                                    integrationNotice->showWriteError(
+                                            "pocketbook.integration_restore_error");
+                                } else if (status != IntegrationResult::Saved) {
+                                    integrationNotice->showWriteError(
+                                            status == IntegrationResult::AssociationError
+                                                    ? "pocketbook.integration_error"
+                                                    : "reader.settings_write_error_description");
                                 } else {
-                                    showStandalone();
+                                    showLibraryOnLaunch = selected.showLibrary;
+                                    if (!selected.showLibrary)
+                                        close();
+                                    else if (fromLibrary)
+                                        setCurrentWidget(start);
+                                    else
+                                        showLibrary();
                                 }
                             },
                             Qt::QueuedConnection);
@@ -721,11 +762,11 @@ private:
     bool layoutRepairPending = false;
     QTimer interactionTimer;
     storage::RecordWriter artworkWrites;
-    Integration *modeNotice = nullptr;
-    storage::RecordWriter modeWrites;
-    storage::RecordWriter homeWrites{ storage::RecordWriter::Delivery::All };
+    Integration *integrationNotice = nullptr;
+    bool showLibraryOnLaunch = false;
+    storage::RecordWriter writes{ storage::RecordWriter::Delivery::All };
     std::shared_ptr<HomeProgress> homeProgress;
-    int pendingHomeWrites = 0;
+    int pendingWrites = 0;
     OrientationSensor *sensor;
     standalone::ReaderController controller;
     library::Store store;
@@ -863,31 +904,33 @@ int main(int argc, char **argv)
     for (const QString &argument : arguments) {
         const QUrl url(argument);
         const auto path = url.isLocalFile() ? url.toLocalFile() : argument;
-        if (library::isBookName(QFileInfo(path).fileName())) {
+        if (pocketbook::HomeProgress::supportsFileName(QFileInfo(path).fileName())) {
             book = path;
             break;
         }
     }
     const bool external =
             !arguments.isEmpty() || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
-    pocketbook::InstanceLock instance;
-    const auto claim =
-            instance.claimProfile(book.isEmpty() ? QString() : QFileInfo(book).absoluteFilePath());
-    if (claim == pocketbook::ProfileClaim::Forwarded)
-        return 0;
-    if (claim == pocketbook::ProfileClaim::Failed) {
+    const auto launchError = [&app](const QString &message) {
         QWidget background;
-        ui::NoticeModal notice(&background,
-                               { strings::get("error.profile_already_in_use"),
-                                 strings::get("library.open_failed"),
-                                 {} },
+        ui::NoticeModal notice(&background, { message, strings::get("library.open_failed"), {} },
                                { strings::get("reader.exit"), "pocketbookExit" });
         QObject::connect(notice.primaryButton(), &QPushButton::clicked, &app, &QApplication::quit);
         notice.dismissed = [&app] { app.quit(); };
         background.showFullScreen();
         notice.show();
         return app.exec();
-    }
+    };
+    // An empty request would close a running Library to take over its profile.
+    if (external && book.isEmpty())
+        return launchError(strings::get("pocketbook.no_book"));
+    pocketbook::InstanceLock instance;
+    const auto claim =
+            instance.claimProfile(book.isEmpty() ? QString() : QFileInfo(book).absoluteFilePath());
+    if (claim == pocketbook::ProfileClaim::Forwarded)
+        return 0;
+    if (claim == pocketbook::ProfileClaim::Failed)
+        return launchError(strings::get("error.profile_already_in_use"));
     initializeDiagnostics(home.filePath("profile/diagnostics"));
     if (qEnvironmentVariableIsSet("KOBALT_PB_TAP_TRACE")) {
         app.traceType = QEvent::registerEventType();
@@ -904,8 +947,6 @@ int main(int argc, char **argv)
     window.resize(app.primaryScreen()->size());
     if (!book.isEmpty())
         window.openBook(book);
-    else if (external)
-        window.showError(strings::get("pocketbook.no_book"));
     window.showFullScreen();
     return app.exec();
 }

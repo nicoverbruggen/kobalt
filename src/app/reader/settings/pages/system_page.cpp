@@ -47,8 +47,8 @@ void SystemPage::Draft::applyToPreferences(QJsonObject &next, PowerSupport power
 void SystemPage::setDraft(Draft value)
 {
     initial = value;
-    if (standaloneModeOption)
-        standaloneModeOption->setChecked(value.standaloneMode);
+    if (showKobaltLibraryOption)
+        showKobaltLibraryOption->setChecked(value.showKobaltLibrary);
     showPowerDraft();
     if (!debugModeOption)
         return;
@@ -103,11 +103,11 @@ void SystemPage::enableAutomaticOpening(bool enabled)
         automaticOpeningOption->setEnabled(enabled);
 }
 
-void SystemPage::setStandaloneMode(bool on)
+void SystemPage::setShowKobaltLibrary(bool on)
 {
-    initial.standaloneMode = on;
-    if (standaloneModeOption)
-        standaloneModeOption->setChecked(on);
+    initial.showKobaltLibrary = on;
+    if (showKobaltLibraryOption)
+        showKobaltLibraryOption->setChecked(on);
 }
 
 void SystemPage::confirmDisableStandby()
@@ -120,29 +120,10 @@ void SystemPage::focusAutomaticOpening()
     automaticOpeningOption->setFocus();
 }
 
-void SystemPage::focusStandaloneMode()
+void SystemPage::enableLibraryOption(bool enabled)
 {
-    if (standaloneModeOption)
-        standaloneModeOption->setFocus();
-}
-
-void SystemPage::buildStandalone(QWidget *page, QBoxLayout *rows,
-                                 const std::function<void(bool)> &confirm)
-{
-    section(page, rows, "settingsSystemExperimentalHeading",
-            strings::get("settings.section_experimental"));
-    standaloneModeOption =
-            settingsOption(page, "settingsStandaloneMode", strings::get("settings.standalone_mode"),
-                           strings::get("settings.standalone_mode_description"));
-    standaloneModeOption->setLeadingIcon(ui::ControlIcon::Grid);
-    standaloneModeOption->setChecked(initial.standaloneMode);
-    rows->addWidget(standaloneModeOption);
-    QObject::connect(standaloneModeOption, &QCheckBox::clicked, page,
-                     [this, confirm](bool checked) {
-                         // Keep showing the saved choice until the restart is confirmed.
-                         standaloneModeOption->setChecked(!checked);
-                         confirm(checked);
-                     });
+    if (showKobaltLibraryOption)
+        showKobaltLibraryOption->setEnabled(enabled);
 }
 
 void SystemPage::focusStandby()
@@ -237,19 +218,17 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
     if (inputs.showNativeReaderOptions)
         section(systemPage, systemRows, "settingsSystemIntegrationHeading",
                 strings::get("settings.section_system_integration"));
-    automaticOpeningOption = settingsOption(
-            systemPage, "settingsAutomaticBookOpening",
-            strings::get(inputs.brand == ReaderBrand::PocketBook
-                                 ? "pocketbook.default_reader"
-                                 : "settings.automatic_book_opening"),
-            inputs.standaloneModeActive ? strings::get("settings.automatic_book_opening_standalone")
-                    : inputs.brand == ReaderBrand::PocketBook
-                    ? strings::get("pocketbook.default_reader_description")
-                    : inputs.automaticBookOpeningSupported
-                    ? strings::get("settings.automatic_book_opening_description")
-                    : strings::get("settings.unsupported_description"));
-    automaticOpeningOption->setEnabled(inputs.automaticBookOpeningSupported
-                                       && !inputs.standaloneModeActive);
+    automaticOpeningOption =
+            settingsOption(systemPage, "settingsAutomaticBookOpening",
+                           strings::get(inputs.brand == ReaderBrand::PocketBook
+                                                ? "pocketbook.default_reader"
+                                                : "settings.automatic_book_opening"),
+                           inputs.brand == ReaderBrand::PocketBook
+                                   ? strings::get("pocketbook.default_reader_description")
+                                   : inputs.automaticBookOpeningSupported
+                                   ? strings::get("settings.automatic_book_opening_description")
+                                   : strings::get("settings.unsupported_description"));
+    automaticOpeningOption->setEnabled(inputs.automaticBookOpeningSupported);
     automaticOpeningOption->setVisible(inputs.showNativeReaderOptions);
     automaticOpeningOption->setLeadingIcon(ui::ControlIcon::Dictionary);
     systemRows->addWidget(automaticOpeningOption);
@@ -263,6 +242,19 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
                                  automaticOpeningOption->setChecked(true);
                              choose(checked);
                          });
+    }
+    if (inputs.showKobaltLibrarySupported && inputs.showNativeReaderOptions) {
+        showKobaltLibraryOption =
+                settingsOption(systemPage, "settingsShowKobaltLibrary",
+                               strings::get("settings.show_kobalt_library"),
+                               strings::get(inputs.brand == ReaderBrand::PocketBook
+                                                    ? "pocketbook.show_kobalt_library_description"
+                                                    : "settings.show_kobalt_library_description"));
+        showKobaltLibraryOption->setLeadingIcon(ui::ControlIcon::Grid);
+        showKobaltLibraryOption->setChecked(initial.showKobaltLibrary);
+        systemRows->addWidget(showKobaltLibraryOption);
+        QObject::connect(showKobaltLibraryOption, &QCheckBox::clicked, systemPage,
+                         router.libraryVisibility);
     }
     section(systemPage, systemRows, "settingsSystemVisibilityHeading",
             strings::get("settings.section_feature_visibility"));
@@ -330,8 +322,6 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
                            strings::get("settings.save_words_description"));
     saveWordsOption->setLeadingIcon(ui::ControlIcon::Bookmark);
     systemRows->addWidget(saveWordsOption);
-    if (inputs.standaloneModeSupported && !inputs.standaloneInDebug())
-        buildStandalone(systemPage, systemRows, router.confirmStandalone);
     section(systemPage, systemRows, "settingsSystemDeveloperHeading",
             strings::get("settings.section_developer"));
     renderingButton = listAction(systemPage, systemRows, "settingsRendering",

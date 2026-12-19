@@ -203,7 +203,7 @@ void checkFixedLibrary(const QTemporaryDir &root)
     write(device + "/.private/seven.epub", sample);
     write(device + "/.Trashes/501/deleted.epub", sample);
 
-    std::atomic<bool> checkedOutside{ false }, pauseListing{ false };
+    std::atomic<bool> checkedOutside{ false }, pauseListing{ false }, excludeOutside{ false };
     QSemaphore listing, resume;
     LocalSource::Options options;
     options.excluded = [&](const QString &path) {
@@ -213,7 +213,7 @@ void checkFixedLibrary(const QTemporaryDir &root)
         }
         if (!path.startsWith(preferred + '/'))
             checkedOutside.store(true);
-        return path.endsWith("/protected.epub");
+        return (path == outside && excludeOutside.load()) || path.endsWith("/protected.epub");
     };
     const auto source = std::make_shared<LocalSource>(options);
     const auto scan = [&](Store &store, bool onOpen = false) {
@@ -235,6 +235,31 @@ void checkFixedLibrary(const QTemporaryDir &root)
                 "The dedicated Library did not show only its nested EPUB3");
     };
 
+    {
+        Store store(root.filePath("host-only-profile"), source);
+        store.setFixedFolder({ device, "Kobo" }, preferred);
+        qint64 lastRead = 100;
+        store.setHostCatalogue([&](const std::atomic_bool &) {
+            Scanner::HostBook shared;
+            shared.book.key = outside;
+            shared.book.nativeId = "shared-id";
+            shared.book.opened = lastRead;
+            return QVector<Scanner::HostBook>{ shared };
+        });
+        scan(store);
+        store.removeFromRecent(outside);
+        excludeOutside = true;
+        scan(store);
+        const auto retained = store.index().books.value(outside);
+        require(retained.nativeId == "shared-id" && !store.index().isRecent(retained)
+                        && store.index().settings.dismissedRecent.value(outside) == lastRead,
+                "Losing the local entry must not restore a dismissed catalogue book");
+        ++lastRead;
+        scan(store);
+        require(store.index().isRecent(store.index().books.value(outside)),
+                "A later catalogue opening must restore the host-only book");
+        excludeOutside = false;
+    }
     {
         Store store(profile, source);
         store.setFixedFolder({ device, "Kobo" }, preferred);

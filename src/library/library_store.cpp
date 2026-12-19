@@ -170,10 +170,13 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
             return;
         for (const auto &key : removed) {
             if (!editedBooks.contains(key)) {
-                if (fixed && fixed->books.value(key).nativeId.isEmpty())
-                    fixed->books.remove(key);
+                // The host can still list a book that left the local scan.
+                if (!fixed || fixed->books.value(key).nativeId.isEmpty()) {
+                    if (fixed)
+                        fixed->books.remove(key);
+                    restoreRecent(key);
+                }
                 dirtyBooks.insert(key, ++revision);
-                restoreRecent(key);
                 retireCover(data.removeBook(key));
             }
         }

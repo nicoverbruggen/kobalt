@@ -103,6 +103,7 @@ openMarkdown(const BookRequest &request, BookInspection *inspection, QString *er
         return {};
     }
     if (inspection) {
+        inspection->index = {};
         inspection->path = request.path;
         inspection->modified = info.lastModified();
         inspection->size = info.size();

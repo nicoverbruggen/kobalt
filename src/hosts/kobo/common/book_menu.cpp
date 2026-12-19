@@ -3,7 +3,7 @@
 #include "native_symbol.h"
 #include "book_access.h"
 #include "local_book_path.h"
-#include "publication/publication.h"
+#include "publication/local_resources.h"
 #include "support/strings.h"
 #include "support/diagnostics.h"
 #include <QAction>
@@ -148,7 +148,8 @@ bool readerBookFormatSupported(const void *volume)
 }
 
 static ReaderBookRoute bookRoute(const void *volume, QString *identity, QString *path,
-                                 bool inspectPublication, const BookProvider **provider)
+                                 bool inspectPublication, const BookProvider **provider,
+                                 BookInspection *inspection)
 {
     if (provider)
         *provider = nullptr;
@@ -204,35 +205,39 @@ static ReaderBookRoute bookRoute(const void *volume, QString *identity, QString 
     if (!inspectPublication)
         return Route::Direct;
     QFile file(filename);
-    Publication publication;
+    BookInspection checked;
     QString error;
     if (!file.open(QIODevice::ReadOnly))
         return Route::Failed;
-    if (!publication.inspect(file, &error)) {
+    const bool accepted =
+            inspection ? checked.inspect(file, &error) : checked.publication.inspect(file, &error);
+    if (!accepted) {
         diagnostic("native-resource-failed",
                    { { "stage", "publication-inspection" },
                      { "error_code", diagnosticErrorCode(error) } },
                    kobalt::DiagnosticSeverity::Error);
-        if (publication.protectedBook()) {
+        if (checked.publication.protectedBook()) {
             rememberNativeBook(id, filename, true);
             return Route::Protected;
         }
         return Route::Failed;
     }
+    if (inspection)
+        *inspection = std::move(checked);
     if (provider)
         *provider = selected;
     return Route::Direct;
 }
 
 ReaderBookRoute readerBookRoute(const void *volume, QString *identity, QString *path,
-                                const BookProvider **provider)
+                                const BookProvider **provider, BookInspection *inspection)
 {
-    return bookRoute(volume, identity, path, true, provider);
+    return bookRoute(volume, identity, path, true, provider, inspection);
 }
 
 ReaderBookRoute readerBookCandidateRoute(const void *volume, QString *identity, QString *path)
 {
-    return bookRoute(volume, identity, path, false, nullptr);
+    return bookRoute(volume, identity, path, false, nullptr, nullptr);
 }
 
 void configureBookMenu(std::function<bool()> available, std::function<bool()> preferred,

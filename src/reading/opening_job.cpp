@@ -146,9 +146,8 @@ static bool inspectArchive(const OpeningJob &job, OpeningState &state)
     // The host prepared the viewport on the GUI thread between worker jobs.
     // Refuse to use that directory for a different file or opening attempt.
     const auto &prior = *job.inspected;
-    const QFileInfo current(state.file);
-    if (job.inspected->leaseGeneration != job.lease->generation() || prior.path != job.path
-        || prior.size != current.size() || prior.modified != current.lastModified()) {
+    if (!job.lease || prior.leaseGeneration != job.lease->generation()
+        || !prior.matches(state.file)) {
         state.outcome = OpeningResult::failed(OpeningFailureKind::Io,
                                               strings::key("error.cannot_read_the_publication"));
         return false;

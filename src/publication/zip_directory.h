@@ -1,6 +1,7 @@
 #pragma once
 
-#include <QIODevice>
+#include <QFile>
+#include <sys/stat.h>
 #include <QtEndian>
 #include <limits>
 
@@ -11,8 +12,43 @@ T field(const QByteArray &bytes, int offset)
     return qFromLittleEndian<T>(reinterpret_cast<const uchar *>(bytes.constData() + offset));
 }
 
+struct FileIdentity
+{
+    dev_t device;
+    ino_t inode;
+    off_t size;
+    timespec modified, changed;
+
+    bool operator==(const FileIdentity &other) const
+    {
+        return device == other.device && inode == other.inode && size == other.size
+                && modified.tv_sec == other.modified.tv_sec
+                && modified.tv_nsec == other.modified.tv_nsec
+                && changed.tv_sec == other.changed.tv_sec
+                && changed.tv_nsec == other.changed.tv_nsec;
+    }
+};
+
+inline bool identity(QIODevice &source, FileIdentity &result)
+{
+    auto *file = qobject_cast<QFile *>(&source);
+    struct stat info{};
+    if (!file || file->handle() < 0 || fstat(file->handle(), &info) != 0
+        || !S_ISREG(info.st_mode)) {
+        return false;
+    }
+#if defined(__APPLE__)
+    result = { info.st_dev, info.st_ino, info.st_size, info.st_mtimespec, info.st_ctimespec };
+#else
+    result = { info.st_dev, info.st_ino, info.st_size, info.st_mtim, info.st_ctim };
+#endif
+    return true;
+}
+
 struct Directory
 {
+    FileIdentity file{};
+    bool hasIdentity = false;
     QByteArray entries, endRecord;
     quint64 offset = 0;
     int count = 0;
@@ -38,6 +74,7 @@ bool matchesClassicEndField(T classic, quint64 extended)
 // EPUB archives use one disk. ZIP64 may be present even when all values fit in ZIP32.
 inline bool readDirectory(QIODevice &source, Directory &result)
 {
+    result.hasIdentity = identity(source, result.file);
     const qint64 length = source.size();
     const auto start = qMax<qint64>(0, length - 65557 - 20);
     if (source.isSequential() || length < 22 || !source.seek(start))
@@ -70,8 +107,7 @@ inline bool readDirectory(QIODevice &source, Directory &result)
         const auto entries = field<quint64>(header, 32);
         const auto bytes = field<quint64>(header, 40), location = field<quint64>(header, 48);
         if (!matchesClassicEndField(disk, 0) || !matchesClassicEndField(centralDisk, 0)
-            || field<quint64>(header, 24) != entries
-            || !matchesClassicEndField(diskCount, entries)
+            || field<quint64>(header, 24) != entries || !matchesClassicEndField(diskCount, entries)
             || !matchesClassicEndField(quint16(count), entries)
             || !matchesClassicEndField(quint32(offset), location)
             || !matchesClassicEndField(quint32(size), bytes))

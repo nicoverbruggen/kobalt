@@ -49,7 +49,7 @@ struct OpenRequest
     bool keepPosition = false;
     // Only the standalone last-book record needs a thumbnail.
     bool captureThumbnail = false;
-    // Standalone must establish eligibility before importing saved state.
+    // The host checked this publication for this opening and lease.
     std::shared_ptr<const InspectedSource> inspected{};
 };
 } // namespace kobalt

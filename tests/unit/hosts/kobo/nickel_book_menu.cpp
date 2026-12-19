@@ -4,6 +4,7 @@
 #include "hosts/kobo/common/native_cover_cache.h"
 #include "hosts/kobo/common/library_catalogue.h"
 #include "hosts/kobo/common/recent_volumes.h"
+#include "publication/local_resources.h"
 #include "support/strings.h"
 #include "check.h"
 #include <QAction>
@@ -360,8 +361,13 @@ int main(int argc, char **argv)
     require(kobalt::readerBookCandidateRoute(&fields, nullptr, &resolved) == Route::Direct
                     && resolved == cloudPath,
             "Kobo Cloud candidate uses the path resolved by Nickel");
-    require(kobalt::readerBookRoute(&fields) == Route::Direct,
-            "Kobo Cloud DRM-free EPUB passes full inspection");
+    kobalt::BookInspection inspection;
+    const kobalt::BookProvider *cloudProvider = nullptr;
+    require(kobalt::readerBookRoute(&fields, nullptr, nullptr, &cloudProvider, &inspection)
+                            == Route::Direct
+                    && cloudProvider && inspection.path == cloudPath && !inspection.index.empty()
+                    && cloudProvider->open({ cloudPath, identity }, &inspection, nullptr),
+            "Kobo Cloud opening keeps the directory checked by the route");
     require(query.exec("INSERT INTO content_keys (volumeId, elementId) "
                        "VALUES ('cloud-upload-id', 'OEBPS/chapter1.xhtml')"),
             "Kobo Cloud protected-book fixture");

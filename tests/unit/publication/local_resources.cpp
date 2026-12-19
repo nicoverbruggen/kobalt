@@ -5,6 +5,7 @@
 #include "publication/publication.h"
 #include "support/strings.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryDir>
@@ -13,7 +14,6 @@
 #include <thread>
 
 using namespace kobalt;
-using test::zipFixture::zip;
 
 int main(int argc, char **argv)
 {
@@ -30,7 +30,8 @@ int main(int argc, char **argv)
                                        QByteArray(3 * ResourceCache::blockBytes + 9, 'a') } };
     auto write = [&](bool compressed = false, bool badCrc = false) {
         QFile file(path);
-        const auto bytes = zip(files, badCrc ? QStringLiteral("data.bin") : QString(), compressed);
+        const auto bytes = test::zipFixture::zip(
+                files, badCrc ? QStringLiteral("data.bin") : QString(), compressed);
         require(file.open(QIODevice::WriteOnly | QIODevice::Truncate)
                         && file.write(bytes) == bytes.size(),
                 "write EPUB");
@@ -95,6 +96,31 @@ int main(int argc, char **argv)
     access->revoke();
     require(noteResources->fresh()->readBounded("note.MaRkDoWn", 4).isEmpty(),
             "a revoked Markdown source still returned its text");
+
+    // Once inspected, reading the first member must not visit the directory again.
+    class Archive : public QBuffer
+    {
+    public:
+        qint64 limit = 0;
+
+        qint64 readData(char *data, qint64 length) override
+        {
+            if (limit && pos() + length > limit)
+                return -1;
+            return QBuffer::readData(data, length);
+        }
+    } archive;
+
+    archive.setData(test::zipFixture::zip(files));
+    require(archive.open(QIODevice::ReadOnly | QIODevice::Unbuffered), "open test archive");
+    ZipResourceIndex index;
+    Publication publication;
+    require(publication.inspect(archive, nullptr, nullptr, &index), "inspect test archive");
+    archive.limit = archive.size() - 22;
+    ZipResource stream;
+    require(stream.open(archive, "mimetype", index) && stream.next() == files["mimetype"]
+                    && stream.finished() && stream.valid(),
+            "first resource reread the archive trailer");
     auto rejected = std::make_shared<std::atomic_bool>(false);
     for (bool compressed : { false, true }) {
         write(compressed);
@@ -105,7 +131,9 @@ int main(int argc, char **argv)
         require(source && source->active() && source->port() == 0,
                 "Local publication created a network endpoint");
         auto lease = std::make_shared<SourceLease>();
-        auto factory = source->resources(lease);
+        auto reopened = epub->open(request, &inspection, nullptr);
+        require(reopened && !inspection.index.empty(), "reuse the opening's checked directory");
+        auto factory = reopened->resources(lease);
         std::thread worker([&] {
             auto cache = factory(sizes(), "sans-serif", rejected);
             require(cache->readBounded("data.bin", ResourceCache::budgetBytes) == files["data.bin"],
@@ -125,6 +153,12 @@ int main(int argc, char **argv)
                     "Revocation allowed cached bytes to be read");
         });
         worker.join();
+        require(QFile::rename(path, path + ".original"), "move inspected file");
+        require(QFile::copy(path + ".original", path), "replace with identical bytes");
+        require(!epub->open(request, &inspection, nullptr), "accepted a replaced archive");
+        require(!stream.open(path, "mimetype", inspection.index),
+                "reindexed a replacement after publication inspection");
+        require(QFile::remove(path + ".original"), "remove original test file");
     }
     write();
     {

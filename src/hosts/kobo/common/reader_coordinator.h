@@ -25,6 +25,7 @@ namespace kobalt {
 namespace native {
 class PublicationEndpoint;
 }
+struct InspectedSource;
 class NativeOpening;
 class NativePublication;
 class NativeLifecycle;
@@ -269,8 +270,10 @@ private:
     void showLoading(QJsonObject preferences, bool splash);
     void afterLoadingPaint(QJsonObject preferences, bool splash);
     void missingAssets(bool assetsReady);
-    void load(const QJsonObject &globalPreferences, const BookProvider &provider);
-    void loadResources(const QJsonObject &globalPreferences, bool mayRetry);
+    void load(const QJsonObject &globalPreferences, const BookProvider &provider,
+              std::shared_ptr<InspectedSource> inspected);
+    void loadResources(const QJsonObject &globalPreferences, bool mayRetry,
+                       std::shared_ptr<const InspectedSource> inspected);
 
     void showReader();
     kobalt::ReaderWindow *createReader(bool koboCloud);

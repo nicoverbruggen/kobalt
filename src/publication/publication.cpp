@@ -89,9 +89,8 @@ bool declaredFontType(const QString &type)
 // Font obfuscation is an EPUB embedding convention, not content encryption.
 // CREngine decodes IDPF and Adobe fonts. Admit only metadata for those paths.
 bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes,
-                           QSet<QString> &skippedFonts)
+                           QSet<QString> &skippedFonts, ZipResourceIndex &index)
 {
-    ZipResourceIndex index;
     auto read = [&](const QString &name, qint64 maximum = 2 * 1024 * 1024) -> QByteArray {
         ZipResource stream;
         if (sizes.value(name, -1) < 0 || sizes.value(name) > maximum
@@ -372,8 +371,11 @@ bool Publication::inspect(const QByteArray &source, QString *error, OpeningResul
     return inspect(buffer, error, result);
 }
 
-bool Publication::inspect(QIODevice &source, QString *error, OpeningResult *result)
+bool Publication::inspect(QIODevice &source, QString *error, OpeningResult *result,
+                          ZipResourceIndex *index)
 {
+    if (index)
+        *index = {};
     if (diagnosticsActive())
         diagnostic("publication-inspect");
     if (result)
@@ -409,6 +411,8 @@ bool Publication::inspect(QIODevice &source, QString *error, OpeningResult *resu
     int at = 0;
     QSet<QString> seen;
     quint64 expanded = 0;
+    std::vector<int> offsets;
+    offsets.reserve(count);
     bool unsupportedMetadata = false;
     for (int i = 0; i < count; ++i) {
         if (at > int(directorySize) - 46 || read32(at) != 0x02014b50)
@@ -459,6 +463,7 @@ bool Publication::inspect(QIODevice &source, QString *error, OpeningResult *resu
             names_.append(name);
             sizes_[name] = member.size;
         }
+        offsets.push_back(at);
         at = int(next);
     }
     if (!zip64_ && length > 1024LL * 1024 * 1024)
@@ -471,7 +476,12 @@ bool Publication::inspect(QIODevice &source, QString *error, OpeningResult *resu
     // Scan the whole directory before admitting supported font metadata, so an
     // LCP license or encrypted member is rejected regardless of entry order.
     QSet<QString> skippedFonts;
-    if (unsupportedMetadata && !supportedFontMetadata(source, sizes_, skippedFonts))
+    ZipResourceIndex checked;
+    if ((index || unsupportedMetadata)
+        && !checked.assign(source, contents, std::move(offsets), true))
+        return inspectionFailure(error, result, OpeningFailureKind::Io,
+                                 strings::key("error.cannot_read_the_publication"));
+    if (unsupportedMetadata && !supportedFontMetadata(source, sizes_, skippedFonts, checked))
         return inspectionFailure(
                 error, result, OpeningFailureKind::Unsupported,
                 strings::key("error.this_publication_needs_unsupported_font_or_resource_handling"));
@@ -490,6 +500,8 @@ bool Publication::inspect(QIODevice &source, QString *error, OpeningResult *resu
     hash.addData(directory);
     hash.addData(contents.endRecord);
     fingerprint_ = hash.result().toHex();
+    if (index)
+        *index = std::move(checked);
     return true;
 }
 

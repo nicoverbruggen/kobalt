@@ -10,6 +10,7 @@ namespace native {
 class PublicationEndpoint;
 }
 struct BookProvider;
+struct BookInspection;
 
 // Keeps the native request alive while Kobalt loads asynchronously.
 class NativeOpening
@@ -46,7 +47,8 @@ public:
     NativePublication &operator=(const NativePublication &) = delete;
 
     static bool available();
-    bool open(const void *volume, const void *bookmark, QString *error, const void *keys = nullptr);
+    bool open(const void *volume, const void *bookmark, QString *error, const void *keys = nullptr,
+              BookInspection *inspection = nullptr);
 
     QString identity() const { return identity_; }
 

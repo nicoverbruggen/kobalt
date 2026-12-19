@@ -72,7 +72,7 @@ void NativePublication::close()
 }
 
 bool NativePublication::open(const void *volume, const void *bookmark, QString *error,
-                             const void *keys)
+                             const void *keys, BookInspection *inspection)
 {
     close();
     identity_.clear();
@@ -116,7 +116,7 @@ bool NativePublication::open(const void *volume, const void *bookmark, QString *
     const auto saved = nickel_qt5::chapter(
             identity_, native.values(volume).value("ChapterIDBookmarked").toString());
     location_ = unsetNativeLocation(saved) ? QString() : nickel_qt5::shared(saved);
-    source_ = provider_.open({ path_, identity_, {}, provider_.access, volume, keys }, nullptr,
+    source_ = provider_.open({ path_, identity_, {}, provider_.access, volume, keys }, inspection,
                              error);
     if (!source_)
         return fail("cannot_start_the_native_publication_service",

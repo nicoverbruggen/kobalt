@@ -94,7 +94,7 @@ void NativePublication::close()
 }
 
 bool NativePublication::open(const void *volume, const void *bookmark, QString *error,
-                             const void *openingKeys)
+                             const void *openingKeys, BookInspection *inspection)
 {
     close();
     identity_.clear();
@@ -142,7 +142,7 @@ bool NativePublication::open(const void *volume, const void *bookmark, QString *
     if (native.lcp(volume))
         return fail(strings::get("error.this_publication_is_lcp_protected"));
     source_ = provider_.open({ path_, identity_, {}, provider_.access, volume, openingKeys },
-                             nullptr, error);
+                             inspection, error);
     if (!source_)
         return false;
     port_ = source_->port();

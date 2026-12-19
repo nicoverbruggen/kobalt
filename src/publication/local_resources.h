@@ -2,6 +2,7 @@
 
 #include "publication_endpoint.h"
 #include "publication.h"
+#include "zip_resource.h"
 #include <QDateTime>
 #include "resource_source.h"
 #include "source_lease.h"
@@ -11,7 +12,11 @@ namespace kobalt {
 // checks it again before reusing the directory for a reading session.
 struct BookInspection
 {
+    bool inspect(QFile &file, QString *error);
+    bool matches(QFile &file) const;
+
     Publication publication;
+    ZipResourceIndex index;
     QString path;
     QDateTime modified;
     qint64 size = 0;
@@ -25,11 +30,13 @@ struct InspectedSource : BookInspection
 
 // The factory owns values only. Each ZIP stream is opened, read and closed on
 // the engine worker, with cancellation checked before every input block.
-ResourceFactory localResourceFactory(QString path, std::shared_ptr<SourceLease> lease);
+ResourceFactory localResourceFactory(QString path, std::shared_ptr<SourceLease> lease,
+                                     ZipResourceIndex index = {});
 
 namespace native {
 // Inspect the unencrypted archive before accepting the opening. The endpoint
-// owns no socket or open file; its resources use the existing cache contract.
+// owns no socket or open file. An inspection from this opening is reused only
+// for the same file. An empty inspection receives the checked directory.
 std::unique_ptr<PublicationEndpoint> openLocalPublication(const QString &path,
                                                           QString *error = nullptr,
                                                           BookInspection *inspection = nullptr);

@@ -214,9 +214,10 @@ int main(int argc, char **argv)
             session = std::move(retained);
         };
         bool reuseReported = false;
-        auto open = [&](const QString &path, bool cancelled = false) {
+        auto open = [&](const QString &path, bool cancelled = false, bool stale = false) {
             reuseReported = false;
-            source = native::openLocalPublication(path);
+            auto inspected = std::make_shared<InspectedSource>();
+            source = native::openLocalPublication(path, nullptr, inspected.get());
             require(source && source->port() == 0, "Local reader requires a socket");
             auto lease = std::make_shared<SourceLease>();
             if (cancelled) {
@@ -227,6 +228,8 @@ int main(int argc, char **argv)
             }
             OpenRequest request{ path, path,  QSize(758, 900),         retainedSettings,
                                  {},   lease, source->resources(lease) };
+            inspected->leaseGeneration = stale ? SourceLease().generation() : lease->generation();
+            request.inspected = inspected;
             request.documentCachePath = cache;
             request.userStyleSheetPath = stylePath;
             QEventLoop opened;
@@ -255,6 +258,10 @@ int main(int argc, char **argv)
             return outcome;
         };
         const auto path = QString::fromLocal8Bit(argv[1]);
+        const auto stale = open(path, false, true);
+        require(stale.failure() && stale.failure()->kind == OpeningFailureKind::Io,
+                "Reused an inspection from a different opening");
+        release();
         require(open(path).ready() && !session->image().isNull(), "Local EPUB did not render");
         require(!session->resourceStats()["model_cache_hit"].toBool(),
                 "Cold opening reused a document");

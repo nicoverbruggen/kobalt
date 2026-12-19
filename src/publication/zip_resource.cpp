@@ -8,7 +8,6 @@
 #include <array>
 #include <vector>
 
-#include <sys/stat.h>
 #include <zlib.h>
 
 namespace kobalt {
@@ -29,38 +28,6 @@ QByteArray memberName(const QByteArray &directory, int offset)
                                    u16(directory, offset + 28));
 }
 
-struct FileIdentity
-{
-    dev_t device;
-    ino_t inode;
-    off_t size;
-    timespec modified, changed;
-
-    bool operator==(const FileIdentity &other) const
-    {
-        return device == other.device && inode == other.inode && size == other.size
-                && modified.tv_sec == other.modified.tv_sec
-                && modified.tv_nsec == other.modified.tv_nsec
-                && changed.tv_sec == other.changed.tv_sec
-                && changed.tv_nsec == other.changed.tv_nsec;
-    }
-};
-
-bool identity(QIODevice &source, FileIdentity &result)
-{
-    auto *file = qobject_cast<QFile *>(&source);
-    struct stat info{};
-    if (!file || file->handle() < 0 || fstat(file->handle(), &info) != 0
-        || !S_ISREG(info.st_mode)) {
-        return false;
-    }
-#if defined(__APPLE__)
-    result = { info.st_dev, info.st_ino, info.st_size, info.st_mtimespec, info.st_ctimespec };
-#else
-    result = { info.st_dev, info.st_ino, info.st_size, info.st_mtim, info.st_ctim };
-#endif
-    return true;
-}
 } // namespace
 
 struct ZipResourceIndex::Data
@@ -70,34 +37,38 @@ struct ZipResourceIndex::Data
     qint64 length = 0;
     quint64 directoryOffset = 0;
     const QIODevice *source = nullptr;
-    FileIdentity file{};
+    zip::FileIdentity file{};
     bool hasIdentity = false;
+    bool inspected = false;
 };
 
-ZipResourceIndex::ZipResourceIndex() = default;
-ZipResourceIndex::~ZipResourceIndex() = default;
+bool ZipResourceIndex::matches(QIODevice &source) const
+{
+    if (!data_)
+        return false;
+    if (!data_->hasIdentity)
+        return !qobject_cast<QFile *>(&source) && data_->source == &source
+                && data_->length == source.size();
+    zip::FileIdentity current{};
+    return zip::identity(source, current) && current == data_->file;
+}
 
 bool ZipResourceIndex::prepare(QIODevice &source)
 {
-    FileIdentity current{};
-    const bool hasIdentity = identity(source, current);
-    if (data_
-        && ((hasIdentity && data_->hasIdentity && data_->file == current)
-            || (!hasIdentity && !data_->hasIdentity && !qobject_cast<QFile *>(&source)
-                && data_->source == &source && data_->length == source.size()))) {
+    if (matches(source))
         return true;
-    }
-    data_.reset();
-    if (source.isSequential()) {
+    // Only an independent stream can rebuild its index. A publication
+    // must keep reading the file that passed inspection.
+    if (data_ && data_->inspected)
         return false;
-    }
+    data_.reset();
     zip::Directory contents;
     if (!zip::readDirectory(source, contents))
         return false;
     const auto &directory = contents.entries;
     const int count = contents.count;
-    auto parsed = std::make_unique<Data>();
-    parsed->offsets.reserve(count);
+    std::vector<int> offsets;
+    offsets.reserve(count);
     int at = 0;
     for (int i = 0; i < count; ++i) {
         if (at + 46 > directory.size() || u32(directory, at) != 0x02014b50U) {
@@ -108,25 +79,33 @@ bool ZipResourceIndex::prepare(QIODevice &source)
         if (next > directory.size()) {
             return false;
         }
-        parsed->offsets.push_back(at);
+        offsets.push_back(at);
         at = next;
     }
-    FileIdentity after{};
-    if (at != directory.size()
-        || (hasIdentity && (!identity(source, after) || !(current == after)))) {
+    return at == directory.size() && assign(source, contents, std::move(offsets), false);
+}
+
+bool ZipResourceIndex::assign(QIODevice &source, const zip::Directory &contents,
+                              std::vector<int> offsets, bool inspected)
+{
+    zip::FileIdentity after{};
+    if (contents.hasIdentity && (!zip::identity(source, after) || !(contents.file == after)))
         return false;
-    }
+    const auto &directory = contents.entries;
     // Only offsets are indexed. Names remain in the bounded directory buffer.
     // Stable ordering preserves the first match for standalone duplicate names.
-    std::stable_sort(parsed->offsets.begin(), parsed->offsets.end(), [&](int a, int b) {
+    std::stable_sort(offsets.begin(), offsets.end(), [&](int a, int b) {
         return memberName(directory, a) < memberName(directory, b);
     });
+    auto parsed = std::make_shared<Data>();
+    parsed->offsets = std::move(offsets);
     parsed->directory = directory;
     parsed->directoryOffset = contents.offset;
     parsed->length = source.size();
-    parsed->source = &source;
-    parsed->file = current;
-    parsed->hasIdentity = hasIdentity;
+    parsed->source = contents.hasIdentity ? nullptr : &source;
+    parsed->file = contents.file;
+    parsed->hasIdentity = contents.hasIdentity;
+    parsed->inspected = inspected;
     data_ = std::move(parsed);
     return true;
 }

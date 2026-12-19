@@ -19,6 +19,7 @@
 #include "app/messages/recovery_message.h"
 #include "hosts/kobo/display/screen_density.h"
 #include "platform/api/reader_orientation.h"
+#include "publication/local_resources.h"
 #include "reading/appearance_settings.h"
 #include "reading/reader_session.h"
 #include "reading/rendering_mode.h"
@@ -352,8 +353,10 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
     run.openingStep("interface-fonts");
     QString identity, path;
     const BookProvider *provider = nullptr;
+    auto inspected = std::make_shared<InspectedSource>();
     const auto route = candidate == kobalt::ReaderBookRoute::Direct
-            ? kobalt::readerBookRoute(run.opening->volume(), &identity, &path, &provider)
+            ? kobalt::readerBookRoute(run.opening->volume(), &identity, &path, &provider,
+                                      inspected.get())
             : candidate;
     if (route == kobalt::ReaderBookRoute::Protected) {
         fail(QString(), kobalt::OpeningFallback::Protected);
@@ -372,7 +375,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
                 kobalt::ownReaderRotation, kobalt::NativeLifecycle::pinScreenActive);
         run.orientation->configure(preferences);
         run.statePath = environment_.paths.bookState(run.identity);
-        load(preferences, *provider);
+        load(preferences, *provider, std::move(inspected));
     }
 }
 
@@ -503,7 +506,8 @@ void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback stat
     }
 }
 
-void ReaderCoordinator::load(const QJsonObject &globalPreferences, const BookProvider &provider)
+void ReaderCoordinator::load(const QJsonObject &globalPreferences, const BookProvider &provider,
+                             std::shared_ptr<InspectedSource> inspected)
 {
     if (kobalt::NativeLifecycle::suspended()) {
         cancelOpening();
@@ -520,7 +524,8 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences, const BookPro
     run.nativePublication = std::make_unique<kobalt::NativePublication>(provider);
     if (!run.nativePublication->open(
                 run.opening->volume(), run.opening->bookmark(), &error,
-                bindings_.publicationKeys ? bindings_.publicationKeys(*run.opening) : nullptr)) {
+                bindings_.publicationKeys ? bindings_.publicationKeys(*run.opening) : nullptr,
+                inspected.get())) {
         fail(error);
         return;
     }
@@ -534,10 +539,12 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences, const BookPro
     }
     run.openingStep("publication");
     run.sourceLease = std::make_shared<kobalt::SourceLease>();
-    loadResources(globalPreferences, true);
+    inspected->leaseGeneration = run.sourceLease->generation();
+    loadResources(globalPreferences, true, std::move(inspected));
 }
 
-void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool mayRetry)
+void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool mayRetry,
+                                      std::shared_ptr<const InspectedSource> inspected)
 {
     if (!mayRetry && !sameBook()) {
         fail(strings::get("reader_controller.native_publication_service_closed"));
@@ -547,7 +554,9 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
     if (!resources) {
         std::function<void()> again;
         if (mayRetry)
-            again = [this, globalPreferences] { loadResources(globalPreferences, false); };
+            again = [this, globalPreferences, inspected] {
+                loadResources(globalPreferences, false, inspected);
+            };
         retryOpeningWorker("publication", std::move(again));
         return;
     }
@@ -641,7 +650,10 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
               true,
               {},
               localFallbackPosition,
-              QT_VERSION < QT_VERSION_CHECK(6, 0, 0) },
+              QT_VERSION < QT_VERSION_CHECK(6, 0, 0),
+              false,
+              false,
+              std::move(inspected) },
             [this](const kobalt::OpeningResult &outcome) {
                 run.openingTimings["load_and_layout_ms"] =
                         run.openingTimer.elapsed() - run.layoutStarted;

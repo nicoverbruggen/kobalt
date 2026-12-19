@@ -184,13 +184,31 @@ private:
 };
 } // namespace
 
-ResourceFactory localResourceFactory(QString path, std::shared_ptr<SourceLease> lease)
+bool BookInspection::inspect(QFile &file, QString *error)
 {
-    return [path = std::move(path),
+    const QFileInfo info(file);
+    path = file.fileName();
+    modified = info.lastModified();
+    size = info.size();
+    return publication.inspect(file, error, nullptr, &index);
+}
+
+bool BookInspection::matches(QFile &file) const
+{
+    const QFileInfo current(file);
+    return path == file.fileName() && size == current.size() && modified == current.lastModified()
+            && (index.empty() || index.matches(file));
+}
+
+ResourceFactory localResourceFactory(QString path, std::shared_ptr<SourceLease> lease,
+                                     ZipResourceIndex index)
+{
+    return [path = std::move(path), index = std::move(index),
             lease = std::move(lease)](const QMap<QString, qint64> &sizes, const QString &systemFont,
                                       std::shared_ptr<std::atomic_bool> contentRejected) {
         auto access = std::make_shared<LocalResources>();
         access->path = path;
+        access->index = index;
         access->systemFont = systemFont;
         access->sizes = sizes;
         access->lease = lease;
@@ -227,7 +245,10 @@ namespace {
 class LocalPublication final : public PublicationEndpoint
 {
 public:
-    explicit LocalPublication(QString path) : path_(std::move(path)) { }
+    explicit LocalPublication(const BookInspection &inspection)
+        : path_(inspection.path), index_(inspection.index)
+    {
+    }
 
     int port() const override { return 0; }
 
@@ -235,11 +256,12 @@ public:
 
     ResourceFactory resources(std::shared_ptr<SourceLease> lease) const override
     {
-        return localResourceFactory(path_, std::move(lease));
+        return localResourceFactory(path_, std::move(lease), index_);
     }
 
 private:
     QString path_;
+    ZipResourceIndex index_;
 };
 } // namespace
 
@@ -247,22 +269,21 @@ std::unique_ptr<PublicationEndpoint> openLocalPublication(const QString &path, Q
                                                           BookInspection *inspection)
 {
     QFile file(path);
-    Publication publication;
     if (!file.open(QIODevice::ReadOnly)) {
         reportDescriptorExhaustion("book-open");
         return {};
     }
-    if (inspection) {
-        const QFileInfo info(file);
-        inspection->path = path;
-        inspection->modified = info.lastModified();
-        inspection->size = info.size();
-    }
-    if (!publication.inspect(file, error))
+    BookInspection local;
+    auto &checked = inspection ? *inspection : local;
+    if (checked.index.empty()) {
+        if (!checked.inspect(file, error))
+            return {};
+    } else if (!checked.matches(file)) {
+        if (error)
+            *error = strings::get("error.cannot_read_the_publication");
         return {};
-    if (inspection)
-        inspection->publication = std::move(publication);
-    return std::make_unique<LocalPublication>(path);
+    }
+    return std::make_unique<LocalPublication>(checked);
 }
 } // namespace native
 } // namespace kobalt

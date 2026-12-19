@@ -8,6 +8,8 @@
 #include <QSet>
 
 namespace kobalt {
+class ZipResourceIndex;
+
 // Lists archive members and checks decoded obfuscated fonts with FreeType.
 // Other payloads come from the selected resource adapter.
 class Publication
@@ -22,7 +24,8 @@ public:
     static Publication document(const QString &name, const QByteArray &bytes);
 
     bool inspect(const QByteArray &source, QString *error, OpeningResult *result = nullptr);
-    bool inspect(QIODevice &source, QString *error, OpeningResult *result = nullptr);
+    bool inspect(QIODevice &source, QString *error, OpeningResult *result = nullptr,
+                 ZipResourceIndex *index = nullptr);
 
     const QMap<QString, qint64> &sizes() const { return sizes_; }
 

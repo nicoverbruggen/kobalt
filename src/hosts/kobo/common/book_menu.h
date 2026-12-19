@@ -12,7 +12,8 @@ bool readerBookFormatSupported(const void *volume);
 bool isKoboCloudBook(const void *volume);
 enum class ReaderBookRoute { Unsupported, Direct, Protected, Failed, Remembered };
 ReaderBookRoute readerBookRoute(const void *volume, QString *identity = nullptr,
-                                QString *path = nullptr, const BookProvider **provider = nullptr);
+                                QString *path = nullptr, const BookProvider **provider = nullptr,
+                                BookInspection *inspection = nullptr);
 // Check the format and local path without opening the EPUB. The accepted
 // opening performs full inspection after its loading view has painted.
 ReaderBookRoute readerBookCandidateRoute(const void *volume, QString *identity = nullptr,

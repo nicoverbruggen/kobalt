@@ -494,7 +494,7 @@ void SettingsPanel::ensurePage(SettingsPage page)
         std::function<void()> manage;
         if (inputs.checkForUpdate)
             manage = [this] { showUpdateSettings(); };
-        content = aboutPage = new AboutPage(settingsPages, std::move(manage));
+        content = aboutPage = new AboutPage(settingsPages, std::move(manage), inputs.providerIds);
         buildAbout();
         break;
     }
@@ -966,10 +966,10 @@ int SettingsPanel::fitContent(QSize availableSize)
     // Keep the About button and credit together on short screens.
     // Tall screens retain the existing centered layout.
     if (overflow && settingsPages->currentIndex() == int(SettingsPage::About)) {
-        const int split =
-                aboutPage->actionsTop() + aboutPage->y() - int(metrics::about::sectionGap);
-        if (split > 0 && split <= pageHeight && contentHeight - split <= pageHeight)
-            optionPages = { { 0, split }, { split, contentHeight } };
+        const auto starts = aboutPage->pageStarts(pageHeight);
+        optionPages.clear();
+        for (int i = 0; i < starts.size(); ++i)
+            optionPages.append({ starts[i], starts.value(i + 1, contentHeight) });
     }
     pagedRows = pageRows();
     showOptionsPage(optionPage);

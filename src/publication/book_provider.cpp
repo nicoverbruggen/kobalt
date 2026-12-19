@@ -138,6 +138,16 @@ bool BookProviders::add(BookProvider provider)
     return true;
 }
 
+QStringList BookProviders::additionalIds() const
+{
+    // Every registry starts with the same built-in providers.
+    QStringList ids;
+    for (int i = builtIn().count(); i < count(); ++i)
+        ids.append(QString::fromLatin1(providers[i].id));
+    ids.sort();
+    return ids;
+}
+
 QStringList BookProviders::extensions() const
 {
     QStringList result;

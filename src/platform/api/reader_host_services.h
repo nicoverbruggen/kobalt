@@ -286,6 +286,7 @@ struct ReaderIntegrations
     bool kosyncSleepWake = false, kosyncWifiControl = false;
     std::function<bool()> browserAvailable;
     std::function<bool(const QUrl &, QWidget *, BrowserMode)> openBrowser;
+    QStringList providerIds;
     CheckForUpdate checkForUpdate;
     std::function<bool()> updateWifiConnected;
 };

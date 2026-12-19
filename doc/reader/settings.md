@@ -118,7 +118,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
     - Font names preview their typefaces, and each size shows a short definition in the chosen font. Large and Extra large use at least 110 and 120 percent line height.
     - Choosing a custom font adds another 20 percent to the automatic line height at every size, including its preview. Wider spacing from the source is preserved. Changes apply across books when Settings closes.
     - The selected word in the dictionary header keeps the book font.
-- About: version, such as **v1.0** (beta 11), followed by the Qt major version and platform on a smaller line, the short commit of the sources, with `*` when they had uncommitted changes, acknowledgments and an author credit.
+- About shows the version, Qt major version and platform. The next line shows the short Git hash followed by the build number when available. A `*` marks uncommitted changes. Nightly builds show the number only on this line. If Kobalt loaded additional providers, About lists their IDs under Providers above Acknowledgments. Built-in providers do not appear in the list.
   - The platform line uses Kindle and PocketBook for their dedicated builds.
 
 ## Settings dialogs and formatting

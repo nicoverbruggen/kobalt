@@ -1565,6 +1565,7 @@ void Reader::buildSettings(QWidget *parent)
 {
     kobalt::reader::SettingsPanelInputs settingsInputs;
     settingsInputs.window = this;
+    settingsInputs.providerIds = services.integrations.providerIds;
     settingsInputs.checkForUpdate = services.integrations.checkForUpdate;
     settingsInputs.updateChannel = updatePreferencesFor(
             [this] { return preferences; },

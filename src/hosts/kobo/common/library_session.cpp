@@ -82,9 +82,9 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     stack = new QStackedWidget(this);
     layout->addWidget(stack, 1);
     const auto hostServices = services();
-    start = new standalone::StartScreen(hostServices.display.presentation, store,
-                                        hostServices.display.textScale, stack, this->root,
-                                        QGraphicsItem::NoCache);
+    start = new standalone::StartScreen(
+            hostServices.display.presentation, store, hostServices.display.textScale, stack,
+            this->root, QGraphicsItem::NoCache, hostServices.integrations.providerIds);
     connect(start, &standalone::StartScreen::booksChanged, this, &LibrarySession::booksChanged);
     start->setLibraryExitAction([this] { finish([this] { emit exited(); }); });
     // The Library is embedded in a graphics proxy. Keep Nickel's keys on the

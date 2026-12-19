@@ -1,4 +1,5 @@
 #include "app/reader/annotations/annotation_exporter.h"
+#include "book_menu.h"
 #include "clocks.h"
 #include <QKeyEvent>
 #include "reader_host_services.h"
@@ -228,6 +229,7 @@ ReaderHostServices readerHostServices()
 {
     ReaderHostServices result;
     result.lifecycle.readerStandbySupported = true;
+    result.integrations.providerIds = bookProviders().additionalIds();
     result.integrations.annotationExporter = [](QWidget *reader) {
         return reader::directoryAnnotationExporter(
                 reader, QStringLiteral("/mnt/onboard/Kobalt/Annotations"),

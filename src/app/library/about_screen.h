@@ -20,7 +20,8 @@ class AboutScreen final : public ui::Panel
 {
 public:
     explicit AboutScreen(QWidget *parent, CheckForUpdate check = {},
-                         UpdateChannelPreference preference = {});
+                         UpdateChannelPreference preference = {},
+                         const QStringList &providerIds = {});
     void open();
     void dismiss();
     void pageButton(int direction);

@@ -25,6 +25,7 @@ int main(int argc, char **argv)
     require(QFile::copy(argv[1], config.filePath("outside.so")), "module outside providers");
     ProviderLoader empty;
     empty.load(config.path());
+    require(empty.providers().additionalIds().isEmpty(), "omit built-in providers from About");
     require(empty.providers().count() == builtIns && !selected(empty), "absent directory");
     require(root.mkpath("."), "create providers directory");
     require(QFile::copy(argv[1], path), "copy module");
@@ -65,6 +66,9 @@ int main(int argc, char **argv)
         return &legacy;
     }),
             "register provider without a matcher");
+    const QStringList ids{ "test.legacy", "test.reader" };
+    require(unavailable.providers().additionalIds() == ids,
+            "About lists registered IDs in alphabetical order");
     require(selected(unavailable) && selected(unavailable)->id == "test.reader",
             "first matching provider wins");
     request.path = root.filePath("other.epub");
@@ -75,7 +79,8 @@ int main(int argc, char **argv)
     require(QFile::copy(path, second), "duplicate ID");
     ProviderLoader duplicate;
     duplicate.load(config.path());
-    require(duplicate.providers().count() == builtIns + 1 && selected(duplicate),
+    require(duplicate.providers().additionalIds() == QStringList{ "test.reader" }
+                    && selected(duplicate),
             "one registration per ID");
     require(QFile::remove(second), "remove duplicate");
     const auto folder = root.filePath("example");
@@ -93,7 +98,8 @@ int main(int argc, char **argv)
     require(QDir().rename(folder, folder + ".disabled"), "disable folder");
     ProviderLoader disabledFolder;
     disabledFolder.load(config.path());
-    require(disabledFolder.providers().count() == builtIns, "disabled folder skipped on restart");
+    require(disabledFolder.providers().additionalIds().isEmpty(),
+            "disabled folder skipped on restart");
     require(QDir().rename(folder + ".disabled", folder) && QFile::rename(module, path)
                     && QFile::remove(other) && QDir().rmdir(folder),
             "restore loose module");

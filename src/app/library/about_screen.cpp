@@ -35,7 +35,8 @@ protected:
 };
 } // namespace
 
-AboutScreen::AboutScreen(QWidget *parent, CheckForUpdate check, UpdateChannelPreference preference)
+AboutScreen::AboutScreen(QWidget *parent, CheckForUpdate check, UpdateChannelPreference preference,
+                         const QStringList &providerIds)
     : ui::Panel(parent)
 {
     setObjectName("libraryAbout");
@@ -64,7 +65,7 @@ AboutScreen::AboutScreen(QWidget *parent, CheckForUpdate check, UpdateChannelPre
             updates->setFocus();
         };
     }
-    content = new AboutPage(viewport, std::move(manage));
+    content = new AboutPage(viewport, std::move(manage), providerIds);
     pager = new ui::PagerBar(this, "libraryAbout");
     connect(back, &QPushButton::clicked, this, &QWidget::hide);
     pager->onTurn(this, [this](int direction) {

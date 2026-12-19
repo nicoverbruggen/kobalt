@@ -27,13 +27,14 @@
 namespace kobalt::standalone {
 StartScreen::StartScreen(PresentationFactory presentation, library::Store &store,
                          std::function<qreal()> textScale, QWidget *parent, QString fixedBookFolder,
-                         QGraphicsItem::CacheMode proxyCache)
+                         QGraphicsItem::CacheMode proxyCache, QStringList providerIds)
     : QStackedWidget(parent),
       presentation(std::move(presentation)),
       store(store),
       textScale(std::move(textScale)),
       fixedBookFolder(std::move(fixedBookFolder)),
-      proxyCache(proxyCache)
+      proxyCache(proxyCache),
+      providerIds(std::move(providerIds))
 {
     setObjectName("androidStart");
     qApp->installEventFilter(this);
@@ -97,6 +98,7 @@ void StartScreen::buildLibrary()
     view->chooseResourceFolder = chooseResourceFolder;
     view->exitApp = libraryExitAction;
     view->openPocketBookIntegration = openPocketBookIntegration;
+    view->providerIds = providerIds;
     view->checkForUpdate = updateCheck;
     view->updatePreference = updatePreference;
     view->setKeyboardFactory(keyboard);

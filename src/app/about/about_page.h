@@ -12,14 +12,15 @@ namespace kobalt {
 class AboutPage final : public QWidget
 {
 public:
-    explicit AboutPage(QWidget *parent = nullptr, std::function<void()> manageUpdates = {});
+    explicit AboutPage(QWidget *parent = nullptr, std::function<void()> manageUpdates = {},
+                       const QStringList &providerIds = {});
     static QString versionText(Qt::TextFormat format = Qt::PlainText);
-    int actionsTop() const;
     QVector<int> pageStarts(int availableHeight) const;
     QMetaObject::Connection onAcknowledgments(QObject *context, std::function<void()> open);
 
 private:
     QPushButton *acknowledgmentsButton;
     QWidget *buildStart;
+    QWidget *providersHeading = nullptr;
 };
 } // namespace kobalt

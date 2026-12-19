@@ -112,11 +112,16 @@ QString AboutPage::versionText(Qt::TextFormat format)
     if (separator < 0)
         return display;
     auto stage = release.mid(separator + 1);
+    if (kobaltBuildNumber[0]
+        && stage == QStringLiteral("nightly.") + QString::fromLatin1(kobaltBuildNumber))
+        stage = QStringLiteral("nightly");
     stage.replace('.', ' ').replace('-', ' ');
     return strings::get("about.version_stage").arg(display, stage);
 }
 
-AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWidget(parent)
+AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates,
+                     const QStringList &providerIds)
+    : QWidget(parent)
 {
     setObjectName("about");
     auto *aboutLayout = new QGridLayout(this);
@@ -162,26 +167,66 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
     platform->setAlignment(Qt::AlignCenter);
     ui::setTreeLook(platform, ui::looks::font(metrics::chrome::captionText));
     build->addWidget(platform);
-    const QString revision =
-            QString::fromLatin1(kobaltCommit) + (KOBALT_COMMIT_MODIFIED ? "*" : "");
-    auto *commit = new ui::InterfaceLabel(revision, this);
-    commit->setObjectName("aboutCommit");
-    commit->setAlignment(Qt::AlignCenter);
-    build->addWidget(commit);
-    commit->setVisible(kobaltCommit[0] != '\0');
-    if (kobaltBuildNumber[0]) {
-        auto *number = new ui::InterfaceLabel(
-                strings::get("about.build_number").arg(QString::fromLatin1(kobaltBuildNumber)),
-                this);
-        number->setObjectName("aboutBuildNumber");
-        number->setAlignment(Qt::AlignCenter);
-        number->setFont(ui::chromeFont(metrics::about::buildNumberText));
-        ui::setTreeLook(
-                number,
-                ui::looks::font(metrics::about::buildNumberText).typeface(ui::Face::Chrome));
-        build->addWidget(number);
-    }
+    const auto separator = QStringLiteral(" · ");
+    const auto monoLabel = [this](const QString &text, const char *name, int size) {
+        auto *label = new ui::InterfaceLabel(text, this);
+        label->setTextFormat(Qt::PlainText);
+        label->setObjectName(name);
+        label->setAlignment(Qt::AlignCenter);
+        label->setFont(ui::chromeFont(size));
+        ui::setTreeLook(label, ui::looks::font(size).typeface(ui::Face::Chrome));
+        return label;
+    };
+    QStringList details;
+    if (kobaltCommit[0])
+        details.append(QString::fromLatin1(kobaltCommit) + (KOBALT_COMMIT_MODIFIED ? "*" : ""));
+    if (kobaltBuildNumber[0])
+        details.append(
+                strings::get("about.build_number").arg(QString::fromLatin1(kobaltBuildNumber)));
+    if (!details.isEmpty())
+        build->addWidget(
+                monoLabel(details.join(separator), "aboutCommit", metrics::about::buildNumberText));
     buildRule("aboutBuildBottom");
+    if (!providerIds.isEmpty()) {
+        auto *section = new QVBoxLayout;
+        section->setSpacing(metrics::about::providersGap);
+        aboutRows->addLayout(section);
+        auto *title = new ui::InterfaceLabel(strings::get("about.providers"), this);
+        title->setObjectName("aboutProvidersHeading");
+        title->setAlignment(Qt::AlignCenter);
+        ui::setTreeLook(title, ui::looks::font(metrics::about::providersHeading, true));
+        section->addWidget(title);
+        providersHeading = title;
+
+        // Wrap between IDs so a separator never starts or ends a line.
+        const auto font = ui::chromeFont(metrics::about::providerText);
+        const auto addLine = [&](const QString &line) {
+            section->addWidget(monoLabel(line, "aboutProviderIds", metrics::about::providerText));
+        };
+        QString line;
+        for (const auto &id : providerIds) {
+            const auto joined = line.isEmpty() ? id : line + separator + id;
+            if (ui::interfaceTextWidth(joined, font) <= metrics::about::ruleWidth) {
+                line = joined;
+                continue;
+            }
+            if (!line.isEmpty())
+                addLine(line);
+            line = id;
+            while (ui::interfaceTextWidth(line, font) > metrics::about::ruleWidth
+                   && line.size() > 1) {
+                int length = line.size() - 1;
+                while (length > 1
+                       && ui::interfaceTextWidth(line.left(length), font)
+                               > metrics::about::ruleWidth)
+                    --length;
+                addLine(line.left(length));
+                line.remove(0, length);
+            }
+        }
+        addLine(line);
+        buildRule("aboutProvidersBottom");
+    }
     aboutRows->addSpacing(metrics::about::sectionGap);
     auto *aboutActions = kobalt::ui::horizontalRow();
     aboutRows->addLayout(aboutActions);
@@ -202,11 +247,9 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
     aboutRows->addSpacing(ui::px(12));
     auto *credit = new AuthorCredit(this);
     credit->setObjectName("aboutAuthorCredit");
-    ui::setTreeLook(credit, ui::looks::font(metrics::about::commitText));
+    ui::setTreeLook(credit, ui::looks::font(metrics::about::creditText));
     aboutRows->addWidget(credit, 0, Qt::AlignHCenter);
     ui::setTreeLook(version, ui::looks::font(chrome::labelText));
-    commit->setFont(ui::chromeFont(metrics::about::commitText));
-    ui::setTreeLook(commit, ui::looks::font(metrics::about::commitText).typeface(ui::Face::Chrome));
     ui::setLook(acknowledgmentsButton, ui::looks::outlined().size(chrome::labelText));
 }
 
@@ -215,20 +258,20 @@ QMetaObject::Connection AboutPage::onAcknowledgments(QObject *context, std::func
     return connect(acknowledgmentsButton, &QPushButton::clicked, context, std::move(open));
 }
 
-int AboutPage::actionsTop() const
-{
-    return acknowledgmentsButton->mapTo(this, QPoint()).y();
-}
-
 QVector<int> AboutPage::pageStarts(int availableHeight) const
 {
     const int buildTop = buildStart->mapTo(this, QPoint()).y() - int(metrics::about::sectionGap);
-    const int actionsStart = actionsTop() - int(metrics::about::sectionGap);
+    const int actionsStart =
+            acknowledgmentsButton->mapTo(this, QPoint()).y() - int(metrics::about::sectionGap);
+    QVector<int> ends{ buildTop };
+    if (providersHeading)
+        ends.append(providersHeading->mapTo(this, QPoint()).y() - int(metrics::about::gap) / 2);
+    ends << actionsStart << height();
     QVector<int> starts{ 0 };
     int start = 0, previous = 0;
     // Keep the build lines together. The button and its credit also stay
     // together when they fit, just as they do in reader Settings.
-    for (int end : { buildTop, actionsStart, height() }) {
+    for (int end : ends) {
         if (end - start > availableHeight && previous > start) {
             start = previous;
             starts.append(start);

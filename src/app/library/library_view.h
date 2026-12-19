@@ -78,6 +78,7 @@ public:
     // after authorization. Local EPUBs also match by content after a move.
     QString bookFor(const SavedWord &word) const;
     std::function<void(const QString &key, Book::Mark mark)> markBook;
+    QStringList providerIds;
     CheckForUpdate checkForUpdate;
     UpdateChannelPreference updatePreference;
     std::function<void()> addFolder, openFile, rescan, exitApp, openPocketBookIntegration;

@@ -40,7 +40,8 @@ public:
     StartScreen(PresentationFactory presentation, library::Store &store,
                 std::function<qreal()> textScale = {}, QWidget *parent = nullptr,
                 QString fixedBookFolder = {},
-                QGraphicsItem::CacheMode proxyCache = QGraphicsItem::DeviceCoordinateCache);
+                QGraphicsItem::CacheMode proxyCache = QGraphicsItem::DeviceCoordinateCache,
+                QStringList providerIds = {});
     ~StartScreen() override;
     void showOpening(const QString &bookKey = {});
 
@@ -122,6 +123,7 @@ private:
     std::function<qreal()> textScale;
     const QString fixedBookFolder;
     const QGraphicsItem::CacheMode proxyCache;
+    const QStringList providerIds;
     KeyboardFactory keyboard;
     std::function<void()> libraryExitAction, openPocketBookIntegration;
     CheckForUpdate updateCheck;

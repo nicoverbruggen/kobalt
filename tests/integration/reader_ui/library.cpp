@@ -1,4 +1,5 @@
 #include "reader_ui.h"
+#include "build_info.h"
 #include "input_helpers.h"
 #include "app/about/about_page.h"
 #include "app/about/update_settings_modal.h"
@@ -435,6 +436,8 @@ void ReaderUiTests::libraryAbout()
         int opened = 0;
         view.openBook = [&](const QString &) { ++opened; };
         view.openFile = [&] { ++opened; };
+        if (dark)
+            view.providerIds = QStringList{ "cbz", "example.reader", "zeta" };
         const auto showAbout = [&] {
             view.findChild<QPushButton *>("libraryMore")->click();
             auto *menu =
@@ -457,6 +460,34 @@ void ReaderUiTests::libraryAbout()
         QWidget referenceHost;
         ui::styleRoot(&referenceHost);
         AboutPage reference(&referenceHost);
+        QVERIFY(!reference.findChild<QWidget *>("aboutProvidersHeading"));
+        QVERIFY(!reference.findChild<QWidget *>("aboutProvidersBottom"));
+        const auto *heading = about->findChild<QLabel *>("aboutProvidersHeading");
+        QCOMPARE(bool(heading), dark);
+        QCOMPARE(bool(about->findChild<QWidget *>("aboutProvidersBottom")), dark);
+        QStringList lines;
+        for (auto *line : about->findChildren<QLabel *>("aboutProviderIds"))
+            lines.append(line->text());
+        QCOMPARE(lines.join(" · "), view.providerIds.join(" · "));
+        if (heading)
+            QCOMPARE(heading->text(), strings::get("about.providers"));
+        const auto version = about->findChild<QLabel *>("aboutVersion")->text();
+        QVERIFY(!version.contains("(nightly "));
+        if (kobaltCommit[0] != '\0' && kobaltBuildNumber[0] != '\0') {
+            auto *details = about->findChild<QLabel *>("aboutCommit");
+            QVERIFY(details);
+            QCOMPARE(details->text(),
+                     QString::fromLatin1(kobaltCommit) + (KOBALT_COMMIT_MODIFIED ? "* · " : " · ")
+                             + strings::get("about.build_number")
+                                       .arg(QString::fromLatin1(kobaltBuildNumber)));
+        }
+        AboutPage longId(&referenceHost, {}, { QString(96, 'a') });
+        QString displayed;
+        for (auto *line : longId.findChildren<QLabel *>("aboutProviderIds")) {
+            QVERIFY(line->sizeHint().width() <= ui::metrics::about::ruleWidth);
+            displayed += line->text();
+        }
+        QCOMPARE(displayed, QString(96, 'a'));
         reference.ensurePolished();
         for (const auto *name : { "aboutVersion", "aboutPlatform", "aboutCommit" }) {
             auto *shown = about->findChild<QLabel *>(name);
@@ -508,7 +539,11 @@ void ReaderUiTests::libraryAbout()
             while (previous->isVisible() && previous->isEnabled())
                 previous->click();
             bool versionSeen = false, commitSeen = false, actionSeen = false, buildSeen = false;
+            bool providersSeen = !heading;
             for (int turns = 0; turns < 20; ++turns) {
+                if (heading)
+                    providersSeen |= exposed(about->findChild<QWidget *>("aboutProvidersHeading"))
+                            && exposed(about->findChild<QWidget *>("aboutProviderIds"));
                 versionSeen |= exposed(about->findChild<QWidget *>("aboutVersion"));
                 commitSeen |= exposed(about->findChild<QWidget *>("aboutCommit"));
                 actionSeen |= exposed(about->findChild<QWidget *>("openAcknowledgments"));
@@ -519,7 +554,7 @@ void ReaderUiTests::libraryAbout()
                 view.pageButton(1);
             }
             QVERIFY2(
-                    versionSeen && commitSeen && actionSeen && buildSeen,
+                    versionSeen && commitSeen && actionSeen && buildSeen && providersSeen,
                     qPrintable(
                             QString("%1x%2 scale %3: version %4, commit %5, action %6; body %7x%8, clip %9x%10")
                                     .arg(size.width())

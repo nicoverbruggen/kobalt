@@ -101,6 +101,7 @@ struct SettingsPanelInputs
     // The host can turn Wi-Fi off when a book opens, or previews a host that can.
     bool wifiPowerSaverSupported = false;
     bool readerStandbySupported = false;
+    QStringList providerIds;
     CheckForUpdate checkForUpdate;
     UpdateChannelPreference updateChannel;
     std::function<void(StylingPage &)> bindStyling;

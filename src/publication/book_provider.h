@@ -59,6 +59,7 @@ public:
 
     int count() const { return int(providers.size()); }
 
+    QStringList additionalIds() const;
     QStringList extensions() const;
     const BookProvider *resolve(const BookRequest &request) const;
     static const BookProviders &builtIn();

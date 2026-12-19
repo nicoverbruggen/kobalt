@@ -3016,6 +3016,10 @@ void Reader::syncBookmarks()
     pageScrubber->setBookmarkedPages(resolved && features::enabled(preferences, features::Bookmarks)
                                              ? bookmarks->pages()
                                              : QVector<int>());
+    if (resolved && pendingBookmarkActions && pendingBookmarkActions->isVisible()) {
+        annotationOverlays.closeActions();
+        openMarksActions();
+    }
 }
 
 void Reader::toggleBookmark()

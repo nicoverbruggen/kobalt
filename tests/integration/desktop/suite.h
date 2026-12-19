@@ -105,6 +105,8 @@ private slots:
     void fastKosyncChoice();
     void fastProgressSurfaces();
     void bookmarks();
+    void bookmarkActionsOnReopen_data();
+    void bookmarkActionsOnReopen();
     void bookmarkSaveRetry();
     void annotations_data();
     void bookmarkMerge();

@@ -38,6 +38,7 @@
   - Open the reading menu to return to that passage. Bookmark and link jumps share the same return history, so repeated returns retrace multiple jumps. Completed jumps refresh the reading text, header, footer and bookmark ribbon together without a page-turn animation.
   - Page turns and layout changes keep the saved passages. A failed jump or a jump to the current position adds no return entry.
 - The bookmark button at the top right of the Bookmarks tab offers Bookmark current page or Remove bookmarked page. Each row's … menu offers removal with confirmation. Removing a pinned bookmark also removes its shortcut. Removing it from the page corner or the current-page action asks for the same confirmation. Cancel keeps the bookmark and shortcut.
+  - If Kobalt is still finding the pages of saved bookmarks, the menu shows Finding pages… until the current page action is ready. You can dismiss the menu while you wait.
 - Opening a bottom navigation tab closes Bookmarks and opens that tab. Annotations comes before Bookmarks in the shared menu. When both tabs are enabled, the menu opens Bookmarks unless the book has highlights and no bookmarks. In that case it opens Annotations. Both headings use the same Kobalt typeface as Chapters.
 - The Text tab shows Aa in the selected reading font, including pending font changes. Opening Bookmarks from Settings, Text or Layout applies the pending changes first. If saving settings fails, the current panel stays open and shows the error.
 

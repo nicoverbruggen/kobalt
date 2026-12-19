@@ -66,6 +66,15 @@ void Reader::openMarksActions()
         const bool enabled = annotation->canExport();
         for (auto *action : menu->actions())
             action->setEnabled(enabled);
+    } else if (!bookmarks->resolved()) {
+        // A saved bookmark can still be waiting for its page after opening or reflow.
+        menu = new ui::ActionMenu(
+                this, {},
+                { ui::actionItem(strings::get("annotations.loading"), "bookmarkPagesPending",
+                                 ui::ControlIcon::Hourglass, {}) });
+        menu->setObjectName("bookmarkActions");
+        menu->actions().first()->setEnabled(false);
+        pendingBookmarkActions = menu;
     } else {
         const int current = session->page();
         const bool marked = bookmarks->marked(current);
@@ -80,8 +89,7 @@ void Reader::openMarksActions()
                                 toggleBookmark();
                         }) });
         menu->setObjectName("bookmarkActions");
-        menu->actions().first()->setEnabled(bookmarks->writable() && bookmarks->resolved()
-                                            && session->pages() > 0);
+        menu->actions().first()->setEnabled(bookmarks->writable() && session->pages() > 0);
     }
     annotationOverlays.showActions(*menu, rect());
 }

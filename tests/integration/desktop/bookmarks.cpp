@@ -50,6 +50,55 @@ void DesktopTests::pinnedBookmarks()
     checkPinnedBookmarks(preset, dark);
 }
 
+void DesktopTests::bookmarkActionsOnReopen_data()
+{
+    QTest::addColumn<bool>("dismiss");
+    QTest::newRow("keep-open") << false;
+    QTest::newRow("dismiss") << true;
+}
+
+// A saved bookmark resolves while the action menu is open or after the reader dismissed it.
+void DesktopTests::bookmarkActionsOnReopen()
+{
+    QFETCH(bool, dismiss);
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    openPrologueBody(fixture);
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page);
+    QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+    QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), 1);
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+
+    // Open the menu before the event loop delivers the saved bookmark's page.
+    connect(&fixture.window, &desktop::Window::bookOpened, &fixture.window, [&] {
+        QCOMPARE(fixture.state().value("bookmark_count").toInt(), 1);
+        QVERIFY(fixture.state().value("bookmark_pages").toArray().isEmpty());
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuBookmarks"));
+        QVERIFY(fixture.press("annotationMore"));
+        QVERIFY(fixture.visible("bookmarkPagesPending"));
+        QVERIFY(!fixture.widget("bookmarkPagesPending")->isEnabled());
+        if (dismiss)
+            QVERIFY(fixture.click(fixture.widget("bookmarkActions"), QPoint(5, 5)));
+    });
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(fixture.state().value("bookmarked").toBool());
+    if (dismiss) {
+        QVERIFY(!fixture.visible("bookmarkActions"));
+        return;
+    }
+    QVERIFY(fixture.visible("bookmarkRemoveCurrent"));
+    QVERIFY(fixture.press("bookmarkRemoveCurrent"));
+    QTRY_COMPARE(fixture.state().value("bookmark_count").toInt(), 0);
+}
+
 // A failed bookmark save clears the ribbon and reports the error. A second tap saves exactly once.
 void DesktopTests::bookmarkSaveRetry()
 {

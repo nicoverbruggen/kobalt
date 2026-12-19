@@ -322,6 +322,7 @@ struct ReaderBookState
             annotationInteractionPopup;
     QPointer<kobalt::ui::ModalOverlay> menuGesturePopup;
     mutable kobalt::BookmarkLayoutKeyCache bookmarkLayout;
+    QPointer<ui::ModalOverlay> pendingBookmarkActions;
     QPointer<kobalt::ui::ModalOverlay> customReplaceDialog;
     QPointer<kobalt::ui::ModalOverlay> annotationErrorDialog, settingsWriteErrorDialog;
     QPointer<kobalt::ui::ModalOverlay> formattingWarningDialog;

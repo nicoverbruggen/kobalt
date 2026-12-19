@@ -160,7 +160,7 @@ public:
     void setAttr( lUInt16 id, const lString32 value ) {
         _attrid = id;
         _value = value;
-        if (_type == cssrt_class)
+        if (_type == cssrt_class || _type == cssrt_id)
             _valueHash = _value.getHash();
     }
     const LVCssSelectorRule * getNext() const { return _next; }
@@ -217,10 +217,10 @@ public:
     lUInt16 getElementNameId() const { return _id; }
     bool check( const ldomNode * node, bool allow_cache=true ) const;
     bool quickClassCheck(const lUInt32 *classHashes, size_t size) const;
-    // Blaze: pseudo-element rules may test the originating element's class.
-    // Only a direct class check on this node may select an index bucket.
-    bool requiredClassHash( lUInt32 & hash ) const {
-        if ( !_rules || _pseudo_elem || _rules->getType() != cssrt_class )
+    // Blaze: pseudo-elements can test their originating element. Index
+    // only a class or ID that the first rule requires on this node.
+    bool requiredHash( LVCssSelectorRuleType type, lUInt32 & hash ) const {
+        if ( !_rules || _pseudo_elem || _rules->getType() != type )
             return false;
         hash = _rules->getValueHash();
         return true;

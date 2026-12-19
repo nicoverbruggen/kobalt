@@ -13,11 +13,14 @@ class LVCssClassIndex {
     using Positions = std::vector<size_t>;
     std::vector<const LVCssSelector *> _selectors;
     Positions _fallback;
+    // Classes and IDs can share buckets. The selector checks the full value.
     std::unordered_map<lUInt32, Positions> _classes;
+    bool _hasIds = false;
 
 public:
     void rebuild(const LVCssSelector *first);
-    bool hasClasses() const { return !_classes.empty(); }
+    bool empty() const { return _classes.empty(); }
+    bool hasIds() const { return _hasIds; }
 
     class Cursor {
         const LVCssClassIndex &_index;

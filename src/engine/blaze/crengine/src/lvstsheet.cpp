@@ -8068,13 +8068,13 @@ bool LVCssSelector::check( const ldomNode * node, bool allow_cache ) const
     return true;
 }
 
-// Blaze: the class to look for comes from requiredClassHash(), which the class
+// Blaze: the class to look for comes from requiredHash(), which the class
 // index also uses. Upstream asks the first rule, LVCssSelectorRule::quickClassCheck(),
 // which Blaze removed. The result is the same: true without a class on the first
 // rule or with a pseudo-element, else true only when the node has that class.
 bool LVCssSelector::quickClassCheck(const lUInt32 *classHashes, size_t size) const {
     lUInt32 hash;
-    if ( !requiredClassHash(hash) )
+    if ( !requiredHash(cssrt_class, hash) )
         return true;
     for ( size_t i = 0; i < size; ++i ) {
         if ( classHashes[i] == hash )
@@ -8878,13 +8878,14 @@ void LVStyleSheet::apply( const ldomNode * node, css_style_rec_t * style ) const
     LVArray<lUInt32> class_hash_array;
     const lString32 &v = node->getEffectiveAttributeValue(attr_class);
     appendCssClassHashes(v, class_hash_array);
+    const int classCount = class_hash_array.length();
 
     // Blaze: a cloneNode is checked as its source node, which has other
     // ancestors.
     LVCssAncestors ancestors( node );
     bool check_ancestors = node->getNodeId() != el_cloneNode;
     auto apply_selector = [&]( const LVCssSelector * selector ) {
-        if ( selector->quickClassCheck(class_hash_array.ptr(), class_hash_array.length())
+        if ( selector->quickClassCheck(class_hash_array.ptr(), classCount)
                 && ( !check_ancestors || selector->quickAncestorCheck(ancestors) ) )
             selector->apply( node, style );
     };
@@ -8904,7 +8905,19 @@ void LVStyleSheet::apply( const ldomNode * node, css_style_rec_t * style ) const
             }
         }
     };
-    if ( _classIndex && _classIndex->hasClasses() ) {
+    if ( _classIndex && !_classIndex->empty() ) {
+        if ( _classIndex->hasIds() ) {
+            // Blaze: visit selectors for both forms of the ID. A collision with
+            // a class or another ID only adds a candidate for the full check.
+            const auto * source = check_ancestors ? node : node->getCloneNodeSource();
+            const auto & stored = source->getAttributeValue(attr_id);
+            if ( !stored.empty() ) {
+                class_hash_array.add(stored.getHash());
+                lString32 original;
+                if ( getOriginalFragmentAttributeValue(source, attr_id, original) )
+                    class_hash_array.add(original.getHash());
+            }
+        }
         LVCssClassIndex::Cursor cursor( *_classIndex, class_hash_array.ptr(), class_hash_array.length() );
         apply_chains( [&]() { return cursor.next(); } );
     }

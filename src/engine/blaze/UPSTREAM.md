@@ -128,7 +128,9 @@ In Kobalt the host supplies the packed files. Upstream could build them with its
 
 **Summary:** the style pass tests fewer selectors per node, with the same cascade order.
 
-Upstream already checks the class of the first rule with `quickClassCheck`, but it still walks every selector. Blaze adds two filters. Active stylesheets index the selectors that require a class, so a node only visits the selectors for its own classes and the selectors without a class. Each selector also records the element names and classes that its ancestors must have, and a quick ancestor check rejects it before the full match. The merge keeps the cascade order: a tie still goes to the element chain.
+Upstream already checks the class of the first rule with `quickClassCheck`, but it still walks every selector. Blaze adds two filters. Active stylesheets index universal selectors whose first rule requires a class or ID. The matcher looks up the node's classes and ID, including the original ID before EPUB import added a chapter prefix. It also visits all unindexed selectors. Class and ID hashes share buckets. The full selector check resolves collisions. Pseudo-element rules stay out of the index because they can test the originating element.
+
+Each selector also records the element names and classes that its ancestors must have. A quick ancestor check rejects it before the full match. The merge keeps the cascade order. A tie still goes to the element chain.
 
 Both filters are the same idea as in browser engines. Blink's [RuleSet](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/css/rule_set.h) groups rules by id, class and tag, and WebKit's [SelectorFilter](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/css/SelectorFilter.h) rejects descendant selectors with a Bloom filter of ancestor names and classes.
 

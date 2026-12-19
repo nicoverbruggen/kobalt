@@ -9,15 +9,23 @@ void LVCssClassIndex::rebuild(const LVCssSelector *first)
     _selectors.clear();
     _classes.clear();
     _fallback.clear();
-    // A sheet without indexable classes can use its original chain directly.
+    _hasIds = false;
+    const auto key = [this](const LVCssSelector *s, lUInt32 &hash) {
+        if (s->requiredHash(cssrt_id, hash)) {
+            _hasIds = true;
+            return true;
+        }
+        return s->requiredHash(cssrt_class, hash);
+    };
+    // A sheet without indexable classes or IDs uses its original chain.
     lUInt32 hash;
     auto *candidate = first;
-    while (candidate && !candidate->requiredClassHash(hash))
+    while (candidate && !key(candidate, hash))
         candidate = candidate->getNext();
     if (!candidate)
         return;
     for (auto *s = first; s; s = s->getNext()) {
-        auto &positions = s->requiredClassHash(hash) ? _classes[hash] : _fallback;
+        auto &positions = key(s, hash) ? _classes[hash] : _fallback;
         positions.push_back(_selectors.size());
         _selectors.push_back(s);
     }

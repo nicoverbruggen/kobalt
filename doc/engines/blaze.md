@@ -49,7 +49,7 @@ For a change to text layout, check both the inherited `lvtextfm.cpp` and [Blazeâ
 
 When horizontal Thai text has no legal line break, Blaze keeps a leading vowel with the next consonant and keeps attached vowels and marks with their base. It uses break opportunities supplied by the book, including zero-width spaces. Without Thai word segmentation, emergency wrapping can still split words.
 
-The CSS parser keeps the selector grammar and cascade order. The [ancestor filter](../../src/engine/blaze/extensions/css_ancestors.cpp) records the requirements of a parsed selector and checks ancestor element names and classes before a full match. Active stylesheets also index universal selectors that require a class. The matcher merges the candidates in cascade order.
+The CSS parser keeps the selector grammar and cascade order. The [ancestor filter](../../src/engine/blaze/extensions/css_ancestors.cpp) records the requirements of a parsed selector and checks ancestor element names and classes before a full match. Active stylesheets also index universal selectors that require a class or ID. The index accepts both the stored ID and the original ID from the chapter. The matcher merges the candidates in cascade order.
 
 The EPUB importer resolves manifest fallback chains before building chapter fragments. Page lists use CREngineâ€™s existing NCX and EPUB navigation parsers. Chapter windows retain the target ID for a printed page outside the loaded chapter. The reader resolves it when the page is selected.
 

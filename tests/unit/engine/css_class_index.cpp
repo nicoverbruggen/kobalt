@@ -96,6 +96,16 @@ void checkClassSelectorIndex()
     require(cursor.next() == &first && cursor.next() == universal && !cursor.next(),
             "Class index visited an irrelevant selector or visited a selector twice");
 
+    const char *idRule = "#lead {";
+    LVCssSelector byId;
+    require(byId.parse(idRule, &document), "Cannot parse an ID selector");
+    index.rebuild(&byId);
+    LVCssClassIndex::Cursor unrelated(index, classes, 2);
+    require(index.hasIds() && !unrelated.next(), "ID-only sheet visited an unrelated selector");
+    const lUInt32 lead = lString32(U"lead").getHash();
+    LVCssClassIndex::Cursor matching(index, &lead, 1);
+    require(matching.next() == &byId && !matching.next(), "ID selector missing from index");
+
     LVStyleSheet scan(&document);
     auto &indexed = *document.getStyleSheet();
     // Aa and BB have the same class hash. The full matcher decides between them.
@@ -147,6 +157,33 @@ void checkClassSelectorIndex()
     require(scan.parse(".accent {color:#789}") && indexed.parse(".accent {color:#789}"),
             "Cannot replace the cleared stylesheet");
     compare(scan, indexed, node, 0x778899);
+    scan.clear();
+    indexed.clear();
+    // An imported ID has a document prefix. Both a clone and a generated
+    // pseudo-element must still match the original ID. Aa and BB collide.
+    node->setAttributeValue(0, attr_id, U"_doc_fragment_7_ lead");
+    const char *ids = "#lead {color:#456} #lead::before {color:#123} .item {color:#999}"
+                      "#Aa {color:#789} #BB {color:#000}";
+    require(scan.parse(ids) && indexed.parse(ids), "Cannot parse ID rules");
+    compare(scan, indexed, node, 0x445566);
+    compare(scan, indexed, clone, 0x445566);
+    compare(scan, indexed, pseudo, 0x112233);
+    LVStyleSheet idCopy(indexed);
+    compare(scan, idCopy, node, 0x445566);
+    node->setAttributeValue(0, attr_class, U"item");
+    node->setAttributeValue(0, attr_id, U"Aa");
+    compare(scan, indexed, node, 0x778899);
+    auto *child = node->insertChildElement(document.getElementNameIndex("span"));
+    scan.push();
+    indexed.push();
+    LVStyleSheet descendants(&document);
+    require(descendants.parse("#Aa > * {color:#135}"), "Cannot parse ancestor ID rule");
+    scan.merge(descendants);
+    indexed.merge(descendants);
+    compare(scan, indexed, child, 0x113355);
+    require(scan.pop() && indexed.pop(), "Cannot restore ID rules");
+    compare(scan, indexed, node, 0x778899);
+    node->setAttributeValue(0, attr_class, U"item Aa accent accent ");
     scan.clear();
     indexed.clear();
     const char *equal = ".item {-cr-hint:no-presentational;color:#123}"

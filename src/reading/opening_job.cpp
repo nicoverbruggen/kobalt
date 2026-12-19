@@ -93,6 +93,9 @@ void bindResources(OpeningJob &job, OpeningState &state)
 {
     const auto &engine = job.engine;
     state.resources = job.factory(state.publication.sizes(), job.systemFont, state.contentRejected);
+    if (state.resources && job.inspected)
+        state.resources->setProviderCachePolicy(job.inspected->providerCacheKey,
+                                                job.inspected->allowDocumentCache);
     if (!state.resources)
         state.outcome = OpeningResult::failed(OpeningFailureKind::HostUnavailable,
                                               strings::key("error.cannot_read_the_publication"));
@@ -113,8 +116,9 @@ void bindResources(OpeningJob &job, OpeningState &state)
         state.retainedHit = false;
     for (const auto &name : state.publication.names()) {
         if ((state.resources && state.resources->format() != ResourceCache::Format::Epub)
-            || name.endsWith(".xhtml", Qt::CaseInsensitive)
-            || name.endsWith(".html", Qt::CaseInsensitive)) {
+            || ((name.endsWith(".xhtml", Qt::CaseInsensitive)
+                 || name.endsWith(".html", Qt::CaseInsensitive))
+                && state.publication.sizes().value(name, -1) != 0)) {
             state.probe = name;
             break;
         }
@@ -315,15 +319,27 @@ void openCold(OpeningJob &job, OpeningState &state)
     auto &outcome = state.outcome;
     // A cached book reads no text from Nickel either. A parsed book
     // reads the probed resource from memory afterwards.
-    const bool cached = !job.documentCachePath.isEmpty() && !state.probe.isEmpty()
-            && readable(state)
+    const bool mayCache = state.resources->diskCacheAllowed() && !job.documentCachePath.isEmpty()
+            && !state.probe.isEmpty();
+    if (mayCache && (!readable(state) || job.cancelled()))
+        return;
+    const bool cached = mayCache
             && (!job.migrateKoboDocumentCache
                 || storage::prepareDocumentCache(
                         { QFileInfo(job.documentCachePath).absolutePath() },
                         [&job] { return job.cancelled(); }));
-    // The fingerprint also keys source boundaries when the host disables parsed books.
-    engine->setDocumentCache(cached ? job.documentCachePath : QString(), state.digest,
-                             KOBALT_LAYOUT_POLICY, state.file.size());
+    // Scope disposable data only. Reading progress and sync still identify
+    // the same publication when a provider changes its cache version.
+    QByteArray policy(KOBALT_LAYOUT_POLICY);
+    auto cacheDigest = state.digest;
+    if (job.inspected && !job.inspected->providerCacheKey.isEmpty()) {
+        const auto suffix = ":provider:" + job.inspected->providerCacheKey;
+        policy += suffix; // Also keys saved page counts.
+        cacheDigest = QCryptographicHash::hash(state.digest + suffix, QCryptographicHash::Sha256)
+                              .toHex(); // Also keys main text boundaries.
+    }
+    engine->setDocumentCache(cached ? job.documentCachePath : QString(), cacheDigest, policy,
+                             state.file.size());
     const auto modelStart = state.timer.elapsed();
     job.report(OpeningStage::Text, 0);
     // Select the native chapter during import. Only locate() below decides

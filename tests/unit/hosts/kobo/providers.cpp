@@ -107,6 +107,33 @@ int main(int argc, char **argv)
     installed.load(config.path());
     const auto *source = selected(installed);
     require(source && source->id == "test.reader", "registered provider");
+    require(source->cacheKey().isEmpty() && !source->isLocalEpub() && !source->allowsDiskCache(),
+            "An existing native module must keep disk caching disabled");
+    const auto entry = [](const KobaltBookHost *host) -> const KobaltBookProvider * {
+        static const KobaltBookProvider plugin{ "test.versioned", host->qtMajor, [] { return 1; },
+                                                [](const KobaltBookRequest *, KobaltBookSource *) {
+                                                    return 0;
+                                                } };
+        return &plugin;
+    };
+    ProviderLoader inherited, versioned;
+    require(inherited.add(entry, nullptr, []() -> uint32_t { return 0; }) && selected(inherited)
+                    && selected(inherited)->cacheKey().isEmpty(),
+            "An explicit zero must keep the shared parser cache");
+    require(versioned.add(entry, nullptr, []() -> uint32_t { return 3; }) && selected(versioned)
+                    && selected(versioned)->cacheKey() == "test.versioned:3"
+                    && !selected(versioned)->isLocalEpub()
+                    && !selected(versioned)->allowsDiskCache(),
+            "A native provider can isolate its cache without changing access");
+    ProviderLoader optedIn, unknown;
+    require(optedIn.add(entry, nullptr, nullptr,
+                        []() -> uint32_t { return KOBALT_DISK_CACHE_ENABLE; })
+                    && selected(optedIn) && selected(optedIn)->allowsDiskCache()
+                    && selected(optedIn)->cacheKey().isEmpty() && !selected(optedIn)->isLocalEpub(),
+            "Native providers can enable the shared EPUB cache without enabling preload");
+    require(unknown.add(entry, nullptr, nullptr, []() -> uint32_t { return 99; })
+                    && selected(unknown) && !selected(unknown)->allowsDiskCache(),
+            "Unknown disk cache policies must not enable storage");
     const auto *plain = installed.providers().resolve({ request.path });
     require(plain && plain->id == "epub", "ordinary files keep the built-in provider");
     require(!installed.providers().resolve({ "unsupported.xyz" }), "unsupported file");

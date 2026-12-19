@@ -34,6 +34,35 @@ static QByteArray hash(const QImage &image)
             QCryptographicHash::Sha256);
 }
 
+namespace kobalt {
+// Give a saved document another parser key without changing the publication,
+// rendering policy or contents. The engine still has to find it in the index.
+struct DocumentCacheProbe
+{
+    lString32 name;
+    lUInt32 checksum;
+
+    DocumentCacheProbe(const EngineDocument &book, int format)
+        : name(Utf8ToUnicode(book.cacheFingerprint_.constData())),
+          checksum(book.parsedBookChecksum(format))
+    {
+    }
+
+    void rekey(const QString &directory) const
+    {
+        const QDir folder(directory);
+        const auto files = folder.entryList({ "*.cr3" }, QDir::Files);
+        require(files.size() == 1, "Expected a single cache file to rekey");
+        auto path = Utf8ToUnicode(folder.filePath(files.first()).toUtf8().constData());
+        DocumentCacheScope cache(directory);
+        require(cache.enabled() && !ldomDocCache::koblazeIndexed(name, checksum, 0)
+                        && ldomDocCache::renameExisting(name, checksum, 0, path)
+                        && ldomDocCache::koblazeIndexed(name, checksum, 0),
+                "Could not move the test document to another parser key");
+    }
+};
+} // namespace kobalt
+
 namespace {
 void markdownDocuments()
 {
@@ -88,12 +117,32 @@ void markdownDocuments()
                 "A Markdown heading had no usable source position");
         require(parsed.saveDocumentCache(), "Could not cache a parsed Markdown document");
     }
-    {
+    const auto sharedKey = [&] {
         EngineDocument restored(test::readerFonts());
         open(restored, { { "position", anchor } });
         require(restored.openedFromCache(), "Reopening Markdown parsed the source again");
         require(restored.page() > 0, "Restoring Markdown lost its position");
         require(restored.chapters().size() == 2, "Restoring Markdown lost its headings");
+        const DocumentCacheProbe current(restored, 1);
+        DocumentCacheScope scope(cache);
+        require(scope.enabled() && ldomDocCache::koblazeIndexed(current.name, current.checksum, 0),
+                "New Markdown documents must use format 1");
+        return DocumentCacheProbe(restored, 27);
+    }();
+    sharedKey.rekey(cache);
+    const auto oldKey = [&] {
+        EngineDocument legacy(test::readerFonts());
+        open(legacy, { { "position", anchor } });
+        require(!legacy.openedFromCache() && legacy.page() > 0 && legacy.chapters().size() == 2,
+                "Markdown must reject format 27 and restore the saved passage and headings");
+        return DocumentCacheProbe(legacy, 26);
+    }();
+    oldKey.rekey(cache);
+    {
+        EngineDocument incompatible(test::readerFonts());
+        open(incompatible, { { "position", anchor } });
+        require(!incompatible.openedFromCache() && incompatible.page() > 0,
+                "Markdown must reject format 26 and keep the saved passage");
     }
     write("# Hi");
     EngineDocument shortNote(test::readerFonts());
@@ -705,48 +754,34 @@ int main(int argc, char **argv)
         };
         prepare();
         const QByteArray fingerprint(64, 'a'), policy("document-cache-test");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 16),
+        const auto epubChecksum = kobalt::documentCacheChecksum(policy, 1, kobalt::epubCacheFormat);
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 16),
                 "A cache created before landmark and printed-page parsing still matches");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 17),
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 17),
                 "A cache created before the raw style and script parsing fix still matches");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 18),
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 18),
                 "A cache created before object-fit was stored still matches");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 19),
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 19),
                 "A cache created before the custom spacing markers still matches");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 20),
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 20),
                 "A cache created before UTF-16 surrogate pairs and both corner radii were kept "
                 "still matches");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 21),
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 21),
                 "A cache created before opening paragraphs were marked still matches");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 22),
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 22),
                 "A format 22 cache can be loaded without the book line-height cascade");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 23),
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 23),
                 "A cache with stale leading image markers still matches");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 24),
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 24),
                 "A cache that merged EPUB head stylesheets still matches");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 25),
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 25),
                 "A cache that treated a whole Vellum chapter as a heading still matches");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 1, 26),
-                "A cache from before named Markdown documents still matches");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        == kobalt::documentCacheChecksum(policy, 1, 27),
-                "The document cache did not use its declared format version");
+        require(epubChecksum == kobalt::documentCacheChecksum(policy, 1, 26),
+                "Markdown must leave format 26 EPUBs compatible");
         require(kobalt::documentCacheChecksum(policy, 1, 16)
                         != kobalt::documentCacheChecksum(policy, 1, 15),
                 "An incompatible cache format reused the document cache identity");
-        require(kobalt::documentCacheChecksum(policy, 1)
-                        != kobalt::documentCacheChecksum(policy, 2),
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 2, kobalt::epubCacheFormat),
                 "An incompatible DOM reused the document cache identity");
         // CREngine leaves books under 30 kB out of its cache.
         const qint64 cachedBytes = 1024 * 1024;
@@ -762,6 +797,24 @@ int main(int argc, char **argv)
             require(uncached.open(bytes, QSize(1072, 1328), {}, &error), qPrintable(error));
             require(!uncached.openedFromCache() && !uncached.saveDocumentCache(),
                     "A book without a cache directory used the cache");
+        }
+        // The intermediate shared format stored the same EPUB under 27.
+        {
+            QTemporaryDir directory;
+            require(directory.isValid(), "Cannot create an upgrade cache directory");
+            const auto sharedKey = [&] {
+                kobalt::EngineDocument book(kobalt::test::readerFonts());
+                book.setDocumentCache(directory.path(), fingerprint, policy, cachedBytes);
+                require(book.open(bytes, QSize(1072, 1328), settings, &error), qPrintable(error));
+                require(book.saveDocumentCache(), "Could not cache the upgrade fixture");
+                return kobalt::DocumentCacheProbe(book, 27);
+            }();
+            sharedKey.rekey(directory.path());
+            kobalt::EngineDocument upgraded(kobalt::test::readerFonts());
+            upgraded.setDocumentCache(directory.path(), fingerprint, policy, cachedBytes);
+            require(upgraded.open(bytes, QSize(1072, 1328), settings, &error)
+                            && upgraded.openedFromCache(),
+                    "The shared format 27 EPUB cache must remain readable");
         }
         kobalt::EngineDocument parsed(kobalt::test::readerFonts());
         opened(parsed, fingerprint, policy, settings);

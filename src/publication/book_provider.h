@@ -49,6 +49,21 @@ struct BookProvider
     std::function<BookPreview(QIODevice &, const QString &, QSize)> preview{};
     enum class Input { Epub, Document };
     Input input = Input::Epub;
+    // Zero inherits the input format's cache policy, including for existing providers.
+    quint32 cacheVersion = 0;
+    enum class DiskCache { Default, Enable, Disable };
+    DiskCache diskCache = DiskCache::Default;
+
+    bool allowsDiskCache() const
+    {
+        return diskCache == DiskCache::Enable
+                || (diskCache == DiskCache::Default && access == BookAccess::Local);
+    }
+
+    QByteArray cacheKey() const
+    {
+        return cacheVersion ? id + ':' + QByteArray::number(cacheVersion) : QByteArray();
+    }
 
     bool isLocalEpub() const { return access == BookAccess::Local && input == Input::Epub; }
 };

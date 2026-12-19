@@ -381,8 +381,15 @@ int main(int argc, char **argv)
                         && provider && provider->id == "test.document",
                 "Route a non-ZIP document to the installed provider");
         require(!provider->isLocalEpub(), "A converted document cannot be preloaded as a ZIP");
+        require(provider->cacheKey() == "test.document:3",
+                "The converter's optional cache version must include its provider ID");
+        require(!provider->allowsDiskCache(), "A converter can opt out of disk caching");
         const auto *epub = documents.providers().resolve({ path });
-        require(epub && epub->isLocalEpub(), "A local EPUB can still be preloaded");
+        require(epub && epub->isLocalEpub() && epub->allowsDiskCache(),
+                "A local EPUB can still be cached and preloaded");
+        const auto *markdown = documents.providers().resolve({ "sample.md" });
+        require(markdown && markdown->allowsDiskCache(),
+                "Local documents use the disk cache by default");
         QString error;
         auto endpoint = provider->open({ note, identity }, &inspected, &error);
         require(endpoint && inspected.publication.names() == QStringList{ "sample.note" },
@@ -416,11 +423,22 @@ int main(int argc, char **argv)
     QWidget tile;
     QMouseEvent press(QEvent::MouseButtonPress, QPointF(), QPointF(), Qt::LeftButton,
                       Qt::LeftButton, Qt::NoModifier);
+    press.setTimestamp(42);
+    QApplication::sendEvent(&tile, &press);
+    QElapsedTimer highlight;
+    highlight.start();
     QApplication::sendEvent(&tile, &press);
     require(kobalt::readerChoice(&fields, true, &selected) && selected.press.isValid(),
             "the opening receives the start of the tap");
+    require(!(highlight < selected.press), "a propagated press lost the original tap time");
     require(kobalt::readerChoice(&fields, true, &selected) && !selected.press.isValid(),
             "an automatic reopening cannot reuse a previous tap");
+    QApplication::sendEvent(&tile, &press);
+    highlight.start();
+    press.setTimestamp(43);
+    QApplication::sendEvent(&tile, &press);
+    const auto nextTap = kobalt::takeOpeningPress();
+    require(nextTap.isValid() && !(nextTap < highlight), "a new tap inherited the old highlight");
     kobalt::LibraryOpening recent;
     require(!recent.press.isValid(), "a new opening has no inherited tap");
     QApplication::sendEvent(&tile, &press);

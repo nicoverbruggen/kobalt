@@ -150,6 +150,8 @@ void ReaderSession::inspectStandalone(
                     return;
                 auto source = std::make_shared<InspectedSource>();
                 source->leaseGeneration = lease->generation();
+                source->providerCacheKey = provider.cacheKey();
+                source->allowDocumentCache = provider.allowsDiskCache();
                 auto endpoint = provider.open(request, source.get(), nullptr);
                 if (endpoint)
                     source->resources = endpoint->resources(lease);

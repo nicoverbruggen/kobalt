@@ -1040,10 +1040,6 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         properties->setString(
                 DOC_PROP_FILE_NAME,
                 Utf8ToUnicode(lString8(documentCacheName(cacheFingerprint_).toUtf8().constData())));
-        properties->setHex(
-                DOC_PROP_FILE_CRC32,
-                documentCacheChecksum(documentCachePolicy() + ":bionic-v3:" + bionic_.toUtf8(),
-                                      domVersion_));
         properties->setString(DOC_PROP_FILE_SIZE,
                               lString32::itoa(int(cacheBytes_ < 0                 ? 0
                                                           : cacheBytes_ > INT_MAX ? INT_MAX
@@ -1066,6 +1062,20 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     bool loaded;
     {
         DocumentCacheScope cache(keyed && !bypassDocumentCache_ ? cacheDirectory_ : QString());
+        if (keyed) {
+            auto checksum = parsedBookChecksum(parserFormat());
+            if (acceptLegacyEpubCache && cache.enabled() && !source_->markdown()) {
+                // EPUB uses the default persistence flags. Check the in-memory
+                // index so a cold open needs no extra directory traversal.
+                const auto name = properties->getStringDef(DOC_PROP_FILE_NAME, "");
+                if (!ldomDocCache::koblazeIndexed(name, checksum, 0)) {
+                    const auto previous = parsedBookChecksum(legacyEpubCacheFormat);
+                    if (ldomDocCache::koblazeIndexed(name, previous, 0))
+                        checksum = previous;
+                }
+            }
+            properties->setHex(DOC_PROP_FILE_CRC32, checksum);
+        }
 #if __has_include(<koblaze.h>)
 #  ifdef KOBLAZE_SKIP_DOCUMENT_FONTS
         // With a reading font, no element uses a font of the book. The
@@ -2331,11 +2341,17 @@ bool EngineDocument::hasParsedCopy() const
     // A parsed cache for another policy cannot supply this layout.
     const QString name = documentCacheName(cacheFingerprint_);
     const auto stem = name.size() > 25 ? name.left(12) + '-' + name.right(12) : name;
-    const auto checksum = documentCacheChecksum(
-            documentCachePolicy() + ":bionic-v3:" + bionic_.toUtf8(), domVersion_);
-    const QString pattern = stem + '.' + QStringLiteral("%1").arg(checksum, 8, 16, QChar('0'))
-            + QStringLiteral(".*.cr3");
-    return !QDir(cacheDirectory_).entryList({ pattern, pattern + ".keep" }, QDir::Files).isEmpty();
+    const auto pattern = [&](int format) {
+        return stem + '.' + QStringLiteral("%1").arg(parsedBookChecksum(format), 8, 16, QChar('0'))
+                + QStringLiteral(".*.cr3");
+    };
+    const auto current = pattern(parserFormat());
+    QStringList filters{ current, current + ".keep" };
+    // The alternate key is looked up only in the index. Manually pinned
+    // .keep files are outside it.
+    if (acceptLegacyEpubCache && !source_->markdown())
+        filters << pattern(legacyEpubCacheFormat);
+    return !QDir(cacheDirectory_).entryList(filters, QDir::Files).isEmpty();
 }
 
 bool EngineDocument::wholeBookCached()

@@ -45,10 +45,13 @@ struct ReaderLocationProbe
         return model.estimateKey(model.settingsState());
     }
 
-    static QString legacyEstimateLayout(const EngineDocument &model)
+    static QString legacyEstimateLayout(const EngineDocument &model, int format = 0)
     {
         auto key = model.estimateKeyInput_;
-        key.remove("parser_format");
+        if (format)
+            key["parser_format"] = format;
+        else
+            key.remove("parser_format");
         const auto json = QJsonDocument(key).toJson(QJsonDocument::Compact);
         return QString::fromLatin1(
                 QCryptographicHash::hash(json, QCryptographicHash::Sha1).toHex().left(16));
@@ -3259,6 +3262,24 @@ void reopenWholeBook()
             "The whole book must save the pages of every spine item");
     saved["koblaze_first_spine_item"] = 3;
     saved["koblaze_last_spine_item"] = 3;
+
+    // Both sides of the Markdown change used the same EPUB parser.
+    for (const int format : { 25, 26, 27 }) {
+        auto prior = record;
+        prior.layout = Probe::legacyEstimateLayout(whole, format);
+        auto previous = saved;
+        previous["page_estimate"] = prior.toJson();
+        EngineDocument upgraded(test::readerFonts());
+        upgraded.setChapterSlices(6);
+        openResources(upgraded, files, previous);
+        const auto count = upgraded.roughPages();
+        if (format == 25)
+            require(count.pagesEstimated, "Incompatible EPUB counts were treated as exact");
+        else
+            require(!count.pagesEstimated && count.page == whole.page() + 1
+                            && count.pages == whole.pages(),
+                    "The Markdown change discarded compatible EPUB counts");
+    }
 
     {
         // The old parser could count a blank page before a leading illustration.

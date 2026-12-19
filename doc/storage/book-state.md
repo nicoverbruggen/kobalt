@@ -53,7 +53,7 @@ All fields keep record format 1, legacy JSON schema 1 and database schema 4. Mis
 - The start points to the first included passage. The end points to the first excluded passage, or the end of the spine.
 - The reader recalculates page numbers after reflow. The resume position and bookmarks keep their source locations.
 
-For EPUBs eligible for the parsed-book cache, Kobalt saves the publisher’s boundaries separately in `main_text_hints` with the next checkpoint. Manual marks still take precedence. Version 1 stores the EPUB `fingerprint`, `spine_items`, source paths `start` and `end`, and their element order within each spine item (`start_order` and `end_order`, or -1 when unavailable). Two empty paths mean the scan found no boundaries.
+Kobalt saves the publisher’s boundaries separately in `main_text_hints` with the next checkpoint. Manual marks still take precedence. Version 1 stores the EPUB `fingerprint`, `spine_items`, source paths `start` and `end`, and their element order within each spine item (`start_order` and `end_order`, or -1 when unavailable). Two empty paths mean the scan found no boundaries. When a provider declares a [separate cache version](caches.md#compatibility-keys), only the fingerprint inside the hints includes the provider ID and version.
 
 Kobalt scans again if the record is missing, the version is unsupported, the fingerprint changes, the spine count differs or a text node lacks its source order. A failed resource read leaves no record. If the checkpoint would exceed 16 KiB, Kobalt drops the hints first. Older builds can ignore the field.
 

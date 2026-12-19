@@ -20364,6 +20364,12 @@ bool ldomDocCache::close()
     return true;
 }
 
+bool ldomDocCache::koblazeIndexed( lString32 filename, lUInt32 crc, lUInt32 docFlags )
+{
+    return _cacheInstance && !koblaze_doc_cache_suspended
+        && _cacheInstance->findFileIndex(_cacheInstance->makeFileName(filename, crc, docFlags)) >= 0;
+}
+
 /// open existing cache file stream
 LVStreamRef ldomDocCache::openExisting( lString32 filename, lUInt32 crc, lUInt32 docFlags, lString32 &cachePath )
 {

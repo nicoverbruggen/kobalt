@@ -48,6 +48,7 @@ std::shared_ptr<ResourceCache> ResourceCache::fresh() const
     auto result = std::make_shared<ResourceCache>(
             names_, Access{ loader_, cancelled_, transferStatistics_, imageProbe_, format_ });
     result->checkedLoader_ = checkedLoader_;
+    result->setProviderCachePolicy(providerCacheKey_, diskCacheAllowed_);
     result->imageLoader_ = imageLoader_;
     result->nativeImages_ = nativeImages_;
     result->fingerprints_ = fingerprints_;
@@ -56,7 +57,9 @@ std::shared_ptr<ResourceCache> ResourceCache::fresh() const
 
 bool ResourceCache::rebind(const ResourceCache &fresh)
 {
-    if (this == &fresh || format_ != fresh.format_ || names_ != fresh.names_
+    // A retained document can still own a mapped disk cache after closing.
+    if (this == &fresh || format_ != fresh.format_ || providerCacheKey_ != fresh.providerCacheKey_
+        || diskCacheAllowed_ != fresh.diskCacheAllowed_ || names_ != fresh.names_
         || !fresh.error_.isEmpty() || (fresh.cancelled_ && fresh.cancelled_()))
         return false;
     // A fresh readability probe must agree with any previously read member.

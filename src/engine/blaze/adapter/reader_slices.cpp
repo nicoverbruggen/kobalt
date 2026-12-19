@@ -350,6 +350,15 @@ QVector<int> EngineDocument::spineItemStarts(int first, int last,
     return starts;
 }
 
+static QString estimateDigest(const QJsonObject &key)
+{
+    return QString::fromLatin1(
+            QCryptographicHash::hash(QJsonDocument(key).toJson(QJsonDocument::Compact),
+                                     QCryptographicHash::Sha1)
+                    .toHex()
+                    .left(16));
+}
+
 QString EngineDocument::estimateKey(const QJsonObject &settings) const
 {
     return estimateKey(settings, slicePages_);
@@ -368,18 +377,14 @@ QString EngineDocument::estimateKey(const QJsonObject &settings, int slicePages)
     if (slicePages > 0)
         key["slice_offsets"] = 1;
     key["registered_fonts"] = layoutFontDigest();
-    key["parser_format"] = documentCacheFormat;
+    key["parser_format"] = parserFormat();
     key["rendering_policy"] = QString::fromLatin1(KOBALT_RENDERING_POLICY);
     key["policy"] = QString::fromUtf8(documentCachePolicy());
     // Every turn asks for the key with the same settings. Hash them only
     // when they change.
     if (key == estimateKeyInput_)
         return estimateKeyValue_;
-    estimateKeyValue_ = QString::fromLatin1(
-            QCryptographicHash::hash(QJsonDocument(key).toJson(QJsonDocument::Compact),
-                                     QCryptographicHash::Sha1)
-                    .toHex()
-                    .left(16));
+    estimateKeyValue_ = estimateDigest(key);
     estimateKeyInput_ = std::move(key);
     return estimateKeyValue_;
 }
@@ -560,8 +565,18 @@ void EngineDocument::restorePageEstimate(const QJsonValue &saved)
     auto &map = pageMap();
     // The corrected weights are the starting point of this reading.
     map.setPrior(record.model);
-    if (record.spineItems != spineItemCount_ || record.layout != estimateKey(settingsState()))
+    if (record.spineItems != spineItemCount_)
         return;
+    const auto key = estimateKey(settingsState());
+    if (record.layout != key) {
+        if (!acceptLegacyEpubCache || source_->markdown())
+            return;
+        auto previous = estimateKeyInput_;
+        previous["parser_format"] = legacyEpubCacheFormat;
+        if (record.layout != estimateDigest(previous))
+            return;
+        record.layout = key;
+    }
     map.restore(record.read, record.wholeSpreads);
     map.restoreParts(record.parts);
     map.restoreKept(record.kept);

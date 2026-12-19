@@ -1549,6 +1549,7 @@ The draw buffer reports when an image puts visible ink on the page, and when cli
 
 - Pages without height, from two forced breaks in a row, can be left out.
 - `koblazeRemove` removes every cache file of a document, for Kobalt's debug mode.
+- `koblazeIndexed` checks for a compatible file name in the loaded index. Kobalt can reuse an earlier cache key without scanning the directory again. The normal open still validates the file.
 - The user agent pseudo element `-cr-existing-first-letter` styles a first letter that the book already has, for night mode.
 - Cached page lists keep the writing mode and the page spacing fields.
 - `crsetup.h` comes from the build directory.

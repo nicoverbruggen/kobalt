@@ -57,10 +57,16 @@ inline QString documentCacheName(const QByteArray &fingerprint)
 }
 
 // Incompatible parser changes can alter both the cached book and its page counts.
-inline constexpr int documentCacheFormat = 27;
+inline constexpr int epubCacheFormat = 26;
+inline constexpr int markdownCacheFormat = 1;
 
-inline lUInt32 documentCacheChecksum(const QByteArray &policy, int domVersion,
-                                     int formatVersion = documentCacheFormat)
+// Some builds wrote format 26 EPUBs under 27 without changing the parser.
+inline constexpr int legacyEpubCacheFormat = 27;
+inline constexpr bool acceptLegacyEpubCache = epubCacheFormat == 26;
+static_assert(epubCacheFormat != legacyEpubCacheFormat,
+              "Format 27 is reserved for existing EPUBs.");
+
+inline lUInt32 documentCacheChecksum(const QByteArray &policy, int domVersion, int formatVersion)
 {
     const auto digest = QCryptographicHash::hash(policy + '|' + QByteArray::number(formatVersion)
                                                          + '|' + QByteArray::number(domVersion),

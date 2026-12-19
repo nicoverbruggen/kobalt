@@ -989,6 +989,17 @@ QByteArray EngineDocument::documentCachePolicy() const
     return policy_;
 }
 
+int EngineDocument::parserFormat() const
+{
+    return source_ && source_->markdown() ? markdownCacheFormat : epubCacheFormat;
+}
+
+quint32 EngineDocument::parsedBookChecksum(int format) const
+{
+    return documentCacheChecksum(documentCachePolicy() + ":bionic-v3:" + bionic_.toUtf8(),
+                                 domVersion_, format);
+}
+
 bool EngineDocument::saveDocumentCache()
 {
     if (!engine_ || cacheDirectory_.isEmpty() || cacheFingerprint_.isEmpty()
@@ -1881,10 +1892,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     }
     if (bionicChanged) {
         if (!cacheFingerprint_.isEmpty())
-            engine_->getDocProps()->setHex(
-                    DOC_PROP_FILE_CRC32,
-                    documentCacheChecksum(documentCachePolicy() + ":bionic-v3:" + bionic_.toUtf8(),
-                                          domVersion_));
+            engine_->getDocProps()->setHex(DOC_PROP_FILE_CRC32, parsedBookChecksum(parserFormat()));
         engine_->getDocument()->getProps()->setInt("kobalt.bionic.mode", bionic_ == "bold" ? 1 : 0);
         engine_->requestRender();
     }

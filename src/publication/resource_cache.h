@@ -26,6 +26,14 @@ public:
 
     Format format() const { return format_; }
 
+    void setProviderCachePolicy(const QByteArray &key, bool disk)
+    {
+        providerCacheKey_ = key;
+        diskCacheAllowed_ = disk;
+    }
+
+    bool diskCacheAllowed() const { return diskCacheAllowed_; }
+
     enum class Failure { None, Transfer, Limit, Cancelled, Changed };
     static constexpr qint64 blockBytes = 64 * 1024;
     static constexpr qint64 budgetBytes = 32 * 1024 * 1024;
@@ -222,6 +230,8 @@ private:
     };
 
     Format format_;
+    QByteArray providerCacheKey_;
+    bool diskCacheAllowed_ = true;
     QStringList names_;
     bool searchNamesByBisection_;
     Loader loader_;

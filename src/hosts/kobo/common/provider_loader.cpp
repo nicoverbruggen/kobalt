@@ -116,7 +116,20 @@ static bool validProviderId(const char *id)
     return id && validId.match(QString::fromLatin1(id)).hasMatch();
 }
 
-static bool addDocument(BookProviders &registry, KobaltDocumentEntry *entry)
+static BookProvider::DiskCache diskCachePolicy(KobaltProviderDiskCache *disk)
+{
+    switch (disk ? disk() : uint32_t(KOBALT_DISK_CACHE_DEFAULT)) {
+    case KOBALT_DISK_CACHE_DEFAULT:
+        return BookProvider::DiskCache::Default;
+    case KOBALT_DISK_CACHE_ENABLE:
+        return BookProvider::DiskCache::Enable;
+    default:
+        return BookProvider::DiskCache::Disable;
+    }
+}
+
+static bool addDocument(BookProviders &registry, KobaltDocumentEntry *entry,
+                        KobaltProviderCacheVersion *version, KobaltProviderDiskCache *disk)
 {
     const auto *provider = entry(&host);
     if (!provider || provider->qtMajor != host.qtMajor || !validProviderId(provider->id)
@@ -159,10 +172,13 @@ static bool addDocument(BookProviders &registry, KobaltDocumentEntry *entry)
               },
               { suffix },
               {},
-              BookProvider::Input::Document });
+              BookProvider::Input::Document,
+              version ? version() : 0,
+              diskCachePolicy(disk) });
 }
 
-bool ProviderLoader::add(KobaltBookEntry *entry, KobaltBookMatch *match)
+bool ProviderLoader::add(KobaltBookEntry *entry, KobaltBookMatch *match,
+                         KobaltProviderCacheVersion *version, KobaltProviderDiskCache *disk)
 {
     const auto *provider = entry ? entry(&host) : nullptr;
     if (!provider || provider->qtMajor != host.qtMajor || !validProviderId(provider->id)
@@ -171,7 +187,8 @@ bool ProviderLoader::add(KobaltBookEntry *entry, KobaltBookMatch *match)
     // The native ABI handles only books the host has classified for native
     // access. It never sees a plain file or receives a volume during matching.
     const bool added = registry.add(
-            { provider->id, BookAccess::Native,
+            { provider->id,
+              BookAccess::Native,
               [provider, match](const BookRequest &request) {
                   if (!provider->available())
                       return false;
@@ -186,7 +203,12 @@ bool ProviderLoader::add(KobaltBookEntry *entry, KobaltBookMatch *match)
               },
               [provider](const BookRequest &request, BookInspection *, QString *error) {
                   return openBook(*provider, request, error);
-              } });
+              },
+              {},
+              {},
+              BookProvider::Input::Epub,
+              version ? version() : 0,
+              diskCachePolicy(disk) });
     if (added)
         diagnostic("provider-registered", { { "id", QString::fromLatin1(provider->id) } });
     return added;
@@ -235,7 +257,12 @@ void ProviderLoader::load(const QString &configDir)
                 reinterpret_cast<KobaltBookMatch *>(library.resolve("kobalt_book_supports_v1"));
         const auto document = reinterpret_cast<KobaltDocumentEntry *>(
                 library.resolve("kobalt_document_provider_v1"));
-        if (!(document ? addDocument(registry, document) : add(entryPoint, match))) {
+        const auto version = reinterpret_cast<KobaltProviderCacheVersion *>(
+                library.resolve("kobalt_provider_cache_version_v1"));
+        const auto disk = reinterpret_cast<KobaltProviderDiskCache *>(
+                library.resolve("kobalt_provider_disk_cache_v1"));
+        if (!(document ? addDocument(registry, document, version, disk)
+                       : add(entryPoint, match, version, disk))) {
             diagnostic("provider-rejected", {}, DiagnosticSeverity::Warning);
             library.unload();
             continue;

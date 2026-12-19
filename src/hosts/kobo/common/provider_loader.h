@@ -6,7 +6,9 @@ namespace kobalt::native {
 class ProviderLoader
 {
 public:
-    bool add(KobaltBookEntry *entry, KobaltBookMatch *match = nullptr);
+    bool add(KobaltBookEntry *entry, KobaltBookMatch *match = nullptr,
+             KobaltProviderCacheVersion *version = nullptr,
+             KobaltProviderDiskCache *disk = nullptr);
     void load(const QString &configDir);
 
     const BookProviders &providers() const { return registry; }

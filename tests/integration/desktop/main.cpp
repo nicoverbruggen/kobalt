@@ -147,6 +147,8 @@ int main(int argc, char **argv)
         } else if (name == "kobalt-local-reader-tests") {
             engineBooks = { { "text.epub", test::engineBook(false, 2, 300) },
                             { "color.epub", test::engineBook(true) } };
+            // An unused, empty member comes before the first readable chapter.
+            engineBooks["text.epub"].insert("000-empty.xhtml", {});
             inputs.append(fixtureDirectory.path() + "/color.epub");
         } else if (name == "kobalt-document-word-count-tests") {
             engineBooks = { { "text.epub", test::wordCountBook() },

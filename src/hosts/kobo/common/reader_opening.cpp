@@ -19,6 +19,7 @@
 #include "app/messages/recovery_message.h"
 #include "hosts/kobo/display/screen_density.h"
 #include "platform/api/reader_orientation.h"
+#include "publication/book_provider.h"
 #include "publication/local_resources.h"
 #include "reading/appearance_settings.h"
 #include "reading/reader_session.h"
@@ -607,8 +608,8 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences, const BookPro
         return;
     }
     run.orientation->start(kobalt::shownOrientation(QGuiApplication::primaryScreen()));
-    // A retained document is data, never proof that access is still allowed.
-    if (run.session && !authorization->checkNow()) {
+    // Check Nickel on every opening, before a provider or cached book can be used.
+    if (!authorization->checkNow()) {
         if (!lifecycle->draining)
             fail(strings::get("reader_controller.native_authorization_is_unavailable"));
         return;
@@ -633,6 +634,8 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences, const BookPro
     run.openingStep("publication");
     run.sourceLease = std::make_shared<kobalt::SourceLease>();
     inspected->leaseGeneration = run.sourceLease->generation();
+    inspected->providerCacheKey = provider.cacheKey();
+    inspected->allowDocumentCache = provider.allowsDiskCache();
     loadResources(globalPreferences, true, std::move(inspected));
 }
 
@@ -731,7 +734,7 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
               std::move(resources),
               positionCodec(run.nativeProgress->isKoboCloud()
                             || nativeCfiStart(run.baseline.location) >= 0),
-              run.nativePublication->isLocalEpub() ? environment_.paths.documentCache() : QString(),
+              environment_.paths.documentCache(),
               temporaryAppearance,
               originalAppearance,
               environment_.paths.directory + "/userstyle.css",

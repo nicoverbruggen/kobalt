@@ -3680,6 +3680,8 @@ public:
     static bool init( lString32 cacheDir, lvsize_t maxSize );
     /// close document cache manager
     static bool close();
+    /// Blaze: check the loaded index without touching the file or changing its access order.
+    static bool koblazeIndexed( lString32 filename, lUInt32 crc, lUInt32 docFlags );
     // Blaze: renameExisting() and removeObsolete() are not in upstream. They keep one
     // cache file per document.
     /// rename an already saved cache file when its checksum changes

@@ -26,6 +26,8 @@ struct InspectedSource : BookInspection
 {
     ResourceFactory resources;
     quint64 leaseGeneration = 0;
+    QByteArray providerCacheKey;
+    bool allowDocumentCache = true;
 };
 
 // The factory owns values only. Each ZIP stream is opened, read and closed on

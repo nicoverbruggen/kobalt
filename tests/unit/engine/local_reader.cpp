@@ -1,4 +1,5 @@
 #include "check.h"
+#include "publication/book_provider.h"
 #include "publication/local_resources.h"
 #include "reader_inputs.h"
 #include "reading/reader_session.h"
@@ -166,7 +167,7 @@ int main(int argc, char **argv)
     QTimer::singleShot(0, &app, [&] {
         std::unique_ptr<ReaderSession> session;
         std::unique_ptr<native::PublicationEndpoint> source;
-        const auto cache = directory.path() + "/documents";
+        auto cache = directory.path() + "/documents";
         const auto stylePath = directory.path() + "/userstyle.css";
         auto writeStyle = [&](const QByteArray &css) {
             QFile file(stylePath);
@@ -214,6 +215,9 @@ int main(int argc, char **argv)
             session = std::move(retained);
         };
         bool reuseReported = false;
+        bool denyRead = false;
+        std::atomic_int deniedReads{ 0 };
+        auto provider = *BookProviders::builtIn().resolve({ QString::fromLocal8Bit(argv[1]) });
         auto open = [&](const QString &path, bool cancelled = false, bool stale = false) {
             reuseReported = false;
             auto inspected = std::make_shared<InspectedSource>();
@@ -228,7 +232,21 @@ int main(int argc, char **argv)
             }
             OpenRequest request{ path, path,  QSize(758, 900),         retainedSettings,
                                  {},   lease, source->resources(lease) };
+            if (denyRead) {
+                deniedReads = 0;
+                request.resources = [&](const QMap<QString, qint64> &sizes, const QString &,
+                                        std::shared_ptr<std::atomic_bool>) {
+                    ResourceCache::Access access;
+                    access.loader = [&](const QString &, const ResourceCache::Sink &, QString *) {
+                        ++deniedReads;
+                        return false;
+                    };
+                    return std::make_shared<ResourceCache>(sizes.keys(), std::move(access));
+                };
+            }
             inspected->leaseGeneration = stale ? SourceLease().generation() : lease->generation();
+            inspected->providerCacheKey = provider.cacheKey();
+            inspected->allowDocumentCache = provider.allowsDiskCache();
             request.inspected = inspected;
             request.waitForFirstPaint = true;
             request.documentCachePath = cache;
@@ -291,7 +309,66 @@ int main(int argc, char **argv)
                 "Local cached reopening changed the page");
         require(session->resourceStats()["peak_bytes"].toDouble() <= ResourceCache::budgetBytes,
                 "Local opening exceeded the source-cache budget");
+        const auto publication = session->sourceHash();
+        release(true);
+        provider.id = "test.first";
+        require(open(path).ready() && retainedHit(),
+                "An unversioned provider must share the retained EPUB");
+        release(true);
+        provider.cacheVersion = 1;
+        require(open(path).ready() && !reuseReported && session->sourceHash() == publication,
+                "A provider key must isolate caches without changing the publication");
         release();
+        require(open(path).ready() && session->resourceStats()["model_cache_hit"].toBool(),
+                "An unchanged provider key must reuse its disk cache");
+        release(true);
+        provider.cacheVersion = 2;
+        require(open(path).ready() && !reuseReported && session->sourceHash() == publication,
+                "A version change must invalidate the provider's retained and disk entries");
+        release(true);
+        provider.id = "test.second";
+        require(open(path).ready() && !reuseReported,
+                "Two providers with the same version must not reuse one another's entries");
+        release(true);
+        provider.cacheVersion = 0;
+        require(open(path).ready() && !retainedHit()
+                        && session->resourceStats()["model_cache_hit"].toBool()
+                        && pixels(session->image()) == first,
+                "Removing a provider version must recover the shared EPUB cache");
+        release(true);
+        provider.access = BookAccess::Native;
+        provider.diskCache = BookProvider::DiskCache::Enable;
+        denyRead = true;
+        require(!open(path).ready() && deniedReads > 0 && !reuseReported
+                        && session->image().isNull(),
+                "A denied read must block reuse of the retained EPUB");
+        release();
+        require(!open(path).ready() && deniedReads > 0 && !reuseReported
+                        && session->image().isNull(),
+                "A denied read must block reuse of the saved EPUB");
+        release();
+        denyRead = false;
+        require(open(path).ready() && session->resourceStats()["model_cache_hit"].toBool()
+                        && session->sourceHash() == publication
+                        && pixels(session->image()) == first,
+                "An authorized native provider can share the original EPUB cache");
+        release(true);
+        provider.diskCache = BookProvider::DiskCache::Default;
+        require(open(path).ready() && !reuseReported,
+                "A native provider must opt in before reusing a disk-backed book");
+        release();
+        provider.access = BookAccess::Local;
+        provider.diskCache = BookProvider::DiskCache::Disable;
+        require(open(path).ready() && !reuseReported, "A disabled disk cache was read");
+        release();
+        const auto sharedCache = cache;
+        cache = directory.path() + "/disabled";
+        require(open(path).ready(), "Opting out prevented a cold open");
+        release();
+        require(QDir(cache).entryList({ "*.cr3" }, QDir::Files).isEmpty(),
+                "A disabled disk cache was written");
+        cache = sharedCache;
+        provider.diskCache = BookProvider::DiskCache::Default;
         writeStyle("* { color: #777777 !important; } p { line-height: 250% !important; }");
         require(open(path).ready(), "User CSS prevented opening");
         const auto styled = pixels(session->image());

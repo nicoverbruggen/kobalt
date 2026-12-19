@@ -4,7 +4,7 @@ Caches hold no reading data. Kobalt can always rebuild them, and rebuilding neve
 
 ## Blaze parsed books
 
-- On Kobo in integrated mode, Blaze keeps parsed books in `.adds/kobalt/userdata/.cache/` in Hybrid and Accurate modes. Experimental native providers skip this cache because their output can change independently of the book file.
+- On Kobo in integrated mode, Blaze keeps parsed books in `.adds/kobalt/userdata/.cache/` in Hybrid and Accurate modes. Local providers use this cache by default. Native providers must opt in.
 - Beta 8 used `.cache/` and beta 9 used `.cache-blaze/`. Before Blaze first uses the cache after an upgrade to beta 10, Kobalt removes both old caches. It records completion in `.blaze-cache-v1` in the profile root. Later book opens keep the new `.cache/`. If a downgrade recreates `.cache-blaze/`, Kobalt removes it the next time it prepares the cache.
 - On Android, the cache is `blaze-documents/` in the app's cache folder. Android can clear it and leaves it out of backups. A book then parses again.
 - On PocketBook and Kindle, the cache is `.cache/` in the Kobalt profile.
@@ -19,13 +19,21 @@ Caches hold no reading data. Kobalt can always rebuild them, and rebuilding neve
 
 Two keys decide whether a cache is reused.
 
-The parsed book and [saved page counts](book-state.md#page-estimate) share the parser format `documentCacheFormat` in `src/engine/blaze/adapter/document_cache.h`.
+The parsed book and [saved page counts](book-state.md#page-estimate) use the same parser format for a given input. `src/engine/blaze/adapter/document_cache.h` defines `epubCacheFormat` and `markdownCacheFormat` separately. A change to one importer leaves the other importer's entries valid.
 
 - The checksum also holds the beta 7 policy token from `cmake/cache-policy.cmake` and the requested DOM version.
 - Dependency revisions, build recipes and patch checksums do not change it.
 - Review upstream and local patches before calling an update compatible.
-- Bump the format when parser or preprocessing changes make a cached DOM unsafe to reuse. The book is then parsed again on its next opening.
+- Bump each affected format when parser or preprocessing changes make its cached DOM unsafe to reuse. Review both formats for shared changes. The book is then parsed again on its next opening.
 - CREngine also rejects incompatible engine formats. Density, user CSS and bold-reading variants keep their own checks.
+
+Providers inherit the parser format of the resources they supply. A Kobo module can export `uint32_t kobalt_provider_cache_version_v1(void)` with C linkage. Kobalt reads it at registration. Omitting the export or returning zero keeps the shared keys. A positive value adds the provider ID and that value to the cache keys. Increment it only when the provider changes the meaning of its output in a way that the existing keys cannot detect.
+
+The provider key applies to retained documents, parsed books, saved page counts and main text boundaries. The book fingerprint for reading progress and sync stays the same. A version never grants access or enables persistent caching for a provider that otherwise skips it.
+
+To control parsed-book storage, export `uint32_t kobalt_provider_disk_cache_v1(void)` with C linkage. Omit the export or return `KOBALT_DISK_CACHE_DEFAULT` for the default above. Return `KOBALT_DISK_CACHE_ENABLE` to allow storage or `KOBALT_DISK_CACHE_DISABLE` to skip reads and writes. Unknown values disable storage.
+
+Enable storage only if the file and cache version identify stable content and the provider permits parsed text to remain on disk. Disabling storage or losing access does not erase existing entries. Kobalt checks authorization on every Nickel opening and reads text through the current provider before it reuses a saved or retained document.
 
 The rendering policy is `rendering_version` in `cmake/cache-policy.cmake`, plus the names and contents of the bundled XML and packed hyphenation patterns.
 
@@ -35,7 +43,7 @@ The rendering policy is `rendering_version` in `cmake/cache-policy.cmake`, plus 
 - The optional `kobalt.body.font.urem256` property stores the size of the book's body text in 256ths of the default font, for Normalize body text size. Only a document opened with the rule on writes it. A cache without it measures the size once, which needs one extra style pass. Zero means that the part of the book in the cache has no body size.
 - The render context also includes the side allowance each paragraph can use for hanging punctuation and glyph overflow. Two columns with hanging punctuation have a larger allowance. A layout with a different allowance is laid out again.
 
-Parser format changes:
+EPUB parser format changes:
 
 | Format | Added |
 | --- | --- |
@@ -56,9 +64,12 @@ Parser format changes:
 | 24 | Leading image markers that omit body padding before a forced page break |
 | 25 | Separate EPUB head stylesheets in source order, with their media conditions |
 | 26 | Prose and paragraph markers inside chapter wrappers such as Vellum's `element-with-heading` |
-| 27 | A named document fragment for Markdown headings and saved source positions |
+
+Some builds stored EPUB format 26 under 27. Kobalt accepts indexed EPUB entries and saved page counts from both versions when the other keys match. Reserve 27 for those EPUBs. The next incompatible EPUB parser change ends support for that key.
 
 On opening an older parsed cache, Kobalt updates the optional Gutenberg page-note markers to version 2. Lists and block quotes can continue a labeled note. Source text, IDs and positions do not change.
+
+Markdown starts at format 1. It stores a named document fragment for headings and saved source positions. Only the current Markdown format is accepted.
 
 ## Word counts and chapters
 

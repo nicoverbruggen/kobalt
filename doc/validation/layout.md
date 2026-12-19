@@ -119,7 +119,13 @@ These checks do not measure river reduction or device reflow performance. Synthe
 
 ## Cache compatibility across engine updates
 
-Dependency and patch updates require a cache compatibility review. The parsed-book policy retains the beta 7 identity; explicit parser and engine-format versions reject incompatible records. A separate rendering version refreshes styles and pagination without rereading publication text. Hyphenation changes refresh layout through that rendering policy.
+Review the [cache keys](../storage/caches.md#compatibility-keys) when changing the engine or its dependencies. Check which stored result would differ from a fresh opening. Keep the keys when the results remain valid. A release number, dependency update or change to painting alone needs no bump.
+
+- If older entries lack optional data, use a safe default or derive the value from the parsed book when possible.
+- If only styles or pagination change, keep the parsed book. Check whether existing layout inputs already invalidate the affected pages before changing `rendering_version`.
+- Change only the affected parser's format when the old parsed book is unsafe to reuse. This also invalidates its saved page counts. Check both importers when a change affects shared preprocessing.
+
+For each proposed bump, record the failing case and the reason for its scope in the change. Test an upgrade from the previous build with an affected book and an unaffected book. Verify that stale results are rebuilt and compatible entries are reused. For an intentional parser incompatibility, test rejection separately. Use the compatibility probe below for EPUBs that should still load from disk. A same-build round trip alone cannot establish upgrade compatibility.
 
 Build `kobalt-document-cache-tests` against the previous and candidate sources with the same probe. Run the previous executable with `--write-compatibility <epub> <empty-output-directory>`, then the candidate with `--check-compatibility <epub> <same-output-directory>`, using Qt's minimal platform. The probe requires old-cache hits, compares every page and chapter with a fresh candidate parse, checks reading anchors and confirms the next unchanged opening does not rewrite the cache. It covers ordinary text, Bold Reading, variable optical sizes and vertical writing. Use an isolated directory, never a user's profile. The ordinary document-cache suite runs the same comparisons within one engine version.
 

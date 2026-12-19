@@ -27,6 +27,25 @@ struct KobaltBookMetadata
 
 typedef int KobaltBookMatch(const struct KobaltBookMetadata *book);
 
+// Optional export for either provider type: kobalt_provider_cache_version_v1.
+// Called once at registration. Omit it or return zero to share the input
+// format's cache. A positive version also keys cached results by provider ID.
+// This does not enable disk caching or change access checks.
+typedef uint32_t KobaltProviderCacheVersion(void);
+
+// Optional export: kobalt_provider_disk_cache_v1. Local providers default
+// to enabled. Native providers must explicitly allow storing parsed text.
+// Enabling the cache requires stable resources for the file and cache version.
+#define KOBALT_PROVIDER_DISK_CACHE_V1 1
+
+enum KobaltDiskCachePolicy {
+    KOBALT_DISK_CACHE_DEFAULT = 0,
+    KOBALT_DISK_CACHE_ENABLE = 1,
+    KOBALT_DISK_CACHE_DISABLE = 2
+};
+
+typedef uint32_t KobaltProviderDiskCache(void);
+
 // Borrowed for one authorized open. Strings are UTF-8. Only Nickel supplies
 // the native volume and optional opening context.
 struct KobaltBookRequest

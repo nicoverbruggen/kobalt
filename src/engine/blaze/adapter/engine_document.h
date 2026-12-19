@@ -474,6 +474,7 @@ private:
     bool setSearchBounds(const SearchBounds &bounds);
     struct SourceIndex;
     friend struct ReaderSourceIndexProbe;
+    friend struct DocumentCacheProbe;
     friend struct ReaderFootnoteProbe;
     friend struct ReaderFigureProbe;
     friend struct ReaderLocationProbe;
@@ -822,6 +823,8 @@ private:
     // with `policySheet_`: the page estimate asks for it on every turn.
     mutable QByteArray policySheet_, policyBase_, policy_;
     QByteArray documentCachePolicy() const;
+    int parserFormat() const;
+    quint32 parsedBookChecksum(int format) const;
     qint64 cacheBytes_ = 0;
     bool openedFromCache_ = false;
     bool bypassDocumentCache_ = false;

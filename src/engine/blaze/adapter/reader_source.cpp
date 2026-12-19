@@ -2809,7 +2809,10 @@ bool EngineDocument::turnInWindow(int delta)
         return false;
     // On the extra pages after the end of a slice, the next slice is due.
     // prepareAhead() usually did this already.
-    if (delta > 0 && pastSliceEnd() && !enterNextSlice())
+    if (delta > 0
+        && (pastSliceEnd()
+            || (slices() && !sliceCut_ && visiblePages_ > 0 && page() + 1 == visiblePages_))
+        && !enterNextSlice())
         return false;
     // The last page that has a layout stops where the layout stops, so it
     // is not a whole page while the slice continues. With one extra page
@@ -2830,8 +2833,7 @@ bool EngineDocument::turnInWindow(int delta)
             bool moved = false;
             if (direction > 0) {
                 if (slices() && sliceEnd_ < spineItemText()) {
-                    sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
-                    moved = layoutSlice(sliceEnd_, 0, 0, sliceEndTop_);
+                    moved = advanceSlice();
                 } else
                     moved = showNextUnit();
             } else if (slices() && sliceFirst_ > 0) {

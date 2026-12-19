@@ -1194,15 +1194,28 @@ void EngineDocument::cutSlice()
         }
     }
     sliceCut_ = false;
+#ifdef KOBLAZE_TEXT_LENGTHS
+    // A regular rhythm of paragraphs can put every page break inside a
+    // paragraph. Keep the first half of the layout, well before its short
+    // last page. This is a limit on visible pages, never a new slice start.
+    if (sliceFirst_ == 0 && columns_ == 1 && laidOut >= 8 && sliceExtra_ < 12
+        && !engine_->getDocument()->koblazeSliceHasFloats()
+        && !engine_->getPageList()->hasNonLinearFlows()) {
+        const int page = laidOut / 2;
+        const int before = textBefore(pageStart(page));
+        if (before > 0 && before < laidOutEnd) {
+            visiblePages_ = page;
+            sliceEnd_ = before;
+            sliceLookAheadHidden_ = true;
+        }
+    }
+#endif
 }
 
 bool EngineDocument::extendSlice()
 {
-    // Dense text with long paragraphs can have no page that starts a block.
-    // A slice that ends anywhere else leaves a short page, which the whole
-    // spine item does not have. Lay out more and look again, until such a
-    // page is found or the slice reaches the end of the spine item.
-    while (slices() && !sliceCut_ && sliceExtra_ < 12) {
+    // Extend immediately only when there are no safe pages to show.
+    while (slices() && !sliceCut_ && !visiblePages_ && sliceExtra_ < 12) {
         ++sliceExtra_;
         cache_.clear();
         relayout();
@@ -1262,14 +1275,33 @@ bool EngineDocument::layoutSlice(int first, int forcedEnd, int extra, int top)
     return true;
 }
 
+bool EngineDocument::advanceSlice()
+{
+    // A page inside a paragraph cannot start an independent layout.
+    // Grow from the same origin so that line and page breaks stay put.
+    if (!sliceCut_ && visiblePages_) {
+        // Blaze lays out whole paragraphs. Two successive limits can land
+        // in the same one, leaving the same pages visible.
+        const int previous = visiblePages_;
+        do {
+            if (!layoutSlice(sliceFirst_, 0, sliceExtra_ + 1, sliceTop_))
+                return false;
+        } while (!sliceCut_ && visiblePages_ > 0 && visiblePages_ <= previous);
+        return true;
+    }
+    sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
+    return layoutSlice(sliceEnd_, 0, 0, sliceEndTop_);
+}
+
 bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
 {
-    if (!pastSliceEnd())
+    const bool grow = slices() && !sliceCut_ && visiblePages_ > 0;
+    if (grow ? page() + 2 < visiblePages_ : !pastSliceEnd())
         return false;
     // The next slice starts with the page at visiblePages_, so the pages
     // after it keep their order.
     const int shown = page();
-    const int ahead = shown - visiblePages_;
+    const int ahead = grow ? shown : shown - visiblePages_;
 #if defined(KOBLAZE_SAVED_LAYOUT) && defined(KOBLAZE_CANCEL_CHECK)
     // The reader still has pages of this slice to turn to. When other work
     // waits, the layout of the next slice stops and this slice comes back.
@@ -1286,14 +1318,13 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
         const auto damage = damage_;
         const auto sourceIndex = sourceIndex_;
         const auto searchText = searchText_;
-        sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
         bool done = false;
         {
             const StopCheck check(current);
             sliceInterrupt_ = [&current] {
                 return stopRequested(const_cast<void *>(static_cast<const void *>(&current)));
             };
-            done = layoutSlice(sliceEnd_, 0, 0, sliceEndTop_);
+            done = advanceSlice();
             sliceInterrupt_ = nullptr;
         }
         if (done) {
@@ -1331,8 +1362,7 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
 #else
     Q_UNUSED(current);
 #endif
-    sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
-    if (!layoutSlice(sliceEnd_, 0, 0, sliceEndTop_))
+    if (!advanceSlice())
         return false;
     return go(qBound(0, ahead, qMax(0, pages() - 1)));
 }
@@ -1398,8 +1428,7 @@ bool EngineDocument::showSliceAt(int before)
         && !layoutSlice(start.first, start.forcedEnd, start.extra, start.top))
         return false;
     while (before >= sliceEnd_ && sliceEnd_ < spineItemText()) {
-        sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
-        if (!layoutSlice(sliceEnd_, 0, 0, sliceEndTop_))
+        if (!advanceSlice())
             return false;
     }
     return true;

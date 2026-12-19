@@ -2579,7 +2579,8 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             // part finds again.
             if (document->slices()) {
                 const int before = document->textBefore(hit.start);
-                if (before < document->sliceFirst_
+                // A growing slice still contains the text already searched.
+                if (before < qMax(cursor.slice, document->sliceFirst_)
                     || (before >= document->sliceEnd_
                         && document->sliceEnd_ < document->spineItemText()))
                     continue;

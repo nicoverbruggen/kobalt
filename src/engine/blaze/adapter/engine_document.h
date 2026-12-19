@@ -554,6 +554,7 @@ private:
     std::function<bool()> sliceInterrupt_;
     // Finds the end of the slice after a layout.
     void cutSlice();
+    bool advanceSlice();
     // True when the page starts with the first text of a block.
     bool pageStartsBlock(int page, int *before) const;
     // How far below the top of the page its first text starts, or -1.

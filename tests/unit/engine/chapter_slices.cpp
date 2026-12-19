@@ -109,6 +109,52 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
 #if __has_include(<koblaze.h>)
     {
+        // Both of the first two layout limits fall inside the same long
+        // paragraph. Turning without time to prepare must still advance.
+        const auto paragraph = QByteArray("<p>") + QByteArray("word ").repeated(740) + "</p>";
+        requireWholeBookPages(styledBook("", paragraph.repeated(3)), 1,
+                              "A turn while growing the same paragraph went back to page one",
+                              { 420, 540 }, 1, { { "font_pixels", 38 } });
+    }
+    {
+        // With this page height each new page starts partway through a paragraph.
+        QByteArray body = "<h1>Chapter One</h1>";
+        for (int i = 0; i < 800; ++i)
+            body += "<p>Paragraph " + QByteArray::number(i)
+                    + ". On a clear afternoon the light spilled through the windows and across "
+                      "the book on the table.</p>";
+        const auto files = styledBook("", body);
+        const QSize viewport(1072, 1352);
+        const QJsonObject options{ { "font_pixels", 46 },          { "line_spacing", 150 },
+                                   { "margin_pixels", 48 },        { "top_margin_pixels", 21 },
+                                   { "bottom_margin_pixels", 21 }, { "font_face", "Libron" } };
+        EngineDocument model(test::readerFonts());
+        open(model, files, viewport, 1, options);
+        const int total = model.pages();
+        const auto late = model.pageStart(total - 2);
+        model.setChapterSlices(25);
+        require(model.showSpineItems(0, 0) && model.go(0), "Cannot open the long chapter");
+        const int initial = model.pages();
+        require(initial > 1 && initial < total / 2, "Opening laid out the entire long chapter");
+        const auto first = pageRecord(model);
+        SearchBatch batch;
+        int hits = 0;
+        do {
+            batch = model.searchText("Paragraph", batch.cursor, 100, SearchScope::Book, {}, false);
+            hits += batch.hits.size();
+        } while (!batch.done && hits <= 800);
+        require(hits == 800 && batch.done, "Growing a slice skipped or repeated search results");
+        require(model.go(initial - 1), "Cannot reach last complete page");
+        const auto previous = pageRecord(model);
+        require(model.turnInWindow(1) && model.turnInWindow(-1) && pageRecord(model) == previous,
+                "Growing a slice changed the previous page");
+        require(model.goTo(late) && model.pageStart(model.page()) == late,
+                "A saved position beyond the initial layout was lost");
+        require(model.go(0) && pageRecord(model) == first, "Growing a slice changed page one");
+        requireWholeBookPages(files, 25, "Growing a slice changed the chapter", viewport, 1,
+                              options);
+    }
+    {
         const auto files = styledBook(
                 "p { margin:0; text-indent:0 } .float { float:left; width:6em; height:5em }",
                 "<p class='float'>Sidebar</p><p>Passage beside the note.</p>");

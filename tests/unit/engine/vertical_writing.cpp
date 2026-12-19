@@ -12,6 +12,7 @@
 #include "engine/blaze/extensions/vertical/lvtextfm_vert_diag.h"
 
 #include "engine/blaze/adapter/column_view.h"
+#include "engine/blaze/extensions/vertical/vertical_origins.h"
 
 namespace kobalt {
 struct ReaderFootnoteProbe
@@ -32,6 +33,42 @@ static QRect ink(const QImage &image)
                 box = box.united(QRect(x, y, 1, 1));
         }
     return box;
+}
+
+static void checkVerticalOrigins()
+{
+    auto *parent = hb_font_create(hb_face_get_empty());
+    auto *funcs = hb_font_funcs_create();
+    int calls = 0;
+    hb_font_funcs_set_glyph_v_origin_func(
+            funcs,
+            [](hb_font_t *font, void *data, hb_codepoint_t glyph, hb_position_t *x,
+               hb_position_t *y, void *) -> hb_bool_t {
+                ++*static_cast<int *>(data);
+                hb_font_get_scale(font, x, y);
+                *x += int(glyph);
+                return true;
+            },
+            nullptr, nullptr);
+    hb_font_set_funcs(parent, funcs, &calls, nullptr);
+    hb_font_funcs_destroy(funcs);
+    blaze::VerticalOrigins origins;
+    const auto check = [&](unsigned glyph, int expectedCalls, int size) {
+        hb_position_t x = 0, y = 0;
+        require(hb_font_get_glyph_v_origin(origins.font(parent), glyph, &x, &y)
+                        && x == size + int(glyph) && y == -size && calls == expectedCalls,
+                "A vertical origin was reused for a different glyph or font size");
+    };
+    hb_font_set_scale(parent, 64, -64);
+    check(7, 1, 64);
+    check(7, 1, 64);
+    check(7 + blaze::VerticalOrigins::capacity, 2, 64);
+    check(7, 3, 64);
+    hb_font_set_scale(parent, 96, -96);
+    check(7, 4, 96);
+    origins.clear();
+    check(7, 5, 96);
+    hb_font_destroy(parent);
 }
 
 static void checkNominalFallback()
@@ -95,6 +132,29 @@ static void checkNominalFallback()
                 compare(first, 1);
         }
     }
+    // The vertical origin cache belongs to one size and one hinting mode.
+    // Compare with ordinary shaping after warming and replacing the font.
+    for (int px : { 32, 16 }) {
+        auto face = fontMan->GetNominalFallbackFont(px, 400, false, serif);
+        const auto originalMode = face->getHintingMode();
+        const unsigned hints =
+                LFNT_HINT_DIRECTION_KNOWN | LFNT_HINT_IS_VERTICAL | LFNT_HINT_DIRECTION_IS_TTB;
+        for (auto mode : { HINTING_MODE_DISABLED, HINTING_MODE_AUTOHINT, originalMode }) {
+            face->setHintingMode(mode);
+            for (const auto *run : { U"日本語", U"がッー", U"「文」", U"日本語" }) {
+                lUInt16 widths[3]{}, reference[3]{};
+                lUInt8 flags[3]{}, referenceFlags[3]{};
+                const int fit = face->measureText(run, 3, reference, referenceFlags, 512, U'?',
+                                                  nullptr, 0, true, hints);
+                const int actual = face->measureText(run, 3, widths, flags, 512, U'?', nullptr, 0,
+                                                     false, hints);
+                require(fit == 3 && actual == fit && std::equal(widths, widths + 3, reference)
+                                && std::equal(flags, flags + 3, referenceFlags),
+                        "Cached vertical origins changed the glyph measurements");
+            }
+        }
+        face->clearCache();
+    }
     require(fontMan->SetFallbackFontFaces(japanese + "|" + serif), "Cannot reorder fallback fonts");
     check(32, 700, true, lString8(), japanese);
     check(32, 700, true, japanese, serif);
@@ -109,6 +169,7 @@ static void checkNominalFallback()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkVerticalOrigins();
     // A rotated run may draw wider than it measured. Growth must preserve
     // every row and leave overflow spacing empty, including repeated growth.
     int width = 57;

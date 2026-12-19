@@ -204,6 +204,18 @@ The formatter checks the distance between words from different text nodes. It sc
 
 **Upstream:** present upstream. Both row scans in the pinned header stop only when the current row sets a new extremum.
 
+### Vertical glyph origins
+
+**Summary:** Blaze keeps up to 2,048 vertical glyph origins per large vertical font during measurement.
+
+HarfBuzz asks FreeType to load a glyph on a vertical origin cache miss. Frequent Japanese characters compete for the same entries. A HarfBuzz sub-font caches the exact origin from its parent and delegates the other metrics to that parent. It checks the glyph number on each lookup. A different parent, a new font serial or a font cache clear discards the table.
+
+The table takes 24 KiB and is allocated only when measuring top-to-bottom runs with a font that has vertical metrics and at least 2,048 glyphs. Fonts with variation coordinates or synthetic HarfBuzz styling use the original path.
+
+**Code:** [vertical_origins.h](extensions/vertical/vertical_origins.h) and `measureText` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
+
+**Upstream:** not upstream. Upstream has no vertical writing support.
+
 ### Reuse short right-to-left shaping runs
 
 **Summary:** a font face reuses HarfBuzz results for complete right-to-left runs of two to eight characters.

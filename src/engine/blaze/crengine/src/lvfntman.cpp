@@ -80,6 +80,7 @@
 #include <hb.h>
 #include <hb-ft.h>
 #include "../../extensions/word_cache.h"
+#include "../../extensions/vertical/vertical_origins.h"
 #include <hb-ot.h>
 #include <unordered_map>
 #include <cstdlib>
@@ -1768,6 +1769,7 @@ protected:
     LVFontVariations _variations; // variable font axis values applied to this instance
 #if USE_HARFBUZZ==1
     hb_font_t* _hb_font;
+    blaze::VerticalOrigins _verticalOrigins;
     // Blaze: a face without kana, basic Han or their presentation forms can
     // pass a whole run to the next fallback. Never share the check across maps.
     FT_CharMap _checkedCharmap = nullptr;
@@ -2131,6 +2133,7 @@ public:
         _vert_metrics_cache.clear();  // fork-only
         _vert_body_metrics_cache.clear();
         #if USE_HARFBUZZ==1
+        _verticalOrigins.clear();
         _checkedCharmap = nullptr;
         _singleGlyphs.clear();
         _shortRtlShapes.clear();
@@ -3483,6 +3486,10 @@ public:
             else if ( runLength >= 2 && runLength <= ShortRtlShape::capacity
                       && hb_buffer_get_direction(_hb_buffer) == HB_DIRECTION_RTL )
                 shapeShortRtlRun(runLength);
+            // Blaze: cache vertical origins only for large fonts with vertical metrics.
+            else if ( is_vertical_hb && !allow_hyphenation && hb_buffer_get_direction(_hb_buffer) == HB_DIRECTION_TTB
+                      && _face->num_glyphs >= blaze::VerticalOrigins::capacity && FT_HAS_VERTICAL(_face) )
+                hb_shape(_verticalOrigins.font(_hb_font), _hb_buffer, _hb_features.ptr(), (unsigned int)_hb_features.length());
             else
                 koblazeShapeRun( !is_vertical_hb && hb_buffer_get_direction(_hb_buffer) == HB_DIRECTION_LTR );
 

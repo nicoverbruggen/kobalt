@@ -105,6 +105,9 @@ void DesktopTests::mainTextBoundaries()
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QTRY_VERIFY(fixture.state().contains("main_page_label"));
     const bool nested = filename.startsWith("nested");
+    // The opening frame can arrive before the background word count.
+    QTRY_VERIFY_WITH_TIMEOUT(
+            fixture.state().value("word_counts").toObject().value("main_words").toInt() > 0, 10000);
     const auto initial = fixture.state();
     const auto words = initial.value("word_counts").toObject();
     QCOMPARE(words.value("main_words").toInt(), nested ? words.value("total_words").toInt() : 3152);
@@ -163,8 +166,10 @@ void DesktopTests::mainTextBoundaries()
         QVERIFY(fixture.press("navigationStats"));
         QTRY_VERIFY(fixture.visible("chapterGraph"));
         QCOMPARE(fixture.visible("graphWordScope"), expected);
-        const auto counts = fixture.state().value("word_counts").toObject();
-        const int count = counts.value(expected ? "main_words" : "total_words").toInt();
+        const auto key = expected ? "main_words" : "total_words";
+        QTRY_VERIFY_WITH_TIMEOUT(
+                fixture.state().value("word_counts").toObject().value(key).toInt() > 0, 10000);
+        const int count = fixture.state().value("word_counts").toObject().value(key).toInt();
         QTRY_COMPARE(labelText(fixture, "graphBookWords"),
                      strings::get(expected ? "stats.main_words" : "stats.volume_words")
                              .arg(strings::get("stats.words").arg(strings::count(count))));
@@ -184,7 +189,7 @@ void DesktopTests::mainTextBoundaries()
     QTRY_VERIFY(fixture.state().value("main_first_page").toInt() > 0);
     QTRY_VERIFY(fixture.widget(middle)->accessibleName().contains(
             strings::get("chapter_contents.both")));
-    QCOMPARE(fixture.state().value("word_counts").toObject().value("main_words").toInt(), 2702);
+    QTRY_COMPARE(fixture.state().value("word_counts").toObject().value("main_words").toInt(), 2702);
     const auto relative = fixture.state();
     QVERIFY(relative.value("main_last_page").toInt() > relative.value("main_first_page").toInt());
     QVERIFY(relative.value("main_last_page").toInt() < relative.value("pages").toInt() - 1);

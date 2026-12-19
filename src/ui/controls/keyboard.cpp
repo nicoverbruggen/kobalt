@@ -205,7 +205,7 @@ public:
             symbolPage = enabled;
             render();
         });
-        auto *space = new ActionButton(strings::get("keyboard.space"), panel);
+        space = new ActionButton(strings::get("keyboard.space"), panel);
         erase = new ActionButton(panel);
         done = new ActionButton(strings::get("keyboard.done"), panel);
         for (const auto &item :
@@ -502,6 +502,7 @@ private:
     ShiftButton *shift = nullptr;
     ActionButton *erase = nullptr;
     ActionButton *symbols = nullptr;
+    ActionButton *space = nullptr;
     QHBoxLayout *lastRow = nullptr;
     enum class Case { Lower, Once, Locked };
     Case caseMode = Case::Lower;
@@ -558,8 +559,9 @@ private:
                                         / rowCount);
         shift->setFixedWidth(width * 3 / 2);
         erase->setFixedWidth(width * 3 / 2);
-        shift->setFixedHeight(height);
-        erase->setFixedHeight(height);
+        // The fifth row on the symbols page must fit inside the same panel as letters.
+        for (auto *key : std::array<ActionButton *, 5>{ shift, symbols, space, erase, done.data() })
+            key->setFixedHeight(height);
         // Style the keys before showing their row. Showing polishes them, and
         // a style sheet on a polished widget polishes it again.
         for (int row = 0; row < rows.size(); ++row) {

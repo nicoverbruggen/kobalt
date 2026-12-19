@@ -159,6 +159,8 @@ void ReaderUiTests::widgetKeyboardEntry()
     // The full width of every symbol row must accept taps, including after a resize.
     const auto checkSymbolRows = [&] {
         QCoreApplication::processEvents();
+        for (auto *key : { symbols, space, submit })
+            QVERIFY2(panel->rect().contains(key->geometry()), qPrintable(key->objectName()));
         auto *punctuation = panel->findChild<QPushButton *>("widgetKey3_0");
         QVERIFY(punctuation && punctuation->isVisible());
         for (int row = 0; row < 4; ++row) {
@@ -221,11 +223,13 @@ void ReaderUiTests::widgetKeyboardEntry()
     QTest::mouseClick(&editor, Qt::LeftButton);
     QVERIFY(panel->isVisible());
     QVERIFY(keyboard->show());
-    host.resize(800, 600);
-    keyboard->place();
-    checkSymbolRows();
-    QVERIFY(host.rect().contains(panel->geometry()));
-    QCOMPARE(kobalt::platform::keyboardBounds(&host), panel->geometry());
+    for (const auto size : { QSize(1576, 788), QSize(1480, 720), QSize(800, 600) }) {
+        host.resize(size);
+        keyboard->place();
+        checkSymbolRows();
+        QVERIFY(host.rect().contains(panel->geometry()));
+        QCOMPARE(kobalt::platform::keyboardBounds(&host), panel->geometry());
+    }
     host.hide();
     QVERIFY(kobalt::platform::keyboardBounds(&host).isEmpty());
     QVERIFY(kobalt::platform::keyboardEditorBounds(&host).isEmpty());

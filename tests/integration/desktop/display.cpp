@@ -165,10 +165,11 @@ void DesktopTests::bookmarkRibbonSafeArea()
     auto *reader = fixture.window.readerWindow();
     QVERIFY(page && reader);
     QVERIFY(page->y() > 0);
+    QVERIFY(!page->bookmarked);
     for (bool marked : { true, false }) {
-        page->bookmarked = marked;
-        page->refreshContent();
-        QCoreApplication::processEvents();
+        // A refresh restores the ribbon from the session's bookmarks.
+        QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+        QTRY_COMPARE(page->bookmarked, marked);
         const auto image = reader->grab().toImage();
         const auto ribbon = page->ribbonRect().translated(page->pos());
         const auto paper = page->palette().color(QPalette::Window);

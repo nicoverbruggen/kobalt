@@ -587,6 +587,7 @@ public:
     kerning_mode_t m_kerning_mode;
     bool m_allow_strut_confining;
     bool m_has_multiple_scripts;
+    bool m_simple_paragraph;
     int  m_usable_left_overflow;
     int  m_usable_right_overflow;
     bool m_hanging_punctuation;
@@ -1367,10 +1368,45 @@ public:
         #endif
     }
 
+#if USE_LIBUNIBREAK == 1
+    // Blaze: a single Latin fragment with isolated spaces needs no per-character
+    // bidi, CJK or control flags. Leave all break decisions to libunibreak.
+    bool copySimpleParagraph( src_text_fragment_t * src, int len, const lUInt8 * breaks )
+    {
+        if ( len < 16 || (src->flags & (LTEXT_FLAG_NOWRAP | LTEXT_FLAG_PREFORMATTED | LTEXT_LOCKED_SPACING)) )
+            return false;
+        // The first visible character must establish has_non_space.
+        if ( m_text[m_text[0] == ' ' ? 1 : 0] == UNICODE_NO_BREAK_SPACE )
+            return false;
+        // Separate scans let the compiler check several characters at once.
+        bool special = false;
+        for ( int j = 0; j < len; ++j ) {
+            lChar32 c = m_text[j];
+            special |= !((c >= ' ' && c <= '~') || (c >= 0xA0 && c <= 0x24F)
+                         || (c >= 0x2010 && c <= 0x201D));
+        }
+        for ( int j = 1; j < len; ++j )
+            special |= m_text[j-1] == ' ' && m_text[j] == ' ';
+        if ( special )
+            return false;
+
+        for ( int j = 0; j < len; ++j ) {
+            m_srcs[j] = src;
+            m_charindex[j] = j;
+        }
+        if ( m_text[0] == ' ' )
+            m_flags[0] = LCHAR_IS_COLLAPSED_SPACE;
+        for ( int j = 1; j < len; ++j )
+            m_flags[j-1] |= breaks[j] == LINEBREAK_ALLOWBREAK ? LCHAR_ALLOW_WRAP_AFTER : 0;
+        return true;
+    }
+#endif
+
     /// copy text of current paragraph to buffers
     void copyText( int start, int end )
     {
         // We might disable/tweak some kerning-like behaviour depending on this setting
+        m_simple_paragraph = false;
         m_kerning_mode = fontMan->GetKerningMode();
 
         #if (USE_LIBUNIBREAK==1)
@@ -1701,6 +1737,16 @@ public:
                 // processing) or flag (in m_flags for the time of paragraph processing,
                 // in word->flags if needed later for drawing).
 
+#if USE_LIBUNIBREAK == 1
+                // Only a paragraph with one source fragment has a break table.
+                if ( breaks && copySimpleParagraph(src, len, breaks) ) {
+                    m_simple_paragraph = true;
+                    pos = len;
+                    last_non_space_pos = len - 1 - (m_text[len-1] == ' ');
+                    has_non_space = true;
+                    break;
+                }
+#endif
                 bool preformatted = (src->flags & LTEXT_FLAG_PREFORMATTED);
                 for ( int k=0; k<len; k++ ) {
                     lChar32 c = m_text[pos];
@@ -2241,7 +2287,11 @@ public:
 #if USE_HARFBUZZ == 1
             // Blaze: printable ASCII continues a Latin run in the same text
             // fragment. There are no tabs, script changes or ignored controls.
-            if ( prevScript == HB_SCRIPT_LATIN && !m_has_bidi && lastSrc
+            // The one fragment has only Latin and Common characters, no
+            // controls and no internal segment boundaries.
+            if ( m_simple_paragraph && !m_has_bidi && i > start )
+                i = std::min(m_length, start + MAX_TEXT_CHUNK_SIZE);
+            else if ( prevScript == HB_SCRIPT_LATIN && !m_has_bidi && lastSrc
                     && !(lastSrc->flags & LTEXT_SRC_IS_OBJECT) && i > start ) {
                 const int limit = std::min(m_length, start + MAX_TEXT_CHUNK_SIZE);
                 while ( i < limit && m_srcs[i] == lastSrc && m_text[i] >= ' ' && m_text[i] <= '~'

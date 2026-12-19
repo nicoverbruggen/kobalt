@@ -1,6 +1,8 @@
 #include "reader_inputs.h"
 #include "support/qt_compat.h"
 #include "engine/blaze/adapter/engine_document.h"
+#include <lvfntman.h>
+#include <lvtextfm.h>
 #include <lvtinydom.h>
 #include <textlang.h>
 #include <QDir>
@@ -14,6 +16,47 @@ struct Layout
     QImage image;
     QRect iterationMark;
 };
+
+// With no node the formatter must compute each break in the general loop.
+// Compare that path with the same text and the document's break table.
+static void checkParagraphCopy()
+{
+    auto font = fontMan->GetFont(28, 400, false, css_ff_serif, lString8("Libron"));
+    require(!font.isNull(), "Missing paragraph font");
+    auto *language = TextLangMan::getTextLangCfg(lString32(U"en"), true);
+    ldomDocument document;
+    for (const auto *text :
+         { U" One two three four five six seven eight nine ",
+           U"“Café”—one\u00a0two, three‑four and five.", U" One  two three   four five six seven ",
+           U" Long words with a\u2060joiner and 日本語 " }) {
+        auto *node = document.getRootNode()->insertChildText(lString32(text));
+        for (bool light : { false, true }) {
+            LFormattedText plain, reference;
+            for (auto *block : { &plain, &reference }) {
+                if (light)
+                    block->requestLightFormatting();
+                block->setStrut(font->getHeight(), font->getBaseline());
+                block->AddSourceLine(text, 0, 0, 0, font.get(), language, LTEXT_ALIGN_WIDTH, 42, 0,
+                                     0, block == &plain ? node : nullptr);
+                block->Format(148, 640);
+            }
+            require(plain.GetLineCount() > 1 && plain.GetLineCount() == reference.GetLineCount(),
+                    "Paragraph copy changed line count");
+            for (int i = 0; i < plain.GetLineCount(); ++i) {
+                const auto *a = plain.GetLineInfo(i), *b = reference.GetLineInfo(i);
+                require(a->width == b->width && a->height == b->height && a->x == b->x
+                                && a->y == b->y && a->word_count == b->word_count,
+                        "Paragraph copy changed line geometry");
+                for (int j = 0; j < a->word_count; ++j) {
+                    const auto &x = a->words[j], &y = b->words[j];
+                    require(x.t.start == y.t.start && x.t.len == y.t.len && x.flags == y.flags
+                                    && x.x == y.x && x.width == y.width,
+                            "Paragraph copy changed a word or its source range");
+                }
+            }
+        }
+    }
+}
 
 static void checkParagraphBreaks()
 {
@@ -194,6 +237,7 @@ static Layout render(const QByteArray &mode)
     if (mode == "strict") {
         checkReflowReusesBreaks();
         checkParagraphBreaks();
+        checkParagraphCopy();
     }
     QVector<kobalt::SearchHit> hits;
     for (int page = 0; page < model.pages(); ++page)

@@ -246,6 +246,16 @@ The document keeps the break decisions of recent paragraphs, keyed by text, lang
 
 **Upstream:** present upstream.
 
+### Copy a plain paragraph in batches
+
+**Summary:** Blaze fills the source indices and wrap flags of a single Latin text fragment in separate loops.
+
+The formatter checks the character ranges and spaces before it uses the paragraph's break table. It collapses a leading or trailing space and keeps the original character offsets. Measurement can skip the search for script and font changes in that fragment. Multiple spaces, special spacing, controls and other scripts still use the general loop.
+
+**Code:** `copySimpleParagraph` and `measureText` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+
+**Upstream:** not compared.
+
 ### Breaks between ASCII letters and spaces
 
 **Summary:** after language and CSS substitutions, Blaze handles a common transition in libunibreak 7.0 directly.

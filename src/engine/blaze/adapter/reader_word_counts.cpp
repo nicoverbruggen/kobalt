@@ -177,6 +177,17 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
         return !current || current();
     };
 
+    unsigned characters = 0;
+    const auto append = [&](char32_t c) {
+        if (++characters % chunkCharacters == 0 && !checkpoint())
+            return false;
+        if (c == ' ')
+            counter.boundary();
+        else
+            counter.append(c);
+        return true;
+    };
+
     struct Frame
     {
         ldomNode *node;
@@ -186,7 +197,6 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
 
     std::vector<Frame> stack{ { document->getRootNode() } };
     unsigned nodes = 0;
-    unsigned characters = 0;
     while (!stack.empty() && (countToEnd || order < requested)) {
         if (++nodes % 128 == 0 && !checkpoint()) {
             return -1;
@@ -204,14 +214,22 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
             }
             const auto found = events.constFind(node);
             if (node->isText()) {
-                const auto text = node->getText();
+                const auto bytes = node->getText8();
+                const char *rest = bytes.c_str();
+                // Chapter anchors use character offsets. Keep those nodes
+                // intact. Elsewhere only the non-ASCII suffix needs decoding.
+                if (found == events.cend()) {
+                    while (*rest && static_cast<unsigned char>(*rest) < 128) {
+                        if (!append(*rest++))
+                            return -1;
+                    }
+                }
+                const auto text = Utf8ToUnicode(rest);
                 int offset = 0;
                 const auto scan = [&](int end) {
                     for (; offset < end; ++offset) {
-                        if (++characters % chunkCharacters == 0 && !checkpoint()) {
+                        if (!append(text[offset]))
                             return false;
-                        }
-                        counter.append(text[offset]);
                     }
                     return true;
                 };

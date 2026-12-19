@@ -2,6 +2,7 @@
 
 #include "check.h"
 #include "reader_inputs.h"
+#include "epub_fixture.h"
 #include "support/qt_compat.h"
 
 #include <QCryptographicHash>
@@ -95,6 +96,22 @@ int main(int argc, char **argv)
         require(prepared.cached, "Hybrid handoff discarded its prepared word counts");
         check(prepared);
     }
+    // The UTF-8 suffix can continue the word that began in the ASCII prefix,
+    // including across an inline node boundary.
+    const auto mixed = kobalt::test::epub(
+            { { "text.xhtml",
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><title>Words</title>"
+                "</head><body><p>caf\u00e9 co-\u00f6p don\u2019t "
+                "re<em>ad</em>er can'<span>t</span> "
+                "abc\u0301d abc\u65e5\u672c 123</p></body></html>" } },
+            { "Mixed words", "en" });
+    kobalt::EngineDocument mixedModel(kobalt::test::readerFonts());
+    require(mixedModel.openResources(kobalt::test::memoryResources(mixed),
+                                     kobalt::test::resourceSizes(mixed), QSize(600, 800), whole,
+                                     &error),
+            qPrintable(error));
+    require(mixedModel.wordCounts().total == 10, "A UTF-8 suffix split or joined a word");
+
     QFile longFile(QString::fromLocal8Bit(argv[2]));
     require(longFile.open(QIODevice::ReadOnly), "Cannot open cancellation fixture");
     const auto longBytes = longFile.readAll();

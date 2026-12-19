@@ -127,6 +127,25 @@ void checkPageScrubber(QApplication &app)
                 "The replacement reply completes the reversed strip");
     }
     {
+        // Map buttons commit a single change without waiting for more input.
+        kobalt::ui::PageScrubber scrubber(nullptr);
+        scrubber.resize(800, 1200);
+        scrubber.setBook(90, 240, {}, { 600, 900 });
+        scrubber.show();
+        QVector<int> requests;
+        scrubber.previewRequested = [&](int page, QSize) { requests.append(page); };
+        scrubber.showCurrentPage();
+        for (const auto *name : { "scrubberOverviewToggle", "scrubberZoomIn", "scrubberZoomOut",
+                                  "scrubberOverviewToggle" }) {
+            requests.clear();
+            auto *button = scrubber.findChild<QPushButton *>(name);
+            require(button && button->isVisible() && button->isEnabled(),
+                    "Missing book map button");
+            button->click();
+            require(requests == QVector<int>{ 90 }, "Map button delayed the preview request");
+        }
+    }
+    {
         // A chapter beyond the page range previews the last page only once.
         kobalt::ui::PageScrubber scrubber(nullptr);
         scrubber.setChapterJumps(true);

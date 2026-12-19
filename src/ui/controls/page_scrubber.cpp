@@ -213,8 +213,7 @@ PageScrubber::PageScrubber(QWidget *parent)
         arrange();
         if (selecting()) {
             clearPreview();
-            setProperty("preview_ready", false);
-            renderTimer.start();
+            requestPreview();
         }
     });
     barRule = new Panel(this, Qt::TopEdge);
@@ -430,8 +429,7 @@ void PageScrubber::zoom(int direction)
     arrange();
     if (selecting()) {
         clearPreview();
-        setProperty("preview_ready", false);
-        renderTimer.start();
+        requestPreview();
     }
 }
 

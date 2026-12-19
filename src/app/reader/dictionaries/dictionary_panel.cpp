@@ -785,9 +785,12 @@ void DictionaryPanel::redrawChoices(bool atCurrent)
     const int usable =
             qMax(int(metrics::list::headerHeight) + rowHeight, available - chrome::actionHeight);
     const auto heading = [this](const DictionaryChoice &choice) {
+        // The download manager also treats user-supplied StarDict files as fallbacks.
+        if (choice.fallback && !dictionaryIds::has(choice.id, dictionaryIds::folder))
+            return strings::get("dictionary_panel.built_in");
         if (language.isEmpty() || QLocale(language).language() == QLocale::C)
             return strings::get("dictionaries.section_installed");
-        if (!choice.fallback && !choice.language.isEmpty() && choice.language != language)
+        if (!choice.language.isEmpty() && choice.language != language)
             return strings::get("dictionaries.installed_other");
         return strings::get("dictionary_panel.for_language")
                 .arg(DictionaryManager::languageName(language));

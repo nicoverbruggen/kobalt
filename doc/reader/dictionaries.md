@@ -50,7 +50,8 @@
   - The dictionary's name wraps or shortens before the lookup word does. The action is available even when no definition was found. Selecting a result and Return to original position use the normal book-search controls.
 
 - The lookup selector uses the same dictionary names and order. Tap the language icon with the down arrow in the header to open the choices. The button reserves space for the icon and arrow and keeps the same width for every dictionary and language.
-- The list shows the dictionary names and marks the current choice. Its list overlays the definition without changing the definition layout or page count. The definition pager is hidden while the list is open, so only the selector pager is visible.
+- The list marks the current dictionary. **Built-in** groups the dictionaries from the device's reader, including custom Kobo dictionaries. The book's language does not affect this heading. Kobalt lists StarDict dictionaries separately.
+  - The list overlays the definition without changing its layout or page count. The definition pager is hidden while the list is open, so only the selector pager is visible.
 - Kobo entries with multiple parts of speech retain separate headings and definition lists. Lookup first uses an installed dictionary for the book's language, with monolingual dictionaries first, then platform dictionaries, then installed dictionaries for other languages.
 - The dictionary chooser uses compact rows in two columns with a vertical divider when the screen is wide enough.
   - Narrow screens keep one column. Language headings span both columns, and the chooser opens at the selected dictionary. Choosing another dictionary applies to that book. The choice is saved with the book and restored on reopening.

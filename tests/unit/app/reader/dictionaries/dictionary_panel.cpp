@@ -2,6 +2,7 @@
 #include "ui/controls/icons.h"
 #include "ui/controls/text.h"
 #include "ui/controls/options/radio_list.h"
+#include "ui/controls/rows/list_header.h"
 #include "ui/dialogs/popup_card.h"
 #include "ui/dialogs/action_menu.h"
 #include "ui/style/theme.h"
@@ -106,6 +107,39 @@ void checkDictionaryPanel(QApplication &app, QWidget &reader)
         if (qEnvironmentVariableIsSet("KOBALT_DICTIONARY_CONTROLS_CAPTURE"))
             panel.grab().save(qEnvironmentVariable("KOBALT_DICTIONARY_CONTROLS_CAPTURE")
                               + "/icon-selector.png");
+    }
+    // The device's dictionaries share a section regardless of the book or selection.
+    {
+        kobalt::DictionaryPanel panel(&reader);
+        panel.setChoices({ { "en", "English", "en", true },
+                           { "fr", "French", "fr", true },
+                           { "folder:en", "English StarDict", "en", true } });
+        kobalt::DictionaryResult entry;
+        entry.received = true;
+        entry.dictionaryId = "fr";
+        entry.dictionary = "French";
+        entry.html = "<p>A definition.</p>";
+        auto *selector = panel.findChild<QPushButton *>("dictionarySelect");
+        auto *choices = panel.findChild<QWidget *>("dictionaryChoices");
+        for (const auto &language : { QStringLiteral("en"), QString() }) {
+            panel.setLanguage(language);
+            panel.open("word", entry, QRect(100, 100, 40, 40));
+            selector->click();
+            QStringList headings;
+            for (auto *child : choices->children()) {
+                auto *header = dynamic_cast<kobalt::ui::ListHeader *>(child);
+                if (header && header->isVisible())
+                    headings.append(header->leftLabel()->text());
+            }
+            const QStringList expected{ "Built-in",
+                                        language.isEmpty() ? "Installed" : "For English" };
+            require(headings == expected,
+                    "Native dictionaries must have their own heading above the StarDict section");
+            auto *french = choices->findChild<QPushButton *>("dictionaryChoice1");
+            require(french && french->isChecked(),
+                    "The selected French dictionary must keep its check mark");
+            selector->click();
+        }
     }
     kobalt::DictionaryPanel dictionary(&reader);
     QVector<kobalt::DictionaryChoice> dictionaries;

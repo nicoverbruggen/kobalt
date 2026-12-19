@@ -924,7 +924,8 @@ void remoteNoteSemantics()
                         "<p><a href='notes.xhtml#note'>remote</a> "
                         "<a role='doc-link' href='notes.xhtml#note'>passage override</a> "
                         "<a href='notes.xhtml#plain'>plain passage</a> "
-                        "An endnote<sup><a href='notes.xhtml#endnote' id='endnote'>1</a></sup>.</p>") },
+                        "An endnote<sup><a href='notes.xhtml#endnote' id='endnote'>1</a></sup>.</p>"
+                        "<p id='second'>Another passage.</p>") },
               { "middle.xhtml",
                 test::publisherHtml(QByteArray("<p>Intervening chapter.</p>").repeated(1500)) },
               { "notes.xhtml",
@@ -932,7 +933,11 @@ void remoteNoteSemantics()
                         "<aside role='doc-footnote'><div><p id='note'>Publisher note.</p></div></aside>"
                         "<p id='plain'>Ordinary passage.</p>"
                         "<p class='endnote'><a href='text.xhtml#endnote' id='endnote'>1</a> "
-                        "Publisher endnote.</p>") } },
+                        "Publisher endnote.</p><p>More about the source.</p>"
+                        "<p class='endnote'>Last paragraph. "
+                        "<a role='doc-backlink' href='text.xhtml#endnote'>Return</a></p>"
+                        "<p class='endnote'><a role='doc-backlink' href='text.xhtml#second'>2</a> "
+                        "Next endnote.</p>") } },
             "<itemref idref='text.xhtml'/><itemref idref='middle.xhtml'/><itemref idref='notes.xhtml'/>");
     QTemporaryDir directory;
     require(directory.isValid() && test::writeBook(directory.path(), "notes.epub", files),
@@ -973,9 +978,15 @@ void remoteNoteSemantics()
                                    + details.label));
                 require((details.kind == LinkKind::Footnote) == note,
                         "Link classification disagrees with its preview");
-                if (endnote)
+                if (endnote) {
                     require(details.html.contains("Publisher endnote."),
                             "The endnote preview lost the text after its backlink");
+                    require(details.html.contains("More about the source.")
+                                    && details.html.contains("Last paragraph."),
+                            "The endnote preview omitted a continuation paragraph");
+                    require(!details.html.contains("Next endnote."),
+                            "The endnote preview included the next backlink and note");
+                }
             }
         }
         if (chapter)
@@ -1123,6 +1134,45 @@ void noteMatching()
           {},
           {},
           "Continuation." },
+        { "styled paragraphs inside an endnote",
+          reference("1"),
+          "<aside epub:type='endnote'><p class='endnote' id='note'>First.</p>"
+          "<p class='endnote' id='detail'>Continuation.</p></aside><p>Outside.</p>",
+          LinkKind::Footnote,
+          {},
+          {},
+          {},
+          "Continuation.",
+          "Outside." },
+        { "paragraph note in a list",
+          reference("1"),
+          "<ol><li><p class='footnote' id='note'>First.</p><p>Continuation.</p></li>"
+          "<li><p>Another note.</p></li></ol>",
+          LinkKind::Footnote,
+          {},
+          {},
+          {},
+          "Continuation.",
+          "Another note." },
+        { "hidden endnote paragraphs",
+          reference("1"),
+          "<div style='display:none'><p class='endnote' id='note'>First.</p>"
+          "<p class='endnote'>Continuation.</p><p class='endnote' id='next'>Another note.</p></div>",
+          LinkKind::Footnote,
+          {},
+          {},
+          {},
+          "Continuation.",
+          "Another note." },
+        { "explicit paragraph boundary",
+          reference("1"),
+          "<p class='footnote' role='doc-footnote' id='note'>Only note.</p><p>Outside.</p>",
+          LinkKind::Footnote,
+          {},
+          {},
+          {},
+          "Only note.",
+          "Outside." },
         { "explicit passage", reference("1", "epub:type='link'"),
           "<aside id='note' epub:type='footnote'><p>Text.</p></aside>", LinkKind::Passage },
         { "explicit passage role", reference("1", "role='doc-link'"), note, LinkKind::Passage },
@@ -1151,6 +1201,17 @@ void noteMatching()
         { "inferred continuation",
           reference("1"),
           note + "<div><p>Continuation.</p></div><p id='next'>Another note.</p>",
+          LinkKind::Footnote,
+          {},
+          {},
+          {},
+          "Continuation.",
+          "Another note." },
+        { "Kobo sentence markers",
+          reference("1"),
+          note
+                  + "<p><span class='koboSpan' id='kobo.2.1'>Continuation.</span></p>"
+                    "<p><span class='koboSpan' id='kobo.3.1'><a id='next'></a>Another note.</span></p>",
           LinkKind::Footnote,
           {},
           {},

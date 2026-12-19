@@ -94,12 +94,13 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - Follow link opens a recognised footnote or endnote in an anchored card on e-readers six inches and larger. Cards use the available width on readers under eight inches when they fit above or below the selection. Phones and smaller devices use the full-width panel. Use Expand panel or Collapse panel to switch sizes where both are available. Dictionary lookups and footnotes share the last size. Long notes use page arrows.
     - Text in a footnote panel uses the same font, size, line spacing and alignment as dictionary definitions. These settings are under System > Theming > Dictionary and Footnotes.
     - Kobalt recognises note classes, roles and EPUB types regardless of case, even if the target chapter is not loaded. When Gutenberg notes share a container, the popup shows the selected labeled paragraph and its continuations up to the next label.
+    - An EPUB note type or role marks the complete note. If only a `footnote` or `endnote` class marks the first paragraph, the preview can include consecutive paragraphs in the same parent element. They can repeat the same class.
+    - Without a note container, the preview stops at the next note, ID, named anchor, heading, section or forced page break. A `doc-backlink` link at the start of a paragraph also starts a new note. Kobo sentence IDs do not start a new note.
     - Without explicit note markup, short numbered or lettered references, Roman numerals and superscript or subscript references can identify a note. A plain `*`, `†` or `‡` also identifies a note if the destination starts with the same symbol followed by a space and text. Links can include images, including image-only references inside superscript or subscript markup.
     - Inferred notes must follow the reference, stay within 10,000 characters and have readable text. Chapter destinations and links that fill a paragraph stay ordinary links.
   - On short screens the sheet grows to leave room for the note above its controls.
     - The expanded panel’s Show in book row jumps to the note in the book; a small uppercase caption below it names the chapter that holds the note, without a trailing colon or full stop.
     - The reading status strip draws a divider whenever a panel meets its lower edge.
-    - A note without a note container continues in the paragraphs after its first one, up to the next element with an ID or legacy anchor name, a heading, a new section or a forced page break.
   - Other internal links jump after you choose Follow link.
   - Return to passage appears as a footer row only while the reading menu is open.
     - Closing the menu keeps the saved passage. The row shows an undo icon, Return to page followed by the current page number of that passage, and a small uppercase caption naming the original chapter. Its close button discards the return position.

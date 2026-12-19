@@ -248,9 +248,7 @@ bool token(ldomNode *node, const char *name, const char *value, bool anyNamespac
     return hasToken(attributeOf(node, name, anyNamespace), value);
 }
 
-// Check each ancestor of the selected target for publisher note markup.
-// Note bodies also match the extra classes.
-bool noteElement(ldomNode *node, std::initializer_list<const char *> extraClasses = {})
+bool semanticNote(ldomNode *node)
 {
     const auto type = attributeOf(node, "type", true);
     for (const auto *value : { "footnote", "endnote", "note", "rearnote" })
@@ -260,21 +258,34 @@ bool noteElement(ldomNode *node, std::initializer_list<const char *> extraClasse
     for (const auto *value : { "doc-footnote", "doc-endnote", "doc-note", "doc-rearnote" })
         if (hasToken(role, value))
             return true;
+    return false;
+}
+
+// A class can style several paragraphs of one note. An EPUB type or role
+// identifies the complete note, even when it is just one paragraph.
+enum class NoteMarkup { None, Container, FootnoteParagraph, EndnoteParagraph };
+
+NoteMarkup noteMarkup(ldomNode *node, std::initializer_list<const char *> extraClasses = {})
+{
+    if (semanticNote(node))
+        return NoteMarkup::Container;
     const auto classes = attributeOf(node, "class");
     if (classes.empty())
-        return false;
+        return NoteMarkup::None;
     // Split once: the body size measurement asks this of every element.
     static const QRegularExpression space(QStringLiteral("\\s+"));
     const auto words = text(classes).split(space, kobalt::qt::skipEmptyParts);
     const auto has = [&words](const char *value) {
         return words.contains(QString::fromLatin1(value), Qt::CaseInsensitive);
     };
-    if (has("footnote") || has("endnote"))
-        return true;
+    if (has("footnote"))
+        return node->isNodeName("p") ? NoteMarkup::FootnoteParagraph : NoteMarkup::Container;
+    if (has("endnote"))
+        return node->isNodeName("p") ? NoteMarkup::EndnoteParagraph : NoteMarkup::Container;
     for (const auto *value : extraClasses)
         if (has(value))
-            return true;
-    return false;
+            return NoteMarkup::Container;
+    return NoteMarkup::None;
 }
 
 enum class NoteMatch { Unmarked, Explicit, Passage };
@@ -556,8 +567,22 @@ bool pageBreak(css_page_break_t value)
     return value == css_pb_always || value == css_pb_left || value == css_pb_right;
 }
 
+bool noteBoundaryId(ldomNode *node)
+{
+    const auto id = node->getAttributeValue("id");
+    if (id.empty())
+        return false;
+    // KePub marks individual sentences. Blaze can prefix their IDs with the spine item.
+    if (!node->isNodeName("span") || !token(node, "class", "koboSpan"))
+        return true;
+    static const QRegularExpression sentence(
+            QStringLiteral("^(?:_doc_fragment_[0-9]+_ )?kobo\\.[0-9]+\\.[0-9]+$"));
+    return !sentence.match(text(id)).hasMatch();
+}
+
 // A block that starts another note or a new section.
-bool endsNote(ldomNode *node, int &visited, int depth = 0, bool descendants = true)
+bool endsNote(ldomNode *node, int &visited, bool &atStart, int depth = 0, bool descendants = true,
+              NoteMarkup continuation = NoteMarkup::None)
 {
     engineActivity().checkpoint();
     if (++visited > noteNodeLimit || depth > noteDepthLimit) {
@@ -567,18 +592,25 @@ bool endsNote(ldomNode *node, int &visited, int depth = 0, bool descendants = tr
     const auto tag = text(node->getNodeName()).toLower();
     if (tag == "section" || tag == "aside" || tag == "hr"
         || (tag.size() == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6')
-        || !node->getAttributeValue("id").empty()
-        || (node->isNodeName("a") && !node->getAttributeValue("name").empty())
-        || noteElement(node)) {
+        || noteBoundaryId(node)
+        || (node->isNodeName("a")
+            && (!node->getAttributeValue("name").empty()
+                || (atStart && token(node, "role", "doc-backlink"))))) {
         return true;
     }
+    const auto markup = noteMarkup(node);
+    if (markup != NoteMarkup::None && markup != continuation)
+        return true;
     const auto style = node->getStyle();
     if (!style.isNull() && pageBreak(style->page_break_before)) {
         return true;
     }
     for (int i = 0; descendants && i < node->getChildCount(); ++i) {
         auto *child = node->getChildNode(i);
-        if (child->isElement() && endsNote(child, visited, depth + 1)) {
+        // A backlink after the paragraph text belongs to this note.
+        if (atStart && child->isText() && !child->getText().trim().empty())
+            atStart = false;
+        if (child->isElement() && endsNote(child, visited, atStart, depth + 1)) {
             return true;
         }
     }
@@ -591,10 +623,10 @@ bool labeledNote(ldomNode *node)
     return node->isNodeName("p") && node->getAttributeValue("data-kobalt-page-note") == U"start";
 }
 
-QVector<ldomNode *> noteParts(ldomNode *target, bool contained)
+QVector<ldomNode *> noteParts(ldomNode *target, NoteMarkup markup)
 {
     auto *note = target;
-    if (!contained) {
+    if (markup == NoteMarkup::None) {
         auto *block = ldomXPointerEx(target, 0).getFinalNode();
         if (block) {
             note = block;
@@ -605,7 +637,7 @@ QVector<ldomNode *> noteParts(ldomNode *target, bool contained)
         && !note->isNodeName("html")) {
         parts.append(note);
     }
-    if (contained && labeledNote(note)) {
+    if (markup == NoteMarkup::Container && labeledNote(note)) {
         auto *group = note->getParentNode();
         const int start = note->getNodeIndex();
         for (int i = start + 1; i < group->getChildCount(); ++i) {
@@ -619,9 +651,13 @@ QVector<ldomNode *> noteParts(ldomNode *target, bool contained)
         }
         return parts;
     }
-    if (contained || (note->getChildCount() && !ldomXPointerEx(note, 0).isFinalNode())) {
+    // Hidden paragraphs have no final layout node, but still have preview text.
+    if (markup == NoteMarkup::Container
+        || (markup == NoteMarkup::None && note->getChildCount()
+            && !ldomXPointerEx(note, 0).isFinalNode())) {
         return parts;
     }
+    const bool styledParagraph = markup != NoteMarkup::None;
     ldomXPointerEx current(note, 0);
     const auto style = note->getStyle();
     if ((!style.isNull() && pageBreak(style->page_break_after)) || !current.nextOuterElement()) {
@@ -639,15 +675,22 @@ QVector<ldomNode *> noteParts(ldomNode *target, bool contained)
             || node->isNodeName("body")) {
             break;
         }
+        // A styled paragraph can continue in its siblings, but never in the
+        // next list item or outside the section that contains it.
+        if (styledParagraph
+            && (!node->isNodeName("p") || node->getUnboxedParent() != note->getUnboxedParent()))
+            break;
         // Inspect a block before adding it, so an ID inside it starts the next
         // note. Plain wrappers can contain further paragraphs of this note.
-        if (endsNote(node, visited, 0, current.isFinalNode())) {
+        const bool block = styledParagraph || current.isFinalNode();
+        bool atStart = true;
+        if (endsNote(node, visited, atStart, 0, block, markup)) {
             if (visited > noteNodeLimit) {
                 return {};
             }
             break;
         }
-        if (current.isFinalNode()) {
+        if (block) {
             parts.append(node);
             const auto nextStyle = node->getStyle();
             if ((!nextStyle.isNull() && pageBreak(nextStyle->page_break_after))
@@ -741,7 +784,7 @@ bool xmlNoteMarker(const QXmlStreamAttribute &attribute, bool popup)
         return false;
     const auto values = attribute.value().toString().simplified().split(' ');
     for (const auto &word : values) {
-        // Popup lookup must agree with noteElement. Page layout uses exact CSS tokens.
+        // Popup lookup must agree with noteMarkup. Page layout uses exact CSS tokens.
         const auto value = popup ? word.toLower() : word;
         if (name == QLatin1String("type")
             && (value == "note" || value == "footnote" || value == "endnote"
@@ -773,7 +816,7 @@ bool pageNoteMarker(const QXmlStreamAttribute &attribute)
 bool noteContent(ldomNode *node)
 {
     return !attributeOf(node, "data-kobalt-page-note").empty()
-            || noteElement(node, { "_idFootnote", "_idFootnotes" });
+            || noteMarkup(node, { "_idFootnote", "_idFootnotes" }) != NoteMarkup::None;
 }
 
 EngineDocument::PageNoteLayout EngineDocument::pageNoteLayout()
@@ -1160,7 +1203,7 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
             match = NoteMatch::Passage;
         }
     }
-    bool contained = false;
+    auto markup = NoteMarkup::None;
     int ancestors = 0;
     for (auto *parent = target;
          match != NoteMatch::Passage && parent && !parent->isNodeName("DocFragment");
@@ -1169,14 +1212,25 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
         if (++ancestors > noteDepthLimit) {
             break;
         }
-        const auto style = parent->getStyle();
-        if (labeledNote(parent) || noteElement(parent)
-            || (!style.isNull() && STYLE_HAS_CR_HINT(style, FOOTNOTE))) {
+        // A paragraph class inside an explicit note describes its formatting.
+        // The enclosing EPUB element gives us the complete note.
+        if (markup != NoteMarkup::None) {
+            if (!semanticNote(parent))
+                continue;
             note = parent;
-            match = NoteMatch::Explicit;
-            contained = true;
+            markup = NoteMarkup::Container;
             break;
         }
+        const auto style = parent->getStyle();
+        markup = noteMarkup(parent);
+        if (labeledNote(parent) || (!style.isNull() && STYLE_HAS_CR_HINT(style, FOOTNOTE)))
+            markup = NoteMarkup::Container;
+        if (markup == NoteMarkup::None)
+            continue;
+        note = parent;
+        match = NoteMatch::Explicit;
+        if (markup == NoteMarkup::Container)
+            break;
     }
     result.target = targetDocument->linkDestination(target);
     if (preview && !result.target.isEmpty()) {
@@ -1200,7 +1254,7 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
         result.error.clear();
         return result;
     }
-    const auto parts = noteParts(note, contained);
+    const auto parts = noteParts(note, markup);
     NoteBudget budget;
     budget.textLimit = inferred ? inferredNoteTextLimit : noteHtmlLimit;
     bool complete = true;

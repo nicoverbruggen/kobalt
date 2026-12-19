@@ -760,21 +760,60 @@ SmoothRowScaler::SmoothRowScaler(int sw, int sh, int dw, int dh)
     : sourceWidth(sw), width(dw), height(dh), step((qint64(sh) << 16) / dh),
       xpoints(qimageCalcXPoints(sw, dw)), xweights(qimageCalcApoints(sw, dw, dw >= sw)),
       yweights(qimageCalcApoints(sh, dh, false)),
-      rows(size_t((sh - 1) / dh + 3) * sw), output(size_t(dw) * dh)
+      output(size_t(dw) * dh)
 {
+#if defined(__ARM_NEON__) && !defined(FBINK_QIS_NO_SIMD)
+    if (sw > dw && (yweights[0] >> 16) > 8192) {
+        rows.resize(size_t(dw) * 4 * 3);
+        return;
+    }
+#endif
+    rows.resize(size_t((sh - 1) / dh + 3) * sw);
 }
 
 void SmoothRowScaler::addRow(int y, const unsigned int *pixels)
 {
     if (outputRow == height || y < firstRow)
         return;
-    const size_t rowBytes = size_t(sourceWidth) * sizeof(*pixels);
-    std::memcpy(rows.data() + size_t(y - firstRow) * sourceWidth, pixels, rowBytes);
     int weight = yweights[outputRow];
     const int perRow = weight >> 16;
     // The existing area filter gives the first row a fractional weight. Each
     // following row supplies up to perRow of the remaining 14-bit weight.
     const int remaining = (1 << 14) - (weight & 0xffff);
+#if defined(__ARM_NEON__) && !defined(FBINK_QIS_NO_SIMD)
+    // Blaze: above half scale, at most three rows contribute to a
+    // pixel. Keep their horizontal sums so a shared row is filtered once.
+    if (sourceWidth > width && perRow > 8192) {
+        const auto row = [&](int index) { return rows.data() + size_t(index % 3) * width * 4; };
+        auto *current = row(y);
+        for (int x = 0; x < width; ++x) {
+            const int w = xweights[x];
+            const auto sum = qt_qimageScaleAARGBA_helper(pixels + xpoints[x], w & 0xffff, w >> 16, 1);
+            vst1q_u32(current + 4 * x, vshrq_n_u32(sum, 4));
+        }
+        if (y < firstRow + (remaining > perRow ? 2 : 1))
+            return;
+        const auto *a = row(firstRow);
+        const auto *b = row(firstRow + 1);
+        auto *dest = output.data() + size_t(outputRow) * width;
+        for (int x = 0; x < width; ++x) {
+            auto sum = vmulq_n_u32(vld1q_u32(a + 4 * x), weight & 0xffff);
+            if (remaining > perRow) {
+                sum = vmlaq_n_u32(sum, vld1q_u32(b + 4 * x), perRow);
+                sum = vmlaq_n_u32(sum, vld1q_u32(current + 4 * x), remaining - perRow);
+            } else {
+                sum = vmlaq_n_u32(sum, vld1q_u32(b + 4 * x), remaining);
+            }
+            const auto channels = vmovn_u32(vshrq_n_u32(sum, 24));
+            const auto packed = vmovn_u16(vcombine_u16(channels, channels));
+            dest[x] = vget_lane_u32(vreinterpret_u32_u8(packed), 0);
+        }
+        firstRow = int((++outputRow * step) >> 16);
+        return;
+    }
+#endif
+    const size_t rowBytes = size_t(sourceWidth) * sizeof(*pixels);
+    std::memcpy(rows.data() + size_t(y - firstRow) * sourceWidth, pixels, rowBytes);
     if (y < firstRow + (remaining + perRow - 1) / perRow)
         return;
     const unsigned int *first = rows.data();

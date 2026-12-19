@@ -38,7 +38,9 @@ Upstream decodes the full image and then scales it down. When the drawing target
 
 It helps only images that are drawn at half their size or less. Covers and photos in EPUBs are often that large. Decoding and scaling such a JPEG took roughly a quarter of the CPU time. The output is not the same pixel for pixel, so check the quality on real images.
 
-**Code:** [lvimg.h](crengine/include/lvimg.h), `LVJpegImageSource::Decode` in [lvimg.cpp](crengine/src/lvimg.cpp), the decoder callback in [lvdrawbuf.cpp](crengine/src/lvdrawbuf.cpp), and `SmoothRowScaler` in [qimagescale_p.h](crengine/qimagescale/qimagescale_p.h).
+On ARM with NEON, the row scaler keeps three rows of horizontal sums when it shrinks both dimensions and the output height exceeds half the input height. Adjacent output rows can share a source row. Filtering that row once saves work on large covers. The horizontal and vertical steps round at the same points as the full image filter.
+
+**Code:** [lvimg.h](crengine/include/lvimg.h), `LVJpegImageSource::Decode` in [lvimg.cpp](crengine/src/lvimg.cpp), the decoder callback in [lvdrawbuf.cpp](crengine/src/lvdrawbuf.cpp), and `SmoothRowScaler` in [qimagescale.cpp](crengine/qimagescale/qimagescale.cpp).
 
 **Upstream:** present upstream.
 

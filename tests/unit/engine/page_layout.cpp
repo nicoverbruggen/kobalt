@@ -738,10 +738,20 @@ void bodyTextKeepsTheReadingSize()
         require(doc.image(0) == expected,
                 "Fixed px sizes did not follow the reading size in proportion");
     }
+    const QByteArray paragraphs = body.mid(body.indexOf("<p>"));
+    {
+        kobalt::EngineDocument plain(kobalt::test::readerFonts());
+        plain.setUserStyleSheet("p { font-size:1.5em !important; }");
+        open(plain, paragraphs, {}, on);
+        kobalt::EngineDocument marked(kobalt::test::readerFonts());
+        marked.setUserStyleSheet("p[data-kobalt-paragraph=\"1\"] { font-size:1.5em !important; }");
+        open(marked, paragraphs, {}, on);
+        require(marked.image(0) == plain.image(0),
+                "Body size ignored a user style that selects marked paragraphs");
+    }
     // Nested em sizes, such as 0.9em on the body and again on paragraphs,
     // must not round to a pixel at each level: at every reading size, the
     // body text matches a book whose body text is at 100%.
-    const QByteArray paragraphs = body.mid(body.indexOf("<p>"));
     for (int pixels = 20; pixels <= 60; pixels += 3) {
         auto sized = on;
         sized["font_pixels"] = pixels;

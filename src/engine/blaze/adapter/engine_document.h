@@ -957,7 +957,7 @@ private:
     // Finds the body text size while Normalize body text size is on, and sets
     // the engine's root font and relative font sizes from it.
     void applyBodyFont();
-    void measureBodyFont();
+    void measureBodyFont(bool relativeStylesReady = false);
     void configure(QSize size, const QJsonObject &saved);
 };
 

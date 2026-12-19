@@ -831,7 +831,7 @@ void EngineDocument::applyBodyFont()
     engine_->setFontSize(rootFontPixels());
 }
 
-void EngineDocument::measureBodyFont()
+void EngineDocument::measureBodyFont(bool relativeStylesReady)
 {
     bodyFontSize_ = 0;
     if (!normalizeBodyFontSize_)
@@ -852,11 +852,15 @@ void EngineDocument::measureBodyFont()
     if (measured < 0) {
         // Measure styles with relative font sizes. Nested em sizes then keep
         // fractions of a pixel, the same as when the book is laid out.
-        document->setKoblazeRelativeFontSizes(true);
-        auto *stylesheet = document->getStyleSheet();
-        stylesheet->push();
-        document->getRootNode()->initNodeStyleRecursive(nullptr);
-        stylesheet->pop();
+        // User rules can select attributes added after parsing. Measure
+        // their effect only once those markers are on the document.
+        if (!relativeStylesReady || userStyleSheet_.contains("data-kobalt-")) {
+            document->setKoblazeRelativeFontSizes(true);
+            auto *stylesheet = document->getStyleSheet();
+            stylesheet->push();
+            document->getRootNode()->initNodeStyleRecursive(nullptr);
+            stylesheet->pop();
+        }
         measured = bodyFontSize(document);
         document->getProps()->setInt(bodyFontProperty, measured);
         document->setCacheFileStale(true);
@@ -1011,7 +1015,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
                 LVContainerRef(new ContentContainer(source->container, std::move(skippedFonts)));
         source->contentContainer = true;
     }
-    OpeningCallback callback(engine_, progress, openInterrupt_);
+    OpeningCallback callback(engine_, progress, openInterrupt_, normalizeBodyFontSize_);
     if (openingFontSource_)
         source->fontIdentity = std::exchange(openingFontSource_, 0);
     source_ = std::move(source);
@@ -1127,7 +1131,6 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // A cached book was saved with these markers and its styles. Marking it
     // again would discard the cached pages.
     if (!openedFromCache_) {
-        auto *document = engine_->getDocument();
         auto *root = document->getRootNode();
         if (root->getStyle().isNull()) {
             // Structural CSS selectors can invalidate styles after parsing.
@@ -1147,9 +1150,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
             markBeautifierContent(document);
         markChapterLeadingImages(engine_.get());
         markKoboLinkDecorations();
-        // Last, because its style pass would change the styles that the
-        // markers above read.
-        measureBodyFont();
+        // Use the relative styles from the parser or the structural CSS pass.
+        measureBodyFont(document->koblazeRelativeFontSizes());
         // Loading computed styles before the body markers existed, including in previews.
         engine_->getDocument()->forceReinitStyles();
     }

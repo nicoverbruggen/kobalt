@@ -339,7 +339,7 @@ std::unique_ptr<ReaderSession> ReaderSession::retained()
             DiagnosticOperation release("retained-layout-release");
             engine->dropSideDocuments();
         }
-        engine->releaseImages();
+        engine->releaseImages(true);
         diagnostic("retained-images-released",
                    { { "cached_pages", engine->cachedPages() },
                      { "resource_cache", engine->resourceStats() } });

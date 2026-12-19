@@ -6,6 +6,8 @@ These checks cover the CREngine layout groups, publisher markup, the document ca
 
 ## Engine checks
 
+`engine.image-decode-cache` compares the streamed scaler with the full image filter byte for byte. It checks that a retained document keeps only the current page, drops source images and discards the page after an appearance change. It also checks placeholders and low memory.
+
 Set `KOBALT_PAGE_SPLITTER_EXPECT=fixed` when running `engine.layout-interrupt` to run the continuation mode fixtures and print the geometry digest. Use `baseline` when comparing against the versions before the continuation mode fix.
 
 Set `KOBALT_NESTING_PROBE=<depth>` when running `engine.epub-compatibility` to print the stack that layout uses for `div`, `span`, list, table, float and inline-block elements nested to that depth. The run uses a 256 MiB stack and skips the other checks. Without it, the test lays out 10,000 nested elements of each kind on a 512 KiB stack with a guard page, or 8 MiB under AddressSanitizer. It also searches for the text of the deepest element. Floats and inline-blocks are checked for stack use only, because layout doubles their depth.

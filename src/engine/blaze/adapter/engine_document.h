@@ -332,8 +332,7 @@ public:
     QImage imageFromAnchor(bool stayInChapter = true) override;
     bool retryImage(int index) override;
     bool loadNextImage(const std::function<bool()> &current = {}) override;
-    // The idle book keeps its active layout, not images or an alternate layout.
-    void releaseImages() override;
+    void releaseImages(bool keepCurrentPage = false) override;
     void keepImagesAt(const QStringList &positions) override;
     // The resource names of the images on these screens of this document, as
     // pagesOf() numbers them: every column of a two-column screen.
@@ -931,6 +930,7 @@ private:
     bool swapOnly_ = false;
     QByteArray layoutCss_;
     QMap<int, QImage> cache_;
+    qint64 retainedPageKey_ = 0;
     // The pages whose last draw showed a placeholder for an image that was
     // not loaded yet.
     QSet<int> placeholderPages_;

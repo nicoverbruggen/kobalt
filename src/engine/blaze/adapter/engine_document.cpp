@@ -2328,12 +2328,30 @@ size_t EngineDocument::alternateLayoutBytes() const
     return engine_ ? engine_->getDocument()->alternateLayoutBytes() : 0;
 }
 
-void EngineDocument::releaseImages()
+void EngineDocument::releaseImages(bool keepCurrentPage)
 {
     if (engine_)
         engine_->getDocument()->clearAlternateLayout();
     alternateViewport_ = {};
+    // Only keep pixels for publications eligible for the parsed-book cache.
+    // A placeholder must request its image through the new source on reopen.
+    QImage kept;
+    const int current = keepCurrentPage && engine_ ? page() : -1;
+    if (current >= 0 && !cacheDirectory_.isEmpty() && !cacheFingerprint_.isEmpty() && source_
+        && source_->resources && source_->resources->error().isEmpty()
+        && imageRevision_ == source_->resources->imageRevision()
+        && !placeholderPages_.contains(current) && cache_.contains(current)) {
+        const auto memory = currentMemorySample();
+        const auto budget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
+        const auto &image = cache_.constFind(current).value();
+        const qint64 bytes = qint64(image.bytesPerLine()) * image.height();
+        if (bytes <= 6 * 1024 * 1024 && memory.availableKib > budget.minAvailableKib + bytes / 1024)
+            kept = image;
+    }
     cache_.clear();
+    retainedPageKey_ = kept.cacheKey();
+    if (!kept.isNull())
+        cache_.insert(current, kept);
     spareImage_ = {};
     damage_.clear();
     if (engine_)
@@ -2443,7 +2461,9 @@ QImage EngineDocument::imageFromAnchor(bool stayInChapter)
     // entry for one draw, on the worker that owns the layout.
     auto *entry = list->get(pageIndex);
     const int savedStart = entry->start, savedHeight = entry->height;
+    refreshImages();
     const auto kept = cache_.value(pageIndex);
+    const auto keptPlaceholders = placeholderPages_;
     const auto keptDamage = damage_;
     cache_.remove(pageIndex);
     entry->start = start;
@@ -2454,6 +2474,7 @@ QImage EngineDocument::imageFromAnchor(bool stayInChapter)
     cache_.remove(pageIndex);
     if (!kept.isNull())
         cache_.insert(pageIndex, kept);
+    placeholderPages_ = keptPlaceholders;
     damage_ = keptDamage;
     return result;
 }

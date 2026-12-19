@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QPainter>
+#include <QTemporaryDir>
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
@@ -269,6 +270,37 @@ int main(int argc, char **argv)
     uncachedResources->setDecodedBudget(0);
     EngineDocument uncached(test::readerFonts());
     open(uncachedResources, uncached);
+
+    {
+        QTemporaryDir directory;
+        require(directory.isValid(), "Cannot create a document cache");
+        auto resources = deferredResources(files);
+        EngineDocument book(test::readerFonts());
+        open(resources, book);
+        book.setDocumentCache(directory.path(), QByteArray(64, 'a'), "test", 100000);
+        require(book.goTo(book.pageStart(1)) && book.page() == 1, "Cannot reach the JPEG");
+        const auto shown = book.image(1);
+        book.image(0);
+        setMemorySampleProvider([] { return MemorySample{ 512 * 1024, 250 * 1024, 100 * 1024 }; });
+        book.releaseImages(true);
+        require(book.cachedPages() == 1 && statistic(*resources, "decoded_bytes") == 0
+                        && statistic(*resources, "ready_images") == 0,
+                "The idle book kept neighbours or source images");
+        require(book.rebindResources(deferredResources(files), sizes)
+                        && book.image(1).cacheKey() == shown.cacheKey(),
+                "Fresh access lost the finished page");
+        book.setDarkMode(true);
+        require(book.image(1).cacheKey() != shown.cacheKey(),
+                "Changed appearance reused old pixels");
+        book.releaseImages(true);
+        require(!book.cachedPages(), "A deferred placeholder survived close");
+        require(resources->loadImage("OPS/big.jpg"), "Cannot load the JPEG again");
+        book.image(1);
+        setMemorySampleProvider([] { return MemorySample{ 512 * 1024, 32 * 1024, 100 * 1024 }; });
+        book.releaseImages(true);
+        require(!book.cachedPages(), "The idle book kept a page under memory pressure");
+        setMemorySampleProvider({});
+    }
 
     auto cachedResources = deferredResources(files);
     EngineDocument cached(test::readerFonts());

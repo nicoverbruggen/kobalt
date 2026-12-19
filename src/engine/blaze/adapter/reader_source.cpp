@@ -820,6 +820,15 @@ bool EngineDocument::rebindResources(const std::shared_ptr<ResourceCache> &resou
     if (!source_ || source_.use_count() != 1 || !source_->resources || source_->sizes != sizes
         || !resources || !source_->resources->rebind(*resources))
         return false;
+    // Rebinding retires all decoded resources. The one complete raster from
+    // close is independent of them. Normal page and layout changes still
+    // invalidate it, and the opening job has already checked fresh access.
+    if (retainedPageKey_ && cache_.size() == 1 && cache_.first().cacheKey() == retainedPageKey_
+        && imageReleases_ + 1 == source_->resources->imageReleases()) {
+        imageRevision_ = source_->resources->imageRevision();
+        imageReleases_ = source_->resources->imageReleases();
+    }
+    retainedPageKey_ = 0;
     // A whole-book build that stopped when the last session closed may
     // have counted as failed. With new access, try it again, as a cold
     // opening would.

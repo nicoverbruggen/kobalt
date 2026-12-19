@@ -266,8 +266,9 @@ public:
     virtual QImage imageFromAnchor(bool stayInChapter = true) = 0;
     virtual bool retryImage(int index) = 0;
     virtual bool loadNextImage(const std::function<bool()> &current = {}) = 0;
-    // The idle book keeps its active layout, not images or an alternate layout.
-    virtual void releaseImages() = 0;
+    // Drop decoded resources and alternate layouts. A retained book can keep
+    // the finished page in its normal page cache until the next opening.
+    virtual void releaseImages(bool keepCurrentPage = false) = 0;
 
     // The images on the pages of these positions, such as bookmarks, are the
     // last decoded images to be dropped when memory is short.

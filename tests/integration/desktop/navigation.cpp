@@ -312,4 +312,17 @@ void DesktopTests::navigation()
     touch.press(0, middle).commit();
     touch.release(0, middle).commit();
     QCOMPARE(committed, 1);
+
+    // Hybrid uses page turns while the full scrubber is unavailable.
+    touchPreview.setChapterBar(true);
+    touchPreview.showCurrentPage();
+    QVector<int> turns;
+    touchPreview.pageRequested = [&](int direction) { turns.append(direction); };
+    committed = -1;
+    const auto hybridCenter = touchPreview.previewBounds().center();
+    swipe(hybridCenter + travel, hybridCenter - travel);
+    swipe(hybridCenter - travel, hybridCenter + travel);
+    swipe(hybridCenter, hybridCenter + QPoint(0, 100));
+    QCOMPARE(turns, QVector<int>({ 1, -1 }));
+    QCOMPARE(committed, -1);
 }

@@ -809,6 +809,7 @@ void DesktopTests::fastProgressSurfaces()
     QTRY_COMPARE(fixture.state().value("chapter_title").toString(), QString("Title Page"));
     QVERIFY(navigator->isVisible());
     QTRY_VERIFY(navigator->previewReady());
+    const auto titlePosition = fixture.state().value("position");
     auto *previousPage = fixture.widget("previewPreviousPage");
     QVERIFY(previousPage && previousPage->isVisible());
     QVERIFY(fixture.click(previousPage,
@@ -817,6 +818,17 @@ void DesktopTests::fastProgressSurfaces()
     QTRY_COMPARE(fixture.state().value("position").toString(), coverPosition);
     QVERIFY(navigator->isVisible());
     QTRY_VERIFY(navigator->previewReady());
+    // Swipes turn the same single page as the thumbnails, even across chapters.
+    const auto middle = navigator->previewBounds().center();
+    const QPoint travel(100, 0);
+    QVERIFY(fixture.drag(navigator, middle + travel, middle - travel));
+    QTRY_COMPARE(fixture.state().value("position"), titlePosition);
+    QTRY_VERIFY(navigator->previewReady());
+    const auto side = previousPage->geometry();
+    QVERIFY(fixture.drag(navigator, QPoint(side.right() - 10, side.center().y()), middle));
+    QTRY_COMPARE(fixture.state().value("position").toString(), coverPosition);
+    QTRY_VERIFY(navigator->previewReady());
+    QVERIFY(navigator->isVisible());
     QVERIFY(fixture.press("navigationNext"));
     QVERIFY(navigator->selecting());
     QVERIFY(navigator->testAttribute(Qt::WA_OpaquePaintEvent));
@@ -868,7 +880,8 @@ void DesktopTests::fastProgressSurfaces()
                         QPoint(track->width() - 1, track->height() / 2));
     QCOMPARE(fixture.state().value("position").toString(), chapterPosition);
     const auto center = navigator->previewBounds().center();
-    QVERIFY(fixture.drag(navigator, center + QPoint(80, 0), center - QPoint(80, 0)));
+    QVERIFY(fixture.drag(navigator, center + QPoint(0, 80), center - QPoint(0, 80)));
+    QVERIFY(!fixture.state().value("busy").toBool());
     QCOMPARE(fixture.state().value("position").toString(), chapterPosition);
     QVERIFY(fixture.press("navigationNext"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());

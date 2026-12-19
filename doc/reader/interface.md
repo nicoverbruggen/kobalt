@@ -42,14 +42,14 @@ The reader's return control combines the arrow and optically centered title in o
 - Dragging the main scrubber right moves forward through its visible page range.
   - The preview uses up to 90% of the available height and keeps the page proportions. Thumbnails include saved highlights with the same colors and overlap order as the reading page. The preview renders the selected page over an opaque paper background.
   - Smaller preceding and following pages enter from the left and right screen edges, with a gap beside the middle preview. Tap a side thumbnail to bring that page into the middle.
-  - Swipe left or right across the previews to preview the next or previous page. A swipe changes only the preview, not the reading position. At the start or end of the book, the missing neighbor stays hidden.
+  - Swipe left across the previews for the next page or right for the previous page. With the full scrubber, a swipe changes only the preview. At the start or end of the book, the missing neighbor stays hidden.
   - Tap the middle preview to go there. Tapping outside the navigation controls keeps Navigate open. Selecting a preview requests a full screen refresh when the destination page is ready to clear the preview frame. Selecting the middle preview closes the reading controls.
   - Reopen the controls to use Return to page and go back to the exact page you left. Scrubbing does not save a new position until you select the preview. Selecting another bottom tab hides the navigation panel and cancels the preview.
   - Sleeping or closing the reader also cancels the preview.
 
 - With the Hybrid rendering engine, until it has the whole book, Navigate replaces the scrubber and book map with a read-only book-progress indicator.
-  - The arrow buttons jump directly to the previous or next chapter. The side page previews and page buttons turn one page using the normal reading path, including across chapter boundaries. Side-page and chapter jumps keep Navigate open and refresh the previews.
-  - Chapter dots remain on the rail, with a thin vertical rectangle showing the current position. Dragging the indicator or preview does not seek. Previous and next previews are rendered without moving the reading position.
+  - The arrow buttons jump directly to the previous or next chapter. Swipe left across the previews for the next page or right for the previous page. Swipes, side thumbnail taps and page buttons turn one page, even across chapter boundaries. Page turns and chapter jumps keep Navigate open and refresh the previews.
+  - Chapter dots remain on the rail, with a thin vertical rectangle showing the current position. Dragging the indicator does not seek. Rendering the side previews leaves the reading position unchanged.
   - More accurate rendering keeps the full scrubber behavior described above.
 
 ## Reader panels and controls

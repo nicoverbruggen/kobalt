@@ -103,24 +103,12 @@ PageScrubber::PageScrubber(QWidget *parent)
         thumbnail->hide();
     }
     connect(preceding, &QPushButton::clicked, this, [this] {
-        if (chapterBar) {
+        if (selecting())
             turnPreview(-1);
-            return;
-        }
-        if (selecting() && candidate > 0) {
-            choose(candidate - 1);
-            requestPreview();
-        }
     });
     connect(following, &QPushButton::clicked, this, [this] {
-        if (chapterBar) {
+        if (selecting())
             turnPreview(1);
-            return;
-        }
-        if (selecting() && candidate < totalPages - 1) {
-            choose(candidate + 1);
-            requestPreview();
-        }
     });
     const auto button = [this](const char *name, ControlIcon icon, const QString &label) {
         auto *result = new NavigationButton<Button>(this);
@@ -1191,10 +1179,8 @@ void PageScrubber::release(QPoint point)
     pointerActive = false;
     const auto delta = point - pressPosition;
     if (pointerMoved) {
-        if (!chapterBar && qAbs(delta.x()) >= px(40) && qAbs(delta.x()) > qAbs(delta.y()) * 1.5) {
-            choose(qBound(0, candidate + (delta.x() < 0 ? 1 : -1), totalPages - 1));
-            requestPreview();
-        }
+        if (qAbs(delta.x()) >= px(40) && qAbs(delta.x()) > qAbs(delta.y()) * 1.5)
+            turnPreview(delta.x() < 0 ? 1 : -1);
         return;
     }
     if (pressedCard == 0 && previewBounds().contains(point)) {

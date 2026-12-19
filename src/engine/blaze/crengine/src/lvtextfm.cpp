@@ -488,6 +488,29 @@ void LFormattedText::AddSourceObject(
     //   width) and can better apply values in %
 }
 
+// Blaze: use the same leading for oversized text lines and table breaks.
+// Objects need their full line box, even when the surrounding text is small.
+bool lvtextLineFontBounds( const formatted_text_fragment_t * buffer,
+                           const formatted_line_t * line, int & top, int & bottom )
+{
+    top = line->height;
+    bottom = 0;
+    for ( int i=0; i<line->word_count; ++i ) {
+        const formatted_word_t * word = &line->words[i];
+        if ( word->flags & (LTEXT_WORD_IS_IMAGE | LTEXT_WORD_IS_INLINE_BOX) )
+            return false;
+        if ( word->flags & LTEXT_WORD_IS_PAD )
+            continue;
+        LVFont * font = (LVFont *)buffer->srctext[word->src_text_index].t.font;
+        if ( !font )
+            return false;
+        int y = line->baseline + word->y - font->getBaseline();
+        top = std::min(top, y);
+        bottom = std::max(bottom, y + font->getHeight());
+    }
+    return top < bottom;
+}
+
 class LVFormatter {
 public:
     //LVArray<lUInt16>  widths_buf;
@@ -5307,29 +5330,8 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
         // boxes keep their height.
         if ( !css_wm_is_vertical(fmt->m_writing_mode) && fmt->m_pbuffer->page_height > 0
                 && frmline->height > fmt->m_pbuffer->page_height ) {
-            int ink_top = frmline->height;
-            int ink_bottom = 0;
-            bool text_only = true;
-            for ( int i=0; i<frmline->word_count && text_only; i++ ) {
-                const formatted_word_t * word = &frmline->words[i];
-                if ( word->flags & (LTEXT_WORD_IS_IMAGE | LTEXT_WORD_IS_INLINE_BOX) ) {
-                    text_only = false;
-                    break;
-                }
-                if ( word->flags & LTEXT_WORD_IS_PAD )
-                    continue;
-                LVFont * font = (LVFont *)fmt->m_pbuffer->srctext[word->src_text_index].t.font;
-                if ( !font ) {
-                    text_only = false;
-                    break;
-                }
-                int top = frmline->baseline + word->y - font->getBaseline();
-                if ( top < ink_top )
-                    ink_top = top;
-                if ( top + font->getHeight() > ink_bottom )
-                    ink_bottom = top + font->getHeight();
-            }
-            if ( text_only && ink_top < ink_bottom ) {
+            int ink_top, ink_bottom;
+            if ( lvtextLineFontBounds(fmt->m_pbuffer, frmline, ink_top, ink_bottom) ) {
                 int excess = frmline->height - fmt->m_pbuffer->page_height;
                 int above = ink_top > 0 ? ink_top : 0;
                 int below = frmline->height - ink_bottom > 0 ? frmline->height - ink_bottom : 0;

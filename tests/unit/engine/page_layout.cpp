@@ -455,6 +455,8 @@ void tallTableBreaks()
         { "wrapped-table", "<div>" + table + "</div>", "div{display:inline-block}" },
         { "two-columns", "<table><tr><td>" + lines + "</td><td>" + lines + "</td></tr></table>",
           "" },
+        { "offset-columns", "<table><tr><td>" + lines + "</td><td>" + lines + "</td></tr></table>",
+          "td{vertical-align:top;padding:0}td+td{padding-top:1px}" },
         { "short-cell", "<table><tr><td>" + lines + "</td><td>Header</td></tr></table>", "" },
         // Without page notes, links must not keep the row from breaking between lines.
         { "linked-columns",
@@ -479,6 +481,45 @@ void tallTableBreaks()
             }
         }
     }
+}
+
+// The taller cell sets the line positions. The other starts on its first or second line.
+void staggeredTableColumns(bool longerLeft)
+{
+    kobalt::readingPpi.store(96);
+    QByteArray body = "<table><tr>";
+    for (int column = 0; column < 2; ++column) {
+        body += "<td>";
+        const auto name = column == 0 ? "Left" : "Right";
+        const int lines = longerLeft && column == 0 ? 25 : 24;
+        for (int i = 0; i < lines; ++i)
+            body += QByteArray("<p>") + name + QByteArray::number(i) + " Egypq</p>";
+        body += "</td>";
+    }
+    body += "</tr></table>";
+    const QByteArray css = "table{width:100%;border-spacing:0}td{width:50%;vertical-align:top;"
+                           "padding:0}td+td{padding-top:.75em}";
+    const QJsonObject settings{ { "line_spacing", 150 }, { "line_spacing_version", 1 } };
+    kobalt::EngineDocument whole(kobalt::test::readerFonts()), paged(kobalt::test::readerFonts());
+    const auto aligned = longerLeft ? "td+td{padding-top:1.5em}" : "td{padding-top:.75em}";
+    open(whole, body, css + aligned, settings, { 500, 1800 });
+    open(paged, body, css, settings, { 500, 264 });
+    require(whole.pages() == 1 && paged.pages() > 2, "Expected a multi-page row");
+    QVector<QImage> pages;
+    for (int page = 0; page < paged.pages(); ++page) {
+        pages.append(paged.image(page));
+        const auto bounds = ink(pages.last());
+        require(!bounds.isEmpty() && bounds.top() > 0
+                        && bounds.bottom() < pages.last().height() - 1,
+                "A page cut through a letter in a staggered column");
+    }
+    require(paintedRows(paged) == paintedRows(whole), "Staggered table lost or repeated text");
+    paged.setChapterSlices(1);
+    QString error;
+    require(paged.showSpineItems(0, 0, &error), qPrintable(error));
+    require(paged.pages() == pages.size(), "Chapter layout moved a table break");
+    for (int page = 0; page < paged.pages(); ++page)
+        require(paged.image(page) == pages[page], "Chapter layout changed a table page");
 }
 
 void flexRows()
@@ -993,6 +1034,8 @@ int main(int argc, char **argv)
     inlineBoxAcrossPages();
     inlineVerseBreaks();
     tallTableBreaks();
+    staggeredTableColumns(false);
+    staggeredTableColumns(true);
     flexRows();
     const QByteArray svg =
             "<svg xmlns='http://www.w3.org/2000/svg' width='100%' height='100%' viewBox='0 0 200 100' preserveAspectRatio='xMidYMid meet'><rect width='200' height='100' fill='red'/></svg>";

@@ -1600,21 +1600,33 @@ public:
     // Blaze: a page break must clear the text in every cell of an oversized row.
     // Read the positioned line boxes only for rows too tall to stay together.
     struct LineBand {
-        int start, end;
+        int start, end, box_end, baseline;
         bool operator<(const LineBand & other) const {
             return start < other.start || (start == other.start && end < other.end);
         }
     };
     using LineBands = std::vector<LineBand>;
-    static void collectCellBands(ldomNode * node, int y, LineBands & bands) {
+    static void collectCellBands(ldomNode * node, int y, int baseline, LineBands & bands, bool & can_align) {
         RenderRectAccessor fmt(node);
         if ( node->getRendMethod() == erm_final ) {
             LFormattedTextRef text;
             node->renderFinalBlock(text, &fmt, fmt.getInnerWidth());
+            if ( text->GetFloatCount() )
+                can_align = false;
             for ( int i=0; i<text->GetLineCount(); ++i ) {
                 const auto line = text->GetLineInfo(i);
                 int start = y + fmt.getInnerY() + line->y;
-                bands.push_back({start, start + line->height});
+                int end = start + line->height;
+                int font_top, font_bottom;
+                // Blaze: allow a break in the leading below the text. Keep
+                // the line top with the text because it locates bookmarks.
+                if ( !css_wm_is_vertical(text->GetWritingMode())
+                        && lvtextLineFontBounds(text->GetBuffer(), line, font_top, font_bottom) )
+                    bands.push_back({start, std::min(end, start + font_bottom), end, baseline});
+                else {
+                    can_align = false;
+                    bands.push_back({start, end, end, baseline});
+                }
             }
         }
         else if ( node->getRendMethod() == erm_block ) {
@@ -1622,12 +1634,13 @@ public:
                 auto child = node->getChildElementNode(i);
                 if ( child ) {
                     RenderRectAccessor rect(child);
-                    collectCellBands(child, y + rect.getY(), bands);
+                    collectCellBands(child, y + rect.getY(), baseline, bands, can_align);
                 }
             }
         }
         else if ( node->getRendMethod() != erm_invisible ) {
-            bands.push_back({y, y + fmt.getHeight()});
+            bands.push_back({y, y + fmt.getHeight(), y + fmt.getHeight(), baseline});
+            can_align = false;
         }
     }
 
@@ -1641,24 +1654,85 @@ public:
         }
     }
 
+    static bool collectRowBreaks(LineBands & bands, int height, int page_height, std::vector<int> & cuts) {
+        std::sort(bands.begin(), bands.end());
+        int end = 0, box_end = 0, last = 0;
+        bool fits = true;
+        for ( const auto & band : bands ) {
+            // Keep the original line boundary whenever it clears the next line.
+            int cut = std::min(box_end, band.start);
+            if ( end > 0 && cut >= end && cut > last && cut < height ) {
+                if ( cut - last > page_height )
+                    fits = false;
+                cuts.push_back(cut);
+                last = cut;
+            }
+            end = std::max(end, band.end);
+            box_end = std::max(box_end, band.box_end);
+        }
+        return fits && height - last <= page_height;
+    }
+
+    // Blaze: a half-line offset can leave no gap down the entire row. The
+    // tallest cell cannot move. Try aligning each shorter cell with its
+    // first line, or one line later if the shorter cell starts lower.
+    static void tryAlignTextCells(CCRTableRow * row, LineBands & bands, const LineBand & first,
+                                  int page_height, std::vector<int> & cuts) {
+        int next = first.baseline + first.box_end - first.start;
+        auto target = [&](int baseline) { return baseline <= first.baseline ? first.baseline : next; };
+        bool moved = false;
+        for ( int i=0; i<row->cells.length(); ++i ) {
+            auto cell = row->cells[i];
+            int shift = target(cell->baseline) - cell->baseline;
+            if ( !shift ) continue;
+            auto font = cell->elem->getFont();
+            if ( shift < 0 || shift > row->height - cell->height || font.isNull() || shift > font->getSize() )
+                return;
+            moved = true;
+        }
+        if ( !moved ) return;
+        for ( auto & band : bands ) {
+            int shift = target(band.baseline) - band.baseline;
+            band.start += shift;
+            band.end += shift;
+            band.box_end += shift;
+        }
+        std::vector<int> aligned;
+        if ( !collectRowBreaks(bands, row->height, page_height, aligned) )
+            return;
+        for ( int i=0; i<row->cells.length(); ++i ) {
+            row->cells[i]->valign = 0; // baseline, applied by cellContentShift()
+            row->cells[i]->adjusted_baseline = target(row->cells[i]->baseline);
+        }
+        cuts.swap(aligned);
+    }
+
     static void addTallRowBreaks(LVRendPageContext & context, CCRTableRow * row,
                                  int top, int & start, int & flags) {
         LineBands bands;
+        LineBand first = {};
+        bool can_align = true;
         for ( int i=0; i<row->cells.length(); ++i ) {
             auto cell = row->cells[i];
             if ( cell->rowspan != 1 ) return;
-            if ( cell->elem )
-                collectCellBands(cell->elem, cellContentShift(cell, cell->height, row->height), bands);
+            if ( !cell->elem || cell->valign != 1 ) // only top-aligned cells
+                can_align = false;
+            if ( !cell->elem ) continue;
+            int shift = cellContentShift(cell, cell->height, row->height);
+            size_t begin = bands.size();
+            collectCellBands(cell->elem, shift, cell->baseline, bands, can_align);
+            if ( cell->height == row->height && bands.size() > begin )
+                first = bands[begin];
         }
-        std::sort(bands.begin(), bands.end());
-        int end = 0;
-        for ( const auto & band : bands ) {
-            if ( end > 0 && band.start >= end && top + end > start && end < row->height ) {
-                context.AddLine(start, top + end, (flags & ~(7 << RN_SPLIT_AFTER)) | RN_LINE_FIXED_SPACING);
-                start = top + end;
-                flags &= ~(7 << RN_SPLIT_BEFORE);
-            }
-            end = std::max(end, band.end);
+        std::vector<int> cuts;
+        int page_height = context.getPageHeight();
+        if ( !collectRowBreaks(bands, row->height, page_height, cuts) && can_align && first.box_end > first.start )
+            tryAlignTextCells(row, bands, first, page_height, cuts);
+        for ( int cut : cuts ) {
+            if ( top + cut <= start ) continue;
+            context.AddLine(start, top + cut, (flags & ~(7 << RN_SPLIT_AFTER)) | RN_LINE_FIXED_SPACING);
+            start = top + cut;
+            flags &= ~(7 << RN_SPLIT_BEFORE);
         }
     }
 

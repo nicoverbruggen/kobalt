@@ -732,15 +732,29 @@ Found by reading: the emergency break in `processParagraphHorizontal` is the sam
 
 The inline box painter widens the clip to allow glyphs with negative margins to extend outside their line. Blaze keeps the clip at each page edge that cuts the line and passes that limit to descendants during the draw. A box that fits can still paint its overhang. The clip affects painting only.
 
-Reproduced in stock KOReader v2026.07.1 with an EPUB containing a table inside an inline block. A row printed once in the book appeared on both pages. Changing the wrapper to `display: block` removed the repetition. The [synthetic table fixture in `inlineBoxAcrossPages`](../../../tests/unit/engine/page_layout.cpp#L97-L113) builds twelve numbered rows and compares their painted pixels across several pages with the same table on one tall page.
+Reproduced in stock KOReader v2026.07.1 with an EPUB containing a table inside an inline block. A row printed once in the book appeared on both pages. Changing the wrapper to `display: block` removed the repetition. The [synthetic table fixture in `inlineBoxAcrossPages`](../../../tests/unit/engine/page_layout.cpp) builds twelve numbered rows and compares their painted pixels across several pages with the same table on one tall page.
 
 Clipping alone can split a glyph across two pages. The recorded upstream formatter discards the inline box’s measured lines, and the page splitter slices an oversized line at the page height. Verified by reading the pinned source. Blaze retains the measured line ends and break flags for oversized horizontal inline boxes with a single flow and no footnote links. When the box is alone on a line, pagination uses those breaks. A box without usable internal lines keeps the original slicing behavior.
 
-Upstream tables collect single-column cell breaks only when the outer context requests lines. Inline boxes use a context that collects footnote IDs, so a table in an inline box loses its breaks. Upstream also treats each multi-column row as a single line. Both behaviors were verified by reading the recorded revision. Blaze collects table lines when measuring horizontal inline boxes. For a horizontal row taller than the page, it accounts for cell alignment and permits an internal break between line boxes only where every cell is clear. Blaze sorts the line boxes by start and then end using a small struct because the Kobo Qt 5 SDK cannot compile the swap used to sort integer pairs. Rows crossed by a rowspan and rows with footnote links keep the existing pagination. Kobalt turns off footnote link collection while page notes are off, so the footnote link exclusions for rows and inline boxes apply only with page notes on.
+Upstream tables collect single-column cell breaks only when the outer context requests lines. Inline boxes use a context that collects footnote IDs, so a table in an inline box loses its breaks. Blaze collects table lines when measuring horizontal inline boxes. Rows and inline boxes with footnote links keep the existing pagination. Kobalt turns off footnote link collection while page notes are off.
 
 **Code:** inline box measurement and painting in [lvtextfm.cpp](crengine/src/lvtextfm.cpp) and line registration in [lvrend.cpp](crengine/src/lvrend.cpp).
 
 **Upstream:** present upstream.
+
+### Staggered lines in a tall table row split across pages
+
+**Summary:** a one-pixel difference in top padding can make the line boxes of two cells overlap for the entire row. The page splitter then cuts through letters at the bottom of the page.
+
+Blaze looks for breaks that clear every cell in a horizontal row taller than the page. It accounts for vertical alignment and sorts the line boxes by start and then end. The small struct avoids a swap of integer pairs that the Kobo Qt 5 SDK cannot compile. A break can use the leading below the text once it clears the font bounds of every word. The top of the line stays with its text so bookmarks find the right page. Images and inline boxes keep their full line height.
+
+If a stretch still exceeds a page, Blaze tries aligning top-aligned text cells with the tallest cell. A shorter cell can start at the same baseline or one line lower. The shift must fit in the spare height of the cell and cannot exceed one em. Blaze uses the adjustment only if every stretch then fits. Otherwise the original alignment and available breaks remain. Rows crossed by a rowspan and rows with footnote links keep the existing pagination.
+
+Reproduced in Blaze with differently sized headings and with a one-pixel offset between columns. The [page layout test](../../../tests/unit/engine/page_layout.cpp) also covers a half-line offset.
+
+**Code:** `addTallRowBreaks` in [lvrend.cpp](crengine/src/lvrend.cpp) and `lvtextLineFontBounds` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+
+**Upstream:** verified by reading `a459d926`. `CCRTable::renderCells` registers each multi-column row as one line. `PageSplitState2::addLinesToPage` slices an oversized line at page height.
 
 ### An inherited odd-pixel text-indent becomes hanging
 

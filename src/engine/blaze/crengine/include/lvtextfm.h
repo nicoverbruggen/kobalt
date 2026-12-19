@@ -427,6 +427,10 @@ class ldomMarkedRangeList;
 struct img_scaling_options_t;
 class BlockFloatFootprint;
 
+// Blaze: font bounds within a horizontal line, excluding extra line spacing.
+bool lvtextLineFontBounds( const formatted_text_fragment_t * buffer,
+                           const formatted_line_t * line, int & top, int & bottom );
+
 /* C++ wrapper class */
 class LFormattedText
 {

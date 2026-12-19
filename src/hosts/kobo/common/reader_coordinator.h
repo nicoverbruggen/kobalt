@@ -72,6 +72,8 @@ struct CoordinatorBindings
     bool (*setBenchmarkReader)(int) = nullptr;
     void (*configureWifiPower)(ReaderHostServices &, QObject *) = nullptr;
     void (*holdLibraryWifi)(QObject *, std::function<bool(quintptr)>) = nullptr;
+    void (*beginOpeningFeedback)(QDialog *, const QElapsedTimer &) = nullptr;
+    void (*endOpeningFeedback)(bool presented) = nullptr;
 };
 
 // Called by Nickel's Home key filter before it clears native navigation.

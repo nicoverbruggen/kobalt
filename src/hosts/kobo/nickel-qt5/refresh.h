@@ -4,9 +4,14 @@
 #include <QRect>
 #include <QRegion>
 class QBackingStore;
+class QDialog;
+class QElapsedTimer;
 class QWindow;
 
 namespace kobalt::platform {
+void beginOpeningFeedback(QDialog *loading, const QElapsedTimer &press);
+void endOpeningFeedback(bool presented);
+
 // Firmware 4's Qt 5.2 flush carries one refresh policy per rectangle.
 using FlushFlags = QList<QPair<QRect, quint64>>;
 using Flush = void (*)(QBackingStore *, const QRegion &, QWindow *, const QPoint &,

@@ -108,6 +108,8 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening, LibraryOpening
     const auto preferences = run.prepareLoading(environment_);
     connect(run.loading->window(), &QDialog::rejected, this, [this] { cancelOpening(); });
     run.openingInput = new OpeningInput(run.loading->window());
+    if (bindings_.beginOpeningFeedback && !run.libraryOpening.fromLibrary)
+        bindings_.beginOpeningFeedback(run.loading->window(), run.libraryOpening.press);
     const auto epoch = generation;
     const QPointer<ReaderCoordinator> guard(this);
     environment_.whenOpeningFontsReady([guard, epoch, preferences] {
@@ -502,6 +504,8 @@ void ReaderCoordinator::ReadingRun::updateOpening(kobalt::OpeningStage stage, in
 
 void ReaderCoordinator::hideLoading()
 {
+    if (bindings_.endOpeningFeedback)
+        bindings_.endOpeningFeedback(run.reader && !busy);
     if (!run.reader && readerPage && readerPage->heldPage())
         releaseReaderPage();
     if (run.openingInput)

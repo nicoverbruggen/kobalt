@@ -11,6 +11,8 @@
 #include <QApplication>
 #include <QBackingStore>
 #include <QDialog>
+#include <QElapsedTimer>
+#include <QPaintEvent>
 #include <QImage>
 #include <QKeyEvent>
 #include <QTextEdit>
@@ -141,6 +143,13 @@ int main(int argc, char **argv)
 
     struct ReaderDialog final : QDialog, RefreshDriverOverride, ImxCapabilities
     {
+        QRegion painted;
+
+        void paintEvent(QPaintEvent *event) override
+        {
+            painted += event->region();
+            QDialog::paintEvent(event);
+        }
     } reader;
 
     reader.setModal(true);
@@ -168,6 +177,112 @@ int main(int argc, char **argv)
     *pixels = QImage(reader.size(), QImage::Format_RGB32);
     pixels->fill(Qt::white);
     store.endPaint();
+    {
+        setReaderRefreshWindow(nullptr);
+        QDialog opening(&reader);
+        QApplication::setActiveWindow(&reader);
+        const QRect row(10, 40, 280, 60);
+        auto paint = [&](QRect rect, quint64 policy) {
+            flushReader(&store, rect, reader.windowHandle(), {}, { { rect, policy } });
+        };
+        auto press = [&] {
+            QElapsedTimer tap;
+            tap.start();
+            flushes = 0;
+            flushReader(&store, row, reader.windowHandle(), {}, { { row, 1 }, { row, 0 } });
+            require(flushes == 1, "Opening suppressed the press feedback");
+            beginOpeningFeedback(&opening, tap);
+            flushes = 0;
+        };
+        press();
+        paint(row, 0);
+        require(flushes == 1, "Opening suppressed a non-MTK update");
+        endOpeningFeedback(true);
+        reader.driver = "hwtcon";
+        press();
+        paint(row, 0);
+        require(!flushes, "Opening submitted the redundant row release");
+        paint(row, 0);
+        require(flushes == 1, "Opening suppressed a later update");
+        reader.painted = {};
+        endOpeningFeedback(false);
+        app.processEvents();
+        require(reader.painted.contains(row), "Cancellation left the book row highlighted");
+        press();
+        paint(row.translated(0, 60), 0);
+        paint(row, 0);
+        require(flushes == 2, "Unrelated damage did not disarm the row match");
+        endOpeningFeedback(true);
+        press();
+        paint(row, 8);
+        require(flushes == 1, "Opening suppressed a full refresh");
+        endOpeningFeedback(true);
+        press();
+        flushReader(&store, row, reader.windowHandle(), {}, { { row, 0 }, { row, 8 } });
+        require(flushes == 1, "Opening suppressed a mixed refresh");
+        endOpeningFeedback(true);
+        press();
+        paint(row, 0);
+        require(!flushes, "A later opening did not match its own row");
+        reader.painted = {};
+        endOpeningFeedback(true);
+        app.processEvents();
+        require(reader.painted.isEmpty(), "Presentation repainted the hidden book row");
+        const QRect tile(10, 40, 65, 140);
+        const quint64 home = 8388641; // Home cover on firmware 4.46
+        auto paintTile = [&](quint64 policy) {
+            if (policy == home)
+                flushReader(&store, tile, reader.windowHandle(), {},
+                            { { tile, home }, { tile, 0 } });
+            else
+                paint(tile, policy);
+        };
+        auto pressTile = [&](quint64 policy) {
+            QElapsedTimer tap;
+            tap.start();
+            flushes = 0;
+            paintTile(policy);
+            require(flushes == 1, "Opening suppressed the cover press");
+            beginOpeningFeedback(&opening, tap);
+        };
+        for (const auto policy : { quint64(1), home }) {
+            pressTile(policy);
+            paintTile(policy == home ? home : 0);
+            require(flushes == 1, "Opening submitted the redundant cover release");
+            reader.painted = {};
+            endOpeningFeedback(false);
+            app.processEvents();
+            require(reader.painted.contains(tile), "Cancellation left the cover highlighted");
+        }
+        pressTile(home);
+        paint(tile, 0);
+        require(flushes == 2, "Home suppressed an ordinary update");
+        endOpeningFeedback(true);
+        pressTile(1);
+        paintTile(home);
+        require(flushes == 2, "My Books suppressed a direct update");
+        endOpeningFeedback(true);
+        pressTile(1);
+        flushReader(&store, tile, reader.windowHandle(), QPoint(1, 0), { { tile, 0 } });
+        paint(tile, 0);
+        require(flushes == 3, "An offset flush kept the cover match armed");
+        endOpeningFeedback(true);
+        pressTile(home);
+        flushReader(&store, tile, reader.windowHandle(), {}, { { tile, home }, { tile, 8 } });
+        require(flushes == 2, "Home suppressed an explicit refresh");
+        endOpeningFeedback(true);
+        pressTile(home);
+        opening.setAttribute(Qt::WA_DontShowOnScreen);
+        opening.show();
+        paintTile(home);
+        require(flushes == 2, "Visible loading screen suppressed a cover update");
+        endOpeningFeedback(false);
+        opening.hide();
+        QApplication::setActiveWindow(&reader);
+        reader.driver = "mxc_epdc_fb";
+        updates.clear();
+        policies.clear();
+    }
     const QRect damage(10, 20, 280, 360);
     for (bool legacy : { true, false })
         for (bool dark : { false, true }) {

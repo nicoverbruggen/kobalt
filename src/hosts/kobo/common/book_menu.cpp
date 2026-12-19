@@ -16,6 +16,7 @@
 #include <QHash>
 #include <QApplication>
 #include <QEvent>
+#include <QInputEvent>
 #include <memory>
 #include <QMenu>
 #include <QPointer>
@@ -86,10 +87,17 @@ class ChoiceLifetime final : public QObject
     {
         switch (event->type()) {
         case QEvent::TouchBegin:
-        case QEvent::MouseButtonPress:
-            menuCallbacks().press.start();
+        case QEvent::MouseButtonPress: {
+            // Qt delivers one press to the window and then to the widget.
+            // Home can already paint the highlight between those deliveries.
+            const auto stamp = static_cast<QInputEvent *>(event)->timestamp();
+            auto &press = menuCallbacks().press;
+            if (!stamp || stamp != lastStamp || !press.isValid())
+                press.start();
+            lastStamp = stamp;
             pendingChoice.reset();
             break;
+        }
         case QEvent::TouchCancel:
             menuCallbacks().press.invalidate();
             break;
@@ -102,6 +110,8 @@ class ChoiceLifetime final : public QObject
         }
         return false;
     }
+
+    unsigned long lastStamp = 0;
 
 public:
     explicit ChoiceLifetime(QObject *parent) : QObject(parent) { }

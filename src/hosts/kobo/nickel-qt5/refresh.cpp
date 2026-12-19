@@ -18,6 +18,8 @@
 #include "hosts/kobo/display/sleep_refresh.h"
 #include <QApplication>
 #include <QBackingStore>
+#include <QDialog>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QPushButton>
 #include <QThread>
@@ -122,11 +124,87 @@ bool readerOwnsScreen()
     return qApp && QThread::currentThread() == qApp->thread()
             && platform::readerOwnsScreen(readerWindow);
 }
+
+// My Books clears a pressed row or tile with an ordinary update. Home uses
+// the same direct policy for both paints of the cover (observed on 4.46).
+// On MTK that extra update can block the GUI thread or delay the next page.
+constexpr quint64 immediate = bit(128);
+constexpr quint64 homeCover = immediate | direct | bit(151);
+
+struct OpeningFeedback
+{
+    QPointer<QWindow> window;
+    QElapsedTimer painted;
+    QRect area;
+    bool home = false;
+    QPointer<QDialog> loading;
+    bool deferred = false;
+};
+
+OpeningFeedback feedback;
+
+bool deferBookRelease(QWindow *window, const QRegion &region, const FlushFlags &flags)
+{
+    if (feedback.deferred)
+        return false;
+    const auto area = region.boundingRect();
+    const bool single =
+            window && region.rectCount() == 1 && !flags.isEmpty() && flags.first().first == area;
+    // Home also sends an ordinary policy for the very same cover.
+    const bool home = single && flags.first().second == homeCover && flags.size() == 2
+            && flags.last().first == area && !flags.last().second;
+    // Only the first flush after Kobalt accepts the book can replace the
+    // highlight. Never drop another policy or a change outside that area.
+    if (feedback.loading) {
+        auto *parent = feedback.loading->parentWidget();
+        const bool release =
+                feedback.home ? home : single && flags.size() == 1 && !flags.first().second;
+        if (release && window == feedback.window && area == feedback.area
+            && !feedback.loading->isVisible() && parent && parent == QApplication::activeWindow()
+            && parent->windowHandle() == window) {
+            feedback.deferred = true;
+            return true;
+        }
+        feedback = {};
+        return false;
+    }
+    // Always deliver the press, including policies for child widgets.
+    if (single && (flags.first().second == immediate || home)
+        && area.height() < window->height() / 2 && !readerOwnsScreen()) {
+        feedback.window = window;
+        feedback.area = area;
+        feedback.home = home;
+        feedback.painted.start();
+    } else if (feedback.window)
+        feedback = {};
+    return false;
+}
 } // namespace
 
 QWidget *readerRefreshWindow()
 {
     return readerWindow;
+}
+
+void beginOpeningFeedback(QDialog *loading, const QElapsedTimer &press)
+{
+    auto *parent = loading ? loading->parentWidget() : nullptr;
+    if (parent && feedback.window && feedback.window == parent->windowHandle() && press.isValid()
+        && feedback.painted.isValid() && !(feedback.painted < press)
+        && refreshBackend(parent) == RefreshBackend::Mtk)
+        feedback.loading = loading;
+    else
+        feedback = {};
+}
+
+void endOpeningFeedback(bool presented)
+{
+    const auto previous = std::exchange(feedback, OpeningFeedback{});
+    if (!presented && previous.deferred && previous.loading) {
+        auto *parent = previous.loading->parentWidget();
+        if (parent && previous.window && parent->windowHandle() == previous.window)
+            parent->update(previous.area);
+    }
 }
 
 void setReaderRefreshWindow(QWidget *widget)
@@ -173,11 +251,15 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
             || SleepRefresh::take(window, {}, yielding ? readerWindow.data() : nullptr))) {
         if (stockCleanup)
             setSleepCleanPending(readerWindow, false);
+        feedback = {};
         keyboardPixels.clear();
         const QRect screen(QPoint(), window->size());
         deliver(QRegion(screen), { { screen, gc16 | full } });
         return;
     }
+    if (deferBookRelease((!target || target == window) && offset.isNull() ? window : nullptr,
+                         region, flags))
+        return;
     if (!readerOwnsScreen() || store->window() != readerHandle(readerWindow)
         || (target && target != store->window()) || !offset.isNull() || region.isEmpty()
         || !readerWindow->rect().contains(region.boundingRect())) {

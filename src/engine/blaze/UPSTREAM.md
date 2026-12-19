@@ -98,6 +98,18 @@ LunaSVG can still refuse a file for a reason after its root element: damaged XML
 
 **Upstream:** present upstream.
 
+### Opaque SVG pixels keep their RGB values
+
+**Summary:** Blaze skips three divisions per opaque pixel when it converts the LunaSVG bitmap.
+
+LunaSVG supplies premultiplied RGB. Upstream converts each nonzero alpha pixel to straight RGB by multiplying each channel by 255 and dividing by alpha. At alpha 255 the channels already have the required values. Blaze only inverts the alpha byte for these pixels. Partially transparent pixels still need the division.
+
+On a Kobo Clara BW, painting the first page of Project Gutenberg's *Alice's Adventures in Wonderland* took 342 ms before and 175 ms after the change. The cover is a JPEG inside an inline SVG. These are medians of seven renders per build at 1072 × 1448. The rendered pixels matched in every run.
+
+**Code:** `LVSvgImageSource::Decode` in [lvimg.cpp](crengine/src/lvimg.cpp).
+
+**Upstream:** present upstream.
+
 ### Packed hyphenation patterns
 
 **Summary:** hyphenation patterns can load from a compact binary file, with the XML patterns as a fallback.

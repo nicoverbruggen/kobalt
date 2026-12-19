@@ -2411,7 +2411,8 @@ bool LVSvgImageSource::Decode( LVImageDecoderCallback * callback ) {
             // which seems needed to avoid some kind of border around shapes, noticable
             // with red text - but let's do that our usual way.)
             const lUInt8 alpha = (*src>>24);
-            if (alpha == 0) {
+            // Blaze: Opaque pixels already have straight RGB. Only invert alpha.
+            if (alpha == 0 || alpha == 255) {
                 *dst++ = *src ^ 0xFF000000;
             }
             else {

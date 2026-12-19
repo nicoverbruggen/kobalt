@@ -1491,8 +1491,41 @@ void checkNestingDepth()
     }
 }
 
+void checkSvgAlpha()
+{
+    struct Pixels : LVImageDecoderCallback
+    {
+        int rows = 0;
+
+        void OnStartDecode(LVImageSource *) override { }
+
+        bool OnLineDecoded(LVImageSource *source, int, lUInt32 *row) override
+        {
+            require(source->GetWidth() == 3 && row[0] == 0x00123456 && row[2] == 0xff000000,
+                    "SVG opaque color or transparent background changed");
+            require((row[1] & 0x00ffffff) == 0x00ff0000
+                            && ((row[1] >> 24) == 127 || (row[1] >> 24) == 128),
+                    "SVG translucent red needs straight RGB and inverted alpha");
+            ++rows;
+            return true;
+        }
+
+        void OnEndDecode(LVImageSource *, bool errors) override
+        {
+            require(!errors, "SVG decode failed");
+        }
+    } pixels;
+
+    QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' width='3' height='1'>"
+                     "<rect width='1' height='1' fill='#123456'/>"
+                     "<rect x='1' width='1' height='1' fill='red' fill-opacity='0.5'/></svg>";
+    auto source = LVCreateStreamImageSource(LVCreateMemoryStream(svg.data(), svg.size(), false));
+    require(!source.isNull() && source->Decode(&pixels) && pixels.rows == 1, "Missing SVG pixels");
+}
+
 void checkCodecs()
 {
+    checkSvgAlpha();
     // A solid 20 x 20 red image and a two-glyph TrueType font with a triangular A.
     auto image = QByteArray::fromBase64("UklGRh4AAABXRUJQVlA4TBEAAAAvE8AEAAdQhnoXof+BiOh/AAA=");
     require(inspectImageHeader(image).size == QSize(20, 20), "Missing WebP layout dimensions");

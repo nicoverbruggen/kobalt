@@ -340,16 +340,29 @@ void chapterOpeningBeforeContentsTarget()
             explicitLinks["nav.xhtml"].replace("<span>Part Two</span>",
                                                "<a href='b.xhtml#part'>Part Two</a>");
             explicitLinks["b.xhtml"].replace("<span>Next</span>", "<span id='part'>Next</span>");
+            explicitLinks["nav.xhtml"].replace(
+                    "Next chapter</a></li>",
+                    "Next chapter</a><ol><li><a href='b.xhtml#one'>I</a></li></ol></li>");
+            explicitLinks["b.xhtml"].replace("Opening paragraph.</p>",
+                                             "Opening paragraph.</p><p id='one'>I</p>");
             kobalt::EngineDocument reader(kobalt::test::readerFonts());
             openResources(reader, explicitLinks, { { "columns", 1 } }, { 800, 1000 });
             const auto chapters = reader.chapters();
-            require(chapters.size() == 3 && chapters[1].position != chapters[2].position,
+            require(chapters.size() == 4 && chapters[1].position != chapters[2].position
+                            && chapters[3].depth == 2,
                     "Both the heading and opening paragraph need explicit destinations");
-            for (const int index : { 1, 2 }) {
+            for (const int index : { 1, 2, 3 }) {
                 require(reader.goToChapter(index, chapters[index].position)
                                 && reader.chapterSelection(chapters).current == index,
                         "A heading's explicit destination must stay distinct from the paragraph");
             }
+            require(reader.goToChapter(1, chapters[1].position), "Cannot open the group heading");
+            const auto group = reader.chapterProgress();
+            require(group.title == "Part Two" && group.page == 1 && group.pages == 2,
+                    "A heading sharing its opening page with a child must count that chapter");
+            require(reader.turnInWindow(1) && reader.chapterProgress().page == 2
+                            && reader.chapterProgress().pages == group.pages,
+                    "Turning past the group heading changed the chapter count");
         }
         for (const bool chapterMode : { false, true }) {
             kobalt::EngineDocument reader(kobalt::test::readerFonts());

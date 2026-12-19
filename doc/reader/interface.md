@@ -218,6 +218,7 @@ The reader's return control combines the arrow and optically centered title in o
 - Battery warning shows the battery and its percentage only below 20% while reading. When no warning is active, the customization preview and field picker show a dimmed sample battery at 15%.
 - Percentages count the page being read, so the last page reads 100%. A page count on its own reads 5 / 33 with half-width spaces around the slash, in the strips, the preview and the field list.
 - In Hybrid mode, a correction to an existing chapter pages left count can wait for the next strip redraw if only that footer field changes. Navigation uses the new count immediately.
+- When a chapter heading and its first subsection start on the same screen, the countdown includes that screen in the subsection. Both entries keep their own destinations in Chapters.
 - Pages left in book counts the current page and uses the same main-text total as Page in book. Back matter shows zero. An estimate has a ~ until the exact count is ready. With publisher page numbers enabled, the field counts screens.
 - The combined chapter and page field keeps the page count visible when its title is too long. Only the chapter title ends with an ellipsis. If no title fits beside the count, the field shows the count alone.
 

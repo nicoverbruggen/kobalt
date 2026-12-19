@@ -3302,11 +3302,22 @@ ChapterProgress EngineDocument::chapterPageCount(const std::function<bool()> &cu
 ChapterProgress EngineDocument::chapterProgressAt(const QString &position, int page) const
 {
     const auto links = chapters();
-    const auto selected = chapterSelectionAt(links, position, page);
+    auto selected = chapterSelectionAt(links, position, page);
     if (selected.current >= 0) {
         auto title = links[selected.current].title.trimmed();
         if (title.isEmpty())
             title = strings::get("reader.untitled_chapter");
+        // A story title and its first numbered section can start on the
+        // same screen. Keep the title and both destinations, but count the
+        // section from this screen so the next turn continues its countdown.
+        while (selected.next == selected.current + 1 && links[selected.current].page == page
+               && links[selected.next].page == page
+               && links[selected.next].depth > links[selected.current].depth) {
+            const auto child = chapterSelectionAt(links, links[selected.next].position, page);
+            if (child.current != selected.next)
+                break;
+            selected = child;
+        }
         return { title, selected.page, selected.pages };
     }
     if (selected.next >= 0)

@@ -655,8 +655,11 @@ void EngineDocument::restoreMainTextHints(const QJsonObject &record)
         if (position != root && !position.startsWith(root + QStringLiteral("/body[1]")))
             return false;
         const int order = record.value(QString(key) + "_order").toInt(-1);
+        const auto node = ReaderSource::Boundaries::orderKey(position);
+        if (order < 0 && node != position)
+            return false;
         if (order >= 0)
-            restored.elementOrder.insert(position, order);
+            restored.elementOrder.insert(node, order);
         return true;
     };
     if (!load("start", restored.hints.first) || !load("end", restored.hints.second))
@@ -787,14 +790,16 @@ QPair<QString, QString> EngineDocument::mainTextHints(bool forFrame) const
             && !source_->markdown()) {
             // An empty pair is a complete result too. Preserve source order
             // when the main text starts and ends inside one spine item.
-            index.record = qt::object(
-                    { { "version", 1 },
-                      { "fingerprint", QString::fromLatin1(cacheFingerprint_) },
-                      { "spine_items", spineItemCount_ },
-                      { "start", index.hints.first },
-                      { "end", index.hints.second },
-                      { "start_order", index.elementOrder.value(index.hints.first, -1) },
-                      { "end_order", index.elementOrder.value(index.hints.second, -1) } });
+            const auto order = [&](const QString &position) {
+                return index.elementOrder.value(ReaderSource::Boundaries::orderKey(position), -1);
+            };
+            index.record = qt::object({ { "version", 1 },
+                                        { "fingerprint", QString::fromLatin1(cacheFingerprint_) },
+                                        { "spine_items", spineItemCount_ },
+                                        { "start", index.hints.first },
+                                        { "end", index.hints.second },
+                                        { "start_order", order(index.hints.first) },
+                                        { "end_order", order(index.hints.second) } });
         }
         source_->boundaries = std::move(index);
     }

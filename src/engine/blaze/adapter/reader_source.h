@@ -72,6 +72,14 @@ struct ReaderSource
     {
         enum Status { Unchecked, Incomplete, Complete };
 
+        // A text position includes its offset. The scan orders whole nodes.
+        static QString orderKey(QString position)
+        {
+            if (position.endsWith(".0"))
+                position.chop(2);
+            return position;
+        }
+
         Status status = Unchecked;
         QVector<TocAnchor> tocAnchors;
         QHash<QString, TocFragments> pendingTocFragments;

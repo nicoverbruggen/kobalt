@@ -257,9 +257,8 @@ bool EngineDocument::validMainTextRange(const QString &first, const QString &aft
             *deferred = true;
         return false;
     }
-    const auto order = [this](QString position) {
-        if (position.endsWith(".0"))
-            position.chop(2);
+    const auto order = [this](const QString &anchor) {
+        const auto position = ReaderSource::Boundaries::orderKey(anchor);
         if (position.section('/', -1).startsWith("DocFragment"))
             return 0;
         if (!source_)

@@ -520,7 +520,8 @@ void checkSavedMainTextHints()
                   { "story.xhtml",
                     test::publisherHtml(
                             marked ? "<section epub:type='bodymatter'><p>Main</p></section>"
-                                     "<section epub:type='backmatter'><p>Notes</p></section>"
+                                     "<section epub:type='backmatter'><section epub:type='epilogue'>"
+                                     "Ending</section>Preview</section>"
                                    : "<p>Body</p>") } },
                 "<itemref idref='front.xhtml'/><itemref idref='story.xhtml'/>");
         int reads = 0;
@@ -568,6 +569,17 @@ void checkSavedMainTextHints()
                                     == saved.value("main_text_hints").toObject(),
                     "A cancelled boundary scan failed to resume");
         }
+        if (marked) {
+            auto old = saved.value("main_text_hints").toObject();
+            old["end_order"] = -1;
+            EngineDocument model(test::readerFonts());
+            model.setDocumentCache({}, "first", {}, 0);
+            openPublication(model, files, count, { { "main_text_hints", old } });
+            require(model.mainTextHints() == expected
+                            && model.mainTextHintRecord()
+                                    == saved.value("main_text_hints").toObject(),
+                    "Did not recover the missing text node order");
+        }
         for (bool replaced : { false, true }) {
             EngineDocument model(test::readerFonts());
             model.setDocumentCache({}, replaced ? "second" : "first", {}, 0);
@@ -576,10 +588,14 @@ void checkSavedMainTextHints()
             reads = 0;
             require(model.mainTextHints() == expected && (replaced ? reads > 0 : reads == 0),
                     "The publication fingerprint did not control boundary reuse");
-            if (marked)
+            if (marked) {
+                require(expected.second.endsWith("/text()[1].0")
+                                && model.setChapterMode(true, {}, {}) && model.partOfBook(),
+                        "Could not leave the epilogue outside the chapter window");
                 require(model.validMainTextRange(expected.first, expected.second)
                                 && !model.validMainTextRange(expected.second, expected.first),
                         "Lost source order inside one chapter");
+            }
         }
         EngineDocument model(test::readerFonts());
         model.setDocumentCache({}, "first", {}, 0);

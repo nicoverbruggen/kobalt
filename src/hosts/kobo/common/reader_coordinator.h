@@ -193,7 +193,8 @@ private:
         void openingStep(const char *name) const;
         void startProgress();
         int loadingDelay() const;
-        void showLateControls(const QJsonObject &preferences);
+        qint64 sinceOpeningPress() const;
+        void showLateControls(const QJsonObject &preferences, bool slow);
         void updateOpening(kobalt::OpeningStage stage, int percent);
 
     private:

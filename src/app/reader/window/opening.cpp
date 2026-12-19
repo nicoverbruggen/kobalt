@@ -103,10 +103,10 @@ public:
             dialog->setReopening();
     }
 
-    void prepareControls(const QJsonObject &preferences) override
+    void prepareControls(const QJsonObject &preferences, OpeningControls controls) override
     {
         if (dialog)
-            dialog->prepareControls(preferences);
+            dialog->prepareControls(preferences, controls);
     }
 
     void refreshFonts() override

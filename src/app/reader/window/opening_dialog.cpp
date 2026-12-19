@@ -107,10 +107,22 @@ void OpeningDialog::prepareCancel()
     cancel->setVisible(!embedded);
 }
 
-void OpeningDialog::prepareControls(const QJsonObject &preferences)
+void OpeningDialog::showSlowOpening()
 {
-    if (progress)
+    delayed = true;
+    hintTimer.stop();
+    label->setText(strings::get("opening.weak_spot"));
+    hint->setText(QLocale().toUpper(strings::get("opening.big_chapter")));
+    progress->show();
+}
+
+void OpeningDialog::prepareControls(const QJsonObject &preferences, OpeningControls controls)
+{
+    if (progress) {
+        if (controls == OpeningControls::Slow && !fallback)
+            showSlowOpening();
         return;
+    }
     const bool dark = preferences.value("dark_mode").toBool(false);
     if (!embedded)
         ui::setInterfaceAddedWeight(preferences.value("ui_added_weight").toInt());
@@ -157,13 +169,17 @@ void OpeningDialog::prepareControls(const QJsonObject &preferences)
     platform::textRefresh(this);
     painted = false;
     layoutWidgets();
+    if (controls == OpeningControls::Slow)
+        showSlowOpening();
+    else
+        progress->setVisible(controls == OpeningControls::Standard);
     if (isVisible()) {
         brand->setVisible(cover.isNull());
         label->show();
-        progress->show();
         hint->show();
         cancel->setVisible(!embedded);
-        hintTimer.start(ui::metrics::opening::hintDelayMilliseconds);
+        if (controls == OpeningControls::Standard)
+            hintTimer.start(ui::metrics::opening::hintDelayMilliseconds);
         update();
     }
 }
@@ -298,7 +314,8 @@ void OpeningDialog::showEvent(QShowEvent *event)
     }
     if (progress && !fallback) {
         hint->show();
-        hintTimer.start(ui::metrics::opening::hintDelayMilliseconds);
+        if (!delayed && !progress->isHidden())
+            hintTimer.start(ui::metrics::opening::hintDelayMilliseconds);
     }
 }
 
@@ -384,6 +401,10 @@ void OpeningDialog::layoutWidgets()
     if (phone) {
         for (auto *text : { label, hint }) {
             auto bounds = text->geometry();
+            // On a landscape phone the minimum font size can outgrow
+            // the caption width, with empty space on either side.
+            bounds.setLeft(qMin(bounds.left(), int(ui::px(24))));
+            bounds.setRight(width() - 1 - bounds.left());
             const int height = qMax(bounds.height(), ui::interfaceLineHeight(text->font()));
             bounds.setTop(bounds.center().y() - height / 2);
             bounds.setHeight(height);

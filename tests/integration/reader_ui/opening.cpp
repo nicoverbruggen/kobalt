@@ -328,7 +328,7 @@ void ReaderUiTests::openingCoverFirstFrame()
     opening->setCover(thumbnail);
     opening->setReopening();
     QVERIFY(view->findChildren<QProgressBar *>().isEmpty());
-    opening->prepareControls({});
+    opening->prepareControls({}, OpeningControls::Waiting);
     QCOMPARE(view->findChild<QLabel *>("openingHint")->text(),
              QLocale().toUpper(strings::get("opening.reopening")));
     int frames = 0;
@@ -340,8 +340,14 @@ void ReaderUiTests::openingCoverFirstFrame()
         QVERIFY(view->findChild<QLabel *>("openingLabel")->isVisible());
         QVERIFY(view->findChild<QLabel *>("openingHint")->isVisible());
         auto *bar = view->findChild<QProgressBar *>("openingProgress");
-        QVERIFY(bar && bar->isVisible());
-        QCOMPARE(bar->value(), 0);
+        QVERIFY(bar && !bar->isVisible());
+        opening->showProgress(45);
+        QVERIFY(!bar->isVisible());
+        opening->prepareControls({}, OpeningControls::Slow);
+        QVERIFY(bar->isVisible());
+        QCOMPARE(bar->value(), 45);
+        QCOMPARE(view->grab().toImage().pixelColor(first.width() / 2, first.height() / 2),
+                 QColor(Qt::red));
     });
     view->show();
     QTRY_COMPARE(frames, 1);
@@ -378,7 +384,8 @@ void ReaderUiTests::openingLogoSplash()
                 // The wordmark extends beyond the narrower six-bar symbol.
                 QVERIFY(ink.width() > 80 * qMin(size.width() / 402.0, size.height() / 543.0));
                 QVERIFY(view->findChildren<QProgressBar *>().isEmpty());
-                opening->prepareControls({ { "dark_mode", dark } });
+                opening->prepareControls({ { "dark_mode", dark } }, OpeningControls::Slow);
+                QCOMPARE(view->findChild<QPushButton *>("openingCancel"), cancel);
                 opening->afterFirstPaint([&] { controls = true; });
             });
             view->show();
@@ -388,6 +395,17 @@ void ReaderUiTests::openingLogoSplash()
             QVERIFY(bar && bar->isVisible());
             opening->setProgress(20);
             QCOMPARE(bar->value(), 20);
+            opening->setReopening();
+            auto *label = view->findChild<QLabel *>("openingLabel");
+            auto *hint = view->findChild<QLabel *>("openingHint");
+            QCOMPARE(label->text(), strings::get("opening.weak_spot"));
+            QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.big_chapter")));
+            QVERIFY(label->geometry().bottom() < bar->geometry().top());
+            QVERIFY(hint->geometry().top() > bar->geometry().bottom());
+            for (auto *text : { label, hint }) {
+                QVERIFY(text->isVisible() && view->rect().contains(text->geometry()));
+                QVERIFY(ui::interfaceTextWidth(text->text(), text->font()) <= text->width());
+            }
         }
     }
     QWidget owner;

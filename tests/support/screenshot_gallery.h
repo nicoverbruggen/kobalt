@@ -369,6 +369,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "loading-no-cover", "Opening a book without a cover" },
         { "settings-opening-cover-logo", "System: Kobalt logo while opening" },
         { "loading-logo-splash", "Opening: logo splash" },
+        { "loading-slow", "Opening in Nickel after three seconds" },
         { "loading-splash", "Opening with the Kobalt logo" },
         { "loading-splash-reopening", "Reopening with the Kobalt logo" },
         { "save-failed", "Saving failed" },

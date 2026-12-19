@@ -22,4 +22,9 @@ inline int openingScreenDelay(OpeningScreen screen, OpeningStage stage, qint64 s
     const int deadline = stage >= OpeningStage::Pages ? 1350 : 1000;
     return int(qMax<qint64>(0, deadline - sincePress));
 }
+
+inline int openingProgressDelay(qint64 sincePress)
+{
+    return int(qMax<qint64>(0, 3000 - sincePress));
+}
 } // namespace kobalt

@@ -328,6 +328,9 @@ static void checkOpeningScreen()
                     && openingScreenDelay(cover, OpeningStage::Pages, 699, 833) == 1
                     && openingScreenDelay(hidden, OpeningStage::Pages, 700, 834) == 0,
             "Accurate keeps its original delay with and without a cover");
+    require(openingProgressDelay(1000) == 2000 && openingProgressDelay(2999) == 1
+                    && openingProgressDelay(3000) == 0 && openingProgressDelay(3700) == 0,
+            "The progress bar waits three seconds from the tap in every mode");
 }
 
 int main(int argc, char **argv)

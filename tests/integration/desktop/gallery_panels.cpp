@@ -436,6 +436,13 @@ void ScreenshotTests::loadingScreens()
     logo->window()->show();
     logo->window()->raise();
     QVERIFY(capture(fixture, name + "-loading-logo-splash", logo->window()));
+    logo->prepareControls({ { "dark_mode", dark } }, OpeningControls::Slow);
+    logo->setProgress(45);
+    for (const auto *name : { "openingLabel", "openingHint" }) {
+        auto *text = logo->window()->findChild<QLabel *>(name);
+        QVERIFY(ui::interfaceTextWidth(text->text(), text->font()) <= text->width());
+    }
+    QVERIFY(capture(fixture, name + "-loading-slow", logo->window()));
     logo.reset();
     auto splash = createEmbeddedOpening(reader, desktop::readerHostServices().display.presentation);
     splash->window()->setGeometry(reader->rect());

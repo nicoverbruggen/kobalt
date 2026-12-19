@@ -16,7 +16,8 @@ public:
     OpeningDialog(QWidget *background, bool dark, PresentationFactory makePresentation,
                   bool embedded);
 
-    void prepareControls(const QJsonObject &preferences);
+    void prepareControls(const QJsonObject &preferences,
+                         OpeningControls controls = OpeningControls::Standard);
 
     void setCover(const QImage &thumbnail);
 
@@ -57,6 +58,7 @@ private:
     ui::ChoiceModal *failure(OpeningFallback state, const QString &brand);
 
     void prepareCancel();
+    void showSlowOpening();
     void scheduleAfterPaint(std::function<void()> callback);
 
     // A rectangle in reference units, in pixels on this screen.

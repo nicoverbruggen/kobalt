@@ -193,14 +193,20 @@ void ReaderCoordinator::showLoading(QJsonObject preferences)
         if (epoch != generation || !busy || !run.loading || lifecycle->blocked()
             || lifecycle->draining || NativeLifecycle::suspended())
             return;
-        const int remaining = run.loadingDelay();
+        const QPointer<QDialog> window = run.loading->window();
+        if (!window)
+            return;
+        const bool showing = window->isVisible();
+        const int progressDelay = openingProgressDelay(run.sinceOpeningPress());
+        const int remaining = showing ? progressDelay : run.loadingDelay();
         if (remaining > 0) {
             delay->start(remaining);
             return;
         }
-        const QPointer<QDialog> window = run.loading->window();
-        if (window) {
-            run.showLateControls(preferences);
+        run.showLateControls(preferences, progressDelay == 0);
+        if (progressDelay > 0)
+            delay->start(progressDelay);
+        if (!showing && window) {
             window->show();
             if (window && window->isVisible())
                 window->raise();
@@ -442,24 +448,28 @@ void ReaderCoordinator::ReadingRun::startProgress()
 
 int ReaderCoordinator::ReadingRun::loadingDelay() const
 {
-    const auto elapsed = openingTimer.elapsed();
-    const auto &press = libraryOpening.press;
-    return openingScreenDelay(screen, openingStage, elapsed,
-                              press.isValid() ? press.elapsed() : elapsed);
+    return openingScreenDelay(screen, openingStage, openingTimer.elapsed(), sinceOpeningPress());
 }
 
-void ReaderCoordinator::ReadingRun::showLateControls(const QJsonObject &preferences)
+qint64 ReaderCoordinator::ReadingRun::sinceOpeningPress() const
 {
-    if (screen == OpeningScreen::Splash) {
+    const auto &press = libraryOpening.press;
+    return press.isValid() ? press.elapsed() : openingTimer.elapsed();
+}
+
+void ReaderCoordinator::ReadingRun::showLateControls(const QJsonObject &preferences, bool slow)
+{
+    if (!slow && screen == OpeningScreen::Splash) {
         const auto &press = libraryOpening.press;
         diagnostic("opening-logo",
                    { { "stage", int(openingStage) },
                      { "tap_ms", press.isValid() ? double(press.elapsed()) : -1.0 } });
         return;
     }
-    diagnostic("opening-controls-late");
+    diagnostic(slow ? "opening-slow" : "opening-controls-late",
+               { { "tap_ms", double(sinceOpeningPress()) } });
     NativeFontScaleScope building;
-    loading->prepareControls(preferences);
+    loading->prepareControls(preferences, slow ? OpeningControls::Slow : OpeningControls::Waiting);
     loading->setProgress(
             kobalt::openingProgressPercent(openingStage, openingPercent, openingTimer.elapsed()));
 }

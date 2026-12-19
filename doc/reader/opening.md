@@ -39,7 +39,8 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 
 - In Nickel on Kobo and Tolino, Kobalt starts opening the book immediately. The loading screen can still appear during a wait for sync or annotations before Kobalt shows the first page.
   - Hybrid and Fast show the centered Kobalt logo and Cancel only if loading takes more than one second from the tap. If Kobalt has started page layout or first-page rendering, it waits until 1.35 seconds from the tap. For an opening without a recent tap, the delay starts when Nickel hands over the request.
-  - Accurate shows the progress screen if loading takes more than 700 ms from the handoff. Kobalt builds its controls just before showing them.
+  - Accurate shows the cover or logo and opening status after 700 ms from the handoff.
+  - In all three modes, the progress bar and a short message appear only if the book is still opening three seconds after the tap. The bar shows the current opening step. Cancel stays available.
   - Cancel stops the engine at its next safe point during chapter parsing or layout. You can select another book without waiting for the rest of the chapter.
 
 - The progress screen normally shows a small cover when one is available. Otherwise it shows the Kobalt logo. The caption, progress bar and status line keep the same positions.
@@ -47,7 +48,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - For local files opened from Kobalt's Library, Kobalt uses the shelf thumbnail, up to 240 × 360 pixels. Kobalt shares the decoded image when available. Otherwise it can read the stored Library thumbnail. Outside Kobo and Tolino, if the thumbnail is missing, the engine can supply the cover as it opens the book. This also applies when PocketBook Home opens a book without indexing it in the Library.
   - To use the logo for every book, select Do not show book cover while opening in Settings > User Interface > Nitpicks.
   - The progress bar moves in three steps, because each change costs an e-ink refresh: the text is read, the pages are laid out, and the reader is built. A book that takes longer than two seconds also fills the current step in a few parts. The full bar shows before the page replaces it.
-  - The status line starts with “Preparing your book”.
+  - Outside Nickel, the status line starts with “Preparing your book”.
   - Confirmed reuse of a retained book or a parsed-book cache changes it to “Reopening your book”. After four seconds, either path shows “This may take a while”. The delay does not restart when reuse is confirmed.
   - The standalone opening worker checks the EPUB before the reader loads or imports saved book data. It reuses the ZIP directory for the rest of that opening. Reloading starts a new check, even when the reader keeps the parsed book.
   - The standalone reader reuses the shelf image for the last-book record when possible. Otherwise the engine prepares a thumbnail for that record. Opening a book through Nickel skips this step. Sleep screens still use the selected sleep settings.

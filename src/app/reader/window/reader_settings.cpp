@@ -936,15 +936,13 @@ void Reader::applyShowKobaltLibrary(bool enabled)
             });
 }
 
-namespace {
-constexpr auto preparedPalette = "kobalt_prepared_palette";
-
-bool hasPreparedPalette(const QWidget *widget)
+bool PreparedControls::hasPreparedPalette(const QWidget *widget) const
 {
-    const auto prepared = widget->property(preparedPalette);
-    return prepared.isValid() && prepared.value<QPalette>() == widget->palette();
+    const auto it = palettes.constFind(widget);
+    return it != palettes.constEnd() && it->widget && it->colors == widget->palette();
 }
 
+namespace {
 bool applyControlTheme(QWidget *widget, const QPalette &colors, QWidget *root)
 {
     // Native controls manage their own source colors and cached icons.
@@ -991,16 +989,20 @@ void PreparedControls::theme(const ReaderDisplay &display, ReaderBrand brand,
     const bool reuse = sameInputs && matchesTheme(root, colors);
     themeColors = colors;
     themeInputs = controlThemeInputs(root);
-    if (!reuse || !hasPreparedPalette(root)) {
+    // Keep the palettes on the prepared window. Looking up a dynamic Qt
+    // property on every child was a substantial part of binding a book.
+    // A replacement control can have the same address as a deleted one.
+    const auto widgets = root->findChildren<QWidget *>();
+    QHash<const QWidget *, PreparedPalette> next;
+    next.reserve(widgets.size() + 1);
+    if (!reuse || !hasPreparedPalette(root))
         ui::applyReaderPalette(root, colors);
-        root->setProperty(preparedPalette, root->palette());
+    next.insert(root, { root, root->palette() });
+    for (auto *widget : widgets) {
+        if ((reuse && hasPreparedPalette(widget)) || applyControlTheme(widget, colors, root))
+            next.insert(widget, { widget, widget->palette() });
     }
-    for (auto *widget : root->findChildren<QWidget *>()) {
-        if (reuse && hasPreparedPalette(widget))
-            continue;
-        if (applyControlTheme(widget, colors, root))
-            widget->setProperty(preparedPalette, widget->palette());
-    }
+    palettes.swap(next);
 }
 
 bool PreparedControls::matchesTheme(const QWidget *reader, const QPalette &colors) const
@@ -1011,7 +1013,7 @@ bool PreparedControls::matchesTheme(const QWidget *reader, const QPalette &color
 bool Reader::themeWidget(QWidget *widget, const QPalette &colors)
 {
     // Reparenting under a host style sheet can replace a control's palette.
-    if (reusePreparedTheme && hasPreparedPalette(widget))
+    if (reusePreparedTheme && services.display.preparedControls->hasPreparedPalette(widget))
         return false;
     return applyControlTheme(widget, colors, this);
 }
@@ -1038,7 +1040,8 @@ void Reader::applyTheme(bool dark)
     reusePreparedTheme = first && services.display.preparedControls->matchesTheme(this, colors);
     // Resetting the root palette propagates through the entire widget tree.
     // Preserve the staged palette when the host style has left it intact.
-    const bool resetRoot = !reusePreparedTheme || !hasPreparedPalette(this);
+    const bool resetRoot =
+            !reusePreparedTheme || !services.display.preparedControls->hasPreparedPalette(this);
     if (resetRoot)
         ui::applyReaderPalette(this, colors);
     textRefresh(this);

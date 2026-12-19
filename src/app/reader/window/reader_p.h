@@ -1,4 +1,5 @@
 #pragma once
+#include <QHash>
 #include "app/reader/navigation/chapter_header.h"
 #include "app/reader/navigation/recent_books_panel.h"
 #include "app/reader/navigation/menu_session_label.h"
@@ -151,6 +152,15 @@ struct PreparedControls : PreparedWidgets
     QList<QPointer<QWidget>> stagedPanels;
     QVariantList themeInputs;
     QPalette themeColors;
+
+    struct PreparedPalette
+    {
+        QPointer<QWidget> widget;
+        QPalette colors;
+    };
+
+    QHash<const QWidget *, PreparedPalette> palettes;
+    bool hasPreparedPalette(const QWidget *widget) const;
     void theme(const ReaderDisplay &display, ReaderBrand brand, const QJsonObject &preferences);
     bool matchesTheme(const QWidget *reader, const QPalette &colors) const;
     std::unique_ptr<AppearancePanel> appearance;

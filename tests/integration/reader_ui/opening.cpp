@@ -44,11 +44,18 @@ void ReaderUiTests::preparedReaderSurvivesAnimationChange()
         QPointer<ui::DescribedOption> option = dynamic_cast<ui::DescribedOption *>(
                 window->findChild<QWidget *>("settingsPageAnimations"));
         QVERIFY(menu && option && !option->isEnabled());
+        // A host stylesheet can replace a control's palette after preparation.
+        const auto prepared = menu->palette();
+        auto changed = prepared;
+        changed.setColor(QPalette::Mid, QColor(234, 21, 182));
+        menu->setPalette(changed);
+        QVERIFY(menu->palette() != prepared);
         support = PageAnimationSupport::Supported;
         display.backButtonLabel = strings::get("library.exit_to_library");
         reader::prepareControls(controls, display, hardware, integrations, false, &preferences,
                                 &host);
         QVERIFY(window && menu && option);
+        QCOMPARE(menu->palette(), prepared);
         auto *title = window->findChild<QLabel *>("readingMenuReturnTitle");
         QVERIFY(title);
         QCOMPARE(title->text(), display.backButtonLabel);

@@ -1,4 +1,5 @@
 #include "sleep_wifi.h"
+#include "wifi_override.h"
 #include "hosts/kobo/common/native_lifecycle.h"
 #include "hosts/kobo/common/native_symbol.h"
 #include "hosts/kobo/common/native_sync_network.h"
@@ -9,6 +10,7 @@
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "sync/kosync.h"
+#include <QFileInfo>
 #include <QPointer>
 #include <QSettings>
 #include <memory>
@@ -21,11 +23,17 @@ void retained(const char *reason)
     diagnostic("wifi-retained", { { "scope", "sleep" }, { "reason", reason } });
 }
 
-bool forceWifiOn()
+WifiOverride &wifiOverride()
 {
-    QSettings settings("/mnt/onboard/.kobo/Kobo/Kobo eReader.conf", QSettings::IniFormat);
-    return settings.value("DeveloperSettings/ForceWifiOn", false).toBool()
-            || settings.status() != QSettings::NoError;
+    static WifiOverride setting(NativeLifecycle::stockStorageGeneration, [] {
+        const auto path = QStringLiteral("/mnt/onboard/.kobo/Kobo/Kobo eReader.conf");
+        if (!QFileInfo(path).isReadable())
+            return true;
+        QSettings settings(path, QSettings::IniFormat);
+        return settings.value("DeveloperSettings/ForceWifiOn", false).toBool()
+                || settings.status() != QSettings::NoError;
+    });
+    return setting;
 }
 
 quintptr wakeReconnectReturn()
@@ -77,10 +85,14 @@ void WifiPowerRequest::start(NativeWifiPowerBindings api, WifiPowerMoment moment
 
 void configureWifiPower(ReaderHostServices &services)
 {
+    if (NativeLifecycle::onboardSettingsAvailable())
+        wifiOverride().refresh();
     // This workflow does not check the developer override on firmware 4.
     services.integrations.syncNetwork = [syncing = services.integrations.nickelSyncing] {
+        if (NativeLifecycle::onboardSettingsAvailable())
+            wifiOverride().refresh();
         return std::make_unique<NativeSyncNetwork>(syncing, [] {
-            return NativeLifecycle::onboardSettingsAvailable() && !forceWifiOn();
+            return NativeLifecycle::onboardSettingsAvailable() && !wifiOverride().keepOn();
         });
     };
     if (services.hardware.brand != ReaderBrand::Kobo || !services.integrations.nickelSyncing)
@@ -106,7 +118,7 @@ void configureWifiPower(ReaderHostServices &services)
     api.busy = [radio, manager, connecting, syncing = services.integrations.nickelSyncing] {
         return !radio || !manager || !NativeLifecycle::onboardSettingsAvailable()
                 || connecting(manager) || NativeSyncNetwork::preparing() || syncing()
-                || kosync::networkInUse(0) || forceWifiOn();
+                || kosync::networkInUse(0) || wifiOverride().keepOn();
     };
     api.bluetooth = queryNativeBluetoothPower;
     api.turnOff = [manager, turnOff] { turnOff(manager); };
@@ -172,6 +184,8 @@ void SleepWifi::sleep()
 {
     cancel();
     asleep = true;
+    if (NativeLifecycle::onboardSettingsAvailable())
+        wifiOverride().refresh();
     // WirelessManager::on sets up() before the initial scan emits wifiEnabled.
     // A scan already in flight belongs to Nickel's own sleep timer.
     enabled = api.wifiUp();
@@ -298,7 +312,7 @@ void watchSleepWifi(QObject *owner)
         // Unlike the idle watchdog, the sleep callback on 4.46.23836 does
         // not check the developer override before requesting shutdown.
         mainthread::AllowBlocking allow("wifi-off at sleep");
-        if (forceWifiOn()) {
+        if (wifiOverride().keepOn()) {
             retained("developer-settings");
             return;
         }
@@ -306,6 +320,8 @@ void watchSleepWifi(QObject *owner)
         mainthread::BlockingOperation wait("nickel-sleep-wifi");
         attempt(power);
     };
+    if (NativeLifecycle::onboardSettingsAvailable())
+        wifiOverride().refresh();
     auto *watch = new SleepWifi(owner, syncManager, std::move(api));
     if (!QObject::connect(power, SIGNAL(aboutToSleep()), watch, SLOT(sleep()))
         || !QObject::connect(power, SIGNAL(resumingFromSleep()), watch, SLOT(wake()))

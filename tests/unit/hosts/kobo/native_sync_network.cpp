@@ -1,5 +1,7 @@
 #include "hosts/kobo/common/native_sync_network.h"
 #include "hosts/kobo/common/native_wifi_power.h"
+#include "hosts/kobo/nickel-qt5/wifi_override.h"
+#include "storage/record_writer.h"
 #include "hosts/kobo/common/update_wifi.h"
 #include "support/main_thread.h"
 #include "support/diagnostics.h"
@@ -20,6 +22,7 @@
 #include <QWindow>
 #include <QLabel>
 #include <limits>
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -453,6 +456,34 @@ int main(int argc, char **argv)
     kobalt::initializeDiagnostics(logs.path(), false);
     wifiNotifications();
     wifiManagerLifetime();
+    {
+        std::atomic<int> reads{ 0 };
+        std::atomic<quint64> generation{ 1 };
+        bool overrideOn = false;
+        kobalt::nickel_qt5::WifiOverride setting(
+                [&] { return generation.load(); },
+                [&] {
+                    ++reads;
+                    require(kobalt::storage::onWriterThread(),
+                            "Wi-Fi decisions must not read settings on the GUI thread");
+                    return overrideOn;
+                });
+        require(setting.keepOn() && reads == 0, "Unknown Wi-Fi preference must keep the radio on");
+        const auto refresh = [&] {
+            setting.refresh();
+            require(kobalt::storage::drainWriterThread(), "Drain the Wi-Fi settings read");
+        };
+        refresh();
+        require(!setting.keepOn() && !setting.keepOn() && reads == 1,
+                "Reuse the worker result on wake and sync release");
+        generation = 0;
+        require(setting.keepOn(), "USB handoff retires the setting");
+        generation = 2;
+        require(setting.keepOn(), "Remount must not reuse a previous generation");
+        overrideOn = true;
+        refresh();
+        require(setting.keepOn() && reads == 2, "ForceWifiOn vetoes shutdown after refresh");
+    }
     wifiPowerSaver();
     wifiHold();
     nativePrompt();

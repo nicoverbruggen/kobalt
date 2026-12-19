@@ -74,8 +74,8 @@ public:
     bool openResources(std::shared_ptr<ResourceCache> resources, const QMap<QString, qint64> &sizes,
                        QSize size, const QJsonObject &saved, QString *error,
                        OpeningProgress progress = {}, OpeningResult *result = nullptr,
-                       std::function<void()> coverReady = {},
-                       std::function<void()> cacheReady = {}) override;
+                       std::function<void()> coverReady = {}, std::function<void()> cacheReady = {},
+                       std::function<bool()> cancelled = {}) override;
     bool rebindResources(const std::shared_ptr<ResourceCache> &resources,
                          const QMap<QString, qint64> &sizes) override;
     // Set before opening. CREngine keeps parsed books and their pages in

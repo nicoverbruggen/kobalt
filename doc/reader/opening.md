@@ -40,6 +40,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 - In Nickel on Kobo and Tolino, Kobalt starts opening the book immediately. It skips the loading screen once the first page is ready for presentation.
   - Hybrid and Fast show the centered Kobalt logo and Cancel only if loading takes more than one second from the tap. If Kobalt has started page layout or first-page rendering, it waits until 1.35 seconds from the tap. For an opening without a recent tap, the delay starts when Nickel hands over the request.
   - Accurate shows the progress screen if loading takes more than 700 ms from the handoff. Kobalt builds its controls just before showing them.
+  - Cancel stops the engine at its next safe point during chapter parsing or layout. You can select another book without waiting for the rest of the chapter.
 
 - The progress screen normally shows a small cover when one is available. Otherwise it shows the Kobalt logo. The caption, progress bar and status line keep the same positions.
   - On Kobo 4.x, Tolino 5.x and both brands on 6.x, Kobalt looks for a single visible Nickel tile that matches the book and its image. It uses the decoded image at its original dimensions. My Books can draw a list without those tiles. If there is no match, Kobalt tries only Nickel’s small grid thumbnail, then shows the logo. Hybrid and Fast skip both lookups.

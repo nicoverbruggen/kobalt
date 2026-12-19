@@ -78,7 +78,8 @@ public:
                                const QJsonObject &saved, QString *error,
                                OpeningProgress progress = {}, OpeningResult *result = nullptr,
                                std::function<void()> coverReady = {},
-                               std::function<void()> cacheReady = {}) = 0;
+                               std::function<void()> cacheReady = {},
+                               std::function<bool()> cancelled = {}) = 0;
     virtual bool rebindResources(const std::shared_ptr<ResourceCache> &resources,
                                  const QMap<QString, qint64> &sizes) = 0;
     // Set before opening. CREngine keeps parsed books and their pages in

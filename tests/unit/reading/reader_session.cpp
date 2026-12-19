@@ -1,4 +1,5 @@
 #include "reader_inputs.h"
+#include "reading/opening_job.h"
 #include "reading/reader_session.h"
 #include "reading/rendering_mode.h"
 #include "sync/kosync.h"
@@ -1408,6 +1409,38 @@ static void seededTurnBursts(ReaderSession &reader, const QVector<TurnPage> &pag
     }
 }
 
+static void cancelColdOpening(const QString &path)
+{
+    QEventLoop done;
+    qt::invoke(
+            engineWorker(),
+            [&] {
+                OpeningJob job;
+                job.engine = createEngine(test::readerFonts());
+                job.path = path;
+                job.size = QSize(758, 900);
+                job.lease = std::make_shared<SourceLease>();
+                job.factory = localResourceFactory(path, job.lease);
+                // Stop inside the first layout, after the chapter bytes have arrived.
+                bool ready = false;
+                job.progress = [&](OpeningStage stage, int) {
+                    if (stage == OpeningStage::Pages)
+                        job.lease->cancel();
+                    if (stage == OpeningStage::Ready)
+                        ready = true;
+                };
+                const auto output = runOpening(job);
+                require(output.outcome.failure()
+                                && output.outcome.failure()->kind == OpeningFailureKind::Cancelled,
+                        "Cold layout did not report cancellation");
+                require(!ready && output.frame.image.isNull() && !job.engine->pages(),
+                        "Cancelled cold layout finished rendering the book");
+            },
+            Qt::QueuedConnection);
+    ReaderSession::drain([&] { done.quit(); });
+    done.exec();
+}
+
 int run(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
@@ -1469,6 +1502,7 @@ int run(int argc, char **argv)
         QObject::connect(&timeout, &QTimer::timeout, &opened,
                          [] { require(false, "Session check timed out"); });
         timeout.start(60000);
+        cancelColdOpening(path);
         hybridDrainReleasesResources(path);
         QTemporaryDir malformed;
         require(malformed.isValid(), "Cannot create opening fixtures");

@@ -336,7 +336,8 @@ void openCold(OpeningJob &job, OpeningState &state)
         && engine->openResources(
                 state.resources, state.publication.sizes(), job.size, settings, nullptr,
                 job.progress, &outcome, [&job, &state] { publishCover(job, state); },
-                job.notifyReuse)) {
+                job.notifyReuse, [lease = job.lease] { return lease->revoked(); })
+        && !job.cancelled()) {
         if (state.restart)
             restartBook(job, state);
         else if (!state.initial.isEmpty())

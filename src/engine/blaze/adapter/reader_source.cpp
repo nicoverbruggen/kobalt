@@ -31,6 +31,7 @@
 #include <textlang.h>
 #include <QFile>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QXmlStreamReader>
 #include <QUrl>
 #include <QXmlStreamWriter>
@@ -765,18 +766,47 @@ bool EngineDocument::openResources(std::shared_ptr<ResourceCache> resources,
                                    const QJsonObject &saved, QString *error,
                                    OpeningProgress progress, OpeningResult *result,
                                    std::function<void()> coverReady,
-                                   std::function<void()> cacheReady)
+                                   std::function<void()> cacheReady,
+                                   std::function<bool()> cancelled)
 {
     auto source = std::make_shared<ReaderSource>();
     source->deferChapterImages = deferOpeningScans;
     source->resources = std::move(resources);
     source->sizes = sizes;
     source->container = LVContainerRef(new ResourceContainer(source->resources, sizes));
-    if (!openSource(std::move(source), size, saved, error, std::move(progress), result,
-                    std::move(coverReady), {}, std::move(cacheReady)))
-        return false;
-    restoreMainTextHints(saved.value("main_text_hints").toObject());
-    return true;
+    const auto load = [&] {
+        if (!openSource(std::move(source), size, saved, error, std::move(progress), result,
+                        std::move(coverReady), {}, std::move(cacheReady)))
+            return false;
+        restoreMainTextHints(saved.value("main_text_hints").toObject());
+        return true;
+    };
+#ifdef KOBLAZE_CANCEL_CHECK
+    // Background builds and chapter switches install their own stop checks.
+    // A cold opening must also stop after the last resource has been read.
+    if (cancelled) {
+        try {
+            const QScopedValueRollback<decltype(openInterrupt_)> restore(openInterrupt_);
+            openInterrupt_ = cancelled;
+            const StopCheck check([&] { return !cancelled(); });
+            return load();
+        } catch (const KoblazeRenderCancelled &) {
+            koblazeSetSpineWindow(-1, -1);
+            opened_ = false;
+            engine_.reset();
+            source_.reset();
+            if (result)
+                *result = OpeningResult::failed(OpeningFailureKind::Cancelled,
+                                                strings::key("error.opening_interrupted"));
+            if (error)
+                *error = strings::get("error.opening_interrupted");
+            return false;
+        }
+    }
+#else
+    Q_UNUSED(cancelled);
+#endif
+    return load();
 }
 
 bool EngineDocument::rebindResources(const std::shared_ptr<ResourceCache> &resources,

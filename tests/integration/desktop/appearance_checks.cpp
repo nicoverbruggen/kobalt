@@ -435,6 +435,8 @@ void grabThemeViews(Fixture &fixture, QVector<ThemeView> *views)
     // The Activity caption arrives from the profile writer after Stats opens.
     if (auto *row = fixture.widget("graphActivity"); row && row->isVisible())
         QTRY_VERIFY_WITH_TIMEOUT(!row->accessibleDescription().isEmpty(), 10000);
+    // Stats shows page lengths until the background word count arrives.
+    QTRY_VERIFY_WITH_TIMEOUT(!labelText(fixture, "graphBookWords").isEmpty(), 10000);
     grab("stats");
     QVERIFY(fixture.press("navigationStats"));
     QTRY_VERIFY(!fixture.visible("chapterGraph"));

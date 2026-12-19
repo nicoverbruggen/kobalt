@@ -7707,8 +7707,9 @@ private:
     LVFontInstanceCache _instance_cache;   // exact-match instance cache
     lString8 _preferred_family;            // primary reading font - step-2 fallback for any generic family
     lString8 _preferred_by_css_family[9];  // per-css-family overrides; indexed by css_font_family_t (max=8)
-    // One slot per face in the ordered fallback chain. The registry chooses
-    // the instance, including synthetic styles and variable font axes.
+    // Blaze: ruby alternates between annotation and body sizes. Keep both
+    // instances at each step of the vertical fallback chain. The registry
+    // still chooses synthetic styles and variable font axes.
     struct NominalFallback {
         int size = 0;
         int weight = 0;
@@ -7719,7 +7720,8 @@ private:
             return !font.isNull() && size == px && weight == wght && italic == slanted;
         }
     };
-    std::vector<NominalFallback> _nominalFallback;
+    struct NominalPair { NominalFallback current, previous; };
+    std::vector<NominalPair> _nominalFallback;
 
     void clearInstanceFallbacks() {
         _instance_cache.forEachFont([](LVFontRef& font) {
@@ -7905,15 +7907,23 @@ public:
         if ( !cache )
             return GetFont(size, weight, italic, css_ff_sans_serif, _fallbackFontFaces[idx], 0, -1);
 
-        // Blaze: cache one result per chain position. Deep fallback runs can
-        // revisit each face at the same nominal size on the next character.
-        if ( (size_t)idx < _nominalFallback.size() && _nominalFallback[idx].matches(size, weight, italic) )
-            return _nominalFallback[idx].font;
+        // Blaze: keep the two most recent sizes or styles per chain position.
+        if ( (size_t)idx < _nominalFallback.size() ) {
+            auto &slot = _nominalFallback[idx];
+            if ( slot.current.matches(size, weight, italic) )
+                return slot.current.font;
+            if ( slot.previous.matches(size, weight, italic) ) {
+                std::swap(slot.current, slot.previous);
+                return slot.current.font;
+            }
+        }
         LVFontRef font = GetFont(size, weight, italic, css_ff_sans_serif, _fallbackFontFaces[idx], 0, -1);
         if ( !font.isNull() ) {
             if ( _nominalFallback.size() <= (size_t)idx )
                 _nominalFallback.resize(idx + 1);
-            _nominalFallback[idx] = { size, weight, italic, font };
+            auto &slot = _nominalFallback[idx];
+            slot.previous = slot.current;
+            slot.current = { size, weight, italic, font };
         }
         return font;
     }

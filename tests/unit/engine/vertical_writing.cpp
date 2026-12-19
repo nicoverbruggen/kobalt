@@ -60,6 +60,10 @@ static void checkNominalFallback()
             }
         }
     }
+    // Ruby alternates the font size at the same place in the chain.
+    for (int px : { 32, 16, 32, 16 })
+        check(px, 400, false, serif, japanese);
+
     require(fontMan->SetFallbackFontFaces(japanese + "|" + serif), "Cannot reorder fallback fonts");
     check(32, 700, true, lString8(), japanese);
     check(32, 700, true, japanese, serif);

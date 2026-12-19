@@ -268,6 +268,31 @@ void DesktopTests::settingsWriterOrdering()
         QCOMPARE(saved.value("marks_sort"), live.value("marks_sort"));
     }
 
+    // With no later edit to start a new batch, retry only the confirmed change.
+    {
+        BlockedFile blocked(paths.preferences());
+        QVERIFY(blocked.active());
+        editing = true;
+        set("dark_mode", true);
+        auto draft = live;
+        const auto original = saved.value("zen_stats");
+        draft["zen_stats"] = !original.toBool();
+        bool failed = false;
+        store.saveDraft(draft, {}, [&](const QJsonObject &, bool ok) { failed = !ok; });
+        QTRY_VERIFY(failed && !store.appliedWritesPending());
+        QVERIFY(store.hasFailedApplied());
+        QVERIFY(blocked.restore());
+        editing = false;
+        store.retryApplied();
+        QTRY_VERIFY(!store.appliedWritesPending());
+        QVERIFY(!store.hasFailedApplied());
+        saved = storage::readJson(paths.preferences());
+        QCOMPARE(saved.value("dark_mode"), QJsonValue(true));
+        QCOMPARE(saved.value("zen_stats"), original);
+        set("dark_mode", false);
+        QTRY_VERIFY(!store.appliedWritesPending());
+    }
+
     // A failed Close must not replay an older choice over an edit made while saving.
     {
         BlockedFile blocked(paths.preferences());

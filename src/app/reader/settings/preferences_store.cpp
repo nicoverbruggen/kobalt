@@ -302,6 +302,9 @@ void PreferencesStore::saveDraft(const QJsonObject &next, const QJsonObject &sta
         }
         queued.add(afterDraft.before, afterDraft.after);
         afterDraft = {};
+        // submit() checked the queue before we restored the confirmed edits.
+        if (!saved)
+            failedApplied = !queued.empty();
         done(applied, saved);
     };
     submit();

@@ -1149,6 +1149,9 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
         return;
     }
     DiagnosticOperation timing("reader-controls-prepare");
+    // Recent Books can replace a discarded panel after the new reading page
+    // exists. Only widgets created during preparation can outlive the book.
+    const auto existing = c.staged ? c.staged->children() : QObjectList{};
     preparePanels(c, integrations.keyboard, display.panelEvents,
                   integrations.downloadableDictionaries);
     if (c.staged) {
@@ -1162,9 +1165,10 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
             c.lightPanel = new LightPanel(*controller, c.staged);
             c.lightPanel->detach();
         }
-        c.stagedPanels.clear();
+        c.stagedPanels.removeAll(nullptr);
         for (auto *panel : c.root()->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
-            c.stagedPanels.append(panel);
+            if (!existing.contains(panel))
+                c.stagedPanels.append(panel);
     }
     if (themePreferences)
         c.theme(display, hardware.brand, *themePreferences);

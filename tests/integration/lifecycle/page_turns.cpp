@@ -319,7 +319,7 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     }
     std::shared_ptr<reader::PreparedControls> parkedControls;
     auto fixtureFinished = reader->finished;
-    reader->finished = [&, fixtureFinished](std::unique_ptr<ReaderSession> session) {
+    const auto finish = [&, fixtureFinished](std::unique_ptr<ReaderSession> session) {
         ++finishedCalls;
         if (reuse) {
             QVERIFY(session);
@@ -337,6 +337,7 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
                            [&] { pageHiddenAtFinish = readerPage && readerPage->isHidden(); });
         fixtureFinished(std::move(session));
     };
+    reader->finished = finish;
     reader->close();
     QTRY_COMPARE_WITH_TIMEOUT(finishedCalls, 1, 10000);
     QTRY_VERIFY(host.idle());
@@ -419,9 +420,26 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     QTRY_VERIFY(chapters->isChecked() && choices->isVisible());
     chapters->click();
     QTRY_VERIFY(!chapters->isChecked() && choices->isHidden());
+    // Recent Books binds the next book without a separate preparation pass.
+    // Rebuilding the discarded Chapters panel must not retain the new page.
+    QPointer<QWidget> oldChoices = choices;
+    reader->finished = finish;
     reader->close();
     QTRY_VERIFY(host.idle());
-    QVERIFY(!readerPage);
+    QVERIFY(readerPage && !oldChoices);
+    host.open(fixture(), screenSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 3, 30000);
+    QCOMPARE(host.window(), reader);
+    QCOMPARE(reader->findChildren<QWidget *>("readingPage").size(), 1);
+    QPointer<QWidget> lastPage = reader->findChild<QWidget *>("readingPage");
+    QVERIFY(reader->findChild<QWidget *>("choices"));
+    reader->show();
+    QTRY_VERIFY(reader->isVisible() && !host.session()->busy());
+    reader->finished = finish;
+    reader->close();
+    QTRY_VERIFY(host.idle());
+    QVERIFY(readerPage && bar);
+    QVERIFY(!lastPage);
 }
 
 void ReaderLifecycleTests::closeWithPendingBookmark()

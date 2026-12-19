@@ -24,7 +24,7 @@ The finish prompt on exit uses whole-book progress even when later slices remain
 
 A revoked source also discards queued illustration frames and neighbour-cache updates.
 
-`lifecycle.readerAsPageOfAnotherWindow` switches books in the prepared reader. It checks that the navigation bar and bookmark shortcuts survive without the previous book’s state. The second book must respond once to each menu action.
+`lifecycle.readerAsPageOfAnotherWindow` switches books in the prepared reader. It checks that the navigation bar and bookmark shortcuts survive without the previous book’s state. The second book must respond once to each menu action. Switching again after opening Chapters must release the reading page even when the reader rebuilds the panel.
 
 `lifecycle.preloadedBookOpensWithFreshHost` prepares a book on the engine worker, retains it and checks that its original source lease has ended. It opens the retained book through a fresh publication, checks for a reuse hit with unchanged settings and a new layout after dark mode changes. Both openings register the window’s device observers. `session.reader-session` holds a background chapter read until the first session closes, and checks that the stopped read does not prevent reuse.
 

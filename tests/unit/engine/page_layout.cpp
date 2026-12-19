@@ -812,6 +812,25 @@ void bodyTextKeepsTheReadingSize()
         require(rem.image(0) == plain.image(0),
                 "rem sizes under a sized html element did not give the reading size");
     }
+    // The first size leads by over a thousand characters before a second
+    // size appears. A late tie must still pick the smaller size.
+    {
+        const auto first = paragraphs + paragraphs;
+        const auto second = QByteArray(first).replace("<p>", "<p class='small'>");
+        const auto css = "p{font-size:1.25em}p.small{font-size:1em}";
+        kobalt::EngineDocument large(kobalt::test::readerFonts());
+        open(large, first, css, off);
+        kobalt::EngineDocument normal(kobalt::test::readerFonts());
+        open(normal, first, {}, off);
+        require(large.image(0) != normal.image(0), "Body size fixtures look the same");
+        kobalt::EngineDocument tied(kobalt::test::readerFonts());
+        open(tied, first + second, css, on);
+        require(tied.image(0) == large.image(0), "A late tie ignored the smaller body size");
+        kobalt::EngineDocument ahead(kobalt::test::readerFonts());
+        open(ahead, first + "<p>x</p>" + second, css, on);
+        require(ahead.image(0) == normal.image(0),
+                "A one-character majority did not scale the body");
+    }
     // Too little paragraph text gives no body size, so nothing scales, fixed
     // sizes included.
     for (const QByteArray css : { "body{font-size:0.8em}", "p{font-size:12px}" }) {

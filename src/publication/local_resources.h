@@ -29,7 +29,8 @@ struct InspectedSource : BookInspection
 };
 
 // The factory owns values only. Each ZIP stream is opened, read and closed on
-// the engine worker, with cancellation checked before every input block.
+// the engine worker, with cancellation checked before every input block. A
+// batch can share the archive file across streams until the pass ends.
 ResourceFactory localResourceFactory(QString path, std::shared_ptr<SourceLease> lease,
                                      ZipResourceIndex index = {});
 

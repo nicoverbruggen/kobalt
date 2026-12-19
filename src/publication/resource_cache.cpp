@@ -619,9 +619,10 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, Q
     return &entries_.emplace(name, std::move(pending)).first->second;
 }
 
-QByteArray ResourceCache::readBounded(const QString &name, qint64 limit)
+QByteArray ResourceCache::readBounded(const QString &name, qint64 limit, ReadBatch *batch)
 {
-    auto *entry = ensure(name, limit);
+    const Transfer request{ {}, initialTimeoutMs, batch };
+    auto *entry = ensure(name, limit, nullptr, &request);
     if (!entry)
         return {};
     QByteArray bytes(entry->size, Qt::Uninitialized);
@@ -630,11 +631,11 @@ QByteArray ResourceCache::readBounded(const QString &name, qint64 limit)
     return bytes;
 }
 
-QByteArray ResourceCache::readOptional(const QString &name, qint64 limit)
+QByteArray ResourceCache::readOptional(const QString &name, qint64 limit, ReadBatch *batch)
 {
     if (!error_.isEmpty())
         return {};
-    const auto bytes = readBounded(name, limit);
+    const auto bytes = readBounded(name, limit, batch);
     if (failure_ == Failure::Transfer || failure_ == Failure::Limit) {
         error_.clear();
         failure_ = Failure::None;

@@ -73,7 +73,21 @@ private:
             return !cancelled() && sink(placeholder.constData(), placeholder.size());
         }
         ZipResource stream;
-        if (!stream.open(path, name, index, ResourceCache::budgetBytes)) {
+        if (request && request->batch) {
+            auto &file = request->batch->archive;
+            if (!file.isOpen()) {
+                file.setFileName(path);
+                if (!file.open(QIODevice::ReadOnly)) {
+                    reportDescriptorExhaustion("book-open");
+                    return fail("error.could_not_load_a_book_resource");
+                }
+            }
+            // ZipResource still checks the inspected file identity and
+            // validates each member's local header, size and CRC.
+            if (file.fileName() != path
+                || !stream.open(file, name, index, ResourceCache::budgetBytes))
+                return fail("error.could_not_load_a_book_resource");
+        } else if (!stream.open(path, name, index, ResourceCache::budgetBytes)) {
             return fail("error.could_not_load_a_book_resource");
         }
         if (stream.size() != sizes.value(name)) {

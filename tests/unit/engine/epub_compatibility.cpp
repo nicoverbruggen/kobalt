@@ -196,6 +196,62 @@ void checkChapterGlossary()
             "A glossary inside a chapter hid later text and the publication glossary");
 }
 
+void checkRepeatedBodyMatter()
+{
+    const auto chapter = [](const QByteArray &body) {
+        auto bytes = test::publisherHtml(body);
+        bytes.replace("<body>", "<body epub:type='bodymatter z3998:fiction'>");
+        return bytes;
+    };
+    const auto story = chapter("<section epub:type='chapter'><p>Story</p></section>");
+    const auto notes = test::publisherHtml("<section epub:type='backmatter'>Notes</section>");
+    auto files = test::publisherPackage(
+            "en", "Repeated bodies",
+            { { "first.xhtml", story }, { "second.xhtml", story }, { "last.xhtml", notes } },
+            "<itemref idref='first.xhtml'/><itemref idref='second.xhtml'/><itemref idref='last.xhtml'/>");
+    const QString first = "/body/DocFragment[1]/body[1]";
+    const QString second = "/body/DocFragment[2]";
+    const QString end = "/body/DocFragment[3]/body[1]/section[1]";
+    {
+        EngineDocument model(test::readerFonts());
+        int reads = 0;
+        auto resources = openPublication(model, files, [&](const QString &) {
+            ++reads;
+            return true;
+        });
+        require(model.mainTextHints() == qMakePair(first, end),
+                "A repeated body changed the range");
+        QString error;
+        require(model.showSpineItems(0, 0, &error), qPrintable(error));
+        resources->releaseBytes();
+        reads = 0;
+        const auto body = second + "/body[1]";
+        require(model.validMainTextRange(second, body) && !model.validMainTextRange(body, second)
+                        && reads == 0,
+                "The unloaded chapter lost its body order or required another read");
+    }
+
+    // A type can appear anywhere after the opening tag, with a different
+    // prefix or an escaped value. The prefix read alone cannot rule it out.
+    for (const auto &type : { "backmatter", "back&#109;atter" }) {
+        files["second.xhtml"] =
+                chapter("<p>" + QByteArray(2048, 'x')
+                        + "</p><section xmlns:x='http://www.idpf.org/2007/ops' x:type = '" + type
+                        + "'>Notes</section>");
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        require(model.mainTextHints() == qMakePair(first, second + "/body[1]/section[1]"),
+                "A later boundary inside a repeated body was skipped");
+    }
+
+    files["first.xhtml"] = chapter("<section epub:type='index'>Local index</section>");
+    files["second.xhtml"] = story;
+    EngineDocument model(test::readerFonts());
+    openPublication(model, files);
+    require(model.mainTextHints() == qMakePair(first, end),
+            "A later chapter failed to cancel a tentative end");
+}
+
 // A typed narrative passage must touch the main text in reading order.
 void checkNarrativeBoundaries()
 {
@@ -1636,6 +1692,7 @@ int main(int argc, char **argv)
         checkNestingDepth();
         return 0;
     }
+    checkRepeatedBodyMatter();
     checkNarrativeBoundaries();
     require(!entitiesRefused(
                     "<!DOCTYPE html [<!ENTITY nbsp \"&#160;\"><!ENTITY mdash \"&#x2014;\">]>"),

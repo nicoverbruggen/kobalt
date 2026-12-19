@@ -136,6 +136,16 @@ int main(int argc, char **argv)
         auto factory = reopened->resources(lease);
         std::thread worker([&] {
             auto cache = factory(sizes(), "sans-serif", rejected);
+            {
+                ResourceCache::ReadBatch batch;
+                require(cache->readOptional("mimetype", 100, &batch) == files["mimetype"]
+                                && batch.archive.isOpen(),
+                        "A batch did not open the archive");
+                const int handle = batch.archive.handle();
+                require(cache->readOptional("book.opf", 100, &batch) == files["book.opf"]
+                                && batch.archive.handle() == handle,
+                        "A second member could not use the same archive");
+            }
             require(cache->readBounded("data.bin", ResourceCache::budgetBytes) == files["data.bin"],
                     "Block read differs");
             const auto requests = cache->statistics()["requests"].toInt();
@@ -153,8 +163,15 @@ int main(int argc, char **argv)
                     "Revocation allowed cached bytes to be read");
         });
         worker.join();
+        auto batchCache =
+                reopened->resources(std::make_shared<SourceLease>())(sizes(), {}, rejected);
+        ResourceCache::ReadBatch batch;
+        require(batchCache->readOptional("mimetype", 100, &batch) == files["mimetype"],
+                "Cannot start a scan before replacement");
         require(QFile::rename(path, path + ".original"), "move inspected file");
         require(QFile::copy(path + ".original", path), "replace with identical bytes");
+        require(batchCache->readOptional("book.opf", 100, &batch).isNull(),
+                "A batch accepted an archive replaced during the scan");
         require(!epub->open(request, &inspection, nullptr), "accepted a replaced archive");
         require(!stream.open(path, "mimetype", inspection.index),
                 "reindexed a replacement after publication inspection");
@@ -220,6 +237,11 @@ int main(int argc, char **argv)
                 localResourceFactory(path, std::make_shared<SourceLease>())(sizes(), {}, rejected);
         require(cache->size("data.bin") < 0 && cache->failure() == ResourceCache::Failure::Transfer,
                 "Invalid resource CRC was accepted");
+        ResourceCache::ReadBatch batch;
+        require(cache->fresh()
+                        ->readOptional("data.bin", ResourceCache::budgetBytes, &batch)
+                        .isNull(),
+                "A batch accepted an invalid resource CRC");
     }
     strings::showKeys(false);
     const auto xmlError = strings::get("error.publication_package_xml_is_invalid");

@@ -1,4 +1,5 @@
 #pragma once
+#include <QFile>
 #include <QJsonObject>
 #include <QMap>
 #include <QStringList>
@@ -46,10 +47,19 @@ public:
     using Current = std::function<bool()>;
     static constexpr int initialTimeoutMs = 5000;
 
+    // One sequential pass over a publication on the engine worker. Only
+    // local ZIP access opens the file. The caller owns its lifetime, even
+    // when a scan is cancelled or the document outlives the scan.
+    struct ReadBatch
+    {
+        QFile archive;
+    };
+
     struct Transfer
     {
         Current current;
         int timeoutMs = initialTimeoutMs;
+        ReadBatch *batch = nullptr;
     };
 
     using CheckedLoader = std::function<bool(const QString &, const Sink &, QString *, MemberCrc *,
@@ -188,8 +198,8 @@ public:
 
     const QStringList &names() const { return names_; }
 
-    QByteArray readBounded(const QString &name, qint64 limit);
-    QByteArray readOptional(const QString &name, qint64 limit);
+    QByteArray readBounded(const QString &name, qint64 limit, ReadBatch *batch = nullptr);
+    QByteArray readOptional(const QString &name, qint64 limit, ReadBatch *batch = nullptr);
     // After advisory inspection, let the engine retry with its normal resource
     // budget. Transfer, cancellation and changed-byte failures remain fatal.
     bool resumeAfterInspection();

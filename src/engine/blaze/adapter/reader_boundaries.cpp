@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QUrl>
 #include <QXmlStreamReader>
+#include <cstring>
 #include "xml_entities.h"
 
 namespace kobalt {
@@ -40,12 +41,13 @@ QString fragment(int item)
 
 const QString ops = QStringLiteral("http://www.idpf.org/2007/ops");
 
-QByteArray resource(ReaderSource &source, const QString &path)
+QByteArray resource(ReaderSource &source, const QString &path,
+                    ResourceCache::ReadBatch *batch = nullptr)
 {
     // The resource cache finds members through its own index; opening an
     // engine stream for each spine file costs more than reading it.
     if (source.resources && source.resources->contains(path))
-        return source.resources->readOptional(path, Publication::maxResource);
+        return source.resources->readOptional(path, Publication::maxResource, batch);
     const auto stream = source.container->OpenStream(
             Utf8ToUnicode(path.toUtf8().constData()).c_str(), LVOM_READ);
     if (stream.isNull() || stream->GetSize() > Publication::maxResource)
@@ -75,6 +77,61 @@ bool mayHaveNamespacedType(const QByteArray &bytes)
             ++next;
         if (next < bytes.size() && bytes[next] == '=')
             return true;
+    }
+    return false;
+}
+
+// Many publishers mark every chapter body as bodymatter. Once the start is
+// known, another such body only contributes its position to the order index.
+// Check every prefixed type, including aliases for epub:type. Ambiguous bytes
+// or a second structural anchor need the full XML walk.
+bool repeatedBodyMatter(const QByteArray &bytes)
+{
+    if (bytes.contains("<!ENTITY") || bytes.contains("<!ATTLIST"))
+        return false;
+    bool body = false;
+    const char *p = bytes.constData();
+    const char *end = p + bytes.size();
+    while (p < end) {
+        p = static_cast<const char *>(std::memchr(p, ':', end - p));
+        if (!p)
+            break;
+        ++p;
+        if (end - p < 5 || std::memcmp(p, "type", 4) != 0)
+            continue;
+        p += 4;
+        while (p < end && QChar::isSpace(uchar(*p)))
+            ++p;
+        if (p == end || *p != '=')
+            continue;
+        ++p;
+        while (p < end && QChar::isSpace(uchar(*p)))
+            ++p;
+        if (p == end || (*p != '"' && *p != '\''))
+            return false;
+        const char quote = *p++;
+        const auto *close = static_cast<const char *>(std::memchr(p, quote, end - p));
+        if (!close || close - p > 256 || std::memchr(p, '&', close - p))
+            return false;
+        const auto types = QString::fromUtf8(p, int(close - p)).simplified().split(' ');
+        const int boundary = semantics(types);
+        if (narrativeType(types) || boundary == After || (body && boundary == Start))
+            return false;
+        body |= boundary == Start;
+        // Keep looking inside the match too. A comment can resemble an attribute.
+    }
+    if (!body)
+        return false;
+
+    // Let Qt check the namespace and element. If the opening body tag
+    // falls outside the prefix, scan the complete item instead.
+    QXmlStreamReader xml(bytes.left(1024));
+    while (!xml.atEnd()) {
+        nextToken(xml);
+        if (xml.isStartElement() && xml.name() == QLatin1String("body")) {
+            const auto type = xml.attributes().value(ops, QStringLiteral("type")).toString();
+            return semantics(type.simplified().split(' ')) == Start;
+        }
     }
     return false;
 }
@@ -350,8 +407,9 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
                                const QVector<bool> &nonLinear, ReaderSource::Boundaries &index,
                                bool tocOnly = false)
 {
+    ResourceCache::ReadBatch batch;
     const auto read = [&](const QString &path) {
-        auto bytes = resource(source, path);
+        auto bytes = resource(source, path, &batch);
         if (bytes.isEmpty())
             index.status = ReaderSource::Boundaries::Incomplete;
         return bytes;
@@ -509,11 +567,22 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
             const auto bytes = read(path);
             // A namespace URI can contain character references. Include any
             // candidate prefixed type when TOC links used to force this parse.
-            const bool mayHaveSemantics = bytes.contains(char(0))
+            const bool wide = bytes.contains(char(0));
+            const bool mayHaveSemantics = wide
                     || ((!ids.isEmpty() || bytes.contains("http://www.idpf.org/2007/ops"))
                         && mayHaveNamespacedType(bytes))
                     || (!ids.isEmpty() && bytes.contains("<!ENTITY"));
             if (!targets.isEmpty() || mayHaveSemantics || (flags & (Prologue | Epilogue))) {
+                // A chapter or part can cancel a tentative end. Landmarks
+                // and TOC fragments also need their exact nested positions.
+                if (epub3 && !flags && targets.isEmpty() && ids.isEmpty() && !result.first.isEmpty()
+                    && result.second.isEmpty() && !wide && repeatedBodyMatter(bytes)) {
+                    index.elementOrder.insert(fragment(i) + QStringLiteral("/body[1]"), 1);
+                    // Across files only adjacency matters. The full scan
+                    // advances by at least one, even for an empty body.
+                    ++narrative.offset;
+                    continue;
+                }
                 FragmentAnchors found;
                 scanSpineItem(found, i, bytes, targets, ids, epub3, result,
                               linear ? &narrative : nullptr, flags,

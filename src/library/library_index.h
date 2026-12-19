@@ -68,7 +68,9 @@ struct Settings
     CoverSize coverSize = CoverSize::Medium;
     bool hideFinished = false;
     bool checkAtStart = true;
-    QSet<QString> dismissedRecent;
+    // Native books can reopen outside Kobalt. Remember the opening we hid.
+    // Local books use zero and clear the dismissal in Store::setOpened.
+    QMap<QString, qint64> dismissedRecent;
     QJsonObject json() const;
     static Settings fromJson(const QJsonObject &options);
 };

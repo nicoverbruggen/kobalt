@@ -138,6 +138,11 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
                 fixed->books.remove(book.key);
                 continue;
             }
+            const auto dismissed = data.settings.dismissedRecent.value(book.key);
+            if (dismissed > 0 && book.opened > dismissed) {
+                restoreRecent(book.key);
+                saving.start();
+            }
             const auto local = fixed->books.constFind(book.key);
             if (local != fixed->books.cend()) {
                 book.added = local->added;
@@ -495,9 +500,10 @@ void Store::removeFromRecent(const QString &key)
     const auto it = books.constFind(key);
     if (it == books.cend() || !index().isRecent(*it))
         return;
-    data.settings.dismissedRecent.insert(key);
+    const auto opened = it->nativeId.isEmpty() ? 0 : it->opened;
+    data.settings.dismissedRecent.insert(key, opened);
     if (fixed)
-        fixed->settings.dismissedRecent.insert(key);
+        fixed->settings.dismissedRecent.insert(key, opened);
     settingsRevision = ++revision;
     saving.start();
 }

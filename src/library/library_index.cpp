@@ -88,17 +88,22 @@ Settings Settings::fromJson(const QJsonObject &options)
     result.hideFinished = options.value("hide_finished").toBool(result.hideFinished);
     result.coverSize = named(options.value("cover_size").toString(), coverSizes, result.coverSize);
     result.checkAtStart = options.value("check_at_start").toBool(result.checkAtStart);
+    const auto opened = options.value("dismissed_native_openings").toObject();
     for (const auto &key : options.value("dismissed_recent").toArray())
         if (!key.toString().isEmpty())
-            result.dismissedRecent.insert(key.toString());
+            result.dismissedRecent.insert(key.toString(),
+                                          opened.value(key.toString()).toString().toLongLong());
     return result;
 }
 
 QJsonObject Settings::json() const
 {
-    QStringList dismissed = dismissedRecent.values();
-    std::sort(dismissed.begin(), dismissed.end());
-    return qt::object({ { "dismissed_recent", QJsonArray::fromStringList(dismissed) },
+    QJsonObject opened;
+    for (auto it = dismissedRecent.cbegin(); it != dismissedRecent.cend(); ++it)
+        if (it.value() > 0)
+            opened.insert(it.key(), QString::number(it.value()));
+    return qt::object({ { "dismissed_recent", QJsonArray::fromStringList(dismissedRecent.keys()) },
+                        { "dismissed_native_openings", opened },
                         { "view", QLatin1String(views[int(view)]) },
                         { "sort", QLatin1String(sorts[int(sort)]) },
                         { "hide_finished", hideFinished },

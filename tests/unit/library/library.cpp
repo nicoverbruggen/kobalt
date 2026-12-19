@@ -254,12 +254,13 @@ void checkFixedLibrary(const QTemporaryDir &root)
         thumbnail.fill(Qt::black);
         require(thumbnail.save(cover), "Write the host's recent cover");
         bool enabled = true;
+        qint64 lastRead = 100;
         store.setHostCatalogue([&](const std::atomic_bool &) {
             Scanner::HostBook shared, provider;
             shared.book.key = outside;
             shared.book.nativeId = "shared-id";
             shared.book.percent = 62;
-            shared.book.opened = 100;
+            shared.book.opened = lastRead;
             shared.coverPath = cover;
             provider.book.key = providerKey;
             provider.book.nativeId = "provider-id";
@@ -292,6 +293,17 @@ void checkFixedLibrary(const QTemporaryDir &root)
         require(ready && recent.size() == 1 && recent.first().first == outside
                         && recent.first().second.size() == thumbnail.size(),
                 "Recent books must resolve a catalogue thumbnail on its worker");
+        store.removeFromRecent(outside);
+        const auto saved = Settings::fromJson(store.index().settings.json());
+        require(saved.dismissedRecent.value(outside) == lastRead,
+                "The native dismissal lost its opening time when saving settings");
+        scan(store);
+        require(!store.index().isRecent(store.index().books.value(outside)),
+                "A scan restored a dismissed native book without a new opening");
+        ++lastRead;
+        scan(store);
+        require(store.index().isRecent(store.index().books.value(outside)),
+                "Reopening a native book did not restore it to Recent books");
         enabled = false;
         scan(store);
         require(store.index().visibleCount() == 1 && !store.index().books.contains(providerKey),

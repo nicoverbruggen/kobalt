@@ -247,7 +247,8 @@ int main(int argc, char **argv)
 #endif
     if (smoke) {
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
-        const auto host = kindle::readerServices(kindle::makeDevice());
+        const auto host = kindle::readerServices(kindle::makeDevice(), paths.directory);
+        kindle::checkFolderDictionary(window, profile, host.integrations);
         if (!host.integrations.kosyncSleepWake || !host.integrations.kosyncWifiControl
             || !host.integrations.syncNetwork || !host.integrations.syncNetwork()
             || !host.integrations.dictionaryWifiFallback) {

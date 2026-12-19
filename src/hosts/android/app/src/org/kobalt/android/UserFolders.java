@@ -36,7 +36,7 @@ final class UserFolders {
         if (name.startsWith("._")) return false; // AppleDouble metadata beside a font or dictionary.
         if (kind == 1) return lower.endsWith(".ttf") || lower.endsWith(".otf");
         return lower.endsWith(".ifo") || lower.endsWith(".idx") || lower.endsWith(".syn")
-                || lower.endsWith(".dict.dz")
+                || lower.endsWith(".dict") || lower.endsWith(".dict.dz")
                 || name.equals("LICENSE") || name.equals("ATTRIBUTION");
     }
     private static void cancelled() throws IOException {

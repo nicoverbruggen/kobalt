@@ -90,9 +90,11 @@ public final class UserFoldersTest {
         cache.sync(1, "fonts", source);
         check(!Files.exists(root.resolve("fonts/family/._Regular.ttf")), "AppleDouble font mirrored");
         source.file("dicts", "words.ifo", "dictionary", "dictionary info", 1);
+        source.file("dicts", "words.dict", "body", "uncompressed definitions", 1);
         source.file("dicts", "._words.ifo", "dict-metadata", "AppleDouble", 1);
         cache.sync(0, "dicts", source);
         check(read(root, "dictionaries/words.ifo").equals("dictionary info"), "Dictionary not mirrored");
+        check(read(root, "dictionaries/words.dict").equals("uncompressed definitions"), "Plain dictionary body missing");
         check(!Files.exists(root.resolve("dictionaries/._words.ifo")), "AppleDouble dictionary mirrored");
         check(read(root, "fonts/family/Regular.ttf").equals("font bytes"), "Nested fonts not mirrored");
         cache.sync(2, "", source);

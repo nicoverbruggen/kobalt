@@ -33,6 +33,11 @@ public:
 
     QVector<DictionaryChoice> choices() const override;
 
+    QString preferredDictionary(const QString &language) const override
+    {
+        return fallback ? fallback->preferredDictionary(language) : QString();
+    }
+
     void setLanguage(const QString &language) override
     {
         if (fallback)

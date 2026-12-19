@@ -8,6 +8,16 @@
   - The long hold does not turn a page or open the reading menu; release and hold the word on the new page. A decoded image that leaves the text layout unchanged preserves the hold and any word selection already in progress.
   - Short taps and swipes keep their normal navigation behavior during page updates. Cancelling the contact prevents later lookup and navigation from it.
 
+## Custom StarDict dictionaries
+
+- Extract the dictionary into the folder for your device. Keep the matching `.ifo`, `.idx` and `.dict` or `.dict.dz` files together. Include the `.syn` file for inflected forms if the dictionary supplies one. You can keep `LICENSE` and `ATTRIBUTION` beside them.
+- Kobalt reads StarDict 2.4.2 and 3.0.0 with HTML definitions (`sametypesequence=h`) and 32-bit offsets. You can omit `idxoffsetbits` or set it to `32`. The `lang` field is optional. If both definition files exist, Kobalt uses `.dict.dz`.
+- On Kobo, Kindle and PocketBook, Kobalt checks subfolders and writes indexes beside the dictionary files. It rebuilds the indexes when a file size or modification time changes. Invalid dictionaries stay out of the selector.
+  - On Kobo, use `.adds/kobalt/dictionaries/`. Kobalt checks the files the first time it opens or preloads a book after startup or USB storage access. After a USB transfer, disconnect and open a book. If you change files without USB, restart Nickel.
+  - On Kindle, use `kobalt/data/dictionaries/`. Kobalt checks the files when you open a book. You can select a StarDict dictionary alongside [Kindle dictionaries](../kindle-install.md#use-and-exit) and catalogue downloads.
+  - On PocketBook, use `applications/kobalt/profile/dictionaries/`. Kobalt checks the files when you open a book.
+- On Android, select the folder in [Resource Folders](android.md#resource-folders). Kobalt indexes a private copy.
+
 ## Downloaded dictionaries
 
 - Dictionary downloads are disabled on Kobo, and its settings omit the Lookup tab.
@@ -17,15 +27,9 @@
   - Custom choices keep Nickel's custom label and are saved by file path, so installing or removing the standard dictionary does not change the selected custom dictionary.
   - Lookup uses the installed entry shown in the selector even when Nickel lists an uninstalled standard dictionary with the same language suffix. The Kobo reader does not start the download manager.
 
-- Kobo prepares the indexes in `.adds/kobalt/dictionaries` the first time it opens or preloads a book after startup or USB storage access.
-  - Unpack matching `.ifo`, `.idx` and `.dict.dz` files there, with optional `.syn`, `LICENSE` and `ATTRIBUTION` files. Subfolders are supported. The supported format is StarDict 2.4.2 with `sametypesequence=h`. Valid dictionaries appear alongside Nickel dictionaries in the lookup selector.
-  - After changing files over USB, disconnect and open a book. If you change files without USB, restart Nickel to rebuild the indexes. Kobalt writes derived indexes beside the dictionary files and refreshes them when file sizes or modification times change. Invalid dictionaries are omitted. No folder setting or download is required.
-
 - Kindle uses the current connection for catalogue downloads, including USB networking. If the download cannot connect or loses its connection while Wi-Fi is offline, choose **Turn on Wi-Fi and download** to retry. If you dismiss the Wi-Fi prompt, a late reply cannot start the download or close a new prompt. Kobalt leaves airplane mode on. If Kobalt turns on Wi-Fi, it leaves it on after the download or cancellation.
 
-- PocketBook scans `applications/kobalt/profile/dictionaries/` when a book opens. Use the same StarDict files as on Kobo. Installed dictionaries work offline. For catalogue downloads, PocketBook opens its Wi-Fi prompt when a connection is needed.
-
-- Android also accepts user-supplied dictionaries through [Resource Folders in Library](android.md#resource-folders). These remain separate from downloaded dictionaries.
+- Installed dictionaries work offline. For catalogue downloads, PocketBook opens its Wi-Fi prompt when a connection is needed.
 
 - On desktop, Android, Kindle and PocketBook, open the Lookup tab below Styling in settings to install and remove downloaded dictionaries from one paged list.
   - Dictionaries for the book's language appear first, followed by other languages. Monolingual dictionaries come before translations. Get opens a confirmation with the dictionary name, download size and license. Download starts the transfer; Cancel leaves it uninstalled.
@@ -55,8 +59,8 @@
 - Kobo entries with multiple parts of speech retain separate headings and definition lists. Lookup first uses an installed dictionary for the book's language, with monolingual dictionaries first, then platform dictionaries, then installed dictionaries for other languages.
 - The dictionary chooser uses compact rows in two columns with a vertical divider when the screen is wide enough.
   - Narrow screens keep one column. Language headings span both columns, and the chooser opens at the selected dictionary. Choosing another dictionary applies to that book. The choice is saved with the book and restored on reopening.
-  - If the dictionary is unavailable, lookup uses automatic selection. Removing the chosen dictionary restores automatic selection. The StarDict reader uses the supplied inflection index and reads compressed definitions as needed.
-  - It prefers exact spelling before a case-insensitive match, so an uppercase acronym does not replace a matching lowercase word. Kobo's built-in dictionaries are kept.
+  - If the dictionary is unavailable, lookup uses automatic selection. Removing the chosen dictionary restores automatic selection. The StarDict reader uses the supplied inflection index and reads definitions as needed.
+  - StarDict lookup prefers exact spelling and then ignores ASCII case. If neither the headword nor an inflection matches, Kobalt retries both in Unicode lowercase. For example, `Ściana` can match `ściana` while `Łódź` and `łódź` keep their separate definitions.
 
 - My Words saves lookups that have a definition when automatic saving is enabled.
   - The book and checkbox button shows whether the current word is saved. Tap it to save or remove the word.

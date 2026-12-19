@@ -8,8 +8,8 @@ These checks cover word lookup, dictionary editing, dictionary book search, down
 
 These checks use a controlled keyboard. They do not establish physical Kobo or Android keyboard and touch behavior.
 
-`model.dictionary-store` also checks selected-folder StarDict preparation, lookup, stable IDs, missing source files and coexistence with downloaded dictionaries. Index generation uses only the private working copy. Invalid dictionaries are omitted from the folder catalogue.
+`model.dictionary-store` also checks folder dictionaries with plain and compressed definitions, StarDict metadata, Unicode lookup, index invalidation and selection alongside other dictionaries. Kindle smoke tests use a nested StarDict folder in the isolated profile. No external dictionary is required.
 
-The download fixture fires the active network reply’s inactivity timer to check the failure state without waiting for the real timeout. Stopping a transfer from Settings clears progress without marking the row as failed. For an optional end-to-end check, pass a local catalogue ZIP named after its ID (for example, `en-en.zip`) as the only argument to `kobalt-dictionary-store-tests`. The controlled reply streams the file through the download worker. The ZIP must match the catalogue size and checksum.
+The download fixture fires the active network reply’s inactivity timer to check the failure state without waiting for the real timeout. Stopping a transfer from Settings clears progress without marking the row as failed. For an optional end-to-end check, pass a local catalogue ZIP named after its ID as the only argument to `kobalt-dictionary-store-tests`. Use `pl-pl.zip` to check Polish capitalization and inflections. The controlled reply streams the file through the download worker. The ZIP must match the catalogue size and checksum.
 
 The dictionary store test switches to string-key mode to check the cancellation status and the error for a damaged installed dictionary.

@@ -39,8 +39,7 @@ Reading time pauses when Android puts the app to sleep or it becomes inactive. I
 
 - The font and dictionary imports skip macOS metadata files whose names start with `._`. Fonts use `.ttf` or `.otf` files, directly in the selected folder or up to two folder levels below it. Custom icons use the [SVG format and limits](annotations.md#bookmarks) and must be directly in their selected folder.
 
-- Dictionaries use the existing StarDict reader: unpack matching `.ifo`, `.idx` and `.dict.dz` files, with optional `.syn`, `LICENSE` and `ATTRIBUTION` files, in the selected folder or up to two levels below it.
-  - The supported metadata is StarDict 2.4.2 with `sametypesequence=h`. Keep each dictionary's matching basenames. Invalid dictionaries are omitted. Selected-folder dictionaries appear in the lookup selector alongside downloaded dictionaries; they are not deleted by the downloaded-dictionary manager.
+- Extract [custom StarDict dictionaries](dictionaries.md#custom-stardict-dictionaries) in the selected folder or up to two levels below it. They appear in the lookup selector alongside downloaded dictionaries. Removing a download leaves the selected folder intact.
 
 - Discovery checks at most 256 entries for icons and 2,048 entries for fonts or dictionaries.
   - Each font is limited to 100 MiB and each dictionary file to 512 MiB. A working copy is limited to 1 GiB. If a folder exceeds these limits or copying fails, Kobalt retains its previous successful copy.

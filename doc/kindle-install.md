@@ -43,7 +43,9 @@ When you lock the Kindle from Kobalt’s Library, the selected sleep design uses
 
 For a first test, check taps, page turns, a full refresh after closing a menu, brightness, warmth, battery, sleep and wake. Open and close a book several times, then exit to Kindle Home. Report the model, firmware, source revision from `Kobalt-build.json`, exact action and result. Remove private information before sharing logs from `kobalt/logs`.
 
-Kobalt can look up headwords in DRM-free Mobipocket dictionaries installed under `documents/dictionaries`. It indexes them under `kobalt/data/kindle-dictionaries` before the reader starts. The first launch after adding a dictionary takes longer. Kobalt uses Kindle’s default dictionary for the book language when it can read that dictionary. You can also select a dictionary for an individual book. Inflected forms, KFX dictionaries, and dictionaries over 64 MiB compressed or unpacked are outside this importer’s coverage.
+For [custom StarDict dictionaries](reader/dictionaries.md#custom-stardict-dictionaries), create `kobalt/data/dictionaries/` and extract each archive there. Open a book and select the dictionary in the lookup panel. The first opening can take longer while Kobalt indexes the files.
+
+Kobalt can also look up headwords in DRM-free Mobipocket dictionaries installed under `documents/dictionaries`. It indexes them under `kobalt/data/kindle-dictionaries` before the reader starts. The first launch after adding a dictionary takes longer. Kobalt uses Kindle’s default dictionary for the book language when it can read that dictionary. You can also select a dictionary for an individual book. The Mobipocket importer does not support inflected forms, KFX dictionaries or dictionaries over 64 MiB compressed or unpacked.
 
 ## Update, roll back or remove
 

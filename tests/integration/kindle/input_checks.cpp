@@ -1,4 +1,5 @@
 #include "input_checks.h"
+#include "tests/support/dictionary_fixture.h"
 #include "platform/api/reader_refresh.h"
 #include "hosts/kindle/qpa/touch_state.h"
 #include "hosts/kindle/services.h"
@@ -28,6 +29,24 @@
 #include <QElapsedTimer>
 
 namespace kobalt::kindle {
+// The opening worker must prepare the profile folder before the Kindle provider reads it.
+void checkFolderDictionary(Window &window, const QString &profile,
+                           const ReaderIntegrations &integrations)
+{
+    using namespace test::dictionary;
+    singleEntry(profile + "/dictionaries/Polish", "test", "ściana", "wall");
+    QObject::connect(
+            &window, &Window::bookOpened, &window,
+            [factory = integrations.dictionary] {
+                auto service = factory();
+                QString error;
+                require(service->select("book", "folder:Polish/test", &error), qPrintable(error));
+                require(service->lookup("book", "Ściana").html == "wall",
+                        "Kindle did not load the profile StarDict dictionary");
+            },
+            Qt::SingleShotConnection);
+}
+
 namespace {
 class Pointer
 {

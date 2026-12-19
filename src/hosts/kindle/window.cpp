@@ -77,7 +77,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     : device(makeDevice()),
       controller(
               paths, std::move(fonts), std::move(placeholder),
-              [host = readerServices(device),
+              [host = readerServices(device, paths.directory),
                exports = paths.directory + QStringLiteral("/exports")] {
                   auto services = host;
                   services.integrations.annotationExporter = [exports](QWidget *widget) {
@@ -100,6 +100,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
 {
     setWindowTitle(QStringLiteral("Kobalt"));
     controller.setDocumentCacheDirectory(paths.documentCache());
+    controller.setUserDictionaryDirectory(userDictionaries(paths.directory));
     new PointerCancellation(this);
     setObjectName("kindleWindow");
     auto *layout = new QVBoxLayout(this);
@@ -134,10 +135,11 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             standby.stop();
     });
     qApp->installEventFilter(this);
-    start = new standalone::StartScreen(readerServices(device).display.presentation, store, {},
-                                        stack, libraryRoot, QGraphicsItem::NoCache);
+    const auto host = readerServices(device, paths.directory);
+    start = new standalone::StartScreen(host.display.presentation, store, {}, stack, libraryRoot,
+                                        QGraphicsItem::NoCache);
     start->setLibraryExitAction([this] { close(); });
-    start->setKeyboardFactory(readerServices(device).integrations.keyboard);
+    start->setKeyboardFactory(host.integrations.keyboard);
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
     canvas = new standalone::WidgetCanvas(stack, QGraphicsItem::NoCache);
     canvas->setObjectName("kindleReaderCanvas");

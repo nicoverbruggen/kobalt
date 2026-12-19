@@ -35,6 +35,67 @@ void replace32(QByteArray &bytes, int at, quint32 value)
     qToLittleEndian(value, reinterpret_cast<uchar *>(bytes.data() + at));
 }
 
+// A Polish dictionary with a plain body, no language tag and a separate inflection index.
+void checkStarDict3(const QString &directory)
+{
+    require(QDir().mkpath(directory), "make StarDict 3 folder");
+    const auto prefix = directory + "/pl";
+    const QByteArray wall("<p>wall</p>"), city("<p>city</p>"), boat("<p>boat</p>");
+    const auto body = city + boat + wall;
+    QByteArray index;
+    const auto add = [&](const char *word, int offset, int size) {
+        index += word;
+        index += '\0';
+        be32(index, offset);
+        be32(index, size);
+    };
+    add("Łódź", 0, city.size());
+    add("łódź", city.size(), boat.size());
+    add("ściana", city.size() + boat.size(), wall.size());
+    QByteArray synonym("ścianą");
+    synonym += '\0';
+    be32(synonym, 2);
+    const auto metadata =
+            "StarDict's dict ifo file\nversion=3.0.0\nbookname=Polish\nwordcount=3\nsynwordcount=1\nidxfilesize="
+            + QByteArray::number(index.size()) + "\nsametypesequence=h\n";
+    save(prefix + ".idx", index);
+    save(prefix + ".syn", synonym);
+    save(prefix + ".dict", body);
+    save(prefix + ".ifo", metadata);
+    FolderDictionaries::prepare(directory);
+    {
+        FolderDictionaries folders(directory);
+        require(folders.choices().size() == 1, "StarDict 3 defaults to 32-bit offsets");
+        const auto definition = [&](const QString &word) {
+            return folders.lookup("book", word).html.toUtf8();
+        };
+        require(definition("Łódź") == city && definition("łódź") == boat,
+                "Exact Unicode spellings remain distinct");
+        require(definition("Ściana") == wall && definition("ŚCIANA") == wall,
+                "Capitalized headwords resolve lowercase Unicode entries");
+        require(definition("Ścianą") == wall && definition("ŚCIANĄ") == wall,
+                "Capitalized inflections resolve through the synonym index");
+        require(definition("sciana").isEmpty(), "Lookup must preserve accents");
+    }
+    save(prefix + ".dict", body.chopped(1));
+    FolderDictionaries::prepare(directory);
+    require(FolderDictionaries(directory).choices().isEmpty(),
+            "A truncated plain body invalidates the ready marker");
+    save(prefix + ".dict", body);
+    QString error;
+    for (const auto *bits : { "64", "16", "", "invalid" }) {
+        save(prefix + ".ifo", metadata + "idxoffsetbits=" + bits + '\n');
+        require(!StarDict::prepare(directory, "pl", &error), "Unsupported offset width accepted");
+    }
+    save(prefix + ".ifo", metadata + "idxoffsetbits=32\n");
+    save(prefix + ".dict.dz", dictzip(city + boat + "<p>WALL</p>"));
+    require(StarDict::prepare(directory, "pl", &error), qPrintable(error));
+    StarDict dictionary;
+    require(dictionary.open(directory, "pl", &error), qPrintable(error));
+    require(dictionary.lookup("Ściana").html == "<p>WALL</p>",
+            "Prefer the compressed body when both forms exist");
+}
+
 void checkDictzip(const QString &directory, const QByteArray &body)
 {
     require(QDir().mkpath(directory), "make dictzip fixture directory");
@@ -262,6 +323,11 @@ public:
     QString language;
 
     void setLanguage(const QString &value) override { language = value; }
+
+    QString preferredDictionary(const QString &value) const override
+    {
+        return value == "pl" ? QStringLiteral("native") : QString();
+    }
 
     QVector<DictionaryChoice> choices() const override { return { { "native", "Native" } }; }
 
@@ -523,6 +589,7 @@ int main(int argc, char **argv)
             "<p>A domesticated animal with a definition crossing compressed chunks.</p>"),
             second("<p>\xd9\x83\xd8\xaa\xd8\xa7\xd8\xa8</p>");
     checkDictzip(temp.path() + "/dictzip-validation", first + second);
+    checkStarDict3(temp.path() + "/stardict3");
     {
         const auto folder = temp.path() + "/phrase";
         const QByteArray definition("<p>A frozen dessert.</p>");
@@ -551,6 +618,9 @@ int main(int argc, char **argv)
         require(combined.lookup("another-book", "ice cream").dictionaryId == "folder:phrase",
                 "Folder dictionary not available beside downloads");
         FolderDictionaries mixed(folder, std::make_unique<NativeChoice>());
+        require(mixed.preferredDictionary("pl") == "native"
+                        && mixed.preferredDictionary("en").isEmpty(),
+                "Folder dictionaries preserve the Kindle default for the requested language");
         mixed.setLanguage("en-GB");
         require(mixed.lookup("native-book", "ice cream").language == "en-GB",
                 "Folder dictionaries forward the book language to Nickel");
@@ -895,6 +965,12 @@ int main(int argc, char **argv)
         require(index.open(QIODevice::ReadOnly), "Catalog index");
         const auto head = index.read(264).split('\0').first();
         require(!real.lookup(QString::fromUtf8(head)).html.isEmpty(), "Catalog lookup");
+        if (id == "pl-pl") {
+            const auto wall = real.lookup("ściana").html;
+            require(!wall.isEmpty() && real.lookup("Ściana").html == wall
+                            && real.lookup("Ścianą").html == wall,
+                    "Polish catalogue headword and inflection must match after capitalization");
+        }
     }
     qInfo("PASS: checksums, cancellation, atomic install, compressed lookup, inflections, Unicode, selection, removal, malformed indexes");
 }

@@ -99,6 +99,12 @@ struct Mapped
     }
 };
 
+QString bodyPath(const QString &prefix)
+{
+    const auto compressed = prefix + ".dict.dz";
+    return QFile::exists(compressed) ? compressed : prefix + ".dict";
+}
+
 struct Body
 {
     QFile file;
@@ -183,7 +189,8 @@ struct Body
         if (chunks.isEmpty()) {
             if (!file.seek(offset))
                 return {};
-            return file.read(size);
+            const auto bytes = file.read(size);
+            return bytes.size() == int(size) ? bytes : QByteArray();
         }
         QByteArray result;
         const quint32 end = offset + size;
@@ -335,14 +342,20 @@ bool StarDict::prepare(const QString &directory, const QString &id, QString *err
     }
     bool valid = false;
     const quint32 words = values["wordcount"].toUInt(&valid);
-    if (!valid || !words || values["version"] != "2.4.2" || values["sametypesequence"] != "h")
+    const auto version = values.value("version");
+    if (!valid || !words || (version != "2.4.2" && version != "3.0.0")
+        || values.value("idxoffsetbits", "32") != "32" || values["sametypesequence"] != "h")
         return fail(error, strings::get("dictionaries.unsupported_stardict_format"));
     const auto indexSize = values["idxfilesize"].toULongLong(&valid);
     if (!valid || indexSize != quint64(QFile(prefix + ".idx").size()))
         return fail(error, strings::get("dictionaries.stardict_index_size_differs"));
     Body body;
-    if (!body.open(prefix + ".dict.dz"))
-        return fail(error, strings::get("dictionaries.invalid_dictzip_data"));
+    const auto path = bodyPath(prefix);
+    if (!body.open(path))
+        return fail(error,
+                    path.endsWith(".dz")
+                            ? strings::get("dictionaries.invalid_dictzip_data")
+                            : strings::get("dictionaries.dictionary_definition_is_damaged"));
     const quint32 synonyms = values.value("synwordcount", "0").toUInt(&valid);
     const bool hasSynonyms = QFile::exists(prefix + ".syn");
     if (!valid || (synonyms && !hasSynonyms))
@@ -374,7 +387,7 @@ bool StarDict::open(const QString &directory, const QString &id, QString *error)
     next->syn.setFileName(prefix + ".syn");
     next->words = std::make_unique<Mapped>(prefix + ".idx.kobalt");
     if (!next->words->bytes || next->words->file.size() % 4 || !next->idx.open(QIODevice::ReadOnly)
-        || !next->body.open(prefix + ".dict.dz"))
+        || !next->body.open(bodyPath(prefix)))
         return fail(error, strings::get("dictionaries.installed_dictionary_is_damaged"));
     if (next->syn.exists() && next->syn.size() > 0) {
         next->synonyms = std::make_unique<Mapped>(prefix + ".syn.kobalt");
@@ -401,17 +414,27 @@ DictionaryResult StarDict::lookup(const QString &word)
     result.dictionary = data->name;
     result.dictionaryId = dictionaryIds::downloaded + data->id;
     result.source = data->source;
-    auto number = find(*data->words, data->idx, word.toUtf8());
-    if (number < 0 && data->synonyms) {
-        const auto synonym = find(*data->synonyms, data->syn, word.toUtf8());
-        if (synonym >= 0
-            && data->syn.seek(
-                    be32(reinterpret_cast<char *>(data->synonyms->bytes) + synonym * 4))) {
-            const auto entry = data->syn.read(260);
-            const int zero = entry.indexOf('\0');
-            if (zero > 0 && zero + 5 <= entry.size())
-                number = be32(entry.constData() + zero + 1);
-        }
+    const auto resolve = [&](const QByteArray &query) -> qint64 {
+        const auto headword = find(*data->words, data->idx, query);
+        if (headword >= 0 || !data->synonyms)
+            return headword;
+        const auto synonym = find(*data->synonyms, data->syn, query);
+        if (synonym < 0
+            || !data->syn.seek(be32(reinterpret_cast<char *>(data->synonyms->bytes) + synonym * 4)))
+            return -1;
+        const auto entry = data->syn.read(260);
+        const int zero = entry.indexOf('\0');
+        if (zero <= 0 || zero + 5 > entry.size())
+            return -1;
+        return be32(entry.constData() + zero + 1);
+    };
+    const auto query = word.toUtf8();
+    auto number = resolve(query);
+    if (number < 0) {
+        // StarDict sorts with ASCII folding. Retry the query without changing the index order.
+        const auto lower = word.toLower().toUtf8();
+        if (lower != fold(query))
+            number = resolve(lower);
     }
     if (number < 0)
         return result;
@@ -448,9 +471,12 @@ void FolderDictionaries::prepare(const QString &directory, const std::function<b
         const auto marker = file + ".kobalt-ready";
         const QFileInfo info(file);
         const auto prefix = info.path() + '/' + info.completeBaseName();
+        const auto body = bodyPath(prefix);
         QByteArray fingerprint;
-        for (const auto &suffix : { ".ifo", ".idx", ".dict.dz", ".syn" }) {
-            const QFileInfo source(prefix + suffix);
+        if (body.endsWith(".dict"))
+            fingerprint = "plain\n";
+        for (const auto &path : { file, prefix + ".idx", body, prefix + ".syn" }) {
+            const QFileInfo source(path);
             fingerprint += QByteArray::number(source.size()) + ':'
                     + QByteArray::number(source.lastModified().toMSecsSinceEpoch()) + '\n';
         }

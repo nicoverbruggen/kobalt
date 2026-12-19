@@ -4,5 +4,6 @@
 namespace kobalt::kindle {
 class Device;
 int pageButtonDirection(int key);
-ReaderHostServices readerServices(std::shared_ptr<Device> device);
+QString userDictionaries(const QString &config);
+ReaderHostServices readerServices(std::shared_ptr<Device> device, const QString &config);
 } // namespace kobalt::kindle

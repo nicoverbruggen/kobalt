@@ -2,10 +2,12 @@
 #include "device.h"
 #include "network.h"
 #include "dictionary.h"
+#include "dictionaries/stardict.h"
 #include "ui/style/fonts.h"
 #include "ui/controls/keyboard.h"
 #include "support/strings.h"
 #include <QKeyEvent>
+#include <QDir>
 #include <QGuiApplication>
 #include <QApplication>
 #include <QWindow>
@@ -82,7 +84,12 @@ int pageButtonDirection(int key)
     }
 }
 
-ReaderHostServices readerServices(std::shared_ptr<Device> device)
+QString userDictionaries(const QString &config)
+{
+    return QDir::cleanPath(QDir(config).absoluteFilePath("../dictionaries"));
+}
+
+ReaderHostServices readerServices(std::shared_ptr<Device> device, const QString &config)
 {
     ReaderHostServices result;
     result.hardware.deviceName = QStringLiteral("Kindle");
@@ -157,11 +164,12 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
         }
     };
     result.hardware.light = [device](QWidget *) { return makeLight(device); };
-    result.integrations.dictionary = [] {
-        return installedDictionaries(QStringLiteral("/mnt/us/documents/dictionaries"),
-                                     qEnvironmentVariable("KOBALT_KINDLE_HOME")
-                                             + "/data/kindle-dictionaries",
-                                     qgetenv("KOBALT_KINDLE_DICTIONARY_DEFAULTS"));
+    result.integrations.dictionary = [path = userDictionaries(config)] {
+        auto native = installedDictionaries(QStringLiteral("/mnt/us/documents/dictionaries"),
+                                            qEnvironmentVariable("KOBALT_KINDLE_HOME")
+                                                    + "/data/kindle-dictionaries",
+                                            qgetenv("KOBALT_KINDLE_DICTIONARY_DEFAULTS"));
+        return std::make_unique<FolderDictionaries>(path, std::move(native));
     };
     result.integrations.keyboard = ui::makeWidgetKeyboard;
     result.display.presentation = [device](QWidget *) {

@@ -5,9 +5,12 @@ class QString;
 namespace kobalt {
 class ReaderWindow;
 class ReaderRefreshPage;
+struct ReaderIntegrations;
 
 namespace kindle {
 class Window;
+void checkFolderDictionary(Window &window, const QString &profile,
+                           const ReaderIntegrations &integrations);
 bool checkLibraryInput(Window &window);
 bool checkLibrarySleep(Window &window, const QString &book);
 bool checkLibraryRescan(Window &window, const QString &book);

@@ -862,7 +862,8 @@ void noteOnlyLookup()
                         "<a href='notes.xhtml#role'>the source</a> and "
                         "<a href='notes.xhtml#type'>the commentary</a>.</p>"
                         "<p>A claim that needs a source.<sup><a href='notes.xhtml#numbered'>1</a>"
-                        "</sup> More text follows it.</p>") },
+                        "</sup> More text follows it.</p>"
+                        "<p>Another claim.<a id='ref'></a><a href='notes.xhtml#star'>*</a></p>") },
               { "notes.xhtml",
                 test::publisherHtml(
                         "<h1>Second part</h1><p id='plain'>The second part begins here.</p>"
@@ -870,7 +871,9 @@ void noteOnlyLookup()
                         "<aside class='extra Footnote' id='class'><p>A class note.</p></aside>"
                         "<aside role='DOC-FOOTNOTE' id='role'><p>A role note.</p></aside>"
                         "<aside epub:type='EndNote' id='type'><p>A type note.</p></aside>"
-                        "<p id='numbered'>1. The source of the claim.</p>") } },
+                        "<p id='numbered'>1. The source of the claim.</p>"
+                        "<p id='star'><span><a href='text.xhtml#ref'><sup>*</sup></a> "
+                        "A second source.</span></p>") } },
             "<itemref idref='text.xhtml'/><itemref idref='notes.xhtml'/>");
     QTemporaryDir directory;
     require(directory.isValid() && test::writeBook(directory.path(), "taps.epub", files),
@@ -885,7 +888,7 @@ void noteOnlyLookup()
     model.setChapterSlices(25);
     require(model.showSpineItems(0, 0, &error) && model.go(0), qPrintable(error));
     const auto links = model.pageLinks();
-    require(links.size() == 6, "Missing links into the next chapter");
+    require(links.size() == 7, "Missing links into the next chapter");
     for (const auto &link : links)
         require(link.kind == LinkKind::Unresolved, "The fixture needs unmarked links");
     const auto loaded = [&] { return ReaderSourceIndexProbe::lookupIncludes(model, 1); };
@@ -894,15 +897,15 @@ void noteOnlyLookup()
     require(word.kind == LinkKind::Passage && !loaded(),
             "A tap on a word link loaded its target chapter to rule out a note");
     QVector<LinkDetails> tapped{ word };
-    for (int i = 1; i < links.size() - 1; ++i) {
-        const auto marked = model.linkDetails(links[i].source, true, {}, true);
-        require(marked.kind == LinkKind::Footnote && !marked.html.isEmpty() && loaded(),
-                "A tap on a link to a marked note did not open the note");
-        tapped.append(marked);
+    for (int i = 1; i < links.size(); ++i) {
+        const auto note = model.linkDetails(links[i].source, true, {}, true);
+        require(note.kind == LinkKind::Footnote && !note.html.isEmpty() && loaded(),
+                qPrintable("A tap did not open the remote note for " + note.label));
+        tapped.append(note);
         ReaderSourceIndexProbe::discardLookup(model);
     }
-    tapped.append(model.linkDetails(links.last().source, true, {}, true));
-    require(loaded(), "A link that looks like a note reference was answered without its target");
+    require(tapped.last().html.contains("A second source."),
+            "The symbol preview lost the note after its backlink");
     // The answer is the one of the full lookup.
     for (int i = 0; i < links.size(); ++i) {
         const auto full = model.linkDetails(links[i].source);
@@ -1045,6 +1048,16 @@ void noteMatching()
         { "four-digit reference", reference("2026"), note, LinkKind::Passage },
         { "long word", reference("notes"), note, LinkKind::Passage },
         { "punctuation only", reference("*"), note, LinkKind::Passage },
+        { "plain star", reference("*"), "<p id='note'>* A note without a backlink.</p>" },
+        { "plain dagger", reference("†"), "<p id='note'><span>†</span> A source.</p>" },
+        { "plain double dagger", reference("‡"), "<p id='note'>‡&#160;A source.</p>" },
+        { "different symbol", reference("*"), "<p id='note'>† A source.</p>", LinkKind::Passage },
+        { "asterisk divider", reference("*"), "<p id='note'>***</p>", LinkKind::Passage },
+        { "spaced divider", reference("*"), "<p id='note'>* * *</p>", LinkKind::Passage },
+        { "empty symbol note", reference("†"), "<p id='note'>† </p>", LinkKind::Passage },
+        { "symbol passage override", reference("*", "role='doc-link'"),
+          "<p id='note'>* A passage.</p>", LinkKind::Passage },
+        { "superscript star", reference("<sup>*</sup>"), note },
         { "superscript parent", "<p>A passage <sup><a href='#note'>annotation</a></sup>.</p>",
           note },
         { "subscript grandparent",

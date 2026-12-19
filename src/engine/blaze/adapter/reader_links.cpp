@@ -466,11 +466,9 @@ bool chapterTarget(LVTocItem *root, ldomNode *target)
     return false;
 }
 
-// Whether an unmarked link looks like a reference to a note: a number or a
-// mark, or raised or lowered text, inside a longer paragraph. Most internal
-// links are words or chapter titles, and this needs the link alone, not its
-// target.
-bool noteLikeReference(ldomNode *source)
+// Without a target, decide whether a tap needs the destination chapter.
+// Once it is loaded, check the label of an unmarked symbol against the note.
+bool noteLikeReference(ldomNode *source, ldomNode *target = nullptr)
 {
     const ldomXPointerEx reference(source, 0);
     lString32 label, paragraph;
@@ -478,7 +476,8 @@ bool noteLikeReference(ldomNode *source)
     if (!plainText(source, label, inferredNoteTextLimit, visited)) {
         return false;
     }
-    const bool hasText = !text(label).trimmed().isEmpty();
+    const auto marker = text(label).trimmed();
+    const bool hasText = !marker.isEmpty();
     if (!hasText) {
         // Some books use an image for a reference. It supplies content for
         // the paragraph check, but needs superscript/subscript evidence.
@@ -497,7 +496,25 @@ bool noteLikeReference(ldomNode *source)
             return false;
         }
     }
-    return (hasText && noteMarker(label)) || shiftedReference(source, block);
+    if ((hasText && noteMarker(label)) || shiftedReference(source, block))
+        return true;
+
+    // Plain symbols can also be ordinary links. Some books repeat the
+    // symbol at the start of the note without linking back to the text.
+    if (marker.size() != 1 || !QStringLiteral("*†‡").contains(marker.at(0)))
+        return false;
+    if (!target)
+        return true;
+    lString32 body;
+    visited = 0;
+    if (!plainText(target, body, inferredNoteTextLimit, visited))
+        return false;
+    const auto note = text(body).trimmed();
+    if (note.size() < 3 || !note.startsWith(marker) || !note.at(1).isSpace())
+        return false;
+    // A row of spaced asterisks is a divider.
+    return std::any_of(note.cbegin() + 2, note.cend(),
+                       [symbol = marker.at(0)](QChar c) { return !c.isSpace() && c != symbol; });
 }
 
 bool inferredNote(ldomNode *source, ldomNode *target, LVTocItem *toc)
@@ -509,7 +526,7 @@ bool inferredNote(ldomNode *source, ldomNode *target, LVTocItem *toc)
     }
     // Check the reference first, so that a word or a chapter title needs no
     // TOC or target-subtree scan.
-    if (!noteLikeReference(source) || chapterTarget(toc, target)) {
+    if (!noteLikeReference(source, target) || chapterTarget(toc, target)) {
         return false;
     }
     int ancestors = 0;

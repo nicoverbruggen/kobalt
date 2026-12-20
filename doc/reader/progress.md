@@ -51,6 +51,7 @@ Kobo lock screens use the percentage shown in Stats.
 - When a position cannot be mapped to Nickel's format at all, Kobalt records only the last-read date, reading status and percentage.
   - On Tolino, it refuses the native save instead, because the bookmark call also changes page metadata and the sync flag. Nickel keeps its own position and sync flag, and Kobalt requests no bookmark upload. Kobalt keeps the exact position locally.
 
+- On open and wake, Kobalt asks Nickel for the server position of eligible Kobo books. A newer bookmark at a different position opens the same choice as a change in Nickel's database. Kobalt waits for your choice before it writes progress to Nickel.
 - While reading, Kobalt checks Nickel's progress when Nickel reports a sync, an account update or a USB connection, including one that happened while the device slept.
   - If Nickel's signals are unavailable, it also checks once a minute. If the committed position changes, it asks "Keep reading here" or "Go to synced position", including when the timestamp is unchanged or older. It never jumps without asking.
   - If a KEPUB sync round trip only removes the character offset from the same span at the same timestamp, Kobalt keeps its precise local position without asking.

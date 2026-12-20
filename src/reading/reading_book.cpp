@@ -525,6 +525,13 @@ void ReadingBook::acknowledge(const ReadingProgress &shown, bool moved, bool imp
             moved && shown.status == 2 ? session_->state().value("position").toString() : QString();
 }
 
+void ReadingBook::requestBookmark()
+{
+    if (bridge && usesNativeCloudSync() && !deviceTransition() && !reconciliation.pending())
+        bridge->requestBookmark(
+                [this](const ReadingProgress &reply) { reconciliation.offerBookmark(reply); });
+}
+
 void ReadingBook::markNativeReading()
 {
     if (std::exchange(openingStatusAttempted, true))

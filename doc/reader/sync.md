@@ -27,6 +27,7 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 - The password editor starts with masked text. Tap Show to reveal the password and Hide to mask it again. Both actions keep the cursor, selection and keyboard in place. Closing the editor or moving the app to the background masks the password. Reopening the editor always starts masked. The visibility choice is not saved.
 
 - Downloaded Kobo titles, including Kobo Cloud EPUBs, use Kobo's own progress sync.
+  - When you open a book or wake the reader, Kobalt asks Nickel for that book's reading position. If the server has a newer position, you can keep reading here or go to the synced position.
   - The Sync tab names the service that syncs the open book, says that KOSync is disabled for it, and explains that Kobalt keeps annotations, bookmarks and saved words on this device.
   - Account fields, sync controls and KOSync status are hidden for these books. Sideloaded EPUB and KEPUB files remain eligible for KOSync, including when opened from Kobo's library. Their local Nickel progress continues to be saved. Desktop and Android books use KOSync.
 

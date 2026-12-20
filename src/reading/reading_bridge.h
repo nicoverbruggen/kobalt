@@ -49,6 +49,8 @@ public:
 
     virtual NativeSyncPolicy nativeSyncPolicy() const { return {}; }
 
+    virtual void requestBookmark(std::function<void(const ReadingProgress &)>) { }
+
     virtual ReadingProgress read(QString *error = nullptr) const = 0;
 
     // Collect a completed interactive read, or start one when requested. A

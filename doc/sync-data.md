@@ -35,6 +35,10 @@ The page turn must never wait for storage. All writes to Nickel's database use N
 
 It checks for a changed committed position after Nickel's signals: the sync manager's `finished()` and `userProfileUpdated()`, and USB `doneProcessing()` and unplug. When these signals are connected, the read when a book opens counts as the first check (`NativeProgress::readOpening`). It clears the pending change before its query, so a signal that arrives during or after the read starts a check. A failed opening read leaves the first check pending. While the reader is open, the storage worker reads the committed row. The interface thread decodes the position when the result arrives. A newer sync notification or lifecycle read or write supersedes an outstanding poll. A signal that arrives while the device sleeps is checked at wake. Only when these signals cannot be connected does a one-minute check repeat it, and Kobalt logs `native-progress-signals-unavailable`. If another device moved the position, the reader asks before it moves (see [Progress sync](reader/sync.md)).
 
+On open and wake, `NativeProgress::requestBookmark` checks `BookmarkSyncManagerBase::syncReadingState` for books that use Kobo sync. It calls `SyncManagerBase::getBookmark` on Nickel's sync manager. Nickel contacts its configured server for this book. This works independently of a full library sync. Sideloaded books and Tolino skip this request.
+
+Nickel delivers the reply through `bookmarkRequestSuccess(Volume)`. This signal does not commit the bookmark to Nickel's database. Kobalt decodes the returned volume and offers a different position only if it belongs to the open book and is newer than the saved position. Until the reader chooses, Kobalt protects the reply from writeback. The next save still checks the committed row under Nickel's lock.
+
 ## What Kobalt writes to Nickel
 
 ### Reading status at opening
@@ -185,8 +189,8 @@ A book whose Nickel content ID is not a `file:///` path came through Nickel's sy
 - `platform.native-progress` and `model.reading-progress`: progress signals and position rules.
 - `lifecycle.closeWritesPositionBeforeNativeTime` and `lifecycle.sleepWritesPositionBeforeNativeTime`: the progress write comes before the reading-time finish at close and sleep, and the failure handling of both. The Kobo session itself runs only on Nickel; check it on Kobo devices running firmware 4 and 6.
 - `pewter.event-history`, in both Kobo SDKs: the 10,000 trigger, whole-session retention, malformed histories, preserved fields and event-thread guard.
-- `pewter.progress`, in both Kobo SDKs: the status at opening, the position and progress write, the recent book at close, and their failure paths, as described above. It runs the firmware adapters against [pewter](validation/kobo.md#pewter-the-fake-nickel), a fake Nickel, with `bash cmake/kobo/build.sh qt5 --check` and `qt6 --check`.
-- Firmware behavior, such as the upload format and the analytics conditions, cannot be checked by the native tests or pewter. Check it on a device or an emulated Nickel after a firmware or code change, against a local sync server: the stored row after sleep and close, the `PUT .../state` body, and the `AnalyticsEvents` rows and their upload.
+- `pewter.progress`, in both Kobo SDKs: the status at opening, bookmark requests and replies, the position and progress write, the recent book at close, and their failure paths, as described above. It runs the firmware adapters against [pewter](validation/kobo.md#pewter-the-fake-nickel), a fake Nickel, with `bash cmake/kobo/build.sh qt5 --check` and `qt6 --check`.
+- Firmware behavior, such as the upload format and the analytics conditions, cannot be checked by the native tests or pewter. Check it on a device or an emulated Nickel after a firmware or code change, against a local sync server: the per-book `GET .../state` on open and wake, the choice for a newer position, the stored row after sleep and close, the `PUT .../state` body, and the `AnalyticsEvents` rows and their upload.
 
 When a Nickel symbol that Kobalt resolves at run time is missing on a new firmware, the matching write is skipped or refused. The required ones are listed in each `Api::ready()` in the native files. Optional ones, such as `Volume::setCurrentChapterProgress`, are checked where they are used.
 

@@ -105,6 +105,7 @@ struct Calls
     ReadingActivity writtenActivity, observedActivity, stoppedActivity;
     bool providesEstimates = false;
     std::function<NativeSyncPolicy()> syncPolicy;
+    std::function<void(const ReadingProgress &)> bookmarkReply;
     NativeActivityResult openingResult = NativeActivityResult::NotRequired;
 };
 
@@ -132,6 +133,11 @@ public:
     NativeSyncPolicy nativeSyncPolicy() const override
     {
         return calls.syncPolicy ? calls.syncPolicy() : nickel::nativeSyncPolicy(calls.current.book);
+    }
+
+    void requestBookmark(std::function<void(const ReadingProgress &)> receive) override
+    {
+        calls.bookmarkReply = std::move(receive);
     }
 
     ReadingProgress read(QString *) const override
@@ -1020,6 +1026,20 @@ int main(int argc, char **argv)
         require(book.usesNativeCloudSync() == enabled
                         && book.nativeSyncPolicy().descriptionKey == "host.sync.description",
                 "Shared book replaced the host's sync policy with an identity guess");
+        book.requestBookmark();
+        require(bool(calls.bookmarkReply) == enabled, "Bookmark request ignored the host policy");
+        if (enabled) {
+            const ReadingProgress reply{ identity, "chapter.xhtml#remote", 2, 1, true };
+            calls.bookmarkReply(reply);
+            require(book.candidate() == reply
+                            && book.writeNative("position", {}).status()
+                                    == NativeSaveResult::Status::Conflict
+                            && calls.writes == 0,
+                    "A save overwrote a bookmark before the user chose a position");
+            book.acknowledge(reply, false);
+            require(book.writeNative("position", {}).saved() && calls.writes == 1,
+                    "Keeping the local position did not allow a verified save");
+        }
         book.releaseNative(false);
         require(book.usesNativeCloudSync() == enabled
                         && book.nativeSyncPolicy().descriptionKey == "host.sync.description",

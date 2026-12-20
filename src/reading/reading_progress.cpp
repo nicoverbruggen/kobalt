@@ -25,6 +25,16 @@ int pageProgressTenths(int page, int pages)
     return int(1000 * (qint64(qBound(0, page, pages - 1)) + 1) / pages);
 }
 
+void ProgressReconciler::offerBookmark(const ReadingProgress &reply)
+{
+    if (!latest.valid || !reply.valid || reply.book != latest.book || reply.location.isEmpty()
+        || reply.modified <= latest.modified || reply.modified <= lastBookmark)
+        return;
+    // A delayed reply must not reopen a choice the reader already answered.
+    lastBookmark = reply.modified;
+    remote = reply.samePosition(latest) ? ReadingProgress{} : reply;
+}
+
 void ProgressReconciler::observe(const ReadingProgress &incoming)
 {
     // Callers read the current committed database row, not queued event data.
@@ -36,6 +46,8 @@ void ProgressReconciler::observe(const ReadingProgress &incoming)
     const bool duplicate = incoming.samePosition(acknowledged)
             || (normalization && normalization(acknowledged, incoming));
     latest = incoming;
+    if (remote.valid && incoming.modified >= remote.modified)
+        remote = {};
     if (duplicate)
         acknowledged = incoming;
 }
@@ -44,6 +56,8 @@ void ProgressReconciler::acknowledge(const ReadingProgress &shown)
 {
     if (!shown.valid || shown.book != latest.book)
         return;
+    if (remote == shown)
+        remote = {};
     if (latest.samePosition(shown))
         acknowledged = latest;
     else if (shown.modified <= latest.modified)

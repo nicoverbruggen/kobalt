@@ -119,6 +119,36 @@ bool write(NativeProgress &progress, const QString &location, double percent, bo
     return result.saved();
 }
 
+void requestStoreBookmark()
+{
+    const QString id = QStringLiteral("pewter-sync-book");
+    auto row = pewter::row(book);
+    row["ContentID"] = id;
+    pewter::addContent(row);
+    NativeProgress progress(id);
+    const auto saved = current(progress);
+    row["ChapterIDBookmarked"] = storedPosition;
+    row["DateLastRead"] = QStringLiteral("2026-02-02T03:04:05Z");
+    ReadingProgress reply;
+    auto receive = [&](const ReadingProgress &value) { reply = value; };
+    pewter::options().syncEligible = false;
+    progress.requestBookmark(receive);
+    require(!pewter::find("SyncManagerBase::getBookmark"), "Nickel can refuse a bookmark request");
+    pewter::options().syncEligible = true;
+    progress.requestBookmark(receive);
+    progress.requestBookmark(receive);
+    require(pewter::callNames().count("SyncManagerBase::getBookmark") == 2,
+            "opening and waking each request a bookmark");
+    pewter::deliverBookmark(pewter::row(book));
+    require(!reply.valid, "a different book's reply reached the reader");
+    pewter::deliverBookmark(pewter::row(id));
+    require(reply == saved, "the opening reply did not reach the reader");
+    pewter::deliverBookmark(row);
+    require(reply.valid && reply.book == id && reply.modified > saved.modified
+                    && reply.location == storedPosition && current(progress) == saved,
+            "a delayed opening reply consumed the newer wake reply or changed the saved row");
+}
+
 void writeStoreChapter()
 {
     const QString storeBook = QStringLiteral("pewter-store-book");
@@ -618,6 +648,7 @@ int main(int argc, char **argv)
     require(directory.isValid(), "a scratch directory for KoboReader.sqlite");
     pewter::start(directory.path());
     addBook();
+    requestStoreBookmark();
     require(NativeProgress::available(), "the adapter resolves every Nickel function it requires");
     const auto syncing = NativeProgress::syncQuery();
     require(syncing && !syncing(), "the adapter can read an idle sync manager");

@@ -868,6 +868,7 @@ void Reader::preparePresentation(std::function<void(bool)> finished)
                 return;
             }
             book->markNativeReading();
+            book->requestBookmark();
             finished(!closing() && !lifecycleHidden);
         });
     });

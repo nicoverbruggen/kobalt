@@ -38,6 +38,11 @@ public:
 
     NativeSyncPolicy nativeSyncPolicy() const override { return syncPolicy_; }
 
+    void requestBookmark(std::function<void(const ReadingProgress &)> receive) override
+    {
+        progress_->requestBookmark(std::move(receive));
+    }
+
     ReadingProgress read(QString *error) const override { return progress_->read(error); }
 
     bool poll(bool requested, ReadingProgress &result) override

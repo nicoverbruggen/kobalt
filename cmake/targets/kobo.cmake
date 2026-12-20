@@ -248,7 +248,7 @@ if(KOBALT_BUILD_TESTS)
     # firmware. Nothing calls them directly; the adapter finds them with dlsym,
     # as it finds Nickel's. An object library keeps every one of them linked.
     add_library(pewter OBJECT ${kobo_pewter_sources} ${kobo_pewter_sdk_sources} ${kobo_pewter_headers})
-    set_target_properties(pewter PROPERTIES AUTOMOC OFF)
+    set_target_properties(pewter PROPERTIES AUTOMOC ON)
     target_compile_options(pewter PRIVATE ${kobo_warning_options})
     target_link_libraries(pewter PUBLIC Qt${KOBALT_QT_MAJOR}::Core Qt${KOBALT_QT_MAJOR}::Sql)
     add_executable(kobalt-pewter-tests ${kobo_progress_test_sources})

@@ -22,24 +22,32 @@ public:
     {
     }
 
-    void reset(const ReadingProgress &verified) { latest = acknowledged = verified; }
+    void reset(const ReadingProgress &verified)
+    {
+        latest = acknowledged = verified;
+        remote = {};
+    }
+
+    // A reply from the server is a choice, never the expected database row.
+    void offerBookmark(const ReadingProgress &reply);
 
     void observe(const ReadingProgress &incoming);
     void acknowledge(const ReadingProgress &shown);
 
-    bool pending() const { return latest.valid && !(latest == acknowledged); }
+    bool pending() const { return remote.valid || (latest.valid && !(latest == acknowledged)); }
 
     bool mayWrite(const ReadingProgress &current) const
     {
         return !pending() && current == acknowledged;
     }
 
-    const ReadingProgress &candidate() const { return latest; }
+    const ReadingProgress &candidate() const { return remote.valid ? remote : latest; }
 
     const ReadingProgress &baseline() const { return acknowledged; }
 
 private:
-    ReadingProgress latest, acknowledged;
+    ReadingProgress latest, acknowledged, remote;
+    qint64 lastBookmark = 0;
     Normalization normalization;
 };
 } // namespace kobalt

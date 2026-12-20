@@ -198,6 +198,45 @@ ReadingProgress NativeProgress::decode(const QVariantMap &row, QString *error) c
     return value;
 }
 
+void NativeProgress::requestBookmark(std::function<void(const ReadingProgress &)> receive)
+{
+    const auto &native = api();
+    const auto manager = symbol<QObject *(*)()>("_ZN13N3SyncManager14sharedInstanceEv");
+    const auto request = symbol<void (*)(QObject *, const Volume &)>(
+            "_ZN15SyncManagerBase11getBookmarkERK6Volume");
+    if (!manager || !request || !available() || deviceTransition()
+        || native.tolino(native.device()))
+        return;
+    auto *sync = manager();
+    auto *bookmarks = native.manager();
+    if (!sync || !bookmarks)
+        return;
+    const auto volume = native.get(book, native.dbName(native.device()));
+    if (native.values(&volume).value("ContentID").toString() != book
+        || !native.syncEligible(bookmarks, &volume))
+        return;
+    if (!bookmarkConnection)
+        bookmarkConnection = connect(sync, SIGNAL(bookmarkRequestSuccess(Volume)), this,
+                                     SLOT(receiveBookmark(Volume)));
+    if (!bookmarkConnection)
+        return;
+    bookmarkReply = std::move(receive);
+    request(sync, volume);
+}
+
+void NativeProgress::receiveBookmark(const Volume &volume)
+{
+    if (!bookmarkReply || deviceTransition())
+        return;
+    const auto reply = snapshot(api().values(&volume));
+    if (reply.book != book)
+        return;
+    // Opening and wake requests can overlap. Nickel labels replies by book only.
+    bookmarkReply(reply);
+    if (changeAvailable)
+        changeAvailable();
+}
+
 bool NativeProgress::markReading()
 {
     invalidatePoll();

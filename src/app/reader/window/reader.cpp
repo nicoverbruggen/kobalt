@@ -484,8 +484,10 @@ void Reader::wakeReader()
         // Qt posts the frame request to the top-level window.
         QCoreApplication::sendPostedEvents(window(), QEvent::UpdateRequest);
         platform::setPreparingWake(this, false);
-        if (!lifecycleHidden && isVisible())
+        if (!lifecycleHidden && isVisible()) {
             repaint();
+            book->requestBookmark();
+        }
     });
 }
 

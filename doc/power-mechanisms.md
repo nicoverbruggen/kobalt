@@ -114,7 +114,7 @@ Kobalt asks Nickel for a connection only for KOSync (`common/native_sync_network
 - **The opening sync and the first sync after wake** use `WirelessWorkflowManager::connectWirelessSilently`. Nickel does not connect in airplane mode.
 - **A sync while reading** connects silently only when you select "Turn on Wi-Fi" under Automatic sync settings and fewer than three background connections have failed in a row. With "Wait", it uses Wi-Fi only if it is already on.
 
-Kobalt never connects for books that Nickel's sync carries.
+For books that Kobo syncs, Kobalt requests the bookmark through Nickel on open and wake. Nickel controls the network connection. Kobalt starts no Wi-Fi workflow or timer for this request.
 
 ### When Kobalt turns Wi-Fi off
 

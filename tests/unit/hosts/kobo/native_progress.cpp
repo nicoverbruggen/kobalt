@@ -43,6 +43,8 @@ PlugManager *PlugManager::sharedInstance()
     return &manager;
 }
 
+void kobalt::NativeProgress::receiveBookmark(const kobalt::Volume &) { }
+
 struct Volume
 {
 };

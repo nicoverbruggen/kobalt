@@ -42,6 +42,7 @@ struct Options
 // the call log. Call it on the main thread after the application exists.
 void start(const QString &directory);
 Options &options();
+void deliverBookmark(const QVariantMap &row);
 
 const QList<Call> &calls();
 QList<QByteArray> callNames();

@@ -168,8 +168,12 @@ template Cache<Volume> *Repository::refreshCache<Volume>(const QString &);
 
 class SyncManagerBase : public QObject
 {
+    Q_OBJECT
 public:
     bool isSyncing() const;
+    void getBookmark(const Volume &volume);
+signals:
+    void bookmarkRequestSuccess(const Volume &volume);
 };
 
 class N3SyncManager : public SyncManagerBase
@@ -187,6 +191,17 @@ N3SyncManager *N3SyncManager::sharedInstance()
 bool SyncManagerBase::isSyncing() const
 {
     return pewter::options().syncing;
+}
+
+void SyncManagerBase::getBookmark(const Volume &volume)
+{
+    record("SyncManagerBase::getBookmark", { { "id", volume.data->id } });
+}
+
+void pewter::deliverBookmark(const QVariantMap &row)
+{
+    const Volume volume(new VolumeData{ row.value("ContentID").toString(), row });
+    N3SyncManager::sharedInstance()->bookmarkRequestSuccess(volume);
 }
 
 class BookmarkSyncManagerBase : public QObject
@@ -334,3 +349,5 @@ void PlugWorkflowManager::sync()
 {
     record("PlugWorkflowManager::sync");
 }
+
+#include "nickel.moc"

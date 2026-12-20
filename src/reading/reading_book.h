@@ -179,6 +179,7 @@ public:
     void acceptHostProgress(const ReadingProgress &row);
     void acknowledge(const ReadingProgress &shown, bool moved, bool importFailed = false);
     void markNativeReading();
+    void requestBookmark();
     NativeSaveResult writeNative(const QString &location, const QString &mappingError,
                                  bool wholeVolume = false);
     NativeSaveResult nativeSaveResult() const;

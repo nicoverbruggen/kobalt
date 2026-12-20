@@ -9,6 +9,7 @@
 namespace kobalt {
 struct ReadingEstimates;
 struct ReadingActivity;
+struct Volume;
 
 // Work that rides the progress transaction. Nickel's reader ends its reading
 // session and saves the reading time in the transaction that saves the
@@ -58,6 +59,7 @@ public:
                            bool finished, const ReadingEstimates *estimates = nullptr,
                            const ReadingActivity *activity = nullptr,
                            NativeProgressExtra *extra = nullptr);
+    void requestBookmark(std::function<void(const ReadingProgress &)> receive);
     bool markReading();
     // Records the book as recently read for Nickel's Home screen, as Nickel's
     // reader does when a book closes. Best effort; a busy database skips it.
@@ -96,9 +98,19 @@ public:
 #endif
 private slots:
 
-    void beginTransition() { transitioning = true; }
+    void receiveBookmark(const Volume &volume);
 
-    void beginProcessing() { processing = transitioning = true; }
+    void beginTransition()
+    {
+        bookmarkReply = {};
+        transitioning = true;
+    }
+
+    void beginProcessing()
+    {
+        beginTransition();
+        processing = true;
+    }
 
     void endTransition()
     {
@@ -130,6 +142,8 @@ private:
 #ifndef KOBALT_READER_HARDWARE
     static bool failNextWrite;
 #endif
+    std::function<void(const ReadingProgress &)> bookmarkReply;
+    QMetaObject::Connection bookmarkConnection;
     QString book, packagePath;
     const bool koboCloud;
     quint64 connectionId;

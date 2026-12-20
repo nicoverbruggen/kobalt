@@ -245,6 +245,34 @@ int main(int argc, char **argv)
     auto third = second;
     third.location = "chapter.xhtml#p:18";
     third.modified = 3000;
+    ProgressReconciler bookmarks(first);
+    bookmarks.offerBookmark(unrelated);
+    bookmarks.offerBookmark(first);
+    require(!bookmarks.pending(), "An unrelated or unchanged bookmark triggered a choice");
+    bookmarks.offerBookmark(third);
+    bookmarks.offerBookmark(second);
+    bookmarks.observe(first);
+    bookmarks.acknowledge(second);
+    require(bookmarks.pending() && bookmarks.candidate() == third && !bookmarks.mayWrite(first),
+            "An old reply or database read displaced the newer server position");
+    bookmarks.acknowledge(third);
+    require(bookmarks.mayWrite(first) && !bookmarks.mayWrite(third),
+            "A bookmark reply replaced the committed row used for write verification");
+    bookmarks.offerBookmark(second);
+    require(!bookmarks.pending(), "A delayed reply reopened a resolved choice");
+    ProgressReconciler concurrent(first);
+    concurrent.offerBookmark(third);
+    concurrent.observe(second);
+    concurrent.acknowledge(third);
+    require(concurrent.pending() && concurrent.candidate() == second
+                    && !concurrent.mayWrite(second),
+            "Answering the server choice acknowledged an unseen database change");
+    ProgressReconciler superseded(first);
+    superseded.offerBookmark(second);
+    superseded.observe(third);
+    require(superseded.pending() && superseded.candidate() == third,
+            "A newer committed position did not supersede the server reply");
+
     choices.observe(third);
     choices.acknowledge(second);
     require(choices.pending() && !choices.mayWrite(third),

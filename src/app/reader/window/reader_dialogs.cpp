@@ -3,6 +3,7 @@
 #include "app/about/update_settings_modal.h"
 #include "platform/api/keyboard_state.h"
 #include "reading/header_footer.h"
+#include "settings/preferences.h"
 #include "app/reader/settings/sleep_editor.h"
 #include "app/reader/settings/sleep_gallery.h"
 #include <QLineEdit>
@@ -1973,6 +1974,26 @@ void Reader::openTappableLinks()
                         syncLinkDiscovery();
                         closePopup(tappableLinksPopup);
                     });
+}
+
+void Reader::openFootnoteDetection()
+{
+    openChoicePopup(
+            footnoteDetectionPopup, "settingsFootnoteDetection",
+            strings::get("settings.footnote_detection"),
+            strings::get("settings.footnote_detection_description"),
+            { { "settingsFootnoteDetection_standard", controlLabels::footnoteDetection(false),
+                strings::get("settings.footnote_detection_standard_description") },
+              { "settingsFootnoteDetection_more", controlLabels::footnoteDetection(true),
+                strings::get("settings.footnote_detection_more_description") } },
+            preferences.value(appearance::moreFootnotesKey).toBool() ? 1 : 0, [this](int index) {
+                auto next = preferences;
+                next[appearance::moreFootnotesKey] = index == 1;
+                applyPreferences(next);
+                if (auto *controls = builtControls())
+                    controls->showFootnoteDetection(preferences);
+                closePopup(footnoteDetectionPopup);
+            });
 }
 
 void Reader::openAnnotationInteraction()

@@ -135,6 +135,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `ignore_inactive_reading_time` | Boolean | `true` | Pauses Kobalt reading time in the reading menu and Settings. |
 | `never_ask_to_finish` | Boolean | `false` | Skips the finish question for all books. Does not change the per-book `suppress_finish_prompt` choice. |
 | `immediately_save_highlight` | Boolean | `false` | Saves a new highlight on release in Toggleable or Quick annotation mode. |
+| `more_footnotes` | Boolean | `false` | Footnote detection uses Standard when false. Include more links previews eligible inline links in either direction when true. |
 | `minimal_annotation_mode` | Boolean | `false` | Hides the annotation bar. |
 | `marks_sort` | `position`, `newest`, `oldest` | `position` | Shared sort order of the Bookmarks, Annotations and My Words lists. |
 | `button_actions` | object: control ID to `previous`, `next` or `none` | native direction | `page_upper` and `page_lower` name the page buttons by their position as the device is held, so turning the device upside down swaps them. The optional boolean `invert_landscape` swaps page buttons in landscape while reading and defaults to false. Volume IDs name physical buttons. Unknown IDs and values stay when a known button is edited, so a profile can move between devices. |

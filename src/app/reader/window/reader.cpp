@@ -1,6 +1,7 @@
 #include "ui/dialogs/action_menu.h"
 #include "ui/style/look.h"
 #include "reading/header_footer.h"
+#include "settings/preferences.h"
 #include "app/reader/settings/sleep_editor.h"
 #include "app/reader/settings/sleep_gallery.h"
 #include "render/page_content.h"
@@ -573,6 +574,7 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { chapterGroupsPopup, Role::Popup, Removal::Interactions },
             { menuViewPopup, Role::Popup, Removal::Dialogs },
             { tappableLinksPopup, Role::Popup, Removal::Dialogs },
+            { footnoteDetectionPopup, Role::Popup, Removal::Dialogs },
             { annotationInteractionPopup, Role::Popup, Removal::Interactions },
     });
     annotationOverlays.addActions(inventory, annotationExporter.get());
@@ -1769,7 +1771,8 @@ bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
         return false;
     const auto mode =
             direct ? preferences.value("tappable_links").toString("footnotes") : QString("all");
-    return navigationController->openLink(*page, point, mode, direct, sourceTime);
+    return navigationController->openLink(*page, point, mode, direct, sourceTime,
+                                          preferences.value(appearance::moreFootnotesKey).toBool());
 }
 
 void Reader::presentLink(const LinkDetails &details, QRect bounds, ui::PanelTiming &timing)

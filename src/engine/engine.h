@@ -216,7 +216,7 @@ public:
     // and the markup of its target already give the answer.
     virtual LinkDetails linkDetails(const QString &source, bool preview = true,
                                     const std::function<bool()> &current = {},
-                                    bool noteOnly = false) = 0;
+                                    LinkLookup lookup = {}) = 0;
     virtual SearchBatch searchPage(const QString &query, int page) = 0;
     // Worker-only, incremental preparation. The cache belongs to this layout.
     virtual bool prepareSearch() = 0;

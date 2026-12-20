@@ -1,6 +1,5 @@
 #include "support/strings.h"
 #include "support/reading_density.h"
-#include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/text.h"
 #include "ui/dialogs/popup_card.h"
 #include "ui/dialogs/modal_overlay.h"
@@ -43,25 +42,59 @@ void checkLinkPanel()
         require(readingArea.contains(note.geometry()), "Lower note overlaps the reading footer");
         require(note.y() > 500 && text->pages() == 1 && !next->isEnabled(),
                 "Short note geometry or paging is incorrect");
-        require(destination.isEmpty(), "Opening a note navigated without choosing Show in book");
-        auto *row = static_cast<kobalt::ui::CaptionButton *>(open);
-        require(row->text() == kobalt::strings::get("link_panel.show_in_book")
-                        && row->caption()
-                                == kobalt::strings::get("link_panel.in_chapter").arg("Notes"),
-                "Show in book does not name the note's chapter");
-        require(open->height() == kobalt::ui::metrics::links::returnHeight,
-                "Show in book is not a return-row height");
+        require(destination.isEmpty(), "Opening a note navigated without choosing Follow link");
+        require(open->text() == kobalt::strings::get("reader.follow_link")
+                        && open->accessibleName()
+                                == open->text() + " "
+                                        + kobalt::strings::get("link_panel.in_chapter")
+                                                  .arg("Notes"),
+                "Follow link lost the note's chapter");
+        auto *resize = note.findChild<QPushButton *>("linkResize");
+        auto *close = note.findChild<QPushButton *>("linkClose");
+        auto *heading = note.findChild<QLabel *>("linkHeading");
+        const auto fitsToolbar = [&] {
+            const auto *adjacent = resize->isVisible() ? resize : close;
+            return open->isVisible() && !open->icon().isNull()
+                    && open->geometry().right() + 1 + kobalt::ui::metrics::chrome::blockTop
+                    == adjacent->x()
+                    && open->height() < adjacent->height()
+                    && qAbs(open->geometry().center().y() - adjacent->geometry().center().y()) <= 1
+                    && heading->geometry().right() < open->x()
+                    && open->geometry().bottom() < text->y();
+        };
+        require(fitsToolbar(), "Follow link did not fit beside Close");
         {
-            // The row closes a lower sheet with a divider where it meets the footer strip.
+            // The lower sheet meets the footer strip at a divider.
             QImage image(note.size(), QImage::Format_ARGB32);
             note.render(&image);
-            const QColor edge =
-                    QColor::fromRgba(image.pixel(note.width() / 2, open->geometry().bottom()));
+            const QColor edge = QColor::fromRgba(image.pixel(note.width() / 2, note.height() - 1));
             require(edge == kobalt::ui::dividerColor(&note),
-                    "Show in book lacks its bottom divider");
+                    "The lower sheet lacks its bottom divider");
         }
         open->click();
-        require(destination == details.target, "Show in book lost its destination");
+        require(destination == details.target, "Follow link lost its destination");
+        destination.clear();
+        note.setCardMode(true, false);
+        details.target = "another-passage";
+        note.open(details, QRect(80, 100, 150, 40), readingArea);
+        require(resize->isVisible() && fitsToolbar(),
+                "Compact Follow link did not fit beside Expand");
+        open->click();
+        require(destination == details.target, "Compact Follow link lost its destination");
+        const auto name = open->accessibleName();
+        const int narrow = heading->sizeHint().width() + 2 * kobalt::ui::metrics::chrome::inset
+                + close->width() + 2 * resize->width() + kobalt::ui::metrics::chrome::blockTop
+                + kobalt::ui::px(50);
+        note.open(details, QRect(80, 100, 150, 40), QRect(0, 80, narrow, 1288));
+        require(resize->isVisible() && fitsToolbar() && open->text().isEmpty()
+                        && open->width() == resize->width() && open->accessibleName() == name,
+                "Narrow toolbar lost the icon-only action or its accessible label");
+        details.target.clear();
+        note.open(details, QRect(80, 100, 150, 40), readingArea);
+        require(resize->isVisible() && !open->isVisible(),
+                "A compact note without a destination kept Follow link");
+        note.setCardMode(true, true);
+        details.target = "passage";
         details.html =
                 QString("<p>A long paragraph with enough text to wrap into several lines at the reader UI size.</p>")
                         .repeated(80);
@@ -72,6 +105,8 @@ void checkLinkPanel()
                 "Long note did not paginate above its reference");
         next->click();
         require(text->page() == 1, "Note Next did not advance");
+        require(fitsToolbar() && !open->text().isEmpty(),
+                "Follow link did not restore its label on a wider panel");
         note.findChild<QPushButton *>("linkPrevious")->click();
         require(text->page() == 0, "Note Previous did not return");
         details.target.clear();

@@ -1,4 +1,6 @@
 #include "suite.h"
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/controls/options/described_option.h"
 #include "ui/style/widget_theme.h"
 
 #include "fixture.h"
@@ -212,8 +214,6 @@ void DesktopTests::links()
         QVERIFY(reference.x() >= 0);
         QVERIFY(fixture.hold(page, reference));
         QTRY_VERIFY(fixture.visible("linkPanel"));
-        if (!fixture.visible("linkOpen"))
-            QVERIFY(fixture.press("linkResize"));
         QVERIFY(fixture.press("linkOpen"));
         QTRY_VERIFY(!fixture.state().value("busy").toBool()
                     && fixture.state().value("position") != origin);
@@ -237,6 +237,71 @@ void DesktopTests::links()
     QVERIFY(fixture.press("scrubberReturn"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QCOMPARE(fixture.state().value("position"), origin);
+    if (fixture.visible("readingMenuControlsTop"))
+        QVERIFY(fixture.press("readingPage"));
+    // The same passage now opens in a card on both tap and Follow link.
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsControls"));
+    QVERIFY(revealSettingsOption(fixture, "settingsFootnoteDetection"));
+    auto *detection =
+            dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsFootnoteDetection"));
+    QVERIFY(detection);
+    auto *rows = detection->parentWidget()->layout();
+    QCOMPARE(rows->indexOf(detection), rows->indexOf(fixture.widget("settingsTappableLinks")) + 1);
+    QCOMPARE(detection->caption(), strings::get("settings.footnote_detection_standard").toUpper());
+    QVERIFY(fixture.press("settingsFootnoteDetection"));
+    QTRY_VERIFY(fixture.visible("settingsFootnoteDetection_more"));
+    const auto *standard = dynamic_cast<ui::DescribedOption *>(
+            fixture.widget("settingsFootnoteDetection_standard"));
+    const auto *more =
+            dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsFootnoteDetection_more"));
+    QVERIFY(standard && more && standard->isChecked() && !more->isChecked());
+    for (const auto *option : { standard, more }) {
+        QVERIFY(option->presentation().indicator == ui::DescribedOption::Indicator::Radio);
+        QVERIFY(!option->descriptionText().isEmpty());
+    }
+    QVERIFY(fixture.press("settingsFootnoteDetection_more"));
+    QTRY_VERIFY(!fixture.visible("settingsFootnoteDetectionPopup"));
+    QCOMPARE(detection->caption(), strings::get("settings.footnote_detection_more").toUpper());
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_VERIFY(storage::readJson(fixture.paths.preferences())
+                        .value(appearance::moreFootnotesKey)
+                        .toBool());
+    if (fixture.visible("readingMenuControlsTop"))
+        QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.click(page, passage));
+    QTRY_VERIFY(fixture.visible("linkPanel"));
+    QCOMPARE(fixture.state().value("position"), origin);
+    QVERIFY(fixture.press("linkClose"));
+    QTRY_VERIFY(!fixture.visible("linkPanel"));
+    QVERIFY(fixture.hold(page, passage));
+    QTRY_VERIFY(fixture.visible("linkPanel"));
+    QCOMPARE(fixture.state().value("position"), origin);
+    QVERIFY(fixture.press("linkOpen"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool()
+                && fixture.state().value("position") != origin);
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("scrubberReturn"));
+    QVERIFY(fixture.press("scrubberReturn"));
+    QTRY_COMPARE(fixture.state().value("position"), origin);
+    if (!fixture.visible("readingMenuControlsTop"))
+        QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsControls"));
+    QVERIFY(revealSettingsOption(fixture, "settingsFootnoteDetection"));
+    QVERIFY(fixture.press("settingsFootnoteDetection"));
+    QTRY_VERIFY(fixture.visible("settingsFootnoteDetection_more"));
+    QVERIFY(qobject_cast<QCheckBox *>(fixture.widget("settingsFootnoteDetection_more"))
+                    ->isChecked());
+    QVERIFY(fixture.press("settingsFootnoteDetection_standard"));
+    QTRY_VERIFY(!fixture.visible("settingsFootnoteDetectionPopup"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_VERIFY(!storage::readJson(fixture.paths.preferences())
+                         .value(appearance::moreFootnotesKey)
+                         .toBool());
     if (fixture.visible("readingMenuControlsTop"))
         QVERIFY(fixture.press("readingPage"));
     const auto missing = fixture.linkPoint(path, "missing passage");

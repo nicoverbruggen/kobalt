@@ -2,6 +2,7 @@
 #include "ui/controls/options/described_option.h"
 #include "controls_page.h"
 #include "app/reader/settings/settings_rows.h"
+#include "settings/preferences.h"
 #include "support/strings.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/icons.h"
@@ -62,6 +63,8 @@ void ControlsPage::build(QWidget *controlsPage, bool lightSupported, bool screen
             strings::get("settings.section_links"));
     add(Row::TappableLinks, "settingsTappableLinks", strings::get("settings.tappable_links"),
         ui::ControlIcon::Link);
+    add(Row::FootnoteDetection, "settingsFootnoteDetection",
+        strings::get("settings.footnote_detection"), ui::ControlIcon::Note);
     annotationHeading = section(controlsPage, controlsRows, "settingsControlsAnnotationsHeading",
                                 strings::get("settings.section_annotations"));
     add(Row::AnnotationInteraction, "settingsAnnotationInteraction",
@@ -202,6 +205,12 @@ QString tappableLinks(const QString &mode)
                                                 : "settings.tappable_links_off");
 }
 
+QString footnoteDetection(bool more)
+{
+    return strings::get(more ? "settings.footnote_detection_more"
+                             : "settings.footnote_detection_standard");
+}
+
 QString annotationInteraction(const QString &mode)
 {
     return strings::get(mode == "quick" ? "settings.annotation_interaction_quick"
@@ -223,6 +232,7 @@ void ControlsPage::showCaptions(const QJsonObject &preferences, bool pageButtons
     showTapZones(preferences);
     showLongPress(pageNavigation::longPressDuration(preferences));
     showTappableLinks(preferences);
+    showFootnoteDetection(preferences);
     showAnnotationInteraction(preferences);
     showNavigationBar();
     showChapterGroups(preferences);
@@ -250,6 +260,13 @@ void ControlsPage::showTappableLinks(const QJsonObject &preferences)
     setCaption(Row::TappableLinks,
                controlLabels::tappableLinks(
                        preferences.value("tappable_links").toString("footnotes")));
+}
+
+void ControlsPage::showFootnoteDetection(const QJsonObject &preferences)
+{
+    setCaption(Row::FootnoteDetection,
+               controlLabels::footnoteDetection(
+                       preferences.value(appearance::moreFootnotesKey).toBool()));
 }
 
 void ControlsPage::showAnnotationInteraction(const QJsonObject &preferences)

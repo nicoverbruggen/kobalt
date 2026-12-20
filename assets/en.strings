@@ -743,7 +743,6 @@
 "link_panel.close_footnote_or_link" = "Close footnote or link";
 "link_panel.footnote" = "Footnote";
 "link_panel.link" = "Link";
-"link_panel.show_in_book" = "Show in book";
 /* Arguments: %1 = chapter title */
 "link_panel.in_chapter" = "In %1";
 
@@ -2129,6 +2128,12 @@
 "settings.tappable_links_off_description" = "Long press and choose Follow link to avoid accidental opening.";
 "settings.tappable_links_footnotes_description" = "Tap footnotes to open them. Long press other links, then choose Follow link.";
 "settings.tappable_links_all_description" = "Tap footnotes and links to open them.";
+"settings.footnote_detection" = "Footnote detection";
+"settings.footnote_detection_description" = "Choose which links open in a popup.";
+"settings.footnote_detection_standard" = "Standard";
+"settings.footnote_detection_standard_description" = "Preview notes marked by the publisher or indicated by a number, letter or symbol.";
+"settings.footnote_detection_more" = "Include more links";
+"settings.footnote_detection_more_description" = "Also preview links to short passages, such as index entries and glossary definitions.";
 "settings.annotation_interaction" = "Highlighting";
 "settings.annotation_interaction_description" = "Choose how to start a highlight.";
 "settings.annotation_interaction_toggle" = "Toggleable annotation mode";

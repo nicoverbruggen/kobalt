@@ -7,6 +7,12 @@
 namespace kobalt {
 enum class LinkKind { None, Passage, Footnote, Website, Unavailable, Unresolved };
 
+struct LinkLookup
+{
+    bool noteOnly = false;
+    bool moreFootnotes = false;
+};
+
 struct PageLink
 {
     QString source;

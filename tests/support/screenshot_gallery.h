@@ -273,6 +273,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "default-font-choices", "Default global font" },
         { "footnotes-card", "Footnote" },
         { "footnotes-card-vertical", "Footnote in vertical text" },
+        { "footnotes-detection-settings", "Footnote detection in Controls" },
+        { "footnotes-detection-choices", "Footnote detection choices" },
         { "footnotes-long-preview", "Long footnote" },
         { "footnotes-page-2", "Footnote · Page 2" },
         { "footnotes-preview", "Footnote preview" },

@@ -1,6 +1,6 @@
 #pragma once
 #include "app/reader/panels/reading_card.h"
-#include "ui/controls/buttons/caption_button.h"
+#include "ui/controls/buttons/action_button.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/paging.h"
 #include "ui/dialogs/choice_modal.h"
@@ -32,7 +32,7 @@ private:
     ui::PagerBar *pages;
     QLabel *heading;
     ui::CellButton *close;
-    ui::CaptionButton *passage;
+    ui::ActionButton *passage;
     bool lower = true;
     int rowTop() const;
     void relayoutCard() override;

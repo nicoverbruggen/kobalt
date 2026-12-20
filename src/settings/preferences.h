@@ -48,6 +48,7 @@ inline constexpr auto disableReaderStandbyKey = "disable_reader_standby";
 inline constexpr auto softerDividersKey = "softer_dividers";
 inline constexpr auto disableWarmthSwipesKey = "disable_warmth_swipes";
 inline constexpr auto immediatelySaveHighlightKey = "immediately_save_highlight";
+inline constexpr auto moreFootnotesKey = "more_footnotes";
 inline constexpr std::array<int, 4> dictionaryFontSizes{ 80, 100, 120, 140 };
 
 inline bool validDictionaryFontSize(int percent)

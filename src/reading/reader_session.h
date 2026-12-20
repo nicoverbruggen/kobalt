@@ -343,7 +343,7 @@ public:
     // details, or `dropped` when the page or the request is no longer
     // current. `noteOnly` is Engine::linkDetails' option of that name.
     bool linkDetails(const QString &source, std::function<void(LinkDetails)> finished,
-                     std::function<bool()> current = {}, bool noteOnly = false,
+                     std::function<bool()> current = {}, LinkLookup lookup = {},
                      std::function<void()> dropped = {});
 
     const QVector<PageLink> &pageLinks() const { return frame.links; }
@@ -860,7 +860,7 @@ private:
         void wordAt(QPoint point, std::function<void(WordSelection)> finished);
         void imageAt(QPoint point, std::function<void(QImage)> finished, const QString &resource);
         bool linkDetails(const QString &source, std::function<void(LinkDetails)> finished,
-                         std::function<bool()> current, bool noteOnly,
+                         std::function<bool()> current, LinkLookup lookup,
                          std::function<void()> dropped);
         void completeFrameMarkup(ReaderFrame &&result, quint64 job,
                                  const std::shared_ptr<SourceLease> &lease,

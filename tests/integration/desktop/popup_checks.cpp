@@ -513,7 +513,7 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
     else
         QVERIFY(footnote->width() < page->width());
     QVERIFY(!footnote->geometry().contains(page->mapTo(reader, referencePoint)));
-    QVERIFY(!fixture.visible("linkOpen"));
+    QVERIFY(fixture.visible("linkOpen"));
     QVERIFY(noteText->pages() > 1);
     QVERIFY(capture(fixture, name + (vertical ? "-footnotes-card-vertical" : "-footnotes-card")));
     QVERIFY(fixture.press("linkNext"));

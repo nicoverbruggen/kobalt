@@ -628,6 +628,9 @@ void Reader::openControl(ControlsPage::Row row)
     case Row::TappableLinks:
         openTappableLinks();
         break;
+    case Row::FootnoteDetection:
+        openFootnoteDetection();
+        break;
     case Row::AnnotationInteraction:
         openAnnotationInteraction();
         break;

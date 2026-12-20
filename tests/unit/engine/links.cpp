@@ -397,6 +397,9 @@ void inpageFootnotes()
                     noteTarget = detail.target;
                 }
                 if (detail.label == "Return" && detail.kind == LinkKind::Passage) {
+                    require(document.linkDetails(link.source, true, {}, { false, true }).kind
+                                    == LinkKind::Passage,
+                            "Expanded detection treated a return to a note reference as a note");
                     backlink = link.rectangles.first().top() >= noteTop;
                     const auto word = document.wordAt(link.rectangles.first().center());
                     require(word.text == "Return",
@@ -419,13 +422,13 @@ void inpageFootnotes()
             }
             require(popup, "In-page notes disabled the existing popup");
             require(backlink, "Displayed note backlink has no usable hit region");
-            require(document.goTo(noteTarget), "Popup Show in book cannot open the note");
+            require(document.goTo(noteTarget), "Popup Follow link cannot open the note");
             auto targetPoint =
                     view.getDocument()
                             ->createXPointer(Utf8ToUnicode(noteTarget.toUtf8().constData()))
                             .toPoint();
             require(view.docToWindowPoint(targetPoint),
-                    "Popup Show in book opens an invisible note");
+                    "Popup Follow link opens an invisible note");
             require(document.goTo(origin), "Cannot return from the note to its reference");
             // Reflow and viewport layout reuse must use the new note policy.
             document.resize(QSize(1100, 700));
@@ -522,7 +525,7 @@ struct NoteCase
     QString included = {}, excluded = {};
 };
 
-kobalt::LinkDetails inspectNote(const NoteCase &test, bool dark)
+kobalt::LinkDetails inspectNote(const NoteCase &test, bool dark, kobalt::LinkLookup lookup = {})
 {
     static const QByteArray pixel = [] {
         QImage image(12, 12, QImage::Format_RGB32);
@@ -559,7 +562,7 @@ kobalt::LinkDetails inspectNote(const NoteCase &test, bool dark)
     const auto origin = model.position();
     const auto links = model.pageLinks();
     require(links.size() == 1, qPrintable(QString(test.name) + ": expected one reference"));
-    const auto details = model.linkDetails(links.first().source);
+    const auto details = model.linkDetails(links.first().source, true, {}, lookup);
     require(links.first().kind == kobalt::LinkKind::Unresolved
                     || links.first().kind == details.kind,
             "Frame link classification differs from popup routing");
@@ -843,7 +846,7 @@ void styledNoteLookup()
                         && !ReaderSourceIndexProbe::lookupIncludes(model, 1),
                 "Listing styled links resolved the destination");
         const auto source = links.first().source;
-        const auto tap = model.linkDetails(source, true, {}, true);
+        const auto tap = model.linkDetails(source, true, {}, { true });
         if (!row.note && row.head == sheet)
             require(!ReaderSourceIndexProbe::lookupIncludes(model, 1),
                     "Ordinary publisher CSS forced a chapter layout");
@@ -904,12 +907,17 @@ void noteOnlyLookup()
         require(link.kind == LinkKind::Unresolved, "The fixture needs unmarked links");
     const auto loaded = [&] { return ReaderSourceIndexProbe::lookupIncludes(model, 1); };
 
-    const auto word = model.linkDetails(links[0].source, true, {}, true);
+    const auto word = model.linkDetails(links[0].source, true, {}, { true });
     require(word.kind == LinkKind::Passage && !loaded(),
             "A tap on a word link loaded its target chapter to rule out a note");
+    const auto preview = model.linkDetails(links[0].source, true, {}, { true, true });
+    require(preview.kind == LinkKind::Footnote && loaded()
+                    && preview.html.contains("The second part begins here."),
+            "The extra footnote setting skipped an unloaded passage");
+    ReaderSourceIndexProbe::discardLookup(model);
     QVector<LinkDetails> tapped{ word };
     for (int i = 1; i < links.size(); ++i) {
-        const auto note = model.linkDetails(links[i].source, true, {}, true);
+        const auto note = model.linkDetails(links[i].source, true, {}, { true });
         require(note.kind == LinkKind::Footnote && !note.html.isEmpty() && loaded(),
                 qPrintable("A tap did not open the remote note for " + note.label));
         tapped.append(note);
@@ -942,7 +950,7 @@ void remoteNoteSemantics()
               { "notes.xhtml",
                 test::publisherHtml(
                         "<aside role='doc-footnote'><div><p id='note'>Publisher note.</p></div></aside>"
-                        "<p id='plain'>Ordinary passage.</p>"
+                        "<p>Example, 5, <a id='plain' href='text.xhtml#second'>12</a>, 20.</p>"
                         "<p class='endnote'><a href='text.xhtml#endnote' id='endnote'>1</a> "
                         "Publisher endnote.</p><p>More about the source.</p>"
                         "<p class='endnote'>Last paragraph. "
@@ -989,6 +997,16 @@ void remoteNoteSemantics()
                                    + details.label));
                 require((details.kind == LinkKind::Footnote) == note,
                         "Link classification disagrees with its preview");
+                const auto extra = model.linkDetails(link.source, true, {}, { false, true });
+                if (details.label == "plain passage") {
+                    require(extra.kind == LinkKind::Footnote && extra.target == details.target
+                                    && extra.html.contains("Example, 5, 12, 20.")
+                                    && !extra.html.contains("Publisher endnote."),
+                            "An index preview must show just the entry containing the target");
+                } else {
+                    require(extra.kind == details.kind && extra.html == details.html,
+                            "More footnotes changed an explicit link or note");
+                }
                 if (endnote) {
                     require(details.html.contains("Publisher endnote."),
                             "The endnote preview lost the text after its backlink");
@@ -1289,6 +1307,37 @@ void noteMatching()
             inspectNote(test, dark);
         }
     }
+    // Glossary entries can precede their references. Keep navigation exclusions.
+    const QVector<NoteCase> extraCases{
+        { "earlier definition",
+          reference("term"),
+          {},
+          LinkKind::Footnote,
+          {},
+          {},
+          note,
+          "The note text.",
+          "A passage with a reference" },
+        { "explicit backlink",
+          reference("return", "role='doc-backlink'"),
+          {},
+          LinkKind::Passage,
+          {},
+          {},
+          note },
+        { "chapter title", reference("chapter"), "<h2 id='note'>Title</h2>", LinkKind::Passage },
+        { "contents entry",
+          reference("chapter"),
+          note,
+          LinkKind::Passage,
+          {},
+          "<li><a href='c.xhtml#note'>Chapter</a></li>" },
+        { "standalone link", "<p><a href='#note'>Index</a></p>", note, LinkKind::Passage },
+        { "long passage", reference("section"), "<p id='note'>" + QByteArray(10001, 'a') + "</p>",
+          LinkKind::Passage },
+    };
+    for (const auto &test : extraCases)
+        inspectNote(test, false, { false, true });
 }
 } // namespace
 

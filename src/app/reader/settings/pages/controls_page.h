@@ -19,6 +19,7 @@ QString navigation(pageNavigation::Mode mode);
 QString tapZone(tapZones::Layout layout);
 QString menuView(pageNavigation::MenuView mode);
 QString tappableLinks(const QString &mode);
+QString footnoteDetection(bool more);
 QString annotationInteraction(const QString &mode);
 QString chapterGroups(const QString &mode);
 } // namespace controlLabels
@@ -37,6 +38,7 @@ public:
         LongPress,
         MenuView,
         TappableLinks,
+        FootnoteDetection,
         AnnotationInteraction,
         ChapterGroups,
         NavigationBar
@@ -60,6 +62,7 @@ public:
     void showTapZones(const QJsonObject &preferences);
     void showLongPress(int duration);
     void showTappableLinks(const QJsonObject &preferences);
+    void showFootnoteDetection(const QJsonObject &preferences);
     void showAnnotationInteraction(const QJsonObject &preferences);
     void showNavigationBar(pageNavigation::BarButtons mode);
     void showChapterGroups(const QJsonObject &preferences);

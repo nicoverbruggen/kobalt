@@ -178,7 +178,7 @@ public:
     QVector<PageLink> pageLinks() override;
     LinkDetails linkDetails(const QString &source, bool preview = true,
                             const std::function<bool()> &current = {},
-                            bool noteOnly = false) override;
+                            LinkLookup lookup = {}) override;
     SearchBatch searchPage(const QString &query, int page) override;
     // Worker-only, incremental preparation. The cache belongs to this layout.
     bool prepareSearch() override;

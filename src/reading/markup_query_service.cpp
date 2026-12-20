@@ -248,7 +248,8 @@ void ReaderSession::MarkupQueryService::imageAt(QPoint point, std::function<void
 
 bool ReaderSession::MarkupQueryService::linkDetails(const QString &source,
                                                     std::function<void(LinkDetails)> finished,
-                                                    std::function<bool()> current, bool noteOnly,
+                                                    std::function<bool()> current,
+                                                    LinkLookup lookup,
                                                     std::function<void()> dropped)
 {
     if (session.running || !session.scheduler.active())
@@ -260,13 +261,12 @@ bool ReaderSession::MarkupQueryService::linkDetails(const QString &source,
                                lease = session.scheduler.lease(), current] {
         return latest->load() == job && !lease->revoked() && (!current || current());
     };
-    EngineScheduler::enqueue([engine, guard, job, source, finished, stillCurrent, noteOnly,
-                              dropped] {
+    EngineScheduler::enqueue([engine, guard, job, source, finished, stillCurrent, lookup, dropped] {
         EngineJob activity;
         LinkDetails result;
         const bool looked = stillCurrent();
         if (looked)
-            result = engine->linkDetails(source, true, stillCurrent, noteOnly);
+            result = engine->linkDetails(source, true, stillCurrent, lookup);
         EngineScheduler::deliver([guard, job, result, finished, stillCurrent, looked, dropped] {
             if (!guard)
                 return;

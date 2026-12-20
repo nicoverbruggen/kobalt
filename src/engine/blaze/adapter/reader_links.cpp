@@ -502,7 +502,7 @@ bool chapterTarget(LVTocItem *root, ldomNode *target)
 
 // Without a target, decide whether a tap needs the destination chapter.
 // Once it is loaded, check the label of an unmarked symbol against the note.
-bool noteLikeReference(ldomNode *source, ldomNode *target = nullptr)
+bool noteLikeReference(ldomNode *source, bool moreFootnotes, ldomNode *target = nullptr)
 {
     const ldomXPointerEx reference(source, 0);
     lString32 label, paragraph;
@@ -530,7 +530,9 @@ bool noteLikeReference(ldomNode *source, ldomNode *target = nullptr)
             return false;
         }
     }
-    if ((hasText && noteMarker(label)) || shiftedReference(source, block))
+    // An inline word can point to an index entry or a glossary definition.
+    // Keep the content and whole-paragraph checks above in both modes.
+    if ((hasText && (moreFootnotes || noteMarker(label))) || shiftedReference(source, block))
         return true;
 
     // Plain symbols can also be ordinary links. Some books repeat the
@@ -551,16 +553,19 @@ bool noteLikeReference(ldomNode *source, ldomNode *target = nullptr)
                        [symbol = marker.at(0)](QChar c) { return !c.isSpace() && c != symbol; });
 }
 
-bool inferredNote(ldomNode *source, ldomNode *target, LVTocItem *toc)
+bool inferredNote(ldomNode *source, ldomNode *target, LVTocItem *toc, bool moreFootnotes)
 {
     const ldomXPointerEx reference(source, 0), destination(target, 0);
     if (target->isNodeName("DocFragment") || target->isNodeName("body")
-        || target->isNodeName("html") || reference.compare(destination) > 0) {
+        || target->isNodeName("html") || (!moreFootnotes && reference.compare(destination) > 0)
+        || (moreFootnotes
+            && (source == target || token(source, "role", "doc-backlink")
+                || noteReference(target) == NoteMatch::Explicit))) {
         return false;
     }
     // Check the reference first, so that a word or a chapter title needs no
     // TOC or target-subtree scan.
-    if (!noteLikeReference(source, target) || chapterTarget(toc, target)) {
+    if (!noteLikeReference(source, moreFootnotes, target) || chapterTarget(toc, target)) {
         return false;
     }
     int ancestors = 0;
@@ -646,7 +651,7 @@ bool labeledNote(ldomNode *node)
     return node->isNodeName("p") && node->getAttributeValue("data-kobalt-page-note") == U"start";
 }
 
-QVector<ldomNode *> noteParts(ldomNode *target, NoteMarkup markup)
+QVector<ldomNode *> noteParts(ldomNode *target, NoteMarkup markup, ldomNode *sourceBlock)
 {
     auto *note = target;
     if (markup == NoteMarkup::None) {
@@ -655,6 +660,8 @@ QVector<ldomNode *> noteParts(ldomNode *target, NoteMarkup markup)
             note = block;
         }
     }
+    if (note == sourceBlock)
+        return {};
     QVector<ldomNode *> parts;
     if (!note->isNodeName("body") && !note->isNodeName("DocFragment")
         && !note->isNodeName("html")) {
@@ -694,8 +701,8 @@ QVector<ldomNode *> noteParts(ldomNode *target, NoteMarkup markup)
         if (++visited > noteNodeLimit) {
             return {};
         }
-        if ((!stop.isNull() && current.compare(stop) >= 0) || node->isNodeName("DocFragment")
-            || node->isNodeName("body")) {
+        if (node == sourceBlock || (!stop.isNull() && current.compare(stop) >= 0)
+            || node->isNodeName("DocFragment") || node->isNodeName("body")) {
             break;
         }
         // A styled paragraph can continue in its siblings, but never in the
@@ -1139,7 +1146,7 @@ QString EngineDocument::linkDestination(ldomNode *target)
 }
 
 LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
-                                        const std::function<bool()> &current, bool noteOnly)
+                                        const std::function<bool()> &current, LinkLookup lookup)
 {
     LinkDetails result;
     if (!engine_ || (current && !current()))
@@ -1190,8 +1197,8 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
         // stays unavailable; a note without markup remains a guess.
         // A tap on an ordinary word can skip layout when the target markup
         // rules out a note. Leave possible CSS hints to the styled document.
-        const bool markupDecides =
-                noteOnly && match != NoteMatch::Explicit && !noteLikeReference(node);
+        const bool markupDecides = lookup.noteOnly && match != NoteMatch::Explicit
+                && !noteLikeReference(node, lookup.moreFootnotes);
         if (!preview || markupDecides) {
             const auto target = text(id);
             Target kind = Target::Unknown;
@@ -1226,7 +1233,7 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
     if (!target) {
         // Use the loaded fragment itself. A chapter window can contain empty
         // placeholders, and an unreadable spine item can have an error page.
-        if (preview && !noteOnly) {
+        if (preview && !lookup.noteOnly) {
             auto *book = targetDocument->engine_->getDocument();
             const auto sectionId = id.substr(0, prefixLength);
             auto *section = book->getNodeById(book->findAttrValueIndex(sectionId.c_str()));
@@ -1285,7 +1292,7 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
         result.error.clear();
     }
     const bool inferred = match == NoteMatch::Unmarked
-            && inferredNote(node, target, target->getDocument()->getToc());
+            && inferredNote(node, target, target->getDocument()->getToc(), lookup.moreFootnotes);
     if (match != NoteMatch::Explicit && !inferred) {
         return result;
     }
@@ -1296,7 +1303,10 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
         result.error.clear();
         return result;
     }
-    const auto parts = noteParts(note, markup);
+    // A definition earlier on the page must stop before the paragraph that links to it.
+    auto *sourceBlock =
+            inferred && lookup.moreFootnotes ? ldomXPointerEx(node, 0).getFinalNode() : nullptr;
+    const auto parts = noteParts(note, markup, sourceBlock);
     NoteBudget budget;
     budget.textLimit = inferred ? inferredNoteTextLimit : noteHtmlLimit;
     bool complete = true;

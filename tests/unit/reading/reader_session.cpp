@@ -747,7 +747,7 @@ static void linkLookupEnds(const QString &path)
                     ++finished;
                     loop.quit();
                 },
-                {}, false, [&] { ++dropped; });
+                {}, {}, [&] { ++dropped; });
     };
     require(lookup(), "A link lookup did not start on an idle page");
     loop.exec();

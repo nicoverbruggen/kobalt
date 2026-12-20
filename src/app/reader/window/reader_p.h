@@ -335,8 +335,8 @@ struct ReaderBookState
     QPointer<kobalt::reader::SleepEditor> sleepEditor;
     QPointer<kobalt::ui::ChoiceModal> greetingEditor;
     QPointer<kobalt::ui::ModalOverlay> pageNavigationPopup, tapZonesPopup, longPressPopup,
-            navigationBarPopup, menuViewPopup, tappableLinksPopup, chapterGroupsPopup,
-            annotationInteractionPopup;
+            navigationBarPopup, menuViewPopup, tappableLinksPopup, footnoteDetectionPopup,
+            chapterGroupsPopup, annotationInteractionPopup;
     QPointer<kobalt::ui::ModalOverlay> menuGesturePopup;
     mutable kobalt::BookmarkLayoutKeyCache bookmarkLayout;
     QPointer<ui::ModalOverlay> pendingBookmarkActions;
@@ -931,6 +931,7 @@ private:
     void openLongPressDuration();
     void openPageNavigation();
     void openTappableLinks();
+    void openFootnoteDetection();
     void openAnnotationInteraction();
     // Quick annotation mode enters annotation mode for each held selection
     // and leaves it when that selection ends.

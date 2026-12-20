@@ -1269,10 +1269,10 @@ void ReaderSession::imageAt(QPoint point, std::function<void(QImage)> finished,
 }
 
 bool ReaderSession::linkDetails(const QString &source, std::function<void(LinkDetails)> finished,
-                                std::function<bool()> current, bool noteOnly,
+                                std::function<bool()> current, LinkLookup lookup,
                                 std::function<void()> dropped)
 {
-    return markupQueries.linkDetails(source, std::move(finished), std::move(current), noteOnly,
+    return markupQueries.linkDetails(source, std::move(finished), std::move(current), lookup,
                                      std::move(dropped));
 }
 

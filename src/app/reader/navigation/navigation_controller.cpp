@@ -157,7 +157,7 @@ void NavigationController::cancelLink()
 }
 
 bool NavigationController::openLink(ReadingPage &page, QPoint point, const QString &mode,
-                                    bool direct, quint32 sourceTime)
+                                    bool direct, quint32 sourceTime, bool moreFootnotes)
 {
     if (point.x() < 0 || point.x() >= page.width() || point.y() < 0
         || point.y() >= page.height() - page.topHeight() - page.bottomHeight())
@@ -213,7 +213,8 @@ bool NavigationController::openLink(ReadingPage &page, QPoint point, const QStri
                 if (guard)
                     guard->links.settled();
             },
-            [token = linkEpoch, epoch] { return token->load() == epoch; }, verifyNote, abandon);
+            [token = linkEpoch, epoch] { return token->load() == epoch; },
+            { verifyNote, moreFootnotes }, abandon);
     if (!started) {
         abandon();
         return false;

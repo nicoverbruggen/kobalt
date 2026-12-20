@@ -3,7 +3,6 @@
 #include "ui/controls/labels/private_text_label.h"
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/text.h"
-#include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/paging.h"
@@ -54,13 +53,11 @@ LinkPanel::LinkPanel(QWidget *parent) : ReadingCard(parent, "linkResize")
         turnTextPage(1);
         refresh();
     });
-    // Like Return to page, the row names where it goes: the chapter that
-    // holds the note, usually the book's notes section.
-    passage = new ui::CaptionButton(ui::ControlIcon::Link, this);
+    passage = new ui::ActionButton(this);
     passage->setObjectName("linkOpen");
-    passage->setText(strings::get("link_panel.show_in_book"));
-    passage->setChevron(true);
-    passage->setRule(Qt::TopEdge);
+    ui::setLook(passage, ui::looks::outlined().size(chrome::labelText));
+    ui::buttonIcon(passage, ui::ControlIcon::Link);
+    passage->setIconSize({ chrome::selectorIcon, chrome::selectorIcon });
     connect(passage, &QPushButton::clicked, this, [this] {
         if (!destination.isEmpty() && navigate)
             navigate(destination);
@@ -93,15 +90,15 @@ void LinkPanel::open(const LinkDetails &details, const QRect &reference, const Q
     QString html = details.html;
     if (!details.error.isEmpty())
         html = "<p>" + details.error.toHtmlEscaped() + "</p>";
-    passage->setEnabled(true);
     // Headings such as "Footnotes:" or "Chapter I." read as a fragment after "In".
     QString chapter = details.chapter.trimmed();
     while (chapter.endsWith(':') || chapter.endsWith('.'))
         chapter.chop(1);
-    passage->setCaption(chapter.isEmpty() ? QString()
-                                          : strings::get("link_panel.in_chapter").arg(chapter));
-    passage->setAccessibleName(passage->text()
-                               + (chapter.isEmpty() ? QString() : " " + passage->caption()));
+    const auto caption =
+            chapter.isEmpty() ? QString() : strings::get("link_panel.in_chapter").arg(chapter);
+    const auto label = strings::get("reader.follow_link");
+    passage->setAccessibleName(chapter.isEmpty() ? label : label + " " + caption);
+    passage->setToolTip(passage->accessibleName());
     retainedTextPosition = -1;
     text->setHtml(html);
     raise();
@@ -111,14 +108,15 @@ void LinkPanel::open(const LinkDetails &details, const QRect &reference, const Q
 
 void LinkPanel::relayoutCard()
 {
-    // Leave room for two lines even when the heading, navigation and pager all show.
-    const int rows = 2 * chrome::actionHeight
-            + (destination.isEmpty() ? 0 : int(metrics::links::returnHeight));
+    // Leave room for two lines between the toolbar and the pager.
+    const int rows = 2 * chrome::actionHeight;
     const int textSpace = chrome::heavyRule + metrics::control::border + 2 * chrome::blockTop
             + 2 * ui::interfaceLineHeight(text->textFont());
     const int minimum = rows + textSpace;
-    if (placeCard(readingArea, reference, vertical,
-                  { ui::px(440), 2 * chrome::actionHeight + textSpace })) {
+    const int headerWidth = 2 * metrics::control::border + 2 * chrome::inset
+            + heading->sizeHint().width() + chrome::cellWidth + chrome::compactCellWidth
+            + (destination.isEmpty() ? 0 : chrome::blockTop + chrome::compactCellWidth);
+    if (placeCard(readingArea, reference, vertical, { qMax(ui::px(440), headerWidth), minimum })) {
         arrange();
         return;
     }
@@ -150,37 +148,37 @@ void LinkPanel::arrange()
     const int top = rowTop();
     const int bottom = height()
             - (showingCard()   ? cardBorder()
-                       : lower ? 0
+                       : lower ? int(metrics::control::border)
                                : int(chrome::heavyRule));
     const int left = cardBorder();
     const int right = width() - left;
-    const bool showPassage = !showingCard() && !destination.isEmpty();
     const int resizeWidth =
             canResizeCard() && !readingArea.isEmpty() ? int(chrome::compactCellWidth) : 0;
-    heading->setGeometry(
-            left + chrome::inset, top,
-            qMax(1, right - left - chrome::cellWidth - resizeWidth - 2 * chrome::inset),
-            chrome::actionHeight);
     close->setGeometry(right - chrome::cellWidth, top, chrome::cellWidth, chrome::actionHeight);
     sizeButton->setGeometry(right - chrome::cellWidth - resizeWidth, top, resizeWidth,
                             chrome::actionHeight);
     sizeButton->setVisible(resizeWidth > 0);
-    const int textTop = top + chrome::actionHeight + metrics::control::border;
-    int textBottom = bottom;
-    if (showPassage) {
-        textBottom -= metrics::links::returnHeight;
-        passage->setGeometry(left, textBottom, right - left, metrics::links::returnHeight);
+    int titleRight = sizeButton->x();
+    if (!destination.isEmpty()) {
+        titleRight -= chrome::blockTop;
+        passage->setText(strings::get("reader.follow_link"));
+        auto actionSize = passage->sizeHint();
+        if (titleRight - left - actionSize.width()
+            < heading->sizeHint().width() + 2 * chrome::inset) {
+            passage->setText({});
+            actionSize.setWidth(chrome::compactCellWidth);
+        }
+        titleRight -= actionSize.width();
+        passage->setGeometry(titleRight, top + (chrome::actionHeight - actionSize.height()) / 2,
+                             actionSize.width(), actionSize.height());
     }
-    text->fitWithPager({ left, textTop, right - left, qMax(1, textBottom - textTop) },
+    passage->setVisible(!destination.isEmpty());
+    heading->setGeometry(left + chrome::inset, top, qMax(1, titleRight - left - 2 * chrome::inset),
+                         chrome::actionHeight);
+    const int textTop = top + chrome::actionHeight + metrics::control::border;
+    text->fitWithPager({ left, textTop, right - left, qMax(1, bottom - textTop) },
                        chrome::actionHeight, resizeTextPosition);
-    const bool paginated = text->pages() > 1;
-    if (showPassage && paginated)
-        passage->move(left, textBottom - chrome::actionHeight);
-    // A lower sheet has no edge where it meets the footer strip, so the row
-    // closes it. The pager and an upper sheet's heavy rule have their own.
-    passage->setRule(!showingCard() && lower && !paginated ? ui::Edges(Qt::TopEdge) | Qt::BottomEdge
-                                                           : ui::Edges(Qt::TopEdge));
-    passage->setVisible(showPassage);
+    setDividers(!showingCard() && lower ? ui::Edges(Qt::BottomEdge) : ui::Edges());
     pages->setGeometry(left, bottom - chrome::actionHeight, right - left, chrome::actionHeight);
     refresh();
 }

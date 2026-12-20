@@ -107,6 +107,16 @@ void ScreenshotTests::directLinks()
         if (QString(mode) == "footnotes")
             QVERIFY(capture(fixture, name + "-tappable-links-choices"));
         QVERIFY(fixture.press(qPrintable(QString("settingsTappableLinks_") + mode)));
+        QTRY_VERIFY(!fixture.visible("settingsTappableLinksPopup"));
+        if (QString(mode) == "footnotes") {
+            QVERIFY(revealSettingsOption(fixture, "settingsFootnoteDetection"));
+            QVERIFY(capture(fixture, name + "-footnotes-detection-settings"));
+            QVERIFY(fixture.press("settingsFootnoteDetection"));
+            QTRY_VERIFY(fixture.visible("settingsFootnoteDetection_standard"));
+            QVERIFY(capture(fixture, name + "-footnotes-detection-choices"));
+            QVERIFY(fixture.press("settingsFootnoteDetection_standard"));
+            QTRY_VERIFY(!fixture.visible("settingsFootnoteDetectionPopup"));
+        }
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(!fixture.visible("settingsPanel"));
         if (fixture.visible("readingMenuControlsTop"))

@@ -65,7 +65,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
   - Screen Refresh includes the cleanup interval on Kobo and Kindle devices with refresh support, and on BOOX devices with a working refresh API. Desktop shows the cleanup interval for testing.
   - Page animations apply only while reading in Kobalt. A handoff to Nickel uses Nickel's own page turns.
 - Controls: Navigation contains page navigation, hardware buttons when available, tap zones and long press duration.
-  - Each Controls row has an icon beside its title. Reading Menu follows Navigation and contains Default menu style. Links contains Tappable links. Annotations contains Highlighting, which chooses Toggleable annotation mode or Quick annotation mode. The Annotations section is hidden when the feature is hidden.
+  - Each Controls row has an icon beside its title. Reading Menu follows Navigation and contains Default menu style. Links contains Tappable links and [Footnote detection](navigation.md#links-and-footnotes). Annotations contains Highlighting, which chooses Toggleable annotation mode or Quick annotation mode. The Annotations section is hidden when the feature is hidden.
   - Chapter List follows Annotations and contains Collapsible chapters. Other sections contain the Navigate panel button action and frontlight edge swipes. More accurate rendering includes the Navigate slider and book map.
   - Hybrid rendering, until it has the whole book, shows a read-only position indicator, chapter buttons and adjacent page previews. Minimal annotation mode is hidden for now; saved preferences remain in effect.
 - Defaults: New Book contains Text for new books.

@@ -12,7 +12,7 @@ Website targets preserve encoded path and query separators when the reader prepa
 
 The direct-tap feedback check compares pixels before the worker reply in both Accurate and Hybrid's initial Fast layout. The native suite launches no external browser. Physical touch accuracy still needs device validation.
 
-`component.ui` checks that a short footnote fits on one page on a landscape phone with the Show in book row visible.
+`component.ui` checks the Follow link button in compact and expanded footnote panels, including the icon-only button on narrow panels.
 
 `desktop.links` opens short, long and legacy footnotes in the book, then returns to the reference. It checks the exact source position and rendered page pixels. CI runs it in Accurate and Hybrid. Select the Hybrid case with `ctest --preset mac -R "^desktop[.]links[.]hybrid$"`. For a manual comparison, run it with `KOBALT_CHAPTER_MODE=0`, `1` or `2` to cover Accurate, Fast or Hybrid rendering.
 

@@ -128,6 +128,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "reduce_chapter_spacing",
                              "minimal_annotation_mode",
                              immediatelySaveHighlightKey,
+                             moreFootnotesKey,
                              "show_header",
                              "show_footer",
                              "show_clock",

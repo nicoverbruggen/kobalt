@@ -49,7 +49,7 @@ public:
     // Install once, before the reading page accepts input.
     LinkActions links;
     bool openLink(ReadingPage &page, QPoint point, const QString &mode, bool direct,
-                  quint32 sourceTime);
+                  quint32 sourceTime, bool moreFootnotes);
 
     bool linkPending() const { return resolving; }
 

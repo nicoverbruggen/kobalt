@@ -23,7 +23,6 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QStackedWidget>
-#include <QTimer>
 #include <QVBoxLayout>
 #include <utility>
 
@@ -73,6 +72,9 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         store.setHostCatalogue(std::move(catalogue));
     else
         configureLibraryCatalogue(store);
+    // The first frame must show a scan until the worker has checked which
+    // folder Nickel may show. An empty index here says nothing about the shelf.
+    store.scan(true);
     setObjectName("kobaltLibrarySession");
     // Kobalt's Qt 5 touch filter turns taps into clicks in Kobalt's widgets,
     // and the refresh hooks and panels find the Library's hints here.
@@ -189,8 +191,6 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         returnedEarly = true;
     });
     connect(&controller, &standalone::ReaderController::closed, this, &LibrarySession::closed);
-
-    QTimer::singleShot(0, this, [this] { store.scan(true); });
 }
 
 QString LibrarySession::bookIdentity() const

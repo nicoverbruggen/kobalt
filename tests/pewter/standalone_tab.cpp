@@ -372,6 +372,8 @@ void checkLibrary(const QString &fixtures, bool usb)
     require(page.open({}) && page.showLibrary(&session), "open the Library over the tab panel");
     auto *start = session.findChild<standalone::StartScreen *>();
     require(start && start->library(), "Standalone Library screen");
+    auto *empty = start->library()->findChild<QWidget *>("libraryEmpty");
+    require(empty && !empty->isVisible(), "Do not offer to add the first book before scanning");
     const auto identity = [](const QString &path) { return "file://" + path; };
     const auto percent = [&](const QString &path) {
         QString title, author;

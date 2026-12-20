@@ -52,7 +52,21 @@ constexpr quint64 heuristic = bit(129), partialMode = bit(130), full = bit(131),
                   automatic = bit(132), direct = bit(133), gc16 = bit(134), gl16 = bit(137),
                   glr16 = bit(138), gck16 = bit(140), glkw16 = bit(141), darkFlag = bit(164),
                   autoImage = bit(165), autoText = bit(166);
-QPointer<QWidget> readerWindow, pageWidget;
+// Firmware 4.46 maps WA_KoboEpdFlagUseDitheringOrdered to the MTK
+// hardware dither mode independently of the waveform and update mode.
+constexpr quint64 orderedDither = bit(149);
+QPointer<QWidget> readerWindow, pageWidget, paintedSleepImage;
+
+QRect takeSleepImage(QWindow *window)
+{
+    if (!paintedSleepImage || !window || paintedSleepImage->window()->windowHandle() != window)
+        return {};
+    auto *widget = paintedSleepImage.data();
+    paintedSleepImage.clear();
+    if (!widget->isVisible())
+        return {};
+    return QRect(widget->mapTo(widget->window(), QPoint()), widget->size());
+}
 
 ImxCapabilities imxCapabilities()
 {
@@ -224,7 +238,7 @@ void setReaderRefreshWindow(QWidget *widget)
 
 template <class Submit>
 static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindow *target,
-                             const QPoint &offset, const FlushFlags &flags, Submit deliver,
+                             const QPoint &offset, const FlushFlags &flags, Submit flush,
                              bool wide = true)
 {
     // The new backing store now contains painted pixels, even if libkobo
@@ -239,10 +253,28 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
         && (!target || target == store->window()) && offset.isNull())
         return;
     if (!qApp || QThread::currentThread() != qApp->thread()) {
-        deliver(region, flags);
+        flush(region, flags);
         return;
     }
     auto *window = store->window();
+    // Apply this after text policy replacement, MTK batching and the optional
+    // full sleep cleanup. None of those should change how the image is shaded.
+    const QRect image =
+            offset.isNull() && (!target || target == window) ? takeSleepImage(window) : QRect();
+    auto deliver = [&](const QRegion &damage, const FlushFlags &chosen) {
+        if (image.isEmpty() || !damage.intersects(image)) {
+            flush(damage, chosen);
+            return;
+        }
+        FlushFlags shaded = chosen;
+        if (shaded.isEmpty())
+            for (const auto &part : damage.rects())
+                shaded.append({ part, 0 });
+        for (auto &entry : shaded)
+            if (entry.first.intersects(image))
+                entry.second |= orderedDither;
+        flush(damage, shaded);
+    };
     const bool yielding = readerWindow && handoffRefresh(readerWindow).sleepHandoff;
     const bool stockCleanup = yielding && handoffRefresh(readerWindow).sleepCleanPending;
     if (window && nickelsFlush(readerWindow, window) && (!target || target == window)
@@ -680,6 +712,11 @@ void applyPagePolicy(QWidget *widget, bool clean)
 void requestRefresh(QWidget *widget, RefreshIntent intent)
 {
     switch (intent) {
+    case RefreshIntent::SleepImage:
+        if (refreshBackend(readerWindow) == RefreshBackend::Mtk
+            && pageAnimationPanel() == AnimationPanel::Mono)
+            paintedSleepImage = widget;
+        break;
     case RefreshIntent::UiText:
         applyTextPolicy(widget);
         break;

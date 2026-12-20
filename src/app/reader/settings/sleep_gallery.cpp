@@ -2,6 +2,7 @@
 #include "sleep_gallery.h"
 
 #include "app/reader/sleep/sleep_screen.h"
+#include "platform/api/display_refresh.h"
 #include "render/sleep_paint.h"
 #include "support/strings.h"
 #include "ui/controls/buttons/cell_button.h"
@@ -109,6 +110,7 @@ protected:
 
     void paintEvent(QPaintEvent *) override
     {
+        platform::requestRefresh(this, platform::RefreshIntent::SleepImage);
         QPainter painter(this);
         const auto colors = ui::themeColors(this);
         const int rule = int(ui::metrics::control::border);

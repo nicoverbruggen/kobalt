@@ -18,6 +18,8 @@ The widget keyboard batches key release with the editor change. On MediaTek in t
 
 ## Qt5 refresh adapter
 
+On monochrome MediaTek devices, `pewter.qt5-refresh` checks the dithering flag on merged sleep previews and the first sleep frame with and without a full cleanup. The next status update, unrelated windows and color panels keep their own policies. On a Clara BW, compare the light gradient in Trevelyan's Type Tester in the gallery, editor and sleep cover. Check sleep from a text page and from an open image. A framebuffer screenshot precedes hardware dithering, so inspect the panel or the controller's working buffer.
+
 On MediaTek, Nickel can paint the pressed book and then clear it while the book opens. The second update can block the UI thread or delay the next page. Kobalt keeps the press feedback and lets the loading screen or the reader replace it. My Books clears a row or tile with an ordinary update. Home uses a direct update for both paints. The adapter check verifies that cancellation repaints the book and that unrelated updates still reach the display. On hardware, check a quick opening, a slow opening and a return to each view.
 
 On mxcfb v2, the firmware can send a full automatic update after the screen turns and before Qt flushes its new backing store. The adapter check covers that gap and the first paint. On a Libra 2, check both directions while reading and confirm that the page appears without a black frame.

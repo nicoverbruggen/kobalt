@@ -3,6 +3,7 @@
 #include "native_font_scale.h"
 #include "native_ui.h"
 #include "../display/sleep_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "render/image_damage.h"
 #include "support/qt_compat.h"
@@ -13,6 +14,7 @@
 #include <QGraphicsScene>
 #include <QGraphicsView>
 #include <QLabel>
+#include <QPaintEvent>
 #include <QPointer>
 #include <QVector>
 #include <QPainter>
@@ -93,8 +95,10 @@ protected:
         return false;
     }
 
-    void paintEvent(QPaintEvent *) override
+    void paintEvent(QPaintEvent *event) override
     {
+        if (event->rect() == rect())
+            platform::requestRefresh(this, platform::RefreshIntent::SleepImage);
         QPainter painter(this);
         paintedTransform = imageTransform();
         painter.setWorldTransform(paintedTransform);

@@ -552,6 +552,8 @@ void applyPagePolicy(QWidget *widget, bool clean)
 void requestRefresh(QWidget *widget, RefreshIntent intent)
 {
     switch (intent) {
+    case RefreshIntent::SleepImage:
+        break;
     case RefreshIntent::UiText:
         applyTextPolicy(widget);
         break;

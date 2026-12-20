@@ -3,6 +3,7 @@
 #include "ui/style/widget_theme.h"
 #include "hosts/kobo/display/page_animation.h"
 #include "hosts/kobo/display/refresh_overrides.h"
+#include "hosts/kobo/display/sleep_refresh.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "ui/controls/widget_traits.h"
@@ -352,6 +353,59 @@ int main(int argc, char **argv)
     navigation.show();
     reader.driver = "hwtcon";
     const QRect panelAndBar(0, 200, 300, 200);
+    {
+        setReaderRefreshWindow(&reader);
+        kobalt::ui::WidgetTheme::setDark(&reader, false);
+        QWidget preview(&reader);
+        preview.setGeometry(10, 20, 200, 140);
+        preview.show();
+        const quint64 dither = 1U << 21;
+        const quint64 automatic = (1U << 4) | (1U << 1);
+        const auto paint = [&] {
+            policies.clear();
+            flushReader(&store, reader.rect(), reader.windowHandle(), {},
+                        { { preview.geometry(), automatic }, { panelAndBar, automatic } });
+            require(policies.size() == 1, "Sleep previews split one MTK paint");
+            return policies.front();
+        };
+        const auto ordinary = paint();
+        require(!(ordinary & dither), "Ordinary controls requested dithering");
+        requestRefresh(&preview, RefreshIntent::SleepImage);
+        require(paint() == (ordinary | dither), "Merged sleep preview lost dithering");
+        require(paint() == ordinary, "Dithering leaked to a later control paint");
+        panel = AnimationPanel::Color;
+        requestRefresh(&preview, RefreshIntent::SleepImage);
+        require(paint() == ordinary, "Monochrome dithering reached a color panel");
+        panel = AnimationPanel::Mono;
+        QWidget power;
+        power.setAttribute(Qt::WA_DontShowOnScreen);
+        power.resize(reader.size());
+        QWidget frame(&power);
+        frame.setGeometry(power.rect());
+        power.show();
+        QBackingStore native(power.windowHandle());
+        native.resize(power.size());
+        SleepRefresh sleep;
+        for (bool clean : { false, true }) {
+            sleep.begin(clean);
+            requestRefresh(&frame, RefreshIntent::SleepImage);
+            sleep.painted(&frame);
+            require(paint() == ordinary, "Sleep frame changed another window's policy");
+            setSleepHandoff(&reader, true);
+            policies.clear();
+            flushReader(&native, power.rect(), power.windowHandle(), {}, { { power.rect(), 4 } });
+            setSleepHandoff(&reader, false);
+            const quint64 expected = clean ? (1U << 6) | (1U << 3) : 4;
+            require(policies.size() == 1 && policies.front() == (expected | dither),
+                    "Sleep cover lost dithering or changed the cleanup waveform");
+            policies.clear();
+            flushReader(&native, damage, power.windowHandle(), {}, { { damage, 4 } });
+            require(policies.size() == 1 && policies.front() == 4,
+                    "Sleep status update repeated the cover policy");
+        }
+        updates.clear();
+        policies.clear();
+    }
     for (bool legacy : { true, false }) {
         setReaderRefreshWindow(&reader);
         kobalt::ui::WidgetTheme::setDark(&reader, false);

@@ -4,6 +4,7 @@
 #include "sleep_gallery.h"
 
 #include "app/reader/sleep/sleep_screen.h"
+#include "platform/api/display_refresh.h"
 #include "support/strings.h"
 #include "ui/controls/buttons/step_button.h"
 #include "ui/controls/buttons/cell_button.h"
@@ -145,6 +146,7 @@ protected:
         const auto area = screenArea();
         if (area.isEmpty())
             return;
+        platform::requestRefresh(this, platform::RefreshIntent::SleepImage);
         auto shot = editor->setup_.sample;
         const auto look = editor->look();
         shot.design = look.design;

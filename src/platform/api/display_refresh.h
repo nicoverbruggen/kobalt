@@ -4,6 +4,7 @@ class QWidget;
 namespace kobalt::platform {
 enum class RefreshIntent {
     UiText,
+    SleepImage,
     ReadingPage,
     ReadingText,
     CleanPage,

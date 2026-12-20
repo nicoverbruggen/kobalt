@@ -92,7 +92,7 @@ bool HomeProgress::sameFile() const
     return source.open(QIODevice::ReadOnly) && zip::identity(source, current) && current == file;
 }
 
-HomeProgress::Resume HomeProgress::checkResume(const QString &currentProfile) const
+HomeProgress::Resume HomeProgress::checkResume(const QString &currentProfile)
 {
     mainthread::blocking("PocketBook resume check");
     if (profile != currentProfile || !sameFile())
@@ -105,10 +105,22 @@ HomeProgress::Resume HomeProgress::checkResume(const QString &currentProfile) co
     const auto row = read(connection.db, book, profile);
     if (row == baseline)
         return { true, {} };
+    if (row.isEmpty() || baseline.isEmpty())
+        return {};
+    // Tapping the cover advances opentime before the firmware activates us.
+    // Accept only that change and keep the full row for the next guarded save.
+    if (row.last().toLongLong() > baseline.last().toLongLong()) {
+        auto tapped = baseline;
+        tapped.last() = row.last();
+        if (row == tapped) {
+            baseline = row;
+            return { true, {} };
+        }
+    }
     // A rescan, finish or reset needs the normal opening rules. Never infer
     // a passage from a firmware page number or the direction of a timestamp.
-    if (row.isEmpty() || baseline.isEmpty() || row[0] != baseline[0] || row[1] != baseline[1]
-        || row[7].toBool() || row[3].toString().isEmpty() || row[3] == baseline[3])
+    if (row[0] != baseline[0] || row[1] != baseline[1] || row[7].toBool()
+        || row[3].toString().isEmpty() || row[3] == baseline[3])
         return {};
     auto moved = std::make_shared<HomeProgress>(*this);
     moved->baseline = row;

@@ -25,7 +25,7 @@ public:
         std::shared_ptr<HomeProgress> moved;
     };
 
-    Resume checkResume(const QString &currentProfile) const;
+    Resume checkResume(const QString &currentProfile);
     library::Store::RecentSource recentSource(const QString &directory, const QString &internal,
                                               const QString &card) const;
     ReadingProgress observed() const;

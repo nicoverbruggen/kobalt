@@ -813,6 +813,12 @@ private:
                         return false;
                     if (acknowledge)
                         acknowledge(snapshot->observed());
+                    // Physical Home can show the shelf before the checkpoint commits.
+                    // Ask it to read the new progress, as PBReader does.
+                    mainthread::blocking("PocketBook bookshelf notification");
+                    const int shelf = FindTaskByAppName("/ebrmain/bin/bookshelf.app");
+                    if (shelf > 0)
+                        SendEventTo(shelf, EVT_FSCHANGED, 0, 0);
                     return true;
                 },
                 [this](bool saved) {

@@ -187,6 +187,14 @@ int main(int argc, char **argv)
     check(home.checkResume("default").valid && !home.checkResume("default").moved
                   && !home.checkResume("guest").valid,
           "Resume a live book only in the same profile");
+    check(q.exec("UPDATE books_settings SET opentime=opentime+1"),
+          "Simulate tapping the same cover on PocketBook Home");
+    const auto tapped = home.checkResume("default");
+    check(tapped.valid && !tapped.moved && home.observed() == earlier && home.save(4, 17, false),
+          "Resume without reopening and checkpoint against the new opening time");
+    check(q.exec("UPDATE books_settings SET opentime=opentime+1,position_ts=position_ts+1")
+                  && !home.checkResume("default").valid && !home.save(5, 17, false),
+          "An opening time change must not hide a changed position timestamp");
     check(q.exec("UPDATE books_settings SET position='new stock passage', position_ts=8, cpage=1"),
           "Simulate PBReader moving backward after the last export");
     const auto backward = home.checkResume("default");

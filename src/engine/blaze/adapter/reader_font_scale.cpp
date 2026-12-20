@@ -57,6 +57,7 @@ int bodyFontSize(ldomDocument *document, bool skipMajority)
     // div elements as paragraphs.
     const auto paragraph = document->getAttrNameIndex("data-kobalt-paragraph");
     const auto prose = document->getAttrNameIndex("data-kobalt-prose");
+    const auto pageNote = document->getAttrNameIndex("data-kobalt-page-note");
     const int rootPixels =
             document->getDefaultFont().isNull() ? 0 : document->getDefaultFont()->getSize();
     QHash<int, qint64> sizes;
@@ -67,9 +68,10 @@ int bodyFontSize(ldomDocument *document, bool skipMajority)
     {
         ldomNode *node;
         bool inBody;
+        int size;
     };
 
-    std::vector<Frame> stack{ { document->getRootNode(), false } };
+    std::vector<Frame> stack{ { document->getRootNode(), false, 0 } };
     while (!stack.empty()) {
         stopPoint();
         const auto frame = stack.back();
@@ -78,11 +80,7 @@ int bodyFontSize(ldomDocument *document, bool skipMajority)
         if (node->isText()) {
             if (!frame.inBody)
                 continue;
-            auto *parent = node->getParentNode();
-            const auto style = parent ? parent->getStyle() : css_style_ref_t();
-            if (style.isNull() || style->display == css_d_none)
-                continue;
-            const auto size = rootUnits(style->font_size, rootPixels);
+            const auto size = frame.size;
             if (size <= 0)
                 continue;
             auto &atSize = sizes[size];
@@ -102,12 +100,15 @@ int bodyFontSize(ldomDocument *document, bool skipMajority)
         // Notes are not body text. With page notes, Kobalt also gives them
         // a size of their own, which would make the result depend on that
         // setting.
-        if ((!style.isNull() && style->display == css_d_none) || noteContent(node))
+        if (!style.isNull() && style->display == css_d_none)
+            continue;
+        if (noteContent(node, pageNote))
             continue;
         const bool inBody = frame.inBody || node->getAttributeValue(paragraph) == U"1"
                 || node->getAttributeValue(prose) == U"1";
+        const int size = inBody && !style.isNull() ? rootUnits(style->font_size, rootPixels) : 0;
         for (int i = node->getChildCount() - 1; i >= 0; --i)
-            stack.push_back({ node->getChildNode(i), inBody });
+            stack.push_back({ node->getChildNode(i), inBody, size });
     }
     // A strict majority cannot lose when we add the skipped characters.
     // Otherwise count everything, including for the smaller-size tie break.

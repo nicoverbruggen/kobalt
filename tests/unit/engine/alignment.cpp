@@ -27,6 +27,8 @@ static QRect bounds(const QImage &image, int channel)
 static void vellumAlignment()
 {
     const auto render = [](const QByteArray &alignment, const QString &setting) {
+        // "chapter-heading" and "first" collide in the class match table.
+        // Visit both in each order and repeat the prose class.
         QByteArray content =
                 "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>"
                 "p{text-align:justify}h1,.heading p,.chapter-heading{text-align:right}"
@@ -35,9 +37,11 @@ static void vellumAlignment()
                 "element-type-chapter element-with-heading'>"
                 "<div class='heading'><h1>Chapter One</h1><p>Monday</p></div>"
                 "<p class='chapter-heading'>The harbour</p>"
-                "<div class='text'><p class='subsq'>The wind had changed during the night. "
+                "<div class='text'><p class='first'>The wind had changed during the night. "
                 "By the time the boats came in, the tide was high enough to cover the steps "
-                "that led from the old quay to the water.</p></div></div></body></html>";
+                "that led from the old quay to the water.</p>"
+                "<p class='first'>The lights were still on.</p>"
+                "<p class='chapter-heading'>The other shore</p></div></div></body></html>";
         content.replace("justify", alignment);
         const auto data = kobalt::test::epub({ { "c.xhtml", content } }, { "Alignment" });
         kobalt::EngineDocument model(kobalt::test::readerFonts());

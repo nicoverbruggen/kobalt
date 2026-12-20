@@ -1,4 +1,5 @@
 #include "reader_beautifier.h"
+#include "publisher_class_matches.h"
 #include "reader_links.h"
 #include "stop_point.h"
 #include <fb2def.h>
@@ -16,7 +17,7 @@ QString text(const lString32 &value)
     return QString::fromUtf8(UnicodeToUtf8(value).c_str());
 }
 
-bool special(ldomNode *node, lUInt16 tag)
+bool special(ldomNode *node, lUInt16 tag, PublisherClassMatches &seen)
 {
     static const QSet<lUInt16> tags{ el_blockquote, el_aside, el_address, el_figure, el_figcaption,
                                      el_table,      el_ul,    el_ol,      el_dl,     el_pre,
@@ -25,15 +26,9 @@ bool special(ldomNode *node, lUInt16 tag)
                                      el_h5,         el_h6 };
     if (tags.contains(tag))
         return true;
-    static const QRegularExpression names(
-            "(?:^|[\\s_-])(?:quote|quotation|blockquote|letter|signature|verse|poem|poetry|stanza|caption|epigraph|dedication|footnote|endnote|noteref|title|subtitle|heading|scene|break|separator|copyright|toc)(?:$|[\\s_-])",
-            QRegularExpression::CaseInsensitiveOption);
     const auto &types = node->getAttributeValue(LXML_NS_ANY, attr_type);
-    const auto matchesName = [&](const lString32 &value) {
-        return !value.empty() && names.match(text(value)).hasMatch();
-    };
-    if (matchesName(publisherClasses(node)) || matchesName(types)
-        || matchesName(node->getAttributeValue(attr_role)))
+    if (seen.matchesClass(publisherClasses(node)) || seen.matches(types)
+        || seen.matches(node->getAttributeValue(attr_role)))
         return true;
     const auto style = node->getStyle();
     return !style.isNull()
@@ -86,6 +81,13 @@ void markBeautifierContent(ldomDocument *document)
 
     const auto paragraph = document->getAttrNameIndex("data-kobalt-paragraph");
 
+    static const QRegularExpression names(
+            "(?:^|[\\s_-])(?:quote|quotation|blockquote|letter|signature|verse|poem|poetry|stanza|caption|epigraph|dedication|footnote|endnote|noteref|title|subtitle|heading|scene|break|separator|copyright|toc)(?:$|[\\s_-])",
+            QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression opener("drop.?cap|stickupcap",
+                                           QRegularExpression::CaseInsensitiveOption);
+    PublisherClassMatches seenNames(names), seenOpeners(opener);
+
     struct Frame
     {
         ldomNode *node;
@@ -112,16 +114,24 @@ void markBeautifierContent(ldomDocument *document)
         const auto tag = node->getNodeId();
         if (initial(node, tag))
             node->setAttributeValue(0, initialAttribute, U"1");
-        static const QRegularExpression opener("drop.?cap|stickupcap",
-                                               QRegularExpression::CaseInsensitiveOption);
         bool firstLetter = node->hasAttribute(engineFirstLetter);
         if (!firstLetter && tag == el_p) {
             const auto &classes = node->getAttributeValue(attr_class);
-            firstLetter = !classes.empty() && opener.match(text(classes)).hasMatch();
+            firstLetter = seenOpeners.matchesClass(classes);
         }
         if (firstLetter)
             node->setAttributeValue(0, firstLetterAttribute, U"1");
-        const bool blocked = frame.blocked || special(node, tag);
+        // A text-only leaf cannot contain another paragraph or a drop cap.
+        // Leave the stop point for its text child in place.
+        if (tag == el_p && node->getChildCount() == 1 && node->isChildNodeText(0)) {
+            const auto style = node->getStyle();
+            if (frame.blocked || style.isNull() || style->margin[2].value > 0
+                || style->padding[2].value > 0) {
+                stopPoint();
+                continue;
+            }
+        }
+        const bool blocked = frame.blocked || special(node, tag, seenNames);
         for (int i = node->getChildCount() - 1; i >= 0; --i)
             stack.push_back({ node->getChildNode(i), blocked });
         if (blocked || tag != el_p || node->getAttributeValue(paragraph) != U"1")
@@ -134,6 +144,12 @@ void markBeautifierContent(ldomDocument *document)
         // spacing and indentation. Zero margins are common in ordinary prose.
         if (style->margin[2].value > 0 || style->padding[2].value > 0)
             continue;
+        // A single text child cannot contain a float or a drop cap.
+        if (node->getChildCount() == 1 && node->isChildNodeText(0)) {
+            if (text(node->getChildNode(0)->getText()).trimmed().size() >= 80)
+                node->setAttributeValue(0, role, firstLetter ? U"first-letter" : U"body");
+            continue;
+        }
         if (text(node->getText()).trimmed().size() < 80)
             continue;
         bool safe = true;
@@ -160,7 +176,8 @@ void markBeautifierContent(ldomDocument *document)
             // reflow updates their rendering when the source float is disabled.
             const bool leadingBox = !precedingText
                     && (childTag == el_floatBox || (firstLetter && childTag == el_pseudoElem));
-            if ((!inlineTags.contains(childTag) && !leadingBox) || special(child, childTag)) {
+            if ((!inlineTags.contains(childTag) && !leadingBox)
+                || special(child, childTag, seenNames)) {
                 safe = false;
                 break;
             }

@@ -35,7 +35,7 @@ void EngineDocument::markKoboLinkDecorations()
             continue;
         if (node->hasAttribute(attribute))
             node->setAttributeValue(0, attribute, U"");
-        if (node->isNodeName("a") && !node->getAttributeValue("href").empty()) {
+        if (node->getNodeId() == el_a && !node->getAttributeValue(attr_href).empty()) {
             bool wrapped = false, otherContent = false;
             for (int i = 0; i < node->getChildCount(); ++i) {
                 auto *child = node->getChildNode(i);
@@ -43,13 +43,15 @@ void EngineDocument::markKoboLinkDecorations()
                     otherContent |= !QString::fromUtf8(UnicodeToUtf8(child->getText()).c_str())
                                              .trimmed()
                                              .isEmpty();
+                } else if (!child->isNodeName("se-span")) {
+                    otherContent = true;
                 } else {
+                    static const QRegularExpression space(QStringLiteral("\\s+"));
                     const auto classes =
                             QString::fromUtf8(
-                                    UnicodeToUtf8(child->getAttributeValue("class")).c_str())
-                                    .split(QRegularExpression("\\s+"), qt::skipEmptyParts);
-                    const bool wrapper =
-                            child->isNodeName("se-span") && classes.contains("kobo-link");
+                                    UnicodeToUtf8(child->getAttributeValue(attr_class)).c_str())
+                                    .split(space, qt::skipEmptyParts);
+                    const bool wrapper = classes.contains("kobo-link");
                     wrapped |= wrapper;
                     otherContent |= !wrapper;
                 }
@@ -822,8 +824,11 @@ bool pageNoteMarker(const QXmlStreamAttribute &attribute)
 }
 } // namespace
 
-bool noteContent(ldomNode *node)
+bool noteContent(ldomNode *node, unsigned short pageNote)
 {
+    if (!node->hasAttribute(pageNote) && !node->hasAttribute(attr_type)
+        && !node->hasAttribute(attr_role) && !node->hasAttribute(attr_class))
+        return false;
     return !attributeOf(node, "data-kobalt-page-note").empty()
             || noteMarkup(node, { "_idFootnote", "_idFootnotes" }) != NoteMarkup::None;
 }
@@ -947,10 +952,12 @@ void EngineDocument::markPageNotes()
             node->setAttributeValue(0, marker, U"");
             changed = true;
         }
-        auto *parent = node->getParentNode();
-        if (node->isNodeName("div") && token(node, "class", "footnote") && parent
-            && token(parent, "class", "footnotes"))
-            groups.append(node);
+        if (node->getNodeId() == el_div
+            && hasToken(node->getAttributeValue(attr_class), "footnote")) {
+            auto *parent = node->getParentNode();
+            if (parent && hasToken(parent->getAttributeValue(attr_class), "footnotes"))
+                groups.append(node);
+        }
         for (int i = node->getChildCount() - 1; i >= 0; --i)
             pending.append(node->getChildNode(i));
     }

@@ -381,11 +381,11 @@ void DesktopTests::hybridColumnPairs()
 void DesktopTests::hybridReopensCounted_data()
 {
     QTest::addColumn<int>("slicePages");
-    QTest::addColumn<bool>("retained");
+    QTest::addColumn<bool>("suspend");
     QTest::newRow("whole-chapters") << 0 << false;
     QTest::newRow("slices") << 2 << false;
-    QTest::newRow("retained-whole-chapters") << 0 << true;
-    QTest::newRow("retained-slices") << 2 << true;
+    QTest::newRow("suspended-whole-chapters") << 0 << true;
+    QTest::newRow("suspended-slices") << 2 << true;
 }
 
 void DesktopTests::hybridNavigateHandoff_data()
@@ -471,13 +471,13 @@ void DesktopTests::hybridNavigateHandoff()
     QCOMPARE(fixture.state().value("position"), readingPosition);
 }
 
-// Hybrid preserves whole-book page numbers with or without the layout
-// in memory. With two-page slices, the saved page is past the first slice.
+// Closing releases the layout. Hybrid restores whole-book page numbers
+// from disk, even when the saved page is past the first slice.
 void DesktopTests::hybridReopensCounted()
 {
     using namespace headerfooter;
     QFETCH(int, slicePages);
-    QFETCH(bool, retained);
+    QFETCH(bool, suspend);
     const auto previousPages = qgetenv("KOBALT_CHAPTER_PAGES");
     if (slicePages > 0)
         qputenv("KOBALT_CHAPTER_PAGES", QByteArray::number(slicePages));
@@ -575,7 +575,7 @@ void DesktopTests::hybridReopensCounted()
     const auto position = fixture.state().value("position").toString();
     fixture.window.readerWindow()->close();
     QTRY_VERIFY(fixture.window.idle());
-    if (!retained) {
+    if (suspend) {
         qApp->applicationStateChanged(Qt::ApplicationSuspended);
         qApp->applicationStateChanged(Qt::ApplicationActive);
     }
@@ -584,11 +584,10 @@ void DesktopTests::hybridReopensCounted()
     QTRY_COMPARE_WITH_TIMEOUT(reopened.count(), 1, 30000);
     page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     QVERIFY(page);
-    // Both the retained layout and a chapter restored from disk must
-    // report the same position and whole-book page numbers.
+    // The restored chapter must report the same position and page numbers.
     QCOMPARE(fixture.state().value("position").toString(), position);
-    QCOMPARE(fixture.state().contains("book_fraction"), !retained);
-    if (!retained && slicePages > 0) {
+    QVERIFY(fixture.state().contains("book_fraction"));
+    if (slicePages > 0) {
         // The page in the slice comes before the page in the chapter.
         const int inChapter = chapterPages[0].section(' ', 0, 0).toInt();
         QVERIFY2(fixture.state().value("page").toInt() + 1 < inChapter,
@@ -598,7 +597,7 @@ void DesktopTests::hybridReopensCounted()
     QCOMPARE(page->slotContents[5].text, chapterPages[0]);
     for (int turn = 1; turn < bookPages.size(); ++turn) {
         QVERIFY(turnOne());
-        QCOMPARE(fixture.state().contains("book_fraction"), !retained);
+        QVERIFY(fixture.state().contains("book_fraction"));
         QCOMPARE(page->slotContents[2].text, bookPages[turn]);
         QCOMPARE(page->slotContents[5].text, chapterPages[turn]);
     }

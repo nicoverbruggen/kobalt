@@ -193,18 +193,19 @@ void DesktopTests::headerFooterTicksHybrid()
     QCOMPARE(page->shownTicks(), ticks);
     fixture.window.readerWindow()->close();
     QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 30000);
-    // A warm reopen reuses the whole book without losing its ticks.
+    // The Library releases the layout. The reopened chapter keeps its saved ticks.
     renderingMode::setBuildQuietMilliseconds(600000);
     fixture.window.openBook(path);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 20000);
     QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 20000);
     page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     QVERIFY(page);
-    QVERIFY(!fixture.state().contains("book_fraction"));
+    QVERIFY(fixture.state().contains("book_fraction"));
+    QVERIFY(!fixture.state().value("whole_book_ready").toBool());
     QCOMPARE(page->shownTicks(), ticks);
     fixture.window.readerWindow()->close();
     QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 30000);
-    // Suspension releases the layout. The chapter still has the saved ticks.
+    // Suspending between opens must preserve the same ticks.
     qApp->applicationStateChanged(Qt::ApplicationSuspended);
     qApp->applicationStateChanged(Qt::ApplicationActive);
     fixture.window.openBook(path);

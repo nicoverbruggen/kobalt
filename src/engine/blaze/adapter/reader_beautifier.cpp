@@ -37,6 +37,24 @@ bool special(ldomNode *node, lUInt16 tag, PublisherClassMatches &seen)
                 || style->white_space == css_ws_pre_wrap);
 }
 
+// A long prefix already establishes the minimum trimmed UTF-16 length.
+// Count only printable ASCII. Leave short, unusual and ambiguous cases
+// to the same Qt conversion as before.
+bool longParagraph(ldomNode *node)
+{
+    constexpr int minimum = 80;
+    const auto value = node->getText();
+    int visible = 0;
+    for (int i = 0; i < value.length(); ++i) {
+        const auto c = value[i];
+        if (!c)
+            break;
+        if (c > ' ' && c < 127 && ++visible == minimum)
+            return true;
+    }
+    return text(value).trimmed().size() >= minimum;
+}
+
 bool initial(ldomNode *node, lUInt16 tag)
 {
     if (tag != el_span)
@@ -146,11 +164,11 @@ void markBeautifierContent(ldomDocument *document)
             continue;
         // A single text child cannot contain a float or a drop cap.
         if (node->getChildCount() == 1 && node->isChildNodeText(0)) {
-            if (text(node->getChildNode(0)->getText()).trimmed().size() >= 80)
+            if (longParagraph(node->getChildNode(0)))
                 node->setAttributeValue(0, role, firstLetter ? U"first-letter" : U"body");
             continue;
         }
-        if (text(node->getText()).trimmed().size() < 80)
+        if (!longParagraph(node))
             continue;
         bool safe = true;
         std::vector<ldomNode *> children, initials;

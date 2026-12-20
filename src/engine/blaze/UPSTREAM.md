@@ -470,7 +470,7 @@ In vertical books, page notes and their separator run down the left side of the 
 
 Blaze adapted the Japanese vertical writing support from [m-tky/crengine](https://github.com/m-tky/crengine/), a fork of KOReader's CREngine.
 
-Vertical runs use fallback fonts at their nominal size, without x-height matching. Reusing one font at each place in the fallback chain cut the paint CPU time of mixed-script vertical text by about a quarter. The font manager now keeps the two most recent matches at each place so that ruby text and body text can alternate sizes without another registry lookup.
+Vertical runs use fallback fonts at their nominal size, without x-height matching. Reusing one font at each place in the fallback chain cut the paint CPU time of mixed-script vertical text by about a quarter. The font manager now keeps the two most recent matches at each place so that ruby text and body text can alternate sizes without another registry lookup. When a run continues to the next fallback, the manager checks the last index against the current list and face name before scanning from the start. The list excludes duplicate names.
 
 **Code:** [extensions/vertical/](extensions/vertical/), `GetNominalFallbackFont` in [lvfntman.cpp](crengine/src/lvfntman.cpp), and the `Blaze:` comments in [lvrend.cpp](crengine/src/lvrend.cpp), [lvtextfm.cpp](crengine/src/lvtextfm.cpp), [lvfntman.cpp](crengine/src/lvfntman.cpp), [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp) and [lvdocview.cpp](crengine/src/lvdocview.cpp).
 

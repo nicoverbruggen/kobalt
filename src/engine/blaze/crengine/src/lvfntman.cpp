@@ -7755,6 +7755,7 @@ private:
     };
     struct NominalPair { NominalFallback current, previous; };
     std::vector<NominalPair> _nominalFallback;
+    int _lastFallbackIndex = 0;
 
     void clearInstanceFallbacks() {
         _instance_cache.forEachFont([](LVFontRef& font) {
@@ -7924,15 +7925,23 @@ public:
         // among _fallbackFontFaces. If it is not, return the first one.
         int idx = 0;
         if ( !forFaceName.empty() ) {
-            for ( int i=0; i < _fallbackFontFaces.length(); i++ ) {
-                if ( forFaceName == _fallbackFontFaces[i] ) {
-                    idx = i + 1;
-                    if ( idx >= _fallbackFontFaces.length() ) // forFaceName was last fallback font
-                        return LVFontRef();
-                    break;
+            // Blaze: The caller often asks for the face after the one we just returned.
+            // Entries are unique. Recheck the name even after a registry change.
+            if ( _lastFallbackIndex < _fallbackFontFaces.length()
+                    && forFaceName == _fallbackFontFaces[_lastFallbackIndex] )
+                idx = _lastFallbackIndex + 1;
+            else {
+                for ( int i=0; i < _fallbackFontFaces.length(); i++ ) {
+                    if ( forFaceName == _fallbackFontFaces[i] ) {
+                        idx = i + 1;
+                        break;
+                    }
                 }
             }
+            if ( idx >= _fallbackFontFaces.length() )
+                return LVFontRef();
         }
+        _lastFallbackIndex = idx;
         // We don't use/extend findFallback(), which was made to work
         // assuming the fallback font is a standalone regular font
         // without any bold/italic sibling.

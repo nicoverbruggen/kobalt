@@ -162,6 +162,10 @@ static void checkNominalFallback()
             "Vertical fallback retained a previous next face");
     fontMan->gc();
     check(32, 700, true, japanese, serif);
+    require(fontMan->SetFallbackFontFaces(serif + "|" + serif), "Cannot shorten the chain");
+    check(32, 700, true, japanese, serif);
+    require(fontMan->GetNominalFallbackFont(32, 700, true, serif).isNull(),
+            "A duplicate fallback created a loop");
     require(fontMan->SetFallbackFontFaces(original), "Cannot restore the fallback chain");
 }
 

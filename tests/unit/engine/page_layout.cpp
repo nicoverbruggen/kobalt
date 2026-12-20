@@ -833,6 +833,17 @@ void bodyTextKeepsTheReadingSize()
         kobalt::EngineDocument note(kobalt::test::readerFonts());
         open(note, first + "<div class='koboSpan footnote'>" + second + "</div>", css, on);
         require(note.image(0) == normal.image(0), "A KePub marker hid a footnote class");
+        for (const QByteArray classes :
+             { "body  EnDNoTe", "_idFootnote", "_idFootnotes", "été FOOTNOTE" }) {
+            kobalt::EngineDocument markedNote(kobalt::test::readerFonts());
+            open(markedNote, first + "<div class='" + classes + "'>" + second + "</div>", css, on);
+            require(markedNote.image(0) == normal.image(0), "Note text changed the body size");
+        }
+        for (const QByteArray classes : { "ordinary", "noteworthy", "footnoted" }) {
+            kobalt::EngineDocument prose(kobalt::test::readerFonts());
+            open(prose, first + "<div class='" + classes + "'>" + second + "</div>", css, on);
+            require(prose.image(0) == large.image(0), "A prose class excluded body text");
+        }
         kobalt::EngineDocument semantic(kobalt::test::readerFonts());
         open(semantic, first + "<div class='koboSpan' role='doc-footnote'>" + second + "</div>",
              css, on);

@@ -276,12 +276,25 @@ bool semanticNote(ldomNode *node)
 // identifies the complete note, even when it is just one paragraph.
 enum class NoteMarkup { None, Container, FootnoteParagraph, EndnoteParagraph };
 
-NoteMarkup noteMarkup(ldomNode *node, std::initializer_list<const char *> extraClasses = {})
+NoteMarkup noteMarkup(ldomNode *node, bool includeInDesign = false)
 {
     if (semanticNote(node))
         return NoteMarkup::Container;
     const auto &classes = publisherClasses(node);
     if (classes.empty())
+        return NoteMarkup::None;
+    // All supported note classes contain "note". Skip tokenization only
+    // when the entire class list is ASCII and cannot contain that word.
+    bool possible = false;
+    for (int i = 0; i < classes.length(); ++i) {
+        if (classes[i] >= 128
+            || (i >= 3 && (classes[i] | 32) == 'e' && (classes[i - 1] | 32) == 't'
+                && (classes[i - 2] | 32) == 'o' && (classes[i - 3] | 32) == 'n')) {
+            possible = true;
+            break;
+        }
+    }
+    if (!possible)
         return NoteMarkup::None;
     // Split once: the body size measurement asks this of every element.
     static const QRegularExpression space(QStringLiteral("\\s+"));
@@ -293,9 +306,8 @@ NoteMarkup noteMarkup(ldomNode *node, std::initializer_list<const char *> extraC
         return node->isNodeName("p") ? NoteMarkup::FootnoteParagraph : NoteMarkup::Container;
     if (has("endnote"))
         return node->isNodeName("p") ? NoteMarkup::EndnoteParagraph : NoteMarkup::Container;
-    for (const auto *value : extraClasses)
-        if (has(value))
-            return NoteMarkup::Container;
+    if (includeInDesign && (has("_idFootnote") || has("_idFootnotes")))
+        return NoteMarkup::Container;
     return NoteMarkup::None;
 }
 
@@ -829,8 +841,7 @@ bool noteContent(ldomNode *node, unsigned short pageNote)
     if (!node->hasAttribute(pageNote) && !node->hasAttribute(attr_type)
         && !node->hasAttribute(attr_role) && !node->hasAttribute(attr_class))
         return false;
-    return !attributeOf(node, "data-kobalt-page-note").empty()
-            || noteMarkup(node, { "_idFootnote", "_idFootnotes" }) != NoteMarkup::None;
+    return !node->getAttributeValue(pageNote).empty() || noteMarkup(node, true) != NoteMarkup::None;
 }
 
 EngineDocument::PageNoteLayout EngineDocument::pageNoteLayout()

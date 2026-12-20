@@ -174,14 +174,31 @@ int main(int argc, char **argv)
           "A committed move advances the stock baseline");
     check(home.save(3, 17, false) && home.observed() == earlier,
           "An unmapped page keeps the last exported position and timestamp");
-    check(home.canResume("default") && !home.canResume("guest"),
+    check(home.checkResume("default").valid && !home.checkResume("default").moved
+                  && !home.checkResume("guest").valid,
           "Resume a live book only in the same profile");
     check(q.exec("UPDATE books_settings SET position='new stock passage', position_ts=8, cpage=1"),
           "Simulate PBReader moving backward after the last export");
-    check(!home.canResume("default") && !home.save(12, 17, false, "old Kobalt passage"),
-          "Respect concurrent stock progress");
+    const auto backward = home.checkResume("default");
+    check(backward.valid && backward.moved && backward.moved->observed().modified == 8
+                  && backward.moved->observed().location == "new stock passage",
+          "Offer an exact move even with an older timestamp");
+    check(!home.save(12, 17, false, "old Kobalt passage"), "Respect concurrent stock progress");
     check(home.observed() == earlier && !home.save(13, 17, false, "another stale passage"),
           "A refused export must not acknowledge the external edit");
+    check(backward.moved->checkResume("default").valid
+                  && !backward.moved->checkResume("default").moved,
+          "The imported row can resume unchanged");
+    check(q.exec("UPDATE books_settings SET position='later',position_ts=42"), "Move forward");
+    const auto forward = backward.moved->checkResume("default");
+    check(forward.valid && forward.moved && forward.moved->observed().location == "later"
+                  && !backward.moved->save(3, 17, false),
+          "Protect an edit during import");
+    check(q.exec("UPDATE books_settings SET position=NULL") && !home.checkResume("default").valid,
+          "An erased native position requires a fresh inspection");
+    check(q.exec("UPDATE books_settings SET position='new stock passage',position_ts=8")
+                  && backward.moved->save(1, 17, false),
+          "After import the next checkpoint uses the new baseline");
     HomeProgress guest(path, book, "guest");
     check(guest.capture() && guest.save(0, 9, false), "Create settings for an existing profile");
     check(guest.save(1, 9, false, "guest passage"), "Update a row inserted by this opening");
@@ -189,8 +206,8 @@ int main(int argc, char **argv)
                   && q.next() && q.value(0).toInt() == 1,
           "Keep the other profile intact");
     q.finish();
-    check(guest.canResume("guest") && QFile::rename(book, book + ".old")
-                  && QFile::copy(argv[1], book) && !guest.canResume("guest")
+    check(guest.checkResume("guest").valid && QFile::rename(book, book + ".old")
+                  && QFile::copy(argv[1], book) && !guest.checkResume("guest").valid
                   && !guest.save(2, 9, false, "stale"),
           "A replaced book requires a fresh inspection even with the same path and size");
     checkHistory(db, path, directory.path(), QString::fromLocal8Bit(argv[1]));

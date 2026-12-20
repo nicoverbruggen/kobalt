@@ -48,6 +48,12 @@ void DesktopTests::liveBackgroundCheckpoints()
     connect(&controller, &ReaderLifecycleController::opened, &controller,
             [&] { controller.window()->show(); });
     QSignalSpy opened(&controller, &ReaderLifecycleController::opened);
+    const PositionCodec codec{ [](const Engine &, const QString &value, QString *) {
+                                  return value == "unmapped" ? QString{} : value;
+                              },
+                               [](const Engine &, QString *) { return QString{}; },
+                               [](const QString &) { return QString{}; } };
+    controller.setHostProgress(codec, { "profile/book", {}, 0, 1, true });
     controller.open(book, QSize(600, 800));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     auto *reader = controller.window();
@@ -68,6 +74,33 @@ void DesktopTests::liveBackgroundCheckpoints()
         QCOMPARE(controller.window(), reader);
         QVERIFY(controller.reading());
     }
+    const auto position = [&] {
+        return reader->automation().inspect().value("position").toString();
+    };
+    const auto first = position();
+    QVERIFY(!first.isEmpty());
+    reader->pageButton(1);
+    QTRY_VERIFY(reader->readyForPresentation() && position() != first);
+    const auto second = position();
+    int result = 0;
+    const auto resume = [&](const QString &target, int timestamp) {
+        result = 0;
+        reader->resumeHostProgress(
+                { "profile/book", target, timestamp, 1, true }, [] { return true; },
+                [&](bool exact) { result = exact ? 1 : -1; });
+    };
+    resume(first, 1);
+    QTRY_COMPARE(result, 1);
+    QCOMPARE(position(), first);
+    QTRY_COMPARE(baseline().location, first);
+    resume(second, 5);
+    QTRY_COMPARE(result, 1);
+    QCOMPARE(position(), second);
+    QTRY_COMPARE(baseline().location, second);
+    resume("unmapped", 6);
+    QTRY_COMPARE(result, -1);
+    QCOMPARE(position(), second);
+    QCOMPARE(baseline().location, second);
     QCOMPARE(opened.count(), 1);
     reader->close();
     QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);

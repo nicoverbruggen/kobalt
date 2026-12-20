@@ -13,6 +13,7 @@ class ReaderSession;
 class ReaderRefreshPage;
 class ReaderOrientation;
 class ReadingBook;
+struct ReadingProgress;
 struct ReaderDisplay;
 struct ReaderHardware;
 struct ReaderHostServices;
@@ -89,6 +90,11 @@ public:
     // save succeeded and any firmware publication has been queued.
     std::function<void()> returnHome;
     virtual void checkpointForBackground(std::function<void(bool)> done) = 0;
+
+    // A host can resume an external edit in the live session. Discard a
+    // superseded request without acknowledging its database snapshot.
+    virtual void resumeHostProgress(const ReadingProgress &, std::function<bool()> current,
+                                    std::function<void(bool)> done) = 0;
 
     // Prepare for standby. A static reason means the host should try again.
     virtual const char *prepareForStandby() { return nullptr; }

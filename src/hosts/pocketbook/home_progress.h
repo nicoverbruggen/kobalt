@@ -3,6 +3,7 @@
 #include "reading/reading_progress.h"
 #include "library/library_store.h"
 #include "publication/zip_directory.h"
+#include <memory>
 #include <QString>
 #include <QVariantList>
 
@@ -16,7 +17,15 @@ public:
     static bool supportsFileName(const QString &name);
     HomeProgress(QString database, QString book, QString profile);
     bool capture();
-    bool canResume(const QString &currentProfile) const;
+
+    // A changed passage is provisional until the engine accepts it exactly.
+    struct Resume
+    {
+        bool valid = false;
+        std::shared_ptr<HomeProgress> moved;
+    };
+
+    Resume checkResume(const QString &currentProfile) const;
     library::Store::RecentSource recentSource(const QString &directory, const QString &internal,
                                               const QString &card) const;
     ReadingProgress observed() const;

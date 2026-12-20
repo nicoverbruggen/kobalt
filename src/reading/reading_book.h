@@ -176,6 +176,7 @@ public:
 
     ReadingProgress candidate() const { return reconciliation.candidate(); }
 
+    void acceptHostProgress(const ReadingProgress &row);
     void acknowledge(const ReadingProgress &shown, bool moved, bool importFailed = false);
     void markNativeReading();
     NativeSaveResult writeNative(const QString &location, const QString &mappingError,

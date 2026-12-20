@@ -452,26 +452,50 @@ public:
         // Check behind all earlier Home writes. A later launch, Home, or
         // retirement invalidates this decision even for the same path.
         ++pendingWrites;
-        writes.post([snapshot = homeProgress,
-                     profile = currentProfile()] { return snapshot->canResume(profile); },
-                    [this, request](bool unchanged) {
-                        qt::invoke(
-                                this,
-                                [this, request, unchanged] {
-                                    writeFinished();
-                                    if (closing || request != launch || !controller.reading()
-                                        || controller.window()->exitPending())
-                                        return;
-                                    if (!unchanged) {
-                                        replaceBook(opened);
-                                        return;
-                                    }
-                                    diagnostic("pocketbook-resumed");
-                                    platform::requestRefresh(this,
-                                                             platform::RefreshIntent::CleanPage);
-                                },
-                                Qt::QueuedConnection);
-                    });
+        auto result = std::make_shared<HomeProgress::Resume>();
+        writes.post(
+                [snapshot = homeProgress, profile = currentProfile(), result] {
+                    *result = snapshot->checkResume(profile);
+                    return result->valid;
+                },
+                [this, request, result](bool valid) {
+                    qt::invoke(
+                            this,
+                            [this, request, valid, candidate = result->moved] {
+                                writeFinished();
+                                if (!resumeCurrent(request))
+                                    return;
+                                if (!valid)
+                                    replaceBook(opened);
+                                else if (!candidate)
+                                    finishResume();
+                                else
+                                    controller.window()->resumeHostProgress(
+                                            candidate->observed(),
+                                            [this, request] { return resumeCurrent(request); },
+                                            [this, candidate](bool exact) {
+                                                if (!exact) {
+                                                    replaceBook(opened);
+                                                    return;
+                                                }
+                                                homeProgress = candidate;
+                                                finishResume();
+                                            });
+                            },
+                            Qt::QueuedConnection);
+                });
+    }
+
+    bool resumeCurrent(quint64 request) const
+    {
+        return !closing && request == launch && controller.reading()
+                && !controller.window()->exitPending();
+    }
+
+    void finishResume()
+    {
+        diagnostic("pocketbook-resumed");
+        platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
     }
 
     void openBook(const QString &path, const QString &position = {},

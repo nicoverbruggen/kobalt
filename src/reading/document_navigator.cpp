@@ -158,9 +158,11 @@ bool ReaderSession::DocumentNavigator::importPosition(const QString &location, b
         EngineJob activity;
         diagnostic("native-import-start");
         QString error;
-        if (native)
-            engine->goToPlatform(positions, location, &error);
-        else if (!engine->goTo(location))
+        if (native) {
+            // A codec can reject a passage without supplying an error message.
+            if (!engine->goToPlatform(positions, location, &error) && error.isEmpty())
+                error = strings::get("error.could_not_find_that_passage");
+        } else if (!engine->goTo(location))
             error = strings::get("kosync.position_error");
         auto result = capture(*engine, positions, true, markup, markupGeneration, printed);
         diagnostic("native-import-end", { { "failed", !error.isEmpty() } });

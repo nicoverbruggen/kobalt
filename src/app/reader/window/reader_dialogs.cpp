@@ -583,6 +583,34 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
     showReloadStep();
 }
 
+void Reader::resumeHostProgress(const ReadingProgress &row, std::function<bool()> current,
+                                std::function<void(bool)> done)
+{
+    if (!row.valid || row.location.isEmpty() || row.book != book->candidate().book
+        || importingProgress || syncDialog || closing() || savingExit()
+        || book->deviceTransition()) {
+        done(false);
+        return;
+    }
+    const auto imported = [this, owner = BookGuard(this), current, row,
+                           done](const QString &error) {
+        if (!owner)
+            return;
+        importingProgress = false;
+        if (!current())
+            return;
+        if (error.isEmpty()) {
+            book->acceptHostProgress(row);
+            sleepSave->invalidateNativePosition();
+            hostLifecycle->queueCheckpoint();
+        }
+        done(error.isEmpty());
+    };
+    importingProgress = session->goToNative(row.location, imported);
+    if (!importingProgress)
+        done(false);
+}
+
 void Reader::showProgressDebug()
 {
     if (!services.diagnostics.simulateProgress)

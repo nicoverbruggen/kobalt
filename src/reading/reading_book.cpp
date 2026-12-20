@@ -510,6 +510,12 @@ void ReadingBook::pollProgress()
         baseline = reconciliation.baseline();
 }
 
+void ReadingBook::acceptHostProgress(const ReadingProgress &row)
+{
+    reconciliation.reset(row);
+    acknowledge(row, true);
+}
+
 void ReadingBook::acknowledge(const ReadingProgress &shown, bool moved, bool importFailed)
 {
     unresolvedNativeImport = importFailed;

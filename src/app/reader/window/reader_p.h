@@ -412,6 +412,8 @@ public:
     void preparePresentation(std::function<void(bool)> finished) override;
     void checkpoint() override;
     void checkpointForBackground(std::function<void(bool)> done) override;
+    void resumeHostProgress(const ReadingProgress &, std::function<bool()> current,
+                            std::function<void(bool)> done) override;
     const char *prepareForStandby() override;
     bool pendingStorageSave() const override;
 

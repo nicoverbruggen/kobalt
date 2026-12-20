@@ -92,15 +92,27 @@ bool HomeProgress::sameFile() const
     return source.open(QIODevice::ReadOnly) && zip::identity(source, current) && current == file;
 }
 
-bool HomeProgress::canResume(const QString &currentProfile) const
+HomeProgress::Resume HomeProgress::checkResume(const QString &currentProfile) const
 {
     mainthread::blocking("PocketBook resume check");
     if (profile != currentProfile || !sameFile())
-        return false;
+        return {};
     if (!supportsFileName(QFileInfo(book).fileName()))
-        return true;
+        return { true, {} };
     Connection connection(database, false);
-    return connection.db.isOpen() && read(connection.db, book, profile) == baseline;
+    if (!connection.db.isOpen())
+        return {};
+    const auto row = read(connection.db, book, profile);
+    if (row == baseline)
+        return { true, {} };
+    // A rescan, finish or reset needs the normal opening rules. Never infer
+    // a passage from a firmware page number or the direction of a timestamp.
+    if (row.isEmpty() || baseline.isEmpty() || row[0] != baseline[0] || row[1] != baseline[1]
+        || row[7].toBool() || row[3].toString().isEmpty() || row[3] == baseline[3])
+        return {};
+    auto moved = std::make_shared<HomeProgress>(*this);
+    moved->baseline = row;
+    return { true, moved };
 }
 
 ReadingProgress HomeProgress::observed() const

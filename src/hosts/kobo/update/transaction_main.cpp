@@ -29,7 +29,8 @@ int main(int argc, char **argv)
         return 1;
     if (op != Operation::Update && (op == Operation::Accept) != (args.size() == 4))
         return 1;
-    const auto result = transact(args[2], op, args.value(3));
+    const auto channel = hasTrialApi() ? kobalt::UpdateChannel::Trial : kobalt::UpdateChannel::Beta;
+    const auto result = transact(args[2], op, args.value(3), {}, {}, channel);
     switch (result.state) {
     case State::StorageFailed:
         std::fputs("Storage check failed\n", stderr);

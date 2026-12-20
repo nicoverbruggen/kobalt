@@ -1230,6 +1230,8 @@ lString32 Utf8ToUnicode( const lString8 & str );
 lString32 Utf8ToUnicode( const char * s );
 /// converts utf-8 string fragment to wide unicode string
 lString32 Utf8ToUnicode( const char * s, int sz );
+// Blaze: decode a bounded text node without reading past the stored bytes.
+lString32 decodeStoredText(const char *text, int size);
 /// converts utf-8 string fragment to wide unicode string
 void Utf8ToUnicode(const lUInt8 * src,  int &srclen, lChar32 * dst, int &dstlen);
 /// decodes path like "file%20name" to "file name"

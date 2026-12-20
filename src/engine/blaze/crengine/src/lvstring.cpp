@@ -1761,9 +1761,11 @@ lString8::lString8(const value_type * str, size_type count)
     }
     else
     {
-        size_type len = _lStr_nlen(str, count);
+        // Stored text is a bounded byte span. Find its first zero once.
+        const size_type len = strnlen(str, count);
         alloc(len);
-        _lStr_ncpy( pchunk->buf8, str, len );
+        memcpy(pchunk->buf8, str, len);
+        pchunk->buf8[len] = 0;
         pchunk->len = len;
     }
 }
@@ -3214,6 +3216,60 @@ lString32 Utf8ToUnicode( const char * s, int sz ) {
     return dst;
 }
 
+
+lString32 decodeStoredText(const char *s, int size)
+{
+    if (!s || size <= 0) return lString32::empty_str;
+    if (size <= 32) {
+        // Short runs often contain only a few multi-byte characters.
+        // Count them directly without allocating a temporary string.
+        char text[33];
+        memcpy(text, s, size);
+        text[size] = 0;
+        return Utf8ToUnicode(text);
+    }
+    if (size > 4096) return Utf8ToUnicode(lString8(s, size));
+    // A code point consumes at least one byte. Bound excess capacity
+    // and leave very large strings to the exact-size decoder.
+    lString32 out;
+    out.append(size, (lChar32)0);
+    lChar32 *dst = out.modify();
+    int n = 0;
+    for (int i = 0; i < size; ) {
+        while (i + 8 <= size) {
+            lUInt64 bytes;
+            memcpy(&bytes, s + i, 8);
+            // High bits identify non-ASCII bytes. Subtracting one also
+            // sets a high bit for a zero byte, which stops this decoder.
+            if ((bytes | (bytes - 0x0101010101010101ULL)) & 0x8080808080808080ULL)
+                break;
+            for (int j = 0; j < 8; ++j)
+                dst[n + j] = (unsigned char)s[i + j];
+            i += 8;
+            n += 8;
+        }
+        if (i == size || !s[i]) break;
+        unsigned char c = s[i];
+        if (c < 128) {
+            dst[n++] = c;
+            ++i;
+            continue;
+        }
+        // Keep the original decoder's handling of invalid lead bytes.
+        // Stop at a truncated sequence or embedded zero before decoding it.
+        const int width = c < 0xc0 || c >= 0xf8 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+        if (i + width > size || (width > 1 && !s[i + 1])
+                || (width > 2 && !s[i + 2]) || (width > 3 && !s[i + 3]))
+            break;
+        DecodeUtf8(s + i, dst + n, 1);
+        i += width;
+        ++n;
+    }
+    if (!n) return lString32::empty_str;
+    out.limit(n);
+    out.pack();
+    return out;
+}
 
 lString8 UnicodeToUtf8(const lChar32 * s, int count)
 {
@@ -5989,4 +6045,3 @@ lUInt64 GetCurrentTimeMillis() {
  #endif
 #endif
 }
-

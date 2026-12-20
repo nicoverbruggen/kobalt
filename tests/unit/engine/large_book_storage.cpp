@@ -129,9 +129,30 @@ bool writeStoredEpub(const QString &path, const test::BookFiles &files)
 // records in memory. When CREngine has to drop some to stay under its limit,
 // every lookup from the document root reads them back from the parsed-book
 // cache, and CREngine marks that cache stale, so idle time saves it again.
+static void checkStoredText()
+{
+    // Match the original byte-string conversion, including a zero inside
+    // a sequence, incomplete trailing bytes and the short-string boundary.
+    for (int n : { 0, 1, 7, 8, 29, 31, 32, 33, 127, 4095, 4096, 4097 }) {
+        for (const auto &tail : { QByteArray("abc"), QByteArray("é語💡"), QByteArray("a\0b", 3),
+                                  QByteArray("\xf0\x9f\x92", 3), QByteArray("\xe2\0x", 3),
+                                  QByteArray("\x80\xff", 2) }) {
+            auto bytes = QByteArray(n, 'a') + tail;
+            const int size = bytes.size();
+            bytes.append("ignored");
+            const auto expected = Utf8ToUnicode(lString8(bytes.constData(), size));
+            const auto actual = decodeStoredText(bytes.constData(), size);
+            require(actual == expected && actual.length() == expected.length()
+                            && actual.c_str()[actual.length()] == 0,
+                    "Stored UTF-8 conversion changed the text or read beyond its end");
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkStoredText();
     // A device with more than 400 MiB gets 4 times CREngine's own limit, a
     // smaller one 2 times.
     require(unpackedStorageFactor(448932) == 4, "A Kobo Clara BW must get factor 4");

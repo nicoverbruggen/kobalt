@@ -246,6 +246,16 @@ The document keeps the break decisions of recent paragraphs, keyed by text, lang
 
 **Upstream:** present upstream.
 
+### Read stored text without a temporary string
+
+**Summary:** Blaze decodes a text node directly from its storage chunk.
+
+The storage manager checks the item type and byte span before decoding. Short strings fit in a stack buffer. On longer runs, the decoder widens eight ASCII bytes together and uses the existing UTF-8 conversion for other characters. It stops at a zero byte or an incomplete sequence. Above 4,096 bytes it uses the original exact-size conversion. Callers that need the bytes still get a separate string.
+
+**Code:** `getTextItem` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp) and `decodeStoredText` in [lvstring.cpp](crengine/src/lvstring.cpp).
+
+**Upstream:** not compared.
+
 ### Copy a plain paragraph in batches
 
 **Summary:** Blaze fills the source indices and wrap flags of a single Latin text fragment in separate loops.

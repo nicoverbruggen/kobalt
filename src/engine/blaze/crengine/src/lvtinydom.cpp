@@ -2686,7 +2686,7 @@ struct TextDataStorageItem : public DataStorageItemHeader {
     /// utf8 text, w/o zero
     lChar8 text[2]; // utf8 text follows here, w/o zero byte at end
     /// return text
-    inline lString32 getText() { return Utf8ToUnicode( text, length ); }
+    inline lString32 getText() { return decodeStoredText(text, length); }
     inline lString8 getText8() { return lString8( text, length ); }
 };
 
@@ -3688,6 +3688,22 @@ void ldomDataStorageManager::freeNode( lUInt32 addr )
     chunk->freeNode(addr&0xFFFF);
 }
 
+// A caller must finish reading the item before another chunk lookup.
+TextDataStorageItem * ldomDataStorageManager::getTextItem( lUInt32 addr )
+{
+    auto *chunk = getChunk(addr);
+    const unsigned offset = (addr & 0xFFFF) << 4;
+    if (!chunk->_buf || offset >= chunk->_bufpos ||
+        chunk->_bufpos - offset < sizeof(TextDataStorageItem))
+        return NULL;
+    auto *item = reinterpret_cast<TextDataStorageItem *>(chunk->_buf + offset);
+    const unsigned span = item->sizeDiv16 << 4;
+    // addText() includes the first two bytes in sizeof(TextDataStorageItem).
+    if (item->type != LXML_TEXT_NODE || span > chunk->_bufpos - offset ||
+        sizeof(TextDataStorageItem) - 2 + item->length > span)
+        return NULL;
+    return item;
+}
 
 lString8 ldomDataStorageManager::getText( lUInt32 address )
 {
@@ -21482,7 +21498,10 @@ lString32 ldomNode::getText( lChar32 blockDelimiter, int maxSize ) const
         break;
 #if BUILD_LITE!=1
     case NT_PTEXT:
-        return Utf8ToUnicode(getDocument()->_textStorage.getText( _data._ptext_addr ));
+    {
+        auto *item = getDocument()->_textStorage.getTextItem(_data._ptext_addr);
+        return item ? item->getText() : lString32::empty_str;
+    }
 #endif
     case NT_TEXT:
         return _data._text_ptr->getText32();

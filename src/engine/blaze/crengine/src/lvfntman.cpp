@@ -1823,7 +1823,7 @@ protected:
     blaze::WordCache _word_cache;
     // Blaze: keep the character flags above the shaping bits in the same word.
     enum { KW_BIT_GLYPH = 1, KW_BIT_ADVANCE = 2, KW_FLAGS_SHIFT = 8 };
-    enum { KW_MAX_LEN = 48, KW_EXTENDED = 0x250, KW_PUNCT = KW_EXTENDED + 0x100,
+    enum { KW_EXTENDED = 0x250, KW_PUNCT = KW_EXTENDED + 0x100,
            KW_CHARS = KW_PUNCT + 0x203B - 0x2010 };
     bool _koblaze_build_failed = false;
     unsigned int _koblaze_built_words = 0;
@@ -2114,7 +2114,7 @@ public:
     void koblazeShapeRun( bool usable );
     void koblazeClearWords();
     void koblazeShapeWord( const lChar32 * text, int count, const lChar32 * more = NULL, int more_count = 0 );
-    unsigned int koblazeWord( const lChar32 * text, int len, unsigned int hash );
+    int * koblazeWord( const lChar32 * text, int len, unsigned int hash );
     bool koblazeBuildWord( const lChar32 * text, int len, int * word );
     void koblazeFillWord( const lChar32 * text, int len, int * word );
     int koblazeWordKern( const lChar32 * left_text, int left_len, int left, const lChar32 * right_text,

@@ -260,12 +260,13 @@ void checkCachedWordFlags()
     require(fontMan->SetFallbackFontFaces(lString8("IBM Plex Mono")), "Cannot set fallback");
     auto font = fontMan->GetFont(32, 400, false, css_ff_serif, lString8("Noto Serif"));
     require(!font.isNull(), "Cannot find word width font");
-    const lChar32 run[] = U"read-it next/word office\u00a0desk—again";
+    const lChar32 run[] = U"read-it next/word  next/word next/word office\u00a0desk—again";
     constexpr int length = sizeof(run) / sizeof(*run) - 1;
     lUInt16 widths[length]{}, expected[length]{};
     lUInt8 flags[length]{}, reference[length]{};
+    int spacing = 0;
     const auto measure = [&](int limit, lUInt16 *out, lUInt8 *bits) {
-        return font->measureText(run, length, out, bits, limit, U'?', nullptr, 0, false,
+        return font->measureText(run, length, out, bits, limit, U'?', nullptr, spacing, false,
                                  LFNT_HINT_DIRECTION_KNOWN);
     };
     const bool saved = koblazeWordWidths();
@@ -275,12 +276,24 @@ void checkCachedWordFlags()
     // Exercise cache hits after the initial comparisons with HarfBuzz.
     for (int i = 0; i < 210; ++i)
         measure(4096, widths, flags);
-    for (int fit : { 7, 10, length }) {
+    for (int fit : { 7, 10, 22, 32, length }) {
         std::fill_n(flags, length, 0xff);
         require(measure(expected[fit - 1], widths, flags) == fit
                         && std::equal(expected, expected + fit, widths)
                         && std::equal(reference, reference + fit, flags),
                 "Cached word widths, flags or cutoff changed");
+    }
+    // A word first cached between two spaces must still measure normally
+    // when the next run adds letter spacing, then switches back to pixels.
+    for (int extra : { 3, 0 }) {
+        spacing = extra;
+        koblazeSetWordWidths(false);
+        require(measure(4096, expected, reference) == length, "Incomplete letter spacing fixture");
+        koblazeSetWordWidths(true);
+        require(measure(4096, widths, flags) == length
+                        && std::equal(expected, expected + length, widths)
+                        && std::equal(reference, reference + length, flags),
+                "Changing letter spacing changed cached word widths or flags");
     }
     koblazeSetWordWidths(saved);
     font.Clear();
@@ -315,7 +328,8 @@ void checkWordCache()
     const auto collision = cache.findOrAdd(U"pen", 3, 42);
     require(first.inserted && collision.inserted && first.offset != collision.offset,
             "Different words with the same hash must have separate records");
-    cache.record(first.offset)[blaze::word::KW_LAST_ADVANCE] = 17;
+    auto *original = cache.record(first.offset);
+    original[blaze::word::KW_LAST_ADVANCE] = 17;
 
     // Grow past the initial table's load limit, then revisit both collided words.
     for (unsigned int i = 0; i < 2100; ++i) {
@@ -327,7 +341,10 @@ void checkWordCache()
         require(!cache.findOrAdd(&letter, 1, i).inserted,
                 "Growing the table lost the word that triggered the rehash");
     }
+    require(cache.lookup(U"ink", 3, 42) == original,
+            "Growing the cache invalidated a word in the current run");
     cache.selectLanguage(turkish);
+    require(!cache.lookup(U"ink", 3, 42), "A new language reused the previous language's word");
     const auto other = cache.findOrAdd(U"ink", 3, 42);
     require(other.inserted, "A new language must shape the word for itself");
     cache.record(other.offset)[blaze::word::KW_LAST_ADVANCE] = 23;
@@ -339,10 +356,17 @@ void checkWordCache()
                     && cache.record(ink.offset)[blaze::word::KW_LAST_ADVANCE] == 17,
             "Changing language and growing the table must preserve earlier word metrics");
 
+    require(cache.lookup(U"pen", 3, 42) == cache.record(pen.offset)
+                    && cache.lookup(U"ink", 3, 42) == cache.record(ink.offset)
+                    && !cache.lookup(U"tip", 3, 42) && !cache.lookup(U"ink", 2, 42),
+            "An exact word lookup must compare the length and every character");
+
     cache.glyphs().char_glyph.resize(4096);
+    cache.glyphs().ascii_kern.resize(94 * 94);
     cache.glyphs().pair_kern.reserve(4096);
     cache.clear();
-    require(cache.glyphs().char_glyph.capacity() == 0
+    require(!cache.lookup(U"ink", 3, 42), "A cleared word cache returned a hit");
+    require(cache.glyphs().char_glyph.capacity() == 0 && cache.glyphs().ascii_kern.capacity() == 0
                     && cache.glyphs().pair_kern.bucket_count()
                             == blaze::WordCache::Glyphs{}.pair_kern.bucket_count(),
             "Clearing a face retained its glyph storage");

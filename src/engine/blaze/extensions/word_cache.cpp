@@ -2,6 +2,7 @@
 #include "crsetup.h"
 #if USE_FREETYPE == 1 && USE_HARFBUZZ == 1
 #include "word_cache.h"
+#include <cassert>
 #include <utility>
 
 namespace blaze {
@@ -38,24 +39,22 @@ void WordCache::selectLanguage(hb_language_t language)
 WordCache::Lookup WordCache::findOrAdd(const lChar32 * text, int len, unsigned int hash)
 {
     using namespace word;
+    assert(len > 0 && len <= KW_MAX_LEN);
     if ( active.table.empty() )
         active.table.assign(4096, 0);
-    unsigned int mask = (unsigned int)active.table.size() - 1;
-    unsigned int slot = hash & mask;
-    for ( ; active.table[slot]; slot = (slot + 1) & mask ) {
-        const int * word = &active.words[active.table[slot] - 1];
-        if ( word[KW_HASH] != (int)hash || word[KW_LEN] != len )
-            continue;
-        int k = 0;
-        while ( k < len && word[KW_TEXT + 4 * k] == (int)text[k] )
-            k++;
-        if ( k == len )
-            return { active.table[slot] - 1, false };
-    }
+    const unsigned int slot = slotFor(text, len, hash);
+    if ( active.table[slot] )
+        return { active.table[slot] - 1, false };
     // A new word.
-    const unsigned int offset = (unsigned int)active.words.size();
-    active.words.resize(offset + KW_TEXT + 4 * len, 0);
-    int * word = &active.words[offset];
+    const unsigned int needed = KW_TEXT + 4 * len;
+    const unsigned int used = active.next % blockSize;
+    if ( used && needed > blockSize - used )
+        active.next += blockSize - used;
+    if ( active.next % blockSize == 0 )
+        active.blocks.emplace_back(std::unique_ptr<int[]>(new int[blockSize]()));
+    const unsigned int offset = active.next;
+    active.next += needed;
+    int * word = record(offset);
     word[KW_HASH] = (int)hash;
     word[KW_LEN] = len;
     word[KW_KERN_AFTER] = KW_UNKNOWN;
@@ -66,11 +65,11 @@ WordCache::Lookup WordCache::findOrAdd(const lChar32 * text, int len, unsigned i
     active.count++;
     if ( active.count * 2 > active.table.size() ) {
         std::vector<unsigned int> table(active.table.size() * 2, 0);
-        mask = (unsigned int)table.size() - 1;
+        const unsigned int mask = (unsigned int)table.size() - 1;
         for ( size_t old = 0; old < active.table.size(); old++ ) {
             if ( !active.table[old] )
                 continue;
-            unsigned int to = (unsigned int)active.words[active.table[old] - 1 + KW_HASH] & mask;
+            unsigned int to = (unsigned int)record(active.table[old] - 1)[KW_HASH] & mask;
             while ( table[to] )
                 to = (to + 1) & mask;
             table[to] = active.table[old];

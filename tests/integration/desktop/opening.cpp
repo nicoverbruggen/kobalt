@@ -101,6 +101,14 @@ void DesktopTests::liveBackgroundCheckpoints()
     QTRY_COMPARE(result, -1);
     QCOMPARE(position(), second);
     QCOMPARE(baseline().location, second);
+
+    // Android Back can cancel an Open With switch during the first save.
+    reader->close();
+    QVERIFY(reader->exitPending());
+    reader->cancelSwitchExit();
+    QTRY_VERIFY(!reader->exitPending() && !reader->pendingStorageSave());
+    QVERIFY(controller.reading() && controller.window() == reader && reader->isEnabled());
+    QCOMPARE(position(), second);
     QCOMPARE(opened.count(), 1);
     reader->close();
     QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);

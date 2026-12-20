@@ -56,6 +56,10 @@ public:
                   std::move(fonts), std::move(placeholder),
                   [this] {
                       auto services = android::readerHostServices();
+                      services.lifecycle.exitCancelled = [this] {
+                          replacementPath.clear();
+                          syncPageButtons();
+                      };
                       services.integrations.annotationExporter = [this](QWidget *reader) {
                           return reader::pickerAnnotationExporter(reader, this,
                                                                   android::writeAnnotationExport);
@@ -319,6 +323,11 @@ public:
             // A recent-book switch can keep the reader's insets and captured
             // frame. Restore the Library only on exit, cancellation or failure.
             const auto recent = controller.takeRecentBook(store);
+            if (!replacementPath.isEmpty()) {
+                openBook(std::exchange(replacementPath, {}), {},
+                         shell::StartScreen::Origin::HeldFrame);
+                return;
+            }
             if (!recent.isEmpty() && store.index().books.contains(recent)) {
                 openLibraryBook(recent);
                 return;
@@ -352,6 +361,8 @@ private:
     QString openedKey, openedPath;
     // The latest requested file may still be waiting for the loader to paint.
     QString openingPath;
+    // Open With waits for an interactive save before replacing the reader.
+    QString replacementPath;
     shell::WidgetCanvas *canvas;
     shell::SurfaceHandoff surfaceHandoff{ *this };
     android::CanvasRefresh *libraryRefresh = nullptr;
@@ -501,8 +512,16 @@ private:
             abandonCopy();
             return;
         }
-        if (controller.reading() && controller.path() == path)
+        if (controller.reading() && controller.path() == path) {
+            cancelReplacement();
             return;
+        }
+        if (controller.reading() && !start->openingCanvas() && selection.key.isEmpty()) {
+            android::setPageButtonsAvailable(false);
+            replacementPath = path;
+            controller.window()->close();
+            return;
+        }
         QString key = selection.key;
         const bool openingPrepared = !key.isEmpty();
         if (!openingPrepared) {
@@ -596,6 +615,16 @@ private:
         return QWidget::eventFilter(object, event);
     }
 
+    bool cancelReplacement()
+    {
+        if (replacementPath.isEmpty())
+            return false;
+        replacementPath.clear();
+        if (controller.reading())
+            controller.window()->cancelSwitchExit();
+        return true;
+    }
+
     void closeEvent(QCloseEvent *event) override
     {
         // Qt closes top-level windows while quitting. Accept that request
@@ -607,7 +636,7 @@ private:
         event->ignore();
         if (closing)
             return;
-        if (start->dismissModal())
+        if (cancelReplacement() || start->dismissModal())
             return;
         if (controller.reading() && !start->openingCanvas()) {
             android::setPageButtonsAvailable(false);

@@ -128,6 +128,9 @@ public:
     // An interactive exit may still be saving before the host gets the book back.
     virtual bool exitPending() const { return false; }
 
+    // Back can withdraw a replacement while the current reader still owns its save.
+    virtual void cancelSwitchExit() = 0;
+
     // Whether a close now would hand the book back at once, so a host can
     // build a new window for it. False while a save or an exit is under way.
     virtual bool canReload() const { return false; }

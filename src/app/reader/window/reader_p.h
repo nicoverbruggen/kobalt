@@ -1041,6 +1041,12 @@ private:
 
     bool exitPending() const override { return hostLifecycle->exitPending(); }
 
+    void cancelSwitchExit() override
+    {
+        if (exitPending() && !hostLifecycle->hostOwnsClose())
+            hostLifecycle->cancelExit();
+    }
+
     bool savingExit() const { return hostLifecycle->savingExit(); }
 
     BookLifecycleController::ExitUi exitUi() const override;

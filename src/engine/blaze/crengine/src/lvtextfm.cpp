@@ -14,6 +14,7 @@
 #include "crsetup.h"
 
 #include <algorithm>
+#include <type_traits>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -221,15 +222,27 @@ const lUInt8 *ldomDocument::paragraphBreaks(ldomNode *node, const lChar32 *text,
 #define FRM_ALLOC_SIZE 16
 #define FLT_ALLOC_SIZE 4
 
+// Blaze: Light formatting usually produces a single word for the entire line.
+struct LineStorage {
+    formatted_line_t line;
+    formatted_word_t first;
+};
+static_assert(std::is_standard_layout<LineStorage>::value, "line must be the first member");
+
+static formatted_word_t * firstWord( formatted_line_t * line )
+{
+    return &reinterpret_cast<LineStorage *>(line)->first;
+}
+
 formatted_line_t * lvtextAllocFormattedLine( )
 {
-    formatted_line_t * pline = (formatted_line_t *)calloc(1, sizeof(*pline));
-    return pline;
+    auto *storage = static_cast<LineStorage *>(calloc(1, sizeof(LineStorage)));
+    return storage ? &storage->line : nullptr;
 }
 
 formatted_line_t * lvtextAllocFormattedLineCopy( formatted_word_t * words, int word_count )
 {
-    formatted_line_t * pline = (formatted_line_t *)calloc(1, sizeof(*pline));
+    formatted_line_t * pline = lvtextAllocFormattedLine();
     lUInt32 size = (word_count + FRM_ALLOC_SIZE-1) / FRM_ALLOC_SIZE * FRM_ALLOC_SIZE;
     pline->words = (formatted_word_t*)malloc( sizeof(formatted_word_t)*(size) );
     memcpy( pline->words, words, word_count * sizeof(formatted_word_t) );
@@ -238,7 +251,7 @@ formatted_line_t * lvtextAllocFormattedLineCopy( formatted_word_t * words, int w
 
 void lvtextFreeFormattedLine( formatted_line_t * pline )
 {
-    if (pline->words)
+    if (pline->words && pline->words != firstWord(pline))
         free( pline->words );
     free(pline);
 }
@@ -246,7 +259,13 @@ void lvtextFreeFormattedLine( formatted_line_t * pline )
 formatted_word_t * lvtextAddFormattedWord( formatted_line_t * pline )
 {
     int size = (pline->word_count + FRM_ALLOC_SIZE-1) / FRM_ALLOC_SIZE * FRM_ALLOC_SIZE;
-    if ( pline->word_count >= size)
+    if ( !pline->words )
+        pline->words = firstWord(pline);
+    else if ( pline->words == firstWord(pline) ) {
+        pline->words = cr_realloc((formatted_word_t *)nullptr, FRM_ALLOC_SIZE);
+        memcpy(pline->words, firstWord(pline), sizeof(formatted_word_t));
+    }
+    else if ( pline->word_count >= size)
     {
         size += FRM_ALLOC_SIZE;
         pline->words = cr_realloc( pline->words, size );

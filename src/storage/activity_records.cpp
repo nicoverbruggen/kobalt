@@ -260,10 +260,16 @@ bool readHidden(QSqlDatabase &db, QSet<QString> *hidden, bool *writable = nullpt
         const auto document = QJsonDocument::fromJson(query.value(1).toByteArray());
         const auto books = document.object().value("books");
         readable = query.value(0).toInt() == 1 && document.isObject() && books.isArray();
-        if (readable)
-            for (const auto &book : books.toArray())
-                if (book.isString())
-                    hidden->insert(book.toString());
+        if (readable) {
+            for (const auto &book : books.toArray()) {
+                if (!book.isString()) {
+                    readable = false;
+                    hidden->clear();
+                    break;
+                }
+                hidden->insert(book.toString());
+            }
+        }
     }
     if (writable)
         *writable = readable;

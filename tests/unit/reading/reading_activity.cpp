@@ -637,6 +637,23 @@ void deleteEdgeCases()
                             .toInt()
                     == 2,
             "The newer hidden list was replaced");
+
+    const auto damaged = QStringLiteral(R"({"books":["a",42]})");
+    sql(directory, "UPDATE profile_state SET format=1,payload=? WHERE name='activity-hidden-books'",
+        { damaged });
+    require(load(store).hidden.isEmpty(), "A damaged list hid a book");
+    store.hide("b", true, [&](bool ok) {
+        hiddenOk = ok;
+        ++hides;
+    });
+    timer.restart();
+    while (hides < 2 && timer.elapsed() < 10000)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    require(hides == 2 && !hiddenOk, "A damaged list accepted an edit");
+    require(sql(directory, "SELECT payload FROM profile_state WHERE name='activity-hidden-books'")
+                            .toString()
+                    == damaged,
+            "The damaged hidden list was replaced");
 }
 
 // A beta 8 session and a new opening share the upgrade date. The new

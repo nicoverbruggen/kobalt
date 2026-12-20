@@ -97,7 +97,7 @@ bool writeCaptureRecord()
             && record.commit();
 }
 
-bool capture(Fixture &fixture, const QString &name, QWidget *nativeScreen)
+bool capture(Fixture &fixture, const QString &name, QWidget *nativeScreen, CaptureTiming timing)
 {
     if (captureDirectory.isEmpty())
         return true;
@@ -132,7 +132,8 @@ bool capture(Fixture &fixture, const QString &name, QWidget *nativeScreen)
     }
     // Model state and visibility can settle before queued layouts and proxy
     // cache updates. Deliver those updates before rendering the visible frame.
-    QCoreApplication::processEvents();
+    if (timing == CaptureTiming::AfterEvents)
+        QCoreApplication::processEvents();
     const auto destination = captureDirectory + '/' + name + ".png";
     QWidget *surface = nativeScreen ? nativeScreen : fixture.window.readerWindow();
     auto *start = fixture.window.findChild<shell::StartScreen *>();

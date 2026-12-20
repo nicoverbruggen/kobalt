@@ -1171,7 +1171,9 @@ bool visibleReturnCaption(const QImage &button, const QLabel *title, const QColo
 
 bool writeCaptureRecord();
 
-bool capture(Fixture &fixture, const QString &name, QWidget *nativeScreen = nullptr);
+enum class CaptureTiming { AfterEvents, CurrentFrame };
+bool capture(Fixture &fixture, const QString &name, QWidget *nativeScreen = nullptr,
+             CaptureTiming timing = CaptureTiming::AfterEvents);
 
 // Captures each page of a paged list. READY, when given, must hold before
 // each capture, for lists that fill their rows after a page turn.

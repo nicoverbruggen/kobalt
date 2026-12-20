@@ -37,7 +37,11 @@ void ScreenshotTests::screens()
     QCOMPARE(kobalt::ui::WidgetTheme::locallyDark(reader), dark);
     QVERIFY(hasText(reader->findChild<QWidget *>("readingPage")->grab().toImage()));
     QVERIFY(capture(fixture, name + "-cover"));
-    // Hold the loading state for a capture without racing a background decode.
+    // The cover is already laid out. Processing queued reader updates here
+    // can replace a staged placeholder with the real cover before the grab.
+    const auto captureImage = [&](const QString &suffix) {
+        return capture(fixture, name + suffix, nullptr, CaptureTiming::CurrentFrame);
+    };
     auto *page = static_cast<kobalt::ReadingPage *>(fixture.widget("readingPage"));
     const auto cover = page->image;
     auto content = kobalt::pageContent(cover);
@@ -46,7 +50,8 @@ void ScreenshotTests::screens()
     page->image.fill(dark ? Qt::black : Qt::white);
     kobalt::setPageContent(page->image, content);
     page->refreshContent();
-    QVERIFY(capture(fixture, name + "-image-loading"));
+    QVERIFY(captureImage("-image-loading"));
+    QCOMPARE(kobalt::pagePlaceholders(page->image), content.placeholders);
     QCOMPARE(page->imageRetryAt(content.placeholders.first().bounds.center()), -1);
     const auto point = content.placeholders.first().bounds.center() + QPoint(0, page->topHeight());
     auto *hold = page->findChild<QTimer *>("readingPageHoldTimer");
@@ -65,7 +70,7 @@ void ScreenshotTests::screens()
     content.placeholders.first().failedResource = 7;
     kobalt::setPageContent(page->image, content);
     page->refreshContent();
-    QVERIFY(capture(fixture, name + "-image-failed"));
+    QVERIFY(captureImage("-image-failed"));
     const auto area = content.placeholders.first().bounds;
     QCOMPARE(page->imageRetryAt(area.topLeft()), 7);
     QCOMPARE(page->imageRetryAt(area.center()), 7);
@@ -83,12 +88,12 @@ void ScreenshotTests::screens()
     content.placeholders = { { illustration, -1 }, { thumbnail, -1 } };
     kobalt::setPageContent(page->image, content);
     page->refreshContent();
-    QVERIFY(capture(fixture, name + "-image-loading-small"));
+    QVERIFY(captureImage("-image-loading-small"));
     QCOMPARE(page->imageRetryAt(thumbnail.center()), -1);
     content.placeholders = { { illustration, 7 }, { thumbnail, 8 } };
     kobalt::setPageContent(page->image, content);
     page->refreshContent();
-    QVERIFY(capture(fixture, name + "-image-failed-small"));
+    QVERIFY(captureImage("-image-failed-small"));
     QCOMPARE(page->imageRetryAt(illustration.topLeft()), 7);
     QCOMPARE(page->imageRetryAt(illustration.center()), 7);
     QCOMPARE(page->imageRetryAt(thumbnail.topLeft()), 8);

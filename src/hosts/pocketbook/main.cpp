@@ -1092,11 +1092,9 @@ int main(int argc, char **argv)
     using namespace kobalt;
     if (argc == 2 && QByteArray(argv[1]) == "--connect-known-network")
         return pocketbook::connectKnownNetwork();
-    FontCopies copies;
-    PocketBookApplication app(argc, argv);
     QString book;
-    const auto arguments = app.arguments().mid(1);
-    for (const QString &argument : arguments) {
+    for (int i = 1; i < argc; ++i) {
+        const auto argument = QString::fromLocal8Bit(argv[i]);
         const QUrl url(argument);
         const auto path = url.isLocalFile() ? url.toLocalFile() : argument;
         if (pocketbook::HomeProgress::supportsFileName(QFileInfo(path).fileName())) {
@@ -1104,16 +1102,21 @@ int main(int argc, char **argv)
             break;
         }
     }
-    const bool external =
-            !arguments.isEmpty() || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
+    const bool external = argc > 1 || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
     // Let a running reader use its fonts, assets and profile. A malformed
     // Home launch must never be treated as an Applications request.
     pocketbook::InstanceLock instance(KOBALT_VERSION);
     const bool missingBook = external && book.isEmpty();
-    const auto claim = missingBook
-            ? pocketbook::ProfileClaim::Failed
-            : instance.claimProfile(book.isEmpty() ? QString()
-                                                   : QFileInfo(book).absoluteFilePath());
+    // Even an unused InkView screen clears the current-book marker on exit.
+    // A forwarded launch needs only the existing task's display.
+    const auto path = book.isEmpty() ? QString() : QFileInfo(book).absoluteFilePath();
+    auto claim = missingBook ? pocketbook::ProfileClaim::Failed : instance.forward(path);
+    if (claim == pocketbook::ProfileClaim::Forwarded)
+        return 0;
+    FontCopies copies;
+    PocketBookApplication app(argc, argv);
+    if (claim == pocketbook::ProfileClaim::Available)
+        claim = instance.claimProfile(path);
     if (claim == pocketbook::ProfileClaim::Forwarded)
         return 0;
 

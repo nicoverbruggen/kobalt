@@ -1,9 +1,10 @@
 #pragma once
 #include <QLocalServer>
 #include <functional>
+#include <optional>
 
 namespace kobalt::pocketbook {
-enum class ProfileClaim { Owner, Forwarded, Failed };
+enum class ProfileClaim { Owner, Forwarded, Failed, Available };
 
 // Keep the lock alive until the window has destroyed its profile writers.
 class InstanceLock
@@ -11,8 +12,9 @@ class InstanceLock
 public:
     explicit InstanceLock(const QByteArray &version, const QString &socketName = {});
 
-    // An empty path means Applications. Ask the owner to resume before
-    // falling back to the original close-and-replace handshake.
+    // Try the existing owner before opening an InkView screen. Available
+    // means the caller must still claim the profile after starting Qt.
+    ProfileClaim forward(const QString &book) const;
     ProfileClaim claimProfile(const QString &book);
 
     // Bind once after claiming ownership. The callbacks expire with the context.
@@ -22,6 +24,6 @@ public:
 private:
     const QByteArray activation;
     const QString name;
-    QLocalServer owner;
+    std::optional<QLocalServer> owner;
 };
 } // namespace kobalt::pocketbook

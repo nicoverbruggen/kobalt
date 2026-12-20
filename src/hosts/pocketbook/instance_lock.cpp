@@ -28,22 +28,31 @@ InstanceLock::InstanceLock(const QByteArray &version, const QString &socketName)
 
 ProfileClaim InstanceLock::claimProfile(const QString &book)
 {
-    owner.setSocketOptions(QLocalServer::AbstractNamespaceOption);
+    owner.emplace();
+    owner->setSocketOptions(QLocalServer::AbstractNamespaceOption);
+    if (owner->listen(name))
+        return ProfileClaim::Owner;
+    if (owner->serverError() != QAbstractSocket::AddressInUseError)
+        return ProfileClaim::Failed;
+    // Another launch can win between the initial probe and the first listen.
+    const auto result = forward(book);
+    if (result != ProfileClaim::Available)
+        return result;
+    return owner->listen(name) ? ProfileClaim::Owner : ProfileClaim::Failed;
+}
+
+ProfileClaim InstanceLock::forward(const QString &book) const
+{
     QDeadlineTimer deadline(10000);
     pid_t declined = -1;
     while (!deadline.hasExpired()) {
-        if (owner.listen(name))
-            return ProfileClaim::Owner;
-        if (owner.serverError() != QAbstractSocket::AddressInUseError)
-            return ProfileClaim::Failed;
         QLocalSocket previous;
         previous.setSocketOptions(QLocalSocket::AbstractNamespaceOption);
         previous.connectToServer(name);
         if (!previous.waitForConnected(deadline.remainingTime())) {
-            // The previous reader may have finished between listen and connect.
             if (previous.error() == QLocalSocket::ServerNotFoundError
                 || previous.error() == QLocalSocket::ConnectionRefusedError)
-                continue;
+                return ProfileClaim::Available;
             return ProfileClaim::Failed;
         }
         const auto pid = peerProcess(previous);
@@ -79,7 +88,7 @@ void InstanceLock::handleRequests(QObject &context, std::function<bool(const QSt
                                   std::function<void()> closeWindow, std::function<bool()> activate)
 {
     const auto acceptRequests = [this, &context, openBook, closeWindow, activate] {
-        while (auto *peer = owner.nextPendingConnection()) {
+        while (auto *peer = owner->nextPendingConnection()) {
             if (peerProcess(*peer) <= 0) {
                 peer->deleteLater();
                 continue;
@@ -111,6 +120,6 @@ void InstanceLock::handleRequests(QObject &context, std::function<bool(const QSt
             request();
         }
     };
-    QObject::connect(&owner, &QLocalServer::newConnection, &context, acceptRequests);
+    QObject::connect(&*owner, &QLocalServer::newConnection, &context, acceptRequests);
 }
 } // namespace kobalt::pocketbook

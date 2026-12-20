@@ -16,9 +16,16 @@ static void check(bool ok, const char *why)
 // Use a second process to exercise the actual launcher handshake and peer checks.
 int main(int argc, char **argv)
 {
+    if (argc == 3) {
+        InstanceLock instance("v2", QString::fromLocal8Bit(argv[1]));
+        const auto book = QString::fromLocal8Bit(argv[2]);
+        const auto result = instance.forward(book);
+        if (result != ProfileClaim::Available)
+            return int(result);
+        QCoreApplication app(argc, argv);
+        return int(instance.claimProfile(book));
+    }
     QCoreApplication app(argc, argv);
-    if (argc == 3)
-        return int(InstanceLock("v2", app.arguments().at(1)).claimProfile(app.arguments().at(2)));
 
     const auto name = QStringLiteral("kobalt-launch-test-%1").arg(app.applicationPid());
     const auto launch = [&](const QString &book = {}) {
@@ -32,6 +39,7 @@ int main(int argc, char **argv)
     };
 
     auto reader = std::make_unique<InstanceLock>("v2", name);
+    check(reader->forward({}) == ProfileClaim::Available, "A cold launch still needs a listener");
     check(reader->claimProfile({}) == ProfileClaim::Owner, "Claim an unused profile");
     bool parked = true;
     int activations = 0, closed = 0;

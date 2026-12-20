@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.22)
+
 # Keep the source literals intact so C++ decodes escapes exactly once.
 function(kobalt_generate_strings input output)
     file(STRINGS "${input}" lines ENCODING UTF-8)
@@ -69,7 +71,6 @@ function(kobalt_add_strings input source_dir output)
 endfunction()
 
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
-    cmake_minimum_required(VERSION 3.22)
     file(GLOB_RECURSE sources "${SOURCE_DIR}/*.cpp" "${SOURCE_DIR}/*.h")
     kobalt_generate_strings("${INPUT}" "${OUTPUT}" ${sources})
 endif()

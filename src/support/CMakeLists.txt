@@ -1,4 +1,5 @@
 add_library(kobalt_support STATIC diagnostics.cpp main_thread.cpp page_labels.cpp strings.cpp)
+add_dependencies(kobalt_support kobalt-strings)
 set_target_properties(kobalt_support PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(kobalt_support PUBLIC ${qt_core})
 # diagnostics.cpp reads build_info.h and strings.cpp reads kobalt_strings.inc.

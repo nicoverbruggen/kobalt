@@ -114,11 +114,9 @@ list(TRANSFORM managed PREPEND "${runtime}/")
 set(KOBALT_ASSET_INPUTS "${managed}" PARENT_SCOPE)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/strings.cmake")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/en.strings")
 get_filename_component(source_dir "${CMAKE_CURRENT_SOURCE_DIR}/../src" ABSOLUTE)
-file(GLOB_RECURSE string_sources CONFIGURE_DEPENDS "${source_dir}/*.cpp" "${source_dir}/*.h")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${string_sources})
-kobalt_generate_strings("${CMAKE_CURRENT_SOURCE_DIR}/en.strings" "${CMAKE_CURRENT_BINARY_DIR}/../kobalt_strings.inc" ${string_sources})
+kobalt_add_strings("${CMAKE_CURRENT_SOURCE_DIR}/en.strings" "${source_dir}"
+    "${CMAKE_CURRENT_BINARY_DIR}/../kobalt_strings.inc")
 
 # Data that C++ code embeds goes next to the generated strings, in the
 # platform's binary folder, which every platform adds to its include path.

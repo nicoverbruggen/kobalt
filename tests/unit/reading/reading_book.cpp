@@ -933,6 +933,7 @@ int main(int argc, char **argv)
                                  "unresolvable-passage");
             require(unmapped->nativePositionFallback() && unmapped->page() == continued->page(),
                     "A failed host import must protect the passage and keep the local page");
+            unmapped.reset();
             auto hostFinished = open(QSize(758, 900), reading, identity, direct, true, {}, nullptr,
                                      position.toString());
             require(hostFinished->page() == 0, "Host-finished book did not restart");

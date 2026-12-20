@@ -468,6 +468,7 @@ public:
 
     void resumeBook()
     {
+        store.nativeRecentBooksChanged();
         delete replacementSplash.data();
         nextHomeBook.clear();
         homeReturn.activate();

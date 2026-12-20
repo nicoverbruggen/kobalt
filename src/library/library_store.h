@@ -53,6 +53,13 @@ public:
 
     void setRecentSource(RecentSource source);
 
+    // Firmware history can change while the reader is in the background.
+    void nativeRecentBooksChanged()
+    {
+        if (native.load)
+            ++revision;
+    }
+
     const Index &recentIndex() const { return native.load ? offered : index(); }
 
     // The profile directory the index is kept in.

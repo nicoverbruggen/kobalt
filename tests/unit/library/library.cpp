@@ -419,6 +419,22 @@ void checkFixedLibrary(const QTemporaryDir &root)
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    {
+        QTemporaryDir root;
+        require(root.isValid(), "Cannot create a firmware Recent books profile");
+        Store store(root.path(), std::make_shared<LocalSource>());
+        const auto local = store.indexRevision();
+        store.nativeRecentBooksChanged();
+        require(store.indexRevision() == local, "Returning Home invalidated a local shelf");
+        Store::RecentSource source;
+        source.load = [](Index &, const QString &, const QString &, int, const std::atomic_bool &) {
+            return Store::CheckedBooks{};
+        };
+        store.setRecentSource(source);
+        const auto before = store.indexRevision();
+        store.nativeRecentBooksChanged();
+        require(store.indexRevision() != before, "A firmware Recent row survived a resume");
+    }
     for (const auto *suffix : { ".mD", ".Markdown", ".EPUB3", ".kepub.epub", ".epub" }) {
         Book entry;
         entry.name = QStringLiteral("Chapter.1") + suffix;

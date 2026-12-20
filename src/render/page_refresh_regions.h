@@ -18,6 +18,8 @@ QRegion pageRefreshRegions(const QImage &image, bool colorDevice);
 struct PageRefreshRegions
 {
     QRegion mono, colour;
+    // A single loaded illustration covering at least half the body, without text.
+    QRect illustration;
 };
 
 PageRefreshRegions pageRefreshRegions(const QImage &image);

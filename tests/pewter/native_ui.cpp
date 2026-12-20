@@ -24,6 +24,7 @@
 #include <QApplication>
 #include <QBackingStore>
 #include <QDialog>
+#include <QPainter>
 #include <QWidget>
 #include <cstdio>
 #include <cstring>
@@ -315,6 +316,53 @@ void checkSleepRefresh()
     require(flags == clean, "Direct native composition missed the sleep flash without a reader");
     lookupReaderRefreshFlags(nullptr, flags, home.rect());
     require(flags == 4, "Direct native composition repeated the sleep flash");
+
+    struct Reader final : QWidget, kobalt::RefreshDriverOverride
+    {
+    } reader;
+
+    reader.driver = "hwtcon";
+    setReaderRefreshWindow(&reader);
+    const auto product = qgetenv("PRODUCT");
+    qputenv("PRODUCT", "spaBW");
+    const auto dither = quint64(1) << 21;
+    QImage canvas(16, 16, QImage::Format_RGB32);
+    QPainter painter(&canvas);
+    auto send = [&](QBackingStore &store, const QRect &area) {
+        flushReader(&store, area, store.window(), {}, { { area, 4 } });
+    };
+    for (bool delayed : { false, true }) {
+        lookupDuringFlush = !delayed;
+        for (bool cleanup : { false, true }) {
+            request.begin(cleanup);
+            prepareImagePaint(&frame, painter, ImageSurface::SleepFrame);
+            request.painted(&frame);
+            send(other, unrelated.rect());
+            require(submittedFlags == 4, "Sleep image changed another window");
+            send(native, home.rect());
+            const auto expected = (cleanup ? clean : 4) | dither;
+            require(submittedFlags == expected, "Qt6 cover lost dithering or changed waveform");
+            if (delayed) {
+                lookupReaderRefreshFlags(nullptr, flags, status);
+                require(flags == 4, "Status consumed the deferred dither request");
+                lookupReaderRefreshFlags(nullptr, flags, home.rect());
+                require(flags == expected, "Deferred Qt6 lookup lost cover policy");
+            }
+            lookupReaderRefreshFlags(nullptr, flags, home.rect());
+            require(flags == 4, "Cover policy leaked to another lookup");
+            send(native, status);
+            require(submittedFlags == 4, "Status repeated the cover policy");
+        }
+    }
+    request.begin(true);
+    prepareImagePaint(&frame, painter, ImageSurface::SleepFrame);
+    request.painted(&frame);
+    lookupReaderRefreshFlags(nullptr, flags, home.rect());
+    require(flags == (clean | dither), "Direct composition lost cover policy");
+    send(native, home.rect());
+    require(submittedFlags == 4, "Direct composition left a pending cover");
+    setReaderRefreshWindow(nullptr);
+    qputenv("PRODUCT", product);
     nativeRefreshFlags = nullptr;
 #else
     nativeFlush32 = nullptr;
@@ -360,6 +408,38 @@ void checkReaderRefresh()
     const auto text = bit(Qt::WA_KoboEpdWfModeAutoText);
     const auto darkFlag = bit(Qt::WA_KoboEpdFlagDarkMode);
     const auto screenFlush = bit(Qt::WA_KoboEpdScreenFlush);
+    const auto product = qgetenv("PRODUCT");
+    const auto platform = qgetenv("PLATFORM");
+    QImage canvas(16, 16, QImage::Format_RGB32);
+    QPainter painter(&canvas);
+    const auto preview = [&](const char *model, const char *board, const char *driver,
+                             bool ordered) {
+        qputenv("PRODUCT", model);
+        qputenv("PLATFORM", board);
+        reader.driver = driver;
+        const auto first = QRect(0, 0, 300, 200);
+        const auto last = QRect(0, 200, 300, 200);
+        const auto paint = [&] {
+            flushReader(&store, reader.rect(), store.window(), {},
+                        { { first, text | full }, { last, text | full } });
+            return submittedFlags;
+        };
+        const auto ordinary = paint();
+        prepareImagePaint(&page, painter, ImageSurface::Preview);
+        require(paint() == (ordinary | (ordered ? quint64(1) << 21 : 0)),
+                "Qt6 merged preview changed waveform or used the wrong dithering policy");
+        require(paint() == ordinary, "Qt6 preview changed the next paint");
+        prepareImagePaint(&page, painter, ImageSurface::ViewerGesture);
+        require(paint() == (ordinary | (ordered ? quint64(1) << 21 : 0)),
+                "Qt6 panning changed the hardware dithering policy");
+    };
+    preview("io", "mx6sll-ntx", "mxc_epdc_fb", true);
+    preview("luna", "mx6ull-ntx", "mxc_epdc_fb", false);
+    preview("monzaKobo", "mt8113t-ntx", "hwtcon", false);
+    preview("spaKoboColour", "mt8113t-ntx", "hwtcon", false);
+    preview("spaKoboBW", "mt8113t-ntx", "hwtcon", true);
+    qputenv("PRODUCT", product);
+    qputenv("PLATFORM", platform);
 #endif
     const QRect damage(10, 20, 50, 60);
     for (bool dark : { false, true }) {
@@ -396,6 +476,22 @@ void checkReaderRefresh()
         require(submitted == QRegion(reader.rect()) && submittedFlags == (ordinary | screenFlush),
                 "Illustrated turn changed its full-mode reading waveform");
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        qputenv("PRODUCT", "spaBW");
+        requestReadingRefresh(
+                &page, { RefreshIntent::ReadingPage, illustration, PageTurnRefresh::Standard, 0 });
+        prepareImagePaint(&page, painter, ImageSurface::Illustration);
+        send(store, ordinary);
+        require(submitted == QRegion(reader.rect())
+                        && submittedFlags == (ordinary | screenFlush | (quint64(1) << 21)),
+                "Qt6 illustration lost ordered dithering or changed the reading waveform");
+        // Turning away still needs the old image area repaired.
+        requestReadingRefresh(
+                &page, { RefreshIntent::ReadingPage, illustration, PageTurnRefresh::Standard, 0 });
+        send(store, ordinary);
+        require(submittedFlags == (ordinary | screenFlush), "Illustration changed incoming text");
+        qputenv("PRODUCT", product);
+#endif
         requestScreenCleanup(&reader);
         send(stockStore, partial);
         require(submitted == QRegion(damage) && submittedFlags == partial,

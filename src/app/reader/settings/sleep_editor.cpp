@@ -146,7 +146,6 @@ protected:
         const auto area = screenArea();
         if (area.isEmpty())
             return;
-        platform::requestRefresh(this, platform::RefreshIntent::SleepImage);
         auto shot = editor->setup_.sample;
         const auto look = editor->look();
         shot.design = look.design;
@@ -159,9 +158,12 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
         const QSize pixels = painter.deviceTransform().mapRect(QRectF(area)).size().toSize();
+        painter.save();
+        platform::prepareImagePaint(this, painter, platform::ImageSurface::Preview);
         paintSleepPreview(painter, QRectF(area), editor->setup_.screen, editor->cover_,
                           editor->page_, editor->overlay_, shot, editor->wallpaper(pixels),
                           off ? SleepStatus::PoweredOff : SleepStatus::Sleeping);
+        painter.restore();
         // The same thin frame as an unselected gallery preview.
         const int gap = ui::px(previewFrameGap);
         painter.setRenderHint(QPainter::Antialiasing, false);

@@ -4,6 +4,8 @@
 #include <QVariant>
 
 namespace kobalt::platform {
+void prepareImagePaint(QWidget *, QPainter &, ImageSurface) { }
+
 // The canvas attaches these requests to the Surface before painting and flushing.
 void requestRefresh(QWidget *widget, RefreshIntent intent)
 {

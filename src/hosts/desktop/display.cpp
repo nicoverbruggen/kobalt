@@ -3,6 +3,8 @@
 #include <cerrno>
 
 namespace kobalt::platform {
+void prepareImagePaint(QWidget *, QPainter &, ImageSurface) { }
+
 // The desktop Qt backing store coalesces ordinary widget updates. Kobo waveform
 // commands have no desktop equivalent; a device-specific adapter can add one.
 void requestRefresh(QWidget *, RefreshIntent) { }

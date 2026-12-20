@@ -44,11 +44,26 @@ KeyboardRefreshCache keyboardPixels;
 AnnotationRepair annotationRepair;
 // An MTK lookup inside a backing-store flush belongs to this window.
 QWindow *flushingWindow = nullptr;
+QPointer<QWidget> paintedImage, pendingSleepFrame;
+QRect flushingImage;
+
+QRect takePaintedImage(QWindow *window)
+{
+    if (!paintedImage || !window || paintedImage->window()->windowHandle() != window)
+        return {};
+    auto *widget = paintedImage.data();
+    paintedImage.clear();
+    if (!widget->isVisible())
+        return {};
+    return QRect(widget->mapTo(widget->window(), QPoint()), widget->size());
+}
 
 constexpr quint64 bit(Qt::WidgetAttribute attribute)
 {
     return quint64(1) << (attribute - Qt::WA_KoboEpdFlagsStart);
 }
+
+constexpr auto orderedDither = bit(Qt::WA_KoboEpdFlagUseDitheringOrdered);
 
 quint64 ordinaryPolicy(bool dark)
 {
@@ -126,6 +141,24 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
     }
     auto *window = store->window();
     const QScopedValueRollback<QWindow *> submission(flushingWindow, target ? target : window);
+    const QRect image =
+            offset.isNull() && (!target || target == window) ? takePaintedImage(window) : QRect();
+    const QScopedValueRollback<QRect> painting(flushingImage, image);
+    // Apply this after MTK has merged the policies, including any cleanup.
+    auto deliver = [&](const QRegion &damage, const FlushFlags &chosen) {
+        if (image.isEmpty() || !damage.intersects(image)) {
+            nativeFlush(store, damage, target, offset, chosen);
+            return;
+        }
+        FlushFlags shaded = chosen;
+        if (shaded.isEmpty())
+            for (const auto &part : damage)
+                shaded.append({ part, 0 });
+        for (auto &entry : shaded)
+            if (entry.first.intersects(image))
+                entry.second |= orderedDither;
+        nativeFlush(store, damage, target, offset, shaded);
+    };
     if (window && nickelsFlush(readerWindow, window) && (!target || target == window)
         && offset.isNull() && !region.isEmpty()
         && SleepRefresh::submit(window,
@@ -136,7 +169,7 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         const QRect screen(QPoint(), window->size());
         const quint64 clean = bit(Qt::WA_KoboEpdWfModeGC16) | bit(Qt::WA_KoboEpdUpdateModeFull);
         keyboardPixels.clear();
-        nativeFlush(store, QRegion(screen), target, offset, { { screen, clean } });
+        deliver(QRegion(screen), { { screen, clean } });
         return;
     }
     verifyDisplayFormat(store);
@@ -147,7 +180,7 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         keyboardPixels.clear();
         if (readerWindow)
             cancelRefreshAnimation(readerWindow);
-        nativeFlush(store, region, target, offset, flags);
+        deliver(region, flags);
         return;
     }
     const auto refresh = takeReaderRefresh(readerWindow);
@@ -162,7 +195,7 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         if (batching)
             batch.append({ damage, chosen });
         else
-            nativeFlush(store, damage, target, offset, chosen);
+            deliver(damage, chosen);
     };
 
     struct SendAtEnd
@@ -186,7 +219,7 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         bits.text = bit(Qt::WA_KoboEpdWfModeAutoText);
         bits.kept = bit(Qt::WA_KoboEpdFlagDarkMode) | bit(Qt::WA_KoboEpdScreenFlush);
         for (const auto &call : singleUpdate(batch, bits))
-            nativeFlush(store, call.first, target, offset, call.second);
+            deliver(call.first, call.second);
     } };
 
     const int direction = refresh.animationDirection;
@@ -344,7 +377,7 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
                             // Submit now so the animation hook runs before the sweep is cancelled.
                             for (const auto &part : parts)
                                 selected.append({ part, policy | bit(Qt::WA_KoboEpdScreenFlush) });
-                            nativeFlush(store, parts, target, offset, selected);
+                            deliver(parts, selected);
                         }))
                 return;
         }
@@ -465,9 +498,8 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
     completedFlush(region, flags);
 }
 
-void lookupReaderRefreshFlags(void *screen, quint64 &flags, const QRect &rect)
+static void applyReaderPolicy(quint64 &flags, const QRect &rect)
 {
-    nativeRefreshFlags(screen, flags, rect);
     if (!rect.isEmpty() && qApp && QThread::currentThread() == qApp->thread()
         && (!readerWindow || !readerHandle(readerWindow)
             || (readerWindow->isWindow() ? !readerHandle(readerWindow)->isVisible()
@@ -517,6 +549,25 @@ void lookupReaderRefreshFlags(void *screen, quint64 &flags, const QRect &rect)
         flags |= quint64(1) << (Qt::WA_KoboEpdFlagDarkMode - Qt::WA_KoboEpdFlagsStart);
 }
 
+void lookupReaderRefreshFlags(void *screen, quint64 &flags, const QRect &rect)
+{
+    nativeRefreshFlags(screen, flags, rect);
+    applyReaderPolicy(flags, rect);
+    if (!qApp || QThread::currentThread() != qApp->thread() || rect.isEmpty())
+        return;
+    // The compositor can replace a submitted policy, or look up a full
+    // cover later, when the modal reader hides. Never retain a preview.
+    if (pendingSleepFrame
+        && SleepRefresh::matchesFrame(pendingSleepFrame, flushingWindow, rect, readerWindow)) {
+        if (paintedImage == pendingSleepFrame)
+            paintedImage.clear();
+        pendingSleepFrame.clear();
+        flags |= orderedDither;
+    } else if (flushingImage.intersects(rect)) {
+        flags |= orderedDither;
+    }
+}
+
 namespace {
 void applyTextPolicy(QWidget *widget)
 {
@@ -549,11 +600,27 @@ void applyPagePolicy(QWidget *widget, bool clean)
 }
 } // namespace
 
+void prepareImagePaint(QWidget *widget, QPainter &, ImageSurface image)
+{
+    const auto backend = refreshBackend(readerWindow);
+    if (backend == RefreshBackend::Mtk) {
+        if (animationPanel(qgetenv("PRODUCT"), "hwtcon") != AnimationPanel::Mono)
+            return;
+    } else if (backend == RefreshBackend::Imx) {
+        const auto platform = qgetenv("PLATFORM");
+        if (platform != "mx6sll-ntx" && platform != "mx6sll-tolino")
+            return;
+    } else {
+        return;
+    }
+    paintedImage = widget;
+    if (image == ImageSurface::SleepFrame && backend == RefreshBackend::Mtk && nativeRefreshFlags)
+        pendingSleepFrame = widget;
+}
+
 void requestRefresh(QWidget *widget, RefreshIntent intent)
 {
     switch (intent) {
-    case RefreshIntent::SleepImage:
-        break;
     case RefreshIntent::UiText:
         applyTextPolicy(widget);
         break;

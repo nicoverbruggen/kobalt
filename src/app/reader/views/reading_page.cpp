@@ -27,6 +27,7 @@
 #include <QGuiApplication>
 #include <QWindow>
 #include <QPainter>
+#include <QPaintEvent>
 #include <QPointer>
 #include <QtMath>
 #include <QtCore/qnumeric.h>
@@ -934,6 +935,7 @@ void ReadingPage::refreshContent(bool reading, bool now, PageTurnRefreshStrength
     if (reading || !dirty.isEmpty() || renderedBody.cacheKey() != image.cacheKey())
         deferChapterCount = false;
     renderedBody = image;
+    renderedIllustration = newRegions.illustration.translated(0, topHeight());
     dirty += renderStrips(geometryChanged, colors.cacheKey());
     const QRect ribbon = bookmarked ? ribbonRect() : QRect();
     if (ribbon != renderedRibbon) {
@@ -1000,7 +1002,7 @@ void ReadingPage::refreshContent(bool reading, bool now, PageTurnRefreshStrength
     }
 }
 
-void ReadingPage::paintEvent(QPaintEvent *)
+void ReadingPage::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
     // Paper over the header and footer while Zen mode's menu is open. The
@@ -1013,7 +1015,11 @@ void ReadingPage::paintEvent(QPaintEvent *)
         painter.fillRect(0, height() - bottomHeight(), width(), bottomHeight(), paper);
     };
     if (pageTurnAnimation.state() == QTimeLine::NotRunning) {
-        paintContents(painter);
+        // Only a live paint of the illustration can request a panel update.
+        // Header repaints, snapshots and animation frames keep their normal policy.
+        const bool illustration =
+                !renderedIllustration.isEmpty() && event->region().intersects(renderedIllustration);
+        paintContents(painter, false, illustration ? this : nullptr);
         paintCovers();
         return;
     }
@@ -1116,7 +1122,7 @@ int ReadingPage::imageRetryAt(QPoint bodyPoint) const
     return -1;
 }
 
-void ReadingPage::paintBody(QPainter &painter) const
+void ReadingPage::paintBody(QPainter &painter, QWidget *illustrationTarget) const
 {
     if (changingViewport) {
         const QRect body(0, topHeight(), width(), qMax(0, height() - topHeight() - bottomHeight()));
@@ -1128,7 +1134,14 @@ void ReadingPage::paintBody(QPainter &painter) const
         // Marks and hit targets belong to the old page coordinates.
         return;
     }
+    if (illustrationTarget) {
+        painter.save();
+        platform::prepareImagePaint(illustrationTarget, painter,
+                                    platform::ImageSurface::Illustration);
+    }
     painter.drawImage(0, topHeight(), renderedBody);
+    if (illustrationTarget)
+        painter.restore();
     for (const auto &item : placeholders)
         paintImagePlaceholder(painter, item.bounds.translated(0, topHeight()),
                               item.failedResource >= 0, ui::darkTheme(this));
@@ -1253,7 +1266,7 @@ void ReadingPage::setStripsHidden(bool hidden)
     update(QRect(0, height() - bottomHeight(), width(), bottomHeight()));
 }
 
-void ReadingPage::paintContents(QPainter &painter, bool sleeping) const
+void ReadingPage::paintContents(QPainter &painter, bool sleeping, QWidget *illustrationTarget) const
 {
     const int top = topHeight(), bottom = bottomHeight();
     const auto transform = painter.deviceTransform();
@@ -1274,7 +1287,7 @@ void ReadingPage::paintContents(QPainter &painter, bool sleeping) const
     } else {
         painter.fillRect(rect(), paper);
     }
-    paintBody(painter);
+    paintBody(painter, illustrationTarget);
     if (sleeping) {
         painter.save();
         painter.setFont(font());

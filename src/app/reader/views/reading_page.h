@@ -301,15 +301,16 @@ private:
     QSize renderedSize;
     qint64 renderedPalette = 0;
     int renderedTop = -1, renderedBottom = -1;
-    QRect renderedRibbon;
+    QRect renderedRibbon, renderedIllustration;
     QImage renderStrip(int height, const std::function<void(QPainter &)> &draw);
     QRegion renderStrips(bool geometryChanged, qint64 paletteKey);
     void paintHeader(QPainter &painter, bool sleeping = false) const;
     void paintBar(QPainter &painter, int edge, bool atTop) const;
     void paintFooter(QPainter &painter, bool sleeping = false) const;
     QColor pagePaper() const;
-    void paintContents(QPainter &painter, bool sleeping = false) const;
-    void paintBody(QPainter &painter) const;
+    void paintContents(QPainter &painter, bool sleeping = false,
+                       QWidget *illustrationTarget = nullptr) const;
+    void paintBody(QPainter &painter, QWidget *illustrationTarget) const;
     bool changingViewport = false;
     int headerRightWidth() const;
     ui::HoldTimer holdTimer;

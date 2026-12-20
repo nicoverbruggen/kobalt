@@ -17,7 +17,32 @@ int main()
     require(!unknown.images.known && !unknown.colours.known && !unknown.textOnly
                     && !unknown.imageOnly,
             "Uninspected image must not claim known-empty content");
+    require(kobalt::pageRefreshRegions(page).illustration.isEmpty(),
+            "Missing metadata enabled illustration dithering");
     kobalt::PageContent content;
+    const QRect half(25, 0, 50, 100);
+    content.images = { true, { half } };
+    kobalt::setPageContent(page, content);
+    require(kobalt::pageRefreshRegions(page).illustration.isEmpty(),
+            "A mixed page enabled illustration dithering");
+    content.imageOnly = true;
+    kobalt::setPageContent(page, content);
+    require(kobalt::pageRefreshRegions(page).illustration == half,
+            "An image covering half the body lost its bounds");
+    content.placeholders = { { half, -1 } };
+    kobalt::setPageContent(page, content);
+    require(kobalt::pageRefreshRegions(page).illustration.isEmpty(),
+            "A placeholder enabled illustration dithering");
+    content.placeholders.clear();
+    content.images.rectangles.append(QRect(0, 0, 10, 10));
+    kobalt::setPageContent(page, content);
+    require(kobalt::pageRefreshRegions(page).illustration.isEmpty(),
+            "Multiple images enabled illustration dithering");
+    content.images = { true, { QRect(25, 0, 49, 100) } };
+    kobalt::setPageContent(page, content);
+    require(kobalt::pageRefreshRegions(page).illustration.isEmpty(),
+            "A small image enabled illustration dithering");
+    content = {};
     content.images = { true, { QRect(-20, 0, 30, 100), QRect(100, 0, 10, 10) } };
     content.colours = { true, {} };
     kobalt::setPageContent(page, content);

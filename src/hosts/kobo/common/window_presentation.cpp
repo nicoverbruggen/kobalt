@@ -97,9 +97,9 @@ protected:
 
     void paintEvent(QPaintEvent *event) override
     {
-        if (event->rect() == rect())
-            platform::requestRefresh(this, platform::RefreshIntent::SleepImage);
         QPainter painter(this);
+        if (event->rect() == rect())
+            platform::prepareImagePaint(this, painter, platform::ImageSurface::SleepFrame);
         paintedTransform = imageTransform();
         painter.setWorldTransform(paintedTransform);
         painter.drawImage(QRectF(image.rect()), image);

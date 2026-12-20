@@ -14,6 +14,8 @@ Long-press a large illustration or the cover on a reading page to open the image
   - The saved center adapts to the viewport and stays within the image edges. Zoom stops at eight times the fitted size. Minus is disabled at Fit, and Plus is disabled at maximum zoom. Images keep their original colours in both themes.
   - Close, Escape or Back returns to the same reading position. Page buttons do not turn pages while the viewer is open. Sleeping or hiding the reader closes the viewer.
 
+- On [monochrome Kobos with dithering support](sleep.md), Kobalt requests hardware dithering in the image viewer, including during pan and zoom. On models that use software dithering, the viewer waits for the gesture to end. The reading page uses it only for a single loaded illustration that covers at least half the page body and has no body text. The next text page keeps its normal shading even when it needs a full refresh to clear the picture.
+
 - Pan, pinch and mouse-wheel previews update at most once every 100 milliseconds on all current platforms. Releasing a gesture shows the latest position immediately and requests a quality refresh. Mouse-wheel input settles after the same interval without input.
 
 - On desktop, the mouse wheel also zooms. This prototype uses the image's source resolution, including for SVG rendering. Physical touch and e-ink refresh remain unverified.

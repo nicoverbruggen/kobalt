@@ -70,13 +70,12 @@ public:
         return true;
     }
 
-private:
-    static bool matches(QWindow *window, const QRect &screen, QWidget *yieldingReader)
+    static bool matchesFrame(QWidget *frame, QWindow *window, const QRect &screen,
+                             QWidget *yieldingReader)
     {
-        auto *request = active();
-        if (!request || !request->frame || !request->frame->isVisible())
+        if (!frame || !frame->isVisible())
             return false;
-        auto *owner = request->frame->window();
+        auto *owner = frame->window();
         if (!owner->windowHandle() || (window && owner->windowHandle() != window))
             return false;
         if (!screen.isEmpty() && screen != owner->rect()
@@ -93,6 +92,12 @@ private:
                 return false;
         }
         return true;
+    }
+
+private:
+    static bool matches(QWindow *window, const QRect &screen, QWidget *yieldingReader)
+    {
+        return active() && matchesFrame(active()->frame, window, screen, yieldingReader);
     }
 
     static SleepRefresh *&active()

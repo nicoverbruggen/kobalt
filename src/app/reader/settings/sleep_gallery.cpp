@@ -110,7 +110,6 @@ protected:
 
     void paintEvent(QPaintEvent *) override
     {
-        platform::requestRefresh(this, platform::RefreshIntent::SleepImage);
         QPainter painter(this);
         const auto colors = ui::themeColors(this);
         const int rule = int(ui::metrics::control::border);
@@ -178,10 +177,12 @@ private:
         const bool selected = entry.design == gallery->current_;
         // A disabled entry fades only its preview. Its radio and name take the
         // solid disabled label color, as disabled rows do.
+        painter.save();
+        platform::prepareImagePaint(this, painter, platform::ImageSurface::Preview);
         if (!entry.enabled)
             painter.setOpacity(.45);
         painter.drawImage(area.topLeft(), gallery->preview(entry, area.size()));
-        painter.setOpacity(1);
+        painter.restore();
         const auto ink = entry.enabled ? colors.ink : colors.disabledLabel;
         painter.setRenderHint(QPainter::Antialiasing, false);
         const int gap = ui::px(8);

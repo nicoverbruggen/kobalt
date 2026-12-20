@@ -20,6 +20,7 @@
 #include <QBackingStore>
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QPainter>
 #include <QPointer>
 #include <QPushButton>
 #include <QThread>
@@ -52,17 +53,17 @@ constexpr quint64 heuristic = bit(129), partialMode = bit(130), full = bit(131),
                   automatic = bit(132), direct = bit(133), gc16 = bit(134), gl16 = bit(137),
                   glr16 = bit(138), gck16 = bit(140), glkw16 = bit(141), darkFlag = bit(164),
                   autoImage = bit(165), autoText = bit(166);
-// Firmware 4.46 maps WA_KoboEpdFlagUseDitheringOrdered to the MTK
-// hardware dither mode independently of the waveform and update mode.
+// Both 4.38 and 4.46 use attribute 149 for ordered dithering. The older
+// Qt 5.2 SDK enum predates two waveform entries, so use the firmware bit.
 constexpr quint64 orderedDither = bit(149);
-QPointer<QWidget> readerWindow, pageWidget, paintedSleepImage;
+QPointer<QWidget> readerWindow, pageWidget, paintedImage;
 
-QRect takeSleepImage(QWindow *window)
+QRect takePaintedImage(QWindow *window)
 {
-    if (!paintedSleepImage || !window || paintedSleepImage->window()->windowHandle() != window)
+    if (!paintedImage || !window || paintedImage->window()->windowHandle() != window)
         return {};
-    auto *widget = paintedSleepImage.data();
-    paintedSleepImage.clear();
+    auto *widget = paintedImage.data();
+    paintedImage.clear();
     if (!widget->isVisible())
         return {};
     return QRect(widget->mapTo(widget->window(), QPoint()), widget->size());
@@ -260,7 +261,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
     // Apply this after text policy replacement, MTK batching and the optional
     // full sleep cleanup. None of those should change how the image is shaded.
     const QRect image =
-            offset.isNull() && (!target || target == window) ? takeSleepImage(window) : QRect();
+            offset.isNull() && (!target || target == window) ? takePaintedImage(window) : QRect();
     auto deliver = [&](const QRegion &damage, const FlushFlags &chosen) {
         if (image.isEmpty() || !damage.intersects(image)) {
             flush(damage, chosen);
@@ -709,14 +710,33 @@ void applyPagePolicy(QWidget *widget, bool clean)
 }
 } // namespace
 
+void prepareImagePaint(QWidget *widget, QPainter &painter, ImageSurface image)
+{
+    const auto backend = refreshBackend(readerWindow);
+    if (backend == RefreshBackend::Mtk) {
+        if (pageAnimationPanel() == AnimationPanel::Mono)
+            paintedImage = widget;
+        return;
+    }
+    // Nickel enables ordered dithering only on the SLL controller. The
+    // Nia (ULL) and older i.MX devices use Kobo's Qt 5 painter instead.
+    if (backend == RefreshBackend::Imx && qgetenv("PLATFORM") == "mx6sll-ntx") {
+        paintedImage = widget;
+        return;
+    }
+    // Keep CPU dithering out of the viewer's repeated pan and zoom paints.
+    if (image == ImageSurface::ViewerGesture)
+        return;
+    const auto product = qgetenv("PRODUCT");
+    if (backend == RefreshBackend::Imx || product == "europa" || product == "cadmus") {
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setRenderHint(QPainter::Dithering);
+    }
+}
+
 void requestRefresh(QWidget *widget, RefreshIntent intent)
 {
     switch (intent) {
-    case RefreshIntent::SleepImage:
-        if (refreshBackend(readerWindow) == RefreshBackend::Mtk
-            && pageAnimationPanel() == AnimationPanel::Mono)
-            paintedSleepImage = widget;
-        break;
     case RefreshIntent::UiText:
         applyTextPolicy(widget);
         break;

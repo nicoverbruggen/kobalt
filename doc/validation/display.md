@@ -16,9 +16,13 @@ A completed frame that closes the active panel while keeping the reading control
 
 The widget keyboard batches key release with the editor change. On MediaTek in the light theme, ordinary edits confined to the visible keyboard and its editor use one partial update. Whole-keyboard changes, unrelated panel damage and dark cleanup keep their existing policies. The model checks cover the damage boundary; `pewter.qt5-refresh` checks the combined submission through both policy-list ABIs. Physical typing latency and ghosting require a device check. Nickel's keyboard on firmware 4 does not use that policy. A modal editor and that keyboard can share one top-level owner, so key damage forms its own update group. `ui.keyboardDamageStaysApartFromEditor` checks that a keypress does not merge the edited text and the key into one rectangle over the page between them. On firmware 4 in the light theme, the editor that Nickel's keyboard serves refreshes its text in partial mode, as Nickel refreshes its own keys; `component.ui` checks that keys and window-sized policies keep their own mode.
 
-## Qt5 refresh adapter
+## Image dithering
 
-On monochrome MediaTek devices, `pewter.qt5-refresh` checks the dithering flag on merged sleep previews and the first sleep frame with and without a full cleanup. The next status update, unrelated windows and color panels keep their own policies. On a Clara BW, compare the light gradient in Trevelyan's Type Tester in the gallery, editor and sleep cover. Check sleep from a text page and from an open image. A framebuffer screenshot precedes hardware dithering, so inspect the panel or the controller's working buffer.
+Use `pewter.qt5-refresh` and `pewter.native-ui` to check the painter hint or ordered dithering flag through the final display submission. Include the Qt 5 narrow policy list and the Qt 6 delayed compositor lookup. Check that cleanup still uses the original waveform and that an unrelated window, a status update and the next text page keep their own policies.
+
+On hardware, compare the light gradient in Trevelyan's Type Tester in the gallery, editor, sleep cover, image-only page and image viewer. Check sleep from a text page and from an open image. Pan and zoom, then turn away from the image to a text page. Check a mixed page and a colour panel separately. A framebuffer screenshot precedes hardware dithering, so inspect the panel or the controller's working buffer.
+
+## Qt5 refresh adapter
 
 On MediaTek, Nickel can paint the pressed book and then clear it while the book opens. The second update can block the UI thread or delay the next page. Kobalt keeps the press feedback and lets the loading screen or the reader replace it. My Books clears a row or tile with an ordinary update. Home uses a direct update for both paints. The adapter check verifies that cancellation repaints the book and that unrelated updates still reach the display. On hardware, check a quick opening, a slow opening and a return to each view.
 

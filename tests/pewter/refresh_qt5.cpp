@@ -14,6 +14,7 @@
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QPaintEvent>
+#include <QPainter>
 #include <QImage>
 #include <QKeyEvent>
 #include <QTextEdit>
@@ -359,6 +360,8 @@ int main(int argc, char **argv)
         QWidget preview(&reader);
         preview.setGeometry(10, 20, 200, 140);
         preview.show();
+        QImage canvas(16, 16, QImage::Format_RGB32);
+        QPainter painter(&canvas);
         const quint64 dither = 1U << 21;
         const quint64 automatic = (1U << 4) | (1U << 1);
         const auto paint = [&] {
@@ -370,13 +373,51 @@ int main(int argc, char **argv)
         };
         const auto ordinary = paint();
         require(!(ordinary & dither), "Ordinary controls requested dithering");
-        requestRefresh(&preview, RefreshIntent::SleepImage);
+        prepareImagePaint(&preview, painter, ImageSurface::Preview);
         require(paint() == (ordinary | dither), "Merged sleep preview lost dithering");
         require(paint() == ordinary, "Dithering leaked to a later control paint");
+        prepareImagePaint(&preview, painter, ImageSurface::Illustration);
+        require(paint() == (ordinary | dither), "Viewer image lost ordered dithering");
+        require(paint() == ordinary, "Viewer dithering leaked to a text page");
         panel = AnimationPanel::Color;
-        requestRefresh(&preview, RefreshIntent::SleepImage);
+        prepareImagePaint(&preview, painter, ImageSurface::Preview);
         require(paint() == ordinary, "Monochrome dithering reached a color panel");
         panel = AnimationPanel::Mono;
+        const auto platform = qgetenv("PLATFORM");
+        const auto product = qgetenv("PRODUCT");
+        const auto previewPolicy = [&](const char *board, const char *model, const char *driver,
+                                       bool hardware, bool software) {
+            qputenv("PLATFORM", board);
+            qputenv("PRODUCT", model);
+            reader.driver = driver;
+            painter.save();
+            prepareImagePaint(&preview, painter, ImageSurface::Preview);
+            require(painter.testRenderHint(QPainter::Dithering) == software,
+                    "Unexpected Qt5 software dithering policy");
+            painter.restore();
+            policies.clear();
+            const auto area = preview.geometry();
+            flushReader32(&store, area, reader.windowHandle(), {}, { { area, 4 } });
+            require(policies.size() == 1 && bool(policies.front() & dither) == hardware,
+                    "Wrong ordered dither bit in narrow Qt5 policy");
+            policies.clear();
+            prepareImagePaint(&preview, painter, ImageSurface::ViewerGesture);
+            flushReader32(&store, area, reader.windowHandle(), {}, { { area, 4 } });
+            require(!painter.testRenderHint(QPainter::Dithering) && policies.size() == 1
+                            && bool(policies.front() & dither) == hardware,
+                    "Panning should use hardware dithering only");
+        };
+        previewPolicy("mx6sll-ntx", "io", "mxc_epdc_fb", true, false);
+        previewPolicy("mx6ull-ntx", "luna", "mxc_epdc_fb", false, true);
+        previewPolicy("mx6sl-ntx", "star", "mxc_epdc_fb", false, true);
+        previewPolicy("mx6sll-ntx", "star", "mxc_epdc_fb", true, false);
+        previewPolicy("mx50-ntx", "phoenix", "mxc_epdc_fb", false, true);
+        previewPolicy("", "cadmus", "disp", false, true);
+        previewPolicy("", "europa", "disp", false, true);
+        previewPolicy("", "unknown", "unknown", false, false);
+        previewPolicy("mt8113t-ntx", "condor", "hwtcon", true, false);
+        qputenv("PLATFORM", platform);
+        qputenv("PRODUCT", product);
         QWidget power;
         power.setAttribute(Qt::WA_DontShowOnScreen);
         power.resize(reader.size());
@@ -388,7 +429,7 @@ int main(int argc, char **argv)
         SleepRefresh sleep;
         for (bool clean : { false, true }) {
             sleep.begin(clean);
-            requestRefresh(&frame, RefreshIntent::SleepImage);
+            prepareImagePaint(&frame, painter, ImageSurface::SleepFrame);
             sleep.painted(&frame);
             require(paint() == ordinary, "Sleep frame changed another window's policy");
             setSleepHandoff(&reader, true);

@@ -4,6 +4,8 @@
 #include <QWindow>
 
 namespace kobalt::platform {
+void prepareImagePaint(QWidget *, QPainter &, ImageSurface) { }
+
 void requestRefresh(QWidget *, RefreshIntent intent)
 {
     if (intent != RefreshIntent::CleanPage)

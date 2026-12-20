@@ -123,6 +123,10 @@ protected:
                                   Qt::AlignCenter);
             return;
         }
+        const bool moving = mouseDown || !contacts.isEmpty() || wheelActive;
+        platform::prepareImagePaint(this, painter,
+                                    moving ? platform::ImageSurface::ViewerGesture
+                                           : platform::ImageSurface::Illustration);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
         const QSizeF shown = image.size() * scale(presentedZoom);
         const QPointF top = QRectF(rect()).center() + presentedOffset

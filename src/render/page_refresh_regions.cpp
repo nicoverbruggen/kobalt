@@ -63,7 +63,18 @@ PageRefreshRegions pageRefreshRegions(const QImage &image)
     if (image.isNull())
         return {};
     const auto content = pageContent(image);
-    return { refreshRegions(image, content, false), refreshRegions(image, content, true) };
+    PageRefreshRegions regions{ refreshRegions(image, content, false),
+                                refreshRegions(image, content, true),
+                                {} };
+    // Only the incoming page can request dithering. An outgoing picture
+    // still counts for cleanup, but should never change the next page's text.
+    if (content.imageOnly && content.images.known && content.images.rectangles.size() == 1
+        && content.placeholders.isEmpty()) {
+        const auto rect = content.images.rectangles.first();
+        if (quint64(rect.width()) * rect.height() * 2 >= quint64(image.width()) * image.height())
+            regions.illustration = rect;
+    }
+    return regions;
 }
 
 } // namespace kobalt

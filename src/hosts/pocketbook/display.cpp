@@ -4,6 +4,8 @@
 #include <QWindow>
 
 namespace kobalt::platform {
+void prepareImagePaint(QWidget *, QPainter &, ImageSurface) { }
+
 namespace {
 QPointer<QWidget> root;
 }

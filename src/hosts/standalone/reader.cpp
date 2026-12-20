@@ -20,6 +20,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFile>
+#include <QGuiApplication>
 #include <QTimer>
 #include <QUrl>
 #include <utility>
@@ -52,6 +53,25 @@ ReaderController::ReaderController(storage::Paths paths, EngineFontInputs fonts,
                   std::move(nativeRotationAllowed))
 {
     prepareProfile();
+    if (auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
+        connect(app, &QGuiApplication::applicationStateChanged, this,
+                [this](Qt::ApplicationState state) {
+                    if (!canKeepStandby(state))
+                        standby = {};
+                });
+}
+
+bool ReaderController::canKeepStandby(Qt::ApplicationState state) const
+{
+    return standbyPolicy != StandbyPolicy::Disabled && state != Qt::ApplicationSuspended
+            && (state != Qt::ApplicationHidden || standbyPolicy == StandbyPolicy::WhileHidden);
+}
+
+void ReaderController::setStandbyPolicy(StandbyPolicy policy)
+{
+    standbyPolicy = policy;
+    if (!canKeepStandby(QGuiApplication::applicationState()))
+        standby = {};
 }
 
 void ReaderController::prepareProfile()
@@ -104,6 +124,8 @@ bool ReaderController::resetBook(const QString &path)
     if (!idle() || path.isEmpty())
         return false;
     const auto identity = this->identity(path);
+    if (standby.identity == identity)
+        standby = {};
     // Reset progress and reading preferences, retaining this book's privacy choice.
     const auto saved = storage::readBookState(paths, identity, paths.bookState(identity));
     if (saved.status != storage::ReadStatus::Ok && saved.status != storage::ReadStatus::Missing)
@@ -132,6 +154,10 @@ void ReaderController::prepareReaderControls(QSize pixels)
 {
     if (window_ || (phase != Phase::Idle && phase != Phase::Opening))
         return;
+    if (idle() && !standby.session && canKeepStandby(QGuiApplication::applicationState())) {
+        standby.session = std::make_unique<ReaderSession>(fonts, placeholder);
+        standby.session->prepareFonts();
+    }
     auto host = windowServices(pixels);
     const auto theme = preferences();
     reader::prepareControls(preparedControls, host.display, host.hardware, host.integrations,
@@ -294,13 +320,25 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
         body.rheight() -= safe.top + safe.bottom;
     }
     const auto viewport = readerInterface().readingViewport(body, settings);
-    // A kept session still has this book loaded; another book needs a new one.
-    // Only a reload keeps one, and a reload keeps the reader's place.
+    // Reuse still goes through inspection, the current lease and the engine's
+    // appearance and resource checks. Never infer progress from an old layout.
+    const auto mode = renderingMode::effective(renderingMode::fromPreferences(settings));
+    const bool reusable = input.source->allowDocumentCache;
+    const bool sameBook = reusable && standby.session && !standby.identity.isEmpty()
+            && standby.identity == identity && standby.mode == mode
+            && !saved.value("position").toString().isEmpty()
+            && saved.value("fingerprint").toString().toLatin1() == standby.session->sourceHash()
+            && input.source->publication.fingerprint() == standby.session->sourceHash();
     const bool reload = kept && keptPath == path;
     if (reload)
         opening = std::move(kept);
+    else if (standby.session && (standby.identity.isEmpty() || sameBook))
+        opening = std::move(standby.session);
     else
+        // Create the next engine before dropping the last one. Both use the
+        // controller's immutable fonts and share the worker's font manager.
         opening = std::make_unique<ReaderSession>(fonts, placeholder);
+    standby = {};
     kept.reset();
     keptPath.clear();
     QPointer<ReaderController> guard(this);
@@ -341,7 +379,7 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
     }
     opening->open(
             std::move(request),
-            [guard, identity, statePath, pixels, observed, previous,
+            [guard, identity, statePath, pixels, observed, previous, reusable, mode,
              thumbnail = std::move(book.thumbnail)](const OpeningResult &result) {
                 if (!guard || guard->phase != Phase::Opening)
                     return;
@@ -351,7 +389,7 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
                     guard->retire();
                     return;
                 }
-                emit guard->openingProgress(openingBarEngine);
+                emit guard->openingProgress(openingBarEngine, OpeningStage::Ready);
                 if (!guard || guard->phase != Phase::Opening)
                     return;
                 QJsonObject last =
@@ -403,10 +441,11 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
                 window->setWindowModality(Qt::NonModal);
                 window->resize(pixels);
                 guard->window_ = window;
-                emit guard->openingProgress(openingBarWindow);
+                emit guard->openingProgress(openingBarWindow, OpeningStage::Ready);
                 if (!guard || guard->phase != Phase::Opening || guard->window_ != window)
                     return;
-                window->finished = [guard](std::unique_ptr<ReaderSession> retained) {
+                window->finished = [guard, identity, reusable,
+                                    mode](std::unique_ptr<ReaderSession> retained) {
                     if (guard && guard->window_)
                         guard->closing = guard->window_->closingTiming();
                     // Show the host's captured frame before this close event hides
@@ -425,9 +464,13 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
                         });
                         return;
                     }
-                    retained.reset();
                     if (!guard)
                         return;
+                    if (reusable && !identity.isEmpty() && retained
+                        && !retained->wholeBookMemoryLimited()
+                        && guard->canKeepStandby(QGuiApplication::applicationState())
+                        && guard->phase == Phase::Reading)
+                        guard->standby = { std::move(retained), identity, mode };
                     if (guard->switchingBooks()) {
                         // Another open or a shutdown can supersede this request
                         // before the close event returns.
@@ -438,10 +481,10 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
                         return;
                     }
                     QTimer::singleShot(0, guard, [guard] {
-                        if (guard) {
+                        if (guard)
                             emit guard->exitRequested();
+                        if (guard && guard->phase == Phase::Reading)
                             guard->close();
-                        }
                     });
                 };
                 QPointer<ReaderWindow> pendingWindow(window);
@@ -497,7 +540,7 @@ void ReaderController::openInspected(BookOpen book, InspectedBook input)
                 painted.start();
                 const qint64 elapsed =
                         guard->openingStarted.isValid() ? guard->openingStarted.elapsed() : 0;
-                emit guard->openingProgress(openingProgressPercent(stage, percent, elapsed));
+                emit guard->openingProgress(openingProgressPercent(stage, percent, elapsed), stage);
             },
             std::move(openingCover),
             [guard] {
@@ -674,11 +717,19 @@ void ReaderController::closeForShutdown()
 
 void ReaderController::requestClose(CloseReason reason)
 {
+    // Even an idle Library may have a worker holding the previous document.
+    // Complete the release barrier before reporting that storage is available.
+    const bool drain = idle() && standby.session && reason != CloseReason::Interactive;
+    if (reason != CloseReason::Interactive || idle())
+        standby = {};
     recentTarget.clear();
     pending = {};
     kept.reset();
     keptPath.clear();
-    if (idle())
+    if (drain) {
+        phase = Phase::Releasing;
+        release();
+    } else if (idle())
         emit closed();
     else
         retire(reason);
@@ -698,7 +749,13 @@ void ReaderController::retire(CloseReason reason)
     if (phase == Phase::CheckingRecent) {
         if (recentStore)
             recentStore->cancelRecentBooks();
-        finishRelease();
+        if (reason == CloseReason::Interactive) {
+            finishRelease();
+        } else {
+            // Shutdown can release the retained document after the first drain.
+            phase = Phase::Releasing;
+            release();
+        }
         return;
     }
     // USB and shutdown can replace an interactive Retry prompt. Once the
@@ -729,6 +786,8 @@ void ReaderController::retire(CloseReason reason)
 
 void ReaderController::release()
 {
+    if (phase != Phase::Closing || !window_)
+        standby = {};
     if (lease)
         lease->cancel();
     if (auto *window = window_.data()) {

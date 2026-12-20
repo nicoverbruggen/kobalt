@@ -81,6 +81,8 @@ void DesktopTests::libraryDirectSwitch()
         QVERIFY(old->reloadRequested());
     }
     fixture.window.openBook(other);
+    if (replacement == "reload")
+        QVERIFY(!frame->isVisible());
     if (replacement == "superseded")
         fixture.window.openBook(last);
     if (replacement == "reopen")
@@ -259,8 +261,21 @@ void DesktopTests::libraryRecentBooks()
                     });
                 };
             });
+    // Saving and releasing a reader must not expose the Library in between.
+    auto *held = fixture.window.findChild<QLabel *>("desktopReloadFrame");
+    auto *shelf = fixture.window.findChild<standalone::StartScreen *>()->libraryCanvas();
+    QVERIFY(held && shelf);
+    bool exposedShelf = false;
+    PaintCounter switching([&](QObject *widget, const QRegion &) {
+        if (widget == shelf->viewport() && !held->isVisible())
+            exposedShelf = true;
+    });
+    qApp->installEventFilter(&switching);
     QVERIFY(fixture.press("recentBook0"));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 3, 30000);
+    qApp->removeEventFilter(&switching);
+    QVERIFY(!exposedShelf);
+    QVERIFY(!held->isVisible());
     disconnect(observe);
     QCOMPARE(fixture.state().value("book").toString(), QUrl::fromLocalFile(first).toString());
     QCOMPARE(fixture.state().value("position"), position);

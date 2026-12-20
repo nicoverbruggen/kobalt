@@ -1,6 +1,10 @@
 # PocketBook validation
 
+Start a book from Home with Kobalt stopped. Choose Home, then reopen the book. Repeat with a different book. In both Hybrid and Accurate, check that the Kobalt logo appears immediately and stays visible without a progress bar until the page appears. Check for a blank frame on the device. Fast switches from Recent books and fast opens from Kobalt's Library should still skip the loading screen. On these two paths, a slow opening should show progress only after three seconds.
+
 Use PocketBook Home to check book delivery. Open Kobalt from Applications, turn on Show Kobalt Library and leave the indexed Library running. Switch to PocketBook Home and tap an EPUB cover. Check that the selected book opens and closing it returns to PocketBook. Repeat with another cover and with Show Kobalt Library off. A direct executable launch skips the firmware dispatch and the profile handoff.
+
+Choose Home from a book opened by PocketBook. Check that the current-book marker clears, the system shows Home and Kobalt is still in the task list. Reopen the same book, then a different book. Check the process ID, saved positions, title and bookmark shortcuts. Switch from Recent books and check that neither Home nor the Library appears between the two pages. In Kobalt Library, choose More > Home, then reopen Kobalt from Applications. Check that the same task returns to the Library. Repeat with a delayed save and a second launch while saving. The second launch must take priority over a pending return to Home. Finally, close the task from the system task manager and repeat with USB storage export. Both actions must release the profile.
 
 Turn on Recent books and open two EPUBs from Home in the same profile. After the first page appears, open the drawer and switch to the earlier book. Press and hold the other cover to remove it. Return to Home and check that both books remain. Open the removed book again from Home and check that it returns to the drawer in the other book. If a file disappears after the drawer loads, tapping its cover must keep the current book open.
 

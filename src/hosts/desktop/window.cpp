@@ -459,13 +459,22 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         }
         controller.reload(pixels());
     });
-    // The old page covers the reader while it closes for the reload.
-    connect(&controller, &standalone::ReaderController::reloadStarted, this, [this] {
+    // Cover a reload or a recent-book switch while the previous reader drains.
+    const auto holdReader = [this] {
         reloadFrame->setPixmap(stack->grab());
         reloadFrame->setGeometry(stack->geometry());
         reloadFrame->show();
         reloadFrame->raise();
         setPreviewControlsEnabled(false);
+    };
+    connect(&controller, &standalone::ReaderController::reloadStarted, this, holdReader);
+    connect(&controller, &standalone::ReaderController::retiring, this, [this, holdReader] {
+        if (controller.switchingBooks() && stack->currentWidget() == canvas)
+            holdReader();
+    });
+    connect(start, &standalone::StartScreen::openingPresented, this, [this] {
+        reloadFrame->hide();
+        reloadFrame->clear();
     });
     connect(&controller, &standalone::ReaderController::reloadInterrupted, this, [this] {
         reloadFrame->hide();
@@ -473,9 +482,13 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         setPreviewControlsEnabled(true);
     });
     applyLibraryTheme();
+    using Origin = standalone::StartScreen::Origin;
     connect(start, &standalone::StartScreen::bookRequested, this,
-            [this](const QString &path) { openBook(path); });
-    connect(start, &standalone::StartScreen::passageRequested, this, &Window::openBook);
+            [this](const QString &path) { openSelection(Origin::Library, path); });
+    connect(start, &standalone::StartScreen::passageRequested, this,
+            [this](const QString &path, const QString &position, const QString &fingerprint) {
+                openSelection(Origin::Library, path, position, fingerprint);
+            });
     connect(start, &standalone::StartScreen::libraryOpenRequested, this, &Window::chooseBook);
     connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
         if (controller.resetBook(key))
@@ -691,9 +704,11 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         applyLibraryTheme();
         const auto recent = controller.takeRecentBook(store);
         if (!closing && powerState == PowerState::Awake && !recent.isEmpty()) {
-            openBook(recent);
+            openSelection(reloadFrame->isVisible() ? Origin::HeldFrame : Origin::Direct, recent);
             return;
         }
+        reloadFrame->hide();
+        reloadFrame->clear();
         if (!failed)
             start->showLibrary();
         stack->setCurrentWidget(start);
@@ -1087,6 +1102,12 @@ QWidget *Window::libraryWidget()
 
 void Window::openBook(const QString &path, const QString &position, const QString &fingerprint)
 {
+    openSelection(standalone::StartScreen::Origin::Direct, path, position, fingerprint);
+}
+
+void Window::openSelection(standalone::StartScreen::Origin origin, const QString &path,
+                           const QString &position, const QString &fingerprint)
+{
     const auto absolute = QFileInfo(path).absoluteFilePath();
     if (closing || powerState != PowerState::Awake
         || (controller.reading() && controller.path() == absolute))
@@ -1103,7 +1124,11 @@ void Window::openBook(const QString &path, const QString &position, const QStrin
     // A direct switch skips the return to the Library that refreshes its settings.
     if (!controller.idle())
         start->library()->setReaderPreferences(controller.preferences());
-    start->showOpening(absolute);
+    start->showOpening(absolute, origin);
+    if (origin == standalone::StartScreen::Origin::Direct) {
+        reloadFrame->hide();
+        reloadFrame->clear();
+    }
     auto *reader = controller.window();
     if (!reader || !reader->switchSavePrompt) {
         stack->setCurrentWidget(start);

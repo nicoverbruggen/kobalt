@@ -352,14 +352,17 @@ private slots:
     void sameProcessReadersDoNotRecoverEachOther();
     void standaloneInspection();
     void standaloneReopensParsedBook();
+    void standaloneRetainsLastBook();
     void standaloneInterruptedProgress();
     void directOpeningWaitsForPaint();
+    void libraryOpeningDelay();
     void openingProgressStages_data();
     void openingProgressStages();
     void standaloneOpeningPassageFollowsRequest();
     void standaloneCloseDuringSaveFailure_data();
     void standaloneCloseDuringSaveFailure();
     void standaloneReadingClock();
+    void standaloneHistorySourceKeys_data();
     void standaloneHistorySourceKeys();
     void booxRetirementFrame();
     void booxMenuDismissalRefresh_data();

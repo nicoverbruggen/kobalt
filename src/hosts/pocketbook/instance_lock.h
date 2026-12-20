@@ -9,15 +9,19 @@ enum class ProfileClaim { Owner, Forwarded, Failed };
 class InstanceLock
 {
 public:
-    // Before the event loop, forward an absolute book path to the owner.
-    // An empty path asks the owner to close so this process can take over.
+    explicit InstanceLock(const QByteArray &version, const QString &socketName = {});
+
+    // An empty path means Applications. Ask the owner to resume before
+    // falling back to the original close-and-replace handshake.
     ProfileClaim claimProfile(const QString &book);
 
-    // Bind once after claiming ownership. Both callbacks expire with the context.
+    // Bind once after claiming ownership. The callbacks expire with the context.
     void handleRequests(QObject &context, std::function<bool(const QString &)> openBook,
-                        std::function<void()> closeWindow);
+                        std::function<void()> closeWindow, std::function<bool()> activate);
 
 private:
+    const QByteArray activation;
+    const QString name;
     QLocalServer owner;
 };
 } // namespace kobalt::pocketbook

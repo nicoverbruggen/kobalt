@@ -1,4 +1,5 @@
 #include "hosts/pocketbook/home_progress.h"
+#include "hosts/pocketbook/home_return.h"
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QFile>
@@ -13,6 +14,39 @@ static void check(bool ok, const char *why)
 {
     if (!ok)
         qFatal("%s", why);
+}
+
+static void checkHomeReturn()
+{
+    kobalt::pocketbook::HomeReturn home;
+    check(!home.take(true, 0, false), "A write alone must not send a reader to Home");
+    home.request();
+    check(!home.take(false, 0, false), "Let the reader finish its save first");
+    check(!home.take(true, 1, false), "Wait for the last firmware marker write");
+    check(home.take(true, 0, false) && home.parked(), "Return the idle task to Home");
+    check(!home.take(true, 0, false), "Send the task to Home only once");
+    home.activate();
+    check(!home.parked(), "The task switcher can resume the same instance");
+    home.launchDuringRead(true);
+    home.request();
+    check(!home.pending() && !home.take(true, 0, false),
+          "Applications during a save must survive the later retirement");
+    home.activate();
+    home.launchDuringRead(true);
+    home.activate(); // The reader cancelled the exit.
+    home.launchDuringRead(false);
+    home.request();
+    check(home.pending() && !home.take(false, 0, false), "A retiring reader intends to go Home");
+    home.launchDuringRead(false);
+    check(!home.pending() && !home.take(true, 0, false),
+          "Applications during retirement must stay in front when the reader closes");
+    home.activate();
+    home.request();
+    check(!home.take(true, 1, false), "A second close waits for its own writes");
+    home.activate();
+    check(!home.take(true, 0, false), "An incoming book supersedes the pending Home request");
+    home.request();
+    check(!home.take(true, 0, true) && !home.parked(), "USB and shutdown supersede Home");
 }
 
 static void checkHistory(QSqlDatabase db, const QString &path, const QString &root,
@@ -86,6 +120,7 @@ static void checkHistory(QSqlDatabase db, const QString &path, const QString &ro
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    checkHomeReturn();
     QTemporaryDir directory;
     const auto path = directory.filePath("explorer-3.db");
     const auto book = QStringLiteral("/mnt/ext1/books/Test.epub");

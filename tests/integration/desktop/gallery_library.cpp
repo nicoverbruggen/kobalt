@@ -192,6 +192,7 @@ void ScreenshotTests::pocketbookIntegration()
     pocketbookLibrary.setDark(dark);
     pocketbookLibrary.setGeometry(view->rect());
     pocketbookLibrary.exitApp = [] { };
+    pocketbookLibrary.exitToHome = true;
     pocketbookLibrary.show();
     QWidget page(view);
     page.setGeometry(view->rect());
@@ -206,6 +207,9 @@ void ScreenshotTests::pocketbookIntegration()
     pocketbookLibrary.findChild<QPushButton *>("libraryMore")->click();
     auto *entry = pocketbookLibrary.findChild<QPushButton *>("libraryPocketBookIntegration");
     QVERIFY(entry && entry->isVisible());
+    auto *home = pocketbookLibrary.findChild<QPushButton *>("libraryMoreExit");
+    QVERIFY(home && home->isVisible());
+    QCOMPARE(home->text(), strings::get("reader.home"));
     QVERIFY(capture(fixture, name + "menu"));
     entry->click();
     QTRY_VERIFY(notice && notice->isVisible());

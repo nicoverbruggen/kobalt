@@ -1,5 +1,6 @@
 #pragma once
 #include "hosts/standalone/reader.h"
+#include "hosts/standalone/start_screen.h"
 #include "library/library_store.h"
 #include <QMainWindow>
 #include <QTimer>
@@ -20,7 +21,6 @@ class QSlider;
 
 namespace kobalt::standalone {
 class WidgetCanvas;
-class StartScreen;
 } // namespace kobalt::standalone
 
 namespace kobalt::desktop {
@@ -42,6 +42,8 @@ public:
     QString saveScreenshot(const QString &directory, QString *error = nullptr);
 
     ReaderWindow *readerWindow() const { return controller.window(); }
+
+    void discardStandby() { controller.discardStandby(); }
 
     void setReadingClock(ReadingTimer::Clock clock)
     {
@@ -68,6 +70,8 @@ protected:
     void dropEvent(QDropEvent *) override;
 
 private:
+    void openSelection(standalone::StartScreen::Origin origin, const QString &path,
+                       const QString &position = {}, const QString &fingerprint = {});
     const std::function<QString()> clockSource;
     // A test's changes to the desktop services, applied last.
     const std::function<void(ReaderHostServices &)> configureServices;

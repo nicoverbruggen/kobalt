@@ -1,5 +1,4 @@
 #include "app/reader/settings/dialogs/settings_font_sheet.h"
-#include "app/reader/annotations/bookmark_tray.h"
 #include "ui/controls/page_scrubber.h"
 #include <algorithm>
 #include "platform/api/reader_root.h"
@@ -511,6 +510,10 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     step("notices");
     // The Sync button follows the account that buildKosync() read.
     updateKosyncToolbar();
+    if (controls.holder && controls.holder->navigation) {
+        stagedNavigation = std::move(controls.holder->navigation);
+        stagedNavigation->moveTo(this);
+    }
     configureNavigation();
     step("navigation");
     // Attach bottom to top. Panels with the same anchor keep this order.
@@ -1064,6 +1067,8 @@ static void preparePanels(PreparedControls &c, const KeyboardFactory &keyboard,
     }
     if (c.staged && !c.staged->stagedNavigation)
         c.staged->stagedNavigation = std::make_unique<Navigation>(c.staged, c.toolbar);
+    if (c.holder && !c.holder->navigation)
+        c.holder->navigation = std::make_unique<Navigation>(parent, c.toolbar);
     for (auto *child : parent->findChildren<QWidget *>())
         child->ensurePolished();
 }
@@ -1118,7 +1123,7 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
             controls->staged->hide();
             ui::keepInterfaceUnhinted(controls->staged);
         } else {
-            controls->holder = std::make_unique<QWidget>();
+            controls->holder = std::make_unique<PreparedControls::Holder>();
             controls->holder->setAttribute(Qt::WA_DontShowOnScreen);
         }
         controls->appearanceInputs = appearance;

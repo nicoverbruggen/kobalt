@@ -191,6 +191,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     connect(&controller, &standalone::ReaderController::openingCover, start,
             &standalone::StartScreen::setCover);
     connect(&controller, &standalone::ReaderController::exitRequested, this, &Window::closeBook);
+    connect(start, &standalone::StartScreen::openingPresented, this, [this] {
+        retirementView->hide();
+        retirementView->clear();
+    });
     connect(&controller, &standalone::ReaderController::opened, this, [this] {
         const auto &path = controller.path();
         if (store.index().books.contains(path)) {
@@ -204,6 +208,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         start->releaseOpening();
         sizeCanvas();
         reader->show();
+        retirementView->hide();
+        retirementView->clear();
         reader->checkpoint();
         if (device->state().sleeping) {
             reader->sleepReader();
@@ -215,6 +221,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
         failed = true;
+        retirementView->hide();
+        retirementView->clear();
         start->showLibraryError(error);
         stack->setCurrentWidget(start);
         emit bookFailed(error);
@@ -236,8 +244,6 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         start->applyLibraryTheme(controller.preferences(), controller.fontSources());
         const auto recent = controller.takeRecentBook(store);
         if (!closing && !device->state().sleeping && !recent.isEmpty()) {
-            retirementView->hide();
-            retirementView->setPixmap({});
             openBook(recent);
             return;
         }
@@ -430,8 +436,11 @@ void Window::openBook(const QString &path, const QString &position, const QStrin
     if (!store.index().books.contains(absolute))
         store.addBook(absolute);
     failed = false;
-    if (!resuming)
-        start->showOpening(absolute);
+    if (!resuming) {
+        using Origin = standalone::StartScreen::Origin;
+        start->showOpening(absolute,
+                           retirementView->isVisible() ? Origin::HeldFrame : Origin::Library);
+    }
     stack->setCurrentWidget(start);
     // Use the allocated reading area before the hidden canvas is first shown.
     layout()->activate();

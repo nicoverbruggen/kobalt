@@ -1,6 +1,7 @@
 #include "reader_ui.h"
 #include "app/library/library_view.h"
 #include "library/library_store.h"
+#include "engine/types.h"
 #include "hosts/android/canvas_refresh.h"
 #include "hosts/standalone/start_screen.h"
 #include "hosts/standalone/window_geometry.h"
@@ -89,7 +90,7 @@ void ReaderUiTests::booxAppCanvases()
             QVERIFY(dialog->rect().contains(item->geometry()));
         }
         frames.clear();
-        start.setProgress(70);
+        start.setProgress(70, OpeningStage::Ready);
         QTRY_VERIFY(!frames.isEmpty());
         for (const auto &frame : frames) {
             QVERIFY(!frame.text);

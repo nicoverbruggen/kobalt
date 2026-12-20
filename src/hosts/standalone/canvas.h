@@ -270,6 +270,10 @@ protected:
         }
         if (type == QEvent::TouchBegin || type == QEvent::TouchUpdate || type == QEvent::TouchEnd
             || type == QEvent::TouchCancel) {
+            if (!isInteractive() && type != QEvent::TouchCancel) {
+                event->accept();
+                return true;
+            }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             const auto *touch = static_cast<QTouchEvent *>(event);
             // Trackpads already send pointer events. Their finger positions

@@ -42,7 +42,11 @@ function(kobalt_regressions group)
             target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}" "${KOBALT_ROOT}/tests/support/pocketbook")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Network)
         endif()
-        if(check STREQUAL "pocketbook_associations")
+        if(check STREQUAL "pocketbook_instance_lock")
+            target_sources(kobalt-${name}-tests PRIVATE "${source}/hosts/pocketbook/instance_lock.cpp")
+            target_include_directories(kobalt-${name}-tests PRIVATE "${source}")
+            target_link_libraries(kobalt-${name}-tests PRIVATE Qt6::Network Qt6::Test)
+        elseif(check STREQUAL "pocketbook_associations")
             target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/src/hosts/pocketbook/associations.cpp")
             target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Core)
@@ -280,6 +284,10 @@ kobalt_regressions(model
 if(KOBALT_DESKTOP_SENSORS)
     kobalt_regressions(platform
     hosts/pocketbook/pocketbook_orientation)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # PocketBook uses abstract sockets with Linux peer credentials.
+    kobalt_regressions(platform hosts/pocketbook/pocketbook_instance_lock)
 endif()
 kobalt_regressions(platform
     hosts/kindle/kindle_network

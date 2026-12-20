@@ -226,6 +226,15 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
     };
 }
 
+void Navigation::moveTo(QWidget *parent)
+{
+    bar->setParent(parent);
+    zenViewBase->setParent(parent);
+    upperEdge->setParent(parent);
+    lowerEdge->setParent(parent);
+    progressStrip->setParent(parent);
+}
+
 void Navigation::clearBook()
 {
     // Keep the widget connections. configureNavigation supplies new book callbacks.

@@ -127,12 +127,13 @@ createOpening(QWidget *background, const QJsonObject &preferences, PresentationF
     return std::make_unique<OpeningView>(background, preferences, std::move(presentation));
 }
 
-std::unique_ptr<ReaderOpeningView> createEmbeddedOpening(QWidget *parent,
-                                                         PresentationFactory presentation)
+std::unique_ptr<ReaderOpeningView>
+createEmbeddedOpening(QWidget *parent, PresentationFactory presentation, bool deferred)
 {
     QJsonObject preferences;
     preferences["dark_mode"] = ui::darkTheme(parent);
-    return std::make_unique<OpeningView>(parent, preferences, std::move(presentation), true);
+    return std::make_unique<OpeningView>(parent, preferences, std::move(presentation), true,
+                                         deferred);
 }
 
 std::unique_ptr<ReaderOpeningView> createOpeningSurface(QWidget *parent, bool dark,

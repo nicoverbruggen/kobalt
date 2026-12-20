@@ -147,7 +147,9 @@ void DesktopTests::standaloneCloseDuringSaveFailure()
         return reader ? reader->findChild<QPushButton *>("closeSaveRetry") : nullptr;
     };
     if (action == "usb-after-quit") {
+        QVERIFY(!reader->exitPending());
         reader->close();
+        QVERIFY(reader->exitPending());
         QTRY_VERIFY(retry() && retry()->isVisible());
         retry()->click();
         QTRY_VERIFY(reader->findChild<QPushButton *>("closeSaveQuit"));
@@ -346,9 +348,17 @@ void DesktopTests::standaloneReadingClock()
     }
 }
 
-// Checks that a controller recovers an interrupted earlier session and records each opened book under its source key.
+void DesktopTests::standaloneHistorySourceKeys_data()
+{
+    QTest::addColumn<bool>("shutdown");
+    QTest::newRow("back") << false;
+    QTest::newRow("shutdown") << true;
+}
+
+// Recover interrupted history and cancel a switch after the previous book closed.
 void DesktopTests::standaloneHistorySourceKeys()
 {
+    QFETCH(bool, shutdown);
     QTemporaryDir directory;
     storage::Paths paths{ directory.path() };
     library::Index index;
@@ -495,7 +505,8 @@ void DesktopTests::standaloneHistorySourceKeys()
     QCoreApplication::processEvents();
     QVERIFY(!stale);
 
-    // Block the second check, after closing, and supersede it with Back.
+    // Block the second check after closing. Shutdown must drain the
+    // retained engine before releasing storage. Back can keep it.
     choices.clear();
     controller.window()->recentBooks(5, [&](const auto &books) { choices = books; });
     QTRY_COMPARE(choices.size(), 1);
@@ -504,7 +515,13 @@ void DesktopTests::standaloneHistorySourceKeys()
     QVERIFY(controller.window()->openRecentBook(first));
     QTRY_COMPARE(provider->started.available(), 1);
     provider->started.acquire();
-    controller.close();
+    if (shutdown) {
+        controller.closeForShutdown();
+        QCOMPARE(closed.count(), 0);
+        QTRY_COMPARE(closed.count(), 1);
+    } else {
+        controller.close();
+    }
     QVERIFY(controller.idle());
     QCOMPARE(closed.count(), 1);
     provider->resume.release();

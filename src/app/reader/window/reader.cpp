@@ -111,13 +111,22 @@ void Reader::detachBook()
     lightPopup->changed = {};
     // Only reusable controls with no remaining book callbacks go back to
     // the host. The rest leave with this window.
-    if (services.display.preparedControls && services.display.preparedControls->holder
+    if (navigation && pinnedBookmarks && services.display.preparedControls
+        && services.display.preparedControls->holder
         && !services.display.preparedControls->toolbar.panel) {
         auto &prepared = *services.display.preparedControls;
-        navigation.reset();
+        navigation->clearBook();
+        navigation->moveTo(prepared.holder.get());
+        prepared.holder->navigation = std::move(navigation);
+        menuSession->setCountingPages(false, false);
+        menuSession->clear();
         topControls->hide();
         topControls->setParent(prepared.holder.get());
         prepared.toolbar = toolbarComposition;
+        prepared.pins = pinnedBookmarks;
+        prepared.pins->hide();
+        prepared.pins->clearBook();
+        prepared.pins->setParent(prepared.holder.get());
         if (searchPanel.built() && !prepared.search) {
             prepared.search = searchPanel.built();
             navigationController->releaseSearch(*prepared.search);

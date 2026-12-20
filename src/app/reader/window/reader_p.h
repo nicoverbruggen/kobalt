@@ -10,6 +10,7 @@
 #include "app/reader/light/light_gesture_controller.h"
 #include "app/reader/activity/activity_controller.h"
 #include "app/reader/annotations/annotation_controller.h"
+#include "app/reader/annotations/bookmark_tray.h"
 #include "app/reader/dictionaries/dictionary_word_controller.h"
 #include "app/reader/controllers/host_lifecycle_controller.h"
 #include "app/reader/controllers/kosync_controller.h"
@@ -117,7 +118,6 @@ class SettingsPanel;
 class SleepGallery;
 class SleepEditor;
 
-class BookmarkTray;
 class Reader;
 
 struct PreparedWidgets
@@ -146,7 +146,14 @@ struct PreparedWidgets
 // A prepared window belongs to its host page. Other hosts use a detached holder.
 struct PreparedControls : PreparedWidgets
 {
-    std::unique_ptr<QWidget> holder;
+    // Destroy Navigation before QWidget deletes the toolbar it uses, including
+    // when a change to the interface size replaces the whole holder.
+    struct Holder final : QWidget
+    {
+        std::unique_ptr<Navigation> navigation;
+    };
+
+    std::unique_ptr<Holder> holder;
     QPointer<Reader> staged;
     QWidget *root() const;
     QList<QPointer<QWidget>> stagedPanels;
@@ -233,7 +240,7 @@ struct ReaderBookState
     ChapterHeader *header = nullptr;
     AppearanceSheet *menu = nullptr;
     kobalt::ui::Panel *topControls = nullptr;
-    kobalt::ui::Panel *pinnedBookmarks = nullptr;
+    BookmarkTray *pinnedBookmarks = nullptr;
     QVector<kobalt::ui::CellButton *> pinnedButtons;
     QPointer<RecentBooksPanel> recentPanel;
     kobalt::ToolbarComposition toolbarComposition;
@@ -1028,7 +1035,7 @@ private:
 
     bool closing() const { return hostLifecycle->closing(); }
 
-    bool exitPending() const { return hostLifecycle->exitPending(); }
+    bool exitPending() const override { return hostLifecycle->exitPending(); }
 
     bool savingExit() const { return hostLifecycle->savingExit(); }
 

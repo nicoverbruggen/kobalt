@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/types.h"
+#include "reading/opening_timing.h"
 #include "native_tile_cover.h"
 #include "settings/rendering_preference.h"
 
@@ -17,14 +18,7 @@ inline OpeningScreen openingScreen(renderingMode::Mode mode, bool allowCover)
 inline int openingScreenDelay(OpeningScreen screen, OpeningStage stage, qint64 sinceHandoff,
                               qint64 sincePress)
 {
-    if (screen != OpeningScreen::Splash)
-        return int(qMax<qint64>(0, 700 - sinceHandoff));
-    const int deadline = stage >= OpeningStage::Pages ? 1350 : 1000;
-    return int(qMax<qint64>(0, deadline - sincePress));
-}
-
-inline int openingProgressDelay(qint64 sincePress)
-{
-    return int(qMax<qint64>(0, 3000 - sincePress));
+    return openingScreenDelay(screen == OpeningScreen::Splash, stage >= OpeningStage::Pages,
+                              sinceHandoff, sincePress);
 }
 } // namespace kobalt

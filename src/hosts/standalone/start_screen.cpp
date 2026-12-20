@@ -11,6 +11,9 @@
 #include "settings/features.h"
 #include "canvas.h"
 #include "app/reader/window/opening.h"
+#include "engine/types.h"
+#include "reading/opening_timing.h"
+#include "reading/rendering_mode.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
 #include "ui/style/widget_theme.h"
@@ -20,8 +23,10 @@
 #include "storage/record_writer.h"
 #include <QApplication>
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QResizeEvent>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace kobalt::standalone {
@@ -97,6 +102,7 @@ void StartScreen::buildLibrary()
     view->resourceFolderLabels = resourceFolderLabels;
     view->chooseResourceFolder = chooseResourceFolder;
     view->exitApp = libraryExitAction;
+    view->exitToHome = exitDestination == Destination::Home;
     view->openPocketBookIntegration = openPocketBookIntegration;
     view->providerIds = providerIds;
     view->checkForUpdate = updateCheck;
@@ -220,12 +226,15 @@ void StartScreen::saveUpdatePreference(const QString &key, const QJsonValue &val
 }
 
 void StartScreen::setLibraryExitAction(std::function<void()> action,
-                                       std::function<void()> openIntegration)
+                                       std::function<void()> openIntegration,
+                                       Destination destination)
 {
     libraryExitAction = std::move(action);
     openPocketBookIntegration = std::move(openIntegration);
+    exitDestination = destination;
     if (view) {
         view->exitApp = libraryExitAction;
+        view->exitToHome = exitDestination == Destination::Home;
         view->openPocketBookIntegration = openPocketBookIntegration;
     }
 }
@@ -281,7 +290,7 @@ void StartScreen::setSingleBooksAreCopies(bool value)
 
 bool StartScreen::libraryShown() const
 {
-    return canvas && currentWidget() == canvas;
+    return canvas && !openingSurface && currentWidget() == canvas;
 }
 
 void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
@@ -423,35 +432,86 @@ QWidget *openingContent(bool dark, const QVariant &palette)
 }
 } // namespace
 
-void StartScreen::showOpening(const QString &bookKey)
+void StartScreen::showOpening(const QString &bookKey, Origin origin)
 {
+    QElapsedTimer elapsed;
+    elapsed.start();
+    const auto state = QGuiApplication::applicationState();
+    const bool delay = origin == Origin::HeldFrame
+            || (origin == Origin::Library && isVisible() && libraryShown()
+                && state != Qt::ApplicationHidden && state != Qt::ApplicationSuspended);
     releaseOpening();
-    auto *content = openingContent(dark, property("kobalt_palette"));
-    auto loading = createEmbeddedOpening(content, presentation);
-    const bool showCover = view->readerPreferences().value("show_opening_cover").toBool(true);
-    thumbnail = view->cachedCover(bookKey, showCover);
-    if (!thumbnail.isNull() && showCover)
-        loading->setCover(thumbnail);
-    connect(loading->window(), &QDialog::rejected, this, &StartScreen::exitRequested);
-    showOpeningView(std::move(loading), content);
-}
-
-void StartScreen::showOpeningView(std::unique_ptr<ReaderOpeningView> view, QWidget *content)
-{
-    opening = std::move(view);
+    delayedOpening = delay;
+    layingOut = false;
+    openingPercent = 0;
+    // A book launch can refresh preferences while the Library is hidden.
+    const auto preferences = view->readerPreferences();
+    const bool openingDark = preferences.value("dark_mode").toBool(dark);
+    auto *content = openingContent(openingDark, property("kobalt_palette"));
+    const bool logoOnly = origin == Origin::Splash;
+    opening = createEmbeddedOpening(content, presentation, delay || logoOnly);
+    const bool splash = logoOnly
+            || (delay
+                && renderingMode::effective(renderingMode::fromPreferences(preferences))
+                        != renderingMode::Mode::Accurate);
+    showOpeningCover = !splash && preferences.value("show_opening_cover").toBool(true);
+    thumbnail = view->cachedCover(bookKey, showOpeningCover);
+    if (!thumbnail.isNull() && showOpeningCover)
+        opening->setCover(thumbnail);
+    connect(opening->window(), &QDialog::rejected, this, &StartScreen::exitRequested);
     openingSurface = new WidgetCanvas(this, proxyCache);
     openingSurface->setObjectName("androidOpeningCanvas");
     content->layout()->addWidget(opening->window());
     openingSurface->setContent(content);
     openingSurface->viewportResized = [this] { fitOpening(); };
     addWidget(openingSurface);
+    if (!delay) {
+        presentOpening();
+        return;
+    }
+
+    // Replacing or closing this request also destroys its timer.
+    canvas->setInteractive(false);
+    auto *timer = new QTimer(openingSurface);
+    timer->setSingleShot(true);
+    timer->setTimerType(Qt::PreciseTimer);
+    connect(timer, &QTimer::timeout, openingSurface, [this, timer, elapsed, splash, openingDark] {
+        const auto now = elapsed.elapsed();
+        const int remaining = openingScreenDelay(splash, layingOut, now, now);
+        if (remaining > 0) {
+            timer->start(remaining);
+            return;
+        }
+        const int progress = openingProgressDelay(now);
+        if (progress)
+            timer->start(progress);
+        if (!splash || !progress) {
+            QJsonObject theme;
+            theme["dark_mode"] = openingDark;
+            opening->prepareControls(theme,
+                                     progress ? OpeningControls::Waiting : OpeningControls::Slow);
+            opening->setProgress(openingPercent);
+        }
+        if (currentWidget() != openingSurface) {
+            presentOpening();
+            emit openingPresented();
+        }
+    });
+    const auto now = elapsed.elapsed();
+    timer->start(openingScreenDelay(splash, false, now, now));
+}
+
+void StartScreen::presentOpening()
+{
     setCurrentWidget(openingSurface);
     fitOpening();
 }
 
-void StartScreen::afterOpeningPaint(std::function<void()> callback)
+void StartScreen::whenOpeningReady(std::function<void()> callback)
 {
-    if (opening)
+    if (delayedOpening)
+        callback();
+    else if (opening)
         opening->afterFirstPaint(std::move(callback));
 }
 
@@ -459,6 +519,10 @@ void StartScreen::releaseOpening()
 {
     if (!openingSurface)
         return;
+    if (delayedOpening) {
+        canvas->setInteractive(true);
+        delayedOpening = false;
+    }
     removeWidget(openingSurface);
     opening.reset();
     thumbnail = {};
@@ -468,20 +532,22 @@ void StartScreen::releaseOpening()
 
 void StartScreen::setCover(QImage image)
 {
-    if (opening && currentWidget() == openingSurface && thumbnail.isNull())
+    if (opening && showOpeningCover && thumbnail.isNull())
         opening->setCover(image);
 }
 
 void StartScreen::setReopening()
 {
-    if (opening && currentWidget() == openingSurface)
+    if (opening)
         opening->setReopening();
 }
 
-void StartScreen::setProgress(int percent)
+void StartScreen::setProgress(int percent, OpeningStage stage)
 {
+    layingOut = stage >= OpeningStage::Pages;
     // Opening progress arrives in steps. Each one paints at once, so the
     // full bar is on screen before the reader replaces it.
+    openingPercent = qMax(openingPercent, percent);
     if (opening && currentWidget() == openingSurface)
         opening->showProgress(percent);
 }

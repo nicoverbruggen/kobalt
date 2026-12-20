@@ -784,8 +784,9 @@ void LibraryView::showMoreSheet()
                     },
                     true));
         if (exitApp)
-            items.append(ui::actionItem(strings::get("reader.exit"), "libraryMoreExit",
-                                        ui::ControlIcon::Close,
+            items.append(ui::actionItem(strings::get(exitToHome ? "reader.home" : "reader.exit"),
+                                        "libraryMoreExit",
+                                        exitToHome ? ui::ControlIcon::Home : ui::ControlIcon::Close,
                                         [this] { QTimer::singleShot(0, this, exitApp); }));
         moreSheet = new ui::ActionMenu(this, {}, items);
         moreSheet->setObjectName("libraryMoreSheet");

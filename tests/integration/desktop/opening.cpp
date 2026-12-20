@@ -3,6 +3,7 @@
 #include "fixture.h"
 #include "publication/local_resources.h"
 #include "reading/reader_session.h"
+#include <QProgressBar>
 #include <QTextStream>
 
 using namespace desktop_tests;
@@ -180,6 +181,129 @@ void DesktopTests::standaloneInspection()
         QCOMPARE(controller.lastBook().value("title").toString(), "Morning");
         QCOMPARE(inspections.load(), 5); // No ZIP inspection on either opening.
     }
+}
+
+// Only the last unchanged book with a valid checkpoint can reuse its layout after inspection.
+void DesktopTests::standaloneRetainsLastBook()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto copy = directory.filePath("copy.epub");
+    QVERIFY(QFile::copy(book, copy));
+    storage::Paths paths{ directory.filePath("profile") };
+    standalone::ReaderController controller(
+            paths, fixtureFonts(), fixturePlaceholder(),
+            [] { return desktop::readerHostServices(); }, [](Qt::ScreenOrientation) {});
+    controller.setDocumentCacheDirectory(paths.documentCache());
+    std::atomic_int inspections{ 0 }, hits{ 0 }, prepared{ 0 };
+    initializeDiagnostics(directory.path());
+    pauseDiagnostics(false);
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        const auto name = event.value("event").toString();
+        if (name == "publication-inspect")
+            ++inspections;
+        if (name == "reader-fonts-prepared")
+            ++prepared;
+        if (name == "opening-phases" && event.value("retained_book_hit").toBool())
+            ++hits;
+    });
+    const auto drain = qScopeGuard([&] {
+        controller.closeForShutdown();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("Reader did not drain", __FILE__, __LINE__);
+        setDiagnosticObserver({});
+        pauseDiagnostics(true);
+    });
+    const QSize size(600, 800);
+    connect(&controller, &standalone::ReaderController::opened, &controller,
+            [&] { controller.window()->show(); });
+    const auto open = [&](const QString &path, bool retained) {
+        const int checked = inspections.load(), before = hits.load();
+        controller.open(path, size);
+        return QTest::qWaitFor(
+                       [&] {
+                           return controller.reading()
+                                   && controller.window()->readyForPresentation();
+                       },
+                       10000)
+                && inspections == checked + 1 && hits == before + int(retained);
+    };
+    const auto leave = [&] {
+        controller.window()->close();
+        return QTest::qWaitFor([&] { return controller.idle(); }, 10000);
+    };
+    controller.prepareReaderControls(size);
+    controller.prepareReaderControls(size);
+    QVERIFY(open(copy, false));
+    QCOMPARE(prepared.load(), 1);
+    const auto position = [&] {
+        return controller.window()->automation().inspect().value("position");
+    };
+    const auto start = position();
+    controller.window()->pageButton(1);
+    QTRY_VERIFY(controller.window()->readyForPresentation() && position() != start);
+    const auto next = position();
+    QVERIFY(leave());
+    QVERIFY(open(copy, true));
+    QCOMPARE(position(), next);
+    QVERIFY(leave());
+    controller.discardStandby();
+    QVERIFY(open(copy, false));
+    QCOMPARE(position(), next);
+    QVERIFY(leave());
+
+    // Same bytes under a different identity must not inherit the previous position.
+    QVERIFY(open(book, false));
+    QCOMPARE(position(), start);
+    QVERIFY(leave());
+    QVERIFY(open(copy, false));
+    QCOMPARE(position(), next);
+    QVERIFY(leave());
+    QVERIFY(controller.resetBook(copy));
+    QVERIFY(open(copy, false));
+    QCOMPARE(position(), start);
+    QVERIFY(leave());
+    // Returning to a launcher is different from system suspension. Only a
+    // host that opts in can keep the document while its task is hidden.
+    const auto background = [](Qt::ApplicationState state) {
+        qApp->applicationStateChanged(state);
+        qApp->applicationStateChanged(Qt::ApplicationActive);
+    };
+    using Policy = standalone::ReaderController::StandbyPolicy;
+    background(Qt::ApplicationHidden);
+    QVERIFY(open(copy, false));
+    QVERIFY(leave());
+    controller.setStandbyPolicy(Policy::WhileHidden);
+    background(Qt::ApplicationHidden);
+    QVERIFY(open(copy, true));
+    QVERIFY(leave());
+    background(Qt::ApplicationSuspended);
+    QVERIFY(open(copy, false));
+    QVERIFY(leave());
+    QSignalSpy closed(&controller, &standalone::ReaderController::closed);
+    controller.requestClose(standalone::ReaderController::CloseReason::Usb);
+    QTRY_COMPARE(closed.count(), 1);
+    QVERIFY(controller.idle());
+    QVERIFY(open(copy, false));
+    QVERIFY(leave());
+
+    // A standalone host can keep a book in memory without a disk cache.
+    controller.setStandbyPolicy(Policy::Disabled);
+    controller.setDocumentCacheDirectory({});
+    QVERIFY(open(copy, false));
+    QVERIFY(leave());
+    controller.setStandbyPolicy(Policy::Foreground);
+    QVERIFY(open(copy, false));
+    QVERIFY(leave());
+    QVERIFY(open(copy, true));
+    QVERIFY(leave());
+
+    // A replacement at the same path must open its own publication.
+    const auto previous = controller.lastBook().value("title");
+    QVERIFY(QFile::remove(copy));
+    QVERIFY(writeBook(directory.path(), "copy.epub", test::lookupBook()));
+    QVERIFY(open(copy, false));
+    QVERIFY(controller.lastBook().value("title") != previous);
 }
 
 // Checks that a standalone host with a parsed-book folder saves the book
@@ -576,18 +700,117 @@ void DesktopTests::directOpeningWaitsForPaint()
     start.library()->cacheCover(entry, QImage(1024, 1024, QImage::Format_RGB32));
     start.showOpening(key);
     QVERIFY(start.openingThumbnail().isNull());
-    start.afterOpeningPaint([&] { ++opens; });
+    start.whenOpeningReady([&] { ++opens; });
     QCoreApplication::processEvents();
     QCOMPARE(opens, 0);
     // Replacing a pending launch drops the callback with the old splash.
     start.showOpening(key + ".unknown");
     QVERIFY(start.openingThumbnail().isNull());
-    start.afterOpeningPaint([&] { ++opens; });
+    start.whenOpeningReady([&] { ++opens; });
     start.show();
     QTRY_COMPARE(opens, 1);
     start.repaint();
     QCoreApplication::processEvents();
     QCOMPARE(opens, 1);
+}
+
+// A fast Library open skips the loader. A slow one shows the current progress after three seconds.
+void DesktopTests::libraryOpeningDelay()
+{
+    QTemporaryDir directory;
+    library::Store store(directory.path(), std::make_shared<library::LocalSource>());
+    standalone::StartScreen start(desktop::readerHostServices().display.presentation, store);
+    start.resize(640, 800);
+    start.show();
+    const auto key = QFileInfo(book).absoluteFilePath();
+    QVERIFY(store.addBook(key));
+    const auto restoreMode = qScopeGuard([] { renderingMode::setOverride(-1); });
+    renderingMode::setOverride(2);
+    auto *library = start.libraryCanvas();
+    QTRY_VERIFY(library->isVisible());
+    // PocketBook Home can clear the panel even when the task is already running.
+    for (int mode : { 0, 2 }) {
+        renderingMode::setOverride(mode);
+        start.hide();
+        // A foreground request refreshes preferences without rebuilding the Library.
+        const bool dark = mode == 2;
+        start.library()->setReaderPreferences({ { "dark_mode", dark } });
+        start.showOpening(key, standalone::StartScreen::Origin::Splash);
+        bool started = false;
+        start.whenOpeningReady([&] { started = true; });
+        QVERIFY(!started);
+        start.show();
+        QTRY_VERIFY(started);
+        auto *splash = start.openingCanvas();
+        QVERIFY(splash->isVisible());
+        start.setProgress(openingBarEngine, OpeningStage::Ready);
+        QVERIFY(!splash->content->findChild<QProgressBar *>("openingProgress"));
+        const auto image = splash->viewport()->grab().toImage();
+        const auto background = image.pixel(0, 0);
+        QCOMPARE(background, dark ? qRgb(0, 0, 0) : qRgb(255, 255, 255));
+        int ink = 0;
+        for (int y = image.height() / 4; y < 3 * image.height() / 4; ++y)
+            for (int x = image.width() / 4; x < 3 * image.width() / 4; ++x)
+                ink += image.pixel(x, y) != background;
+        QVERIFY(ink > 0);
+        start.showLibrary();
+    }
+    start.library()->setReaderPreferences({});
+    int opens = 0;
+    const auto open = [&] {
+        start.showOpening(key, standalone::StartScreen::Origin::Library);
+        start.whenOpeningReady([&] { ++opens; });
+    };
+    open();
+    QCOMPARE(opens, 1);
+    QVERIFY(library->isVisible() && !library->isInteractive() && !start.libraryShown());
+    QPointer<QWidget> first(start.openingCanvas());
+    QVERIFY(first && !first->isVisible());
+    start.showLibrary();
+    QVERIFY(!first && start.libraryShown() && library->isInteractive());
+
+    start.hide();
+    QSignalSpy presented(&start, &standalone::StartScreen::openingPresented);
+    start.setUpdatesEnabled(false);
+    start.showOpening(key, standalone::StartScreen::Origin::HeldFrame);
+    start.whenOpeningReady([&] { ++opens; });
+    QCOMPARE(opens, 2);
+    start.show();
+    QVERIFY(!start.openingCanvas()->isVisible());
+    start.showLibrary();
+    start.setUpdatesEnabled(true);
+    QCOMPARE(presented.count(), 0);
+
+    QElapsedTimer elapsed;
+    elapsed.start();
+    open();
+    QCOMPARE(opens, 3);
+    start.setProgress(openingBarText, OpeningStage::Pages);
+    auto *surface = start.openingCanvas();
+    QTRY_VERIFY(surface->isVisible());
+    QVERIFY(elapsed.elapsed() >= 1350);
+    QCOMPARE(presented.count(), 1);
+    QVERIFY(!surface->content->findChild<QProgressBar *>("openingProgress"));
+    start.setProgress(openingBarEngine, OpeningStage::Ready);
+    QProgressBar *bar = nullptr;
+    QTRY_VERIFY((bar = surface->content->findChild<QProgressBar *>("openingProgress")));
+    QVERIFY(elapsed.elapsed() >= 3000);
+    QCOMPARE(bar->value(), openingBarEngine);
+    QCOMPARE(presented.count(), 1);
+    start.showLibrary();
+
+    renderingMode::setOverride(0);
+    elapsed.restart();
+    open();
+    QCOMPARE(opens, 4);
+    surface = start.openingCanvas();
+    QTRY_VERIFY(surface->isVisible());
+    QVERIFY(elapsed.elapsed() >= 700);
+    QCOMPARE(presented.count(), 2);
+    bar = surface->content->findChild<QProgressBar *>("openingProgress");
+    QVERIFY(bar && bar->isHidden());
+    start.showLibrary();
+    QVERIFY(start.libraryShown() && library->isInteractive());
 }
 
 void DesktopTests::openingProgressStages_data()

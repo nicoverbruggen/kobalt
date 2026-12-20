@@ -170,11 +170,12 @@ public:
             surfaceHandoff.present(true);
             libraryHandoff.stop();
             syncPageButtons();
-            // A provider copy can fail or be cancelled. Restore Library insets
-            // first so either outcome leaves a usable Library on screen.
-            const auto recent = controller.takeRecentBook(store);
-            if (!closing && !recent.isEmpty())
-                openLibraryBook(recent);
+        });
+        connect(start, &standalone::StartScreen::openingPresented, this, [this] {
+            if (surfaceHandoff.active() && !libraryHandoff.isActive()) {
+                layout->setCurrentWidget(start);
+                surfaceHandoff.present(true);
+            }
         });
         connect(&controller, &standalone::ReaderController::retiring, this, [this] {
             if (layout->currentWidget() == canvas) {
@@ -207,6 +208,7 @@ public:
             reader->graphicsProxyWidget()->update();
             layout->setCurrentWidget(canvas);
             layout->setStackingMode(QStackedLayout::StackOne);
+            surfaceHandoff.present(true);
             canvas->viewport()->repaint();
             start->releaseOpening();
             openingHandoff.stop();
@@ -292,7 +294,6 @@ public:
             setPalette(reader->palette());
             sizeCanvas();
             reader->show();
-            surfaceHandoff.present(true);
             setUpdatesEnabled(true);
             openingWait.invalidate();
             openingHandoff.start();
@@ -310,6 +311,7 @@ public:
                     setReadingMode(false);
                     start->showLibraryError(error);
                     layout->setCurrentWidget(start);
+                    surfaceHandoff.present(true);
                     syncPageButtons();
                     qWarning() << "Kobalt reader error:" << error;
                 });
@@ -324,13 +326,14 @@ public:
             layout->setStackingMode(QStackedLayout::StackOne);
             standalone::recordLibraryProgress(controller, store, openedKey, openedPath);
             applyLibraryTheme();
-            controller.prepareReaderControls(pixels());
-            setReadingMode(false);
-            if (!failedOpening)
-                start->showLibrary();
-            libraryPreparedSize = {};
-            libraryWait.start();
-            libraryHandoff.start();
+            // A recent-book switch can keep the reader's insets and captured
+            // frame. Restore the Library only on exit, cancellation or failure.
+            const auto recent = controller.takeRecentBook(store);
+            if (!recent.isEmpty() && store.index().books.contains(recent)) {
+                openLibraryBook(recent);
+                return;
+            }
+            returnToLibrary();
         });
         QTimer::singleShot(0, this, [this] {
             if (!android::launchingBook())
@@ -394,6 +397,25 @@ private:
         android::setLibraryDark(dark);
     }
 
+    void returnToLibrary()
+    {
+        controller.prepareReaderControls(pixels());
+        setReadingMode(false);
+        if (!failedOpening)
+            start->showLibrary();
+        libraryPreparedSize = {};
+        libraryWait.start();
+        libraryHandoff.start();
+    }
+
+    void abandonCopy()
+    {
+        if (readingInsets)
+            returnToLibrary();
+        else
+            start->showLibrary();
+    }
+
     void fitInsets()
     {
         const int side = qMax(surfaceInsets.left(), surfaceInsets.right());
@@ -451,38 +473,41 @@ private:
         const auto book = store.index().books.value(key);
         if (book.key.isEmpty() || closing)
             return;
+        using Origin = standalone::StartScreen::Origin;
+        const auto origin = surfaceHandoff.active() ? Origin::HeldFrame : Origin::Library;
         if (book.folder.isEmpty()) {
             android::supersedeBookRequest();
             libraryOpen.cancel();
-            openBook(key, { {}, position, fingerprint });
+            openBook(key, { {}, position, fingerprint }, origin);
             return;
         }
         // Library books are read in place; the reader opens a cached copy.
         const auto request = libraryOpen.begin(key, position, fingerprint);
-        showOpening(key);
+        showOpening(key, origin);
         android::openLibraryBook(key, android::libraryCachePath(appData(), book), book.size,
                                  book.modified, request);
     }
 
     android::LibraryOpen libraryOpen;
 
-    void showOpening(const QString &key)
+    void showOpening(const QString &key, standalone::StartScreen::Origin origin)
     {
         // A direct switch skips the return to the Library that refreshes its settings.
         if (!controller.idle())
             start->library()->setReaderPreferences(controller.preferences());
-        start->showOpening(key);
+        start->showOpening(key, origin);
         new android::CanvasRefresh(start->openingCanvas(), android::refreshAvailable,
                                    submitRefresh);
     }
 
-    void openBook(const QString &path, const android::LibraryOpen::Selection &selection = {})
+    void openBook(const QString &path, const android::LibraryOpen::Selection &selection = {},
+                  standalone::StartScreen::Origin origin = standalone::StartScreen::Origin::Direct)
     {
         if (closing)
             return;
         if (path.isEmpty()) {
             // The activity could not copy a library book; it said why.
-            start->showLibrary();
+            abandonCopy();
             return;
         }
         if (controller.reading() && controller.path() == path)
@@ -505,9 +530,14 @@ private:
         libraryHandoff.stop();
         // Reuse the loading screen shown while the Library prepared its copy.
         if (!openingPrepared)
-            showOpening(key);
+            showOpening(key, origin);
         auto *reader = controller.window();
-        if (!reader || !reader->switchSavePrompt) {
+        if (surfaceHandoff.active() && !openingPrepared
+            && origin != standalone::StartScreen::Origin::HeldFrame) {
+            layout->setCurrentWidget(start);
+            surfaceHandoff.present(true);
+        }
+        if (!surfaceHandoff.active() && (!reader || !reader->switchSavePrompt)) {
             layout->setCurrentWidget(start);
             if (reader)
                 reader->switchSavePrompt = [this](bool visible) {
@@ -528,7 +558,7 @@ private:
         };
         // Replace an active request before its completion can dismiss this loader.
         if (controller.idle())
-            start->afterOpeningPaint(std::move(open));
+            start->whenOpeningReady(std::move(open));
         else
             open();
     }
@@ -596,7 +626,7 @@ private:
         const auto action = libraryOpen.back(controller.idle());
         if (action == android::LibraryOpen::Back::CancelCopy) {
             android::supersedeBookRequest();
-            start->showLibrary();
+            abandonCopy();
             return;
         }
         closing = action == android::LibraryOpen::Back::Exit;

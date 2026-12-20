@@ -10,7 +10,8 @@
 
 namespace kobalt {
 struct FontSources;
-}
+enum class OpeningStage;
+} // namespace kobalt
 
 namespace kobalt {
 namespace library {
@@ -43,13 +44,18 @@ public:
                 QGraphicsItem::CacheMode proxyCache = QGraphicsItem::DeviceCoordinateCache,
                 QStringList providerIds = {});
     ~StartScreen() override;
-    void showOpening(const QString &bookKey = {});
+    // Splash shows only the logo immediately. With HeldFrame the host keeps
+    // the previous frame until the loader or the next book is ready.
+    enum class Origin { Direct, Library, HeldFrame, Splash };
+    void showOpening(const QString &bookKey = {}, Origin origin = Origin::Direct);
 
     QImage openingThumbnail() const { return thumbnail; }
 
-    void afterOpeningPaint(std::function<void()> callback);
+    // A visible Library can stay on screen while the engine starts. Direct
+    // launches need a first frame before the reader takes over.
+    void whenOpeningReady(std::function<void()> callback);
     void releaseOpening();
-    void setProgress(int percent);
+    void setProgress(int percent, OpeningStage stage);
     void setCover(QImage image);
     void setReopening();
     // Closes the library's topmost layer. False at the root library.
@@ -65,8 +71,10 @@ public:
     // Keeps the update choices in the library profile's reader settings and
     // saves them off the GUI thread. An empty check hides the update controls.
     void setUpdates(CheckForUpdate check);
+    enum class Destination { Quit, Home };
     void setLibraryExitAction(std::function<void()> action,
-                              std::function<void()> openIntegration = {});
+                              std::function<void()> openIntegration = {},
+                              Destination destination = Destination::Quit);
     // Follows the reader's dark mode and any color scheme supported by the host.
     void applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
                            bool colorSchemes = false);
@@ -93,6 +101,8 @@ public:
     void setResourceFolders(std::function<QStringList()> labels,
                             std::function<void(int, bool)> choose);
 signals:
+    // Only sent when a delayed loader replaces the shelf or a held frame.
+    void openingPresented();
     void exitRequested();
     // Independent of the Library view, which a text-size change replaces.
     void booksChanged();
@@ -112,8 +122,11 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
-    // Shows an opening view on its own canvas, replacing any earlier one.
-    void showOpeningView(std::unique_ptr<ReaderOpeningView> view, QWidget *content);
+    void presentOpening();
+    bool delayedOpening = false;
+    bool layingOut = false;
+    bool showOpeningCover = false;
+    int openingPercent = 0;
     std::unique_ptr<ReaderOpeningView> opening;
     QImage thumbnail;
     PresentationFactory presentation;
@@ -126,6 +139,7 @@ private:
     const QStringList providerIds;
     KeyboardFactory keyboard;
     std::function<void()> libraryExitAction, openPocketBookIntegration;
+    Destination exitDestination = Destination::Quit;
     CheckForUpdate updateCheck;
     UpdateChannelPreference updatePreference;
 

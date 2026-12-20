@@ -2,6 +2,7 @@
 #include "tap_trace.h"
 #include <time.h>
 #include "home_progress.h"
+#include "home_return.h"
 #include "instance_lock.h"
 #include "integration.h"
 #include "associations.h"
@@ -88,7 +89,8 @@ public:
                                   setLibraryVisible(on, std::move(done));
                               };
                       if (external)
-                          host.display.backButtonLabel = strings::get("reader.exit");
+                          host.display.backButtonLabel = strings::get("reader.home");
+                      host.lifecycle.exitCancelled = [this] { homeReturn.activate(); };
                       host.lifecycle.bookClosed = [this](int page, int pages, bool finished,
                                                          const QString &position) {
                           saveHomeProgress(page, pages, finished, position);
@@ -131,6 +133,7 @@ public:
         });
         controller.setUserDictionaryDirectory(userDictionaries(paths.directory));
         controller.setDocumentCacheDirectory(paths.documentCache());
+        controller.setStandbyPolicy(standalone::ReaderController::StandbyPolicy::WhileHidden);
         // The firmware can suspend while the reading page stays visible.
         controller.setReadingClock([] { return qint64(clockMs(bootClock)); });
         qApp->installEventFilter(this);
@@ -155,6 +158,9 @@ public:
                         }
                     }
                     if (state == Qt::ApplicationActive) {
+                        // The task switcher can foreground Kobalt without a launcher request.
+                        if (!closing && homeReturn.parked())
+                            resumeApplication();
                         if (sensor)
                             emit sensor->foregrounded();
                         platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
@@ -163,7 +169,8 @@ public:
         auto host = services(paths.directory);
         start = new standalone::StartScreen(host.display.presentation, store, {}, this, bookFolder,
                                             QGraphicsItem::NoCache);
-        start->setLibraryExitAction([this] { close(); }, [this] { showIntegration(true); });
+        start->setLibraryExitAction([this] { returnHome(); }, [this] { showIntegration(true); },
+                                    standalone::StartScreen::Destination::Home);
         start->setKeyboardFactory(host.integrations.keyboard);
         const auto preferences = controller.preferences();
         showLibraryOnLaunch = preferences.value("pocketbook_standalone_mode").toBool();
@@ -200,14 +207,6 @@ public:
                     if (controller.resetBook(key))
                         store.setMark(key, library::Book::Mark::Unread);
                 });
-        connect(&controller, &standalone::ReaderController::exitRequested, this, [this] {
-            // An explicit book close clears the firmware boot target. A system
-            // shutdown leaves the boot decision to PocketBook.
-            if (!opened.isEmpty()) {
-                markCurrentBook(opened, false);
-            }
-            controller.close();
-        });
         connect(&controller, &standalone::ReaderController::openingProgress, start,
                 &standalone::StartScreen::setProgress);
         connect(&controller, &standalone::ReaderController::openingCover, start,
@@ -215,10 +214,18 @@ public:
         connect(&controller, &standalone::ReaderController::reopeningBook, start,
                 &standalone::StartScreen::setReopening);
         connect(&controller, &standalone::ReaderController::retiring, this, [this] {
+            // A launch during the reader's save already chose Applications.
+            if (external && !closing && !failed)
+                homeReturn.request();
+            // The e-ink panel already has the last frame. Do not copy it or
+            // flush an empty canvas between two books.
+            if (controller.switchingBooks() && currentWidget() == canvas)
+                holdFrame();
             trialPage.clear();
             endMenuTrial();
             finishOpening();
         });
+        connect(start, &standalone::StartScreen::openingPresented, this, &Window::releaseFrame);
         connect(&controller, &standalone::ReaderController::opened, this, [this] {
             if (external)
                 store.setRecentSource(homeProgress->recentSource(store.profileDirectory(),
@@ -242,12 +249,21 @@ public:
             setCurrentWidget(canvas);
             canvas->fitContent();
             reader->show();
+            releaseFrame();
             start->releaseOpening();
             finishOpening();
         });
         connect(&controller, &standalone::ReaderController::closed, this,
                 [this, color = host.display.colorSchemes] {
                     const auto recent = controller.takeRecentBook(store);
+                    start->releaseOpening();
+                    if (recent.isEmpty() || !nextHomeBook.isEmpty() || closing)
+                        releaseFrame();
+                    // A normal close clears the firmware boot target, including when
+                    // a selected recent book disappeared during the save. A system
+                    // shutdown leaves the boot decision to PocketBook.
+                    if (!closing && !opened.isEmpty())
+                        markCurrentBook(opened, false);
                     if (!closing && !nextHomeBook.isEmpty()) {
                         if (!external && !opened.isEmpty()) {
                             const auto progress =
@@ -255,20 +271,27 @@ public:
                             store.setProgress(opened, progress.percent, progress.finished);
                         }
                         opened.clear();
-                        external = true;
-                        finishOpening();
-                        start->library()->setReaderPreferences(controller.preferences());
-                        openBook(std::exchange(nextHomeBook, {}));
+                        openExternalBook(std::exchange(nextHomeBook, {}));
                         return;
                     }
                     if (external && !closing && !recent.isEmpty()) {
-                        markCurrentBook(std::exchange(opened, {}), false);
-                        openBook(recent);
+                        opened.clear();
+                        openExternalBook(recent);
                         return;
                     }
                     if (external) {
-                        if (!failed || closing)
+                        if (closing)
                             close();
+                        else if (!failed) {
+                            opened.clear();
+                            homeProgress.reset();
+                            store.setRecentSource({});
+                            SetSubtaskInfo(GetCurrentTask(), 0, "Kobalt", "N/A");
+                            if (homeReturn.pending())
+                                finishHomeReturn();
+                            else
+                                resumeApplication();
+                        }
                         return;
                     }
                     if (!opened.isEmpty()) {
@@ -295,6 +318,7 @@ public:
         connect(&controller, &standalone::ReaderController::failed, this,
                 [this](const QString &error) {
                     failed = true;
+                    releaseFrame();
                     if (external) {
                         showError(error);
                         return;
@@ -302,12 +326,8 @@ public:
                     setCurrentWidget(start);
                     start->showLibraryError(error);
                 });
-        if (!external) {
-            if (showLibraryOnLaunch)
-                showLibrary();
-            else
-                showIntegration(false);
-        }
+        if (!external)
+            showApplication();
     }
 
     void showError(const QString &message)
@@ -336,11 +356,33 @@ public:
         delete start;
     }
 
+    bool activateFromLauncher()
+    {
+        if (closing)
+            return false;
+        // Applications can race a new book launch. Bring the current task
+        // forward without cancelling an opening or its save prompt.
+        if (controller.idle() && !openingBook && !(external && failed))
+            resumeApplication();
+        else if (external)
+            homeReturn.launchDuringRead(controller.window() && controller.window()->exitPending());
+        SetActiveTask(GetCurrentTask(), 0);
+        return true;
+    }
+
     bool openFromHome(const QString &path)
     {
         if (closing || !QDir::isAbsolutePath(path)
             || !HomeProgress::supportsFileName(QFileInfo(path).fileName()))
             return false;
+        // Avoid closing an already idle reader. That would evict the kept book.
+        if (controller.idle()) {
+            // A Recent switch may still be reading the next book's progress.
+            releaseFrame();
+            openExternalBook(path);
+            SetActiveTask(GetCurrentTask(), 0);
+            return true;
+        }
         SetActiveTask(GetCurrentTask(), 0);
         nextHomeBook = path;
         // The current reader owns any save-error prompt. Keep it foreground
@@ -352,8 +394,9 @@ public:
     void openBook(const QString &path, const QString &position = {},
                   const QString &fingerprint = {})
     {
-        if (closing || openingBook || !controller.idle())
+        if (closing || openingBook || !controller.idle() || (!external && homeReturn.parked()))
             return;
+        homeReturn.activate();
         openingBook = true;
         if (diagnosticsActive())
             openTimer.start();
@@ -367,8 +410,16 @@ public:
         if (!external && !store.index().books.contains(absolute))
             store.addBook(absolute);
         failed = false;
+        using Origin = standalone::StartScreen::Origin;
+        // Only a switch inside Kobalt can rely on the previous frame.
+        // Bringing the task back from Home can leave a blank panel.
+        start->showOpening(absolute,
+                           holdingFrame       ? Origin::HeldFrame
+                                   : external ? Origin::Splash
+                                              : Origin::Library);
+        // Hide any previous notice so its buttons cannot receive a tap while
+        // the panel still shows the previous frame.
         setCurrentWidget(start);
-        start->showOpening(absolute);
         // Queue the read behind the previous book's close, even when the user
         // immediately reopens it from Kobalt's Library.
         ++pendingWrites;
@@ -381,13 +432,9 @@ public:
                     qt::invoke(
                             this,
                             [this, snapshot, absolute, position, fingerprint] {
-                                --pendingWrites;
-                                if (snapshot != homeProgress)
+                                writeFinished();
+                                if (closing || snapshot != homeProgress)
                                     return;
-                                if (closing) {
-                                    close();
-                                    return;
-                                }
                                 const auto observed = snapshot->observed();
                                 const auto book = store.index().books.value(absolute);
                                 // Explicit Library marks last until the next successful open,
@@ -400,8 +447,8 @@ public:
                                         QFileInfo(absolute).fileName());
                                 controller.setHostProgress(epub ? positionCodec() : PositionCodec{},
                                                            observed);
-                                start->afterOpeningPaint([this, snapshot, absolute, restart,
-                                                          position, fingerprint] {
+                                start->whenOpeningReady([this, snapshot, absolute, restart,
+                                                         position, fingerprint] {
                                     if (!closing && homeProgress == snapshot)
                                         controller.open(absolute, contentsRect().size(), {},
                                                         restart, position,
@@ -500,12 +547,9 @@ protected:
             }
         }
         if (object == qApp && event->type() == QEvent::Close) {
-            if (controller.idle()) {
-                close();
-            } else {
-                closing = true;
-                controller.closeForShutdown();
-            }
+            // USB and firmware exit must drain even a parked document.
+            closing = true;
+            controller.closeForShutdown();
             return true;
         }
         return QStackedWidget::eventFilter(object, event);
@@ -528,6 +572,65 @@ protected:
     }
 
 private:
+    void holdFrame()
+    {
+        if (!std::exchange(holdingFrame, true))
+            setUpdatesEnabled(false);
+    }
+
+    void releaseFrame()
+    {
+        if (std::exchange(holdingFrame, false))
+            setUpdatesEnabled(true);
+    }
+
+    void openExternalBook(const QString &path)
+    {
+        external = true;
+        finishOpening();
+        start->library()->setReaderPreferences(controller.preferences());
+        openBook(path);
+    }
+
+    void showApplication()
+    {
+        if (showLibraryOnLaunch)
+            showLibrary();
+        else
+            showIntegration(false);
+    }
+
+    void resumeApplication()
+    {
+        homeReturn.activate();
+        if (external) {
+            external = false;
+            start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
+                                     qApp->property("kobalt.colorDisplay").toBool());
+            showApplication();
+        }
+    }
+
+    void returnHome()
+    {
+        if (closing || openingBook || !controller.idle())
+            return;
+        homeReturn.request();
+        finishHomeReturn();
+    }
+
+    void finishHomeReturn()
+    {
+        if (!homeReturn.take(controller.idle(), pendingWrites, closing))
+            return;
+        interactionTimer.stop();
+        updateSleepMode();
+        const auto state = qApp->applicationState();
+        if (state != Qt::ApplicationHidden && state != Qt::ApplicationSuspended)
+            OpenMainMenu();
+        controller.prepareReaderControls(contentsRect().size());
+    }
+
     void markCurrentBook(const QString &path, bool open)
     {
         if (!HomeProgress::supportsFileName(QFileInfo(path).fileName()))
@@ -566,6 +669,8 @@ private:
         --pendingWrites;
         if (closing && controller.idle() && !pendingWrites)
             close();
+        else
+            finishHomeReturn();
     }
 
     void saveHomeProgress(int page, int pages, bool finished, const QString &position)
@@ -630,8 +735,9 @@ private:
         const bool pendingFrame = windowHandle()
                 && windowHandle()->property(kobalt::pocketbook::handoff::requested).isValid();
         const bool holdMenu = menuTrialActive && menuTrial % 2 == 0;
-        const bool keepAwake = (openingBook || workActive || pendingFrame || holdMenu
-                                || interactionTimer.isActive())
+        const bool keepAwake = !homeReturn.parked()
+                && (openingBook || workActive || pendingFrame || holdMenu
+                    || interactionTimer.isActive())
                 && state != Qt::ApplicationHidden && state != Qt::ApplicationSuspended;
         if (keepAwake && !restoreSleep && GetSleepmode() == 1) {
             iv_sleepmode(0);
@@ -752,6 +858,8 @@ private:
     }
 
     bool external;
+    HomeReturn homeReturn;
+    bool holdingFrame = false;
     QString nextHomeBook;
     const QString preferencesPath, bookFolder;
     const bool menuComparison =
@@ -874,6 +982,29 @@ int main(int argc, char **argv)
         return pocketbook::connectKnownNetwork();
     FontCopies copies;
     PocketBookApplication app(argc, argv);
+    QString book;
+    const auto arguments = app.arguments().mid(1);
+    for (const QString &argument : arguments) {
+        const QUrl url(argument);
+        const auto path = url.isLocalFile() ? url.toLocalFile() : argument;
+        if (pocketbook::HomeProgress::supportsFileName(QFileInfo(path).fileName())) {
+            book = path;
+            break;
+        }
+    }
+    const bool external =
+            !arguments.isEmpty() || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
+    // Let a running reader use its fonts, assets and profile. A malformed
+    // Home launch must never be treated as an Applications request.
+    pocketbook::InstanceLock instance(KOBALT_VERSION);
+    const bool missingBook = external && book.isEmpty();
+    const auto claim = missingBook
+            ? pocketbook::ProfileClaim::Failed
+            : instance.claimProfile(book.isEmpty() ? QString()
+                                                   : QFileInfo(book).absoluteFilePath());
+    if (claim == pocketbook::ProfileClaim::Forwarded)
+        return 0;
+
     const QDir home(QCoreApplication::applicationDirPath() + "/..");
     setDiagnosticSystem(platform::processDiagnosticSystem());
     AssetBundle assets(home.filePath("assets"), QStringLiteral(KOBALT_VERSION));
@@ -891,26 +1022,6 @@ int main(int argc, char **argv)
     readingPpi.store(dpi);
     ui::setDensity(dpi);
     app.setFont(ui::interfaceFont());
-    storage::Paths paths{ home.filePath("profile/config") };
-    if (!QDir().mkpath(paths.directory)) {
-        qCritical() << "Cannot create settings directory" << paths.directory;
-        return 2;
-    }
-    const QString books = QFileInfo(QStringLiteral("/mnt/ext1/books")).isDir()
-            ? QStringLiteral("/mnt/ext1/books")
-            : QStringLiteral("/mnt/ext1/Books");
-    QString book;
-    const auto arguments = app.arguments().mid(1);
-    for (const QString &argument : arguments) {
-        const QUrl url(argument);
-        const auto path = url.isLocalFile() ? url.toLocalFile() : argument;
-        if (pocketbook::HomeProgress::supportsFileName(QFileInfo(path).fileName())) {
-            book = path;
-            break;
-        }
-    }
-    const bool external =
-            !arguments.isEmpty() || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
     const auto launchError = [&app](const QString &message) {
         QWidget background;
         ui::NoticeModal notice(&background, { message, strings::get("library.open_failed"), {} },
@@ -921,16 +1032,18 @@ int main(int argc, char **argv)
         notice.show();
         return app.exec();
     };
-    // An empty request would close a running Library to take over its profile.
-    if (external && book.isEmpty())
+    if (missingBook)
         return launchError(strings::get("pocketbook.no_book"));
-    pocketbook::InstanceLock instance;
-    const auto claim =
-            instance.claimProfile(book.isEmpty() ? QString() : QFileInfo(book).absoluteFilePath());
-    if (claim == pocketbook::ProfileClaim::Forwarded)
-        return 0;
     if (claim == pocketbook::ProfileClaim::Failed)
         return launchError(strings::get("error.profile_already_in_use"));
+    storage::Paths paths{ home.filePath("profile/config") };
+    if (!QDir().mkpath(paths.directory)) {
+        qCritical() << "Cannot create settings directory" << paths.directory;
+        return 2;
+    }
+    const QString books = QFileInfo(QStringLiteral("/mnt/ext1/books")).isDir()
+            ? QStringLiteral("/mnt/ext1/books")
+            : QStringLiteral("/mnt/ext1/Books");
     initializeDiagnostics(home.filePath("profile/diagnostics"));
     if (qEnvironmentVariableIsSet("KOBALT_PB_TAP_TRACE")) {
         app.traceType = QEvent::registerEventType();
@@ -943,7 +1056,7 @@ int main(int argc, char **argv)
                               external);
     instance.handleRequests(
             window, [&window](const QString &path) { return window.openFromHome(path); },
-            [&window] { window.close(); });
+            [&window] { window.close(); }, [&window] { return window.activateFromLauncher(); });
     window.resize(app.primaryScreen()->size());
     if (!book.isEmpty())
         window.openBook(book);

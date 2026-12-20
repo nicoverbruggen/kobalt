@@ -109,6 +109,8 @@ public:
     Navigation(const Navigation &) = delete;
     Navigation &operator=(const Navigation &) = delete;
     void clearBook();
+    // The toolbar moves separately. Move its sibling widgets together.
+    void moveTo(QWidget *parent);
     std::function<void(NavigationDestination)> activated;
     std::function<void()> returnRequested;
     std::function<void()> stayRequested;

@@ -2,6 +2,7 @@
 #include "platform/api/reader_orientation.h"
 #include "platform/api/reader_host_services.h"
 #include "reading/reader_session.h"
+#include "settings/rendering_preference.h"
 #include "reading/reading_timer.h"
 #include "app/reader_window.h"
 #include "storage/reader_storage.h"
@@ -51,9 +52,16 @@ public:
         configureOpeningResources = std::move(configure);
     }
 
-    // Where Blaze keeps parsed books, so a reopened book shows the whole book
-    // soon instead of building it again. Empty keeps no parsed books.
+    // An empty directory disables the parsed-book disk cache. In-memory
+    // reuse is independent of whether the host permits writing files.
     void setDocumentCacheDirectory(QString path) { documentCacheDirectory = std::move(path); }
+
+    // Hosts that stay alive behind their system launcher may keep the last
+    // document while hidden. Suspension always releases it.
+    enum class StandbyPolicy { Disabled, Foreground, WhileHidden };
+    void setStandbyPolicy(StandbyPolicy policy);
+
+    void discardStandby() { standby = {}; }
 
     // Called at Library startup and on return. A direct book launch prepares
     // the same controls while the engine is opening the book.
@@ -105,7 +113,7 @@ public:
 
 signals:
     void opened();
-    void openingProgress(int percent);
+    void openingProgress(int percent, OpeningStage stage);
     void openingCover(QImage image);
     void reopeningBook();
     // A reload is about to close the window. The host can keep its last
@@ -153,6 +161,19 @@ private:
     // The engine session a reload keeps for the reopening of the same book.
     std::unique_ptr<ReaderSession> kept;
     QString keptPath;
+
+    StandbyPolicy standbyPolicy = StandbyPolicy::Foreground;
+    bool canKeepStandby(Qt::ApplicationState state) const;
+
+    // A Library reopen reads a new checkpoint. Only a reload keeps its live position.
+    struct Standby
+    {
+        std::unique_ptr<ReaderSession> session;
+        // Empty while the session only holds prepared fonts.
+        QString identity;
+        renderingMode::Mode mode = renderingMode::Mode::Hybrid;
+    } standby;
+
     QPointer<ReaderWindow> window_;
     std::shared_ptr<SourceLease> lease;
     void begin(BookOpen request);

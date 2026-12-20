@@ -132,7 +132,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `default_menu_view` | `minimal`, `none`, `seek`, `stats` | `minimal` | View shown when the reading menu opens. `none` selects Standard, the former Default style. Older profiles map enabled `pin_stats` to `stats` and enabled `show_navigation_thumbnails` to `seek`. |
 | `show_recent_books` | Boolean | `false` | Shows the recent books shortcut. On Kobo and PocketBook it also works when the Library is hidden. Turning it off preserves reading history. |
 | `annotation_interaction` | `toggle`, `quick` | `toggle` | Toggle: holding text starts a highlight in Annotate mode and looks it up outside that mode. Quick: holding text starts a highlight, and the Annotate button is hidden. |
-| `menu_reading_time` | `session`, `today`, `off` | `session` | Selects the reading menu’s time counter. Off hides only the message. The recent books shortcut hides the message without changing this value. |
+| `menu_reading_time` | `session`, `today`, `off` | `session` | Selects the reading menu’s time counter. Off hides only the message. |
 | `ignore_inactive_reading_time` | Boolean | `true` | Pauses Kobalt reading time in the reading menu and Settings. |
 | `never_ask_to_finish` | Boolean | `false` | Skips the finish question for all books. Does not change the per-book `suppress_finish_prompt` choice. |
 | `immediately_save_highlight` | Boolean | `false` | Saves a new highlight on release in Toggleable or Quick annotation mode. |

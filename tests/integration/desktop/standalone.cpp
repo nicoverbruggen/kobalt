@@ -267,8 +267,7 @@ void DesktopTests::standaloneReadingClock()
     boot += 60000;
     QCOMPARE(elapsed(), 6 * 60000 + 1000);
 
-    // The shortcut takes the message's place. The saved counter mode and
-    // the session stay intact when it is hidden.
+    // The shortcut and reading time have independent visibility settings.
     auto *settings = reader->findChild<QPushButton *>("readingMenuSettings");
     QVERIFY(settings);
     for (int step = 0; step < 3; ++step) {
@@ -317,10 +316,30 @@ void DesktopTests::standaloneReadingClock()
             QCOMPARE(recent->y(), back->geometry().bottom() + 1);
             QCOMPARE(search->x(), recent->geometry().right() + 1);
             QCOMPARE(search->y(), recent->y());
+            auto *battery = reader->findChild<QWidget *>("menuBattery");
+            QVERIFY(battery && battery->isVisible());
+            QVERIFY(message->x() > back->geometry().right());
+            QVERIFY(message->geometry().right() < battery->x());
+            QVERIFY(message->geometry().bottom() < recent->y());
+            // In this narrow layout there is no room for the full sentence.
+            QVERIFY(message->width() < message->sizeHint().width());
+            const auto paintsTime = [message] {
+                const auto text = message->text();
+                const auto withTime = message->grab().toImage();
+                message->clear();
+                const auto blank = message->grab().toImage();
+                message->setText(text);
+                return withTime != blank;
+            };
+            const QSize narrow = message->size();
+            QVERIFY(!paintsTime());
+            message->resize(message->sizeHint().width(), narrow.height());
+            QVERIFY(paintsTime());
+            message->resize(narrow);
+            QVERIFY(!paintsTime());
         }
-        QCOMPARE(message->isVisible(), !enabled);
-        QCOMPARE(message->text(),
-                 enabled ? QString() : strings::get("reader.session_minutes").arg(6));
+        QVERIFY(message->isVisible());
+        QCOMPARE(message->text(), strings::get("reader.session_minutes").arg(6));
         QCOMPARE(elapsed(), 6 * 60000 + 1000);
         QCOMPARE(storage::readJson(paths.preferences()).value("menu_reading_time"),
                  QJsonValue("session"));

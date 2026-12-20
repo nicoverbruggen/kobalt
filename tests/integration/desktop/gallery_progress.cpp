@@ -62,8 +62,10 @@ void ScreenshotTests::recentBooks()
 {
     QFETCH(int, preset);
     QFETCH(bool, dark);
+    qint64 now = 100000;
     Fixture fixture(dark, false, true, true, false, false, {}, {}, true);
     QVERIFY(fixture.prepared);
+    fixture.window.setReadingClock([&] { return now; });
     const bool manualSync = (preset == 3 || preset == 5) && dark;
     if (manualSync)
         QVERIFY(storage::writeJson(fixture.paths.syncAccount(),
@@ -79,6 +81,7 @@ void ScreenshotTests::recentBooks()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     openPrologueBody(fixture);
+    now += 12 * 60000;
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("readingMenuRecentBooks"));
     const auto name = screenshotVariant(preset, dark);
@@ -125,7 +128,18 @@ void ScreenshotTests::recentBooks()
             }
         }
     }
+    auto *session = qobject_cast<QLabel *>(fixture.widget("menuSession"));
+    QVERIFY(session);
+    QTRY_COMPARE(session->text(), strings::get("reader.session_minutes").arg(12));
+    if (preset == 1) {
+        QVERIFY(session->isVisible());
+        QVERIFY(session->width() >= session->sizeHint().width());
+        QVERIFY(session->x() > fixture.widget("menuClock")->geometry().right());
+        QVERIFY(session->geometry().right() < fixture.widget("menuBattery")->x());
+        QVERIFY(session->geometry().bottom() < recent->y());
+    }
     QVERIFY(capture(fixture, name + "-recent-books"));
+    QCOMPARE(session->text(), strings::get("reader.session_minutes").arg(12));
     QVERIFY(fixture.press("readingMenuRecentBooks"));
     const int count = preset == 3 ? 3 : preset == 1 ? 5 : preset == 2 ? 6 : 7;
     const auto last = QStringLiteral("recentBook%1").arg(count - 1).toLatin1();

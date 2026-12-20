@@ -43,6 +43,11 @@ public:
 
     ReaderWindow *readerWindow() const { return controller.window(); }
 
+    void setReadingClock(ReadingTimer::Clock clock)
+    {
+        controller.setReadingClock(std::move(clock));
+    }
+
     QWidget *libraryWidget();
 
     bool idle() const { return controller.idle(); }

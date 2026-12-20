@@ -30,7 +30,10 @@ void MenuSessionLabel::setCountingPages(bool counting, bool useScreens)
 void MenuSessionLabel::paintEvent(QPaintEvent *event)
 {
     if (!countingPages) {
-        InterfaceLabel::paintEvent(event);
+        // A radio icon or rotation can change the space between the clock
+        // and battery without changing the reading time.
+        if (sizeHint().width() <= width())
+            InterfaceLabel::paintEvent(event);
         return;
     }
     QPainter painter(this);

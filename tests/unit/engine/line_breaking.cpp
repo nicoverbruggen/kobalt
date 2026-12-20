@@ -29,6 +29,9 @@ static void checkParagraphCopy()
     for (const auto *text :
          { U" One two three four five six seven eight nine ",
            U"office fi fiction ffi ligatures typography extraordinary",
+           U" “ A very long opening with a trailing space and a soft hy\u00adphen ",
+           U"— “ A dialogue that can still lock spaces after its opening marks ",
+           U"  A second leading space forces the general collapse loop. ",
            U"One two th\u00adree four longwordswithoutspaces and one",
            U"“Café”—one\u00a0two, three‑four and five.", U" One  two three   four five six seven ",
            U" Long words with a\u2060joiner and 日本語 ", mixed }) {

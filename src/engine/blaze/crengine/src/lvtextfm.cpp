@@ -2580,6 +2580,23 @@ public:
                     int prev_orig_measured_width = 0;
                     int char_width = 0; // current single char width
                     for ( int k=0; k<len; k++ ) {
+#if USE_LIBUNIBREAK == 1
+                        // Blaze: Check once after the first few characters. If the
+                        // opening punctuation still needs attention, leave the
+                        // whole run to the normal loop.
+                        if ( k == 4 && m_simple_paragraph && !scale_space_width && !m_has_cjk
+                                && (first_word_len < 0 || first_word_len >= 2) && len >= 20 ) {
+                            // Interior characters cannot be collapsed. The opening
+                            // word can no longer lock spacing. Leave the last
+                            // character to the ordinary trailing-space handling.
+                            for ( ; k < len-1; ++k ) {
+                                m_advance[start + k] = lastWidth + (lUInt16)(widths[k] - cumulative_width_removed);
+                                m_flags[start + k] |= flags[k] & ~(LCHAR_ALLOW_WRAP_AFTER | LCHAR_DEPRECATED_WRAP_AFTER);
+                            }
+                            prev_orig_measured_width = widths[k-1];
+                            widths[k-1] -= cumulative_width_removed;
+                        }
+#endif
                         // printf("%c %x f=%d w=%d\n", m_text[start+k], m_text[start+k], flags[k], widths[k]);
                         char_width = widths[k] - prev_orig_measured_width;
                         prev_orig_measured_width = widths[k];

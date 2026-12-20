@@ -270,7 +270,7 @@ The storage manager checks the item type and byte span before decoding. Short st
 
 **Summary:** Blaze fills the source indices and wrap flags of a single Latin text fragment in separate loops.
 
-The formatter checks the character ranges and spaces before it uses the paragraph's break table. It collapses a leading or trailing space and keeps the original character offsets. Measurement can skip the search for script and font changes in that fragment. Multiple spaces, special spacing, controls and other scripts still use the general loop.
+The formatter checks the character ranges and spaces before it uses the paragraph's break table. It collapses a leading or trailing space and keeps the original character offsets. Measurement can skip the search for script and font changes in that fragment. Once the opening word can no longer lock spacing, Blaze copies the interior advances and flags in a batch at normal word spacing. The last character still goes through the collapse check. Multiple spaces, special spacing, controls and other scripts still use the general loop.
 
 **Code:** `copySimpleParagraph` and `measureText` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
 

@@ -761,8 +761,7 @@
 "opening.preparing" = "Preparing your book";
 "opening.reopening" = "Reopening your book";
 "opening.may_take_a_while" = "This may take a while";
-"opening.weak_spot" = "You found Kobalt's weak spot!";
-"opening.big_chapter" = "Big chapter? Give me a moment…";
+"opening.weak_spot" = "Looks like you found Kobalt's weak spot.";
 "closing.failed" = "Couldn't save your progress";
 "closing.failed_detail" = "Your progress couldn't be saved, so the book is still open. Please try again. If this keeps happening, back up your data.";
 "closing.timeout" = "Saving is taking longer than usual";

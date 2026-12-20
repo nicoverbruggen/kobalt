@@ -58,7 +58,7 @@ private:
     ui::ChoiceModal *failure(OpeningFallback state, const QString &brand);
 
     void prepareCancel();
-    void showSlowOpening();
+    void showSlowOpening(const QJsonObject &preferences);
     void scheduleAfterPaint(std::function<void()> callback);
 
     // A rectangle in reference units, in pixels on this screen.

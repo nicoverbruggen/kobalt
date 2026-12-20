@@ -1,4 +1,6 @@
 #include "reader_ui.h"
+#include "reading/rendering_mode.h"
+#include <QScopeGuard>
 #include "app/reader/window/opening.h"
 #include "app/reader_window.h"
 #include "platform/api/reader_host_services.h"
@@ -326,6 +328,8 @@ void ReaderUiTests::openingMessages()
 
 void ReaderUiTests::openingCoverFirstFrame()
 {
+    const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
+    renderingMode::setOverride(0);
     QWidget owner;
     auto opening = createOpeningSurface(&owner, false, test::makeHostPresentation);
     auto *view = opening->window();
@@ -351,6 +355,10 @@ void ReaderUiTests::openingCoverFirstFrame()
         opening->showProgress(45);
         QVERIFY(!bar->isVisible());
         opening->prepareControls({}, OpeningControls::Slow);
+        QCOMPARE(view->findChild<QLabel *>("openingLabel")->text(),
+                 strings::get("opening.loading"));
+        QCOMPARE(view->findChild<QLabel *>("openingHint")->text(),
+                 QLocale().toUpper(strings::get("opening.may_take_a_while")));
         QVERIFY(bar->isVisible());
         QCOMPARE(bar->value(), 45);
         QCOMPARE(view->grab().toImage().pixelColor(first.width() / 2, first.height() / 2),
@@ -362,6 +370,19 @@ void ReaderUiTests::openingCoverFirstFrame()
 
 void ReaderUiTests::openingLogoSplash()
 {
+    const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
+    renderingMode::setOverride(1);
+    {
+        QWidget owner;
+        auto opening = createOpeningSurface(&owner, false, test::makeHostPresentation);
+        opening->prepareControls({}, OpeningControls::Slow);
+        auto *view = opening->window();
+        QCOMPARE(view->findChild<QLabel *>("openingLabel")->text(),
+                 strings::get("opening.loading"));
+        QCOMPARE(view->findChild<QLabel *>("openingHint")->text(),
+                 QLocale().toUpper(strings::get("opening.weak_spot")));
+    }
+    renderingMode::setOverride(2);
     for (bool dark : { false, true }) {
         for (const QSize size : { QSize(1072, 1448), QSize(1448, 1072) }) {
             QWidget owner;
@@ -405,8 +426,8 @@ void ReaderUiTests::openingLogoSplash()
             opening->setReopening();
             auto *label = view->findChild<QLabel *>("openingLabel");
             auto *hint = view->findChild<QLabel *>("openingHint");
-            QCOMPARE(label->text(), strings::get("opening.weak_spot"));
-            QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.big_chapter")));
+            QCOMPARE(label->text(), strings::get("opening.loading"));
+            QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.weak_spot")));
             QVERIFY(label->geometry().bottom() < bar->geometry().top());
             QVERIFY(hint->geometry().top() > bar->geometry().bottom());
             for (auto *text : { label, hint }) {

@@ -122,7 +122,15 @@ bool HomeProgress::save(int page, int pages, bool finished, const QString &posit
                                      : baseline[4] };
     for (const auto &value : values)
         write.addBindValue(value);
-    return write.exec() && db.commit();
+    if (!write.exec())
+        return false;
+    // Read back the stored types and defaults under the same lock. A first
+    // insert also changes the joined book ID from NULL to the firmware ID.
+    const auto committed = read(db, book, profile);
+    if (committed.isEmpty() || !db.commit())
+        return false;
+    baseline = committed;
+    return true;
 }
 
 library::Store::RecentSource HomeProgress::recentSource(const QString &directory,

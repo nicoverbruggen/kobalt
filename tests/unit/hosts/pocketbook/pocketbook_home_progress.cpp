@@ -155,12 +155,22 @@ int main(int argc, char **argv)
                   && q.value(5).toBool(),
           "Keep the passage and unrelated firmware fields");
     q.finish();
-    check(home.capture() && home.save(2, 17, false, "earlier passage"), "Publish a backward move");
-    check(home.capture() && q.exec("UPDATE books_settings SET position='new stock passage'"),
-          "Simulate PBReader moving after Kobalt opened");
+    check(home.observed().status == 2 && home.observed().modified == 12,
+          "A finish without a mapped passage advances only the status");
+    check(home.save(2, 17, false, "earlier passage"), "Publish a backward move without reopening");
+    const auto earlier = home.observed();
+    check(earlier.status == 1 && earlier.location == "earlier passage" && earlier.modified > 12,
+          "A committed move advances the stock baseline");
+    check(home.save(3, 17, false) && home.observed() == earlier,
+          "An unmapped page keeps the last exported position and timestamp");
+    check(q.exec("UPDATE books_settings SET position='new stock passage', position_ts=8, cpage=1"),
+          "Simulate PBReader moving backward after the last export");
     check(!home.save(12, 17, false, "old Kobalt passage"), "Respect concurrent stock progress");
+    check(home.observed() == earlier && !home.save(13, 17, false, "another stale passage"),
+          "A refused export must not acknowledge the external edit");
     HomeProgress guest(path, book, "guest");
     check(guest.capture() && guest.save(0, 9, false), "Create settings for an existing profile");
+    check(guest.save(1, 9, false, "guest passage"), "Update a row inserted by this opening");
     check(q.exec("SELECT count(*) FROM books_settings WHERE profileid=1 AND position='new stock passage' AND completed=0")
                   && q.next() && q.value(0).toInt() == 1,
           "Keep the other profile intact");

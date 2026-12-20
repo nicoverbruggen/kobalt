@@ -42,6 +42,6 @@ if(result STREQUAL "0" AND "${output}${errors}" MATCHES "CRE WARNING: resizeImag
     set(result "Initial book layout used invalid image constraints")
 endif()
 if(NOT result STREQUAL "0")
-    message(FATAL_ERROR "Kindle standalone check failed (${result})\n${output}\n${errors}")
+    message(FATAL_ERROR "Kindle individual check failed (${result})\n${output}\n${errors}")
 endif()
 message(STATUS "${output}${errors}")

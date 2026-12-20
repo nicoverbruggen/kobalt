@@ -13,7 +13,7 @@ tar -xzf "$archive" -C "$scratch"
 applications=("$scratch"/*/application)
 [[ ${#applications[@]} == 1 && -d ${applications[0]} ]] || { echo 'Invalid source archive layout' >&2; exit 1; }
 app=${applications[0]}
-# Kobo does not configure the standalone update, Kindle or Android checks.
+# Kobo does not configure the independent update, Kindle or Android checks.
 # Earlier root projects kept those tests beside the host or directly in tests/.
 if [[ -f $app/CMakePresets.json ]]; then
     kindle=tests/integration/kindle

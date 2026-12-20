@@ -35,7 +35,7 @@ target_compile_options(kobalt-reader-inputs PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(kobalt-reader-inputs PRIVATE
     KOBALT_TEST_ASSET_ROOT="${KOBALT_ASSETS}" KOBALT_VERSION="${KOBALT_VERSION}")
 target_link_libraries(kobalt-reader-inputs PRIVATE kobalt-core)
-# Archive the existing objects so each standalone check links only the
+# Archive the existing objects so each individual check links only the
 # production objects it uses, without compiling another implementation.
 add_library(kobalt-regression-runtime STATIC "${KOBALT_ROOT}/src/hosts/kobo/common/standby_diagnostics.cpp")
 set_target_properties(kobalt-regression-runtime PROPERTIES AUTOMOC OFF)

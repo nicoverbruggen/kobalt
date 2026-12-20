@@ -1,4 +1,4 @@
-# Android standalone reader
+# Android reader
 
 Reading time pauses when Android puts the app to sleep or it becomes inactive. It resumes when the app is active and the reading page is visible. A book that finishes opening in the background does not start counting time until the app becomes active.
 

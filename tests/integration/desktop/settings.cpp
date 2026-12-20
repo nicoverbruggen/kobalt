@@ -570,12 +570,12 @@ void DesktopTests::settingsOpeningCover()
     const auto other = fixture.paths.directory + "/other.epub";
     QVERIFY(QFile::copy(book, other));
     // The host normally supplies this snapshot when constructing the Library.
-    auto *library = fixture.window.findChild<standalone::StartScreen *>()->library();
+    auto *library = fixture.window.findChild<shell::StartScreen *>()->library();
     library->setReaderPreferences(storage::readJson(fixture.paths.preferences()));
     for (int pass = 0; pass < 3; ++pass) {
         const bool showCover = pass == 1 ? !initialCover : initialCover;
         fixture.window.openBook(pass == 1 ? other : book);
-        auto *start = fixture.window.findChild<standalone::StartScreen *>();
+        auto *start = fixture.window.findChild<shell::StartScreen *>();
         QPointer<QWidget> surface(start->openingCanvas());
         QVERIFY(surface);
         QPointer<QDialog> opening =

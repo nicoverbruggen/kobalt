@@ -51,7 +51,7 @@ public:
     static constexpr int maxNoteUnits = 64 * 1024;
     static constexpr qint64 maxFileBytes = 8 * 1024 * 1024;
     // root contains legacy JSON; database selects the shared profile database.
-    // An omitted database path uses kobalt.sqlite under root for standalone stores.
+    // An omitted database path uses kobalt.sqlite under root for local stores.
     HighlightStore(QString root, QString identity, QByteArray fingerprint, QString title,
                    QString database = {});
 

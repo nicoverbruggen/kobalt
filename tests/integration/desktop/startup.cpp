@@ -189,7 +189,7 @@ void DesktopTests::restartFinishedBooks()
     QVERIFY(fixture.state().value("page").toInt() > 0);
     fixture.window.readerWindow()->close();
     QTRY_VERIFY(fixture.window.idle());
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->library());
     start->library()->markBook(QFileInfo(book).absoluteFilePath(), library::Book::Mark::Finished);
     fixture.window.openBook(book);

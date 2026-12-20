@@ -12,7 +12,7 @@ namespace {
 class LibraryCanvas
 {
 public:
-    explicit LibraryCanvas(standalone::StartScreen *start)
+    explicit LibraryCanvas(shell::StartScreen *start)
         : view(start->library()), canvas(start->libraryCanvas())
     {
     }
@@ -85,7 +85,7 @@ bool returnToLibrary(Fixture &fixture)
             && QTest::qWaitFor([&] { return fixture.window.idle(); });
 }
 
-// Inject the selected directory at the standalone host boundary, without a native picker.
+// Inject the selected directory at the host boundary, without a native picker.
 void readdFolder(const storage::Paths &paths, const QString &shelf, const QString &other,
                  const QString &first, const QString &second)
 {
@@ -98,12 +98,12 @@ void readdFolder(const storage::Paths &paths, const QString &shelf, const QStrin
     QVERIFY(!saved.hasFolder(shelf) && saved.hasFolder(other));
     QVERIFY(!saved.books.contains(first) && saved.books.contains(second));
 
-    standalone::StartScreen start(desktop::readerHostServices().display.presentation, store,
-                                  [] { return 1.0; });
+    shell::StartScreen start(desktop::readerHostServices().display.presentation, store,
+                             [] { return 1.0; });
     start.resize(640, 800);
     start.show();
     QVERIFY(QTest::qWaitForWindowExposed(&start));
-    QObject::connect(&start, &standalone::StartScreen::addFolderRequested, &start,
+    QObject::connect(&start, &shell::StartScreen::addFolderRequested, &start,
                      [&] { store.addFolder({ shelf, "Shelf" }); });
     LibraryCanvas library(&start);
     QTRY_VERIFY(library.visible("libraryMore"));
@@ -123,7 +123,7 @@ void DesktopTests::librarySearch()
 {
     Fixture fixture(false, false, true);
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
@@ -132,7 +132,7 @@ void DesktopTests::librarySearch()
     QVERIFY(returnToLibrary(fixture));
     LibraryCanvas library(start);
     QTRY_VERIFY(library.visible("libraryViewList"));
-    QSignalSpy requested(start, &standalone::StartScreen::bookRequested);
+    QSignalSpy requested(start, &shell::StartScreen::bookRequested);
     QString firstPage;
     for (const auto *mode : { "libraryViewGrid", "libraryViewList" }) {
         QVERIFY(library.press(mode));
@@ -220,7 +220,7 @@ void DesktopTests::libraryBookStatus()
 {
     Fixture fixture;
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
@@ -242,7 +242,7 @@ void DesktopTests::libraryBookStatus()
     QVERIFY(library.press("librarySort"));
     QVERIFY(library.press("libraryHideFinished"));
     QTRY_VERIFY(!library.visible("librarySortSheet"));
-    QSignalSpy requested(start, &standalone::StartScreen::bookRequested);
+    QSignalSpy requested(start, &shell::StartScreen::bookRequested);
     QVERIFY(library.firstBook());
     QCOMPARE(requested.count(), 0);
     QVERIFY(library.press("librarySort"));
@@ -272,7 +272,7 @@ void DesktopTests::libraryRemoveBook()
 {
     Fixture fixture;
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     const auto path = fixture.directory.filePath("reading.epub");
     QVERIFY(QFile::copy(book, path));
@@ -286,7 +286,7 @@ void DesktopTests::libraryRemoveBook()
     QVERIFY(returnToLibrary(fixture));
 
     LibraryCanvas library(start);
-    QSignalSpy removed(start, &standalone::StartScreen::removeBookRequested);
+    QSignalSpy removed(start, &shell::StartScreen::removeBookRequested);
     QTRY_VERIFY(library.visible("libraryPages"));
     QVERIFY(library.firstBook(true));
     QVERIFY(library.press("libraryBookMenuRemove"));
@@ -319,7 +319,7 @@ void DesktopTests::libraryMissingBook()
 {
     Fixture fixture;
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     const auto path = fixture.directory.filePath("missing.epub");
     const auto moved = fixture.directory.filePath("moved.epub");
@@ -383,7 +383,7 @@ void DesktopTests::libraryFolderRescan()
         window.show();
         const auto close = qScopeGuard([&] { window.close(); });
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        auto *start = window.findChild<standalone::StartScreen *>();
+        auto *start = window.findChild<shell::StartScreen *>();
         QVERIFY(start);
         QTRY_COMPARE(start->library()->size(), QSize(1072, 1448));
         QTRY_VERIFY(!start->library()->isScanning());
@@ -448,7 +448,7 @@ void DesktopTests::libraryFolderRescan()
         QTRY_VERIFY(!library.visible("libraryFolders"));
 
         // Title order puts Native reader fixture before the more recently added Type Tester.
-        QSignalSpy removedBook(start, &standalone::StartScreen::removeBookRequested);
+        QSignalSpy removedBook(start, &shell::StartScreen::removeBookRequested);
         QVERIFY(library.firstBook(true));
         QVERIFY(library.press("libraryBookMenuRemove"));
         QVERIFY(library.press("libraryRemoveConfirm"));
@@ -463,7 +463,7 @@ void DesktopTests::libraryFolderRescan()
         QTRY_COMPARE(count("libraryFolder0"), 1);
         QTRY_VERIFY(!start->library()->isScanning());
 
-        QSignalSpy removed(start, &standalone::StartScreen::removeFolderRequested);
+        QSignalSpy removed(start, &shell::StartScreen::removeFolderRequested);
         QVERIFY(library.press("libraryFolderRemove0"));
         QTRY_COMPARE(removed.count(), 1);
         QCOMPARE(removed.first().first().toString(), shelf);
@@ -478,7 +478,7 @@ void DesktopTests::libraryDrop()
 {
     Fixture fixture;
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     const auto path = fixture.directory.filePath("Dropped book.ePuB");
     QVERIFY(QFile::copy(book, path));
@@ -536,7 +536,7 @@ void DesktopTests::libraryWordPassage()
 {
     Fixture fixture(false, false, false, true, false, false, defineEveryWord);
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     const auto path = fixture.directory.filePath("words.epub");
     QVERIFY(QFile::copy(book, path));

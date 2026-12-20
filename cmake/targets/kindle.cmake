@@ -10,10 +10,10 @@ if(NOT KOBALT_KINDLE_NATIVE_TESTING AND NOT CMAKE_CROSSCOMPILING)
 endif()
 set(KOBALT_KINDLE ON)
 set(adapters dictionary.cpp main.cpp window.cpp window.h services.cpp services.h network.cpp display.cpp device.cpp device.h properties.cpp properties.h)
-set(standalone_sources library_sleep_frame.cpp start_screen.cpp start_screen.h)
+set(shell_sources library_sleep_frame.cpp start_screen.cpp start_screen.h)
 set(reader_platform kindle)
 set(reader_target kobalt_kindle)
-include("${KOBALT_ROOT}/cmake/standalone.cmake")
+include("${KOBALT_ROOT}/cmake/reader_device.cmake")
 target_link_libraries(kobalt_kindle PRIVATE "${prefix}/lib/libmobi.a")
 if(UNIX AND NOT APPLE)
     target_link_libraries(kobalt_kindle PRIVATE rt)
@@ -92,10 +92,10 @@ else()
         set_tests_properties(kindle.device PROPERTIES TIMEOUT 15)
         add_test(NAME kindle.launcher COMMAND sh "${kindle_tests}/launcher/supervisor-test.sh"
             "${CMAKE_BINARY_DIR}/test-tmp")
-        add_test(NAME kindle.standalone COMMAND "${CMAKE_COMMAND}"
+        add_test(NAME kindle.reader COMMAND "${CMAKE_COMMAND}"
             "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}"
             -P "${kindle_build}/run-smoke.cmake")
-        set_tests_properties(kindle.standalone PROPERTIES TIMEOUT 90
+        set_tests_properties(kindle.reader PROPERTIES TIMEOUT 90
             ENVIRONMENT "KOBALT_KINDLE_DISPLAY_PROFILE=zelda300;KOBALT_KINDLE_OASIS_GRIP=D;KOBALT_KINDLE_TEST_BUTTONS=swap")
         add_test(NAME kindle.fresh COMMAND "${CMAKE_COMMAND}"
             "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}" -DFRESH=ON

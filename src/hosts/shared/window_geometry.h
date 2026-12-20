@@ -7,7 +7,7 @@
 #include <QtMath>
 #include <utility>
 
-namespace kobalt::standalone {
+namespace kobalt::shell {
 // Android can finish rotation after Qt chooses its initial fullscreen size.
 // Follow the activity's laid-out bounds.
 inline void fitWindowToSurface(QWidget &window, QSize pixels)
@@ -130,4 +130,4 @@ private:
     QPointer<WidgetCanvas> overlay;
     QPixmap captured;
 };
-} // namespace kobalt::standalone
+} // namespace kobalt::shell

@@ -44,7 +44,7 @@ void ReaderUiTests::canvasPreservesTouchTime()
         void mouseReleaseEvent(QMouseEvent *event) override { released = event->timestamp(); }
     };
 
-    standalone::WidgetCanvas canvas(nullptr);
+    shell::WidgetCanvas canvas(nullptr);
     auto *widget = new StampWidget;
     canvas.setContent(widget);
     auto *device = QTest::createTouchDevice();
@@ -71,7 +71,7 @@ void ReaderUiTests::cancelledCanvasTouchRestoresSlider_data()
 void ReaderUiTests::cancelledCanvasTouchRestoresSlider()
 {
     QFETCH(bool, secondFinger);
-    standalone::WidgetCanvas canvas(nullptr);
+    shell::WidgetCanvas canvas(nullptr);
     canvas.resize(400, 300);
     auto *host = new QWidget;
     auto *slider = new ui::SettingSlider(host, 0, 100);
@@ -106,7 +106,7 @@ void ReaderUiTests::cancelledCanvasTouchRestoresSlider()
 
 void ReaderUiTests::canvasCancellationCanDeleteTarget()
 {
-    standalone::WidgetCanvas canvas(nullptr);
+    shell::WidgetCanvas canvas(nullptr);
     canvas.resize(400, 300);
     auto *host = new QWidget;
     QPointer<DeleteOnTouchCancel> button = new DeleteOnTouchCancel(host);
@@ -128,7 +128,7 @@ void ReaderUiTests::canvasCancellationCanDeleteTarget()
 
 void ReaderUiTests::canvasCancellationKeepsReentrantGesture()
 {
-    standalone::WidgetCanvas canvas(nullptr);
+    shell::WidgetCanvas canvas(nullptr);
     canvas.resize(400, 300);
     auto *host = new QWidget;
     auto *first = new QPushButton(host);
@@ -180,7 +180,7 @@ void ReaderUiTests::canvasReleaseCanDeleteWidgets_data()
 void ReaderUiTests::canvasReleaseCanDeleteWidgets()
 {
     QFETCH(bool, deleteContent);
-    standalone::WidgetCanvas canvas(nullptr);
+    shell::WidgetCanvas canvas(nullptr);
     canvas.resize(400, 300);
     QPointer<QWidget> host = new QWidget;
     QPointer<QPushButton> button = new QPushButton(host);

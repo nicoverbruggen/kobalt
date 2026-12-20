@@ -1,5 +1,5 @@
 #pragma once
-#include "hosts/file_reader/controller.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
 #include "library/library_store.h"
 #include <QWidget>
 
@@ -7,10 +7,10 @@ class QStackedWidget;
 class QPushButton;
 class QLabel;
 
-namespace kobalt::standalone {
+namespace kobalt::shell {
 class StartScreen;
 class WidgetCanvas;
-} // namespace kobalt::standalone
+} // namespace kobalt::shell
 
 namespace kobalt::kindle {
 class Device;
@@ -51,7 +51,7 @@ public:
     void setPreview(bool enabled);
     void startDeviceLifecycle();
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
-    standalone::WidgetCanvas *readerCanvas() const { return canvas; }
+    shell::WidgetCanvas *readerCanvas() const { return canvas; }
 
     void simulatePowerEvent(const QByteArray &event);
     void simulateBattery(int percent, bool charging);
@@ -70,11 +70,11 @@ private:
     std::shared_ptr<Device> device;
     // The controller can return orientation to the host during destruction.
     QPointer<QStackedWidget> stack;
-    FileReaderController controller;
+    ReaderLifecycleController controller;
     library::Store store;
     QString openedKey, libraryRoot, pendingOpen, pendingPosition, pendingFingerprint;
-    standalone::StartScreen *start;
-    standalone::WidgetCanvas *canvas;
+    shell::StartScreen *start;
+    shell::WidgetCanvas *canvas;
     QLabel *sleepView, *retirementView;
     QTimer standby;
     bool closing = false, failed = false;

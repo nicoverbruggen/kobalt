@@ -221,7 +221,7 @@ void ScreenshotTests::pressFeedback()
     Fixture library(dark, false, true);
     QVERIFY(library.prepared);
     selectPreview(library, preset);
-    auto *start = library.window.findChild<standalone::StartScreen *>();
+    auto *start = library.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     start->showLibrary();
     auto *view = start->library();

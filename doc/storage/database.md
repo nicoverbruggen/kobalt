@@ -2,7 +2,7 @@
 
 ## Profile database
 
-`kobalt.sqlite` is in the profile directory, outside every cache. On Kobo its path is `.adds/kobalt/userdata/kobalt.sqlite`. It stores bookmarks, annotations, book state, the standalone Library catalogue, recent-book metadata, reading speed, reading sessions and saved words. Global [reader settings](settings.md) stay in JSON.
+`kobalt.sqlite` is in the profile directory, outside every cache. On Kobo its path is `.adds/kobalt/userdata/kobalt.sqlite`. It stores bookmarks, annotations, book state, the Kobalt Library catalogue, recent-book metadata, reading speed, reading sessions and saved words. Global [reader settings](settings.md) stay in JSON.
 
 - The application ID is `KAN1`. The encoding is UTF-8. The schema version is 4, in `PRAGMA user_version`. It does not follow JSON format versions or app releases.
 - Strings are bound as explicit UTF-8 bytes and read back with an explicit length. This keeps embedded NUL characters and a leading U+FEFF with every Qt SQLite provider.
@@ -16,7 +16,7 @@
 | `books`, `lists`, `entries` | Bookmarks and highlights: one row per book, one per list with its revision and size, and one per entry. See [Annotations and words](annotations.md). |
 | `book_state(identity, format, revision, payload)` | One JSON object per book, at most 16 KiB. See [Book state](book-state.md). |
 | `profile_state(name, format, revision, payload)` | App records: `reading-speed`, `last-book` (recent-book metadata), `nickel-recent-books`, `pocketbook-recent-books:<profile>`, `bookmark-pins:*`, `activity-hidden-books`, `reading-day:*`, `reading-hours:*`. The size limit is 256 KiB for `last-book`, `nickel-recent-books` and each `pocketbook-recent-books:<profile>` record. The limit for `activity-hidden-books` is 64 KiB. Other records are at most 16 KiB. |
-| `library_books` | One row per discovered book: source key, folder, metadata, cover file name, timestamps, progress and read status. The standalone Library saves changed and removed books by key. Opening a book or saving its progress touches only its row. |
+| `library_books` | One row per discovered book: source key, folder, metadata, cover file name, timestamps, progress and read status. The Kobalt Library saves changed and removed books by key. Opening a book or saving its progress touches only its row. |
 | `library_folders` | Folder keys, labels and display order. |
 | `reading_sessions` | Reading intervals. See [Reading sessions](#reading-sessions). |
 | `saved_words` | My Words. See [Saved words](annotations.md#saved-words). |

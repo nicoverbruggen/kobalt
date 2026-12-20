@@ -3,8 +3,8 @@
 #include "library/library_store.h"
 #include "engine/types.h"
 #include "hosts/android/canvas_refresh.h"
-#include "hosts/standalone/start_screen.h"
-#include "hosts/standalone/window_geometry.h"
+#include "hosts/shared/start_screen.h"
+#include "hosts/shared/window_geometry.h"
 #include "tests/support/host_presentation.h"
 #include "ui/style/scale.h"
 #include <QApplication>
@@ -34,11 +34,11 @@ void ReaderUiTests::booxAppCanvases()
     bool targetAvailable = true;
     int rejected = 0;
     QVector<android::RefreshFrame> frames;
-    standalone::StartScreen start(test::makeHostPresentation, store, {}, nullptr, {},
-                                  QGraphicsItem::NoCache);
+    shell::StartScreen start(test::makeHostPresentation, store, {}, nullptr, {},
+                             QGraphicsItem::NoCache);
     start.setDark(dark);
     start.resize(600, 800);
-    auto attach = [&](standalone::WidgetCanvas *canvas) {
+    auto attach = [&](shell::WidgetCanvas *canvas) {
         new android::CanvasRefresh(
                 canvas, [&] { return available; },
                 [&](const auto &frame) {
@@ -204,8 +204,8 @@ void ReaderUiTests::booxLibraryHandoff()
     auto palette = reader->palette();
     palette.setColor(QPalette::Window, QColor(80, 90, 100));
     reader->setPalette(palette);
-    auto *start = new standalone::StartScreen(test::makeHostPresentation, store, {}, nullptr, {},
-                                              QGraphicsItem::NoCache);
+    auto *start = new shell::StartScreen(test::makeHostPresentation, store, {}, nullptr, {},
+                                         QGraphicsItem::NoCache);
     start->setDark(dark);
     layout->addWidget(reader);
     layout->addWidget(start);
@@ -218,10 +218,10 @@ void ReaderUiTests::booxLibraryHandoff()
                 frames.append(frame);
                 return true;
             });
-    standalone::SurfaceHandoff handoff(window);
+    shell::SurfaceHandoff handoff(window);
     const auto previous = window.grab().toImage();
     QVector<android::RefreshFrame> heldFrames;
-    handoff.hold([&](standalone::WidgetCanvas *surface) {
+    handoff.hold([&](shell::WidgetCanvas *surface) {
         new android::CanvasRefresh(
                 surface, [] { return true; },
                 [&](const auto &frame) {
@@ -245,21 +245,21 @@ void ReaderUiTests::booxLibraryHandoff()
     // Android reports final content bounds before Qt applies its insets.
     const auto ratio = window.devicePixelRatioF();
     const QSize expected(qRound(window.width() * ratio), qRound((window.height() - 85) * ratio));
-    QVERIFY(!standalone::contentFitsSurface(window, expected));
-    QVERIFY(!standalone::contentFitsSurface(window, {}));
-    using Step = standalone::LibraryHandoffStep;
-    const auto limit = standalone::libraryGeometryLimitMs;
-    QCOMPARE(standalone::libraryHandoffStep(false, limit - 1, window.contentsRect().size(), {}),
+    QVERIFY(!shell::contentFitsSurface(window, expected));
+    QVERIFY(!shell::contentFitsSurface(window, {}));
+    using Step = shell::LibraryHandoffStep;
+    const auto limit = shell::libraryGeometryLimitMs;
+    QCOMPARE(shell::libraryHandoffStep(false, limit - 1, window.contentsRect().size(), {}),
              Step::Wait);
     // Android can restore only the bottom bar. Use those insets at the deadline.
     window.setContentsMargins(0, hiddenStatusBar ? 0 : 44, 0, 41);
-    QVERIFY(standalone::contentFitsSurface(window, expected) == !hiddenStatusBar);
+    QVERIFY(shell::contentFitsSurface(window, expected) == !hiddenStatusBar);
     const auto content = window.contentsRect().size();
-    const auto step = standalone::libraryHandoffStep(!hiddenStatusBar, hiddenStatusBar ? limit : 0,
-                                                     content, {});
+    const auto step =
+            shell::libraryHandoffStep(!hiddenStatusBar, hiddenStatusBar ? limit : 0, content, {});
     QCOMPARE(step, hiddenStatusBar ? Step::Present : Step::Prepare);
     if (!hiddenStatusBar)
-        QCOMPARE(standalone::libraryHandoffStep(true, 16, content, content), Step::Present);
+        QCOMPARE(shell::libraryHandoffStep(true, 16, content, content), Step::Present);
     layout->activate();
     QCoreApplication::processEvents();
     QVERIFY(frames.isEmpty());

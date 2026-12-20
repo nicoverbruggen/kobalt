@@ -195,13 +195,13 @@ void DesktopTests::openingFollowsPreviewScale()
 {
     Fixture fixture;
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     start->showLibrary();
     auto *library = start->libraryCanvas();
     QTRY_VERIFY(library->isVisible());
     const auto matches = [&] {
-        auto *opening = static_cast<standalone::WidgetCanvas *>(
+        auto *opening = static_cast<shell::WidgetCanvas *>(
                 start->findChild<QGraphicsView *>("androidOpeningCanvas"));
         return opening && opening->content && library->transform() == opening->transform()
                 && library->sceneRect() == opening->sceneRect()
@@ -251,7 +251,7 @@ void DesktopTests::abandonedReload()
     QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 10000);
     QVERIFY(!reader);
     QCOMPARE(opened.count(), 1);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QTRY_VERIFY(start && start->libraryShown());
 }
 
@@ -264,9 +264,9 @@ void DesktopTests::booxRetirementFrame()
     QVERIFY(storage::writeJson(
             paths.preferences(),
             { { "default_menu_view", "none" }, { "highlight_help_seen", true } }));
-    FileReaderController controller(paths, engineFontInputs(*assets, {}, {}),
-                                    placeholderFontFamily(*assets, *copies),
-                                    desktop::readerHostServices, [](Qt::ScreenOrientation) { });
+    ReaderLifecycleController controller(
+            paths, engineFontInputs(*assets, {}, {}), placeholderFontFamily(*assets, *copies),
+            desktop::readerHostServices, [](Qt::ScreenOrientation) { });
     const auto drain = qScopeGuard([&] {
         controller.close();
         if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
@@ -275,21 +275,21 @@ void DesktopTests::booxRetirementFrame()
     QWidget window;
     auto *layout = new QStackedLayout(&window);
     layout->setContentsMargins(0, 0, 0, 0);
-    auto *canvas = new standalone::WidgetCanvas(&window);
+    auto *canvas = new shell::WidgetCanvas(&window);
     layout->addWidget(canvas);
     window.resize(600, 800);
     window.show();
-    standalone::SurfaceHandoff handoff(window);
-    connect(&controller, &FileReaderController::opened, &window, [&] {
+    shell::SurfaceHandoff handoff(window);
+    connect(&controller, &ReaderLifecycleController::opened, &window, [&] {
         canvas->setContent(controller.window());
         canvas->fitContent();
         controller.window()->show();
     });
-    QSignalSpy opened(&controller, &FileReaderController::opened);
-    QSignalSpy retiring(&controller, &FileReaderController::retiring);
+    QSignalSpy opened(&controller, &ReaderLifecycleController::opened);
+    QSignalSpy retiring(&controller, &ReaderLifecycleController::retiring);
     bool visibleAtRetirement = false;
     QImage lastFrame;
-    connect(&controller, &FileReaderController::retiring, &window, [&] {
+    connect(&controller, &ReaderLifecycleController::retiring, &window, [&] {
         visibleAtRetirement = controller.window() && controller.window()->isVisible();
         handoff.hold();
         lastFrame = window.grab().toImage();

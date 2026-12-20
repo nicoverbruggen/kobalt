@@ -7,8 +7,8 @@
 #  include "library/book_metadata.h"
 #  include "assets/font_catalog.h"
 #  include "hosts/kobo/common/reader_host_services.h"
-#  include "hosts/standalone/start_screen.h"
-#  include "hosts/standalone/canvas.h"
+#  include "hosts/shared/start_screen.h"
+#  include "hosts/shared/canvas.h"
 #  include "app/library/library_view.h"
 #endif
 #include <QPushButton>
@@ -152,7 +152,7 @@ void librarySleep()
     const auto recent = directory.path() + "/1.epub";
     const auto previous = "file://" + directory.path() + "/0.epub";
     nickel::LibrarySession session(paths, {}, {}, nickel::readerHostServices, directory.path());
-    auto *start = session.findChild<standalone::StartScreen *>();
+    auto *start = session.findChild<shell::StartScreen *>();
     nickel::HomeSleepScreen sleep(paths, nullptr);
     nickel::LibrarySleepSource source;
     int selections = 0;
@@ -297,7 +297,7 @@ int main(int argc, char **argv)
         qputenv("PRODUCT", "trilogy");
         kobalt::nickel::LibrarySession session(paths, {}, {}, kobalt::nickel::readerHostServices,
                                                directory.path());
-        auto *start = session.findChild<kobalt::standalone::StartScreen *>();
+        auto *start = session.findChild<kobalt::shell::StartScreen *>();
         auto *view = start->library();
         auto *query = view->findChild<QLineEdit *>("librarySearchQuery");
         session.resize(600, 800);

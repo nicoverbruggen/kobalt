@@ -192,7 +192,7 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
                     [this] { reopenAnnotationActions(); }, annotationDragActions() });
     // Keep the delayed menu timer visible to window timer checks.
     annotation->menus.setParent(this);
-    buildHostLifecycleController();
+    buildBookLifecycleController();
     readerEventsEnabled = true;
     // New bookmarks and annotations show the time the reader shows.
     const auto utcNow = [this] { return localDateTime().toUTC(); };
@@ -333,7 +333,7 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
             && sleepSave->positionSaved(position, epoch) && closeSaveError)
             closeSaveError->dismissed();
     });
-    book->onCheckpointFailed([guard = QPointer<HostLifecycleController>(hostLifecycle.get())] {
+    book->onCheckpointFailed([guard = QPointer<BookLifecycleController>(hostLifecycle.get())] {
         if (guard)
             guard->checkpointFailed();
     });
@@ -348,9 +348,9 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
     startDeviceObservers();
 }
 
-void Reader::buildHostLifecycleController()
+void Reader::buildBookLifecycleController()
 {
-    HostLifecycleController::Callbacks callbacks;
+    BookLifecycleController::Callbacks callbacks;
     callbacks.closeImage = [this] {
         if (imageViewer.shown())
             imageViewer->closeImage();
@@ -377,14 +377,14 @@ void Reader::buildHostLifecycleController()
         page->refreshContent();
     };
 
-    HostLifecycleController::Writes writes{ *bookmarks,       *highlights, *preferenceStore,
+    BookLifecycleController::Writes writes{ *bookmarks,       *highlights, *preferenceStore,
                                             *dictionaryWords, *annotation, annotationExporter };
-    HostLifecycleController::Host host{ services.lifecycle,
+    BookLifecycleController::Host host{ services.lifecycle,
                                         services.diagnostics.continuousStateReports,
                                         services.integrations.nickelSyncing,
                                         services.integrations.deferKosync };
-    HostLifecycleController::ExitView &view = *this;
-    hostLifecycle = std::make_unique<HostLifecycleController>(
+    BookLifecycleController::ExitView &view = *this;
+    hostLifecycle = std::make_unique<BookLifecycleController>(
             *this, view, *book, *progressSync, preferences, writes, host, std::move(callbacks));
 }
 

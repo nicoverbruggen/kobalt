@@ -4,8 +4,8 @@
 #include "hosts/kindle/qpa/touch_state.h"
 #include "hosts/kindle/services.h"
 #include "hosts/kindle/window.h"
-#include "hosts/standalone/canvas.h"
-#include "hosts/standalone/start_screen.h"
+#include "hosts/shared/canvas.h"
+#include "hosts/shared/start_screen.h"
 #include "app/library/library_view.h"
 #include "app/reader_window.h"
 #include "support/percentage_text.h"
@@ -51,7 +51,7 @@ namespace {
 class Pointer
 {
 public:
-    Pointer(Window &window, standalone::WidgetCanvas &canvas, QWidget &target, QPoint point)
+    Pointer(Window &window, shell::WidgetCanvas &canvas, QWidget &target, QPoint point)
         : window(window), canvas(canvas)
     {
         const auto contentPoint = target.mapTo(canvas.content, point);
@@ -79,7 +79,7 @@ public:
 
 private:
     Window &window;
-    standalone::WidgetCanvas &canvas;
+    shell::WidgetCanvas &canvas;
     QPoint local;
 };
 
@@ -94,7 +94,7 @@ bool waitFor(const std::function<bool()> &ready)
     return ready();
 }
 
-bool checkSearchResults(ReadingPage &page, standalone::WidgetCanvas &canvas)
+bool checkSearchResults(ReadingPage &page, shell::WidgetCanvas &canvas)
 {
     auto *reader = page.window();
     const auto click = [reader](const char *name) {
@@ -209,7 +209,7 @@ bool checkKeyboard(QLineEdit &query)
 
 bool checkLibraryInput(Window &window)
 {
-    auto *start = window.findChild<standalone::StartScreen *>();
+    auto *start = window.findChild<shell::StartScreen *>();
     if (!start || !start->libraryShown())
         return false;
     auto *view = start->library();
@@ -282,7 +282,7 @@ bool checkLibraryInput(Window &window)
 
 bool checkLibrarySleep(Window &window, const QString &book)
 {
-    auto *start = window.findChild<standalone::StartScreen *>();
+    auto *start = window.findChild<shell::StartScreen *>();
     auto *overlay = window.findChild<QLabel *>("kindleSleepView");
     if (!start || !start->libraryShown() || !overlay || window.readerWindow())
         return false;
@@ -315,7 +315,7 @@ bool checkLibrarySleep(Window &window, const QString &book)
 
 bool checkLibraryRescan(Window &window, const QString &book)
 {
-    auto *start = window.findChild<standalone::StartScreen *>();
+    auto *start = window.findChild<shell::StartScreen *>();
     if (!start || !start->libraryShown())
         return false;
     auto *view = start->library();
@@ -397,7 +397,7 @@ bool checkLibraryRescan(Window &window, const QString &book)
 
 bool requestLibraryExit(Window &window)
 {
-    auto *start = window.findChild<standalone::StartScreen *>();
+    auto *start = window.findChild<shell::StartScreen *>();
     if (!start || !start->libraryShown())
         return false;
     auto *view = start->library();
@@ -640,7 +640,7 @@ bool checkReaderInput(Window &window)
         if (!page.slotContents[2].text.contains("44"))
             return false;
     }
-    auto *start = window.findChild<standalone::StartScreen *>();
+    auto *start = window.findChild<shell::StartScreen *>();
     auto *libraryKeyboard =
             start ? start->library()->findChild<QWidget *>("widgetKeyboard") : nullptr;
     if (!libraryKeyboard || !libraryKeyboard->isHidden())

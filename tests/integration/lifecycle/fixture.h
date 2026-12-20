@@ -41,7 +41,7 @@
 #include "app/reader/views/sync_choice.h"
 #include "app/reader/views/image_viewer.h"
 #include "app/reader/sleep/sleep_screen.h"
-#include "hosts/standalone/canvas.h"
+#include "hosts/shared/canvas.h"
 #include "hosts/desktop/services.h"
 #include "hosts/kobo/common/engine_positions.h"
 #include "platform/api/reader_orientation.h"
@@ -542,7 +542,7 @@ bool runKosyncDeadline(ReaderWindow *window, int interval = 10000);
 // a single-shot 2 s timer. Returns nullptr when there is not exactly one.
 QTimer *transitionMappingDeadline(ReaderWindow *window);
 
-class Canvas final : public standalone::WidgetCanvas
+class Canvas final : public shell::WidgetCanvas
 {
 public:
     Canvas(ReaderWindow *reader, QSize size) : WidgetCanvas(nullptr)

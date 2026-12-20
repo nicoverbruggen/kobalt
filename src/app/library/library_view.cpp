@@ -902,7 +902,7 @@ void LibraryView::setWordsDirectory(const QString &directory)
 
 const QJsonObject &LibraryView::readerPreferences()
 {
-    // A standalone Library without a host snapshot reads its profile once.
+    // A Kobalt Library without a host snapshot reads its profile once.
     if (!preferencesRead) {
         savedPreferences = savedWordsDirectory.isEmpty()
                 ? QJsonObject()

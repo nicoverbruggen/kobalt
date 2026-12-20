@@ -97,7 +97,7 @@
     {
       "id": "book.close",
       "kind": "e2e",
-      "paths": ["src/reading/", "src/storage/", "src/engine/", "src/app/reader/window/", "src/ui/style/", "src/hosts/file_reader/controller.cpp", "src/hosts/desktop/"],
+      "paths": ["src/reading/", "src/storage/", "src/engine/", "src/app/reader/window/", "src/ui/style/", "src/hosts/shared/reader_lifecycle_controller.cpp", "src/hosts/desktop/"],
       "book": "benchmark",
       "steps": [
         {"key": "PageDown"},
@@ -343,7 +343,7 @@
       "id": "book.close.library",
       "kind": "e2e",
       "opt_in": true,
-      "paths": ["src/reading/", "src/storage/", "src/app/reader/window/", "src/app/library/", "src/hosts/standalone/", "src/hosts/desktop/"],
+      "paths": ["src/reading/", "src/storage/", "src/app/reader/window/", "src/app/library/", "src/hosts/shared/", "src/hosts/desktop/"],
       "book": "benchmark",
       "steps": [
         {"key": "PageDown"},

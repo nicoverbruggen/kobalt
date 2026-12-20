@@ -7,7 +7,7 @@
 #include <cmath>
 
 namespace kobalt {
-// Standalone reading history. Store aggregate word/time samples, never book
+// Local reading history. Store aggregate word/time samples, never book
 // identities or passages. Old samples gradually lose weight after 30 minutes.
 class ReadingSpeed
 {

@@ -35,9 +35,9 @@ void DesktopTests::liveBackgroundCheckpoints()
         };
         return result;
     };
-    FileReaderController controller(paths, engineFontInputs(*assets, {}, {}),
-                                    placeholderFontFamily(*assets, *copies), services,
-                                    [](Qt::ScreenOrientation) { });
+    ReaderLifecycleController controller(paths, engineFontInputs(*assets, {}, {}),
+                                         placeholderFontFamily(*assets, *copies), services,
+                                         [](Qt::ScreenOrientation) { });
     const auto drain = qScopeGuard([&] {
         if (!controller.idle()) {
             controller.closeForShutdown();
@@ -45,9 +45,9 @@ void DesktopTests::liveBackgroundCheckpoints()
                 QTest::qFail("Reader did not drain", __FILE__, __LINE__);
         }
     });
-    connect(&controller, &FileReaderController::opened, &controller,
+    connect(&controller, &ReaderLifecycleController::opened, &controller,
             [&] { controller.window()->show(); });
-    QSignalSpy opened(&controller, &FileReaderController::opened);
+    QSignalSpy opened(&controller, &ReaderLifecycleController::opened);
     controller.open(book, QSize(600, 800));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     auto *reader = controller.window();
@@ -85,22 +85,22 @@ void DesktopTests::sameProcessReadersDoNotRecoverEachOther()
         result.lifecycle.suspended = [] { return false; };
         return result;
     };
-    FileReaderController first(paths, engineFontInputs(*assets, {}, {}),
-                               placeholderFontFamily(*assets, *copies), services,
-                               [](Qt::ScreenOrientation) { });
-    FileReaderController second(paths, engineFontInputs(*assets, {}, {}),
-                                placeholderFontFamily(*assets, *copies), services,
-                                [](Qt::ScreenOrientation) { });
+    ReaderLifecycleController first(paths, engineFontInputs(*assets, {}, {}),
+                                    placeholderFontFamily(*assets, *copies), services,
+                                    [](Qt::ScreenOrientation) { });
+    ReaderLifecycleController second(paths, engineFontInputs(*assets, {}, {}),
+                                     placeholderFontFamily(*assets, *copies), services,
+                                     [](Qt::ScreenOrientation) { });
     const auto drain = qScopeGuard([&] {
         second.close();
         first.close();
         if (!QTest::qWaitFor([&] { return first.idle() && second.idle(); }, 10000))
             QTest::qFail("Readers did not drain", __FILE__, __LINE__);
     });
-    connect(&first, &FileReaderController::opened, &first, [&] { first.window()->show(); });
-    connect(&second, &FileReaderController::opened, &second, [&] { second.window()->show(); });
-    QSignalSpy firstOpened(&first, &FileReaderController::opened);
-    QSignalSpy secondOpened(&second, &FileReaderController::opened);
+    connect(&first, &ReaderLifecycleController::opened, &first, [&] { first.window()->show(); });
+    connect(&second, &ReaderLifecycleController::opened, &second, [&] { second.window()->show(); });
+    QSignalSpy firstOpened(&first, &ReaderLifecycleController::opened);
+    QSignalSpy secondOpened(&second, &ReaderLifecycleController::opened);
     first.open(book, QSize(600, 800), "first-window");
     QTRY_COMPARE_WITH_TIMEOUT(firstOpened.count(), 1, 10000);
     QTRY_VERIFY(first.window()->readyForPresentation());
@@ -122,12 +122,12 @@ void DesktopTests::sameProcessReadersDoNotRecoverEachOther()
     QCOMPARE(live, 1);
 }
 
-void DesktopTests::standaloneInspection()
+void DesktopTests::readerInspection()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     storage::Paths paths{ directory.filePath("profile") };
-    FileReaderController controller(
+    ReaderLifecycleController controller(
             paths, fixtureFonts(), fixturePlaceholder(),
             [] { return desktop::readerHostServices(); }, [](Qt::ScreenOrientation) {});
     std::atomic_int inspections{ 0 }, onGui{ 0 };
@@ -147,8 +147,8 @@ void DesktopTests::standaloneInspection()
         setDiagnosticObserver({});
         pauseDiagnostics(true);
     });
-    QSignalSpy opened(&controller, &FileReaderController::opened);
-    QSignalSpy failed(&controller, &FileReaderController::failed);
+    QSignalSpy opened(&controller, &ReaderLifecycleController::opened);
+    QSignalSpy failed(&controller, &ReaderLifecycleController::failed);
     const auto path = directory.filePath("broken.epub");
     const auto id = QUrl::fromLocalFile(path).toString();
     const auto state = paths.bookState(id);
@@ -197,7 +197,7 @@ void DesktopTests::standaloneInspection()
     QVERIFY(legacy.exists() && !QFileInfo::exists(state));
     QCOMPARE(storage::readBookState(paths, id).status, storage::ReadStatus::Missing);
 
-    connect(&controller, &FileReaderController::opened, &controller,
+    connect(&controller, &ReaderLifecycleController::opened, &controller,
             [&] { controller.window()->show(); });
     controller.open(book, size);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
@@ -250,14 +250,14 @@ void DesktopTests::standaloneInspection()
 }
 
 // Only the last unchanged book with a valid checkpoint can reuse its layout after inspection.
-void DesktopTests::standaloneRetainsLastBook()
+void DesktopTests::readerRetainsLastBook()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const auto copy = directory.filePath("copy.epub");
     QVERIFY(QFile::copy(book, copy));
     storage::Paths paths{ directory.filePath("profile") };
-    FileReaderController controller(
+    ReaderLifecycleController controller(
             paths, fixtureFonts(), fixturePlaceholder(),
             [] { return desktop::readerHostServices(); }, [](Qt::ScreenOrientation) {});
     controller.setDocumentCacheDirectory(paths.documentCache());
@@ -281,7 +281,7 @@ void DesktopTests::standaloneRetainsLastBook()
         pauseDiagnostics(true);
     });
     const QSize size(600, 800);
-    connect(&controller, &FileReaderController::opened, &controller,
+    connect(&controller, &ReaderLifecycleController::opened, &controller,
             [&] { controller.window()->show(); });
     const auto open = [&](const QString &path, bool retained) {
         const int checked = inspections.load(), before = hits.load();
@@ -335,7 +335,7 @@ void DesktopTests::standaloneRetainsLastBook()
         qApp->applicationStateChanged(state);
         qApp->applicationStateChanged(Qt::ApplicationActive);
     };
-    using Policy = FileReaderController::StandbyPolicy;
+    using Policy = ReaderLifecycleController::StandbyPolicy;
     background(Qt::ApplicationHidden);
     QVERIFY(open(copy, false));
     QVERIFY(leave());
@@ -346,14 +346,14 @@ void DesktopTests::standaloneRetainsLastBook()
     background(Qt::ApplicationSuspended);
     QVERIFY(open(copy, false));
     QVERIFY(leave());
-    QSignalSpy closed(&controller, &FileReaderController::closed);
-    controller.requestClose(FileReaderController::CloseReason::Usb);
+    QSignalSpy closed(&controller, &ReaderLifecycleController::closed);
+    controller.requestClose(ReaderLifecycleController::CloseReason::Usb);
     QTRY_COMPARE(closed.count(), 1);
     QVERIFY(controller.idle());
     QVERIFY(open(copy, false));
     QVERIFY(leave());
 
-    // A standalone host can keep a book in memory without a disk cache.
+    // A host can keep a book in memory without a disk cache.
     controller.setStandbyPolicy(Policy::Disabled);
     controller.setDocumentCacheDirectory({});
     QVERIFY(open(copy, false));
@@ -372,11 +372,11 @@ void DesktopTests::standaloneRetainsLastBook()
     QTRY_VERIFY(controller.lastBook().value("title") != previous);
 }
 
-// Checks that a standalone host with a parsed-book folder saves the book
+// Checks that a host with a parsed-book folder saves the book
 // when the reader closes and that the next opening builds the whole book
 // from there. The menu shows the hourglass while the book is laid out,
 // but not for a quick load from the cache.
-void DesktopTests::standaloneReopensParsedBook()
+void DesktopTests::readerReopensParsedBook()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -430,11 +430,11 @@ void DesktopTests::standaloneReopensParsedBook()
     // Opens the book and the menu, waits for the whole book, shows it and
     // closes. Reports whether the menu showed the hourglass.
     const auto read = [&](bool &counted) {
-        FileReaderController controller(paths, fixtureFonts(), fixturePlaceholder(), services,
-                                        [](Qt::ScreenOrientation) { });
+        ReaderLifecycleController controller(paths, fixtureFonts(), fixturePlaceholder(), services,
+                                             [](Qt::ScreenOrientation) { });
         controller.setDocumentCacheDirectory(paths.documentCache());
-        QSignalSpy opened(&controller, &FileReaderController::opened);
-        connect(&controller, &FileReaderController::opened, &controller,
+        QSignalSpy opened(&controller, &ReaderLifecycleController::opened);
+        connect(&controller, &ReaderLifecycleController::opened, &controller,
                 [&] { controller.window()->show(); });
         const int whole = built + fromCache;
         controller.open(book, QSize(600, 800));
@@ -578,7 +578,7 @@ void DesktopTests::standaloneReopensParsedBook()
 }
 
 // Compare the host opening checkpoint, the first idle page and the completed Hybrid count.
-void DesktopTests::standaloneInterruptedProgress()
+void DesktopTests::readerInterruptedProgress()
 {
     const QByteArray marker("KOBALT_PROGRESS_CHECKPOINT ");
     const auto run = [&](const storage::Paths &paths, const QString &stage,
@@ -589,7 +589,7 @@ void DesktopTests::standaloneInterruptedProgress()
         const bool counted = stage.startsWith("counted-");
         renderingMode::setOverride(seed || restart ? 0 : 2);
         const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
-        FileReaderController controller(
+        ReaderLifecycleController controller(
                 paths, fixtureFonts(), fixturePlaceholder(),
                 [] {
                     auto services = desktop::readerHostServices();
@@ -639,7 +639,7 @@ void DesktopTests::standaloneInterruptedProgress()
             if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
                 QTest::qFail("Progress reader did not drain", __FILE__, __LINE__);
         });
-        connect(&controller, &FileReaderController::opened, &controller, [&] {
+        connect(&controller, &ReaderLifecycleController::opened, &controller, [&] {
             controller.window()->show();
             // Simulate an immediate background checkpoint before the page settles.
             if (onOpen)
@@ -720,7 +720,7 @@ void DesktopTests::standaloneInterruptedProgress()
         child.setProcessEnvironment(environment);
         child.setWorkingDirectory(copy.path());
         child.setProcessChannelMode(QProcess::ForwardedErrorChannel);
-        child.start(QCoreApplication::applicationFilePath(), { "standaloneInterruptedProgress" });
+        child.start(QCoreApplication::applicationFilePath(), { "readerInterruptedProgress" });
         const bool finished = child.waitForFinished(45000);
         if (!finished) {
             child.kill();
@@ -754,8 +754,8 @@ void DesktopTests::directOpeningWaitsForPaint()
 {
     QTemporaryDir directory;
     library::Store store(directory.path(), std::make_shared<library::LocalSource>());
-    standalone::StartScreen start(desktop::readerHostServices().display.presentation, store,
-                                  [] { return 1; });
+    shell::StartScreen start(desktop::readerHostServices().display.presentation, store,
+                             [] { return 1; });
     start.resize(640, 800);
     int opens = 0;
     const auto key = QFileInfo(book).absoluteFilePath();
@@ -785,7 +785,7 @@ void DesktopTests::libraryOpeningDelay()
 {
     QTemporaryDir directory;
     library::Store store(directory.path(), std::make_shared<library::LocalSource>());
-    standalone::StartScreen start(desktop::readerHostServices().display.presentation, store);
+    shell::StartScreen start(desktop::readerHostServices().display.presentation, store);
     start.resize(640, 800);
     start.show();
     const auto key = QFileInfo(book).absoluteFilePath();
@@ -801,7 +801,7 @@ void DesktopTests::libraryOpeningDelay()
         // A foreground request refreshes preferences without rebuilding the Library.
         const bool dark = mode == 2;
         start.library()->setReaderPreferences({ { "dark_mode", dark } });
-        start.showOpening(key, standalone::StartScreen::Origin::Splash);
+        start.showOpening(key, shell::StartScreen::Origin::Splash);
         bool started = false;
         start.whenOpeningReady([&] { started = true; });
         QVERIFY(!started);
@@ -824,7 +824,7 @@ void DesktopTests::libraryOpeningDelay()
     start.library()->setReaderPreferences({});
     int opens = 0;
     const auto open = [&] {
-        start.showOpening(key, standalone::StartScreen::Origin::Library);
+        start.showOpening(key, shell::StartScreen::Origin::Library);
         start.whenOpeningReady([&] { ++opens; });
     };
     open();
@@ -836,10 +836,10 @@ void DesktopTests::libraryOpeningDelay()
     QVERIFY(!first && start.libraryShown() && library->isInteractive());
 
     start.hide();
-    QSignalSpy presented(&start, &standalone::StartScreen::openingPresented);
-    QSignalSpy cancelled(&start, &standalone::StartScreen::openingCancelled);
+    QSignalSpy presented(&start, &shell::StartScreen::openingPresented);
+    QSignalSpy cancelled(&start, &shell::StartScreen::openingCancelled);
     start.setUpdatesEnabled(false);
-    start.showOpening(key, standalone::StartScreen::Origin::HeldFrame);
+    start.showOpening(key, shell::StartScreen::Origin::HeldFrame);
     start.whenOpeningReady([&] { ++opens; });
     QCOMPARE(opens, 2);
     start.show();
@@ -916,7 +916,7 @@ void DesktopTests::openingProgressStages()
 {
     QTemporaryDir directory;
     storage::Paths paths{ directory.path() };
-    FileReaderController controller(
+    ReaderLifecycleController controller(
             paths, fixtureFonts(), fixturePlaceholder(),
             [] {
                 auto services = desktop::readerHostServices();
@@ -945,16 +945,17 @@ void DesktopTests::openingProgressStages()
     // The window step gets an event-loop pass before presentation, so a
     // host that sends paints from its event loop can show it.
     bool windowStepPassed = false, passedBeforeOpened = false;
-    connect(&controller, &FileReaderController::openingProgress, &controller, [&](int percent) {
-        progress.append(percent);
-        if (percent == openingBarWindow)
-            QTimer::singleShot(0, &controller, [&] { windowStepPassed = true; });
-    });
-    QSignalSpy opened(&controller, &FileReaderController::opened);
-    connect(&controller, &FileReaderController::opened, &controller,
+    connect(&controller, &ReaderLifecycleController::openingProgress, &controller,
+            [&](int percent) {
+                progress.append(percent);
+                if (percent == openingBarWindow)
+                    QTimer::singleShot(0, &controller, [&] { windowStepPassed = true; });
+            });
+    QSignalSpy opened(&controller, &ReaderLifecycleController::opened);
+    connect(&controller, &ReaderLifecycleController::opened, &controller,
             [&] { passedBeforeOpened = windowStepPassed; });
     QFETCH(bool, cached);
-    QSignalSpy covers(&controller, &FileReaderController::openingCover);
+    QSignalSpy covers(&controller, &ReaderLifecycleController::openingCover);
     QImage thumbnail;
     if (cached) {
         thumbnail = QImage(240, 160, QImage::Format_RGB32);
@@ -963,8 +964,8 @@ void DesktopTests::openingProgressStages()
     // The engine has a title and cover by this point, but Cancel must not
     // advertise a book that the host never presented.
     bool cancelled = false;
-    const auto cancel = connect(&controller, &FileReaderController::openingProgress, &controller,
-                                [&](int percent) {
+    const auto cancel = connect(&controller, &ReaderLifecycleController::openingProgress,
+                                &controller, [&](int percent) {
                                     if (percent == openingBarWindow) {
                                         cancelled = true;
                                         controller.close();

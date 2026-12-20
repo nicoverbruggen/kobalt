@@ -1,5 +1,5 @@
 #include "start_screen.h"
-#include "hosts/file_reader/controller.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
 #include "app/about/update_settings_modal.h"
 #include "app/reader/settings/interface_style.h"
 #include "assets/font_catalog.h"
@@ -30,7 +30,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
-namespace kobalt::standalone {
+namespace kobalt::shell {
 StartScreen::StartScreen(PresentationFactory presentation, library::Store &store,
                          std::function<qreal()> textScale, QWidget *parent, QString fixedBookFolder,
                          QGraphicsItem::CacheMode proxyCache, QStringList providerIds)
@@ -433,15 +433,18 @@ QWidget *openingContent(bool dark, const QVariant &palette)
 }
 } // namespace
 
-void StartScreen::bindOpening(FileReaderController &controller, std::function<void()> cancel)
+void StartScreen::bindOpening(ReaderLifecycleController &controller, std::function<void()> cancel)
 {
-    connect(&controller, &FileReaderController::openingProgress, this, &StartScreen::setProgress);
-    connect(&controller, &FileReaderController::openingCover, this, &StartScreen::setCover);
-    connect(&controller, &FileReaderController::reopeningBook, this, &StartScreen::setReopening);
+    connect(&controller, &ReaderLifecycleController::openingProgress, this,
+            &StartScreen::setProgress);
+    connect(&controller, &ReaderLifecycleController::openingCover, this, &StartScreen::setCover);
+    connect(&controller, &ReaderLifecycleController::reopeningBook, this,
+            &StartScreen::setReopening);
     if (cancel)
         connect(this, &StartScreen::openingCancelled, &controller, std::move(cancel));
     else
-        connect(this, &StartScreen::openingCancelled, &controller, &FileReaderController::close);
+        connect(this, &StartScreen::openingCancelled, &controller,
+                &ReaderLifecycleController::close);
 }
 
 void StartScreen::showOpening(const QString &bookKey, Origin origin)
@@ -567,4 +570,4 @@ void StartScreen::setProgress(int percent, OpeningStage stage)
     if (opening && currentWidget() == openingSurface)
         opening->showProgress(percent);
 }
-} // namespace kobalt::standalone
+} // namespace kobalt::shell

@@ -4,7 +4,7 @@
 #include "support/strings.h"
 #include "support/main_thread.h"
 #include "support/diagnostics.h"
-#include "controller.h"
+#include "reader_lifecycle_controller.h"
 #include "library/library_store.h"
 #include "app/reader_interface.h"
 #include "app/messages/opening_message.h"
@@ -50,14 +50,12 @@ bool saveLastBook(const QString &directory, QJsonObject last, QImage recent)
 }
 } // namespace
 
-FileReaderController::FileReaderController(storage::Paths paths, EngineFontInputs fonts,
-                                           QString placeholder,
-                                           std::function<ReaderHostServices()> services,
-                                           std::function<void(Qt::ScreenOrientation)> rotate,
-                                           QOrientationSensor *sensor,
-                                           std::function<void(bool)> rotationOwnership,
-                                           std::function<bool()> nativeRotationAllowed,
-                                           QObject *parent)
+ReaderLifecycleController::ReaderLifecycleController(
+        storage::Paths paths, EngineFontInputs fonts, QString placeholder,
+        std::function<ReaderHostServices()> services,
+        std::function<void(Qt::ScreenOrientation)> rotate, QOrientationSensor *sensor,
+        std::function<void(bool)> rotationOwnership, std::function<bool()> nativeRotationAllowed,
+        QObject *parent)
     : QObject(parent),
       paths(std::move(paths)),
       fonts(std::move(fonts)),
@@ -75,20 +73,20 @@ FileReaderController::FileReaderController(storage::Paths paths, EngineFontInput
                 });
 }
 
-bool FileReaderController::canKeepStandby(Qt::ApplicationState state) const
+bool ReaderLifecycleController::canKeepStandby(Qt::ApplicationState state) const
 {
     return standbyPolicy != StandbyPolicy::Disabled && state != Qt::ApplicationSuspended
             && (state != Qt::ApplicationHidden || standbyPolicy == StandbyPolicy::WhileHidden);
 }
 
-void FileReaderController::setStandbyPolicy(StandbyPolicy policy)
+void ReaderLifecycleController::setStandbyPolicy(StandbyPolicy policy)
 {
     standbyPolicy = policy;
     if (!canKeepStandby(QGuiApplication::applicationState()))
         standby = {};
 }
 
-void FileReaderController::prepareProfile()
+void ReaderLifecycleController::prepareProfile()
 {
     storage::ProfileRecovery recovery;
     storage::prepareProfile(paths, &recovery);
@@ -97,12 +95,12 @@ void FileReaderController::prepareProfile()
         recoveryNotice = profileRecoveryNotice(recovery, paths.directory + "/backups");
 }
 
-FileReaderController::~FileReaderController()
+ReaderLifecycleController::~ReaderLifecycleController()
 {
     Q_ASSERT(idle());
 }
 
-QJsonObject FileReaderController::lastBook() const
+QJsonObject ReaderLifecycleController::lastBook() const
 {
     auto book = storage::readRecord(paths.directory, "last-book",
                                     paths.directory + "/last-book.json", 256 * 1024)
@@ -113,13 +111,13 @@ QJsonObject FileReaderController::lastBook() const
     return book;
 }
 
-QString FileReaderController::identity(const QString &path) const
+QString ReaderLifecycleController::identity(const QString &path) const
 {
     const auto absolute = QFileInfo(path).absoluteFilePath();
     return identityOf ? identityOf(absolute) : QUrl::fromLocalFile(absolute).toString();
 }
 
-QJsonObject FileReaderController::savedState(const QString &path) const
+QJsonObject ReaderLifecycleController::savedState(const QString &path) const
 {
     // Known exception: the library reads a book's progress on the main thread.
     mainthread::AllowBlocking allow("library progress");
@@ -128,12 +126,12 @@ QJsonObject FileReaderController::savedState(const QString &path) const
     return saved.value("book").toString() == identity ? saved : QJsonObject();
 }
 
-QJsonObject FileReaderController::preferences() const
+QJsonObject ReaderLifecycleController::preferences() const
 {
     return appearance::readerPreferences(storage::readPreferences(paths.preferences()).object, {});
 }
 
-bool FileReaderController::resetBook(const QString &path)
+bool ReaderLifecycleController::resetBook(const QString &path)
 {
     if (!idle() || path.isEmpty())
         return false;
@@ -154,7 +152,7 @@ bool FileReaderController::resetBook(const QString &path)
     return storage::writeBookState(paths, identity, reset);
 }
 
-ReaderHostServices FileReaderController::windowServices(QSize pixels) const
+ReaderHostServices ReaderLifecycleController::windowServices(QSize pixels) const
 {
     auto host = services();
     host.display.phoneLayout = isPhoneScreen(pixels, readingPpi.load());
@@ -164,7 +162,7 @@ ReaderHostServices FileReaderController::windowServices(QSize pixels) const
     return host;
 }
 
-void FileReaderController::prepareReaderControls(QSize pixels)
+void ReaderLifecycleController::prepareReaderControls(QSize pixels)
 {
     if (window_ || (phase != Phase::Idle && phase != Phase::Opening))
         return;
@@ -178,9 +176,9 @@ void FileReaderController::prepareReaderControls(QSize pixels)
                             orientation.automaticAvailable(), &theme);
 }
 
-void FileReaderController::open(const QString &path, QSize pixels, QString sourceKey,
-                                bool restartAtStart, QString position, QImage thumbnail,
-                                QString passageFingerprint)
+void ReaderLifecycleController::open(const QString &path, QSize pixels, QString sourceKey,
+                                     bool restartAtStart, QString position, QImage thumbnail,
+                                     QString passageFingerprint)
 {
     if (phase == Phase::Reading && path == current)
         return;
@@ -195,7 +193,7 @@ void FileReaderController::open(const QString &path, QSize pixels, QString sourc
     begin(std::move(request));
 }
 
-struct FileReaderController::InspectedBook
+struct ReaderLifecycleController::InspectedBook
 {
     QString identity;
     std::shared_ptr<const InspectedSource> source;
@@ -223,7 +221,7 @@ static storage::JsonRead openingState(const storage::Paths &paths, const QString
     return stored;
 }
 
-void FileReaderController::begin(BookOpen book)
+void ReaderLifecycleController::begin(BookOpen book)
 {
     const auto &path = book.path;
     restartAtStart = book.restartAtStart;
@@ -264,8 +262,8 @@ void FileReaderController::begin(BookOpen book)
     }
     current = path;
     lease = std::make_shared<SourceLease>();
-    QPointer<FileReaderController> guard(this);
-    ReaderSession::inspectStandalone(
+    QPointer<ReaderLifecycleController> guard(this);
+    ReaderSession::inspectFile(
             *provider, std::move(request), lease,
             [guard, book = std::move(book), paths = paths, lease = lease,
              id](std::shared_ptr<const InspectedSource> source) {
@@ -288,7 +286,7 @@ void FileReaderController::begin(BookOpen book)
             });
 }
 
-void FileReaderController::openInspected(BookOpen book, InspectedBook input)
+void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input)
 {
     mainthread::AllowBlocking allow("library opening");
     const auto &path = book.path;
@@ -355,7 +353,7 @@ void FileReaderController::openInspected(BookOpen book, InspectedBook input)
     standby = {};
     kept.reset();
     keptPath.clear();
-    QPointer<FileReaderController> guard(this);
+    QPointer<ReaderLifecycleController> guard(this);
     OpenRequest request{ identity, path, viewport, saved, {}, lease, input.source->resources };
     request.inspected = std::move(input.source);
     request.waitForFirstPaint = true;
@@ -579,12 +577,12 @@ static bool listed(const library::Store &store, const QString &key)
     return book != index.books.cend() && index.isRecent(*book);
 }
 
-void FileReaderController::enableRecentBooks(library::Store &store)
+void ReaderLifecycleController::enableRecentBooks(library::Store &store)
 {
     if (!reading() || !window_ || store.profileDirectory() != paths.directory)
         return;
     const QPointer<library::Store> shelf(&store);
-    const QPointer<FileReaderController> guard(this);
+    const QPointer<ReaderLifecycleController> guard(this);
     const auto active = [guard, shelf, reader = window_] {
         return guard && shelf && reader && guard->window_ == reader && guard->reading()
                 && !guard->switchingBooks() && !reader->asleep() && reader->recentBooksEnabled();
@@ -697,7 +695,7 @@ void FileReaderController::enableRecentBooks(library::Store &store)
     };
 }
 
-QString FileReaderController::takeRecentBook(const library::Store &store)
+QString ReaderLifecycleController::takeRecentBook(const library::Store &store)
 {
     auto key = std::exchange(recentTarget, {});
     if (key.isEmpty() || !idle() || store.profileDirectory() != paths.directory
@@ -706,7 +704,7 @@ QString FileReaderController::takeRecentBook(const library::Store &store)
     return key;
 }
 
-bool FileReaderController::reload(QSize pixels)
+bool ReaderLifecycleController::reload(QSize pixels)
 {
     if (phase != Phase::Reading || !window_ || !window_->canReload())
         return false;
@@ -720,17 +718,17 @@ bool FileReaderController::reload(QSize pixels)
     return false;
 }
 
-void FileReaderController::close()
+void ReaderLifecycleController::close()
 {
     requestClose(CloseReason::Interactive);
 }
 
-void FileReaderController::closeForShutdown()
+void ReaderLifecycleController::closeForShutdown()
 {
     requestClose(CloseReason::Shutdown);
 }
 
-void FileReaderController::requestClose(CloseReason reason)
+void ReaderLifecycleController::requestClose(CloseReason reason)
 {
     // Even an idle Library may have a worker holding the previous document.
     // Complete the release barrier before reporting that storage is available.
@@ -750,14 +748,14 @@ void FileReaderController::requestClose(CloseReason reason)
         retire(reason);
 }
 
-void FileReaderController::notifyRetirement()
+void ReaderLifecycleController::notifyRetirement()
 {
     if (std::exchange(retirementNotified, true))
         return;
     emit retiring();
 }
 
-void FileReaderController::retire(CloseReason reason)
+void ReaderLifecycleController::retire(CloseReason reason)
 {
     // The old reader is already gone. A new open or Back can replace the
     // pending selection without waiting for a document provider.
@@ -781,7 +779,7 @@ void FileReaderController::retire(CloseReason reason)
     const bool save = phase == Phase::Reading || phase == Phase::Closing;
     const auto next = forced ? Phase::Releasing : Phase::Closing;
     phase = next;
-    QPointer<FileReaderController> guard(this);
+    QPointer<ReaderLifecycleController> guard(this);
     notifyRetirement();
     if (!guard || phase != next)
         return;
@@ -799,7 +797,7 @@ void FileReaderController::retire(CloseReason reason)
         window_->prepareShutdown(done, forced);
 }
 
-void FileReaderController::release()
+void ReaderLifecycleController::release()
 {
     if (phase != Phase::Closing || !window_)
         standby = {};
@@ -813,7 +811,7 @@ void FileReaderController::release()
     }
     opening.reset();
     openingDiagnostics.reset();
-    QPointer<FileReaderController> guard(this);
+    QPointer<ReaderLifecycleController> guard(this);
     ReaderSession::drain([guard] {
         if (!guard)
             return;
@@ -841,7 +839,7 @@ void FileReaderController::release()
     });
 }
 
-void FileReaderController::finishRelease()
+void ReaderLifecycleController::finishRelease()
 {
     if (!recentWriter.idle()) {
         if (!recentWait.waiting())

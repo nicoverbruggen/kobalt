@@ -159,7 +159,7 @@ library::Store::RecentSource HomeProgress::recentSource(const QString &directory
                                                         const QString &internal,
                                                         const QString &card) const
 {
-    // Keep these per-profile and separate from the standalone Library. Removing an
+    // Keep these per-profile and separate from the Kobalt Library. Removing an
     // opening must never change the reading position or ordering on Home.
     const auto name = QStringLiteral("pocketbook-recent-books:") + profile;
     constexpr int limit = 256 * 1024;

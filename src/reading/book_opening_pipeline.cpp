@@ -139,9 +139,9 @@ ReaderFrame capture(Engine &engine, const PositionCodec &positions, bool neighbo
     return result;
 }
 
-void ReaderSession::inspectStandalone(
-        const BookProvider &provider, BookRequest request, std::shared_ptr<SourceLease> lease,
-        std::function<void(std::shared_ptr<const InspectedSource>)> done)
+void ReaderSession::inspectFile(const BookProvider &provider, BookRequest request,
+                                std::shared_ptr<SourceLease> lease,
+                                std::function<void(std::shared_ptr<const InspectedSource>)> done)
 {
     EngineScheduler::enqueue(
             [provider, request = std::move(request), lease, done = std::move(done)] {

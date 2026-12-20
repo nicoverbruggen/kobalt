@@ -359,7 +359,7 @@ void Reader::sleepReader(bool externalScreenVisible)
     dismissRecentBooks();
     if (cancelRecentBooks)
         cancelRecentBooks();
-    hostLifecycle->cancelExit(HostLifecycleController::Cancellation::Sleep);
+    hostLifecycle->cancelExit(BookLifecycleController::Cancellation::Sleep);
     const bool color = hasColorDisplay();
     if (externalScreenVisible)
         sleepNeedsImageCleanup = true;
@@ -3084,7 +3084,7 @@ void Reader::recordOpening()
         progressSync->synchronize();
     // A newer synced position waits for the reader's choice. The first page
     // is on screen, so the local save is queued, not waited for.
-    hostLifecycle->queueCheckpoint(HostLifecycleController::Report::Snapshot);
+    hostLifecycle->queueCheckpoint(BookLifecycleController::Report::Snapshot);
 }
 
 void Reader::prepareExit()
@@ -3103,9 +3103,9 @@ void Reader::prepareExit()
 #endif
 }
 
-HostLifecycleController::ExitUi Reader::exitUi() const
+BookLifecycleController::ExitUi Reader::exitUi() const
 {
-    using ExitUi = HostLifecycleController::ExitUi;
+    using ExitUi = BookLifecycleController::ExitUi;
     if (closeSaveError)
         return ExitUi::SaveError;
     if (finishDialog || annotationErrorDialog || settingsWriteErrorDialog

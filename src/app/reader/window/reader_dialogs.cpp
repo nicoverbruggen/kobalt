@@ -368,7 +368,7 @@ bool Reader::dismissSaveError()
     return true;
 }
 
-void Reader::showSaveError(HostLifecycleController::SaveError error)
+void Reader::showSaveError(BookLifecycleController::SaveError error)
 {
     if (closeSaveError)
         return;
@@ -380,7 +380,7 @@ void Reader::showSaveError(HostLifecycleController::SaveError error)
     auto *notice = new SaveErrorView(this, error.detail, error.options, brand);
     closeSaveError = notice;
     notice->setGeometry(rect());
-    using Answer = HostLifecycleController::SaveError::Answer;
+    using Answer = BookLifecycleController::SaveError::Answer;
     const auto respond = [this, guard = BookGuard(this), dialog = QPointer<SaveErrorView>(notice),
                           transition, answer = std::move(error.answer)](Answer choice) {
         if (!guard || !dialog || closeSaveError.data() != dialog.data())

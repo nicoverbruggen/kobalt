@@ -9,11 +9,11 @@ namespace library {
 class Store;
 }
 
-class FileReaderController;
+class ReaderLifecycleController;
 
-namespace standalone {
-QImage librarySleepFrame(const FileReaderController &controller, const library::Store &store,
+namespace shell {
+QImage librarySleepFrame(const ReaderLifecycleController &controller, const library::Store &store,
                          QSize screenSize, BatteryStatus battery, const QString &clock,
                          bool poweredOff);
-} // namespace standalone
+} // namespace shell
 } // namespace kobalt

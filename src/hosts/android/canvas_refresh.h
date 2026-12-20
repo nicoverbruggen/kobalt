@@ -1,7 +1,7 @@
 #pragma once
 #include "boox_frame_queue.h"
 #include "boox_refresh.h"
-#include "hosts/standalone/canvas.h"
+#include "hosts/shared/canvas.h"
 #include <QTimer>
 
 namespace kobalt::android {
@@ -10,7 +10,7 @@ namespace kobalt::android {
 class CanvasRefresh final : public QObject
 {
 public:
-    CanvasRefresh(standalone::WidgetCanvas *canvas, std::function<bool()> available,
+    CanvasRefresh(shell::WidgetCanvas *canvas, std::function<bool()> available,
                   std::function<bool(const RefreshFrame &)> submit, bool cleanOnReveal = true)
         : QObject(canvas),
           canvas(canvas),
@@ -97,7 +97,7 @@ private:
         timer.start(accepted ? 34 : 100);
     }
 
-    standalone::WidgetCanvas *canvas;
+    shell::WidgetCanvas *canvas;
     std::function<bool()> available;
     std::function<bool(const RefreshFrame &)> submit;
     QPointer<ReaderRefreshPage> readerPage;

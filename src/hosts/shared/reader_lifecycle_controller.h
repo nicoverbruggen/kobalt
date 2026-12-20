@@ -19,20 +19,20 @@ class Store;
 // Own one file-backed reader, its opening request and the lease until engine work drains.
 // The host owns the application, the Library and the return destination.
 // A newer document replaces a pending opening; closing always cancels it.
-class FileReaderController : public QObject
+class ReaderLifecycleController : public QObject
 {
     Q_OBJECT
 public:
     // `rotate` and the optional sensor, ownership and permission functions
     // are those of ReaderOrientation. Kobo passes its own, as for Nickel books.
-    FileReaderController(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
-                         std::function<ReaderHostServices()> services,
-                         std::function<void(Qt::ScreenOrientation)> rotate,
-                         QOrientationSensor *sensor = nullptr,
-                         std::function<void(bool)> rotationOwnership = {},
-                         std::function<bool()> nativeRotationAllowed = {},
-                         QObject *parent = nullptr);
-    ~FileReaderController() override;
+    ReaderLifecycleController(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
+                              std::function<ReaderHostServices()> services,
+                              std::function<void(Qt::ScreenOrientation)> rotate,
+                              QOrientationSensor *sensor = nullptr,
+                              std::function<void(bool)> rotationOwnership = {},
+                              std::function<bool()> nativeRotationAllowed = {},
+                              QObject *parent = nullptr);
+    ~ReaderLifecycleController() override;
     // Reject a saved passage if the inspected book no longer matches it.
     void open(const QString &path, QSize pixels, QString sourceKey = {},
               bool restartAtStart = false, QString position = {}, QImage thumbnail = {},

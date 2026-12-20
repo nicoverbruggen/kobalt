@@ -5,7 +5,7 @@
 #include "reading/appearance_settings.h"
 #include "reader_coordinator.h"
 #include "native_wifi_power.h"
-#include "standalone_entry.h"
+#include "library_tab.h"
 #include "library_session.h"
 #include "home_sleep_screen.h"
 #include "window_presentation.h"
@@ -872,7 +872,7 @@ void ReaderCoordinator::showReader()
             && readerPage && readerPage->content() == run.reader) {
             // Keep Nickel's bars hidden through the drain and the next opening.
             const bool returning = run.libraryOpening.fromLibrary && !homeNavigation.pending()
-                    && standalone::enabled();
+                    && libraryTab::enabled();
             const bool switching =
                     (returning || !recentTarget.isEmpty()) && readerPage->holdForSwitch();
             auto next = switching ? nullptr : std::make_unique<NickelPage>();
@@ -1330,7 +1330,7 @@ void ReaderCoordinator::releaseReaderPage()
 
 void ReaderCoordinator::openLibrary()
 {
-    if (updating || !standalone::enabled() || lifecycle->blocked())
+    if (updating || !libraryTab::enabled() || lifecycle->blocked())
         return;
     if (!idle() || NativeLifecycle::suspended())
         return;
@@ -1338,13 +1338,11 @@ void ReaderCoordinator::openLibrary()
     // controller functions it would be a window over Nickel's sleep and USB
     // views, so it does not open.
     if (!nickel::NickelPage::available()) {
-        kobalt::diagnostic("standalone-library-unavailable", {},
-                           kobalt::DiagnosticSeverity::Warning);
+        kobalt::diagnostic("library-unavailable", {}, kobalt::DiagnosticSeverity::Warning);
         return;
     }
     if (!environment_.assetsAvailable()) {
-        kobalt::diagnostic("standalone-library-assets-unavailable", {},
-                           kobalt::DiagnosticSeverity::Warning);
+        kobalt::diagnostic("library-assets-unavailable", {}, kobalt::DiagnosticSeverity::Warning);
         return;
     }
     // Drop any speculative or retained document before the Library can
@@ -1421,12 +1419,11 @@ void ReaderCoordinator::openLibrary()
         auto *reader = library && library->reading() ? library->reader() : nullptr;
         return reader ? reader->prepareForStandby() : nullptr;
     };
-    kobalt::diagnostic("standalone-library-opened");
+    kobalt::diagnostic("library-opened");
     if (readerPage && readerPage->heldPage())
         libraryPage = std::move(readerPage);
     if (!openPage(libraryPage) || !libraryPage->showLibrary(library)) {
-        kobalt::diagnostic("standalone-library-push-failed", {},
-                           kobalt::DiagnosticSeverity::Warning);
+        kobalt::diagnostic("library-push-failed", {}, kobalt::DiagnosticSeverity::Warning);
         closeLibrary();
     } else if (battery)
         sampleBattery(battery->lastStatus());

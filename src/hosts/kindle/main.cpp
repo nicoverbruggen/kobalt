@@ -139,7 +139,7 @@ int main(int argc, char **argv)
     app.setApplicationVersion(QStringLiteral(KOBALT_VERSION));
     app.setStyle(QStringLiteral("Fusion"));
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("Kobalt standalone Kindle reader prototype"));
+    parser.setApplicationDescription(QStringLiteral("Kobalt Kindle reader"));
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption(
@@ -266,7 +266,7 @@ int main(int argc, char **argv)
             return 1;
         }
 
-        // Exercise the real standalone controller and its saved checkpoint.
+        // Exercise the real reader controller and its saved checkpoint.
         // The outer timeout closes through the same draining path as Exit.
         struct SmokeState
         {

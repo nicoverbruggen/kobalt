@@ -25,7 +25,7 @@ void ScreenshotTests::screens()
     const auto device = screenshotDevice(preset);
     const auto name = device + ('-' + screenshotTheme(dark));
     // Onboarding is part of the Library and follows both themes.
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QTRY_VERIFY(start && start->library()->size() == librarySize(preset));
     QVERIFY(capture(fixture, name + "-library-empty"));
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -136,7 +136,7 @@ void ScreenshotTests::libraryAbout()
     Fixture fixture(dark);
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     auto *view = start->library();
     QTRY_COMPARE(view->size(), librarySize(preset));
     view->findChild<QPushButton *>("libraryMore")->click();
@@ -181,7 +181,7 @@ void ScreenshotTests::pocketbookIntegration()
     Fixture fixture(dark);
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     start->showLibrary();
     auto *view = start->library();
@@ -264,7 +264,7 @@ void ScreenshotTests::library()
         Fixture fixture(dark);
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);
-        auto *start = fixture.window.findChild<standalone::StartScreen *>();
+        auto *start = fixture.window.findChild<shell::StartScreen *>();
         auto *view = start->library();
         auto *canvas = start->libraryCanvas();
         // The portrait phone's Library starts below its camera band.
@@ -281,7 +281,7 @@ void ScreenshotTests::library()
         Fixture fixture(dark, false, true, reading);
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);
-        auto *start = fixture.window.findChild<standalone::StartScreen *>();
+        auto *start = fixture.window.findChild<shell::StartScreen *>();
         QVERIFY(start);
         start->showLibrary();
         auto *view = start->library();

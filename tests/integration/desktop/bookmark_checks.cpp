@@ -55,7 +55,7 @@ void checkResourceFolders(int preset, bool dark)
     Fixture fixture(dark);
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     QStringList labels{ {}, {}, {} };
     int requested = -1, cleared = -1;

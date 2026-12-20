@@ -33,7 +33,7 @@ void Reader::buildKosync()
     callbacks.refresh = [this] { refresh(); };
     callbacks.flashAfterDismissal = [this] { requestFlash("kosync-dismiss"); };
     callbacks.savePosition = [this] {
-        hostLifecycle->queueCheckpoint(HostLifecycleController::Report::Snapshot);
+        hostLifecycle->queueCheckpoint(BookLifecycleController::Report::Snapshot);
     };
     progressSync->initialize(*page, services.integrations, services.hardware.brand,
                              services.hardware.deviceName, services.lifecycle.monotonicMilliseconds,

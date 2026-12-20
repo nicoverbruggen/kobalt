@@ -2,7 +2,7 @@
 #include "native_font_scale.h"
 #include "native_labels.h"
 #include "native_symbol.h"
-#include "standalone_entry.h"
+#include "library_tab.h"
 #include "build_info.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
@@ -173,7 +173,7 @@ ListLook listLook(QWidget *list)
         // font: measured against its Reading settings on 4.46 at 300 dpi.
         look.headingFont = QString("font-family:\"%1\";font-size:%2px;font-style:normal;"
                                    "padding-left:%3px;")
-                                   .arg(standalone::systemFonts(font.family()).sans)
+                                   .arg(libraryTab::systemFonts(font.family()).sans)
                                    .arg(qRound(QFontInfo(font).pixelSize() * 0.74))
                                    .arg(row->contentsRect().left());
     }
@@ -466,7 +466,7 @@ private:
         pages = content;
 
         automaticSwitch = nativeCheckBox(content);
-        const bool supported = standalone::supported() && bindings.showKobaltLibrary
+        const bool supported = libraryTab::supported() && bindings.showKobaltLibrary
                 && bindings.setShowKobaltLibrary;
         librarySwitch = supported ? nativeCheckBox(content) : nullptr;
         if (!automaticSwitch || !bindings.setAutomaticOpening || (supported && !librarySwitch)) {

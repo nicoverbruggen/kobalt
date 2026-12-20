@@ -135,7 +135,7 @@ bool capture(Fixture &fixture, const QString &name, QWidget *nativeScreen)
     QCoreApplication::processEvents();
     const auto destination = captureDirectory + '/' + name + ".png";
     QWidget *surface = nativeScreen ? nativeScreen : fixture.window.readerWindow();
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     // The start screen keeps its Library page current behind the reader.
     if (!nativeScreen && start && start->isVisible() && start->libraryShown())
         surface = start->library();

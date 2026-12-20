@@ -7,9 +7,9 @@
 #include "app/about/acknowledgments.h"
 #include "library/arrangement.h"
 #include "library/library_store.h"
-#include "hosts/standalone/canvas.h"
-#include "hosts/standalone/start_screen.h"
-#include "hosts/standalone/window_geometry.h"
+#include "hosts/shared/canvas.h"
+#include "hosts/shared/start_screen.h"
+#include "hosts/shared/window_geometry.h"
 #include "support/diagnostics.h"
 #include "support/strings.h"
 #include "tests/support/host_presentation.h"
@@ -242,7 +242,7 @@ void ReaderUiTests::libraryActionButtons()
         QVERIFY(button->isVisible());
         QCoreApplication::processEvents();
         const auto image = button->grab().toImage();
-        // Standalone actions have a complete frame, unlike footer cells.
+        // Separate actions have a complete frame, unlike footer cells.
         const QColor border(ui::themeColors(dark).outline);
         QCOMPARE(image.pixelColor(0, image.height() / 2), border);
         QCOMPARE(image.pixelColor(image.width() - 1, image.height() / 2), border);
@@ -735,7 +735,7 @@ void ReaderUiTests::libraryThemeSurface()
     host.setPalette(ui::readerPalette(host.palette(), !dark));
     host.resize(600, 800);
     host.setContentsMargins(0, 60, 0, 40);
-    standalone::StartScreen start(test::makeHostPresentation, store, {}, &host);
+    shell::StartScreen start(test::makeHostPresentation, store, {}, &host);
     start.setGeometry(host.contentsRect());
     host.show();
     start.show();
@@ -770,8 +770,8 @@ void ReaderUiTests::libraryCanvasChildUpdates()
         ++calls;
         return current;
     };
-    standalone::deferChildUpdateRepair(&host, pending, resolve);
-    standalone::deferChildUpdateRepair(&host, pending, resolve);
+    shell::deferChildUpdateRepair(&host, pending, resolve);
+    shell::deferChildUpdateRepair(&host, pending, resolve);
     QVERIFY(pending);
     QCOMPARE(calls, 0);
     current = &replacement;
@@ -782,7 +782,7 @@ void ReaderUiTests::libraryCanvasChildUpdates()
     QVERIFY(!disabled.updatesEnabled() && !nested.updatesEnabled());
 
     current = nullptr;
-    standalone::deferChildUpdateRepair(&host, pending, resolve);
+    shell::deferChildUpdateRepair(&host, pending, resolve);
     QTRY_VERIFY(!pending);
     QCOMPARE(calls, 2);
 }
@@ -805,8 +805,8 @@ void ReaderUiTests::libraryCanvasFollowsViewport()
     window.setWindowFlag(Qt::ExpandedClientAreaHint);
     auto *layout = new QStackedLayout(&window);
     layout->setContentsMargins(0, 0, 0, 0);
-    auto *start = new standalone::StartScreen(test::makeHostPresentation, store, {}, nullptr, {},
-                                              QGraphicsItem::NoCache);
+    auto *start = new shell::StartScreen(test::makeHostPresentation, store, {}, nullptr, {},
+                                         QGraphicsItem::NoCache);
     start->setDark(dark);
     start->setLibrarySystemBarBorders(true);
     layout->addWidget(start);
@@ -824,7 +824,7 @@ void ReaderUiTests::libraryCanvasFollowsViewport()
         const int side = pixels.width() > pixels.height() ? 84 : 0;
         const bool rightCutout = side && pixels.width() == 600;
         const QMargins safePixels(rightCutout ? 0 : side, 84, rightCutout ? side : 0, 78);
-        standalone::fitWindowToSurface(window, pixels, safePixels);
+        shell::fitWindowToSurface(window, pixels, safePixels);
         const auto ratio = window.devicePixelRatioF();
         QCOMPARE(window.size(),
                  QSize(qRound(pixels.width() / ratio), qRound(pixels.height() / ratio)));
@@ -832,10 +832,10 @@ void ReaderUiTests::libraryCanvasFollowsViewport()
                  QMargins(qCeil(side / ratio), qCeil(84 / ratio), qCeil(side / ratio),
                           qCeil(78 / ratio)));
         QVERIFY(!window.testAttribute(Qt::WA_ContentsMarginsRespectsSafeArea));
-        QVERIFY(standalone::contentFitsSurface(window, pixels - QSize(2 * side, 84 + 78)));
-        QVERIFY(!standalone::contentFitsSurface(window, pixels));
+        QVERIFY(shell::contentFitsSurface(window, pixels - QSize(2 * side, 84 + 78)));
+        QVERIFY(!shell::contentFitsSurface(window, pixels));
         QWidget readerWindow;
-        standalone::fitWindowToSurface(readerWindow, pixels, QMargins(side, 0, side, 0));
+        shell::fitWindowToSurface(readerWindow, pixels, QMargins(side, 0, side, 0));
         QCOMPARE(window.contentsRect().left(), readerWindow.contentsRect().left());
         QCOMPARE(window.contentsRect().right(), readerWindow.contentsRect().right());
         QCoreApplication::processEvents();
@@ -881,17 +881,17 @@ void ReaderUiTests::libraryCanvasFollowsViewport()
     // Insets change when entering/leaving a book even if surface size stays
     // the same. Cold launch must reserve them without a fullscreen toggle.
     const auto pixels = QSize(1264, 1680);
-    standalone::fitWindowToSurface(window, pixels, {});
+    shell::fitWindowToSurface(window, pixels, {});
     QCOMPARE(window.contentsMargins(), QMargins());
     QCoreApplication::processEvents();
     QCOMPARE(start->geometry(), window.rect());
-    standalone::fitWindowToSurface(window, pixels, QMargins(0, 84, 0, 78));
+    shell::fitWindowToSurface(window, pixels, QMargins(0, 84, 0, 78));
     QCoreApplication::processEvents();
     QCOMPARE(start->geometry(), window.contentsRect());
     QVERIFY(start->y() > 0);
     const auto previous = window.size();
-    standalone::fitWindowToSurface(window, QSize(0, 1680));
-    standalone::fitWindowToSurface(window, QSize(-1, -1));
+    shell::fitWindowToSurface(window, QSize(0, 1680));
+    shell::fitWindowToSurface(window, QSize(-1, -1));
     QCOMPARE(window.size(), previous);
     start->showOpening();
     QVERIFY(!canvas->isVisible());

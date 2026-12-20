@@ -25,7 +25,7 @@ class PreferencesStore;
 
 // One per open book, on the GUI thread. The window owns the dialogs. Only
 // this controller advances an exit or supersedes its pending saves.
-class HostLifecycleController final : public QObject
+class BookLifecycleController final : public QObject
 {
 public:
     enum class Cancellation { KeepReading, Sleep };
@@ -87,8 +87,8 @@ public:
         std::function<void()> showCheckpointError;
     };
 
-    ~HostLifecycleController() override;
-    HostLifecycleController(ReaderWindow &window, ExitView &view, ReadingBook &book,
+    ~BookLifecycleController() override;
+    BookLifecycleController(ReaderWindow &window, ExitView &view, ReadingBook &book,
                             KosyncController &progressSync, const QJsonObject &preferences,
                             Writes writes, Host host, Callbacks callbacks);
     enum class Report { IfEnabled, Snapshot };

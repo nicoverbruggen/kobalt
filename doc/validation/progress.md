@@ -46,7 +46,7 @@ Native normalization is supplied by the host. The portable reconciler requires a
 
 Native activity methods report completed, not required, failed or abandoned outcomes. Adapters must implement both opening and completion obligations explicitly. A not-required opening does not change the saved native status. Revocation releases pending completion callbacks as abandoned and ignores late replies. Native cloud-sync policy and its explanation come from the host and remain available after revocation; shared code does not infer them from publication identifiers.
 
-ReadingBook receives its reading clock from the host. Kobo supplies the suspend-inclusive boot clock; standalone hosts retain the Qt elapsed timer. Session checks verify injected time, explicit stop and resume, failed samples and recovery without changing clock origins. Shared reading code no longer selects a platform clock.
+ReadingBook receives its reading clock from the host. Kobo supplies the suspend-inclusive boot clock; application hosts retain the Qt elapsed timer. Session checks verify injected time, explicit stop and resume, failed samples and recovery without changing clock origins. Shared reading code no longer selects a platform clock.
 
 Development progress controls are supplied by the host. Lifecycle checks cover an absent capability, an unavailable book, each typed action and a failed simulation. The host supplies the description and receives the current progress; the shared reader does not select fixture paths or create native commands. Routine reports are opt-in; opening and lifecycle snapshots remain available. State reports include link geometry and reading estimates only when the host enables detailed reports.
 

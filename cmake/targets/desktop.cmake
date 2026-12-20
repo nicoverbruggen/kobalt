@@ -131,7 +131,7 @@ add_dependencies(kobalt_app kobalt-build-info)
 add_library(kobalt-desktop OBJECT
     "${host_dir}/device_frame.cpp" "${host_dir}/refresh_simulation.cpp"
     "${host_dir}/window.cpp" "${host_dir}/services.cpp" "${host_dir}/simulated_radios.cpp" "${host_dir}/engine_monitor.cpp"
-    "${KOBALT_ROOT}/src/hosts/standalone/library_sleep_frame.cpp" "${KOBALT_ROOT}/src/hosts/file_reader/controller.cpp" "${KOBALT_ROOT}/src/hosts/standalone/start_screen.cpp"
+    "${KOBALT_ROOT}/src/hosts/shared/library_sleep_frame.cpp" "${KOBALT_ROOT}/src/hosts/shared/reader_lifecycle_controller.cpp" "${KOBALT_ROOT}/src/hosts/shared/start_screen.cpp"
     "${source}/platform/api/reader_orientation.cpp")
 target_sources(kobalt-desktop INTERFACE ${kobalt_widget_objects})
 target_link_libraries(kobalt-desktop PUBLIC kobalt-core)

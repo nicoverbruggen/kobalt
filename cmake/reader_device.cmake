@@ -1,4 +1,4 @@
-# Included by each standalone e-reader after it selects its host adapter sources.
+# Included by each device after it selects its host adapter sources.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Sensors Sql)
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
@@ -32,8 +32,8 @@ file(GLOB_RECURSE shared CONFIGURE_DEPENDS "${source}/*.cpp" "${source}/*.h")
 list(FILTER shared EXCLUDE REGEX "/src/hosts/")
 list(FILTER shared EXCLUDE REGEX "${kobalt_module_sources}")
 list(TRANSFORM adapters PREPEND "${host_dir}/")
-list(TRANSFORM standalone_sources PREPEND "${source}/hosts/standalone/")
-list(APPEND adapters ${standalone_sources} "${source}/hosts/file_reader/controller.cpp" "${source}/hosts/file_reader/controller.h")
+list(TRANSFORM shell_sources PREPEND "${source}/hosts/shared/")
+list(APPEND adapters ${shell_sources} "${source}/hosts/shared/reader_lifecycle_controller.cpp" "${source}/hosts/shared/reader_lifecycle_controller.h")
 qt_add_executable(${reader_target} ${kobalt_widget_objects} ${shared} ${adapters})
 set_target_properties(${reader_target} PROPERTIES OUTPUT_NAME kobalt RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 target_include_directories(${reader_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

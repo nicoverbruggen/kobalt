@@ -10,12 +10,12 @@ class QLabel;
 class QStackedWidget;
 
 namespace kobalt {
-class FileReaderController;
+class ReaderLifecycleController;
 }
 
-namespace kobalt::standalone {
+namespace kobalt::shell {
 class WidgetCanvas;
-} // namespace kobalt::standalone
+} // namespace kobalt::shell
 
 namespace kobalt::desktop {
 enum PanelPreview { NoSimulation, Kaleido, Carta1300 };
@@ -25,8 +25,8 @@ enum PanelPreview { NoSimulation, Kaleido, Carta1300 };
 class RefreshSimulation final : public QObject
 {
 public:
-    RefreshSimulation(QObject *window, FileReaderController &controller,
-                      standalone::WidgetCanvas *canvas, QComboBox *picker,
+    RefreshSimulation(QObject *window, ReaderLifecycleController &controller,
+                      shell::WidgetCanvas *canvas, QComboBox *picker,
                       std::function<bool()> canPresent);
     void changeProfile(QStackedWidget *stack, const std::function<void()> &applyLibraryTheme);
     void readerOpened();
@@ -34,8 +34,8 @@ public:
     void capture();
 
 private:
-    FileReaderController &controller;
-    standalone::WidgetCanvas *canvas;
+    ReaderLifecycleController &controller;
+    shell::WidgetCanvas *canvas;
     QComboBox *refreshPreviewPicker;
     std::function<bool()> canPresent;
     QLabel *refreshFlash;

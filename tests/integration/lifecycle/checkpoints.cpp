@@ -476,14 +476,14 @@ void ReaderLifecycleTests::chargingCableReadingTime()
     QCOMPARE(host.book()->sessionReadingMilliseconds(), sessionBeforeSleep + 15000);
 }
 
-void ReaderLifecycleTests::standaloneReadingHistory_data()
+void ReaderLifecycleTests::readerReadingHistory_data()
 {
     QTest::addColumn<bool>("native");
-    QTest::newRow("standalone") << false;
+    QTest::newRow("local") << false;
     QTest::newRow("native") << true;
 }
 
-void ReaderLifecycleTests::standaloneReadingHistory()
+void ReaderLifecycleTests::readerReadingHistory()
 {
     QFETCH(bool, native);
     qputenv("KOBALT_ANNOTATIONS_SQLITE", "1");

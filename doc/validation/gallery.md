@@ -58,7 +58,7 @@ Open `index.html` in the output directory, for example `build/screenshots/mac/in
 
 ## Fixtures
 
-The Library fixture has 37 invented books and authors with generated covers. It reads no personal library and needs no downloaded books. The export scenes simulate Nickel export support and show the isolated test profile path in the dialogs. Dictionary-management scenes use standalone host capabilities at every viewport, because that tab is hidden in Kobo device previews. Dictionary replies are controlled fixtures, not live downloads. The scanning capture resets and freezes one animation frame.
+The Library fixture has 37 invented books and authors with generated covers. It reads no personal library and needs no downloaded books. The export scenes simulate Nickel export support and show the isolated test profile path in the dialogs. Dictionary-management scenes use host capabilities at every viewport, because that tab is hidden in Kobo device previews. Dictionary replies are controlled fixtures, not live downloads. The scanning capture resets and freezes one animation frame.
 
 ## Publication tour and screenshot books
 

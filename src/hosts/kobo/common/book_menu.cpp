@@ -234,7 +234,7 @@ static ReaderBookRoute bookRoute(const void *volume, QString *identity, QString 
     }
     if (!inspectPublication)
         return Route::Direct;
-    // A standalone document is validated by its provider at open. Archive
+    // A local document is validated by its provider at open. Archive
     // providers still require the complete EPUB inspection below.
     if (selected->input == BookProvider::Input::Document && request.access == BookAccess::Local) {
         if (provider)

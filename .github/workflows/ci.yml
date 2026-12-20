@@ -200,9 +200,9 @@ jobs:
                   'platforms/kobo/CMakeLists.txt', format('platforms/kobo/toolchains/{0}.cmake', matrix.target),
                   'tools/ci/diagnostics.sh') ||
               startsWith(matrix.target, 'kindle') &&
-                hashFiles('cmake/targets/kindle.cmake', 'cmake/standalone.cmake',
+                hashFiles('cmake/targets/kindle.cmake', 'cmake/reader_device.cmake',
                   'cmake/kindle/build*.sh', 'cmake/kindle/target.sh') ||
-                hashFiles('cmake/targets/pocketbook.cmake', 'cmake/standalone.cmake',
+                hashFiles('cmake/targets/pocketbook.cmake', 'cmake/reader_device.cmake',
                   'cmake/pocketbook/build*.sh') }}
       - uses: ./.github/actions/compiler-cache
         with:

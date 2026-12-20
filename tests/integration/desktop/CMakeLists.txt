@@ -61,7 +61,7 @@ target_sources(kobalt-desktop-tests PRIVATE
     settings_features.cpp
     settings_main.cpp
     settings_restore.cpp
-    standalone.cpp
+    reader_lifecycle.cpp
     standby.cpp
     startup.cpp
     status.cpp

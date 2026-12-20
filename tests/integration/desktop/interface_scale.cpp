@@ -134,7 +134,7 @@ void DesktopTests::largeInterfaceScaleLongExit()
             QVERIFY2(qAlpha(caption.pixel(x, y)) <= 128 || qGray(caption.pixel(x, y)) > 128,
                      "the exit caption must not draw in the arrow's cell");
     // The Library and the reader use one text size.
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     const auto queryPixels = [start] {
         auto *query = start->library()->findChild<QLineEdit *>("librarySearchQuery");

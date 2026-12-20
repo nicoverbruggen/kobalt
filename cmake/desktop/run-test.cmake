@@ -2,7 +2,7 @@
 if(NOT "$ENV{KOBALT_TEST_TMP_ROOT}" STREQUAL "")
     set(TEST_TMP_ROOT "$ENV{KOBALT_TEST_TMP_ROOT}")
 endif()
-# Own temporary files outside the test process: standalone checks can exit or
+# Own temporary files outside the test process: individual checks can exit or
 # abort before their QTemporaryDir destructors run.
 if(NOT EXISTS "${TEST_EXECUTABLE}" OR NOT IS_DIRECTORY "${TEST_TMP_ROOT}")
     message(FATAL_ERROR "A test executable and temporary root are required")

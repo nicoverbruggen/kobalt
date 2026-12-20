@@ -93,7 +93,7 @@ bool ZipResourceIndex::assign(QIODevice &source, const zip::Directory &contents,
         return false;
     const auto &directory = contents.entries;
     // Only offsets are indexed. Names remain in the bounded directory buffer.
-    // Stable ordering preserves the first match for standalone duplicate names.
+    // Stable ordering preserves the first match for duplicate names.
     std::stable_sort(offsets.begin(), offsets.end(), [&](int a, int b) {
         return memberName(directory, a) < memberName(directory, b);
     });

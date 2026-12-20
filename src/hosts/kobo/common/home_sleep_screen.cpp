@@ -359,7 +359,7 @@ void HomeSleepScreen::privateFrame(bool powerOff, bool libraryLogo, const QJsonO
         snapshot.statusOnly = true;
         auto &image = snapshot.image;
         const QPoint middle(image.width() / 2, image.height() / 2);
-        const auto logo = standalone::logo(qRound(qMin(image.width(), image.height()) * 0.15),
+        const auto logo = libraryTab::logo(qRound(qMin(image.width(), image.height()) * 0.15),
                                            powerOff ? Qt::white : Qt::black);
         QPainter painter(&image);
         painter.drawImage(middle - QPoint(logo.width() / 2, logo.height() / 2), logo);

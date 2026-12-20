@@ -78,8 +78,8 @@ file(WRITE "${scratch}/src/hosts/desktop/display.cpp" [=[#include "app/reader_wi
 #include "dialogs/menu.h"
 #include "dialogs/../window.h"
 ]=])
-file(WRITE "${scratch}/src/hosts/standalone/native_image.cpp" "#include \"reading/reader_session.h\"\n")
-file(WRITE "${scratch}/src/hosts/standalone/device-loopback.cpp" "#include \"ui/controls/text.h\"\n")
+file(WRITE "${scratch}/src/hosts/shared/native_image.cpp" "#include \"reading/reader_session.h\"\n")
+file(WRITE "${scratch}/src/hosts/shared/device-loopback.cpp" "#include \"ui/controls/text.h\"\n")
 file(WRITE "${scratch}/src/hosts/kobo/common/native_image.cpp" "#include \"storage/record_writer.h\"\n")
 file(WRITE "${scratch}/src/hosts/kobo/common/loopback.cpp" "#include \"hosts/desktop/window.h\"\n")
 file(WRITE "${scratch}/src/ui/keyboard.cpp" [=[
@@ -409,7 +409,7 @@ file(WRITE "${scratch}/src/engine/blaze/adapter/example.cpp" "#include \"publica
 file(WRITE "${scratch}/src/platform/api/window_presentation.h" [=[#include "model/sleep_settings.h"
 namespace kobalt::sleep { struct Snapshot; }
 ]=])
-foreach(file IN ITEMS desktop/display standalone/native_image standalone/device-loopback
+foreach(file IN ITEMS desktop/display shared/native_image shared/device-loopback
         kobo/common/native_image kobo/common/loopback)
     file(WRITE "${scratch}/src/hosts/${file}.cpp" "#include \"platform/api/native_image.h\"\n")
 endforeach()

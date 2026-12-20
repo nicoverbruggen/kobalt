@@ -25,7 +25,7 @@ void ScreenshotTests::widgetKeyboard()
     Fixture fixture(dark, false, true);
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     auto *view = start->library();
     QTRY_VERIFY(view->isVisible() && view->width() > 600);
     view->findChild<QPushButton *>("librarySearch")->click();

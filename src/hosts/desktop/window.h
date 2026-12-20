@@ -1,6 +1,6 @@
 #pragma once
-#include "hosts/file_reader/controller.h"
-#include "hosts/standalone/start_screen.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
+#include "hosts/shared/start_screen.h"
 #include "library/library_store.h"
 #include <QMainWindow>
 #include <QTimer>
@@ -19,9 +19,9 @@ class QCheckBox;
 class QScrollArea;
 class QSlider;
 
-namespace kobalt::standalone {
+namespace kobalt::shell {
 class WidgetCanvas;
-} // namespace kobalt::standalone
+} // namespace kobalt::shell
 
 namespace kobalt::desktop {
 class DeviceFrame;
@@ -70,7 +70,7 @@ protected:
     void dropEvent(QDropEvent *) override;
 
 private:
-    void openSelection(standalone::StartScreen::Origin origin, const QString &path,
+    void openSelection(shell::StartScreen::Origin origin, const QString &path,
                        const QString &position = {}, const QString &fingerprint = {});
     const std::function<QString()> clockSource;
     // A test's changes to the desktop services, applied last.
@@ -79,7 +79,7 @@ private:
     ReaderHostServices hostServices();
     // This controller and canvas contain no Android API calls. Reuse their
     // publication lifetime and physical-pixel rendering on the desktop.
-    FileReaderController controller;
+    ReaderLifecycleController controller;
     library::Store store;
     // The library entry of the book being read.
     QString openedKey;
@@ -89,8 +89,8 @@ private:
     QScrollArea *scroller;
     QStackedWidget *stack;
     DeviceFrame *deviceFrame;
-    standalone::StartScreen *start;
-    standalone::WidgetCanvas *canvas;
+    shell::StartScreen *start;
+    shell::WidgetCanvas *canvas;
     QComboBox *screenPicker, *resolutionPicker, *textSizePicker;
     QActionGroup *screenActions, *resolutionActions, *textSizeActions;
     QAction *rotateAction;

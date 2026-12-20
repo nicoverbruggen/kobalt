@@ -3,10 +3,10 @@
 #include "device.h"
 #include "pointer_cancellation.h"
 #include "qpa/sleep_frame.h"
-#include "hosts/standalone/canvas.h"
-#include "hosts/standalone/library_sleep_frame.h"
-#include "hosts/standalone/library_progress.h"
-#include "hosts/standalone/start_screen.h"
+#include "hosts/shared/canvas.h"
+#include "hosts/shared/library_sleep_frame.h"
+#include "hosts/shared/library_progress.h"
+#include "hosts/shared/start_screen.h"
 #include "app/library/library_view.h"
 #include "app/reader/annotations/annotation_exporter.h"
 #include "platform/api/reader_refresh.h"
@@ -136,12 +136,12 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     qApp->installEventFilter(this);
     const auto host = readerServices(device, paths.directory);
-    start = new standalone::StartScreen(host.display.presentation, store, {}, stack, libraryRoot,
-                                        QGraphicsItem::NoCache);
+    start = new shell::StartScreen(host.display.presentation, store, {}, stack, libraryRoot,
+                                   QGraphicsItem::NoCache);
     start->setLibraryExitAction([this] { close(); });
     start->setKeyboardFactory(host.integrations.keyboard);
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
-    canvas = new standalone::WidgetCanvas(stack, QGraphicsItem::NoCache);
+    canvas = new shell::WidgetCanvas(stack, QGraphicsItem::NoCache);
     canvas->setObjectName("kindleReaderCanvas");
     stack->addWidget(start);
     stack->addWidget(canvas);
@@ -171,25 +171,24 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                 windowHandle()->setProperty("kobalt.pageTurnAngle", readerAngle);
         }
     };
-    connect(start, &standalone::StartScreen::bookRequested, this,
+    connect(start, &shell::StartScreen::bookRequested, this,
             [this](const QString &key) { openBook(key); });
-    connect(start, &standalone::StartScreen::passageRequested, this, &Window::openBook);
+    connect(start, &shell::StartScreen::passageRequested, this, &Window::openBook);
     start->bindOpening(controller, [this] { closeBook(); });
-    connect(start, &standalone::StartScreen::removeBookRequested, &store,
-            &library::Store::removeBook);
-    connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
+    connect(start, &shell::StartScreen::removeBookRequested, &store, &library::Store::removeBook);
+    connect(start, &shell::StartScreen::markUnreadRequested, this, [this](const QString &key) {
         if (controller.resetBook(key))
             store.setMark(key, library::Book::Mark::Unread);
         else
             start->showLibraryError(
                     tr("The book's reading settings and position could not be reset."));
     });
-    connect(&controller, &FileReaderController::exitRequested, this, &Window::closeBook);
-    connect(start, &standalone::StartScreen::openingPresented, this, [this] {
+    connect(&controller, &ReaderLifecycleController::exitRequested, this, &Window::closeBook);
+    connect(start, &shell::StartScreen::openingPresented, this, [this] {
         retirementView->hide();
         retirementView->clear();
     });
-    connect(&controller, &FileReaderController::opened, this, [this] {
+    connect(&controller, &ReaderLifecycleController::opened, this, [this] {
         const auto &path = controller.path();
         if (store.index().books.contains(path)) {
             openedKey = path;
@@ -212,7 +211,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
         emit bookOpened();
     });
-    connect(&controller, &FileReaderController::failed, this, [this](const QString &error) {
+    connect(&controller, &ReaderLifecycleController::failed, this, [this](const QString &error) {
         failed = true;
         retirementView->hide();
         retirementView->clear();
@@ -220,7 +219,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         stack->setCurrentWidget(start);
         emit bookFailed(error);
     });
-    connect(&controller, &FileReaderController::retiring, this, [this] {
+    connect(&controller, &ReaderLifecycleController::retiring, this, [this] {
         if (stack->currentWidget() != canvas || !controller.window())
             return;
         // Reader destruction precedes asynchronous engine/resource cleanup.
@@ -232,8 +231,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         if (device->state().sleeping)
             sleepView->raise();
     });
-    connect(&controller, &FileReaderController::closed, this, [this] {
-        standalone::recordLibraryProgress(controller, store, openedKey);
+    connect(&controller, &ReaderLifecycleController::closed, this, [this] {
+        shell::recordLibraryProgress(controller, store, openedKey);
         start->applyLibraryTheme(controller.preferences(), controller.fontSources());
         const auto recent = controller.takeRecentBook(store);
         if (!closing && !device->state().sleeping && !recent.isEmpty()) {
@@ -303,8 +302,8 @@ void Window::simulateBattery(int percent, bool charging)
 #endif
 QImage Window::librarySleepFrame() const
 {
-    return standalone::librarySleepFrame(controller, store, size(), device->state().battery,
-                                         QTime::currentTime().toString("HH:mm"), false);
+    return shell::librarySleepFrame(controller, store, size(), device->state().battery,
+                                    QTime::currentTime().toString("HH:mm"), false);
 }
 
 void Window::updateSleepView()
@@ -430,7 +429,7 @@ void Window::openBook(const QString &path, const QString &position, const QStrin
         store.addBook(absolute);
     failed = false;
     if (!resuming) {
-        using Origin = standalone::StartScreen::Origin;
+        using Origin = shell::StartScreen::Origin;
         start->showOpening(absolute,
                            retirementView->isVisible() ? Origin::HeldFrame : Origin::Library);
     }
@@ -522,7 +521,7 @@ bool Window::eventFilter(QObject *object, QEvent *event)
         auto *key = static_cast<QKeyEvent *>(event);
         const int direction = pageButtonDirection(key->key());
         if (direction && stack->currentWidget() == canvas) {
-            // The standalone reader is embedded in a graphics view. Route
+            // The application reader is embedded in a graphics view. Route
             // device keys from the host window without depending on focus
             // inside the embedded widget.
             if (event->type() == QEvent::KeyPress && !key->isAutoRepeat() && !closing

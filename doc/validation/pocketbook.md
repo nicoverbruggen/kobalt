@@ -26,7 +26,7 @@ In light mode, check **Settings > Display > Page turn animations** on monochrome
 
 On a physical PocketBook, select a large EPUB from Home with the normal idle sleep setting enabled. Leave the screen untouched while the book opens. Check that the first page appears and that the device can enter idle sleep afterward. Repeat with a cancelled open and an unreadable book. VirtualInkView can verify the InkView sleep-mode changes, but only hardware can verify idle suspend and wake.
 
-With idle sleep enabled, start a search in a large book and leave the device untouched. Repeat during pagination and a standalone Library scan. Check that results appear and indexing finishes without another tap. Check that idle sleep resumes after completion or cancellation and that switching away from Kobalt releases its standby hold.
+With idle sleep enabled, start a search in a large book and leave the device untouched. Repeat during pagination and a Kobalt Library scan. Check that results appear and indexing finishes without another tap. Check that idle sleep resumes after completion or cancellation and that switching away from Kobalt releases its standby hold.
 
 On the Era Lite PB710, the named Applications tile uses a `U_kobalt` entry in `system/config/desktop/view.json` and the same ID in the Applications group's `apps` list. Its launcher is `/mnt/ext1/applications/kobalt.app`. Its regular and focused icons are `applications/icons/kobalt-pbec-106x110.bmp` and `applications/icons/kobalt-pbec-106x110_f.bmp`.
 

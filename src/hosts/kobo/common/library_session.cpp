@@ -2,9 +2,9 @@
 #include "ui/style/widget_theme.h"
 #include "ui/style/scale.h"
 #include "hosts/kobo/display/screen_density.h"
-#include "hosts/standalone/library_progress.h"
-#include "hosts/standalone/start_screen.h"
-#include "hosts/standalone/canvas.h"
+#include "hosts/shared/library_progress.h"
+#include "hosts/shared/start_screen.h"
+#include "hosts/shared/canvas.h"
 #include "library/book_metadata.h"
 #include "app/library/library_view.h"
 #include "library_catalogue.h"
@@ -65,7 +65,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     // The Library can open before the first book has set the screen density.
     ui::setDensity(currentScreenDensity());
     // Nickel owns the retained reader and its USB and account lifecycle.
-    controller.setStandbyPolicy(FileReaderController::StandbyPolicy::Disabled);
+    controller.setStandbyPolicy(ReaderLifecycleController::StandbyPolicy::Disabled);
     store.setFixedFolder({ this->root, QFileInfo(this->root).fileName() },
                          this->root + "/.adds/kobalt/books");
     if (catalogue)
@@ -87,10 +87,10 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     stack = new QStackedWidget(this);
     layout->addWidget(stack, 1);
     const auto hostServices = services();
-    start = new standalone::StartScreen(
-            hostServices.display.presentation, store, hostServices.display.textScale, stack,
-            this->root, QGraphicsItem::NoCache, hostServices.integrations.providerIds);
-    connect(start, &standalone::StartScreen::booksChanged, this, &LibrarySession::booksChanged);
+    start = new shell::StartScreen(hostServices.display.presentation, store,
+                                   hostServices.display.textScale, stack, this->root,
+                                   QGraphicsItem::NoCache, hostServices.integrations.providerIds);
+    connect(start, &shell::StartScreen::booksChanged, this, &LibrarySession::booksChanged);
     start->setLibraryExitAction([this] { finish([this] { emit exited(); }); });
     // The Library is embedded in a graphics proxy. Keep Nickel's keys on the
     // canvas itself so Nickel can paint them and receive touches directly.
@@ -104,13 +104,12 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         controller.prepareReaderControls(QGuiApplication::primaryScreen()->size());
     stack->addWidget(start);
 
-    connect(start, &standalone::StartScreen::bookRequested, this,
+    connect(start, &shell::StartScreen::bookRequested, this,
             [this](const QString &key) { openBook(key); });
-    connect(start, &standalone::StartScreen::passageRequested, this, &LibrarySession::openBook);
+    connect(start, &shell::StartScreen::passageRequested, this, &LibrarySession::openBook);
     start->bindOpening(controller);
-    connect(start, &standalone::StartScreen::removeBookRequested, &store,
-            &library::Store::removeBook);
-    connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
+    connect(start, &shell::StartScreen::removeBookRequested, &store, &library::Store::removeBook);
+    connect(start, &shell::StartScreen::markUnreadRequested, this, [this](const QString &key) {
         const auto &books = store.index().books;
         const auto book = books.constFind(key);
         if (book == books.constEnd() || !book->nativeId.isEmpty())
@@ -121,12 +120,12 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             start->showLibraryError(
                     tr("The book's reading settings and position could not be reset."));
     });
-    connect(&controller, &FileReaderController::exitRequested, &controller,
-            &FileReaderController::close);
-    connect(&controller, &FileReaderController::opened, this, [this] {
+    connect(&controller, &ReaderLifecycleController::exitRequested, &controller,
+            &ReaderLifecycleController::close);
+    connect(&controller, &ReaderLifecycleController::opened, this, [this] {
         // A book chosen while the last one drained opens without a close in
         // between. The last book's progress is saved by now.
-        standalone::recordLibraryProgress(controller, store, openedKey);
+        shell::recordLibraryProgress(controller, store, openedKey);
         returnedEarly = false;
         const auto &path = controller.path();
         if (store.index().books.contains(path)) {
@@ -155,16 +154,16 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             window->sleepViewReady();
         }
     });
-    connect(&controller, &FileReaderController::failed, this, [this](const QString &error) {
+    connect(&controller, &ReaderLifecycleController::failed, this, [this](const QString &error) {
         // A book chosen while the last one drained can fail to open. The
         // last book's progress is saved by now.
-        standalone::recordLibraryProgress(controller, store, openedKey);
+        shell::recordLibraryProgress(controller, store, openedKey);
         returnedEarly = false;
         failed = true;
         start->showLibraryError(error);
         stack->setCurrentWidget(start);
     });
-    connect(&controller, &FileReaderController::retiring, this, [this] {
+    connect(&controller, &ReaderLifecycleController::retiring, this, [this] {
         auto *window = controller.window();
         if (asleep || afterClose || !window || !window->isVisible())
             return;
@@ -183,7 +182,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         returnToLibrary();
         returnedEarly = true;
     });
-    connect(&controller, &FileReaderController::closed, this, &LibrarySession::closed);
+    connect(&controller, &ReaderLifecycleController::closed, this, &LibrarySession::closed);
 }
 
 QString LibrarySession::bookIdentity() const
@@ -290,7 +289,7 @@ void LibrarySession::closed()
     std::unique_ptr<QWidget> frame(std::exchange(switchFrame, nullptr));
     // The book's progress is saved once its engine has drained. The Library
     // updates the book's tile then, if it already shows.
-    standalone::recordLibraryProgress(controller, store, openedKey);
+    shell::recordLibraryProgress(controller, store, openedKey);
     const auto recent = controller.takeRecentBook(store);
     if (!asleep && !afterClose && !recent.isEmpty()) {
         start->applyLibraryTheme(controller.preferences(), controller.fontSources());

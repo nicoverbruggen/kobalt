@@ -29,7 +29,7 @@ function(kobalt_check_modules root sources problem_list)
     endforeach()
 
     include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../src/platform/host_sources.cmake")
-    set(platform_sources ${kobalt_platform_desktop} ${kobalt_platform_standalone} ${kobalt_platform_kobo})
+    set(platform_sources ${kobalt_platform_desktop} ${kobalt_platform_device} ${kobalt_platform_kobo})
     set(problems "${${problem_list}}")
     foreach(source IN LISTS sources)
         if(source MATCHES "^src/([^/]+)/")

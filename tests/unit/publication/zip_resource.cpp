@@ -80,7 +80,7 @@ void checkZip64EndMetadata()
 
 void checkZip64MemberDisk()
 {
-    // A standalone central member header and its optional disk field. No archive is built.
+    // An isolated central member header and its optional disk field. No archive is built.
     QByteArray header(46, '\0');
     replace16(header, 34, 0xffff);
     for (int diskBytes = 0; diskBytes <= 4; ++diskBytes) {

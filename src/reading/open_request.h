@@ -47,7 +47,7 @@ struct OpenRequest
     // A new window for the open book, such as after a text size change.
     // A finished book keeps its place instead of starting again.
     bool keepPosition = false;
-    // Only the standalone last-book record needs a thumbnail.
+    // Only the local last-book record needs a thumbnail.
     bool captureThumbnail = false;
     // The host checked this publication for this opening and lease.
     std::shared_ptr<const InspectedSource> inspected{};

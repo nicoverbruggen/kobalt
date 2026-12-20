@@ -19,7 +19,7 @@ void ScreenshotTests::primaryViews()
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
     const auto name = screenshotVariant(preset, dark);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QTRY_VERIFY(start && start->libraryShown());
     // The portrait phone keeps its 60-pixel camera band above the Library.
     QTRY_COMPARE(start->library()->size(), librarySize(preset));

@@ -469,7 +469,7 @@ void ReaderLifecycleTests::readerUsesSelectedSleepScreen()
     QVERIFY(storage::writePreferences(paths.preferences(), preferences));
     auto sleep = std::make_shared<test::SleepPresentationState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
-    // Exercise Kobo's missing native pace, independently of standalone history.
+    // Exercise Kobo's missing native pace, independently of local history.
     host.progress = std::make_shared<test::HostProgress>();
     host.progress->current = {
         QUrl::fromLocalFile(QFileInfo(hasCover ? coverBook : textBook).absoluteFilePath())

@@ -13,7 +13,7 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
   - During sign-in, Kobalt checks the server and shows the detected sync system in a small info label below the address in the Server URL row. It recognizes the official KOReader endpoint, Calibre-Web Automated, Calibre-Web NextGen, Grimmory and BookOrbit. After successful sign-in, an unidentified server is shown as KOSync compatible. For a saved account, opening Sync settings while connected checks for a missing product label. It keeps the saved URL and credentials.
   - A recognized server can use its website URL or its full sync endpoint. If a reverse proxy hides the product page, use the full sync endpoint for a standard KOSync server. Calibre-Web sign-in requires a recognized setup page and HTTPS. Use a Calibre-Web app password if the server offers one.
   - Edit it to choose a custom name, or clear the field to restore the default. Mac uses its hardware model identifier; unrecognized Kobo models use “Kobo (Kobalt)”. The device ID stays the same when the name changes.
-  - The Sync page shows the last successful progress sync for this account on this device in local time. This timestamp survives restarts. On a Standalone USB connection, the timestamp shares the book's save deadline. A queued write can be dropped if the deadline expires. Failed or cancelled attempts do not change it.
+  - The Sync page shows the last successful progress sync for this account on this device in local time. This timestamp survives restarts. On a direct USB connection, the timestamp shares the book's save deadline. A queued write can be dropped if the deadline expires. Failed or cancelled attempts do not change it.
 
 - Sign in checks the server URL, username and password before connecting. It identifies the first field that needs attention. After a failed attempt, correct the fields and tap Sign in again. Kobalt keeps the password in memory for this retry. Successful sign-in, sign-out, sleep and leaving Sync clear the password field.
 
@@ -28,7 +28,7 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 
 - Downloaded Kobo titles, including Kobo Cloud EPUBs, use Kobo's own progress sync.
   - The Sync tab names the service that syncs the open book, says that KOSync is disabled for it, and explains that Kobalt keeps annotations, bookmarks and saved words on this device.
-  - Account fields, sync controls and KOSync status are hidden for these books. Sideloaded EPUB and KEPUB files remain eligible for KOSync, including when opened from Kobo's library. Their local Nickel progress continues to be saved. Standalone desktop and Android books use KOSync.
+  - Account fields, sync controls and KOSync status are hidden for these books. Sideloaded EPUB and KEPUB files remain eligible for KOSync, including when opened from Kobo's library. Their local Nickel progress continues to be saved. Desktop and Android books use KOSync.
 
 ## Automatic and manual sync
 
@@ -103,7 +103,7 @@ The Automatic sync settings button appears only when Automatic sync is selected.
 - Document matching defaults to Binary, using KOReader's partial-file MD5 algorithm. Use the same EPUB file on each device; renaming it does not change its sync identity.
 - Choose Filename to match the MD5 of the exact UTF-8 filename, including case and extension. Different files with the same filename then share progress. Choose the same method on every reader.
 - Changing the method clears the displayed last-sync timestamp and checks the selected identity on the next sync. It does not copy or merge progress between identities.
-- On Android, Kobalt retains the original source filename rather than using its internal cache name. Reimport older standalone imports to make their original filename available.
+- On Android, Kobalt retains the original source filename rather than using its internal cache name. Reimport older file imports to make their original filename available.
 - Sync transfers reading positions, percentages, the device name and a device identifier. It does not transfer books, bookmarks or annotations.
 - Kobalt uploads an EPUB position with `/body/DocFragment[N]/body/` at its start, as KOReader writes it, and not with the `/body[1]/DocFragment[N]/body[1]/` that Blaze writes. Both name the same place. CrossPoint finds the chapter only in the first form. With the second form it places the position by paragraph count or percentage, which can be several pages off. Kobalt reads both forms and treats a position with or without `[1]` on a step as the same place, so the same position in another form does not ask before moving. Its own saved positions keep the Blaze form.
 - Send document metadata, below Document matching, is a checkbox that is off by default.

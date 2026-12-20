@@ -21,7 +21,7 @@
 #include "ui/input/input.h"
 #include "support/qt_compat.h"
 
-namespace kobalt::standalone {
+namespace kobalt::shell {
 // A graphics proxy can leave new children with updates disabled after layout.
 // The pending flag belongs to the host. Clear it before resolving the current
 // widget, since fitting the canvas can queue another resize during the repair.
@@ -403,4 +403,4 @@ private:
     }
 };
 
-} // namespace kobalt::standalone
+} // namespace kobalt::shell

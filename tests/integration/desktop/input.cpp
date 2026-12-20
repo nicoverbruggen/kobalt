@@ -32,7 +32,7 @@ void DesktopTests::touchCursor()
     };
 
     auto *screens = fixture.window.findChild<QComboBox *>("desktopScreenPicker");
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(screens && start);
     TooltipProbe readerProbe(fixture.window.readerWindow());
     TooltipProbe libraryProbe(start);
@@ -79,7 +79,7 @@ void DesktopTests::touchCursorOutsideReader()
     // the normal pointer.
     Fixture fixture(false);
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     auto *picker = fixture.window.findChild<QComboBox *>("desktopScreenPicker");
     auto *statusBar = fixture.window.findChild<QStatusBar *>("desktopStatusBar");
     auto *stage = fixture.window.findChild<QScrollArea *>("desktopStageScroller")->viewport();

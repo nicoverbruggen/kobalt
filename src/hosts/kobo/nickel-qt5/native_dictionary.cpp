@@ -4,7 +4,7 @@
 #include "support/strings.h"
 #include "hosts/kobo/common/native_dictionary.h"
 #include "hosts/kobo/common/dictionary_selection.h"
-#include "hosts/kobo/common/standalone_entry.h"
+#include "hosts/kobo/common/library_tab.h"
 #include "support/diagnostics.h"
 #include <QCoreApplication>
 #include <QApplication>
@@ -171,7 +171,7 @@ bool NativeDictionary::select(const QString &book, const QString &id, QString *e
     const auto database = a.dbName(a.device());
     const auto volume = a.volume(book, database);
     const auto values = a.values(&volume);
-    if (nickel::dictionaryBook(book, values, standalone::allowsLocalLookup())
+    if (nickel::dictionaryBook(book, values, libraryTab::allowsLocalLookup())
         == nickel::DictionaryBook::Missing) {
         *error = strings::get("error.the_book_is_no_longer_available");
         return false;
@@ -217,7 +217,7 @@ DictionaryResult NativeDictionary::lookup(const QString &book, const QString &wo
     }
     const auto volume = a.volume(book, a.dbName(a.device()));
     const auto values = a.values(&volume);
-    const auto kind = nickel::dictionaryBook(book, values, standalone::allowsLocalLookup());
+    const auto kind = nickel::dictionaryBook(book, values, libraryTab::allowsLocalLookup());
     if (kind == nickel::DictionaryBook::Missing) {
         result.error = strings::get("error.the_book_is_no_longer_available");
         return result;

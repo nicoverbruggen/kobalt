@@ -5,7 +5,7 @@
 
 #include "fixture.h"
 #include "settings/page_navigation.h"
-#include "hosts/standalone/library_progress.h"
+#include "hosts/shared/library_progress.h"
 #include <QCheckBox>
 
 using namespace desktop_tests;
@@ -26,7 +26,7 @@ void DesktopTests::startup()
     QCOMPARE(fixture.window.findChild<QComboBox *>("desktopTextSizePicker")->currentData().toInt(),
              100);
     QVERIFY(!fixture.window.readerWindow());
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->libraryShown());
     QVERIFY(start->library()->findChild<QPushButton *>("libraryOpenBook")->isVisible());
     QVERIFY(!start->findChild<QWidget *>("androidIntro"));
@@ -263,7 +263,7 @@ void DesktopTests::libraryRecentBooks()
             });
     // Saving and releasing a reader must not expose the Library in between.
     auto *held = fixture.window.findChild<QLabel *>("desktopReloadFrame");
-    auto *shelf = fixture.window.findChild<standalone::StartScreen *>()->libraryCanvas();
+    auto *shelf = fixture.window.findChild<shell::StartScreen *>()->libraryCanvas();
     QVERIFY(held && shelf);
     bool exposedShelf = false;
     PaintCounter switching([&](QObject *widget, const QRegion &) {
@@ -349,7 +349,7 @@ void DesktopTests::libraryUpdateRetry()
 {
     Fixture fixture;
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->libraryShown());
     auto *view = start->library();
     const auto path = fixture.paths.preferences();
@@ -476,8 +476,9 @@ void DesktopTests::libraryProgressOnClose()
     QString openedKey = key;
     QStringList lookups;
     int changes = 0;
-    FileReaderController controller(paths, fixtureFonts(), fixturePlaceholder(),
-                                    desktop::readerHostServices, [](Qt::ScreenOrientation) { });
+    ReaderLifecycleController controller(paths, fixtureFonts(), fixturePlaceholder(),
+                                         desktop::readerHostServices,
+                                         [](Qt::ScreenOrientation) { });
     controller.setIdentity([&](const QString &path) {
         lookups.append(path);
         return "content-id:" + path;
@@ -494,12 +495,12 @@ void DesktopTests::libraryProgressOnClose()
     QVERIFY(storage::writeBookState(
             paths, identity,
             { { "book", identity }, { "percent", 73 }, { "finished_position", "end" } }));
-    standalone::recordLibraryProgress(controller, store, openedKey, cached);
+    shell::recordLibraryProgress(controller, store, openedKey, cached);
     QCOMPARE(lookups, QStringList{ cached });
     QCOMPARE(changes, 1);
     QCOMPARE(store.index().books.value(key).percent, 73);
     QVERIFY(store.index().books.value(key).finished);
-    standalone::recordLibraryProgress(controller, store, openedKey, cached);
+    shell::recordLibraryProgress(controller, store, openedKey, cached);
     QCOMPARE(lookups.size(), 1);
     QCOMPARE(changes, 1);
 
@@ -507,7 +508,7 @@ void DesktopTests::libraryProgressOnClose()
     openedKey = key;
     const auto local = "content-id:" + key;
     QVERIFY(storage::writeBookState(paths, local, { { "book", local }, { "percent", 12 } }));
-    standalone::recordLibraryProgress(controller, store, openedKey);
+    shell::recordLibraryProgress(controller, store, openedKey);
     QCOMPARE(lookups.last(), key);
     QCOMPARE(changes, 2);
     QCOMPARE(store.index().books.value(key).percent, 12);
@@ -520,13 +521,13 @@ void DesktopTests::libraryProgressOnClose()
     QVERIFY(storage::profileTransaction(paths.directory, [](QSqlDatabase &db) {
         return QSqlQuery(db).exec("UPDATE book_state SET format=2");
     }));
-    QSignalSpy failed(&controller, &FileReaderController::failed);
+    QSignalSpy failed(&controller, &ReaderLifecycleController::failed);
     controller.open(cached, QSize(600, 800), key);
     QTRY_VERIFY(controller.idle());
     QCOMPARE(failed.count(), 1);
     QCOMPARE(storage::readBookState(paths, identity).status, storage::ReadStatus::Unsupported);
     openedKey = key;
-    standalone::recordLibraryProgress(controller, store, openedKey, cached);
+    shell::recordLibraryProgress(controller, store, openedKey, cached);
     QVERIFY(openedKey.isEmpty());
     QCOMPARE(store.index().books.value(key).percent, 63);
 }
@@ -559,7 +560,7 @@ void DesktopTests::libraryScanWork()
     }
     QVERIFY(seed.saveDatabase(directory.path()));
     library::Store store(directory.path(), std::make_shared<library::LocalSource>());
-    standalone::StartScreen start(desktop::readerHostServices().display.presentation, store);
+    shell::StartScreen start(desktop::readerHostServices().display.presentation, store);
     start.resize(1072, 1448);
     start.show();
     auto *view = start.library();
@@ -644,8 +645,8 @@ void DesktopTests::libraryOnboarding()
     const auto path = storage::Paths{ directory.path() }.preferences();
     QVERIFY(storage::writePreferences(path, { { "disable_words", true } }));
     qreal scale = 1;
-    standalone::StartScreen start(desktop::readerHostServices().display.presentation, store,
-                                  [&] { return scale; });
+    shell::StartScreen start(desktop::readerHostServices().display.presentation, store,
+                             [&] { return scale; });
     start.resize(640, 800);
     start.show();
     QVERIFY(start.libraryShown());
@@ -655,13 +656,13 @@ void DesktopTests::libraryOnboarding()
     QVERIFY(!view->findChild<QWidget *>("librarySort")->isVisible());
     QVERIFY(!view->findChild<QPushButton *>("libraryViewGrid")->isVisible());
     QVERIFY(!view->findChild<QPushButton *>("libraryLeave"));
-    QSignalSpy open(&start, &standalone::StartScreen::libraryOpenRequested);
+    QSignalSpy open(&start, &shell::StartScreen::libraryOpenRequested);
     view->findChild<QPushButton *>("libraryOpenBook")->click();
     QTRY_COMPARE(open.count(), 1);
     QVERIFY(start.libraryShown());
     QVERIFY(QDir().mkpath(directory.path() + "/books"));
     QVERIFY(QFile::copy(book, directory.path() + "/books/first.epub"));
-    connect(&start, &standalone::StartScreen::addFolderRequested, &start,
+    connect(&start, &shell::StartScreen::addFolderRequested, &start,
             [&] { store.addFolder({ directory.path() + "/books", "Books" }); });
     view->findChild<QPushButton *>("libraryChooseFolder")->click();
     QTRY_VERIFY_WITH_TIMEOUT(!store.index().folders.isEmpty() && !store.scanning(), 10000);
@@ -670,7 +671,7 @@ void DesktopTests::libraryOnboarding()
     QVERIFY(view->findChild<QPushButton *>("librarySort")->isVisible());
     QVERIFY(start.libraryShown());
 
-    // Standalone uses its profile until the host supplies settings on return from the reader.
+    // The Library uses its profile until the host supplies settings on return from the reader.
     view->findChild<QPushButton *>("libraryMore")->click();
     QVERIFY(!view->findChild<QPushButton *>("libraryMoreWords"));
     QVERIFY(start.dismissModal());
@@ -785,7 +786,7 @@ void DesktopTests::library()
 {
     Fixture fixture;
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     const auto libraryBooks = [&fixture] {
         library::Index index;
@@ -892,7 +893,7 @@ void DesktopTests::libraryTextInheritance()
                                  QDateTime::currentDateTimeUtc() } });
     QVERIFY(highlights.save());
     const auto preferences = storage::readJson(fixture.paths.preferences());
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->libraryShown());
     start->library()->markBook(book, library::Book::Mark::Unread);
     QCOMPARE(storage::readBookState(fixture.paths, identity).object,
@@ -947,7 +948,7 @@ void DesktopTests::libraryGridRows()
     // On the 7-inch, Small makes 5 by 4 (two pages) and Large 3 by 2 (seven).
     Fixture fixture(false, false, true, true);
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     auto *picker = fixture.window.findChild<QComboBox *>("desktopScreenPicker");
     QVERIFY(start && picker);
     start->showLibrary();
@@ -983,7 +984,7 @@ void DesktopTests::libraryScanningCaption()
 {
     Fixture fixture(false, false, true, true);
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     auto *textSize = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
     QVERIFY(start && textSize);
     fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(1);
@@ -1049,7 +1050,7 @@ void DesktopTests::libraryHold()
     // the Mac app delivers the press.
     Fixture fixture(false, false, true, true);
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     start->showLibrary();
     auto *view = start->library();
@@ -1119,7 +1120,7 @@ void DesktopTests::settingsKeepPendingLibrarySort()
 {
     Fixture fixture(false, false, true);
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start);
     start->showLibrary();
     auto *view = start->library();
@@ -1232,8 +1233,8 @@ void DesktopTests::libraryAtStart()
     for (int attempt = 0; attempt < 2; ++attempt) {
         {
             library::Store store(directory.path(), std::make_shared<library::LocalSource>());
-            standalone::StartScreen start(desktop::readerHostServices().display.presentation, store,
-                                          [] { return 1.0; });
+            shell::StartScreen start(desktop::readerHostServices().display.presentation, store,
+                                     [] { return 1.0; });
             start.resize(640, 800);
             start.show();
             QVERIFY(QTest::qWaitForWindowExposed(&start));
@@ -1248,7 +1249,7 @@ void DesktopTests::libraryAtStart()
             ok->click();
             QTRY_VERIFY(!view->findChild<QWidget *>("libraryNoticeOk"));
             QVERIFY(start.libraryShown() && !start.dismissModal());
-            QSignalSpy requested(&start, &standalone::StartScreen::libraryOpenRequested);
+            QSignalSpy requested(&start, &shell::StartScreen::libraryOpenRequested);
             auto *open = view->findChild<QPushButton *>("libraryOpenBook");
             QVERIFY(open && open->isVisible());
             open->click();
@@ -1263,7 +1264,7 @@ void DesktopTests::libraryAtStart()
     // Once there is a library, a fresh start opens on it.
     Fixture fixture(false, false, true, false);
     QVERIFY(fixture.prepared);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->libraryShown());
     QVERIFY(!start->dismissModal());
     QVERIFY(start->libraryShown());
@@ -1275,7 +1276,7 @@ void DesktopTests::libraryAbout()
     Fixture fixture;
     QVERIFY(fixture.prepared);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->libraryShown());
     auto *view = start->library();
     QTRY_VERIFY(view->isVisible() && view->width() > 600);
@@ -1334,7 +1335,7 @@ void DesktopTests::libraryPageButtons()
     Fixture fixture(false, false, true);
     QVERIFY(fixture.prepared);
     fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(2);
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->libraryShown());
     auto *library = start->library();
     QTRY_VERIFY(library->isVisible() && library->size() == QSize(1264, 1680));

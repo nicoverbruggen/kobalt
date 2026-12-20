@@ -64,12 +64,12 @@ const typename Dictionaries::value_type *installedDictionary(const Dictionaries 
 enum class DictionaryBook { Indexed, Local, Missing };
 
 inline DictionaryBook dictionaryBook(const QString &book, const QVariantMap &values,
-                                     bool standalone)
+                                     bool allowLocal)
 {
     const auto id = values.value("ContentID").toString();
     if (!id.isEmpty())
         return id == book ? DictionaryBook::Indexed : DictionaryBook::Missing;
-    if (standalone) {
+    if (allowLocal) {
         const QFileInfo file(localReaderBookPath(book));
         if (library::isBookName(file.fileName()) && file.isFile() && file.isReadable())
             return DictionaryBook::Local;

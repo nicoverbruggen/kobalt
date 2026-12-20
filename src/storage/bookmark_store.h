@@ -39,7 +39,7 @@ public:
     // The folder name for a book, or an empty string when it has no stable key.
     static QString bookKey(const QString &identity, const QByteArray &fingerprint);
 
-    // An omitted database path uses kobalt.sqlite under root for standalone stores.
+    // An omitted database path uses kobalt.sqlite under root for local stores.
     BookmarkStore(QString root, QString identity, QByteArray fingerprint, QString title,
                   QString database = {});
     // Reads the book's folder. A sideloaded file that changed has a new

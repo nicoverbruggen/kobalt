@@ -214,7 +214,7 @@ void DesktopTests::androidColorSchemes()
     reader->close();
     QTRY_VERIFY(fixture.window.idle());
 
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->libraryShown());
     start->applyLibraryTheme(saved, engineFontInputs(*assets, {}, {}).sources, true);
     const auto paper = ui::themeColors(dark, QStringLiteral("sepia")).paper;
@@ -260,7 +260,7 @@ void DesktopTests::zenToolbarIconStyle()
         checkTile(fixture.widget(name));
     fixture.window.readerWindow()->close();
     QTRY_VERIFY(fixture.window.idle());
-    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->libraryShown());
     for (const auto *name : { "librarySearch", "libraryMore", "libraryViewHome", "libraryViewList",
                               "libraryViewGrid" })

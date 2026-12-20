@@ -1834,9 +1834,9 @@
 
 "native_ui.removing_kobalt" = "Removing Kobalt";
 "native_ui.restarting_device" = "Restarting your device…";
-"standalone.tab" = "Kobalt";
-"standalone.panel_body" = "Browse your books in Kobalt's Library. You can also open books from My Books.";
-"standalone.open" = "Open Library";
+"library_tab.tab" = "Kobalt";
+"library_tab.panel_body" = "Browse your books in Kobalt's Library. You can also open books from My Books.";
+"library_tab.open" = "Open Library";
 
 "reader.lock_portrait" = "Lock portrait";
 "reader.lock_landscape" = "Lock landscape";

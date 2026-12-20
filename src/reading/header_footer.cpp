@@ -19,7 +19,7 @@ QString pageFraction(int page, int pages, bool estimated, bool useScreens)
                      : QString();
 }
 
-// A standalone estimate remains approximate while reading history accumulates.
+// A local estimate remains approximate while reading history accumulates.
 QString timeLeft(qint64 milliseconds, bool learningPace, bool approximate)
 {
     if (milliseconds < 0)

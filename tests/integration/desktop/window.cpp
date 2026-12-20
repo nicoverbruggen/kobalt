@@ -4,7 +4,7 @@
 
 using namespace desktop_tests;
 
-// The standalone reader is built as a plain window, so its widgets are styled only once.
+// The application reader is built as a plain window, so its widgets are styled only once.
 void DesktopTests::readerWindowFlags()
 {
     Fixture fixture;

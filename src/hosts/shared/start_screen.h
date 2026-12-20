@@ -9,7 +9,7 @@
 #include <functional>
 
 namespace kobalt {
-class FileReaderController;
+class ReaderLifecycleController;
 struct FontSources;
 enum class OpeningStage;
 } // namespace kobalt
@@ -28,7 +28,7 @@ class RecordWriter;
 } // namespace kobalt
 
 namespace kobalt {
-namespace standalone {
+namespace shell {
 class WidgetCanvas;
 
 // Qt-only library and book-opening UI. The host supplies document and folder
@@ -49,7 +49,7 @@ public:
     // the previous frame until the loader or the next book is ready.
     enum class Origin { Direct, Library, HeldFrame, Splash };
     // Hosts with pending work outside the controller also cancel that work.
-    void bindOpening(FileReaderController &controller, std::function<void()> cancel = {});
+    void bindOpening(ReaderLifecycleController &controller, std::function<void()> cancel = {});
     void showOpening(const QString &bookKey = {}, Origin origin = Origin::Direct);
 
     QImage openingThumbnail() const { return thumbnail; }
@@ -176,5 +176,5 @@ private:
     void fitLibrary();
     void fitOpening();
 };
-} // namespace standalone
+} // namespace shell
 } // namespace kobalt

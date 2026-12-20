@@ -41,8 +41,8 @@ private slots:
     void backgroundWriteFailureRetriesWithoutCountingPause();
     void chargingCableReadingTime_data();
     void chargingCableReadingTime();
-    void standaloneReadingHistory_data();
-    void standaloneReadingHistory();
+    void readerReadingHistory_data();
+    void readerReadingHistory();
     void menuOverIllustration();
     void popupAfterRefresh_data();
     void popupAfterRefresh();

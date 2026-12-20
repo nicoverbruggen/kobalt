@@ -114,7 +114,7 @@ The paired Kobo comparison also measures Word spacing, Justification tracking an
 
 The player opens each dialog once to warm up, then records five samples. Each sample starts from the reading page. The `panel-open` event measures the dialog through its first paint. Its `total_ms` excludes navigation and the pauses. The run duration includes both. The original entry and prepared timings remain separate.
 
-These cases have `opt_in` and `paired` set in the catalog. The paired installer enables them on both sides before hashing the suite. For a standalone check, use `panel.styling.interactive.` or `panel.styling.settled.` as the scenario filter.
+These cases have `opt_in` and `paired` set in the catalog. The paired installer enables them on both sides before hashing the suite. For an individual check, use `panel.styling.interactive.` or `panel.styling.settled.` as the scenario filter.
 
 On desktop, run `KOBALT_CHAPTER_MODE=2 cmake -DPARTS=perf -DSCENARIOS=loading.first,book.open -DRUNS=7 -P tools/eval/run.cmake` to compare the first Hybrid opening with reopens. Leave `KOBALT_PERF_REPETITIONS` unset. Each process starts with a new profile. The opt-in `loading.first` scenario opens the benchmark book once without a setup open. Its `reader-shown` timer excludes process startup and fixture preparation. Later opens reuse the process. The operating system can cache files across all runs. On Kobo the player starts with a book open, so this scenario cannot measure the first opening there.
 
@@ -133,7 +133,7 @@ The opt-in `panel.percentage-format`, `panel.stats`, `panel.appearance.text.prep
 - `window_ms` includes creating or reusing the reader window, binding the book and sizing the window. On Kobo, `reader-prepared-window` records when Kobalt uses the hidden window it prepared in Nickel's page stack.
   - `build_ms` is the window's own construction, with one `build_<part>_ms` per part, such as `build_menu_ms`.
   - The reader prepares panels before showing the first page. The `reader-shown` event reports `upfront` in `panel_preparation`.
-  - `reader-controls-prepare` includes applying the prepared theme and constructing the toolbar, scrubber, Text and Layout controls, hidden panels, and the Display and Zen pages of Settings. The host prepares them when Nickel starts, when the standalone Library loads, or during a direct book opening.
+  - `reader-controls-prepare` includes applying the prepared theme and constructing the toolbar, scrubber, Text and Layout controls, hidden panels, and the Display and Zen pages of Settings. The host prepares them when Nickel starts, when the Kobalt Library loads, or during a direct book opening.
   - On a normal close in Nickel, `reader-window-move` measures hiding the reader and moving it to the next page. `reader-window-release` measures removing the book and its callbacks. `reader-window-parked` gives the remaining widget count. A subsequent `reader-controls-prepare` can replace discarded panels after `book-close`.
   - During opening the reader attaches the prepared controls and binds them to the book. The `reader-panel-<name>` operations time panel attachment. `build_panels_ms` includes panel attachment, appearance and Settings binding. `panels_built` counts attached overlay panels at first paint. `widgets` counts widgets in the reader.
 - `wait_ms`: waiting until the window may be shown, for example for a pending sync.
@@ -210,7 +210,7 @@ An older revision runs its own scenario file and its own player. The player unde
 
 Some events measure less on newer revisions:
 
-- `book.open` and `window_ms` include attaching hidden panels to the book. A standalone Library or Nickel startup can construct the controls before the book opens.
+- `book.open` and `window_ms` include attaching hidden panels to the book. A Kobalt Library or Nickel startup can construct the controls before the book opens.
 - `panel.dictionary.short` closes the dictionary by tapping the page on newer revisions, so its steps differ from older ones.
 - `settings.text-size` needs the Text size dialog, and `book.close.library` the `library-page-paint` operation. On a revision without them, leave the two scenarios out of the patch.
 
@@ -229,7 +229,7 @@ The `resources.` scenarios measure what the main reading cycle costs in CPU time
 
 Before each `resources.close` sample, the player opens a fresh copy of the benchmark book and waits for `full-document-ready`. A Kobo can keep the previous layout in memory and reopen it without sending that event. Opening and layout take place outside the timed interval.
 
-Removing the book cache leaves its saved reading position in place. The warm scenario turns three pages before each measured reopen, so the cold and warm scenarios can resume on different pages. Standalone macOS opens do not use the parsed-book disk cache, and either scenario can reuse the operating system's file cache. A comparison that measures the effect of the parsed-book cache needs a host that uses it and the same saved position in both runs.
+Removing the book cache leaves its saved reading position in place. The warm scenario turns three pages before each measured reopen, so the cold and warm scenarios can resume on different pages. macOS opens do not use the parsed-book disk cache, and either scenario can reuse the operating system's file cache. A comparison that measures the effect of the parsed-book cache needs a host that uses it and the same saved position in both runs.
 
 The second after each turn is quiet time, as a reader pauses. A write that a turn schedules for up to one second later counts for that turn, so the turn samples measure CPU time, not the speed of the turn. `page.turn` measures that. Hybrid starts the background layout only after three page turns, as a reader who has started to read. `resources.layout` turns three pages, so it also includes the two-second quiet time before the build starts. Use its CPU time, not its wall time.
 

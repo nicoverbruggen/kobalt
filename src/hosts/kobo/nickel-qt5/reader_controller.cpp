@@ -28,7 +28,7 @@
 #include "hosts/kobo/common/reader_environment.h"
 #include "hosts/kobo/common/reader_coordinator.h"
 #include "hosts/kobo/common/address_hook.h"
-#include "hosts/kobo/common/standalone_entry.h"
+#include "hosts/kobo/common/library_tab.h"
 #include "hosts/kobo/common/kobalt_settings.h"
 #include <NickelHook.h>
 #include <QApplication>
@@ -441,9 +441,9 @@ public:
         bindings.holdLibraryWifi = holdLibraryWifi;
         bindings.automaticBookOpening = alternativeEnabled;
         // Show the switch only on firmware that supports the tab.
-        if (kobalt::standalone::supported()) {
-            bindings.showKobaltLibrary = kobalt::standalone::saved;
-            bindings.setShowKobaltLibrary = kobalt::standalone::saveInBackground;
+        if (kobalt::libraryTab::supported()) {
+            bindings.showKobaltLibrary = kobalt::libraryTab::saved;
+            bindings.setShowKobaltLibrary = kobalt::libraryTab::saveInBackground;
         }
         bindings.setAutomaticBookOpening = setAlternativeFromKobalt;
         bindings.installInput = kobalt::nickel_qt5::installTouchInput;
@@ -492,17 +492,17 @@ public:
         watchSettings(candidate, [](QWidget *view) {
             kobalt::nickel::installKobaltSettings(view,
                                                   { alternativeEnabled, setAlternativeFromNickel,
-                                                    kobalt::standalone::saved,
-                                                    kobalt::standalone::saveInBackground });
+                                                    kobalt::libraryTab::saved,
+                                                    kobalt::libraryTab::saveInBackground });
         });
         controller = candidate;
         watchSleepWifi(candidate);
-        kobalt::standalone::watchNavigation(kobalt::standalone::saved(),
+        kobalt::libraryTab::watchNavigation(kobalt::libraryTab::saved(),
                                             [coordinator = QPointer<ReaderCoordinator>(candidate)] {
                                                 if (coordinator)
                                                     coordinator->openLibrary();
                                             });
-        kobalt::standalone::setInterfaceFonts(
+        kobalt::libraryTab::setInterfaceFonts(
                 [coordinator = QPointer<ReaderCoordinator>(candidate)] {
                     return coordinator && coordinator->loadInterfaceFonts();
                 });

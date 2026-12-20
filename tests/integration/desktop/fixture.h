@@ -45,11 +45,11 @@
 #include "hosts/desktop/services.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
-#include "hosts/standalone/start_screen.h"
+#include "hosts/shared/start_screen.h"
 #include "assets/font_catalog.h"
-#include "hosts/standalone/canvas.h"
-#include "hosts/file_reader/controller.h"
-#include "hosts/standalone/window_geometry.h"
+#include "hosts/shared/canvas.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
+#include "hosts/shared/window_geometry.h"
 #include <QStackedLayout>
 #include <QProgressBar>
 #include "hosts/android/boox_frame_queue.h"
@@ -413,7 +413,7 @@ struct Fixture
     // `library` fills the profile with a synthetic library; `reading` marks one book in progress.
     explicit Fixture(bool dark = false, bool variableFont = false, bool library = false,
                      bool reading = true, bool annotationExports = false,
-                     bool standaloneSettings = false,
+                     bool readerSettings = false,
                      std::function<void(ReaderHostServices &)> configure = {},
                      QString fontDirectory = {}, bool recentBooks = false)
         : fontInputs(fixtureFonts(variableFont ? directory.path() + "/fonts"
@@ -425,7 +425,7 @@ struct Fixture
                       ++clockReads;
                       return QStringLiteral("09:00");
                   },
-                  [this, annotationExports, standaloneSettings,
+                  [this, annotationExports, readerSettings,
                    configure](ReaderHostServices &services) {
                       if (annotationExports)
                           services.integrations.annotationExporter = [this](QWidget *reader) {
@@ -433,9 +433,9 @@ struct Fixture
                                       reader, paths.directory + "/Kobalt/Annotations",
                                       platform::writeLocalExport, paths.directory);
                           };
-                      // Dictionary management belongs to standalone hosts. Its
+                      // Dictionary management belongs to application hosts. Its
                       // gallery rows use the same reader sizes without Kobo chrome.
-                      if (standaloneSettings)
+                      if (readerSettings)
                           services.display.devicePreview = [] { return false; };
                       services.lifecycle.inputMilliseconds = test::inputMilliseconds;
                       // Activity's dates stay fixed, so its captures keep their pixels.

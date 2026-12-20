@@ -19,21 +19,21 @@ if(CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 # Shared application sources and headers. The scenario player is built only
-# into evaluation packages. The Library runs in Standalone Mode.
+# into evaluation packages.
 file(GLOB_RECURSE kobo_shared_sources ${kobo_glob_options} "${kobo_source}/*.cpp" "${kobo_source}/*.h")
 list(FILTER kobo_shared_sources EXCLUDE REGEX "/src/(engine/blaze|hosts)/")
 file(GLOB_RECURSE engine_adapter ${kobo_glob_options} "${kobo_source}/engine/blaze/adapter/*.cpp" "${kobo_source}/engine/blaze/adapter/*.h")
 list(APPEND kobo_shared_sources ${engine_adapter})
 # Nickel embeds the Library and uses the file reader for local books.
 list(APPEND kobo_shared_sources
-    "${KOBALT_ROOT}/src/hosts/standalone/start_screen.cpp"
-    "${KOBALT_ROOT}/src/hosts/standalone/start_screen.h"
-    "${KOBALT_ROOT}/src/hosts/file_reader/controller.cpp"
-    "${KOBALT_ROOT}/src/hosts/file_reader/controller.h"
-    "${KOBALT_ROOT}/src/hosts/standalone/canvas.h"
-    "${KOBALT_ROOT}/src/hosts/standalone/library_progress.h"
-    "${KOBALT_ROOT}/src/hosts/standalone/library_sleep_frame.cpp"
-    "${KOBALT_ROOT}/src/hosts/standalone/library_sleep_frame.h")
+    "${KOBALT_ROOT}/src/hosts/shared/start_screen.cpp"
+    "${KOBALT_ROOT}/src/hosts/shared/start_screen.h"
+    "${KOBALT_ROOT}/src/hosts/shared/reader_lifecycle_controller.cpp"
+    "${KOBALT_ROOT}/src/hosts/shared/reader_lifecycle_controller.h"
+    "${KOBALT_ROOT}/src/hosts/shared/canvas.h"
+    "${KOBALT_ROOT}/src/hosts/shared/library_progress.h"
+    "${KOBALT_ROOT}/src/hosts/shared/library_sleep_frame.cpp"
+    "${KOBALT_ROOT}/src/hosts/shared/library_sleep_frame.h")
 # The adapters of this SDK's firmware.
 file(GLOB kobo_adapter_sources ${kobo_glob_options}
     "${kobo_directory}/common/*.cpp" "${kobo_directory}/common/*.h"
@@ -93,7 +93,7 @@ set(kobo_native_ui_test_sources "${kobo_pewter}/native_ui.cpp")
 set(kobo_tile_cover_test_sources "${kobo_pewter}/tile_cover.cpp")
 set(kobo_event_history_test_sources "${kobo_pewter}/event_history.cpp")
 set(kobo_radios_test_sources "${kobo_pewter}/radios.cpp")
-set(kobo_standalone_tab_test_sources "${kobo_pewter}/standalone_tab.cpp")
+set(kobo_library_tab_test_sources "${kobo_pewter}/library_tab.cpp")
 set(kobo_nickel_page_test_sources "${kobo_pewter}/nickel_page.cpp")
 set(kobo_settings_screen_test_sources "${kobo_pewter}/settings_screen.cpp")
 set(kobo_custom_pins_test_sources "${KOBALT_ROOT}/tests/unit/storage/custom_pins.cpp")
@@ -107,7 +107,7 @@ if(KOBALT_QT_MAJOR EQUAL 5)
 endif()
 set(kobo_test_sources ${kobo_wifi_idle_test_sources} ${kobo_progress_test_sources} ${kobo_keyboard_test_sources}
     ${kobo_native_ui_test_sources} ${kobo_tile_cover_test_sources} ${kobo_event_history_test_sources}
-    ${kobo_radios_test_sources} ${kobo_standalone_tab_test_sources} ${kobo_nickel_page_test_sources}
+    ${kobo_radios_test_sources} ${kobo_library_tab_test_sources} ${kobo_nickel_page_test_sources}
     ${kobo_settings_screen_test_sources}
     ${kobo_custom_pins_test_sources} ${kobo_save_wait_test_sources})
 # The Qt5 refresh test fakes the display driver call itself. It compiles its

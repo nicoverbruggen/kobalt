@@ -1395,15 +1395,14 @@ int main(int argc, char **argv)
                                 .toInt()
                         == 36,
                 "A margins-only change was skipped by checkpoint caching");
-        require(!local.usesNativeCloudSync(),
-                "Standalone opaque identities remain eligible for KOsync");
+        require(!local.usesNativeCloudSync(), "Local opaque identities remain eligible for KOsync");
         require(!local.canWriteNative() && !local.deviceTransition(),
                 "Local book acquired platform services");
         waitUntil([&] {
             return local.session()->bookPages() > 0 && local.session()->totalWords() > 0;
         });
         require(local.estimates().learningPace && local.estimates().bookMilliseconds > 0,
-                "Standalone book did not provide a rough estimate after counting pages and words");
+                "Local book did not provide a rough estimate after counting pages and words");
         local.pollProgress();
         local.observeProgress();
         require(!local.readProgress().valid && !local.pendingProgress(),

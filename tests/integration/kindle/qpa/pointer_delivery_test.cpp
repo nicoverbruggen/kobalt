@@ -1,7 +1,7 @@
 #include "pointer_delivery.h"
 #include "sleep_frame.h"
 #include "ui/input/hold_timer.h"
-#include "hosts/standalone/canvas.h"
+#include "hosts/shared/canvas.h"
 
 #include <QGuiApplication>
 #include <QSocketNotifier>
@@ -161,7 +161,7 @@ int main(int argc, char **argv)
         void mouseReleaseEvent(QMouseEvent *event) override { released = event->timestamp(); }
     };
 
-    kobalt::standalone::WidgetCanvas canvas(nullptr);
+    kobalt::shell::WidgetCanvas canvas(nullptr);
     auto *widget = new StampWidget;
     canvas.setContent(widget);
     QPointingDevice device("Input regression", 1, QInputDevice::DeviceType::TouchScreen,

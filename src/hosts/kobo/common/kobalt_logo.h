@@ -7,7 +7,7 @@
 class QPainter;
 
 namespace kobalt {
-namespace standalone {
+namespace libraryTab {
 // Draws the six bars of assets/kobalt.svg in `area`, centered, with bars
 // `stroke` pixels thick, all on whole pixels so every edge is crisp.
 void drawBars(QPainter &painter, const QRect &area, int stroke, const QColor &ink);
@@ -21,5 +21,5 @@ enum class LogoSpacing {
 // Kobalt's logo: the mark over the wordmark, on a transparent image. The
 // wordmark needs Kobalt's interface fonts.
 QImage logo(int markHeight, const QColor &ink, LogoSpacing spacing = LogoSpacing::About);
-} // namespace standalone
+} // namespace libraryTab
 } // namespace kobalt

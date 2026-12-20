@@ -132,7 +132,7 @@ int main(int argc, char **argv)
         return app.exec();
     }
     if (arguments.size() == 3 && arguments.at(1) == "--regression") {
-        // Share the offline EPUB fixture with the restored standalone checks.
+        // Share the offline EPUB fixture with the restored individual checks.
         const auto name = QFileInfo(arguments.at(2)).fileName();
         const bool lookup = name == "kobalt-search-tests" || name == "kobalt-word-selection-tests";
         const bool links = name == "kobalt-links-tests";

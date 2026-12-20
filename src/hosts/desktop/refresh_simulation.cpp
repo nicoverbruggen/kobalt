@@ -1,8 +1,8 @@
 #include "refresh_simulation.h"
 #include "ui/style/widget_theme.h"
 #include "app/reader_refresh_preview.h"
-#include "hosts/standalone/canvas.h"
-#include "hosts/file_reader/controller.h"
+#include "hosts/shared/canvas.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "render/image_damage.h"
@@ -30,8 +30,8 @@ QWidget *readerRefreshWindow()
 } // namespace kobalt::platform
 
 namespace kobalt::desktop {
-RefreshSimulation::RefreshSimulation(QObject *window, FileReaderController &controller,
-                                     standalone::WidgetCanvas *canvas, QComboBox *picker,
+RefreshSimulation::RefreshSimulation(QObject *window, ReaderLifecycleController &controller,
+                                     shell::WidgetCanvas *canvas, QComboBox *picker,
                                      std::function<bool()> canPresent)
     : controller(controller),
       canvas(canvas),

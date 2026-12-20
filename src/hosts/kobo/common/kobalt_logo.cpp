@@ -6,7 +6,7 @@
 #include <QPainter>
 
 namespace kobalt {
-namespace standalone {
+namespace libraryTab {
 // One bar thickness, one step between bars and whole widths, so no edge
 // falls between pixels. In the SVG the bars are 58.5 wide, the last 42.3, on a 63-high mark.
 void drawBars(QPainter &painter, const QRect &area, int stroke, const QColor &ink)
@@ -53,5 +53,5 @@ QImage logo(int markHeight, const QColor &ink, LogoSpacing spacing)
             QPoint((width - text.width()) / 2 - text.left(), markHeight + gap - text.top()), word);
     return image;
 }
-} // namespace standalone
+} // namespace libraryTab
 } // namespace kobalt

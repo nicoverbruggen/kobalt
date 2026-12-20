@@ -14,9 +14,9 @@
 #include "services.h"
 #include "platform/api/reader_refresh.h"
 #include "platform/posix/diagnostics.h"
-#include "hosts/standalone/canvas.h"
-#include "hosts/file_reader/controller.h"
-#include "hosts/standalone/start_screen.h"
+#include "hosts/shared/canvas.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
+#include "hosts/shared/start_screen.h"
 #include "app/library/library_view.h"
 #include "app/reader_refresh_page.h"
 #include "assets/assets.h"
@@ -138,7 +138,7 @@ public:
         });
         controller.setUserDictionaryDirectory(userDictionaries(paths.directory));
         controller.setDocumentCacheDirectory(paths.documentCache());
-        controller.setStandbyPolicy(FileReaderController::StandbyPolicy::WhileHidden);
+        controller.setStandbyPolicy(ReaderLifecycleController::StandbyPolicy::WhileHidden);
         // The firmware can suspend while the reading page stays visible.
         controller.setReadingClock([] { return qint64(clockMs(bootClock)); });
         qApp->installEventFilter(this);
@@ -183,15 +183,15 @@ public:
                     }
                 });
         auto host = services(paths.directory);
-        start = new standalone::StartScreen(host.display.presentation, store, {}, this, bookFolder,
-                                            QGraphicsItem::NoCache);
+        start = new shell::StartScreen(host.display.presentation, store, {}, this, bookFolder,
+                                       QGraphicsItem::NoCache);
         start->setLibraryExitAction([this] { returnHome(); }, [this] { showIntegration(true); },
-                                    standalone::StartScreen::Destination::Home);
+                                    shell::StartScreen::Destination::Home);
         start->setKeyboardFactory(host.integrations.keyboard);
         const auto preferences = controller.preferences();
         showLibraryOnLaunch = preferences.value("pocketbook_standalone_mode").toBool();
         start->applyLibraryTheme(preferences, controller.fontSources(), host.display.colorSchemes);
-        canvas = new standalone::WidgetCanvas(this, QGraphicsItem::NoCache);
+        canvas = new shell::WidgetCanvas(this, QGraphicsItem::NoCache);
         addWidget(start);
         addWidget(canvas);
         canvas->framePainted = [this](const QRegion &) {
@@ -212,9 +212,9 @@ public:
             }
         };
         canvas->viewportResized = [this] { canvas->fitContent(); };
-        connect(start, &standalone::StartScreen::bookRequested, this,
+        connect(start, &shell::StartScreen::bookRequested, this,
                 [this](const QString &path) { openBook(path); });
-        connect(start, &standalone::StartScreen::passageRequested, this, &Window::openBook);
+        connect(start, &shell::StartScreen::passageRequested, this, &Window::openBook);
         start->bindOpening(controller, [this] {
             if (controller.idle() && openingBook) {
                 // Invalidate the queued progress read and its first-paint callback.
@@ -225,14 +225,13 @@ public:
             }
             controller.close();
         });
-        connect(start, &standalone::StartScreen::removeBookRequested, &store,
+        connect(start, &shell::StartScreen::removeBookRequested, &store,
                 &library::Store::removeBook);
-        connect(start, &standalone::StartScreen::markUnreadRequested, this,
-                [this](const QString &key) {
-                    if (controller.resetBook(key))
-                        store.setMark(key, library::Book::Mark::Unread);
-                });
-        connect(&controller, &FileReaderController::retiring, this, [this] {
+        connect(start, &shell::StartScreen::markUnreadRequested, this, [this](const QString &key) {
+            if (controller.resetBook(key))
+                store.setMark(key, library::Book::Mark::Unread);
+        });
+        connect(&controller, &ReaderLifecycleController::retiring, this, [this] {
             ++launch;
             backgrounded = false;
             // A launch during the reader's save already chose Applications.
@@ -247,8 +246,8 @@ public:
             endMenuTrial();
             finishOpening();
         });
-        connect(start, &standalone::StartScreen::openingPresented, this, &Window::releaseFrame);
-        connect(&controller, &FileReaderController::opened, this, [this] {
+        connect(start, &shell::StartScreen::openingPresented, this, &Window::releaseFrame);
+        connect(&controller, &ReaderLifecycleController::opened, this, [this] {
             if (external)
                 store.setRecentSource(homeProgress->recentSource(store.profileDirectory(),
                                                                  QStringLiteral("/mnt/ext1"),
@@ -277,7 +276,7 @@ public:
             start->releaseOpening();
             finishOpening();
         });
-        connect(&controller, &FileReaderController::closed, this,
+        connect(&controller, &ReaderLifecycleController::closed, this,
                 [this, color = host.display.colorSchemes] {
                     const auto recent = controller.takeRecentBook(store);
                     start->releaseOpening();
@@ -339,16 +338,17 @@ public:
                     controller.prepareReaderControls(contentsRect().size());
                     setCurrentWidget(start);
                 });
-        connect(&controller, &FileReaderController::failed, this, [this](const QString &error) {
-            failed = true;
-            releaseFrame();
-            if (external) {
-                showError(error);
-                return;
-            }
-            setCurrentWidget(start);
-            start->showLibraryError(error);
-        });
+        connect(&controller, &ReaderLifecycleController::failed, this,
+                [this](const QString &error) {
+                    failed = true;
+                    releaseFrame();
+                    if (external) {
+                        showError(error);
+                        return;
+                    }
+                    setCurrentWidget(start);
+                    start->showLibraryError(error);
+                });
         if (!external)
             showApplication();
     }
@@ -492,7 +492,7 @@ public:
         if (!external && !store.index().books.contains(absolute))
             store.addBook(absolute);
         failed = false;
-        using Origin = standalone::StartScreen::Origin;
+        using Origin = shell::StartScreen::Origin;
         // Only a switch inside Kobalt can rely on the previous frame.
         // Bringing the task back from Home can leave a blank panel.
         start->showOpening(absolute,
@@ -549,8 +549,8 @@ protected:
             auto *widget = qobject_cast<QWidget *>(object);
             auto *reader = controller.window();
             if (widget && reader && (widget == reader || reader->isAncestorOf(widget)))
-                standalone::deferChildUpdateRepair(this, layoutRepairPending,
-                                                   [this] { return controller.window(); });
+                shell::deferChildUpdateRepair(this, layoutRepairPending,
+                                              [this] { return controller.window(); });
         }
         if (menuComparison && !closing
             && (event->type() == QEvent::Show || event->type() == QEvent::Hide) && trialPage
@@ -988,10 +988,10 @@ private:
     std::shared_ptr<HomeProgress> homeProgress;
     int pendingWrites = 0;
     OrientationSensor *sensor;
-    FileReaderController controller;
+    ReaderLifecycleController controller;
     library::Store store;
-    standalone::StartScreen *start = nullptr;
-    standalone::WidgetCanvas *canvas = nullptr;
+    shell::StartScreen *start = nullptr;
+    shell::WidgetCanvas *canvas = nullptr;
     QString opened;
     bool closing = false, failed = false;
     QElapsedTimer openTimer;

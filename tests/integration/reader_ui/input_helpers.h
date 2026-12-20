@@ -1,11 +1,11 @@
 #pragma once
-#include "hosts/standalone/canvas.h"
+#include "hosts/shared/canvas.h"
 #include <QApplication>
 #include <QMouseEvent>
 #include <QTest>
 
 namespace kobalt::test {
-class Canvas final : public standalone::WidgetCanvas
+class Canvas final : public shell::WidgetCanvas
 {
 public:
     Canvas(QWidget *surface, QSize size) : WidgetCanvas(nullptr)

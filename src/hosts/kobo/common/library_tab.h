@@ -6,7 +6,7 @@
 class QWidget;
 
 namespace kobalt {
-namespace standalone {
+namespace libraryTab {
 // Nickel's UI families: Rakuten fonts on current Kobo firmware, Georgia and
 // Avenir Next on older firmware, and Bariol alone on Tolino. The stock label
 // font tells Tolino apart, because Tolino also ships the Rakuten fonts.
@@ -34,5 +34,5 @@ void saveInBackgroundAt(const QString &path, bool on, std::function<void(bool)> 
 void setInterfaceFonts(std::function<bool()> load);
 // Watches for completed navigation bars when the Kobalt tab is requested.
 void watchNavigation(bool requested, std::function<void()> openLibrary);
-} // namespace standalone
+} // namespace libraryTab
 } // namespace kobalt

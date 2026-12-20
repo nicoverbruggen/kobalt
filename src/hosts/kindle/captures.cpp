@@ -1,7 +1,7 @@
 #include "captures.h"
 #include "window.h"
 #include "ui/style/metrics.h"
-#include "hosts/standalone/start_screen.h"
+#include "hosts/shared/start_screen.h"
 #include "app/library/library_view.h"
 #include "app/reader_refresh_page.h"
 #include "tests/integration/kindle/input_checks.h"
@@ -89,7 +89,7 @@ void captureScreens(Window &window, const QString &book, const QString &director
             if (!save("08-returning", &returning) || !save("09-restarting", &restarting)
                 || !save("01-library"))
                 return;
-            auto *start = window.findChild<standalone::StartScreen *>();
+            auto *start = window.findChild<shell::StartScreen *>();
             auto *more =
                     start ? start->library()->findChild<QAbstractButton *>("libraryMore") : nullptr;
             if (!more) {
@@ -107,7 +107,7 @@ void captureScreens(Window &window, const QString &book, const QString &director
             if (state->stage == -3) {
                 if (!save("07-library-more"))
                     return;
-                auto *start = window.findChild<standalone::StartScreen *>();
+                auto *start = window.findChild<shell::StartScreen *>();
                 start->library()->dismiss();
                 auto *search = start->library()->findChild<QAbstractButton *>("librarySearch");
                 if (!search) {
@@ -120,7 +120,7 @@ void captureScreens(Window &window, const QString &book, const QString &director
             } else if (state->stage == -1) {
                 if (!save("05-keyboard"))
                     return;
-                auto *start = window.findChild<standalone::StartScreen *>();
+                auto *start = window.findChild<shell::StartScreen *>();
                 auto *symbols = start
                         ? start->library()->findChild<QAbstractButton *>("widgetKeyboardSymbols")
                         : nullptr;
@@ -134,7 +134,7 @@ void captureScreens(Window &window, const QString &book, const QString &director
             } else {
                 if (!save("06-keyboard-symbols"))
                     return;
-                auto *start = window.findChild<standalone::StartScreen *>();
+                auto *start = window.findChild<shell::StartScreen *>();
                 auto *close = start
                         ? start->library()->findChild<QAbstractButton *>("libraryCloseSearch")
                         : nullptr;

@@ -1,4 +1,4 @@
-#include "standalone_entry.h"
+#include "library_tab.h"
 #include "native_symbol.h"
 #include "nickel_page.h"
 #ifndef Q_MOC_RUN
@@ -29,7 +29,7 @@
 #include <new>
 
 namespace kobalt {
-namespace standalone {
+namespace libraryTab {
 SystemFonts systemFonts(const QString &nativeFamily)
 {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -253,7 +253,7 @@ class EntryPanel final : public QWidget
 public:
     explicit EntryPanel(const QString &nativeFamily) : QWidget(nullptr)
     {
-        setObjectName("kobaltStandalonePanel");
+        setObjectName("kobaltLibraryTabPanel");
         build(nativeFamily);
     }
 
@@ -297,7 +297,7 @@ private:
             return;
         const auto fonts = systemFonts(nativeFamily);
         setAttribute(Qt::WA_StyledBackground);
-        setStyleSheet("#kobaltStandalonePanel { background: white; }");
+        setStyleSheet("#kobaltLibraryTabPanel { background: white; }");
         column = new QVBoxLayout(this);
         column->setContentsMargins(px(this, 96), 0, px(this, 96), 0);
         column->setSpacing(0);
@@ -309,15 +309,15 @@ private:
         if (interfaceFonts())
             interfaceFonts()();
         auto *mark = new QLabel(this);
-        mark->setObjectName("kobaltStandaloneMark");
+        mark->setObjectName("kobaltLibraryTabMark");
         mark->setAlignment(Qt::AlignCenter);
         mark->setPixmap(QPixmap::fromImage(
                 logo(px(this, 160), QColor(0x16, 0x16, 0x16), LogoSpacing::Loading)));
         column->addWidget(mark);
         // The logo stands apart from the text, as a title above it.
         column->addSpacing(px(this, 128));
-        auto *body = new QLabel(strings::get("standalone.panel_body"), this);
-        body->setObjectName("kobaltStandaloneBody");
+        auto *body = new QLabel(strings::get("library_tab.panel_body"), this);
+        body->setObjectName("kobaltLibraryTabBody");
         body->setAlignment(Qt::AlignCenter);
         body->setWordWrap(true);
         applyFont(body, fonts.serif, 32);
@@ -332,8 +332,8 @@ private:
         body->setFixedSize(bodyWidth + 2, bodyHeight + px(this, 4));
         column->addWidget(body, 0, Qt::AlignHCenter);
         column->addSpacing(px(this, 64));
-        auto *open = new QPushButton(strings::get("standalone.open"), this);
-        open->setObjectName("kobaltStandaloneOpen");
+        auto *open = new QPushButton(strings::get("library_tab.open"), this);
+        open->setObjectName("kobaltLibraryTabOpen");
         open->setFocusPolicy(Qt::NoFocus);
         applyFont(open, fonts.serif, 34, true);
         // As Nickel's grey buttons: dark with white text while pressed.
@@ -347,7 +347,7 @@ private:
         column->addWidget(open, 0, Qt::AlignHCenter);
         column->addStretch(1);
         connect(open, &QPushButton::clicked, this, [] {
-            diagnostic("standalone-open-requested");
+            diagnostic("library-open-requested");
             if (openAction())
                 openAction()();
         });
@@ -395,7 +395,7 @@ public slots:
     {
         if (!registered() || sender() != tab_)
             return;
-        diagnostic("standalone-tab-tapped");
+        diagnostic("library-tab-tapped");
         if (!page || !page->shown()) {
             // A view of Nickel's own covers an earlier panel. Replace it.
             page.reset();
@@ -420,7 +420,7 @@ public slots:
                 delete panel;
                 return;
             }
-            diagnostic("standalone-panel-pushed");
+            diagnostic("library-panel-pushed");
         }
         setTabActive(true);
     }
@@ -529,7 +529,7 @@ void TabController::addNavigationTab(QWidget *view)
     auto *more = view->findChild<QWidget *>("moreButton");
     auto *layout = more ? layoutHolding(view, more) : nullptr;
     if (!layout) {
-        diagnostic("standalone-tab-no-layout");
+        diagnostic("library-tab-no-layout");
         return;
     }
     QList<QWidget *> buttons;
@@ -544,11 +544,11 @@ void TabController::addNavigationTab(QWidget *view)
     api.construct(memory, more->parentWidget());
     auto *tab = static_cast<QWidget *>(memory);
     tab->setObjectName("kobaltButton");
-    api.setText(tab, strings::get("standalone.tab"));
+    api.setText(tab, strings::get("library_tab.tab"));
     drawMark(tab, false);
     if (!connect(tab, SIGNAL(tapped()), this, SLOT(showFromTab()))) {
         delete tab;
-        diagnostic("standalone-tab-unavailable");
+        diagnostic("library-tab-unavailable");
         return;
     }
 
@@ -562,7 +562,7 @@ void TabController::addNavigationTab(QWidget *view)
     const int index = layout->indexOf(more);
     layout->insertWidget(index, tab, layout->stretch(index));
     tab->show();
-    diagnostic("standalone-tab-added", { { "buttons", layout->count() } });
+    diagnostic("library-tab-added", { { "buttons", layout->count() } });
 }
 } // namespace
 
@@ -677,7 +677,7 @@ void saveInBackgroundAt(const QString &path, bool on, std::function<void(bool)> 
                 Qt::QueuedConnection);
     });
 }
-} // namespace standalone
+} // namespace libraryTab
 } // namespace kobalt
 
-#include "standalone_entry.moc"
+#include "library_tab.moc"

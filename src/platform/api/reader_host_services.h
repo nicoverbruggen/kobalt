@@ -93,7 +93,7 @@ struct ReaderDevelopment
 struct ReaderDisplay
 {
     std::shared_ptr<reader::PreparedControls> preparedControls;
-    // Standalone hosts return to their Library; Kobo uses the default exit label.
+    // Application hosts return to their Library; Kobo uses the default exit label.
     QString backButtonLabel;
     // Desktop-only presentation preferences; fixtures retain device chrome.
     bool desktopUi = false;

@@ -12,7 +12,7 @@
 #include "app/reader/annotations/annotation_controller.h"
 #include "app/reader/annotations/bookmark_tray.h"
 #include "app/reader/dictionaries/dictionary_word_controller.h"
-#include "app/reader/controllers/host_lifecycle_controller.h"
+#include "app/reader/controllers/book_lifecycle_controller.h"
 #include "app/reader/controllers/kosync_controller.h"
 #include "app/reader/navigation/navigation_controller.h"
 #include "app/reader/controllers/overlay_manager.h"
@@ -383,7 +383,7 @@ struct ReaderBookState
 
 class Reader : public kobalt::ReaderWindow,
                private ReaderBookState,
-               private HostLifecycleController::ExitView
+               private BookLifecycleController::ExitView
 {
 public:
     ~Reader() override;
@@ -514,7 +514,7 @@ private:
     bool parked = false;
     void updateReadingMenuTime();
     void observeReading();
-    void buildHostLifecycleController();
+    void buildBookLifecycleController();
     // Each book gets its own page, header, session callbacks, timers and light.
     // The overlay is every control above the page. Its widgets read the
     // interface text size as they are built, so a new size builds the overlay
@@ -1040,13 +1040,13 @@ private:
 
     bool savingExit() const { return hostLifecycle->savingExit(); }
 
-    HostLifecycleController::ExitUi exitUi() const override;
+    BookLifecycleController::ExitUi exitUi() const override;
     void dismissProgressChoice() override;
     void showExitSyncWait() override;
     void showProgressChoice() override;
     void showFinishChoice(bool saved) override;
     void dismissFinishChoice();
-    void showSaveError(HostLifecycleController::SaveError error) override;
+    void showSaveError(BookLifecycleController::SaveError error) override;
     bool dismissSaveError() override;
     void prepareExit() override;
     void abandonExitActions() override;
@@ -1056,7 +1056,7 @@ private:
     void recoverSleepSave();
     std::unique_ptr<KosyncController> progressSync;
     std::unique_ptr<PreferencesStore> preferenceStore;
-    std::unique_ptr<HostLifecycleController> hostLifecycle;
+    std::unique_ptr<BookLifecycleController> hostLifecycle;
     void saveSoon();
     void describe(QJsonObject &state);
     // True while a tap can turn the page. The main thread then must not write

@@ -16,7 +16,7 @@ These checks cover the profile database, record writers, saves at close and slee
 | `session.reading-book` | Saved book state, background saves and retries, independent preference edits during an appearance retry, reading time and history in the session |
 | `platform.nickel-save-trace` | The `native-save-slow` warning of a slow Nickel save, with its stages |
 | `lifecycle.closeWaitsFor*`, `lifecycle.closeWritesPositionBeforeNativeTime`, `lifecycle.closeRetriesRequiredNativeSaves`, `lifecycle.closeRetriesBusyDatabase`, `lifecycle.sleepWritesPositionBeforeNativeTime` | Saves and their order at close and sleep, and the retry of a busy Nickel database |
-| `lifecycle.background*`, `lifecycle.standaloneReadingHistory`, `lifecycle.activityBatchesAndLowBattery` | Reading history and activity saves through background, resume and low battery |
+| `lifecycle.background*`, `lifecycle.readerReadingHistory`, `lifecycle.activityBatchesAndLowBattery` | Reading history and activity saves through background, resume and low battery |
 
 `lifecycle.activityBatchesAndLowBattery` waits for standby to request the activity save after the page turn's queued refresh. It checks standby both before and after a failed background save completes. Standby may resume during retry cooldown only after pending writes end. The check retains the unsaved position until an explicit successful checkpoint.
 

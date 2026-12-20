@@ -509,6 +509,33 @@ void checkLibrary(const QString &fixtures, bool usb, bool disableInReader = fals
     check(state().value("position").toString() == position
                   && state().value("percent").toInt() == savedPercent,
           "restore the first book's position and progress");
+    // A fast local Recent switch goes straight to the next reader.
+    bool localOffered = false;
+    session.reader()->recentBooks(5, [&](const auto &books) {
+        for (const auto &book : books)
+            if (book.key == second)
+                localOffered = true;
+    });
+    waitFor([&] { return localOffered; }, "offer the second local book");
+    const auto previousPage = session.grab().toImage();
+    auto *stack = qobject_cast<QStackedWidget *>(start->parentWidget());
+    require(stack, "Library stack");
+    bool held = false, presented = false, showedStart = false;
+    const auto changed =
+            QObject::connect(stack, &QStackedWidget::currentChanged, &session, [&](int) {
+                if (stack->currentWidget() == start)
+                    showedStart = true;
+                if (qobject_cast<QLabel *>(stack->currentWidget()))
+                    held = session.grab().toImage() == previousPage;
+            });
+    const auto delayed = QObject::connect(start, &shell::StartScreen::openingPresented, &session,
+                                          [&] { presented = true; });
+    require(session.reader()->openRecentBook(second), "switch between two local books");
+    waitFor([&] { return reading(second); }, "present the local Recent selection");
+    QObject::disconnect(changed);
+    QObject::disconnect(delayed);
+    check(held && (!showedStart || presented), "hold the page until the delayed loader or reader");
+
     // A My Books target takes over only after the local book has drained.
     // Refuse the action to check that the shelf can then show the error.
     bool offered = false;

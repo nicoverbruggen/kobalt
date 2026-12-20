@@ -281,14 +281,11 @@ void ReaderCoordinator::finishRecentOpening()
     // Keep Nickel's action alive through asynchronous authorization.
     if (recentAction)
         recentAction->deleteLater();
-    // If the target vanished during the save, ask Nickel to resume the
-    // previous book. Never retry after Nickel has accepted the action.
     // The old reader has closed. Cancel now uses its Back destination.
     LibraryOpening next{ libraryTab::requested() };
     next.press = recentTap;
-    if (!openRecentVolume(target, this, recentAction, next) && !run.identity.isEmpty()
-        && !lifecycle->blocked() && !NativeLifecycle::suspended())
-        openRecentVolume(run.identity, this, recentAction, next);
+    if (!openRecentVolume(target, this, recentAction, next) && next.fromLibrary)
+        openLibrary();
     // A native prompt can defer or refuse authorization. Release the old
     // page unless begin() has taken ownership of the switch.
     if (!busy)

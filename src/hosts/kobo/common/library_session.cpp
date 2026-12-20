@@ -107,6 +107,12 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             [this](const QString &key) { openBook(key); });
     connect(start, &shell::StartScreen::passageRequested, this, &LibrarySession::openBook);
     start->bindOpening(controller);
+    connect(start, &shell::StartScreen::openingPresented, this, [this] {
+        if (switchFrame) {
+            stack->setCurrentWidget(start);
+            delete std::exchange(switchFrame, nullptr);
+        }
+    });
     connect(start, &shell::StartScreen::removeBookRequested, &store, &library::Store::removeBook);
     connect(start, &shell::StartScreen::markUnreadRequested, this, [this](const QString &key) {
         const auto &books = store.index().books;
@@ -140,6 +146,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         if (stack->indexOf(window) < 0)
             stack->addWidget(window);
         stack->setCurrentWidget(window);
+        delete std::exchange(switchFrame, nullptr);
         window->show();
         // Finish deferred widget paints, as the coordinator does after its show.
         for (auto *widget : window->findChildren<QWidget *>())
@@ -159,8 +166,11 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         shell::recordLibraryProgress(controller, store, openedKey);
         returnedEarly = false;
         failed = true;
+        if (libraryEnabled && !libraryEnabled())
+            return;
         start->showLibraryError(error);
         stack->setCurrentWidget(start);
+        delete std::exchange(switchFrame, nullptr);
     });
     connect(&controller, &ReaderLifecycleController::retiring, this, [this] {
         auto *window = controller.window();
@@ -273,8 +283,10 @@ void LibrarySession::openBook(const QString &path, const QString &position,
     }
     failed = false;
     returnedEarly = false;
-    start->showOpening(absolute);
-    stack->setCurrentWidget(start);
+    using Origin = shell::StartScreen::Origin;
+    start->showOpening(absolute, switchFrame ? Origin::HeldFrame : Origin::Direct);
+    if (!switchFrame)
+        stack->setCurrentWidget(start);
     layout()->activate();
     // Keep literal #, ? and % in the file name when saving a word's source.
     controller.open(absolute, stack->size(), absolute, false, position, start->openingThumbnail(),
@@ -283,9 +295,6 @@ void LibrarySession::openBook(const QString &path, const QString &position,
 
 void LibrarySession::closed()
 {
-    // A My Books opening captures this frame before it releases the Library.
-    // A refused or missing target must uncover the shelf again.
-    std::unique_ptr<QWidget> frame(std::exchange(switchFrame, nullptr));
     // The book's progress is saved once its engine has drained. The Library
     // updates the book's tile then, if it already shows.
     shell::recordLibraryProgress(controller, store, openedKey);
@@ -296,8 +305,13 @@ void LibrarySession::closed()
         keepWindowActive();
         claimRefresh();
         openBook(recent);
+        // A local opening keeps the captured page until its delayed loader
+        // or the new reader is visible. Nickel has already taken its copy.
+        if (controller.idle())
+            delete std::exchange(switchFrame, nullptr);
         return;
     }
+    std::unique_ptr<QWidget> frame(std::exchange(switchFrame, nullptr));
     if (auto done = std::exchange(afterClose, {})) {
         showLibrary();
         {

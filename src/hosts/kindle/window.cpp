@@ -184,18 +184,18 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             start->showLibraryError(
                     tr("The book's reading settings and position could not be reset."));
     });
-    connect(&controller, &standalone::ReaderController::openingProgress, start,
+    connect(&controller, &FileReaderController::openingProgress, start,
             &standalone::StartScreen::setProgress);
-    connect(&controller, &standalone::ReaderController::reopeningBook, start,
+    connect(&controller, &FileReaderController::reopeningBook, start,
             &standalone::StartScreen::setReopening);
-    connect(&controller, &standalone::ReaderController::openingCover, start,
+    connect(&controller, &FileReaderController::openingCover, start,
             &standalone::StartScreen::setCover);
-    connect(&controller, &standalone::ReaderController::exitRequested, this, &Window::closeBook);
+    connect(&controller, &FileReaderController::exitRequested, this, &Window::closeBook);
     connect(start, &standalone::StartScreen::openingPresented, this, [this] {
         retirementView->hide();
         retirementView->clear();
     });
-    connect(&controller, &standalone::ReaderController::opened, this, [this] {
+    connect(&controller, &FileReaderController::opened, this, [this] {
         const auto &path = controller.path();
         if (store.index().books.contains(path)) {
             openedKey = path;
@@ -219,7 +219,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
         emit bookOpened();
     });
-    connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
+    connect(&controller, &FileReaderController::failed, this, [this](const QString &error) {
         failed = true;
         retirementView->hide();
         retirementView->clear();
@@ -227,7 +227,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         stack->setCurrentWidget(start);
         emit bookFailed(error);
     });
-    connect(&controller, &standalone::ReaderController::retiring, this, [this] {
+    connect(&controller, &FileReaderController::retiring, this, [this] {
         if (stack->currentWidget() != canvas || !controller.window())
             return;
         // Reader destruction precedes asynchronous engine/resource cleanup.
@@ -239,7 +239,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         if (device->state().sleeping)
             sleepView->raise();
     });
-    connect(&controller, &standalone::ReaderController::closed, this, [this] {
+    connect(&controller, &FileReaderController::closed, this, [this] {
         standalone::recordLibraryProgress(controller, store, openedKey);
         start->applyLibraryTheme(controller.preferences(), controller.fontSources());
         const auto recent = controller.takeRecentBook(store);

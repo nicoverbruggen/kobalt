@@ -467,8 +467,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         reloadFrame->raise();
         setPreviewControlsEnabled(false);
     };
-    connect(&controller, &standalone::ReaderController::reloadStarted, this, holdReader);
-    connect(&controller, &standalone::ReaderController::retiring, this, [this, holdReader] {
+    connect(&controller, &FileReaderController::reloadStarted, this, holdReader);
+    connect(&controller, &FileReaderController::retiring, this, [this, holdReader] {
         if (controller.switchingBooks() && stack->currentWidget() == canvas)
             holdReader();
     });
@@ -476,7 +476,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         reloadFrame->hide();
         reloadFrame->clear();
     });
-    connect(&controller, &standalone::ReaderController::reloadInterrupted, this, [this] {
+    connect(&controller, &FileReaderController::reloadInterrupted, this, [this] {
         reloadFrame->hide();
         reloadFrame->clear();
         setPreviewControlsEnabled(true);
@@ -659,13 +659,13 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         update();
     });
     qApp->installEventFilter(this);
-    connect(&controller, &standalone::ReaderController::openingProgress, start,
+    connect(&controller, &FileReaderController::openingProgress, start,
             &standalone::StartScreen::setProgress);
-    connect(&controller, &standalone::ReaderController::reopeningBook, start,
+    connect(&controller, &FileReaderController::reopeningBook, start,
             &standalone::StartScreen::setReopening);
-    connect(&controller, &standalone::ReaderController::openingCover, start,
+    connect(&controller, &FileReaderController::openingCover, start,
             &standalone::StartScreen::setCover);
-    connect(&controller, &standalone::ReaderController::opened, this, [this] {
+    connect(&controller, &FileReaderController::opened, this, [this] {
         // A direct switch skips closed(). The previous book has now drained.
         if (openedKey != controller.path() || !start->libraryShown())
             standalone::recordLibraryProgress(controller, store, openedKey);
@@ -689,7 +689,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         emit bookOpened();
         setPreviewControlsEnabled(true);
     });
-    connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
+    connect(&controller, &FileReaderController::failed, this, [this](const QString &error) {
         failed = true;
         reloadFrame->hide();
         reloadFrame->clear();
@@ -697,9 +697,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         stack->setCurrentWidget(start);
         emit bookFailed(error);
     });
-    connect(&controller, &standalone::ReaderController::retiring, this,
-            &Window::updateDeviceControls);
-    connect(&controller, &standalone::ReaderController::closed, this, [this] {
+    connect(&controller, &FileReaderController::retiring, this, &Window::updateDeviceControls);
+    connect(&controller, &FileReaderController::closed, this, [this] {
         standalone::recordLibraryProgress(controller, store, openedKey);
         applyLibraryTheme();
         const auto recent = controller.takeRecentBook(store);

@@ -15,7 +15,7 @@
 #include "platform/api/reader_refresh.h"
 #include "platform/posix/diagnostics.h"
 #include "hosts/standalone/canvas.h"
-#include "hosts/standalone/reader.h"
+#include "hosts/file_reader/controller.h"
 #include "hosts/standalone/start_screen.h"
 #include "app/library/library_view.h"
 #include "app/reader_refresh_page.h"
@@ -138,7 +138,7 @@ public:
         });
         controller.setUserDictionaryDirectory(userDictionaries(paths.directory));
         controller.setDocumentCacheDirectory(paths.documentCache());
-        controller.setStandbyPolicy(standalone::ReaderController::StandbyPolicy::WhileHidden);
+        controller.setStandbyPolicy(FileReaderController::StandbyPolicy::WhileHidden);
         // The firmware can suspend while the reading page stays visible.
         controller.setReadingClock([] { return qint64(clockMs(bootClock)); });
         qApp->installEventFilter(this);
@@ -221,13 +221,13 @@ public:
                     if (controller.resetBook(key))
                         store.setMark(key, library::Book::Mark::Unread);
                 });
-        connect(&controller, &standalone::ReaderController::openingProgress, start,
+        connect(&controller, &FileReaderController::openingProgress, start,
                 &standalone::StartScreen::setProgress);
-        connect(&controller, &standalone::ReaderController::openingCover, start,
+        connect(&controller, &FileReaderController::openingCover, start,
                 &standalone::StartScreen::setCover);
-        connect(&controller, &standalone::ReaderController::reopeningBook, start,
+        connect(&controller, &FileReaderController::reopeningBook, start,
                 &standalone::StartScreen::setReopening);
-        connect(&controller, &standalone::ReaderController::retiring, this, [this] {
+        connect(&controller, &FileReaderController::retiring, this, [this] {
             ++launch;
             backgrounded = false;
             // A launch during the reader's save already chose Applications.
@@ -243,7 +243,7 @@ public:
             finishOpening();
         });
         connect(start, &standalone::StartScreen::openingPresented, this, &Window::releaseFrame);
-        connect(&controller, &standalone::ReaderController::opened, this, [this] {
+        connect(&controller, &FileReaderController::opened, this, [this] {
             if (external)
                 store.setRecentSource(homeProgress->recentSource(store.profileDirectory(),
                                                                  QStringLiteral("/mnt/ext1"),
@@ -272,7 +272,7 @@ public:
             start->releaseOpening();
             finishOpening();
         });
-        connect(&controller, &standalone::ReaderController::closed, this,
+        connect(&controller, &FileReaderController::closed, this,
                 [this, color = host.display.colorSchemes] {
                     const auto recent = controller.takeRecentBook(store);
                     start->releaseOpening();
@@ -334,17 +334,16 @@ public:
                     controller.prepareReaderControls(contentsRect().size());
                     setCurrentWidget(start);
                 });
-        connect(&controller, &standalone::ReaderController::failed, this,
-                [this](const QString &error) {
-                    failed = true;
-                    releaseFrame();
-                    if (external) {
-                        showError(error);
-                        return;
-                    }
-                    setCurrentWidget(start);
-                    start->showLibraryError(error);
-                });
+        connect(&controller, &FileReaderController::failed, this, [this](const QString &error) {
+            failed = true;
+            releaseFrame();
+            if (external) {
+                showError(error);
+                return;
+            }
+            setCurrentWidget(start);
+            start->showLibraryError(error);
+        });
         if (!external)
             showApplication();
     }
@@ -976,7 +975,7 @@ private:
     std::shared_ptr<HomeProgress> homeProgress;
     int pendingWrites = 0;
     OrientationSensor *sensor;
-    standalone::ReaderController controller;
+    FileReaderController controller;
     library::Store store;
     standalone::StartScreen *start = nullptr;
     standalone::WidgetCanvas *canvas = nullptr;

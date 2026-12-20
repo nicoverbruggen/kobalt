@@ -97,7 +97,7 @@
     {
       "id": "book.close",
       "kind": "e2e",
-      "paths": ["src/reading/", "src/storage/", "src/engine/", "src/app/reader/window/", "src/ui/style/", "src/hosts/standalone/reader.cpp", "src/hosts/desktop/"],
+      "paths": ["src/reading/", "src/storage/", "src/engine/", "src/app/reader/window/", "src/ui/style/", "src/hosts/file_reader/controller.cpp", "src/hosts/desktop/"],
       "book": "benchmark",
       "steps": [
         {"key": "PageDown"},

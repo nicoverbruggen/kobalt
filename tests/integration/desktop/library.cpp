@@ -476,9 +476,8 @@ void DesktopTests::libraryProgressOnClose()
     QString openedKey = key;
     QStringList lookups;
     int changes = 0;
-    standalone::ReaderController controller(paths, fixtureFonts(), fixturePlaceholder(),
-                                            desktop::readerHostServices,
-                                            [](Qt::ScreenOrientation) { });
+    FileReaderController controller(paths, fixtureFonts(), fixturePlaceholder(),
+                                    desktop::readerHostServices, [](Qt::ScreenOrientation) { });
     controller.setIdentity([&](const QString &path) {
         lookups.append(path);
         return "content-id:" + path;
@@ -521,7 +520,7 @@ void DesktopTests::libraryProgressOnClose()
     QVERIFY(storage::profileTransaction(paths.directory, [](QSqlDatabase &db) {
         return QSqlQuery(db).exec("UPDATE book_state SET format=2");
     }));
-    QSignalSpy failed(&controller, &standalone::ReaderController::failed);
+    QSignalSpy failed(&controller, &FileReaderController::failed);
     controller.open(cached, QSize(600, 800), key);
     QTRY_VERIFY(controller.idle());
     QCOMPARE(failed.count(), 1);

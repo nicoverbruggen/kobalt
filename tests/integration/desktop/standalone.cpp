@@ -12,7 +12,7 @@ void DesktopTests::standaloneOpeningPassageFollowsRequest()
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     storage::Paths paths{ directory.path() };
-    standalone::ReaderController controller(
+    FileReaderController controller(
             paths, fixtureFonts(), fixturePlaceholder(),
             [] {
                 auto services = desktop::readerHostServices();
@@ -25,9 +25,9 @@ void DesktopTests::standaloneOpeningPassageFollowsRequest()
         if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
             QTest::qFail("Opening controller did not drain", __FILE__, __LINE__);
     });
-    connect(&controller, &standalone::ReaderController::opened, &controller,
+    connect(&controller, &FileReaderController::opened, &controller,
             [&] { controller.window()->show(); });
-    QSignalSpy opened(&controller, &standalone::ReaderController::opened);
+    QSignalSpy opened(&controller, &FileReaderController::opened);
     const QSize pixels(600, 800);
     const auto position = [&] {
         return controller.window()->automation().inspect().value("position").toString();
@@ -60,7 +60,7 @@ void DesktopTests::standaloneOpeningPassageFollowsRequest()
     QVERIFY(note.open(QIODevice::WriteOnly));
     QVERIFY(note.write("# A different edition\n") > 0);
     note.close();
-    QSignalSpy failed(&controller, &standalone::ReaderController::failed);
+    QSignalSpy failed(&controller, &FileReaderController::failed);
     controller.open(note.fileName(), pixels, {}, false, requested, {}, "old-edition");
     QTRY_VERIFY(controller.idle());
     QCOMPARE(failed.count(), 1);
@@ -100,7 +100,7 @@ void DesktopTests::standaloneCloseDuringSaveFailure()
     QVERIFY(directory.isValid());
     storage::Paths paths{ directory.path() };
     bool readerVisible = false, pageVisible = false;
-    standalone::ReaderController controller(
+    FileReaderController controller(
             paths, fixtureFonts(), fixturePlaceholder(),
             [&] {
                 auto services = desktop::readerHostServices();
@@ -124,9 +124,9 @@ void DesktopTests::standaloneCloseDuringSaveFailure()
                 QTest::qFail("Library controller did not drain", __FILE__, __LINE__);
         }
     });
-    connect(&controller, &standalone::ReaderController::opened, &controller,
+    connect(&controller, &FileReaderController::opened, &controller,
             [&] { controller.window()->show(); });
-    QSignalSpy closed(&controller, &standalone::ReaderController::closed);
+    QSignalSpy closed(&controller, &FileReaderController::closed);
     controller.open(book, QSize(600, 800));
     QTRY_VERIFY_WITH_TIMEOUT(controller.reading() && controller.window()->readyForPresentation(),
                              10000);
@@ -155,8 +155,8 @@ void DesktopTests::standaloneCloseDuringSaveFailure()
         QTRY_VERIFY(reader->findChild<QPushButton *>("closeSaveQuit"));
         QVERIFY(sql("DROP TRIGGER refuse_library_checkpoint"));
         // Simulate USB arriving as the accepted Quit returns the book to the host.
-        connect(&controller, &standalone::ReaderController::retiring, &controller, [&] {
-            controller.requestClose(standalone::ReaderController::CloseReason::Usb);
+        connect(&controller, &FileReaderController::retiring, &controller, [&] {
+            controller.requestClose(FileReaderController::CloseReason::Usb);
             QVERIFY(controller.window());
         });
         reader->findChild<QPushButton *>("closeSaveQuit")->click();
@@ -178,7 +178,7 @@ void DesktopTests::standaloneCloseDuringSaveFailure()
     if (action.startsWith("shutdown"))
         controller.closeForShutdown();
     else if (action.startsWith("usb"))
-        controller.requestClose(standalone::ReaderController::CloseReason::Usb);
+        controller.requestClose(FileReaderController::CloseReason::Usb);
     else
         controller.close();
 
@@ -225,7 +225,7 @@ void DesktopTests::standaloneReadingClock()
     QVERIFY(storage::updatePreferences(paths.preferences(), {},
                                        { { "menu_reading_time", "session" } }));
     qint64 boot = 100000;
-    standalone::ReaderController controller(
+    FileReaderController controller(
             paths, fixtureFonts(), fixturePlaceholder(),
             [] {
                 auto services = desktop::readerHostServices();
@@ -240,7 +240,7 @@ void DesktopTests::standaloneReadingClock()
         if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
             QTest::qFail("Reading clock controller did not drain", __FILE__, __LINE__);
     });
-    connect(&controller, &standalone::ReaderController::opened, &controller,
+    connect(&controller, &FileReaderController::opened, &controller,
             [&] { controller.window()->show(); });
     controller.open(book, QSize(600, 800));
     QTRY_VERIFY_WITH_TIMEOUT(controller.reading() && controller.window()->readyForPresentation(),
@@ -425,7 +425,7 @@ void DesktopTests::standaloneHistorySourceKeys()
             QTest::qFail("Cannot inspect controller history", __FILE__, __LINE__);
         return result;
     };
-    standalone::ReaderController controller(
+    FileReaderController controller(
             paths, engineFontInputs(*assets, {}, {}), placeholderFontFamily(*assets, *copies),
             [] {
                 auto services = desktop::readerHostServices();
@@ -438,9 +438,9 @@ void DesktopTests::standaloneHistorySourceKeys()
         if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
             QTest::qFail("History controller did not drain", __FILE__, __LINE__);
     });
-    connect(&controller, &standalone::ReaderController::opened, &controller,
+    connect(&controller, &FileReaderController::opened, &controller,
             [&] { controller.window()->show(); });
-    QSignalSpy opened(&controller, &standalone::ReaderController::opened);
+    QSignalSpy opened(&controller, &FileReaderController::opened);
     controller.open(book, QSize(600, 800), "content://library/first");
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(controller.window()->readyForPresentation());
@@ -511,7 +511,7 @@ void DesktopTests::standaloneHistorySourceKeys()
     controller.window()->recentBooks(5, [&](const auto &books) { choices = books; });
     QTRY_COMPARE(choices.size(), 1);
     provider->pauseAfter = 2;
-    QSignalSpy closed(&controller, &standalone::ReaderController::closed);
+    QSignalSpy closed(&controller, &FileReaderController::closed);
     QVERIFY(controller.window()->openRecentBook(first));
     QTRY_COMPARE(provider->started.available(), 1);
     provider->started.acquire();

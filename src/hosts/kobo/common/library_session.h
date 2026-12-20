@@ -1,6 +1,6 @@
 #pragma once
 #include "book_menu.h"
-#include "hosts/standalone/reader.h"
+#include "hosts/file_reader/controller.h"
 #include "library/library_store.h"
 #include <QWidget>
 #include <functional>
@@ -56,7 +56,7 @@ public:
     void wake();
     // Closes an open book and saves the library, then runs `done`. Used for
     // Exit Kobalt, USB and shutdown.
-    using CloseReason = standalone::ReaderController::CloseReason;
+    using CloseReason = FileReaderController::CloseReason;
     void finish(std::function<void()> done, CloseReason reason = CloseReason::Interactive);
 
 signals:
@@ -68,7 +68,7 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
-    standalone::ReaderController controller;
+    FileReaderController controller;
     library::Store store;
     QString root, openedKey;
     QStackedWidget *stack = nullptr;

@@ -264,9 +264,9 @@ void DesktopTests::booxRetirementFrame()
     QVERIFY(storage::writeJson(
             paths.preferences(),
             { { "default_menu_view", "none" }, { "highlight_help_seen", true } }));
-    standalone::ReaderController controller(
-            paths, engineFontInputs(*assets, {}, {}), placeholderFontFamily(*assets, *copies),
-            desktop::readerHostServices, [](Qt::ScreenOrientation) { });
+    FileReaderController controller(paths, engineFontInputs(*assets, {}, {}),
+                                    placeholderFontFamily(*assets, *copies),
+                                    desktop::readerHostServices, [](Qt::ScreenOrientation) { });
     const auto drain = qScopeGuard([&] {
         controller.close();
         if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
@@ -280,16 +280,16 @@ void DesktopTests::booxRetirementFrame()
     window.resize(600, 800);
     window.show();
     standalone::SurfaceHandoff handoff(window);
-    connect(&controller, &standalone::ReaderController::opened, &window, [&] {
+    connect(&controller, &FileReaderController::opened, &window, [&] {
         canvas->setContent(controller.window());
         canvas->fitContent();
         controller.window()->show();
     });
-    QSignalSpy opened(&controller, &standalone::ReaderController::opened);
-    QSignalSpy retiring(&controller, &standalone::ReaderController::retiring);
+    QSignalSpy opened(&controller, &FileReaderController::opened);
+    QSignalSpy retiring(&controller, &FileReaderController::retiring);
     bool visibleAtRetirement = false;
     QImage lastFrame;
-    connect(&controller, &standalone::ReaderController::retiring, &window, [&] {
+    connect(&controller, &FileReaderController::retiring, &window, [&] {
         visibleAtRetirement = controller.window() && controller.window()->isVisible();
         handoff.hold();
         lastFrame = window.grab().toImage();

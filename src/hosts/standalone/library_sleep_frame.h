@@ -9,9 +9,10 @@ namespace library {
 class Store;
 }
 
+class FileReaderController;
+
 namespace standalone {
-class ReaderController;
-QImage librarySleepFrame(const ReaderController &controller, const library::Store &store,
+QImage librarySleepFrame(const FileReaderController &controller, const library::Store &store,
                          QSize screenSize, BatteryStatus battery, const QString &clock,
                          bool poweredOff);
 } // namespace standalone

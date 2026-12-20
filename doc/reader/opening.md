@@ -21,7 +21,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - Kobo, Android and desktop read unencrypted EPUB resources directly from the ZIP archive on the engine worker, without a loopback HTTP server. The existing source cache, resource and image limits, cancellation and access-revocation checks still apply.
   - Each resource stream closes before its read finishes, and closing or exporting a book drains the worker before releasing the publication.
 
-- Nickel and standalone openings pass the inspected ZIP directory to the engine worker. The worker checks the source lease and the file identity before it reuses the directory for resource reads. The index retains at most 4 MiB of directory bytes and 4,096 entry offsets. It holds no resource bytes or open files. Changed file metadata invalidates it. Each resource still checks its local header and CRC.
+- Nickel and file openings pass the inspected ZIP directory to the engine worker. The worker checks the source lease and the file identity before it reuses the directory for resource reads. The index retains at most 4 MiB of directory bytes and 4,096 entry offsets. It holds no resource bytes or open files. Changed file metadata invalidates it. Each resource still checks its local header and CRC.
 - A resource that is read again must be the resource that was read before. The reader compares its CRC-32 and size with the first read, and stops the session when they differ. For a resource read from the archive, the CRC-32 is the one in the archive directory, which that read already checks. Other sources compute it from the bytes.
 
 - The source cache loads resources in 64 KiB blocks.
@@ -55,8 +55,8 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - The progress bar moves in three steps, because each change costs an e-ink refresh: the text is read, the pages are laid out, and the reader is built. A book that takes longer than two seconds also fills the current step in a few parts. The full bar shows before the page replaces it.
   - Outside Nickel, the status line starts with “Preparing your book”.
   - Confirmed reuse of a retained book or a parsed-book cache changes it to “Reopening your book”. After four seconds, either path shows “This may take a while”. The delay does not restart when reuse is confirmed.
-  - The standalone opening worker checks the EPUB before the reader loads or imports saved book data. It reuses the ZIP directory for the rest of that opening. Reloading starts a new check, even when the reader keeps the parsed book.
-  - The standalone reader reuses the shelf image for the last-book record when possible. Otherwise the engine prepares a thumbnail for that record. Opening a book through Nickel skips this step. Sleep screens still use the selected sleep settings.
+  - The file opening worker checks the EPUB before the reader loads or imports saved book data. It reuses the ZIP directory for the rest of that opening. Reloading starts a new check, even when the reader keeps the parsed book.
+  - The file reader reuses the shelf image for the last-book record when possible. Otherwise the engine prepares a thumbnail for that record. Opening a book through Nickel skips this step. Sleep screens still use the selected sleep settings.
 
 - Kobalt warns only when the displayed page paints text or an image with unsupported writing-mode formatting.
   - A warning icon appears beside Bookmarks in the reading menu. Tap it to see the notice. The icon clears on supported pages, including pages in the same chapter. Both displayed columns and visible in-page footnotes contribute to the warning.
@@ -111,6 +111,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 
 - In Nickel, closing a book keeps its parsed document in memory. Reopening the same unchanged book is faster, but still goes through Nickel's opening and authorization checks. Opening another book, USB, account changes and restart discard the kept document.
 
+- The file reader controller owns one opening request, its source lease, the reader window and the book session. Android, desktop, Kindle, PocketBook and the local book route inside Nickel use this controller. Nickel keeps its own coordinator for My Books. The host chooses the return destination and owns the screen that stays visible during a switch.
 - On PocketBook, Android, Kindle and desktop, Kobalt can prepare the reader fonts while the Library is idle. After a normal close it can keep one parsed book in memory if the provider allows caching and the reader did not reach its memory limit. Kobalt checks the file and reads the saved position on every open. It can reuse the document only for the same book, fingerprint and rendering mode. Opening another book, resetting progress for that book, suspension, USB storage release and shutdown discard it. Hiding the app also discards it except on PocketBook, where Kobalt can wait behind Home.
   - These hosts prepare navigation controls and bookmark shortcuts up front. Kobalt clears links, reading stats, bookmark actions and recent-book selection before reusing the controls. It builds a new reader window and new book-specific panels for each book.
 
@@ -134,7 +135,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - A failed write to the cache leaves that entry unused and does not interrupt reading.
 
 - Kobalt uses the built-in EPUB provider for ordinary EPUB and KEPUB files. The Library also opens [Markdown files](library.md#markdown) directly. On PocketBook, Home and Open with still use only the EPUB and EPUB3 associations.
-- Kobalt checks which providers are eligible before it asks them to match the path, book ID and media type. The first match wins. If the selected provider fails to open a book, Kobalt reports the opening failure without trying another provider. If no provider matches, Nickel handles books opened from My Books. The standalone reader reports an unsupported format.
+- Kobalt checks which providers are eligible before it asks them to match the path, book ID and media type. The first match wins. If the selected provider fails to open a book, Kobalt reports the opening failure without trying another provider. If no provider matches, Nickel handles books opened from My Books. The file reader reports an unsupported format.
 
 - Protected-book routing checks Adobe and LCP flags, Kobo key-record presence, and Tolino protection metadata on both firmware brands.
   - By default, Adobe DRM, Kobo DRM, Tolino encryption and unknown protection flags stay in the built-in reader. A watermark alone does not exclude a book. Protection queries read classifications and record presence, never key values. A metadata query failure keeps the built-in reader active.

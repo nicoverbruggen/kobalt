@@ -1,5 +1,5 @@
 #include "library_sleep_frame.h"
-#include "reader.h"
+#include "hosts/file_reader/controller.h"
 #include "library/library_store.h"
 #include "app/reader/sleep/sleep_screen.h"
 #include "reading/sleep_status.h"
@@ -9,7 +9,7 @@
 #include <utility>
 
 namespace kobalt::standalone {
-QImage librarySleepFrame(const ReaderController &controller, const library::Store &store,
+QImage librarySleepFrame(const FileReaderController &controller, const library::Store &store,
                          QSize screenSize, BatteryStatus battery, const QString &clock,
                          bool poweredOff)
 {

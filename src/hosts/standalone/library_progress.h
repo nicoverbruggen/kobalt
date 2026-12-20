@@ -1,12 +1,12 @@
 #pragma once
-#include "reader.h"
+#include "hosts/file_reader/controller.h"
 #include "library/library_store.h"
 #include <utility>
 
 namespace kobalt::standalone {
 // Android opens a cached file under a separate Library key. Let the controller
 // resolve the saved identity of that file, as it does for Kobo's ContentID.
-inline void recordLibraryProgress(const ReaderController &controller, library::Store &store,
+inline void recordLibraryProgress(const FileReaderController &controller, library::Store &store,
                                   QString &openedKey, const QString &openedPath)
 {
     if (openedKey.isEmpty())
@@ -21,7 +21,7 @@ inline void recordLibraryProgress(const ReaderController &controller, library::S
     store.setProgress(key, progress.percent, progress.finished);
 }
 
-inline void recordLibraryProgress(const ReaderController &controller, library::Store &store,
+inline void recordLibraryProgress(const FileReaderController &controller, library::Store &store,
                                   QString &openedKey)
 {
     recordLibraryProgress(controller, store, openedKey, openedKey);

@@ -1,5 +1,5 @@
 #pragma once
-#include "hosts/standalone/reader.h"
+#include "hosts/file_reader/controller.h"
 #include "hosts/standalone/start_screen.h"
 #include "library/library_store.h"
 #include <QMainWindow>
@@ -79,7 +79,7 @@ private:
     ReaderHostServices hostServices();
     // This controller and canvas contain no Android API calls. Reuse their
     // publication lifetime and physical-pixel rendering on the desktop.
-    standalone::ReaderController controller;
+    FileReaderController controller;
     library::Store store;
     // The library entry of the book being read.
     QString openedKey;

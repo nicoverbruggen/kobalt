@@ -24,13 +24,12 @@ file(GLOB_RECURSE kobo_shared_sources ${kobo_glob_options} "${kobo_source}/*.cpp
 list(FILTER kobo_shared_sources EXCLUDE REGEX "/src/(engine/blaze|hosts)/")
 file(GLOB_RECURSE engine_adapter ${kobo_glob_options} "${kobo_source}/engine/blaze/adapter/*.cpp" "${kobo_source}/engine/blaze/adapter/*.h")
 list(APPEND kobo_shared_sources ${engine_adapter})
-# Standalone Mode hosts the same Library and reader controller as the
-# standalone apps.
+# Nickel embeds the Library and uses the file reader for local books.
 list(APPEND kobo_shared_sources
     "${KOBALT_ROOT}/src/hosts/standalone/start_screen.cpp"
     "${KOBALT_ROOT}/src/hosts/standalone/start_screen.h"
-    "${KOBALT_ROOT}/src/hosts/standalone/reader.cpp"
-    "${KOBALT_ROOT}/src/hosts/standalone/reader.h"
+    "${KOBALT_ROOT}/src/hosts/file_reader/controller.cpp"
+    "${KOBALT_ROOT}/src/hosts/file_reader/controller.h"
     "${KOBALT_ROOT}/src/hosts/standalone/canvas.h"
     "${KOBALT_ROOT}/src/hosts/standalone/library_progress.h"
     "${KOBALT_ROOT}/src/hosts/standalone/library_sleep_frame.cpp"

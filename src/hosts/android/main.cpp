@@ -1,7 +1,7 @@
 #include "platform/posix/diagnostics.h"
 #include "annotation_export.h"
 #include "app/reader/annotations/annotation_exporter.h"
-#include "hosts/standalone/reader.h"
+#include "hosts/file_reader/controller.h"
 #include "hosts/standalone/library_progress.h"
 #include "hosts/standalone/start_screen.h"
 #include "ui/style/scale.h"
@@ -177,7 +177,7 @@ public:
                 surfaceHandoff.present(true);
             }
         });
-        connect(&controller, &standalone::ReaderController::retiring, this, [this] {
+        connect(&controller, &FileReaderController::retiring, this, [this] {
             if (layout->currentWidget() == canvas) {
                 surfaceHandoff.hold([](standalone::WidgetCanvas *surface) {
                     new android::CanvasRefresh(surface, android::refreshAvailable, submitRefresh,
@@ -275,13 +275,13 @@ public:
                     if (state != Qt::ApplicationActive && controller.window())
                         controller.window()->checkpoint();
                 });
-        connect(&controller, &standalone::ReaderController::openingProgress, start,
+        connect(&controller, &FileReaderController::openingProgress, start,
                 &standalone::StartScreen::setProgress);
-        connect(&controller, &standalone::ReaderController::reopeningBook, start,
+        connect(&controller, &FileReaderController::reopeningBook, start,
                 &standalone::StartScreen::setReopening);
-        connect(&controller, &standalone::ReaderController::openingCover, start,
+        connect(&controller, &FileReaderController::openingCover, start,
                 &standalone::StartScreen::setCover);
-        connect(&controller, &standalone::ReaderController::opened, this, [this, readerRefresh] {
+        connect(&controller, &FileReaderController::opened, this, [this, readerRefresh] {
             standalone::recordLibraryProgress(controller, store, openedKey, openedPath);
             openedPath = controller.path();
             openedKey = controller.sourceKey();
@@ -301,21 +301,20 @@ public:
             settings.remove("lastBook");
             settings.sync();
         });
-        connect(&controller, &standalone::ReaderController::failed, this,
-                [this](const QString &error) {
-                    failedOpening = true;
-                    android::setPageButtonsAvailable(false);
-                    openingHandoff.stop();
-                    layout->setStackingMode(QStackedLayout::StackOne);
-                    applyLibraryTheme();
-                    setReadingMode(false);
-                    start->showLibraryError(error);
-                    layout->setCurrentWidget(start);
-                    surfaceHandoff.present(true);
-                    syncPageButtons();
-                    qWarning() << "Kobalt reader error:" << error;
-                });
-        connect(&controller, &standalone::ReaderController::closed, this, [this] {
+        connect(&controller, &FileReaderController::failed, this, [this](const QString &error) {
+            failedOpening = true;
+            android::setPageButtonsAvailable(false);
+            openingHandoff.stop();
+            layout->setStackingMode(QStackedLayout::StackOne);
+            applyLibraryTheme();
+            setReadingMode(false);
+            start->showLibraryError(error);
+            layout->setCurrentWidget(start);
+            surfaceHandoff.present(true);
+            syncPageButtons();
+            qWarning() << "Kobalt reader error:" << error;
+        });
+        connect(&controller, &FileReaderController::closed, this, [this] {
             android::setPageButtonsAvailable(false);
             if (closing) {
                 android::activity("exitReader");
@@ -354,7 +353,7 @@ public:
     }
 
 private:
-    standalone::ReaderController controller;
+    FileReaderController controller;
     library::Store store;
     QStackedLayout *layout;
     standalone::StartScreen *start;

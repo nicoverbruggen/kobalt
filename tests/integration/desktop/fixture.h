@@ -48,7 +48,7 @@
 #include "hosts/standalone/start_screen.h"
 #include "assets/font_catalog.h"
 #include "hosts/standalone/canvas.h"
-#include "hosts/standalone/reader.h"
+#include "hosts/file_reader/controller.h"
 #include "hosts/standalone/window_geometry.h"
 #include <QStackedLayout>
 #include <QProgressBar>

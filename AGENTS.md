@@ -32,7 +32,7 @@ Flag suboptimal approaches before extending them: duplicated build logic, applic
 | `src/assets/` | `kobalt_assets` loads fonts and assets |
 | `src/support/` | `kobalt_support` links Qt Core and owns screen density, page labels, diagnostics and the main-thread guard |
 | `cmake/targets/` | Product definitions selected by the root CMake project |
-| `src/hosts/` | Runtime adapters and resources for desktop, standalone, Kobo, Android, Kindle and PocketBook. List host implementations built into `kobalt_platform` in `src/platform/host_sources.cmake`. |
+| `src/hosts/` | Runtime adapters and resources for desktop, Kobo, Android, Kindle and PocketBook. `file_reader/` owns the shared file opening and reader lifetime. `standalone/` contains the Library shell and canvas. List host implementations built into `kobalt_platform` in `src/platform/host_sources.cmake`. |
 | `cmake/` | Shared build logic, scripts, packaging and toolchains |
 | `platforms/` | Dependency setup and Kobo compatibility entry points, including the Qt toolchain files |
 | `tools/` | Developer launcher, source checks, CI, scenario player, evaluation and screen review |

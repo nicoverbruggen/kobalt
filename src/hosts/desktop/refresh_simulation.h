@@ -9,8 +9,11 @@ class QComboBox;
 class QLabel;
 class QStackedWidget;
 
+namespace kobalt {
+class FileReaderController;
+}
+
 namespace kobalt::standalone {
-class ReaderController;
 class WidgetCanvas;
 } // namespace kobalt::standalone
 
@@ -22,7 +25,7 @@ enum PanelPreview { NoSimulation, Kaleido, Carta1300 };
 class RefreshSimulation final : public QObject
 {
 public:
-    RefreshSimulation(QObject *window, standalone::ReaderController &controller,
+    RefreshSimulation(QObject *window, FileReaderController &controller,
                       standalone::WidgetCanvas *canvas, QComboBox *picker,
                       std::function<bool()> canPresent);
     void changeProfile(QStackedWidget *stack, const std::function<void()> &applyLibraryTheme);
@@ -31,7 +34,7 @@ public:
     void capture();
 
 private:
-    standalone::ReaderController &controller;
+    FileReaderController &controller;
     standalone::WidgetCanvas *canvas;
     QComboBox *refreshPreviewPicker;
     std::function<bool()> canPresent;

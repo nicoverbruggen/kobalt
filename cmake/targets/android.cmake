@@ -47,6 +47,7 @@ file(GLOB_RECURSE shared CONFIGURE_DEPENDS "${source}/*.cpp" "${source}/*.h")
 list(FILTER shared EXCLUDE REGEX "/src/hosts/")
 list(FILTER shared EXCLUDE REGEX "${kobalt_module_sources}")
 file(GLOB adapters CONFIGURE_DEPENDS "${host_dir}/*.cpp" "${host_dir}/*.h"
+    "${KOBALT_ROOT}/src/hosts/file_reader/*.cpp" "${KOBALT_ROOT}/src/hosts/file_reader/*.h"
     "${KOBALT_ROOT}/src/hosts/standalone/*.cpp" "${KOBALT_ROOT}/src/hosts/standalone/*.h")
 list(REMOVE_ITEM adapters "${source}/hosts/standalone/device-loopback.cpp" "${source}/hosts/standalone/native_image.cpp")
 qt_add_executable(kobalt_android ${kobalt_widget_objects} ${shared} ${adapters})

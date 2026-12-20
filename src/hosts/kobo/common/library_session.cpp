@@ -65,7 +65,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     // The Library can open before the first book has set the screen density.
     ui::setDensity(currentScreenDensity());
     // Nickel owns the retained reader and its USB and account lifecycle.
-    controller.setStandbyPolicy(standalone::ReaderController::StandbyPolicy::Disabled);
+    controller.setStandbyPolicy(FileReaderController::StandbyPolicy::Disabled);
     store.setFixedFolder({ this->root, QFileInfo(this->root).fileName() },
                          this->root + "/.adds/kobalt/books");
     if (catalogue)
@@ -108,7 +108,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             [this](const QString &key) { openBook(key); });
     connect(start, &standalone::StartScreen::passageRequested, this, &LibrarySession::openBook);
     connect(start, &standalone::StartScreen::exitRequested, &controller,
-            &standalone::ReaderController::close);
+            &FileReaderController::close);
     connect(start, &standalone::StartScreen::removeBookRequested, &store,
             &library::Store::removeBook);
     connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
@@ -122,13 +122,13 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             start->showLibraryError(
                     tr("The book's reading settings and position could not be reset."));
     });
-    connect(&controller, &standalone::ReaderController::openingProgress, start,
+    connect(&controller, &FileReaderController::openingProgress, start,
             &standalone::StartScreen::setProgress);
-    connect(&controller, &standalone::ReaderController::reopeningBook, start,
+    connect(&controller, &FileReaderController::reopeningBook, start,
             &standalone::StartScreen::setReopening);
-    connect(&controller, &standalone::ReaderController::exitRequested, &controller,
-            &standalone::ReaderController::close);
-    connect(&controller, &standalone::ReaderController::opened, this, [this] {
+    connect(&controller, &FileReaderController::exitRequested, &controller,
+            &FileReaderController::close);
+    connect(&controller, &FileReaderController::opened, this, [this] {
         // A book chosen while the last one drained opens without a close in
         // between. The last book's progress is saved by now.
         standalone::recordLibraryProgress(controller, store, openedKey);
@@ -162,7 +162,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             window->sleepViewReady();
         }
     });
-    connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
+    connect(&controller, &FileReaderController::failed, this, [this](const QString &error) {
         // A book chosen while the last one drained can fail to open. The
         // last book's progress is saved by now.
         standalone::recordLibraryProgress(controller, store, openedKey);
@@ -171,7 +171,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         start->showLibraryError(error);
         stack->setCurrentWidget(start);
     });
-    connect(&controller, &standalone::ReaderController::retiring, this, [this] {
+    connect(&controller, &FileReaderController::retiring, this, [this] {
         auto *window = controller.window();
         if (asleep || afterClose || !window || !window->isVisible())
             return;
@@ -190,7 +190,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         returnToLibrary();
         returnedEarly = true;
     });
-    connect(&controller, &standalone::ReaderController::closed, this, &LibrarySession::closed);
+    connect(&controller, &FileReaderController::closed, this, &LibrarySession::closed);
 }
 
 QString LibrarySession::bookIdentity() const

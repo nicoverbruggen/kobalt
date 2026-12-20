@@ -1,5 +1,5 @@
 #pragma once
-#include "hosts/standalone/reader.h"
+#include "hosts/file_reader/controller.h"
 #include "library/library_store.h"
 #include <QWidget>
 
@@ -70,7 +70,7 @@ private:
     std::shared_ptr<Device> device;
     // The controller can return orientation to the host during destruction.
     QPointer<QStackedWidget> stack;
-    standalone::ReaderController controller;
+    FileReaderController controller;
     library::Store store;
     QString openedKey, libraryRoot, pendingOpen, pendingPosition, pendingFingerprint;
     standalone::StartScreen *start;

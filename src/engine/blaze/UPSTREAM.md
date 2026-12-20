@@ -140,6 +140,16 @@ The gain depends on the stylesheet. On a fixture with many class rules, opening 
 
 **Upstream:** present upstream.
 
+### Carry the visibility of ancestors during layout
+
+**Summary:** When Blaze sets the rendering methods after computing styles, it passes down whether a non-root ancestor has `display: none`.
+
+Each parent reads its own display value when it first visits an element child. Children still finish before the parent. During parsing, the tree can change, so the parser still checks the live ancestors.
+
+**Code:** `initNodeRendMethod` and `updateRendMethod` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** not compared.
+
 ### Reuse a plain paragraph or span style
 
 **Summary:** adjacent text paragraphs or spans can share a computed style within one parent when their tags and attributes match.

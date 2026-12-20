@@ -1104,6 +1104,8 @@ public:
     void initNodeStyle(int docFragmentIdx=DOC_FRAGMENT_IDX_UNKNOWN);
     /// init render method for this node only (children should already have rend method set)
     void initNodeRendMethod();
+    // Blaze: -1 checks the ancestors at the time of the call.
+    void initNodeRendMethod(int hiddenParent);
     /// init render method for the whole subtree
     void initNodeRendMethodRecursive();
     /// init render method for the whole subtree

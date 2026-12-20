@@ -8143,6 +8143,11 @@ bool ldomNode::isEmbeddedBlockBoxingInlineBox(bool inline_box_checks_done) const
 
 void ldomNode::initNodeRendMethod()
 {
+    initNodeRendMethod(-1);
+}
+
+void ldomNode::initNodeRendMethod(int hiddenParent)
+{
     // This method is called when re-rendering, but also while
     // initially loading a document.
     // On initial loading:
@@ -8156,7 +8161,7 @@ void ldomNode::initNodeRendMethod()
     // On re-rendering:
     //   Styles are first applied recursively, parents first (because
     //   of inheritance).
-    //   This method is then called thru recurseElementsDeepFirst, so
+    //   This method is then called by updateRendMethod, so
     //   from deepest children up to their parents up to the root node.
     // So, this method should decide how this node is going to be
     // rendered (inline, block containing other blocks, or final block
@@ -8218,14 +8223,9 @@ void ldomNode::initNodeRendMethod()
         recurseElements( resetRendMethodToInvisible );
     }
 
-    if ( hasInvisibleParent(this) ) { // (should be named isInvisibleOrHasInvisibleParent())
-        // Note: we could avoid that up-to-root-node walk for each node
-        // by inheriting css_d_none in setNodeStyle(), and just using
-        // "if ( d==css_d_none )" instead of hasInvisibleParent(this).
-        // But not certain this would have no side effect, and some
-        // quick tests show no noticeable change in rendering timing.
-        //
-        //recurseElements( resetRendMethodToInvisible );
+    // Blaze: When parsing, inspect the live ancestors. The render pass has
+    // resolved their display values before it visits the descendants.
+    if ( hiddenParent < 0 ? hasInvisibleParent(this) : hiddenParent || d == css_d_none ) {
         setRendMethod(erm_invisible);
     } else if ( d==css_d_inline ) {
         // Blaze: ruby boxing nodes (el_rubyBox, el_rbc, el_rtc, el_rb, el_rt) have
@@ -21775,13 +21775,29 @@ void ldomNode::recurseElementsDeepFirst( void (*pFun)( ldomNode * node ) )
 }
 
 #if BUILD_LITE!=1
-static void updateRendMethod( ldomNode * node )
+static void updateRendMethod( ldomNode * node, int parentHidden )
 {
+    const int count = node->getChildCount();
+    // Blaze: Clone nodes can return before the ordinary style check.
+    // In a clone subtree keep the original live ancestor lookup.
+    const bool live = parentHidden < 0 || node->getNodeId() == el_cloneNode;
+    int hidden = live ? -1 : parentHidden;
+    bool checkDisplay = !live && !parentHidden && !node->isRoot();
+    for (int i = 0; i < count; ++i) {
+        ldomNode *child = node->getChildNode(i);
+        if (child && child->isElement()) {
+            if (checkDisplay) {
+                hidden = node->getStyle()->display == css_d_none;
+                checkDisplay = false;
+            }
+            updateRendMethod(child, hidden);
+        }
+    }
     // Blaze: a host can stop work in the background.
     static unsigned koblazeSteps = 0;
     if ( (++koblazeSteps & 63) == 0 )
         koblazeCheckCancel();
-    node->initNodeRendMethod();
+    node->initNodeRendMethod(parentHidden);
     // Also clean up node previous positionings (they were set while in
     // a previous page drawing phase), that could otherwise have negative
     // impact on the coming rendering (noticeable with table elements).
@@ -21793,7 +21809,8 @@ static void updateRendMethod( ldomNode * node )
 /// init render method for the whole subtree
 void ldomNode::initNodeRendMethodRecursive()
 {
-    recurseElementsDeepFirst( updateRendMethod );
+    if (isElement())
+        updateRendMethod(this, !isRoot() && hasInvisibleParent(getParentNode()));
 }
 #endif
 

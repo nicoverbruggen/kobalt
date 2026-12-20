@@ -140,11 +140,11 @@ The gain depends on the stylesheet. On a fixture with many class rules, opening 
 
 **Upstream:** present upstream.
 
-### Reuse a plain paragraph style
+### Reuse a plain paragraph or span style
 
-**Summary:** adjacent text paragraphs with identical attributes can share a computed style within one parent.
+**Summary:** adjacent text paragraphs or spans can share a computed style within one parent when their tags and attributes match.
 
-The parser checks the previous sibling again after closing it. The layout pass keeps its own candidate while visiting children. Each pass resolves the font for the current fragment. A sibling selector, pseudo-class, text condition, pseudo-element or node-dependent declaration prevents reuse, even if its condition fails. Inline styles take the ordinary path. The reader still recomputes styles after it marks the body text.
+KePub often wraps each sentence in a span with a different ID. Spans can differ in ID value if neither stylesheet checked an ID selector or attribute nor used an index with ID selectors. The parser checks the previous sibling again after closing it. The layout pass keeps its own candidate while visiting children. Each pass resolves the font for the current fragment. A sibling selector, pseudo-class, text condition, pseudo-element or node-dependent declaration prevents reuse, even if its condition fails. Inline styles take the ordinary path. The reader still recomputes styles after it marks the body text.
 
 **Code:** `onBodyEnter` and `updateStyleDataRecursive` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), with the selector checks in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
 

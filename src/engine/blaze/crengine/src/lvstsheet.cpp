@@ -27,6 +27,7 @@
 // A selector or declaration that inspects more than the element attributes
 // and ancestors invalidates sibling reuse even when its condition fails.
 thread_local unsigned long long blazeStyleHazard = 0;
+thread_local unsigned long long blazeIdHazard = 0;
 
 // define to dump all tokens
 //#define DUMP_CSS_PARSING
@@ -7414,6 +7415,8 @@ bool LVCssSelectorRule::check( const ldomNode * & node, bool allow_cache ) const
     }
     // The local paragraph shortcut can reuse a rule outcome only if
     // siblings with identical attributes must also have that outcome.
+    if (_type == cssrt_id || _attrid == attr_id)
+        ++blazeIdHazard;
     if (_type == cssrt_pseudoclass || _type == cssrt_predecessor || _type == cssrt_predsibling
             || _attrid == attr_InnerText)
         ++blazeStyleHazard;
@@ -8919,6 +8922,9 @@ void LVStyleSheet::apply( const ldomNode * node, css_style_rec_t * style ) const
     };
     if ( _classIndex && !_classIndex->empty() ) {
         if ( _classIndex->hasIds() ) {
+            // Blaze: An ID selector for the next sibling can be absent from
+            // this node's indexed candidates. Count the index itself.
+            ++blazeIdHazard;
             // Blaze: visit selectors for both forms of the ID. A collision with
             // a class or another ID only adds a candidate for the full check.
             const auto * source = check_ancestors ? node : node->getCloneNodeSource();

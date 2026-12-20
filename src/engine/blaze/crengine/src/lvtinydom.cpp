@@ -6779,14 +6779,17 @@ void ldomElementWriter::updateTocItem()
 #if BUILD_LITE!=1
 extern thread_local unsigned long long blazeStyleHazard;
 
-static bool sameStyleAttributes(ldomNode *a, ldomNode *b) {
+extern thread_local unsigned long long blazeIdHazard;
+// Blaze: A span may differ only in its ID, and only if neither stylesheet used IDs.
+static bool sameStyleAttributes(ldomNode *a, ldomNode *b, bool ignoreId = false) {
     const int count = a->getAttrCount();
     if (count != b->getAttrCount() || a->getNodeNsId() != b->getNodeNsId())
         return false;
     for (int i = 0; i < count; ++i) {
         const auto attr = *a->getAttribute(i);
         const auto *other = b->getAttribute(i);
-        if (attr.nsid != other->nsid || attr.id != other->id || attr.index != other->index)
+        if (attr.nsid != other->nsid || attr.id != other->id
+                || (attr.index != other->index && !(ignoreId && attr.id == attr_id)))
             return false;
     }
     return true;
@@ -6799,9 +6802,11 @@ void ldomElementWriter::onBodyEnter()
 #if BUILD_LITE!=1
     //CRLog::trace("onBodyEnter() for node %04x %s", _element->getDataIndex(), LCSTR(_element->getNodeName()));
     if ( _document->isDefStyleSet() && _element ) {
-        // Keep a style only across two adjacent, ordinary paragraphs. Check the
+        // Blaze: Keep a style only across adjacent plain paragraphs or spans. Check the
         // live sibling again because the HTML parser can reparent malformed tags.
-        const bool candidate = _parent && _element->getNodeId() == el_p
+        const bool span = _element->getNodeId() == el_span;
+        const auto idHazard = blazeIdHazard;
+        const bool candidate = _parent && (span || _element->getNodeId() == el_p)
                 && !_element->hasAttribute(attr_style) && !_element->getChildCount()
                 && _element->getParentNode() == _parent->_element;
         const auto hazard = blazeStyleHazard;
@@ -6813,9 +6818,11 @@ void ldomElementWriter::onBodyEnter()
                 --index;
             if (index >= 0 && parent->getChildNode(parent->getChildCount()-1) == _element) {
                 auto *prev = parent->getChildNode(index);
-                if (prev->getDataIndex() == _parent->_paragraphIndex && prev->getNodeId() == el_p
+                if (prev->getDataIndex() == _parent->_paragraphIndex
+                        && prev->getNodeId() == _element->getNodeId()
                         && prev->getChildCount() == 1 && prev->getChildNode(0)->isText()
-                        && prev->getRendMethod() == erm_final && sameStyleAttributes(_element, prev)
+                        && prev->getRendMethod() == (span ? erm_inline : erm_final)
+                        && sameStyleAttributes(_element, prev, span)
                         && prev->getStyle().get() == _parent->_paragraphStyle.get()) {
                     _element->setStyle(_parent->_paragraphStyle);
                     _element->initNodeFont();
@@ -6827,9 +6834,11 @@ void ldomElementWriter::onBodyEnter()
             _parent->_paragraphIndex = 0;
         if (!reused)
             _element->initNodeStyle();
-        if (candidate && hazard == blazeStyleHazard && !_element->getChildCount()) {
+        if (candidate && (!span || idHazard == blazeIdHazard)
+                && hazard == blazeStyleHazard && !_element->getChildCount()) {
             auto style = _element->getStyle();
-            if (!style.isNull() && style->display == css_d_block && style->float_ == css_f_none) {
+            if (!style.isNull() && style->display == (span ? css_d_inline : css_d_block)
+                    && style->float_ == css_f_none) {
                 _parent->_paragraphIndex = _element->getDataIndex();
                 _parent->_paragraphEpoch = hazard;
                 _parent->_paragraphStyle = style;
@@ -21842,19 +21851,23 @@ static void updateStyleDataRecursive( ldomNode * node, LVDocViewCallback * progr
         }
     }
 
-    // The previous element child must be a plain paragraph in this
+    // Blaze: The previous element child must be a plain paragraph or span in this
     // parent. Its inherited values and both CSS scopes remain in force.
-    const bool plain = node->getNodeId() == el_p && node->getChildCount() == 1
+    const bool span = node->getNodeId() == el_span;
+    const bool plain = (span || node->getNodeId() == el_p) && node->getChildCount() == 1
             && node->getChildNode(0)->isText() && !node->hasAttribute(attr_style);
-    if (plain && previous && sameStyleAttributes(node, previous)) {
+    if (plain && previous && node->getNodeId() == previous->getNodeId()
+            && sameStyleAttributes(node, previous, span)) {
         auto style = previous->getStyle();
         node->setStyle(style);
         node->initNodeFont(docFragmentIdx);
         return;
     }
     const auto hazard = blazeStyleHazard;
+    const auto idHazard = blazeIdHazard;
     node->initNodeStyle(docFragmentIdx);
-    previous = plain && hazard == blazeStyleHazard && node->getDocument()->isDefStyleSet() ? node : nullptr;
+    previous = plain && (!span || idHazard == blazeIdHazard) && hazard == blazeStyleHazard
+            && node->getDocument()->isDefStyleSet() ? node : nullptr;
     ldomNode *lastParagraph = nullptr;
     int n = node->getChildCount();
     for ( int i=0; i<n; i++ ) {

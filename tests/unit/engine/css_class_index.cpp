@@ -32,6 +32,34 @@ void checkSiblingStyles()
             "An adjacent selector reused a sibling style");
 }
 
+void checkSpanStyles()
+{
+    const auto render = [](const QByteArray &rule, const QByteArray &extra) {
+        auto chapter = kobalt::test::publisherHtml("<p><span id='one'>First </span><span id='two'"
+                                                   + extra + ">Second</span></p>");
+        chapter.replace("</head>", "<style>" + rule + "</style></head>");
+        const auto files = kobalt::test::epub({ { "c.xhtml", chapter } }, { "Span styles" });
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        QString error;
+        require(model.openResources(kobalt::test::memoryResources(files),
+                                    kobalt::test::resourceSizes(files), QSize(700, 1000), {},
+                                    &error),
+                qPrintable(error));
+        return model.image(0);
+    };
+    const auto reference = render("", " style='font-size:180%'");
+    require(!reference.isNull() && reference != render("", ""), "Missing change in span size");
+    for (const QByteArray selector :
+         { "#two", "span#two", "span[id$=two]", "span+span", "span:nth-child(2)" })
+        require(render(selector + "{font-size:180%}", "") == reference,
+                "The second span reused the first span's style");
+    QByteArray indexed;
+    for (int i = 0; i < 128; ++i)
+        indexed += "#unrelated" + QByteArray::number(i) + "{color:red}";
+    require(render(indexed + "#two{font-size:180%}", "") == reference,
+            "An indexed ID selector failed to style the second span");
+}
+
 void checkLegacyFontSize()
 {
     ldomDocument document;
@@ -224,6 +252,7 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     checkSiblingStyles();
+    checkSpanStyles();
     checkCornerRadiusDeclarations();
     checkLargeLengths();
     auto chapter = kobalt::test::publisherHtml(

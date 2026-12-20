@@ -8,6 +8,7 @@
 #include "ui/dialogs/action_menu.h"
 #include "ui/style/theme.h"
 #include "app/reader/window/opening.h"
+#include "hosts/pocketbook/launch_frame.h"
 #include "host_presentation.h"
 #include "ui/style/qt_font.h"
 #include "ui/style/fonts.h"
@@ -22,8 +23,61 @@
 #include <QProgressBar>
 #include "check.h"
 
+static void checkPocketBookLaunch()
+{
+    using namespace kobalt::pocketbook;
+    QWidget reader;
+    reader.resize(1264, 1680);
+    reader.setAutoFillBackground(true);
+    auto palette = reader.palette();
+    palette.setColor(QPalette::Window, Qt::black);
+    reader.setPalette(palette);
+    QWidget page(&reader);
+    page.setGeometry(reader.rect());
+    reader.show();
+    const auto frame = [&](LaunchFrame mode) {
+        QImage image(reader.size(), QImage::Format_Grayscale8);
+        image.fill(Qt::black);
+        QPainter painter(&image);
+        paintLaunchFrame(painter, image.rect(), mode);
+        painter.end();
+        return image;
+    };
+    const auto cold = frame(LaunchFrame::Starting);
+    const auto warm = frame(LaunchFrame::Book);
+    const auto dark = frame(LaunchFrame::DarkBook);
+    require(dark.pixelColor(2, 2) == Qt::black && dark != warm,
+            "A dark book switch must keep dark paper");
+    const QRect logo(0, 0, reader.width(), reader.height() * 4 / 5);
+    require(cold != warm && cold.copy(logo) == warm.copy(logo),
+            "The startup caption must disappear without moving the logo");
+    const QPoint corner(2, 2);
+    {
+        QWidget finishPrompt(&reader);
+        finishPrompt.setGeometry(reader.rect());
+        finishPrompt.show();
+        ReplacementSplash splash(&page);
+        require(reader.childAt(corner) == &finishPrompt,
+                "A book switch hid the pending last-page prompt");
+        finishPrompt.hide();
+        require(reader.childAt(corner) == &splash
+                        && reader.grab().toImage().pixelColor(corner) == Qt::white,
+                "The old page must be covered before closing the book");
+        reader.resize(1680, 1264);
+        page.setGeometry(reader.rect());
+        require(splash.geometry() == reader.rect(), "Rotation exposed the old page");
+        QWidget prompt(&reader);
+        prompt.setGeometry(reader.rect());
+        prompt.show();
+        require(reader.childAt(corner) == &prompt, "The splash blocked a close prompt");
+    }
+    require(reader.grab().toImage().pixelColor(corner) == Qt::black,
+            "Cancelling the close must uncover the live page");
+}
+
 void checkOpening(QApplication &app)
 {
+    checkPocketBookLaunch();
     const int openingDensity = kobalt::ui::density();
 
     struct OpeningScreen

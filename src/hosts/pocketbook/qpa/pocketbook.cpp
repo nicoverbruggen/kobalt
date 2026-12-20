@@ -108,6 +108,24 @@ public:
 
     std::function<void(QRect, QTransform)> remapInput;
 
+    void launchFrame(const QImage &frame, bool submit)
+    {
+        if (frame.isNull() || frame.size() != mGeometry.size())
+            return;
+        sweepTimer.stop();
+        sweep = {};
+        copyToPanel(frame, mGeometry);
+        // A task switch can expose this memory before Qt gets a paint event.
+        // Only a cold start owns the display here. Never refresh over Home.
+        if (submit) {
+            if (color)
+                FullUpdateHQ();
+            else
+                FullUpdate();
+            firstFrame = false;
+        }
+    }
+
     void repaintPanel()
     {
         sweepTimer.stop();
@@ -362,6 +380,8 @@ public:
             qFatal("PocketBook: unsupported task framebuffer format or stride");
         QWindowSystemInterface::handleScreenAdded(screen);
         input = std::make_unique<pocketbook::Input>(screen->geometry());
+        QObject::connect(input.get(), &pocketbook::Input::launchFrame, screen,
+                         &Screen::launchFrame);
         QObject::connect(input.get(), &pocketbook::Input::beforeFirmwarePoll, screen,
                          &Screen::submitPendingFrame);
         QObject::connect(input.get(), &pocketbook::Input::panelCleared, screen,

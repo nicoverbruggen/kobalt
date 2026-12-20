@@ -220,6 +220,7 @@
 "library.count_one" = "1 book";
 "library.search" = "Search library";
 "library.search_placeholder" = "Title, author or series";
+"pocketbook.starting" = "Starting Kobalt…";
 "pocketbook.integration" = "PocketBook integration";
 "pocketbook.integration_intro" = "Choose how to open your books and where to browse them.";
 "pocketbook.show_kobalt_library_description" = "Open Kobalt's Library from Applications and when you close a book.";

@@ -2,6 +2,7 @@
 
 #include <QPointingDevice>
 #include <QElapsedTimer>
+#include <QImage>
 #include <QRect>
 #include <QTimer>
 #include <QTransform>
@@ -18,6 +19,7 @@ public:
     Input &operator=(const Input &) = delete;
 
 signals:
+    void launchFrame(const QImage &frame, bool submit);
     void beforeFirmwarePoll();
     void panelCleared();
     void backgrounded();

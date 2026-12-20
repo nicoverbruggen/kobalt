@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QSet>
 #include <QFile>
@@ -276,6 +277,9 @@ bool AssetBundle::verifyFiles(const std::function<bool()> &current) const
         return false;
     auto &checked = data->checked;
     bool unchanged = !checked.isEmpty();
+    QElapsedTimer recheck;
+    if (unchanged && diagnosticsActive())
+        recheck.start();
     for (const auto &entry : checked) {
         const QFileInfo file(entry.path);
         if (!regularMember(data->root, entry.path) || file.size() != entry.size
@@ -284,8 +288,13 @@ bool AssetBundle::verifyFiles(const std::function<bool()> &current) const
             break;
         }
     }
-    if (unchanged)
+    if (unchanged) {
+        if (recheck.isValid())
+            diagnostic("assets-rechecked",
+                       { { "files", int(checked.size()) },
+                         { "elapsed_ms", recheck.nsecsElapsed() / 1e6 } });
         return true;
+    }
     if (!checked.isEmpty())
         data->generation.store(nextGeneration++);
     checked.clear();

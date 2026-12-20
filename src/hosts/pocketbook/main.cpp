@@ -1,4 +1,5 @@
 #include "frame_handoff.h"
+#include "launch_frame.h"
 #include "tap_trace.h"
 #include <time.h>
 #include "home_progress.h"
@@ -45,6 +46,7 @@
 #include <QFontDatabase>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QPainter>
 #include <QTextEdit>
 #include <QElapsedTimer>
 #include <QUrl>
@@ -70,6 +72,24 @@ double clockMs(clockid_t clock)
 } // namespace
 
 namespace kobalt::pocketbook {
+namespace {
+bool prepareLaunchFrame(LaunchFrame mode)
+{
+    auto *input = qApp->property("kobalt.inkviewInput").value<QObject *>();
+    if (!input)
+        return false;
+    QImage frame(qApp->primaryScreen()->size(), QImage::Format_Grayscale8);
+    if (frame.isNull())
+        return false;
+    QPainter painter(&frame);
+    paintLaunchFrame(painter, frame.rect(), mode);
+    painter.end();
+    return QMetaObject::invokeMethod(input, "launchFrame", Qt::DirectConnection,
+                                     Q_ARG(QImage, frame),
+                                     Q_ARG(bool, mode == LaunchFrame::Starting));
+}
+} // namespace
+
 class Window final : public QStackedWidget
 {
     Q_OBJECT
@@ -90,6 +110,7 @@ public:
                                   setLibraryVisible(on, std::move(done));
                               };
                       host.lifecycle.exitCancelled = [this] {
+                          delete replacementSplash.data();
                           nextHomeBook.clear();
                           homeReturn.activate();
                       };
@@ -297,6 +318,7 @@ public:
                         return;
                     }
                     if (!nextHomeBook.isEmpty() && !reopening) {
+                        releaseFrame();
                         openExternalBook(std::exchange(nextHomeBook, {}));
                         return;
                     }
@@ -404,8 +426,16 @@ public:
         }
         if (controller.reading() && !controller.window()->exitPending() && opened == path)
             resumeBook();
-        else
+        else {
+            if (controller.reading() && opened != path && !controller.window()->exitPending()
+                && !replacementSplash) {
+                auto *splash = new ReplacementSplash(controller.window()->refreshPage());
+                replacementSplash = splash;
+                if (qApp->applicationState() != Qt::ApplicationActive)
+                    prepareLaunchFrame(splash->frame());
+            }
             replaceBook(path);
+        }
         SetActiveTask(GetCurrentTask(), 0);
         return true;
     }
@@ -438,6 +468,7 @@ public:
 
     void resumeBook()
     {
+        delete replacementSplash.data();
         nextHomeBook.clear();
         homeReturn.activate();
         backgrounded = false;
@@ -1004,6 +1035,7 @@ private:
     quint64 launch = 0;
     bool backgrounded = false;
     bool holdingFrame = false;
+    QPointer<QWidget> replacementSplash;
     QString nextHomeBook;
     const QString preferencesPath, bookFolder;
     const bool menuComparison =
@@ -1122,6 +1154,10 @@ public:
 int main(int argc, char **argv)
 {
     using namespace kobalt;
+    QElapsedTimer startup;
+    startup.start();
+    const auto entered = clockMs(bootClock);
+    const auto initialCpu = clockMs(CLOCK_THREAD_CPUTIME_ID);
     if (argc == 2 && QByteArray(argv[1]) == "--connect-known-network")
         return pocketbook::connectKnownNetwork();
     QString book;
@@ -1145,8 +1181,17 @@ int main(int argc, char **argv)
     auto claim = missingBook ? pocketbook::ProfileClaim::Failed : instance.forward(path);
     if (claim == pocketbook::ProfileClaim::Forwarded)
         return 0;
+    // Keep early samples in memory. A forwarding process never opens the
+    // profile log, and the first screen need not wait for the log writer.
+    QJsonObject wall, cpu;
+    const auto mark = [&](const char *name) {
+        wall[name] = startup.nsecsElapsed() / 1e6;
+        cpu[name] = clockMs(CLOCK_THREAD_CPUTIME_ID) - initialCpu;
+    };
+    mark("probe");
     FontCopies copies;
     PocketBookApplication app(argc, argv);
+    mark("qt_screen");
     if (claim == pocketbook::ProfileClaim::Available)
         claim = instance.claimProfile(path);
     if (claim == pocketbook::ProfileClaim::Forwarded)
@@ -1155,16 +1200,32 @@ int main(int argc, char **argv)
     const QDir home(QCoreApplication::applicationDirPath() + "/..");
     setDiagnosticSystem(platform::processDiagnosticSystem());
     AssetBundle assets(home.filePath("assets"), QStringLiteral(KOBALT_VERSION));
-    if (!assets.available() || !ui::initializeInterfaceFonts(assets)) {
+    mark("claim");
+    const bool owner = claim == pocketbook::ProfileClaim::Owner;
+    if (owner && ui::initializeOpeningFonts(assets)) {
+        mark("opening_fonts");
+        if (pocketbook::prepareLaunchFrame(pocketbook::LaunchFrame::Starting))
+            mark("splash_submitted");
+    }
+    if (owner)
+        initializeDiagnostics(home.filePath("profile/diagnostics"));
+    mark("diagnostics");
+    const bool verified = assets.available();
+    mark("verify_assets");
+    if (!verified || !ui::initializeInterfaceFonts(assets)) {
         qCritical() << "Cannot load bundled assets from" << assets.root();
         return 2;
     }
-    for (const auto &font : bundledFontFiles(assets)) {
+    mark("interface_fonts");
+    const auto bundled = bundledFontFiles(assets);
+    mark("list_fonts");
+    for (const auto &font : bundled) {
         if (QFontDatabase::addApplicationFont(font) < 0) {
             qCritical() << "Cannot register bundled font" << font;
             return 2;
         }
     }
+    mark("register_fonts");
     const int dpi = qRound(app.primaryScreen()->physicalDotsPerInch());
     readingPpi.store(dpi);
     ui::setDensity(dpi);
@@ -1191,7 +1252,7 @@ int main(int argc, char **argv)
     const QString books = QFileInfo(QStringLiteral("/mnt/ext1/books")).isDir()
             ? QStringLiteral("/mnt/ext1/books")
             : QStringLiteral("/mnt/ext1/Books");
-    initializeDiagnostics(home.filePath("profile/diagnostics"));
+    mark("profile");
     if (qEnvironmentVariableIsSet("KOBALT_PB_TAP_TRACE")) {
         app.traceType = QEvent::registerEventType();
         app.setProperty("kobalt.tapTraceType", app.traceType);
@@ -1199,15 +1260,28 @@ int main(int argc, char **argv)
     }
     auto fonts = engineFontInputs(assets, {}, home.filePath("profile/fonts"));
     fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/ext1/system/fonts"));
-    pocketbook::Window window(paths, std::move(fonts), placeholderFontFamily(assets, copies), books,
-                              external);
+    mark("engine_inputs");
+    const auto placeholder = placeholderFontFamily(assets, copies);
+    mark("placeholder");
+    pocketbook::Window window(paths, std::move(fonts), placeholder, books, external);
     instance.handleRequests(
             window, [&window](const QString &path) { return window.openFromHome(path); },
             [&window] { window.close(); }, [&window] { return window.activateFromLauncher(); });
     window.resize(app.primaryScreen()->size());
+    mark("window");
     if (!book.isEmpty())
         window.openBook(book);
     window.showFullScreen();
+    mark("show");
+    bool known = false;
+    const double launched = qgetenv("KOBALT_PB_LAUNCH_UPTIME").toDouble(&known) * 1000;
+    diagnostic("pocketbook-startup",
+               { { "launcher_ms", known && entered >= launched ? entered - launched : -1 },
+                 { "wall_ms", wall },
+                 { "gui_cpu_ms", cpu },
+                 { "fonts", int(bundled.size()) },
+                 { "book", !book.isEmpty() } },
+               false);
     return app.exec();
 }
 

@@ -72,10 +72,11 @@ protected:
 };
 
 OpeningDialog::OpeningDialog(QWidget *background, bool dark, PresentationFactory makePresentation,
-                             bool embedded)
+                             bool embedded, bool cancellable)
     : QDialog(background, embedded ? Qt::SubWindow : Qt::Dialog | Qt::FramelessWindowHint),
       presentation(makePresentation(this)),
-      embedded(embedded)
+      embedded(embedded),
+      cancellable(cancellable)
 {
     Q_ASSERT(presentation);
     // Start as a child. Creating a dialog under an embedded reader first
@@ -105,7 +106,7 @@ void OpeningDialog::prepareCancel()
     auto cancelLook = ui::Look().bare().filled(ui::Tone::Paper).inked(ui::Tone::Ink);
     cancelLook.pressed.fill = ui::Tone::Pressed;
     ui::setLook(cancel, cancelLook);
-    cancel->setVisible(!embedded);
+    cancel->setVisible(cancellable);
 }
 
 void OpeningDialog::showSlowOpening(const QJsonObject &preferences)
@@ -181,7 +182,7 @@ void OpeningDialog::prepareControls(const QJsonObject &preferences, OpeningContr
         brand->setVisible(cover.isNull());
         label->show();
         hint->show();
-        cancel->setVisible(!embedded);
+        cancel->setVisible(cancellable);
         if (controls == OpeningControls::Standard)
             hintTimer.start(ui::metrics::opening::hintDelayMilliseconds);
         update();

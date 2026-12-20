@@ -105,7 +105,7 @@ public:
                 [] { android::activity("chooseBook"); });
         connect(start, &standalone::StartScreen::addFolderRequested, this,
                 [] { android::activity("chooseFolder"); });
-        connect(start, &standalone::StartScreen::exitRequested, this, &QWidget::close);
+        start->bindOpening(controller, [this] { close(); });
         connect(start, &standalone::StartScreen::bookRequested, this,
                 [this](const QString &key) { openLibraryBook(key); });
         connect(start, &standalone::StartScreen::passageRequested, this, &Window::openLibraryBook);
@@ -271,15 +271,9 @@ public:
                         && ui::largeTextScale(textScale()) != ui::platformTextScale())
                         controller.reload(pixels());
                     syncPageButtons();
-                    if (state != Qt::ApplicationActive && controller.window())
+                    if (state != Qt::ApplicationActive && controller.reading())
                         controller.window()->checkpoint();
                 });
-        connect(&controller, &FileReaderController::openingProgress, start,
-                &standalone::StartScreen::setProgress);
-        connect(&controller, &FileReaderController::reopeningBook, start,
-                &standalone::StartScreen::setReopening);
-        connect(&controller, &FileReaderController::openingCover, start,
-                &standalone::StartScreen::setCover);
         connect(&controller, &FileReaderController::opened, this, [this, readerRefresh] {
             standalone::recordLibraryProgress(controller, store, openedKey, openedPath);
             openedPath = controller.path();
@@ -617,12 +611,13 @@ private:
             return;
         if (start->dismissModal())
             return;
-        if (auto *reader = controller.window()) {
+        if (controller.reading() && !start->openingCanvas()) {
             android::setPageButtonsAvailable(false);
-            reader->close();
+            controller.window()->close();
             return;
         }
-        const auto action = libraryOpen.back(controller.idle());
+        const auto action = libraryOpen.back(controller.idle(), start->openingCanvas() != nullptr);
+        openingPath.clear();
         if (action == android::LibraryOpen::Back::CancelCopy) {
             android::supersedeBookRequest();
             abandonCopy();

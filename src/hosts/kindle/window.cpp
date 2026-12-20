@@ -174,7 +174,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     connect(start, &standalone::StartScreen::bookRequested, this,
             [this](const QString &key) { openBook(key); });
     connect(start, &standalone::StartScreen::passageRequested, this, &Window::openBook);
-    connect(start, &standalone::StartScreen::exitRequested, this, &Window::closeBook);
+    start->bindOpening(controller, [this] { closeBook(); });
     connect(start, &standalone::StartScreen::removeBookRequested, &store,
             &library::Store::removeBook);
     connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
@@ -184,12 +184,6 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             start->showLibraryError(
                     tr("The book's reading settings and position could not be reset."));
     });
-    connect(&controller, &FileReaderController::openingProgress, start,
-            &standalone::StartScreen::setProgress);
-    connect(&controller, &FileReaderController::reopeningBook, start,
-            &standalone::StartScreen::setReopening);
-    connect(&controller, &FileReaderController::openingCover, start,
-            &standalone::StartScreen::setCover);
     connect(&controller, &FileReaderController::exitRequested, this, &Window::closeBook);
     connect(start, &standalone::StartScreen::openingPresented, this, [this] {
         retirementView->hide();

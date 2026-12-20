@@ -107,8 +107,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     connect(start, &standalone::StartScreen::bookRequested, this,
             [this](const QString &key) { openBook(key); });
     connect(start, &standalone::StartScreen::passageRequested, this, &LibrarySession::openBook);
-    connect(start, &standalone::StartScreen::exitRequested, &controller,
-            &FileReaderController::close);
+    start->bindOpening(controller);
     connect(start, &standalone::StartScreen::removeBookRequested, &store,
             &library::Store::removeBook);
     connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
@@ -122,10 +121,6 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             start->showLibraryError(
                     tr("The book's reading settings and position could not be reset."));
     });
-    connect(&controller, &FileReaderController::openingProgress, start,
-            &standalone::StartScreen::setProgress);
-    connect(&controller, &FileReaderController::reopeningBook, start,
-            &standalone::StartScreen::setReopening);
     connect(&controller, &FileReaderController::exitRequested, &controller,
             &FileReaderController::close);
     connect(&controller, &FileReaderController::opened, this, [this] {
@@ -279,6 +274,7 @@ void LibrarySession::openBook(const QString &path, const QString &position,
         return;
     }
     failed = false;
+    returnedEarly = false;
     start->showOpening(absolute);
     stack->setCurrentWidget(start);
     layout()->activate();

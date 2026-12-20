@@ -30,14 +30,15 @@ public:
 
     enum class Back { CancelCopy, CloseReader, Exit };
 
-    Back back(bool readerIdle)
+    Back back(bool readerIdle, bool opening)
     {
         // The provider can still be copying while the reader is idle.
         if (!requested.key.isEmpty()) {
             cancel();
             return Back::CancelCopy;
         }
-        return readerIdle ? Back::Exit : Back::CloseReader;
+        // A direct launch can still be waiting for its first paint.
+        return readerIdle && !opening ? Back::Exit : Back::CloseReader;
     }
 
 private:

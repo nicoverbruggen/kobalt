@@ -14,7 +14,7 @@ class OpeningDialog final : public QDialog
 
 public:
     OpeningDialog(QWidget *background, bool dark, PresentationFactory makePresentation,
-                  bool embedded);
+                  bool embedded, bool cancellable);
 
     void prepareControls(const QJsonObject &preferences,
                          OpeningControls controls = OpeningControls::Standard);
@@ -82,7 +82,7 @@ private:
     ui::ChoiceModal *failureDialog = nullptr;
     bool fallback = false, automatic = false;
     std::unique_ptr<WindowPresentation> presentation;
-    const bool embedded;
+    const bool embedded, cancellable;
     QTimer hintTimer;
     ui::Button *cancel = nullptr;
     bool painted = false;

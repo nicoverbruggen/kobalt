@@ -837,6 +837,7 @@ void DesktopTests::libraryOpeningDelay()
 
     start.hide();
     QSignalSpy presented(&start, &standalone::StartScreen::openingPresented);
+    QSignalSpy cancelled(&start, &standalone::StartScreen::openingCancelled);
     start.setUpdatesEnabled(false);
     start.showOpening(key, standalone::StartScreen::Origin::HeldFrame);
     start.whenOpeningReady([&] { ++opens; });
@@ -865,6 +866,10 @@ void DesktopTests::libraryOpeningDelay()
     QCOMPARE(presented.count(), 1);
     QCOMPARE(surface->content->findChild<QLabel *>("openingHint")->text(),
              QLocale().toUpper(strings::get("opening.weak_spot")));
+    auto *cancel = surface->content->findChild<QPushButton *>("openingCancel");
+    QVERIFY(cancel && cancel->isVisible());
+    cancel->click();
+    QTRY_COMPARE(cancelled.count(), 1);
     start.showLibrary();
 
     // Exercise the saved mode without the test runner forcing Accurate.
@@ -888,6 +893,13 @@ void DesktopTests::libraryOpeningDelay()
     QTRY_VERIFY(bar->isVisible());
     QCOMPARE(surface->content->findChild<QLabel *>("openingHint")->text(),
              QLocale().toUpper(strings::get("opening.may_take_a_while")));
+    cancel = surface->content->findChild<QPushButton *>("openingCancel");
+    QVERIFY(cancel && cancel->isVisible());
+    cancel->click();
+    // The superseded opening must not close a newer one.
+    start.showOpening(key);
+    QCoreApplication::processEvents();
+    QCOMPARE(cancelled.count(), 1);
     start.showLibrary();
     QVERIFY(start.libraryShown() && library->isInteractive());
 }

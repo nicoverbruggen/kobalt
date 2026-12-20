@@ -213,7 +213,16 @@ public:
         connect(start, &standalone::StartScreen::bookRequested, this,
                 [this](const QString &path) { openBook(path); });
         connect(start, &standalone::StartScreen::passageRequested, this, &Window::openBook);
-        connect(start, &standalone::StartScreen::exitRequested, this, [this] { close(); });
+        start->bindOpening(controller, [this] {
+            if (controller.idle() && openingBook) {
+                // Invalidate the queued progress read and its first-paint callback.
+                homeProgress.reset();
+                finishOpening();
+                if (external)
+                    homeReturn.request();
+            }
+            controller.close();
+        });
         connect(start, &standalone::StartScreen::removeBookRequested, &store,
                 &library::Store::removeBook);
         connect(start, &standalone::StartScreen::markUnreadRequested, this,
@@ -221,12 +230,6 @@ public:
                     if (controller.resetBook(key))
                         store.setMark(key, library::Book::Mark::Unread);
                 });
-        connect(&controller, &FileReaderController::openingProgress, start,
-                &standalone::StartScreen::setProgress);
-        connect(&controller, &FileReaderController::openingCover, start,
-                &standalone::StartScreen::setCover);
-        connect(&controller, &FileReaderController::reopeningBook, start,
-                &standalone::StartScreen::setReopening);
         connect(&controller, &FileReaderController::retiring, this, [this] {
             ++launch;
             backgrounded = false;

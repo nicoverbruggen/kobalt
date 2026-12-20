@@ -517,7 +517,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             [this] { refreshSimulation->changeProfile(stack, [this] { applyLibraryTheme(); }); });
     stack->addWidget(start);
     stack->addWidget(canvas);
-    connect(start, &standalone::StartScreen::exitRequested, this, &QWidget::close);
+    start->bindOpening(controller);
     auto *file = menuBar()->addMenu(tr("File"));
     auto *open = file->addAction(tr("Open Book…"), this, &Window::chooseBook);
     open->setShortcut(QKeySequence::Open);
@@ -659,12 +659,6 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         update();
     });
     qApp->installEventFilter(this);
-    connect(&controller, &FileReaderController::openingProgress, start,
-            &standalone::StartScreen::setProgress);
-    connect(&controller, &FileReaderController::reopeningBook, start,
-            &standalone::StartScreen::setReopening);
-    connect(&controller, &FileReaderController::openingCover, start,
-            &standalone::StartScreen::setCover);
     connect(&controller, &FileReaderController::opened, this, [this] {
         // A direct switch skips closed(). The previous book has now drained.
         if (openedKey != controller.path() || !start->libraryShown())
@@ -720,7 +714,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     connect(qApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
-                if (state != Qt::ApplicationActive && controller.window())
+                if (state != Qt::ApplicationActive && controller.reading())
                     controller.window()->checkpoint();
             });
 }

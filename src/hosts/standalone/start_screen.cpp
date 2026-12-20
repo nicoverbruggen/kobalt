@@ -1,4 +1,5 @@
 #include "start_screen.h"
+#include "hosts/file_reader/controller.h"
 #include "app/about/update_settings_modal.h"
 #include "app/reader/settings/interface_style.h"
 #include "assets/font_catalog.h"
@@ -432,6 +433,17 @@ QWidget *openingContent(bool dark, const QVariant &palette)
 }
 } // namespace
 
+void StartScreen::bindOpening(FileReaderController &controller, std::function<void()> cancel)
+{
+    connect(&controller, &FileReaderController::openingProgress, this, &StartScreen::setProgress);
+    connect(&controller, &FileReaderController::openingCover, this, &StartScreen::setCover);
+    connect(&controller, &FileReaderController::reopeningBook, this, &StartScreen::setReopening);
+    if (cancel)
+        connect(this, &StartScreen::openingCancelled, &controller, std::move(cancel));
+    else
+        connect(this, &StartScreen::openingCancelled, &controller, &FileReaderController::close);
+}
+
 void StartScreen::showOpening(const QString &bookKey, Origin origin)
 {
     QElapsedTimer elapsed;
@@ -449,7 +461,7 @@ void StartScreen::showOpening(const QString &bookKey, Origin origin)
     const bool openingDark = preferences.value("dark_mode").toBool(dark);
     auto *content = openingContent(openingDark, property("kobalt_palette"));
     const bool logoOnly = origin == Origin::Splash;
-    opening = createEmbeddedOpening(content, presentation, delay || logoOnly);
+    opening = createEmbeddedOpening(content, presentation, delay || logoOnly, !logoOnly);
     const bool splash = logoOnly
             || (delay
                 && renderingMode::effective(renderingMode::fromPreferences(preferences))
@@ -458,8 +470,12 @@ void StartScreen::showOpening(const QString &bookKey, Origin origin)
     thumbnail = view->cachedCover(bookKey, showOpeningCover);
     if (!thumbnail.isNull() && showOpeningCover)
         opening->setCover(thumbnail);
-    connect(opening->window(), &QDialog::rejected, this, &StartScreen::exitRequested);
     openingSurface = new WidgetCanvas(this, proxyCache);
+    // The host can destroy the loader in its cancellation handler. Leave the
+    // button event first. Replacing the surface drops this queued request.
+    connect(
+            opening->window(), &QDialog::rejected, openingSurface,
+            [this] { emit openingCancelled(); }, Qt::QueuedConnection);
     openingSurface->setObjectName("androidOpeningCanvas");
     content->layout()->addWidget(opening->window());
     openingSurface->setContent(content);

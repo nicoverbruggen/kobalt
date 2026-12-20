@@ -40,18 +40,20 @@ private slots:
         android::LibraryOpen pending;
         using Back = android::LibraryOpen::Back;
         const auto first = pending.begin("content://folder/book", "/old");
-        QVERIFY(pending.back(true) == Back::CancelCopy);
+        QVERIFY(pending.back(true, true) == Back::CancelCopy);
         QVERIFY(pending.complete(first).key.isEmpty());
         const auto second = pending.begin("content://folder/book", "/second");
-        QVERIFY(pending.back(true) == Back::CancelCopy);
+        QVERIFY(pending.back(true, true) == Back::CancelCopy);
         const auto retry = pending.begin("content://folder/book", "/retry");
         QVERIFY(pending.complete(second).key.isEmpty());
         const auto selection = pending.complete(retry);
         QCOMPARE(selection.key, "content://folder/book");
         QCOMPARE(selection.position, "/retry");
         QVERIFY(pending.complete(retry).key.isEmpty());
-        QVERIFY(pending.back(false) == Back::CloseReader);
-        QVERIFY(pending.back(true) == Back::Exit);
+        QVERIFY(pending.back(false, false) == Back::CloseReader);
+        QVERIFY(pending.back(false, true) == Back::CloseReader);
+        QVERIFY(pending.back(true, true) == Back::CloseReader);
+        QVERIFY(pending.back(true, false) == Back::Exit);
     }
 
     // An imported copy and the same book on a shelf have different owners.

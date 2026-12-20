@@ -9,6 +9,7 @@
 #include <functional>
 
 namespace kobalt {
+class FileReaderController;
 struct FontSources;
 enum class OpeningStage;
 } // namespace kobalt
@@ -47,6 +48,8 @@ public:
     // Splash shows only the logo immediately. With HeldFrame the host keeps
     // the previous frame until the loader or the next book is ready.
     enum class Origin { Direct, Library, HeldFrame, Splash };
+    // Hosts with pending work outside the controller also cancel that work.
+    void bindOpening(FileReaderController &controller, std::function<void()> cancel = {});
     void showOpening(const QString &bookKey = {}, Origin origin = Origin::Direct);
 
     QImage openingThumbnail() const { return thumbnail; }
@@ -103,7 +106,7 @@ public:
 signals:
     // Only sent when a delayed loader replaces the shelf or a held frame.
     void openingPresented();
-    void exitRequested();
+    void openingCancelled();
     // Independent of the Library view, which a text-size change replaces.
     void booksChanged();
     // From the library: open one of its books, add a folder, or open and add

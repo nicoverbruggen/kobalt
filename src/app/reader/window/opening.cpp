@@ -39,9 +39,10 @@ class OpeningView final : public ReaderOpeningView
 {
 public:
     OpeningView(QWidget *background, const QJsonObject &preferences,
-                PresentationFactory presentation, bool embedded = false, bool deferred = false)
+                PresentationFactory presentation, bool embedded = false, bool deferred = false,
+                bool cancellable = true)
         : dialog(new OpeningDialog(background, preferences.value("dark_mode").toBool(false),
-                                   std::move(presentation), embedded))
+                                   std::move(presentation), embedded, cancellable))
     {
         if (!deferred)
             dialog->prepareControls(preferences);
@@ -127,13 +128,14 @@ createOpening(QWidget *background, const QJsonObject &preferences, PresentationF
     return std::make_unique<OpeningView>(background, preferences, std::move(presentation));
 }
 
-std::unique_ptr<ReaderOpeningView>
-createEmbeddedOpening(QWidget *parent, PresentationFactory presentation, bool deferred)
+std::unique_ptr<ReaderOpeningView> createEmbeddedOpening(QWidget *parent,
+                                                         PresentationFactory presentation,
+                                                         bool deferred, bool cancellable)
 {
     QJsonObject preferences;
     preferences["dark_mode"] = ui::darkTheme(parent);
     return std::make_unique<OpeningView>(parent, preferences, std::move(presentation), true,
-                                         deferred);
+                                         deferred, cancellable);
 }
 
 std::unique_ptr<ReaderOpeningView> createOpeningSurface(QWidget *parent, bool dark,

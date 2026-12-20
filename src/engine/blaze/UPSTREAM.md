@@ -140,6 +140,16 @@ The gain depends on the stylesheet. On a fixture with many class rules, opening 
 
 **Upstream:** present upstream.
 
+### Reuse a plain paragraph style
+
+**Summary:** adjacent text paragraphs with identical attributes can share a computed style within one parent.
+
+The parser checks the previous sibling again after closing it. The layout pass keeps its own candidate while visiting children. Each pass resolves the font for the current fragment. A sibling selector, pseudo-class, text condition, pseudo-element or node-dependent declaration prevents reuse, even if its condition fails. Inline styles take the ordinary path. The reader still recomputes styles after it marks the body text.
+
+**Code:** `onBodyEnter` and `updateStyleDataRecursive` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), with the selector checks in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
+
+**Upstream:** not compared.
+
 ### Stylesheet scopes copy selectors only when needed
 
 **Summary:** entering and leaving a DocFragment stylesheet no longer copies every selector twice.

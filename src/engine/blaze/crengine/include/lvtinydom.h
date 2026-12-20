@@ -3358,6 +3358,12 @@ class ldomElementWriter
     bool _bodyEnterCalled;
     int _pseudoElementAfterChildIndex;
     int _depth; // Blaze: 0 for the root writer
+#if BUILD_LITE!=1
+    // Scoped to this writer so neither a document nor a CSS scope shares a prior sibling.
+    lInt32 _paragraphIndex = 0;
+    unsigned long long _paragraphEpoch = 0;
+    css_style_ref_t _paragraphStyle;
+#endif
     lUInt32 _flags;
     lUInt32 getFlags();
     void updateTocItem();

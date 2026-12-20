@@ -1,4 +1,5 @@
 #include "check.h"
+#include "epub_fixture.h"
 #include "reader_inputs.h"
 #include "engine_fixtures.h"
 #include "engine/blaze/adapter/engine_document.h"
@@ -7,6 +8,30 @@
 #include <QGuiApplication>
 
 namespace {
+void checkSiblingStyles()
+{
+    const auto render = [](const QByteArray &rule, const QByteArray &second) {
+        auto chapter = kobalt::test::publisherHtml("<section><p>First line</p><p" + second
+                                                   + ">Second line</p>"
+                                                     "<p>Third line</p></section>");
+        chapter.replace("</head>", "<style>" + rule + "</style></head>");
+        const auto files = kobalt::test::epub({ { "c.xhtml", chapter } }, { "Sibling styles" });
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        QString error;
+        require(model.openResources(kobalt::test::memoryResources(files),
+                                    kobalt::test::resourceSizes(files), QSize(700, 1000), {},
+                                    &error),
+                qPrintable(error));
+        return model.image(0);
+    };
+    const auto reference = render(".second{font-size:180%}", " class='second'");
+    require(!reference.isNull() && reference != render("", ""), "Missing change in paragraph size");
+    require(render("section>p:nth-child(2){font-size:180%}", "") == reference,
+            "A structural selector reused a sibling style");
+    require(render("p+p{font-size:180%}p+p+p{font-size:100%}", "") == reference,
+            "An adjacent selector reused a sibling style");
+}
+
 void checkLegacyFontSize()
 {
     ldomDocument document;
@@ -198,6 +223,7 @@ void checkClassSelectorIndex()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkSiblingStyles();
     checkCornerRadiusDeclarations();
     checkLargeLengths();
     auto chapter = kobalt::test::publisherHtml(

@@ -24,6 +24,10 @@
 #include "../include/lvrend.h"   // for -cr-only-if:
 #include "../../extensions/vertical/lvlogical.h"
 
+// A selector or declaration that inspects more than the element attributes
+// and ancestors invalidates sibling reuse even when its condition fails.
+thread_local unsigned long long blazeStyleHazard = 0;
+
 // define to dump all tokens
 //#define DUMP_CSS_PARSING
 
@@ -7016,6 +7020,7 @@ void LVCssDeclaration::apply( css_style_rec_t * style, const ldomNode * node ) c
                 else if ( only_if == cr_only_if_following_inpage_footnote || only_if == cr_only_if_not_following_inpage_footnote ) {
                     // Immediately invoked anonymous function
                     // Will be inlined by any self-respecting compiler
+                    ++blazeStyleHazard;
                     bool does_follow_footnote = [&]() {
                         if ( STYLE_HAS_CR_HINT(style, FOOTNOTE_INPAGE)) {
                             return false;
@@ -7072,6 +7077,7 @@ void LVCssDeclaration::apply( css_style_rec_t * style, const ldomNode * node ) c
             }
             break;
         case cssd_cr_apply_func:
+            ++blazeStyleHazard;
             apply_cr_apply_func( (cr_apply_func_t) *p++, style, node, is_important );
             break;
         case cssd_content:
@@ -7406,6 +7412,11 @@ bool LVCssSelectorRule::check( const ldomNode * & node, bool allow_cache ) const
         if ( curNodeId <= EL_BOXING_END && curNodeId >= EL_BOXING_START )
             exceptBoxingNodeId = curNodeId;
     }
+    // The local paragraph shortcut can reuse a rule outcome only if
+    // siblings with identical attributes must also have that outcome.
+    if (_type == cssrt_pseudoclass || _type == cssrt_predecessor || _type == cssrt_predsibling
+            || _attrid == attr_InnerText)
+        ++blazeStyleHazard;
     switch (_type)
     {
     case cssrt_parent:        // E > F (child combinator)
@@ -8649,6 +8660,7 @@ static bool skip_until_end_of_rule( const char * &str )
 
 void LVCssSelector::applyToPseudoElement( const ldomNode * node, css_style_rec_t * style ) const
 {
+    ++blazeStyleHazard;
     // This might be called both on the node that match the selector (we should
     // not apply to the style of this node), and on the actual pseudo element
     // once it has been created as a child (to which we should apply).

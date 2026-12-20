@@ -6776,13 +6776,65 @@ void ldomElementWriter::updateTocItem()
     _isSection = false;
 }
 
+#if BUILD_LITE!=1
+extern thread_local unsigned long long blazeStyleHazard;
+
+static bool sameStyleAttributes(ldomNode *a, ldomNode *b) {
+    const int count = a->getAttrCount();
+    if (count != b->getAttrCount() || a->getNodeNsId() != b->getNodeNsId())
+        return false;
+    for (int i = 0; i < count; ++i) {
+        const auto attr = *a->getAttribute(i);
+        const auto *other = b->getAttribute(i);
+        if (attr.nsid != other->nsid || attr.id != other->id || attr.index != other->index)
+            return false;
+    }
+    return true;
+}
+
+#endif
 void ldomElementWriter::onBodyEnter()
 {
     _bodyEnterCalled = true;
 #if BUILD_LITE!=1
     //CRLog::trace("onBodyEnter() for node %04x %s", _element->getDataIndex(), LCSTR(_element->getNodeName()));
     if ( _document->isDefStyleSet() && _element ) {
-        _element->initNodeStyle();
+        // Keep a style only across two adjacent, ordinary paragraphs. Check the
+        // live sibling again because the HTML parser can reparent malformed tags.
+        const bool candidate = _parent && _element->getNodeId() == el_p
+                && !_element->hasAttribute(attr_style) && !_element->getChildCount()
+                && _element->getParentNode() == _parent->_element;
+        const auto hazard = blazeStyleHazard;
+        bool reused = false;
+        if (candidate && _parent->_paragraphIndex && _parent->_paragraphEpoch == hazard) {
+            auto *parent = _parent->_element;
+            int index = parent->getChildCount() - 2;
+            if (index >= 1 && parent->getChildNode(index)->isText())
+                --index;
+            if (index >= 0 && parent->getChildNode(parent->getChildCount()-1) == _element) {
+                auto *prev = parent->getChildNode(index);
+                if (prev->getDataIndex() == _parent->_paragraphIndex && prev->getNodeId() == el_p
+                        && prev->getChildCount() == 1 && prev->getChildNode(0)->isText()
+                        && prev->getRendMethod() == erm_final && sameStyleAttributes(_element, prev)
+                        && prev->getStyle().get() == _parent->_paragraphStyle.get()) {
+                    _element->setStyle(_parent->_paragraphStyle);
+                    _element->initNodeFont();
+                    reused = true;
+                }
+            }
+        }
+        if (_parent)
+            _parent->_paragraphIndex = 0;
+        if (!reused)
+            _element->initNodeStyle();
+        if (candidate && hazard == blazeStyleHazard && !_element->getChildCount()) {
+            auto style = _element->getStyle();
+            if (!style.isNull() && style->display == css_d_block && style->float_ == css_f_none) {
+                _parent->_paragraphIndex = _element->getDataIndex();
+                _parent->_paragraphEpoch = hazard;
+                _parent->_paragraphStyle = style;
+            }
+        }
 //        if ( _element->getStyle().isNull() ) {
 //            CRLog::error("error while style initialization of element %x %s", _element->getNodeIndex(), LCSTR(_element->getNodeName()) );
 //            crFatalError();
@@ -21749,7 +21801,7 @@ static void updateStyleData( ldomNode * node )
 // docFragmentIdx: the DocFragment sibling index `node` is nested under, tracked
 // down through the recursion as we go (rather than have initNodeFont() walk
 // back up the ancestor chain to re-discover it for every single node).
-static void updateStyleDataRecursive( ldomNode * node, LVDocViewCallback * progressCallback, int & lastProgressPercent, int docFragmentIdx )
+static void updateStyleDataRecursive( ldomNode * node, LVDocViewCallback * progressCallback, int & lastProgressPercent, int docFragmentIdx, ldomNode *& previous )
 {
     if ( !node->isElement() )
         return;
@@ -21790,12 +21842,25 @@ static void updateStyleDataRecursive( ldomNode * node, LVDocViewCallback * progr
         }
     }
 
+    // The previous element child must be a plain paragraph in this
+    // parent. Its inherited values and both CSS scopes remain in force.
+    const bool plain = node->getNodeId() == el_p && node->getChildCount() == 1
+            && node->getChildNode(0)->isText() && !node->hasAttribute(attr_style);
+    if (plain && previous && sameStyleAttributes(node, previous)) {
+        auto style = previous->getStyle();
+        node->setStyle(style);
+        node->initNodeFont(docFragmentIdx);
+        return;
+    }
+    const auto hazard = blazeStyleHazard;
     node->initNodeStyle(docFragmentIdx);
+    previous = plain && hazard == blazeStyleHazard && node->getDocument()->isDefStyleSet() ? node : nullptr;
+    ldomNode *lastParagraph = nullptr;
     int n = node->getChildCount();
     for ( int i=0; i<n; i++ ) {
         ldomNode * child = node->getChildNode(i);
         if ( child->isElement() )
-            updateStyleDataRecursive( child, progressCallback, lastProgressPercent, docFragmentIdx );
+            updateStyleDataRecursive( child, progressCallback, lastProgressPercent, docFragmentIdx, lastParagraph );
     }
     if ( styleSheetChanged )
         node->getDocument()->getStyleSheet()->pop();
@@ -21808,7 +21873,8 @@ void ldomNode::initNodeStyleRecursive( LVDocViewCallback * progressCallback )
         progressCallback->OnNodeStylesUpdateStart();
     getDocument()->_fontMap.clear();
     int lastProgressPercent = -1;
-    updateStyleDataRecursive( this, progressCallback, lastProgressPercent, -1 );
+    ldomNode *lastParagraph = nullptr;
+    updateStyleDataRecursive( this, progressCallback, lastProgressPercent, -1, lastParagraph );
     //recurseElements( updateStyleData );
     if (progressCallback)
         progressCallback->OnNodeStylesUpdateEnd();

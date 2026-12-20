@@ -170,8 +170,10 @@ public:
                     }
                     if (state == Qt::ApplicationActive) {
                         // The task switcher can foreground Kobalt without a launcher request.
-                        if (!closing && controller.reading()
-                            && (backgrounded || homeReturn.parked()))
+                        if (!closing && controller.reading() && !nextHomeBook.isEmpty())
+                            closeForReplacement();
+                        else if (!closing && controller.reading()
+                                 && (backgrounded || homeReturn.parked()))
                             resumeBook();
                         else if (!closing && controller.idle() && homeReturn.parked())
                             resumeApplication();
@@ -385,7 +387,8 @@ public:
         // forward without cancelling an opening or its save prompt.
         if (controller.idle() && !openingBook && !(external && failed))
             resumeApplication();
-        else if (controller.reading() && !controller.window()->exitPending())
+        else if (controller.reading() && nextHomeBook.isEmpty()
+                 && !controller.window()->exitPending())
             resumeBook();
         else if (external)
             homeReturn.launchDuringRead(controller.window() && controller.window()->exitPending());
@@ -420,12 +423,18 @@ public:
         backgrounded = false;
         homeReturn.activate();
         nextHomeBook = path;
-        // The current reader owns any save-error prompt. Keep it foreground
-        // until its normal close finishes, then open the requested book.
-        if (controller.reading())
-            controller.window()->close();
-        else
+        if (!controller.reading())
             controller.close();
+        else if (qApp->applicationState() == Qt::ApplicationActive)
+            closeForReplacement();
+    }
+
+    void closeForReplacement()
+    {
+        // InkView can deliver the file before it activates the task. The
+        // reader cannot finish an interactive close or ask for a retry while hidden.
+        if (!controller.window()->exitPending())
+            controller.window()->close();
     }
 
     static QString currentProfile()
@@ -436,6 +445,7 @@ public:
 
     void resumeBook()
     {
+        nextHomeBook.clear();
         homeReturn.activate();
         backgrounded = false;
         const auto request = ++launch;

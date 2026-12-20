@@ -89,10 +89,11 @@ final class LibraryFiles {
             File destination = new File(books, key + suffix);
             if (destination.isFile()) return new Import(destination, false);
             // Progress and annotations follow the private path. Beta 12 always used .epub.
-            if (suffix.equals(".epub") || suffix.equals(".epub3")) {
-                File alias = new File(books, key + (suffix.equals(".epub") ? ".epub3" : ".epub"));
-                if (alias.isFile()) return new Import(alias, false);
-            }
+            String alternate = markdown(suffix)
+                    ? (suffix.equals(".md") ? ".markdown" : ".md")
+                    : (suffix.equals(".epub") ? ".epub3" : ".epub");
+            File alias = new File(books, key + alternate);
+            if (alias.isFile()) return new Import(alias, false);
             if (!temporary.renameTo(destination)) throw new IOException("Cannot save this document");
             return new Import(destination, true);
         } finally {

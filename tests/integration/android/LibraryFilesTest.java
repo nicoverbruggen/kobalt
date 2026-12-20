@@ -35,11 +35,18 @@ public final class LibraryFilesTest {
         check(books.list().length == 1 && fresh.list().length == 1, "Duplicate private EPUB");
 
         for (String extension : new String[]{".Md", ".MARKDOWN"}) {
-            byte[] content = "# Morning".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] content = ("# Morning " + extension).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            LibraryFiles.Source noteSource = () -> new ByteArrayInputStream(content);
             File copy = LibraryFiles.importBook(books, "book" + extension, "text/plain", null,
-                    () -> new ByteArrayInputStream(content), () -> true).file;
+                    noteSource, () -> true).file;
             check(Arrays.equals(content, Files.readAllBytes(copy.toPath())), "Keep the original content");
             check(copy.getName().endsWith(extension.toLowerCase(java.util.Locale.ROOT)), "Preserve the book type");
+            String alias = extension.equals(".Md") ? "book.markdown" : null;
+            LibraryFiles.Import again = LibraryFiles.importBook(books, alias, "text/markdown", null,
+                    noteSource, () -> true);
+            check(copy.equals(again.file), "Markdown reimport lost its original path");
+            again.discard();
+            check(copy.isFile(), "Cancelled reimport deleted the original Markdown book");
         }
         check(LibraryFiles.importExtension(null, "text/markdown").equals(".md"), "Nameless Markdown");
         check(LibraryFiles.importExtension(null, null, "text/x-markdown").equals(".md"), "Open With MIME fallback");

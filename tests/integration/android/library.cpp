@@ -32,6 +32,10 @@ private slots:
         QCOMPARE(store.index().books.value(copy.fileName()).displayTitle(), "Morning");
         QVERIFY(store.addBook(copy.fileName(), "Evening"));
         QCOMPARE(store.index().books.value(copy.fileName()).displayTitle(), "Evening");
+        QVERIFY(store.addBook(copy.fileName(), "Reading.Notes.txt"));
+        const auto imported = store.index().books.value(copy.fileName());
+        QCOMPARE(imported.name, "Reading.Notes.md");
+        QCOMPARE(imported.displayTitle(), "Reading.Notes");
     }
 
     // The reader is idle until the provider finishes copying a folder book.

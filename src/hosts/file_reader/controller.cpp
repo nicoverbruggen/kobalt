@@ -35,6 +35,19 @@ QString recentText(QString text)
         text.chop(1);
     return text;
 }
+
+bool saveLastBook(const QString &directory, QJsonObject last, QImage recent)
+{
+    QByteArray cover;
+    QBuffer buffer(&cover);
+    buffer.open(QIODevice::WriteOnly);
+    if (recent.width() > 120 || recent.height() > 180)
+        recent = recent.scaled(120, 180, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    if (recent.save(&buffer, "PNG") && cover.size() <= 128 * 1024)
+        last["cover"] = QString::fromLatin1(cover.toBase64());
+    return storage::writeRecord(directory, "last-book", directory + "/last-book.json", last,
+                                256 * 1024);
+}
 } // namespace
 
 FileReaderController::FileReaderController(storage::Paths paths, EngineFontInputs fonts,
@@ -397,16 +410,7 @@ void FileReaderController::openInspected(BookOpen book, InspectedBook input)
                         qt::object({ { "path", guard->current },
                                      { "title", recentText(guard->opening->title()) },
                                      { "author", recentText(guard->opening->author()) } });
-                QByteArray cover;
-                QBuffer buffer(&cover);
-                buffer.open(QIODevice::WriteOnly);
                 auto recent = thumbnail.isNull() ? guard->opening->coverThumbnail() : thumbnail;
-                if (recent.width() > 120 || recent.height() > 180)
-                    recent = recent.scaled(120, 180, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                if (recent.save(&buffer, "PNG") && cover.size() <= 128 * 1024)
-                    last["cover"] = QString::fromLatin1(cover.toBase64());
-                storage::writeRecord(guard->paths.directory, "last-book",
-                                     guard->paths.directory + "/last-book.json", last, 256 * 1024);
                 const auto hash = guard->opening->sourceHash();
                 auto book = std::make_unique<ReadingBook>(
                         std::move(guard->opening), statePath, guard->paths, identity, hash, nullptr,
@@ -496,34 +500,44 @@ void FileReaderController::openInspected(BookOpen book, InspectedBook input)
                 // On Kobo, Nickel sends the painted window step to the screen
                 // from its event loop, and preparing the presentation can wait
                 // for Nickel. Give the loop one pass first.
-                qt::later(0, guard, [guard, pendingWindow, lease, engine, created, waiting] {
-                    if (!guard || !pendingWindow || guard->phase != Phase::Opening
-                        || guard->window_ != pendingWindow || guard->lease != lease) {
-                        return;
-                    }
-                    pendingWindow->preparePresentation([guard, pendingWindow, lease, engine,
-                                                        created, waiting](bool ready) {
-                        if (!guard || !pendingWindow || guard->phase != Phase::Opening
-                            || guard->window_ != pendingWindow || guard->lease != lease) {
-                            return;
-                        }
-                        if (!ready || !lease || lease->revoked()) {
-                            guard->retire();
-                            return;
-                        }
-                        guard->phase = Phase::Reading;
-                        if (!guard->openingPosition.isEmpty())
-                            pendingWindow->showPosition(std::exchange(guard->openingPosition, {}));
-                        pendingWindow->setOpeningTiming(
-                                guard->openingStarted,
-                                qt::object({ { "engine_ms", engine },
-                                             { "window_ms", created },
-                                             { "wait_ms", waiting.nsecsElapsed() / 1e6 } }));
-                        // The window step already filled the bar.
-                        if (guard && guard->phase == Phase::Reading && pendingWindow)
-                            emit guard->opened();
-                    });
-                });
+                qt::later(0, guard,
+                          [guard, pendingWindow, lease, engine, created, waiting, last, recent] {
+                              if (!guard || !pendingWindow || guard->phase != Phase::Opening
+                                  || guard->window_ != pendingWindow || guard->lease != lease) {
+                                  return;
+                              }
+                              pendingWindow->preparePresentation([guard, pendingWindow, lease,
+                                                                  engine, created, waiting, last,
+                                                                  recent](bool ready) {
+                                  if (!guard || !pendingWindow || guard->phase != Phase::Opening
+                                      || guard->window_ != pendingWindow || guard->lease != lease) {
+                                      return;
+                                  }
+                                  if (!ready || !lease || lease->revoked()) {
+                                      guard->retire();
+                                      return;
+                                  }
+                                  guard->phase = Phase::Reading;
+                                  // Only a presented book can replace the last-book record.
+                                  // PNG encoding and the database commit run on the writer.
+                                  guard->recentWriter.tryPost(
+                                          [directory = guard->paths.directory, last, recent] {
+                                              return saveLastBook(directory, last, recent);
+                                          });
+                                  if (!guard->openingPosition.isEmpty())
+                                      pendingWindow->showPosition(
+                                              std::exchange(guard->openingPosition, {}));
+                                  pendingWindow->setOpeningTiming(
+                                          guard->openingStarted,
+                                          qt::object(
+                                                  { { "engine_ms", engine },
+                                                    { "window_ms", created },
+                                                    { "wait_ms", waiting.nsecsElapsed() / 1e6 } }));
+                                  // The window step already filled the bar.
+                                  if (guard && guard->phase == Phase::Reading && pendingWindow)
+                                      emit guard->opened();
+                              });
+                          });
             },
             [guard, lastStage = OpeningStage::Content, lastPercent = -1,
              painted = QElapsedTimer{}](OpeningStage stage, int percent) mutable {
@@ -829,6 +843,11 @@ void FileReaderController::release()
 
 void FileReaderController::finishRelease()
 {
+    if (!recentWriter.idle()) {
+        if (!recentWait.waiting())
+            recentWait.after([this] { finishRelease(); });
+        return;
+    }
     recentStore.clear();
     phase = Phase::Idle;
     reportBookClose(std::exchange(closing, {}));

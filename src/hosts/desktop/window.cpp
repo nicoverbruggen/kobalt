@@ -685,7 +685,6 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         reader->show();
         refreshSimulation->capture();
         setUpdatesEnabled(true);
-        reader->checkpoint();
         emit bookOpened();
         setPreviewControlsEnabled(true);
     });

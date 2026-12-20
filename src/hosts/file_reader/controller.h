@@ -7,6 +7,8 @@
 #include "app/reader_window.h"
 #include "storage/reader_storage.h"
 #include "storage/reading_history.h"
+#include "storage/record_writer.h"
+#include "support/save_wait.h"
 #include <QPointer>
 
 namespace kobalt {
@@ -133,6 +135,8 @@ private:
     enum class Phase { Idle, Opening, Reading, Closing, Releasing, CheckingRecent };
     Phase phase = Phase::Idle;
     storage::Paths paths;
+    storage::RecordWriter recentWriter;
+    SaveWait recentWait{ this };
     EngineFontInputs fonts;
     QString placeholder, current, currentSourceKey, openingPosition, userDictionaryDirectory,
             documentCacheDirectory;

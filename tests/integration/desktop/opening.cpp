@@ -227,8 +227,8 @@ void DesktopTests::standaloneInspection()
         if (!failed.isEmpty())
             QFAIL(qPrintable(failed.first().first().toString()));
         QTRY_VERIFY(controller.window()->canReload());
+        QTRY_COMPARE(controller.lastBook().value("path").toString(), note.fileName());
         QCOMPARE(controller.lastBook().value("title").toString(), "Morning");
-        QCOMPARE(controller.lastBook().value("path").toString(), note.fileName());
         QVERIFY(controller.reload(size));
         if (shortNote) {
             // A one-page note is on its last page. Answer the usual finish
@@ -369,7 +369,7 @@ void DesktopTests::standaloneRetainsLastBook()
     QVERIFY(QFile::remove(copy));
     QVERIFY(writeBook(directory.path(), "copy.epub", test::lookupBook()));
     QVERIFY(open(copy, false));
-    QVERIFY(controller.lastBook().value("title") != previous);
+    QTRY_VERIFY(controller.lastBook().value("title") != previous);
 }
 
 // Checks that a standalone host with a parsed-book folder saves the book
@@ -641,7 +641,7 @@ void DesktopTests::standaloneInterruptedProgress()
         });
         connect(&controller, &FileReaderController::opened, &controller, [&] {
             controller.window()->show();
-            // The desktop host checkpoints here, before waiting for a settled page.
+            // Simulate an immediate background checkpoint before the page settles.
             if (onOpen)
                 checkpoint();
         });
@@ -948,12 +948,31 @@ void DesktopTests::openingProgressStages()
         thumbnail = QImage(240, 160, QImage::Format_RGB32);
         thumbnail.fill(Qt::red);
     }
+    // The engine has a title and cover by this point, but Cancel must not
+    // advertise a book that the host never presented.
+    bool cancelled = false;
+    const auto cancel = connect(&controller, &FileReaderController::openingProgress, &controller,
+                                [&](int percent) {
+                                    if (percent == openingBarWindow) {
+                                        cancelled = true;
+                                        controller.close();
+                                    }
+                                });
+    controller.open(book, QSize(600, 800), {}, false, {}, thumbnail);
+    QTRY_VERIFY_WITH_TIMEOUT(cancelled && controller.idle(), 10000);
+    disconnect(cancel);
+    QVERIFY(controller.lastBook().isEmpty());
+    QCOMPARE(opened.count(), 0);
+    covers.clear();
+    progress.clear();
+    windowStepPassed = false;
     controller.open(book, QSize(600, 800), {}, false, {}, thumbnail);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QVERIFY(resourcesOnWorker->load());
     QCOMPARE(covers.size(), cached ? 0 : 1);
     if (!cached)
         QVERIFY(!qvariant_cast<QImage>(covers.first().first()).isNull());
+    QTRY_VERIFY(controller.lastBook().contains("cover"));
     const auto png =
             QByteArray::fromBase64(controller.lastBook().value("cover").toString().toLatin1());
     const auto recent = QImage::fromData(png);

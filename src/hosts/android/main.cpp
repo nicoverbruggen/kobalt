@@ -213,7 +213,6 @@ public:
             start->releaseOpening();
             openingHandoff.stop();
             syncPageButtons();
-            reader->checkpoint();
             qInfo() << "Kobalt frame ready";
         });
         qApp->installEventFilter(this);
@@ -298,8 +297,8 @@ public:
             openingWait.invalidate();
             openingHandoff.start();
             QSettings settings;
-            settings.remove("lastBook");
-            settings.sync();
+            if (settings.contains("lastBook"))
+                settings.remove("lastBook");
         });
         connect(&controller, &FileReaderController::failed, this, [this](const QString &error) {
             failedOpening = true;
@@ -390,8 +389,9 @@ private:
 
     void applyLibraryTheme()
     {
-        const bool dark = controller.preferences().value("dark_mode").toBool(false);
-        start->applyLibraryTheme(controller.preferences(), controller.fontSources(), colorSchemes);
+        const auto preferences = controller.preferences();
+        const bool dark = preferences.value("dark_mode").toBool(false);
+        start->applyLibraryTheme(preferences, controller.fontSources(), colorSchemes);
         setPalette(start->palette());
         android::setLibraryDark(dark);
     }

@@ -246,14 +246,14 @@ cmake -DPRESET=mac -P cmake/validation-record.cmake
 
 - Known waits and reads marked with `AllowBlocking`.
   - The Android and desktop Library still reads book progress and prepares an opening on the main thread, also while a book is open. Adding a book also writes its Library thumbnail on the main thread. Its save timer queues the index on the profile writer. An explicit save or closing the Library waits for the write to finish.
-  - On Android and desktop, the host checkpoint after a book opens waits on the main thread.
+  - The reader queues the opening checkpoint after first paint. The host must not repeat it synchronously.
   - On Kobo, opening attempts only a native status update under the loading view, before input is enabled. It does not save or read back position, percentage or estimates, and it does not retry. Firmware 4.46.23836 and 6.0.279225 status-update disassembly leaves `DateLastRead` untouched. Full native progress writes remain at lifecycle boundaries.
   - KOSync sign-in and account settings wait for their write, so the caller can undo the change when the write fails.
   - Settings queues a changed draft on the profile writer. The reader applies it after the GUI receives confirmation. A failed save keeps the draft open for retry.
   - Individual preferences, including list sort order, take effect in memory. Settings includes confirmed edits in its draft. Outside Settings the profile writer saves changes in the background. A failure keeps the latest changes for retry.
   - The per-book dictionary choice still waits under `settings write`. A failed write undoes that choice.
   - Annotation lists, the annotation editor and annotation export read saved rows on the main thread when the user opens them. Export destination writes run on a separate thread. Lifecycle handoffs wait for their completion.
-  - The settings and annotation exceptions run when the user changes a setting or opens a panel, not on a page turn. The desktop and Android opening checkpoint can run while the user reads; it remains open work.
+  - The settings and annotation exceptions run when the user changes a setting or opens a panel.
 
 - Kobo reports a `wifi-off` violation when a KOSync sync that turned Wi-Fi on ends while the reader takes input. On firmware 4.46.23836, Nickel's `WirelessManager::off()` runs `killall dhcpcd` and waits for it on the main thread.
   - This happens at the end of a sync while reading or of a wake sync, at Skip, and at the end of an opening sync that outlasts the loading screen.

@@ -56,7 +56,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - Outside Nickel, the status line starts with “Preparing your book”.
   - Confirmed reuse of a retained book or a parsed-book cache changes it to “Reopening your book”. After four seconds, either path shows “This may take a while”. The delay does not restart when reuse is confirmed.
   - The file opening worker checks the EPUB before the reader loads or imports saved book data. It reuses the ZIP directory for the rest of that opening. Reloading starts a new check, even when the reader keeps the parsed book.
-  - The file reader reuses the shelf image for the last-book record when possible. Otherwise the engine prepares a thumbnail for that record. Opening a book through Nickel skips this step. Sleep screens still use the selected sleep settings.
+  - The file reader reuses the shelf image for the last-book record when possible. Otherwise the engine prepares a thumbnail. Once the page is ready for presentation, the profile writer encodes the thumbnail and saves the record. A cancelled opening leaves the previous record intact. My Books skips this step. Sleep screens still use the selected sleep settings.
 
 - Kobalt warns only when the displayed page paints text or an image with unsupported writing-mode formatting.
   - A warning icon appears beside Bookmarks in the reading menu. Tap it to see the notice. The icon clears on supported pages, including pages in the same chapter. Both displayed columns and visible in-page footnotes contribute to the warning.

@@ -76,8 +76,7 @@ void HostLifecycleController::checkpointForSleep()
 bool HostLifecycleController::checkpoint()
 {
     // The host asks before sleep, USB or leaving the app, and needs the
-    // position on storage when this returns. Android and desktop also ask
-    // once a book opens, a known exception while the first page is shown.
+    // position on storage when this returns.
     mainthread::AllowBlocking allow("host checkpoint");
     if (exitPending() || closing()) {
         book->stopReading(true);

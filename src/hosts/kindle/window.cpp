@@ -210,7 +210,6 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         reader->show();
         retirementView->hide();
         retirementView->clear();
-        reader->checkpoint();
         if (device->state().sleeping) {
             reader->sleepReader();
             reader->sleepViewReady();

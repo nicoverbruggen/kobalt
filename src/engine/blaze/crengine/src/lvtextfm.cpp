@@ -4387,7 +4387,12 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                 && !(lastSrc->flags & (LTEXT_SRC_IS_OBJECT | LTEXT_IS_LINK | LTEXT_FLAG_PREFORMATTED))
                 && !(fmt->m_flags[start] & LCHAR_IS_CLUSTER_TAIL)
                 && !(fmt->m_flags[end-1] & LCHAR_ALLOW_HYPH_WRAP_AFTER);
-        if ( single_run ) {
+        // Simple paragraphs have one source and can collapse a single space
+        // only at each outer edge. Other lines still verify the whole run.
+        if ( single_run && fmt->m_simple_paragraph ) {
+            single_run = !((fmt->m_flags[start] | fmt->m_flags[end-1]) & LCHAR_IS_COLLAPSED_SPACE);
+        }
+        else if ( single_run ) {
             for ( int j=start; j<end; j++ ) {
                 if ( fmt->m_srcs[j] != lastSrc ||
                         (fmt->m_flags[j] & (LCHAR_IS_TO_IGNORE | LCHAR_IS_COLLAPSED_SPACE)) ) {
@@ -5842,6 +5847,22 @@ void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLa
         // order; the small shifts we might have on the final width vs the
         // width measured here will hopefully be compensated on the space chars.
 
+#if USE_LIBUNIBREAK == 1
+        // At fixed spacing only the first overflow and the last usable
+        // break matter. A paragraph containing objects, hard breaks or
+        // CJK spacing adjustments still needs the ordinary scan.
+        bool fixed_spacing = !fmt->m_has_cjk && !fmt->m_has_bidi && !is_css_first_line
+                && fmt->m_pbuffer->min_space_condensing_percent == 100;
+        if ( fixed_spacing && !fmt->m_simple_paragraph ) {
+            for ( int j = 0; j < fmt->m_length; ++j ) {
+                if ( fmt->m_text[j] == '\n' ||
+                        (fmt->m_flags[j] & (LCHAR_IS_OBJECT | LCHAR_IS_CJK | LCHAR_IS_FLEXIBLE_WIDTH_CJK)) ) {
+                    fixed_spacing = false;
+                    break;
+                }
+            }
+        }
+#endif
         while ( pos<fmt->m_length ) { // each loop makes a line
             // x is this line indent. We use it like a x coordinates below, but
             // we'll use it on the right in addLine() if para is RTL.
@@ -5905,6 +5926,45 @@ void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLa
             bool seen_first_rendered_char = false;
             bool first_line_sequance_end_reached = false; // ::first-line cloned text end reached
             int i;
+#if USE_LIBUNIBREAK == 1
+            if ( fixed_spacing
+                    && !(fmt->m_flags[pos] & LCHAR_IS_COLLAPSED_SPACE)
+                    && x + fmt->m_advance[pos]-w0 <= maxWidth ) {
+                const int limit = maxWidth + spaceReduceWidth;
+                i = pos;
+                // Check adjacent advances together, without assuming monotonicity.
+                for ( ; i <= fmt->m_length - 8; i += 8 ) {
+                    bool overflow = false;
+                    for ( int j = 0; j < 8; ++j )
+                        overflow |= x + fmt->m_advance[i+j]-w0 > limit;
+                    if ( overflow )
+                        break;
+                }
+                while ( i < fmt->m_length && x + fmt->m_advance[i]-w0 <= limit )
+                    ++i;
+                if ( i == fmt->m_length ) {
+                    lastNormalWrap = i - 1;
+                }
+                else {
+                    // Include an overhanging breakable space without advancing i.
+                    int j = i;
+                    if ( !(fmt->m_flags[i] & LCHAR_IS_SPACE) )
+                        --j;
+                    for ( ; j >= pos; --j ) {
+                        if ( !(fmt->m_flags[j] & LCHAR_ALLOW_WRAP_AFTER) )
+                            continue;
+                        // A breakable space at the paragraph end always ends the line.
+                        if ( j == fmt->m_length-1 || !(fmt->m_flags[j] & LCHAR_DEPRECATED_WRAP_AFTER) ) {
+                            lastNormalWrap = j;
+                            break;
+                        }
+                        if ( lastDeprecatedWrap < 0 )
+                            lastDeprecatedWrap = j;
+                    }
+                }
+            }
+            else
+#endif
             for ( i=pos; i<fmt->m_length; i++ ) {
                 if ( fmt->m_text[i]=='\n' ) { // might happen in <pre>formatted only (?)
                     lastMandatoryWrap = i;

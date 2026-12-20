@@ -28,6 +28,8 @@ static void checkParagraphCopy()
     const auto *mixed = U"First fragment ends with a space ";
     for (const auto *text :
          { U" One two three four five six seven eight nine ",
+           U"office fi fiction ffi ligatures typography extraordinary",
+           U"One two th\u00adree four longwordswithoutspaces and one",
            U"“Café”—one\u00a0two, three‑four and five.", U" One  two three   four five six seven ",
            U" Long words with a\u2060joiner and 日本語 ", mixed }) {
         auto *node = document.getRootNode()->insertChildText(lString32(text));
@@ -46,20 +48,28 @@ static void checkParagraphCopy()
                     block->AddSourceLine(U" This second fragment  has another word 123.", 0, 0, 0,
                                          font.get(), language, flags & LTEXT_FLAG_OWNTEXT, 42, 0, 0,
                                          block == &plain ? node : nullptr);
-                block->Format(148, 640);
             }
-            require(plain.GetLineCount() > 1 && plain.GetLineCount() == reference.GetLineCount(),
-                    "Paragraph copy changed line count");
-            for (int i = 0; i < plain.GetLineCount(); ++i) {
-                const auto *a = plain.GetLineInfo(i), *b = reference.GetLineInfo(i);
-                require(a->width == b->width && a->height == b->height && a->x == b->x
-                                && a->y == b->y && a->word_count == b->word_count,
-                        "Paragraph copy changed line geometry");
-                for (int j = 0; j < a->word_count; ++j) {
-                    const auto &x = a->words[j], &y = b->words[j];
-                    require(x.t.start == y.t.start && x.t.len == y.t.len && x.flags == y.flags
-                                    && x.x == y.x && x.width == y.width,
-                            "Paragraph copy changed a word or its source range");
+            // At 28 px, reducing the width of one space by 1% rounds down
+            // to zero. This exercises the general line scan at the same widths.
+            plain.setMinSpaceCondensingPercent(100);
+            reference.setMinSpaceCondensingPercent(99);
+            for (int width : { 74, 148, 149, 230, 49, 148 }) {
+                plain.Format(width, 640);
+                reference.Format(width, 640);
+                require(plain.GetLineCount() > 1
+                                && plain.GetLineCount() == reference.GetLineCount(),
+                        "Paragraph copy changed line count");
+                for (int i = 0; i < plain.GetLineCount(); ++i) {
+                    const auto *a = plain.GetLineInfo(i), *b = reference.GetLineInfo(i);
+                    require(a->width == b->width && a->height == b->height && a->x == b->x
+                                    && a->y == b->y && a->word_count == b->word_count,
+                            "Paragraph copy changed line geometry");
+                    for (int j = 0; j < a->word_count; ++j) {
+                        const auto &x = a->words[j], &y = b->words[j];
+                        require(x.t.start == y.t.start && x.t.len == y.t.len && x.flags == y.flags
+                                        && x.x == y.x && x.width == y.width,
+                                "Paragraph copy changed a word or its source range");
+                    }
                 }
             }
         }

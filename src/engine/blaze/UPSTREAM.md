@@ -292,6 +292,8 @@ For a paragraph in one text fragment, Blaze checks the context once for a run of
 
 **Summary:** during pagination, a line of plain text from one source fragment needs only one height and baseline calculation.
 
+At fixed spacing the formatter finds the first advance that exceeds the available width, then searches backward for the last permitted break. It checks groups of advances in order because kerning can reduce the next advance. Objects, bidirectional text, CJK spacing and lines that allow space compression still use the full scan.
+
 Blaze groups the words after line breaking. It keeps the word boundaries for links, mixed styles, bidirectional text, CJK, preformatted text, ignored characters and breaks that may require measuring a split ligature. Drawing formats the line again with all its words.
 
 Light formatting also skips the backward scan of each word that counts glyphs for letter spacing. Only alignment needs the count. Lines that need alignment for inline boxes still get it.

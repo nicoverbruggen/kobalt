@@ -15,6 +15,7 @@
 #include "platform/api/reader_refresh.h"
 #include "platform/posix/diagnostics.h"
 #include "hosts/shared/canvas.h"
+#include "hosts/shared/library_progress.h"
 #include "hosts/shared/reader_lifecycle_controller.h"
 #include "hosts/shared/start_screen.h"
 #include "app/library/library_view.h"
@@ -256,8 +257,8 @@ public:
             homeReturn.setOrigin(HomeReturn::Origin::Reader);
             reader->returnHome = [this] { backgroundBook(); };
             markCurrentBook(opened, true);
-            if (!external || store.index().books.value(opened).mark != library::Book::Mark::None)
-                store.setOpened(opened);
+            // A firmware launch can also have a tile in Kobalt Library.
+            store.setOpened(opened);
             const auto title = QFileInfo(opened).completeBaseName().toUtf8();
             SetSubtaskInfo(GetCurrentTask(), 0, title.constData(),
                            QFile::encodeName(opened).constData());
@@ -285,25 +286,27 @@ public:
                     // shutdown leaves the boot decision to PocketBook.
                     if (!closing && !opened.isEmpty())
                         markCurrentBook(opened, false);
-                    if (!opened.isEmpty() && !external) {
-                        const auto progress = library::savedProgress(controller.savedState(opened));
-                        store.setProgress(opened, progress.percent, progress.finished);
-                    }
-                    opened.clear();
+                    const bool reopening = !opened.isEmpty() && opened == nextHomeBook;
+                    if (store.index().books.contains(opened))
+                        shell::recordLibraryProgress(controller, store, opened);
+                    else
+                        opened.clear();
                     homeProgress.reset();
                     if (closing) {
                         close();
                         return;
                     }
-                    if (!nextHomeBook.isEmpty()) {
+                    if (!nextHomeBook.isEmpty() && !reopening) {
                         openExternalBook(std::exchange(nextHomeBook, {}));
                         return;
                     }
-                    if (!recent.isEmpty()) {
+                    // A retry keeps its catalogue, just like a Recent switch.
+                    if (reopening || !recent.isEmpty()) {
                         if (!external)
                             start->applyLibraryTheme(controller.preferences(),
                                                      controller.fontSources(), color);
-                        beginBook(recent, {}, {}, HomeReturn::Origin::Reader);
+                        const auto path = reopening ? std::exchange(nextHomeBook, {}) : recent;
+                        beginBook(path, {}, {}, HomeReturn::Origin::Reader);
                         return;
                     }
                     SetSubtaskInfo(GetCurrentTask(), 0, "Kobalt", "N/A");

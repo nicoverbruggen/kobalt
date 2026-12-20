@@ -1014,8 +1014,14 @@ void DesktopTests::openingProgressStages()
     QVERIFY(std::is_sorted(progress.cbegin(), progress.cend()));
     auto *reader = controller.window();
     QVERIFY(reader);
+    reader->setUpdatesEnabled(false);
     reader->show();
     QVERIFY(platform::screenCleanupPending(reader));
+    // A visible window can still be waiting for its first paint. An automation
+    // step must not close this book or start the next sample in that gap.
+    QVERIFY(reader->automation().busy());
+    reader->setUpdatesEnabled(true);
+    QTRY_VERIFY(!reader->automation().busy());
     platform::takeScreenCleanup(reader);
     reader->hide();
     reader->show();

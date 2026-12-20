@@ -16,8 +16,8 @@ public:
     // After a panel closes, wait until the reader accepts taps over its close cell.
     virtual bool closeGuardActive() const { return false; }
 
-    // Whether the reading engine has work in flight, such as a layout, a render
-    // or drawing the pages beside the current one.
+    // A visible reader must paint its first page before it can settle. That
+    // paint can start more work, such as drawing neighbouring pages.
     virtual bool busy() const { return false; }
 
     // Remains set after the transition exhausts its save retries, until the next request.

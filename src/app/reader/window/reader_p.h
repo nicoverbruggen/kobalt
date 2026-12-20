@@ -465,8 +465,8 @@ public:
 
     bool busy() const override
     {
-        return resizeTimer.isActive() || session->busy() || session->preparingNeighbours()
-                || stylingSamples.busy();
+        return (isVisible() && !pagePainted) || resizeTimer.isActive() || session->busy()
+                || session->preparingNeighbours() || stylingSamples.busy();
     }
 
     void setOpeningTiming(const QElapsedTimer &started, const QJsonObject &stages) override;

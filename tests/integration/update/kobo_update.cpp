@@ -124,7 +124,8 @@ int main(int argc, char **argv)
     const bool cancel = args.value(4) == "--revoke-storage";
     kobalt::update::Download client(args[2].toInt(),
                                     [&] { return !cancel || elapsed.elapsed() < 250; });
-    client.useFixture(args[1].toUShort());
+    const bool trial = args.value(4) == "--trial";
+    client.useFixture(args[1].toUShort(), trial);
     kobalt::update::Package release;
     QString error;
     using kobalt::UpdateChannel;
@@ -132,7 +133,8 @@ int main(int argc, char **argv)
     const bool stable = args.value(4) == "--check-stable";
     const auto installedBuild = qgetenv("KOBALT_TEST_INSTALLED_BUILD").toInt();
     if (!client.check(args[3], release, error,
-                      stable            ? UpdateChannel::Stable
+                      trial             ? UpdateChannel::Trial
+                              : stable  ? UpdateChannel::Stable
                               : nightly ? UpdateChannel::Nightly
                                         : UpdateChannel::Beta,
                       installedBuild)) {
@@ -168,13 +170,13 @@ int main(int argc, char **argv)
                 qPrintable(error));
         return 1;
     }
-    if (args.size() == 5 && !nightly
+    if (args.size() == 5 && !nightly && !trial
         && !kobalt::update::stagePackage(file, args[4], release, installedBuild, error, progress)) {
         fprintf(stderr, "%s\n", qPrintable(error));
         return 1;
     }
     if (!verified || downloaded != release.size
-        || (args.size() == 5 && !nightly && (!unpackTotal || unpacked != unpackTotal)))
+        || (args.size() == 5 && !nightly && !trial && (!unpackTotal || unpacked != unpackTotal)))
         return 1;
     printf("%s %s\n", qPrintable(release.tag), qPrintable(release.filename));
     return 0;

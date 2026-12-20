@@ -65,7 +65,7 @@ AboutScreen::AboutScreen(QWidget *parent, CheckForUpdate check, UpdateChannelPre
             updates->setFocus();
         };
     }
-    content = new AboutPage(viewport, std::move(manage), providerIds);
+    content = new AboutPage(viewport, std::move(manage), providerIds, preference.trial);
     pager = new ui::PagerBar(this, "libraryAbout");
     connect(back, &QPushButton::clicked, this, &QWidget::hide);
     pager->onTurn(this, [this](int direction) {

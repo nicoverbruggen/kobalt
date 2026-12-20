@@ -315,6 +315,23 @@ env -u KOBALT_UPDATE_API_URL -u KOBALT_ANDROID_UPDATE_API_URL cmake \
 env -u KOBALT_ANDROID_UPDATE_API_URL KOBALT_UPDATE_API_URL= cmake \
     "-DSCRIPT=$root/cmake/build-config.cmake" "-DSETTINGS=$scratch/ota-settings" \
     -DEXPECTED_KOBO= -P "$scratch/check-ota-settings.cmake"
+# HTTP is limited to a Kobo trial on a private IPv4 address or loopback.
+for address in 10.1.2.3 172.16.0.1 172.31.1.1 192.168.1.40 127.0.0.1; do
+    KOBALT_UPDATE_API_URL="http://$address:8080/ota/trial/test" cmake \
+        -DOTA_VARIABLE=KOBALT_UPDATE_API_URL -P "$exported/cmake/build-config.cmake" >/dev/null
+done
+for url in 192.168.1.40:8080/ota 192.168.1.40:8080/ota/trial/../stable \
+        172.32.0.1:8080/ota/trial/test 10.1.1.260:8080/ota/trial/test 10.0.0.1:65536/ota/trial/test \
+        192.0168.1.40:80/ota/trial/test example.org:8080/ota/trial/test 8.8.8.8:8080/ota/trial/test; do
+    if KOBALT_UPDATE_API_URL="http://$url" cmake -DOTA_VARIABLE=KOBALT_UPDATE_API_URL \
+        -P "$exported/cmake/build-config.cmake" > "$scratch/error" 2>&1; then
+        echo "Unexpected HTTP URL accepted: $url" >&2; exit 1
+    fi
+done
+if KOBALT_ANDROID_UPDATE_API_URL=http://192.168.1.40:8080/ota/trial/test cmake \
+    -DOTA_VARIABLE=KOBALT_ANDROID_UPDATE_API_URL -P "$exported/cmake/build-config.cmake" > "$scratch/error" 2>&1; then
+    echo 'Android accepted HTTP' >&2; exit 1
+fi
 # Stop official packaging before starting the SDK without a URL.
 if env -u KOBALT_UPDATE_API_URL KOBALT_LOAD_LOCK_HELD=1 CONTAINER_ENGINE="$scratch/unused" \
     bash "$exported/cmake/kobo/build.sh" qt5 > "$scratch/error" 2>&1; then

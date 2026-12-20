@@ -290,6 +290,7 @@ struct ReaderIntegrations
     std::function<bool(const QUrl &, QWidget *, BrowserMode)> openBrowser;
     QStringList providerIds;
     CheckForUpdate checkForUpdate;
+    bool otaTrial = false;
     std::function<bool()> updateWifiConnected;
 };
 

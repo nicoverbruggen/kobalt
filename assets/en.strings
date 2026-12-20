@@ -333,6 +333,8 @@
 "about.update_not_now" = "Not Now";
 "about.update_now" = "Update Now";
 "about.update_channel" = "Update channel";
+"about.ota_trial" = "OTA TRIAL";
+"about.channel_trial" = "Trial";
 "about.channel_stable" = "Stable";
 "about.channel_stable_detail" = "Releases that are considered stable.";
 "about.channel_beta" = "Beta";

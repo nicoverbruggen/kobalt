@@ -494,7 +494,8 @@ void SettingsPanel::ensurePage(SettingsPage page)
         std::function<void()> manage;
         if (inputs.checkForUpdate)
             manage = [this] { showUpdateSettings(); };
-        content = aboutPage = new AboutPage(settingsPages, std::move(manage), inputs.providerIds);
+        content = aboutPage = new AboutPage(settingsPages, std::move(manage), inputs.providerIds,
+                                            inputs.updateChannel.trial);
         buildAbout();
         break;
     }

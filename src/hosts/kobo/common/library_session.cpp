@@ -91,6 +91,11 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     start = new shell::StartScreen(hostServices.display.presentation, store,
                                    hostServices.display.textScale, stack, this->root,
                                    QGraphicsItem::NoCache, hostServices.integrations.providerIds);
+    if (hostServices.integrations.otaTrial) {
+        UpdateChannelPreference preference;
+        preference.trial = true;
+        start->setUpdates({}, preference);
+    }
     connect(start, &shell::StartScreen::booksChanged, this, &LibrarySession::booksChanged);
     start->setLibraryExitAction([this] { finish([this] { emit exited(); }); });
     // The Library is embedded in a graphics proxy. Keep Nickel's keys on the

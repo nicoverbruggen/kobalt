@@ -44,7 +44,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         modalListDividers
         libraryActionButtons
         libraryPressKeepsBookIdentity
-        libraryAbout libraryUpdateSettings updateWindowTakesTouch updateWindowKeepsLargePrintOut
+        libraryAbout libraryTrialUpdates libraryUpdateSettings updateWindowTakesTouch updateWindowKeepsLargePrintOut
         libraryFolderPicker
         libraryScanCaption
         libraryThemeSurface

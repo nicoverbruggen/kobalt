@@ -6,6 +6,7 @@
 
 namespace kobalt::update {
 bool hasUpdateApi();
+bool hasTrialApi();
 enum class Operation {
     Check,
     Update,

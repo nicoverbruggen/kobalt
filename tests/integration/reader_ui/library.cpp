@@ -349,6 +349,48 @@ void ReaderUiTests::libraryActionButtons()
     QCOMPARE(rescanned, 1);
 }
 
+// A trial has no channel picker. Scheduling a check leaves the regular channel alone.
+void ReaderUiTests::libraryTrialUpdates()
+{
+    library::Index index;
+    library::LibraryView view(index, {});
+    QJsonObject preferences{ { "update_channel", "beta" } };
+    view.updatePreference = updatePreferencesFor(
+            [&] { return preferences; },
+            [&](QString key, QJsonValue value) { preferences.insert(key, value); });
+    view.updatePreference.trial = true;
+    int checked = 0;
+    view.checkForUpdate = [&](UpdateChannel channel, UpdateCheckMode mode, UpdateOffer offer) {
+        QCOMPARE(channel, UpdateChannel::Trial);
+        QCOMPARE(mode, UpdateCheckMode::Manual);
+        ++checked;
+        offer(QStringLiteral("Current"), {});
+    };
+    view.resize(1072, 1448);
+    view.show();
+    const auto click = [&](const char *name) {
+        auto *button = view.findChild<QAbstractButton *>(name);
+        QVERIFY2(button && button->isVisible(), name);
+        button->click();
+    };
+    click("libraryMore");
+    click("libraryMoreAbout");
+    auto *badge = view.findChild<QLabel *>("aboutOtaTrial");
+    QVERIFY(badge && badge->isVisible());
+    QCOMPARE(badge->text(), QStringLiteral("OTA TRIAL"));
+    click("manageUpdates");
+    QVERIFY(!view.findChild<QWidget *>("updateChannels"));
+    auto *channel = view.findChild<QWidget *>("trialChannel");
+    QVERIFY(channel && channel->isVisible()
+            && channel->testAttribute(Qt::WA_TransparentForMouseEvents));
+    click("automaticUpdateChecks");
+    click("automaticUpdatesDaily");
+    QVERIFY(view.updatePreference.automatic());
+    click("checkForUpdate");
+    QCOMPARE(checked, 1);
+    QCOMPARE(preferences.value("update_channel").toString(), QStringLiteral("beta"));
+}
+
 void ReaderUiTests::libraryUpdateSettings()
 {
     const auto channel = [](const QString &version, const QString &saved = {}) {

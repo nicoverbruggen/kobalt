@@ -16,6 +16,16 @@ bool hasUpdateApi()
     return sizeof(KOBALT_UPDATE_API_URL) > 1;
 }
 
+static bool trialUrl(const QUrl &url)
+{
+    return url.path().split('/').contains(QStringLiteral("trial"));
+}
+
+bool hasTrialApi()
+{
+    return trialUrl(QUrl(QStringLiteral(KOBALT_UPDATE_API_URL)));
+}
+
 Download::Download(int major, std::function<bool()> permit)
     : available(std::move(permit)),
       qtMajor(major),
@@ -32,12 +42,13 @@ void Download::useDeviceFixture()
     assets = QUrl(QStringLiteral("https://sync.fixture.test:8443/ota/download/"));
 }
 
-void Download::useFixture(quint16 port)
+void Download::useFixture(quint16 port, bool trial)
 {
     const auto origin = QStringLiteral("http://127.0.0.1:%1").arg(port);
-    releases = QUrl(origin + "/releases");
+    if (!trial)
+        releases = QUrl(origin + "/releases");
     assets = QUrl(origin + "/download/");
-    channelApi = QUrl(origin + "/ota");
+    channelApi = QUrl(origin + (trial ? "/ota/trial/example" : "/ota"));
 }
 #endif
 
@@ -50,11 +61,13 @@ bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
                    const Progress &progress)
 {
     networkFailure = false;
-    // Keep redirect policy identical on Qt 5.2 and Qt 6. Never downgrade TLS.
+    // A trial uses only its compiled server. The build checks local HTTP addresses.
+    const bool trial = trialUrl(channelApi);
     for (int hop = 0; hop <= 5; ++hop) {
-        if (url.scheme() != "https"
-            && !(url.scheme() == releases.scheme() && url.host() == releases.host()
-                 && url.port() == releases.port())) {
+        const auto &origin = trial ? channelApi : releases;
+        const bool sameOrigin = url.scheme() == origin.scheme() && url.host() == origin.host()
+                && url.port() == origin.port();
+        if (!sameOrigin && (trial || url.scheme() != "https")) {
             error = QStringLiteral("Insecure update redirect");
             return false;
         }
@@ -149,10 +162,16 @@ bool Download::check(const QString &installed, Package &release, QString &error,
         error = QStringLiteral("Kobo update verification is not configured");
         return false;
     }
+    const bool trial = trialUrl(channelApi);
+    if (trial != (channel == UpdateChannel::Trial)) {
+        error = QStringLiteral("Invalid update channel for this build");
+        return false;
+    }
     const auto name = QStringLiteral("Kobalt-qt%1.zip").arg(qtMajor);
-    const QString channelName = channel == UpdateChannel::Stable ? QStringLiteral("stable")
-            : channel == UpdateChannel::Nightly                  ? QStringLiteral("nightly")
-                                                                 : QStringLiteral("beta");
+    const QString channelName = trial           ? QStringLiteral("trial")
+            : channel == UpdateChannel::Stable  ? QStringLiteral("stable")
+            : channel == UpdateChannel::Nightly ? QStringLiteral("nightly")
+                                                : QStringLiteral("beta");
     QUrl endpoint = channelApi;
     endpoint.setPath(channelApi.path() + '/' + channelName + QStringLiteral("/qt%1").arg(qtMajor));
     QBuffer body;
@@ -163,14 +182,19 @@ bool Download::check(const QString &installed, Package &release, QString &error,
     const auto source = feed.value("source").toString();
     if (source == "none")
         return true;
-    const bool upload = source == "upload" && channel == UpdateChannel::Nightly;
+    if (trial && source != "upload") {
+        error = QStringLiteral("Invalid trial update source");
+        return false;
+    }
+    const bool upload = source == "upload" && (trial || channel == UpdateChannel::Nightly);
     if (upload || (source == "github" && feed.contains("tag"))) {
         const auto tag = feed.value("tag").toString();
         const auto size = feed.value("size").toDouble(-1);
         const auto hex = feed.value("sha256").toString().toLatin1();
         const auto digest = QByteArray::fromHex(hex);
         const int number = packageBuildNumber(feed);
-        if (number < 0 || feed.value("target").toString() != QStringLiteral("qt%1").arg(qtMajor)
+        if (number < 0 || (trial && !number)
+            || feed.value("target").toString() != QStringLiteral("qt%1").arg(qtMajor)
             || ((upload || !hex.isEmpty()) && (digest.size() != 32 || digest.toHex() != hex))
             || (channel == UpdateChannel::Stable && tag.contains('-')) || size <= 0
             || size > 512 * 1024 * 1024 || size != qint64(size)) {
@@ -183,7 +207,7 @@ bool Download::check(const QString &installed, Package &release, QString &error,
                     QStringLiteral("^/test-builds/[0-9a-f]{48}/[a-zA-Z0-9_.-]+\\.zip\\z"),
                     QRegularExpression::CaseInsensitiveOption);
             if (!downloadPath.match(path).hasMatch()) {
-                error = QStringLiteral("Invalid nightly download path");
+                error = QStringLiteral("Invalid update download path");
                 return false;
             }
             selectedAsset = endpoint.resolved(QUrl(path));

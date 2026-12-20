@@ -15,6 +15,7 @@ struct UpdateChannelPreference
     std::function<void(UpdateChannel)> write;
     std::function<bool()> automatic;
     std::function<void(bool)> setAutomatic;
+    bool trial = false;
 };
 
 enum class UpdateCheckMode { Manual, Automatic };

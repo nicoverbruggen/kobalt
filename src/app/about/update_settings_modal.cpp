@@ -145,9 +145,53 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
             preference.setAutomatic(index == 1);
     };
     const auto channelTitle = strings::get("about.update_channel");
-    const auto picker = ui::makeChoiceSheet(this, "updateChannel", channelTitle);
-    auto *channelRow =
-            addPickerRow(picker, "updateChannels", channelTitle, ui::ControlIcon::Download);
+    if (preference.trial) {
+        selectedChannel = UpdateChannel::Trial;
+        auto *row = ui::listAction(panel, panel->rows(), "trialChannel", channelTitle, [] { });
+        row->setIconVisible(true);
+        ui::buttonIcon(row, ui::ControlIcon::Download);
+        row->setCaption(strings::get("about.channel_trial").toUpper());
+        row->setChevron(false);
+        // This is a fixed value. Keep the regular caption contrast on e-ink.
+        row->setFocusPolicy(Qt::NoFocus);
+        row->setAttribute(Qt::WA_TransparentForMouseEvents);
+    } else {
+        const auto picker = ui::makeChoiceSheet(this, "updateChannel", channelTitle);
+        auto *channelRow =
+                addPickerRow(picker, "updateChannels", channelTitle, ui::ControlIcon::Download);
+        selectedChannel = preference.read ? preference.read() : updateChannelFromPreferences({});
+        const bool stableAvailable = stableChannelAvailable(QStringLiteral(KOBALT_VERSION));
+        if (!stableAvailable && selectedChannel == UpdateChannel::Stable)
+            selectedChannel = UpdateChannel::Beta;
+        QVector<UpdateChannel> channels;
+        const auto addChannel = [&](UpdateChannel channel, const char *id, const char *key,
+                                    const char *detail) {
+            const auto label = strings::get(key);
+            picker.list->add(id, label, strings::get(detail));
+            if (channel == selectedChannel) {
+                picker.list->setCurrent(channels.size());
+                channelRow->setCaption(label.toUpper());
+            }
+            channels.append(channel);
+        };
+        if (stableAvailable)
+            addChannel(UpdateChannel::Stable, "updateStable", "about.channel_stable",
+                       "about.channel_stable_detail");
+        addChannel(UpdateChannel::Beta, "updateBeta", "about.channel_beta",
+                   "about.channel_beta_detail");
+        addChannel(UpdateChannel::Nightly, "updateNightly", "about.channel_nightly",
+                   "about.channel_nightly_detail");
+        picker.list->chosen = [this, picker, channels, channelRow, preference](int index) {
+            picker.overlay->dismissed();
+            const auto channel = channels.at(index);
+            // Tapping the current default makes it an explicit choice across releases.
+            selectedChannel = channel;
+            channelRow->setCaption(picker.list->options().at(index)->text().toUpper());
+            fitCard();
+            if (preference.write)
+                preference.write(channel);
+        };
+    }
     auto *button = ui::listAction(panel, panel->rows(), "checkForUpdate",
                                   strings::get("about.check_update_now"), [] { });
     button->setIconVisible(true);
@@ -160,38 +204,6 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
         if (dismissed)
             dismissed();
     });
-    selectedChannel = preference.read ? preference.read() : updateChannelFromPreferences({});
-    const bool stableAvailable = stableChannelAvailable(QStringLiteral(KOBALT_VERSION));
-    if (!stableAvailable && selectedChannel == UpdateChannel::Stable)
-        selectedChannel = UpdateChannel::Beta;
-    QVector<UpdateChannel> channels;
-    const auto addChannel = [&](UpdateChannel channel, const char *id, const char *key,
-                                const char *detail) {
-        const auto label = strings::get(key);
-        picker.list->add(id, label, strings::get(detail));
-        if (channel == selectedChannel) {
-            picker.list->setCurrent(channels.size());
-            channelRow->setCaption(label.toUpper());
-        }
-        channels.append(channel);
-    };
-    if (stableAvailable)
-        addChannel(UpdateChannel::Stable, "updateStable", "about.channel_stable",
-                   "about.channel_stable_detail");
-    addChannel(UpdateChannel::Beta, "updateBeta", "about.channel_beta",
-               "about.channel_beta_detail");
-    addChannel(UpdateChannel::Nightly, "updateNightly", "about.channel_nightly",
-               "about.channel_nightly_detail");
-    picker.list->chosen = [this, picker, channels, channelRow, preference](int index) {
-        picker.overlay->dismissed();
-        const auto channel = channels.at(index);
-        // Tapping the current default makes it an explicit choice across releases.
-        selectedChannel = channel;
-        channelRow->setCaption(picker.list->options().at(index)->text().toUpper());
-        fitCard();
-        if (preference.write)
-            preference.write(channel);
-    };
     connect(button, &QPushButton::clicked, this, [this, check] {
         const auto title = strings::get("about.check_update");
         auto *checking =

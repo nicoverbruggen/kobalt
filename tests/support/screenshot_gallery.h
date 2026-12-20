@@ -90,6 +90,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
     QMap<QString, QString> titles{
         { "about", "About Kobalt" },
         { "updates", "Manage updates" },
+        { "updates-trial", "Manage updates during an OTA trial" },
+        { "library-about-trial", "About Kobalt during an OTA trial" },
         { "update-channel", "Update channel" },
         { "update-schedule", "Automatic update checks" },
         { "update-current", "Update check: latest version" },

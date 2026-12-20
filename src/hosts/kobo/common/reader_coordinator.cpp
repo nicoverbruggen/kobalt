@@ -222,6 +222,9 @@ void ReaderCoordinator::sampleBattery(NativeBatteryStatus status, bool fresh)
 ReaderHostServices ReaderCoordinator::servicesForReader() const
 {
     auto services = readerHostServices();
+#ifdef KOBALT_PACKAGE_READER
+    services.integrations.otaTrial = update::hasTrialApi();
+#endif
     services.integrations.automaticBookOpening = bindings_.automaticBookOpening;
     services.integrations.setAutomaticBookOpening = bindings_.setAutomaticBookOpening;
     services.integrations.showKobaltLibrary = bindings_.showKobaltLibrary;

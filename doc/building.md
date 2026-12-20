@@ -190,6 +190,10 @@ The build container has a CPU limit, so other work on the machine keeps its spee
 
 Configure the [OTA URL](#ota-urls) before packaging an official build. Kobalt appends the channel and platform, for example `/beta/qt6`.
 
+For an OTA trial, set `KOBALT_UPDATE_API_URL` in the build environment to a base such as `http://192.168.1.40:8080/ota/trial/<id>`, replacing `<id>` with the trial ID. A path segment named `trial` selects the fixed Trial channel. The reader appends `/trial/qt5` or `/trial/qt6`. Use the same base for each package. Serve a numbered upload or `{"source":"none"}`. Keep trial packages out of public releases.
+
+Use HTTP only on a trusted LAN. For HTTP, use a private or loopback IPv4 address, an explicit port and the path `/ota/trial/<id>`. Use letters, digits, underscores or hyphens for the ID. The updater rejects redirects to other servers. Anyone who can modify network traffic can replace both the offer and its ZIP. Regular packages require HTTPS.
+
 Each Kobo ZIP includes an unsigned manifest at `.adds/kobalt/releases/current/manifest.json`. The package build records the version, firmware target, size and SHA-256 of each payload file. OTA downloads the matching GitHub release ZIP over HTTPS and verifies the manifest before installing it. Every update requires a reboot.
 
 Configure `src/hosts/kobo/update` into `build/update` with the native Qt SDK on `CMAKE_PREFIX_PATH`, build it, and run `ctest --test-dir build/update --output-on-failure`. For Kobo UI tests, build with `KOBALT_UPDATE_TEST_SERVER=ON` and `KOBALT_UPDATE_API_URL=https://sync.fixture.test:8443/ota`. Serve a channel response such as `{"source":"github"}` at `/ota/<channel>/qt5` and `/ota/<channel>/qt6`. Serve the release list at `https://sync.fixture.test:8443/ota/releases` and the matching files under `/ota/download/<tag>/`. The test device must resolve the fixture hostname and trust its HTTPS certificate.

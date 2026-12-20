@@ -530,6 +530,8 @@ private slots:
     void textSample();
     void screens_data();
     void screens();
+    void otaTrial_data();
+    void otaTrial();
     void libraryAbout_data();
     void libraryAbout();
     void pocketbookIntegration_data();

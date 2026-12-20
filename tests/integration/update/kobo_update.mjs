@@ -20,8 +20,15 @@ let noUpdates = false;
 let github = {source: 'github'};
 let payloadRequests = 0;
 let stall = false;
+let redirectTrial = false;
 const server = createServer((req, res) => {
     if (stall) return;
+    if (redirectTrial && req.url === '/ota/trial/example/trial/qt6') {
+        res.writeHead(302, { Location: 'http://127.0.0.1:1/ota/trial/other/trial/qt6' });
+        return res.end();
+    }
+    if (req.url === '/ota/trial/example/trial/qt6')
+        return res.end(JSON.stringify(noUpdates ? {source: 'none'} : nightly));
     if (/^\/ota\/(stable|beta|nightly)\/qt[56]$/.test(req.url)) {
         const policy = req.url.includes('/nightly/') ? nightly : github;
         return res.end(JSON.stringify(noUpdates ? {source: 'none'} : policy));
@@ -191,7 +198,16 @@ try {
     assert.equal(await check(6, 'v1.0-beta.9', ['--nightly']), tag + ' Kobalt-qt6.zip');
     assert.equal(await check(6, tag, ['--nightly']), 'current');
     assert.equal(await check(6, 'v1.0', ['--nightly']), 'current');
+    redirectTrial = true;
+    await assert.rejects(check(6, tag, ['--trial']), /Insecure update redirect/);
+    redirectTrial = false;
+    await assert.rejects(check(6, tag, ['--trial']), /Invalid update release details/);
     nightly.buildNumber = 100093;
+    assert.equal(await check(6, tag, ['--trial'], 100092), tag + ' Kobalt-qt6.zip');
+    assert.equal(await check(6, tag, ['--trial'], 100093), 'current');
+    noUpdates = true;
+    assert.equal(await check(6, tag, ['--trial'], 100092), 'current');
+    noUpdates = false;
     assert.equal(await check(6, tag, ['--nightly'], 100092), tag + ' Kobalt-qt6.zip');
     assert.equal(await check(6, tag, ['--nightly'], 100093), 'current');
     assert.equal(await check(6, tag, ['--nightly'], 100094), 'current');
@@ -209,8 +225,9 @@ try {
     assert.equal(await check(6, 'v1.1-nightly.9', ['--nightly']), nightly.tag + ' Kobalt-qt6.zip');
     assert.equal(await check(6, 'v1.1-beta.1', ['--nightly']), 'current');
     nightly.path = 'https://other.example/nightly.zip';
-    await assert.rejects(check(6, tag, ['--nightly']), /Invalid nightly/);
+    await assert.rejects(check(6, tag, ['--nightly']), /Invalid update download/);
     nightly = {source: 'github'};
+    await assert.rejects(check(6, tag, ['--trial']), /Invalid trial update source/);
     const releases = await mkdtemp(join(dir, 'releases-'));
     assert.equal(await check(6, 'v1.0-beta.9', [releases]), tag + ' Kobalt-qt6.zip');
     assert.equal(await readFile(join(releases, 'incoming/version'), 'utf8'), tag);

@@ -1729,7 +1729,8 @@ void Reader::prepareNewWidgets(QWidget *root)
 
 UpdateChannel Reader::savedUpdateChannel() const
 {
-    return updateChannelFromPreferences(preferences);
+    return services.integrations.otaTrial ? UpdateChannel::Trial
+                                          : updateChannelFromPreferences(preferences);
 }
 
 QString Reader::automaticUpdateDueDate() const
@@ -1773,6 +1774,7 @@ void Reader::buildSettings(QWidget *parent)
                 preferenceStore->persistApplied(qt::object({ { key, preferences.value(key) } }),
                                                 qt::object({ { key, value } }));
             });
+    settingsInputs.updateChannel.trial = services.integrations.otaTrial;
     settingsInputs.keyboard = services.integrations.keyboard;
     settingsInputs.downloadableDictionaries = services.integrations.downloadableDictionaries;
     settingsInputs.animationSupport = services.display.animationSupport();

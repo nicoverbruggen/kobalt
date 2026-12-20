@@ -56,6 +56,7 @@ private slots:
     void libraryPressKeepsBookIdentity();
     void libraryActionButtons_data();
     void libraryActionButtons();
+    void libraryTrialUpdates();
     void libraryUpdateSettings();
     void updateWindowTakesTouch();
     void updateWindowKeepsLargePrintOut();

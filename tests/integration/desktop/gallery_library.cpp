@@ -134,21 +134,26 @@ void ScreenshotTests::libraryAbout_data()
     screenshotVariants();
 }
 
-void ScreenshotTests::libraryAbout()
+void ScreenshotTests::otaTrial_data()
 {
-    QFETCH(int, preset);
-    QFETCH(bool, dark);
+    screenshotVariants();
+}
+
+static void captureAbout(int preset, bool dark, bool trial)
+{
     Fixture fixture(dark);
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
     auto *start = fixture.window.findChild<shell::StartScreen *>();
     auto *view = start->library();
     QTRY_COMPARE(view->size(), librarySize(preset));
+    view->updatePreference.trial = trial;
     view->findChild<QPushButton *>("libraryMore")->click();
     view->findChild<QPushButton *>("libraryMoreAbout")->click();
     QTRY_VERIFY(view->findChild<QWidget *>("libraryAbout")->isVisible());
     QVERIFY(!fixture.window.readerWindow());
-    const auto name = screenshotDevice(preset) + '-' + screenshotTheme(dark) + "-library-about";
+    const auto prefix = screenshotDevice(preset) + '-' + screenshotTheme(dark);
+    const auto name = prefix + (trial ? "-library-about-trial" : "-library-about");
     auto *next = view->findChild<QPushButton *>("libraryAboutNext");
     auto *counter = view->findChild<QLabel *>("libraryAboutPage");
     QVERIFY(next && counter);
@@ -161,6 +166,15 @@ void ScreenshotTests::libraryAbout()
         next->click();
         QTRY_VERIFY(counter->text() != previous);
     }
+    if (trial) {
+        auto *manage = view->findChild<QPushButton *>("manageUpdates");
+        QVERIFY(manage);
+        manage->click();
+        auto *row = view->findChild<QPushButton *>("trialChannel");
+        QTRY_VERIFY(row && row->isVisible());
+        QVERIFY(capture(fixture, prefix + "-updates-trial"));
+        return;
+    }
     view->findChild<QPushButton *>("openAcknowledgments")->click();
     auto *first = view->findChild<QPushButton *>("acknowledgment0");
     QTRY_VERIFY(first && first->isVisible() && first->updatesEnabled());
@@ -172,6 +186,21 @@ void ScreenshotTests::libraryAbout()
     QTRY_VERIFY(license && license->isVisible() && license->updatesEnabled());
     QVERIFY(capture(fixture,
                     screenshotDevice(preset) + '-' + screenshotTheme(dark) + "-library-license"));
+}
+
+void ScreenshotTests::libraryAbout()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    captureAbout(preset, dark, false);
+}
+
+// Capture the shared About and update controls with a fixed Trial channel.
+void ScreenshotTests::otaTrial()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    captureAbout(preset, dark, true);
 }
 
 void ScreenshotTests::pocketbookIntegration_data()

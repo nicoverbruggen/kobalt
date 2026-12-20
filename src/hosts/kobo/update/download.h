@@ -18,7 +18,7 @@ public:
     bool fetch(QIODevice &destination, QString &error, const Progress &progress = {});
 
 #ifdef KOBALT_OTA_FIXTURE
-    void useFixture(quint16 port);
+    void useFixture(quint16 port, bool trial = false);
     void useDeviceFixture();
 #endif
 

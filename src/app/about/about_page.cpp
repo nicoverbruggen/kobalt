@@ -120,7 +120,7 @@ QString AboutPage::versionText(Qt::TextFormat format)
 }
 
 AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates,
-                     const QStringList &providerIds)
+                     const QStringList &providerIds, bool otaTrial)
     : QWidget(parent)
 {
     setObjectName("about");
@@ -161,6 +161,17 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates,
     version->setObjectName("aboutVersion");
     version->setAlignment(Qt::AlignCenter);
     build->addWidget(version, 0, Qt::AlignHCenter);
+    if (otaTrial) {
+        auto *badge = new ui::InterfaceLabel(strings::get("about.ota_trial"), this);
+        badge->setObjectName("aboutOtaTrial");
+        badge->setAlignment(Qt::AlignCenter);
+        ui::setTreeLook(badge,
+                        ui::looks::font(metrics::about::buildNumberText, true)
+                                .filled(ui::Tone::Ink)
+                                .inked(ui::Tone::Paper)
+                                .padded(metrics::about::buildGap, metrics::about::sectionGap));
+        build->addWidget(badge, 0, Qt::AlignHCenter);
+    }
     auto *platform = new ui::InterfaceLabel(
             strings::get("about.platform").arg(QT_VERSION >> 16).arg(buildPlatform()), this);
     platform->setObjectName("aboutPlatform");

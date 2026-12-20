@@ -52,6 +52,7 @@ void ReaderLifecycleTests::automaticUpdateOnOpen_data()
     QTest::newRow("default-off") << false << true << QString() << 0;
     QTest::newRow("offline") << true << false << QString() << 0;
     QTest::newRow("already-checked") << true << true << QStringLiteral("2026-11-24") << 0;
+    QTest::newRow("trial-not-now") << true << true << QStringLiteral("2026-11-23") << 1;
     QTest::newRow("not-now") << true << true << QStringLiteral("2026-11-23") << 1;
     QTest::newRow("update-now") << true << true << QStringLiteral("2026-11-23") << 1;
     QTest::newRow("viewer-not-now") << true << true << QStringLiteral("2026-11-23") << 1;
@@ -69,6 +70,7 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
     QFETCH(QString, lastCheck);
     QFETCH(int, requests);
     const auto paths = testPaths();
+    const bool trial = QByteArray(QTest::currentDataTag()) == "trial-not-now";
     QJsonObject prefs{ { "update_channel", "nightly" },
                        { "last_automatic_update_check", lastCheck } };
     if (enabled)
@@ -101,10 +103,11 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
             ++shutdowns;
             done(connected);
         };
+        services.integrations.otaTrial = trial;
         services.integrations.checkForUpdate = [&](UpdateChannel channel, UpdateCheckMode mode,
                                                    UpdateOffer offer) {
             ++checks;
-            QCOMPARE(channel, UpdateChannel::Nightly);
+            QCOMPARE(channel, trial ? UpdateChannel::Trial : UpdateChannel::Nightly);
             QCOMPARE(mode, UpdateCheckMode::Automatic);
             pending = std::move(offer);
         };

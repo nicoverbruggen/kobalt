@@ -41,6 +41,8 @@ cmake --preset mac -DCMAKE_PREFIX_PATH="$HOME/Qt/6.11.3/macos"
 cmake --build --preset mac
 ```
 
+The Mac desktop build precompiles common Qt headers for `kobalt_app` and `kobalt_ui`. To check that a source file includes its own dependencies, pass `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` when configuring. Set it back to `OFF` to re-enable precompiled headers.
+
 The selected SDK stays in the CMake cache. Use a fresh output directory when changing SDKs, or clear cached Qt package paths with `'-UQt6*'` while selecting the new SDK. The build rejects mixed Qt component paths.
 
 `KOBALT_ACTIVITY_CALENDAR_COLORS` is a shared CMake option and defaults to `ON`. On color displays, the Activity calendar shades follow the reader's accent color. Configure with `-DKOBALT_ACTIVITY_CALENDAR_COLORS=OFF` and rebuild to use grayscale shading on every display.

@@ -86,6 +86,12 @@ kobalt_desktop_build_info("${KOBALT_ROOT}")
 kobalt_add_core_modules(Qt6)
 add_dependencies(kobalt_support kobalt-build-info)
 
+if(APPLE)
+    foreach(module IN ITEMS kobalt_app kobalt_ui)
+        target_precompile_headers(${module} PRIVATE <QWidget> <QLabel> <QPainter> <QJsonObject>)
+    endforeach()
+endif()
+
 # Desktop tests and the application use the same headless archives and SDK.
 add_library(kobalt-core INTERFACE)
 target_include_directories(kobalt-core INTERFACE "${KOBALT_ROOT}" "${source}" "${CMAKE_CURRENT_BINARY_DIR}")

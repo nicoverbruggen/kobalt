@@ -288,6 +288,16 @@ For a paragraph in one text fragment, Blaze checks the context once for a run of
 
 **Upstream:** not compared with upstream.
 
+### Check each float once per line
+
+**Summary:** A line meets a positioned float if the line reaches its top and starts before its bottom.
+
+The line includes both endpoints. A float excludes its bottom row. Blaze checks these intervals once per float because the left and right edges stay constant throughout its height. The same test applies to the overflow margins and the exclusion for a raised initial.
+
+**Code:** `crossesLine` and `getAvailableWidthAtY` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+
+**Upstream:** not compared.
+
 ### Light formatting places a plain line as one word
 
 **Summary:** during pagination, a line of plain text from one source fragment needs only one height and baseline calculation.

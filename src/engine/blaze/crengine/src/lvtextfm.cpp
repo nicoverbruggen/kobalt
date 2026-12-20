@@ -856,66 +856,35 @@ public:
     // Returns available width (for text or a new float) available at y
     // and between y and y+h
     // Also set offset_x to the x where this width is available
+    // Blaze: The line tests both endpoints. A float starts at its top and ends
+    // just before its bottom. It contributes the same edges at every row.
+    static bool crossesLine(const embedded_float_t * flt, int start_y, int h) {
+        return !flt->to_position && h >= 0 && (int)flt->height > 0
+                && flt->y <= (lInt64)start_y + h && (lInt64)flt->y + (int)flt->height > start_y;
+    }
+
     int getAvailableWidthAtY(int start_y, int h, int & offset_x) {
-        int line_extent = getLineExtent();
-        if (m_pbuffer->floatcount == 0) { // common short path when no float
-            int fl_left_max_x = 0;
-            int fl_right_min_x = line_extent;
-            if ( m_initial_letter_exclusion.active ) {
-                int y = start_y;
-                while ( y <= start_y + h ) {
-                    if ( y >= m_initial_letter_exclusion.start_y && y < m_initial_letter_exclusion.end_y ) {
-                        if ( m_initial_letter_exclusion.is_right ) {
-                            if ( m_initial_letter_exclusion.x < fl_right_min_x )
-                                fl_right_min_x = m_initial_letter_exclusion.x;
-                        }
-                        else {
-                            int right = m_initial_letter_exclusion.x + m_initial_letter_exclusion.width;
-                            if ( right > fl_left_max_x )
-                                fl_left_max_x = right;
-                        }
-                    }
-                    y += 1;
-                }
-            }
-            offset_x = fl_left_max_x;
-            return fl_right_min_x - fl_left_max_x;
+        int left = 0;
+        int right = getLineExtent();
+        for (int i = 0; i < m_pbuffer->floatcount; ++i) {
+            const embedded_float_t * flt = m_pbuffer->floats[i];
+            if (!crossesLine(flt, start_y, h))
+                continue;
+            if (flt->is_right)
+                right = std::min(right, (int)flt->x);
+            else
+                left = std::max(left, flt->x + flt->width);
         }
-        int fl_left_max_x = 0;
-        int fl_right_min_x = line_extent;
-        // We need to scan line by line from start_y to start_y+h to be sure
-        int y = start_y;
-        while (y <= start_y + h) {
-            for (int i=0; i<m_pbuffer->floatcount; i++) {
-                embedded_float_t * flt = m_pbuffer->floats[i];
-                if (flt->to_position) // ignore not yet positioned floats
-                    continue;
-                if (flt->y <= y && flt->y + (int)flt->height > y) { // this float is spanning this y
-                    if (flt->is_right) {
-                        if (flt->x < fl_right_min_x)
-                            fl_right_min_x = flt->x;
-                    }
-                    else {
-                        if (flt->x + flt->width > fl_left_max_x)
-                            fl_left_max_x = flt->x + flt->width;
-                    }
-                }
-            }
-            if ( m_initial_letter_exclusion.active && y >= m_initial_letter_exclusion.start_y && y < m_initial_letter_exclusion.end_y ) {
-                if ( m_initial_letter_exclusion.is_right ) {
-                    if ( m_initial_letter_exclusion.x < fl_right_min_x )
-                        fl_right_min_x = m_initial_letter_exclusion.x;
-                }
-                else {
-                    int right = m_initial_letter_exclusion.x + m_initial_letter_exclusion.width;
-                    if ( right > fl_left_max_x )
-                        fl_left_max_x = right;
-                }
-            }
-            y += 1;
+        const auto & initial = m_initial_letter_exclusion;
+        if (initial.active && h >= 0 && initial.start_y < initial.end_y
+                && initial.start_y <= (lInt64)start_y + h && initial.end_y > start_y) {
+            if (initial.is_right)
+                right = std::min(right, initial.x);
+            else
+                left = std::max(left, initial.x + initial.width);
         }
-        offset_x = fl_left_max_x;
-        return fl_right_min_x - fl_left_max_x;
+        offset_x = left;
+        return right - left;
     }
     // Returns next y after start_y where required_width is available
     // Also set offset_x to the x where that width is available
@@ -1266,32 +1235,20 @@ public:
             int line_extent = getLineExtent();
             int fl_right_min_x = line_extent;
             int fl_right_min_x_overflow = line_extent + m_usable_right_overflow;
-            // We need to scan pixel line by pixel line along the strut height to be sure
-            int y = m_line_advance;
-            int end_y = y + m_pbuffer->strut_height;
-            while (y <= end_y) {
-                for (int i=0; i<m_pbuffer->floatcount; i++) {
-                    embedded_float_t * flt = m_pbuffer->floats[i];
-                    if (flt->to_position) // ignore not yet positioned floats
-                        continue;
-                    if (flt->y <= y && flt->y + (int)flt->height > y) { // this float is spanning this y
-                        if (flt->is_right) {
-                            if (flt->x < fl_right_min_x)
-                                fl_right_min_x = flt->x;
-                            if (flt->x + flt->inward_margin < fl_right_min_x_overflow)
-                                fl_right_min_x_overflow = flt->x + flt->inward_margin;
-                                // (inward_margin is the left margin of a right float)
-                        }
-                        else {
-                            if (flt->x + flt->width > fl_left_max_x)
-                                fl_left_max_x = flt->x + flt->width;
-                            if (flt->x + flt->width - flt->inward_margin > fl_left_max_x_overflow)
-                                fl_left_max_x_overflow = flt->x + flt->width - flt->inward_margin;
-                                // (inward_margin is the right margin of a left float)
-                        }
-                    }
+            // Blaze: Check the strut against each positioned float.
+            for (int i = 0; i < m_pbuffer->floatcount; ++i) {
+                const embedded_float_t * flt = m_pbuffer->floats[i];
+                if (!crossesLine(flt, m_line_advance, m_pbuffer->strut_height))
+                    continue;
+                if (flt->is_right) {
+                    fl_right_min_x = std::min(fl_right_min_x, (int)flt->x);
+                    fl_right_min_x_overflow = std::min(fl_right_min_x_overflow, flt->x + flt->inward_margin);
                 }
-                y += 1;
+                else {
+                    int edge = flt->x + flt->width;
+                    fl_left_max_x = std::max(fl_left_max_x, edge);
+                    fl_left_max_x_overflow = std::max(fl_left_max_x_overflow, edge - flt->inward_margin);
+                }
             }
             usable_left_overflow  = fl_left_max_x - fl_left_max_x_overflow;
             usable_right_overflow = fl_right_min_x_overflow - fl_right_min_x;

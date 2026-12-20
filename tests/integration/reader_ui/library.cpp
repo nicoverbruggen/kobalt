@@ -358,14 +358,18 @@ void ReaderUiTests::libraryUpdateSettings()
         return updateChannelFromPreferences(settings, version);
     };
     QCOMPARE(channel("v1.0-beta.12"), UpdateChannel::Beta);
-    QCOMPARE(channel("v1.0-RC.1"), UpdateChannel::Beta);
+    QCOMPARE(channel("v1.0-RC.1"), UpdateChannel::Stable);
+    QCOMPARE(channel("v1.0-RC.1", "unknown"), UpdateChannel::Stable);
+    QCOMPARE(channel("v1.0-RC.1", "beta"), UpdateChannel::Beta);
+    QCOMPARE(channel("v1.0-RC.1", "nightly"), UpdateChannel::Nightly);
     QCOMPARE(channel("v1.0-nightly.1992"), UpdateChannel::Beta);
     QCOMPARE(channel("v1.0"), UpdateChannel::Stable);
     QCOMPARE(channel("v1.0.1", "unknown"), UpdateChannel::Stable);
     QCOMPARE(channel("v1.0", "beta"), UpdateChannel::Beta);
     QCOMPARE(channel("v1.0", "nightly"), UpdateChannel::Nightly);
-    QCOMPARE(channel("v1.0-RC.1", "stable"), UpdateChannel::Beta);
-    QCOMPARE(channel("v1.1-RC.1"), UpdateChannel::Beta);
+    QCOMPARE(channel("v1.0-RC.1", "stable"), UpdateChannel::Stable);
+    QCOMPARE(channel("v1.1-RC.1"), UpdateChannel::Stable);
+    QCOMPARE(channel("v1.1-beta.1"), UpdateChannel::Beta);
     QCOMPARE(channel("v1.1-RC.1", "stable"), UpdateChannel::Stable);
 
     library::Index index;
@@ -376,6 +380,7 @@ void ReaderUiTests::libraryUpdateSettings()
     view.updatePreference = updatePreferencesFor(
             [&] { return preferences; },
             [&](QString key, QJsonValue value) { preferences.insert(key, value); });
+    QVERIFY(!view.updatePreference.automatic());
     view.checkForUpdate = [&](UpdateChannel channel, UpdateCheckMode mode, UpdateOffer offer) {
         QCOMPARE(channel, UpdateChannel::Nightly);
         QCOMPARE(mode, UpdateCheckMode::Manual);
@@ -400,6 +405,8 @@ void ReaderUiTests::libraryUpdateSettings()
     };
     click("updateChannels");
     const bool stable = view.updatePreference.read() == UpdateChannel::Stable;
+    auto *selected = modal->findChild<QAbstractButton *>(stable ? "updateStable" : "updateBeta");
+    QVERIFY(selected && selected->isChecked());
     click(stable ? "updateStable" : "updateBeta");
     QCOMPARE(preferences.value("update_channel").toString(),
              stable ? QString("stable") : QString("beta"));

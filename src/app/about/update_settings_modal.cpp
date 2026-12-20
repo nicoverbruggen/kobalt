@@ -31,13 +31,18 @@ namespace kobalt {
 namespace metrics = ui::metrics;
 namespace chrome = ui::metrics::chrome;
 
+static bool defaultsToStable(const QString &version)
+{
+    return !version.contains('-') || version.contains(QStringLiteral("-RC."));
+}
+
 static bool stableChannelAvailable(const QString &version)
 {
     const auto numbers = version.mid(1).section('-', 0, 0).split('.');
     return numbers.value(0).toInt() > 1
             || (numbers.value(0).toInt() == 1
                 && (numbers.value(1).toInt() > 0 || numbers.value(2).toInt() > 0
-                    || !version.contains('-')));
+                    || defaultsToStable(version)));
 }
 
 UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences, const QString &version)
@@ -47,7 +52,7 @@ UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences, const
         return UpdateChannel::Nightly;
     if (value == "beta")
         return UpdateChannel::Beta;
-    if (stableChannelAvailable(version) && (value == "stable" || !version.contains('-')))
+    if (stableChannelAvailable(version) && (value == "stable" || defaultsToStable(version)))
         return UpdateChannel::Stable;
     return UpdateChannel::Beta;
 }

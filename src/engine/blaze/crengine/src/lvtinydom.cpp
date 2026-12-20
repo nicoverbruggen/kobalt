@@ -6795,7 +6795,23 @@ static bool sameStyleAttributes(ldomNode *a, ldomNode *b, bool ignoreId = false)
     return true;
 }
 
+// Blaze: a closed paragraph can also have text wrapped in spans.
+// Keep nested markup, boxes and style scopes on the ordinary path.
+static bool simpleParagraphChildren(ldomNode *node)
+{
+    const int count = node->getChildCount();
+    for (int i = 0; i < count; ++i) {
+        auto *child = node->getChildNode(i);
+        if (child->isText())
+            continue;
+        if (child->getNodeId() != el_span || child->getChildCount() != 1
+                || !child->isChildNodeText(0))
+            return false;
+    }
+    return count > 0;
+}
 #endif
+
 void ldomElementWriter::onBodyEnter()
 {
     _bodyEnterCalled = true;
@@ -6820,7 +6836,8 @@ void ldomElementWriter::onBodyEnter()
                 auto *prev = parent->getChildNode(index);
                 if (prev->getDataIndex() == _parent->_paragraphIndex
                         && prev->getNodeId() == _element->getNodeId()
-                        && prev->getChildCount() == 1 && prev->getChildNode(0)->isText()
+                        && (span ? prev->getChildCount() == 1 && prev->getChildNode(0)->isText()
+                                 : simpleParagraphChildren(prev))
                         && prev->getRendMethod() == (span ? erm_inline : erm_final)
                         && sameStyleAttributes(_element, prev, span)
                         && prev->getStyle().get() == _parent->_paragraphStyle.get()) {
@@ -21871,20 +21888,23 @@ static void updateStyleDataRecursive( ldomNode * node, LVDocViewCallback * progr
     // Blaze: The previous element child must be a plain paragraph or span in this
     // parent. Its inherited values and both CSS scopes remain in force.
     const bool span = node->getNodeId() == el_span;
-    const bool plain = (span || node->getNodeId() == el_p) && node->getChildCount() == 1
-            && node->getChildNode(0)->isText() && !node->hasAttribute(attr_style);
+    const bool paragraph = node->getNodeId() == el_p;
+    const bool leaf = (paragraph || span) && node->getChildCount() == 1 && node->isChildNodeText(0);
+    const bool plain = (leaf || (paragraph && simpleParagraphChildren(node)))
+            && !node->hasAttribute(attr_style);
+    const auto hazard = blazeStyleHazard;
+    const auto idHazard = blazeIdHazard;
     if (plain && previous && node->getNodeId() == previous->getNodeId()
             && sameStyleAttributes(node, previous, span)) {
         auto style = previous->getStyle();
         node->setStyle(style);
         node->initNodeFont(docFragmentIdx);
-        return;
+        if (leaf)
+            return;
     }
-    const auto hazard = blazeStyleHazard;
-    const auto idHazard = blazeIdHazard;
-    node->initNodeStyle(docFragmentIdx);
-    previous = plain && (!span || idHazard == blazeIdHazard) && hazard == blazeStyleHazard
-            && node->getDocument()->isDefStyleSet() ? node : nullptr;
+    else {
+        node->initNodeStyle(docFragmentIdx);
+    }
     ldomNode *lastParagraph = nullptr;
     int n = node->getChildCount();
     for ( int i=0; i<n; i++ ) {
@@ -21894,6 +21914,10 @@ static void updateStyleDataRecursive( ldomNode * node, LVDocViewCallback * progr
     }
     if ( styleSheetChanged )
         node->getDocument()->getStyleSheet()->pop();
+    // Blaze: keep a parent candidate only after resolving all its children.
+    // A selector that depends on their content still prevents reuse.
+    previous = plain && (!span || idHazard == blazeIdHazard) && hazard == blazeStyleHazard
+            && node->getDocument()->isDefStyleSet() ? node : nullptr;
 }
 
 /// init render method for the whole subtree

@@ -60,6 +60,35 @@ void checkSpanStyles()
             "An indexed ID selector failed to style the second span");
 }
 
+void checkParagraphChildren()
+{
+    auto image = [](bool separate) {
+        QByteArray body =
+                "<p><span>First</span> <span>line</span></p><p><span>Second</span></p><p></p>"
+                "<p>Third <em>word</em></p><p><span>Last</span></p>";
+        if (separate) {
+            int index = 0;
+            for (int i = 0; (i = body.indexOf("<p>", i)) >= 0; ++i)
+                body.insert(i + 2, " data-order='" + QByteArray::number(++index) + "'");
+        }
+        auto chapter = kobalt::test::publisherHtml(body);
+        chapter.replace("</head>",
+                        "<style>p{font-size:115%}p>span{font-style:italic}"
+                        "p em{font-size:160%}</style></head>");
+        const auto files = kobalt::test::epub({ { "c.xhtml", chapter } }, { "Inline styles" });
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        QString error;
+        require(model.openResources(kobalt::test::memoryResources(files),
+                                    kobalt::test::resourceSizes(files), QSize(700, 1000), {},
+                                    &error),
+                qPrintable(error));
+        return model.image(0);
+    };
+    const auto expected = image(true);
+    require(!expected.isNull() && image(false) == expected,
+            "A shared paragraph style changed the rendering of inline children");
+}
+
 void checkLegacyFontSize()
 {
     ldomDocument document;
@@ -253,6 +282,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     checkSiblingStyles();
     checkSpanStyles();
+    checkParagraphChildren();
     checkCornerRadiusDeclarations();
     checkLargeLengths();
     auto chapter = kobalt::test::publisherHtml(

@@ -43,7 +43,10 @@ bool special(ldomNode *node, lUInt16 tag, PublisherClassMatches &seen)
 bool longParagraph(ldomNode *node)
 {
     constexpr int minimum = 80;
-    const auto value = node->getText();
+    // getText stops after the first child that takes the accumulated
+    // length past the limit. A shorter result contains the full text.
+    constexpr int limit = 128;
+    const auto value = node->getText(0, limit);
     int visible = 0;
     for (int i = 0; i < value.length(); ++i) {
         const auto c = value[i];
@@ -52,6 +55,8 @@ bool longParagraph(ldomNode *node)
         if (c > ' ' && c < 127 && ++visible == minimum)
             return true;
     }
+    if (!node->isText() && value.length() > limit)
+        return text(node->getText()).trimmed().size() >= minimum;
     return text(value).trimmed().size() >= minimum;
 }
 

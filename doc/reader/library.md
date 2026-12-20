@@ -29,7 +29,7 @@ The reader checks the selected book again before closing. If it is unavailable o
 ## Library views
 
 - The Library shows books in the folders you add and books opened individually. On Kobo and Tolino, turn on [Show Kobalt Library](#kobo-and-tolino) to add a tab. On PocketBook, open Kobalt in Applications and select **Show Kobalt Library**. You can change this choice later in More > PocketBook integration. The default EPUB reader is a separate choice. Opening an EPUB from PocketBook Home or Library still opens that book directly. Closing it returns to PocketBook.
-  - On PocketBook, choose **Home** in a book opened by PocketBook, or **More > Home** in Kobalt Library. Home saves the displayed page and keeps the reader open while the task stays alive. Returning to the same unchanged book resumes that page. Choosing a different book closes the current one first. The finish prompt and synchronization on close apply to a real close. You can still close the task from the system task manager.
+  - On PocketBook, choose **Home** in a book opened by PocketBook, or **More > Home** in Kobalt Library. Home saves the displayed page and keeps the reader open while the task stays alive. Returning to the same unchanged book resumes that page. Choosing a different book closes the current one first. Home uses the KOSync close setting. Only closing the book can show the finish prompt. You can still close the task from the system task manager.
 
 - On PocketBook, the Library scans the internal books folder and supported files at the root of a mounted SD card (`/mnt/ext2`) and in its subfolders. The scanner skips hidden files, hidden folders and symbolic links. After inserting a card, choose More > Rescan books. Scanning with the card removed keeps its catalog entries.
 

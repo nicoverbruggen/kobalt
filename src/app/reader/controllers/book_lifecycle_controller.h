@@ -190,6 +190,7 @@ private:
     void releaseUsbWrites(std::function<void()> finished);
     void finishUsbSave(std::function<void()> finished);
     void releaseForUsb(std::function<void()> finished);
+    void publishBackgroundCheckpoint();
     void publishProgress(bool final);
     void postReport(QJsonObject state);
     bool localStorageSavePending() const;

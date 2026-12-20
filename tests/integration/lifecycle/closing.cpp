@@ -10,6 +10,9 @@ void ReaderLifecycleTests::kosyncFinal_data()
     QTest::addColumn<QString>("transition");
     QTest::addColumn<bool>("inFlight");
     QTest::newRow("close") << "close" << false;
+    QTest::newRow("toolbar-home") << "toolbar-home" << false;
+    QTest::newRow("physical-home") << "physical-home" << false;
+    QTest::newRow("home-disabled") << "home-disabled" << false;
     QTest::newRow("sleep") << "sleep" << false;
     QTest::newRow("close-during-opening") << "close" << true;
     QTest::newRow("sleep-during-opening") << "sleep" << true;
@@ -74,10 +77,13 @@ void ReaderLifecycleTests::kosyncFinal()
               { "key", QString(32, 'a') },
               { "device_id", "test-device" },
               { "automatic", true },
+              { "sync_on_close", transition != "home-disabled" },
               { "match_method", filename ? "filename" : "binary" } }));
     qint64 clock = 0;
+    bool hidden = false;
     ReaderFixture host(paths, testFonts, testPlaceholder);
-    host.configureServices = [&clock](ReaderHostServices &services) {
+    host.configureServices = [&clock, &hidden](ReaderHostServices &services) {
+        services.lifecycle.suspended = [&hidden] { return hidden; };
         services.lifecycle.monotonicMilliseconds = [&clock] { return clock; };
     };
     CloseHost cleanup{ host };
@@ -144,7 +150,20 @@ void ReaderLifecycleTests::kosyncFinal()
     QElapsedTimer elapsed;
     elapsed.start();
     QPointer<ReaderWindow> window = host.window();
-    if (transition == "close")
+    const bool home = transition.contains("home");
+    if (home) {
+        hidden = transition == "physical-home";
+        bool saved = false;
+        window->checkpointForBackground([&](bool ok) { saved = ok; });
+        QTRY_VERIFY(saved);
+        QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(),
+                 position);
+        if (transition == "home-disabled") {
+            QVERIFY(!window->pendingNetworkSync());
+            QCOMPARE(attempts.count(), openingAttempts);
+            return;
+        }
+    } else if (transition == "close")
         window->close();
     else
         window->sleepReader();
@@ -175,7 +194,12 @@ void ReaderLifecycleTests::kosyncFinal()
         QVERIFY(elapsed.elapsed() < 3500);
         if (transition == "close")
             QTRY_VERIFY(host.idle());
-        else if (!live) {
+        else if (home) {
+            hidden = false;
+            QVERIFY(window && window == host.window() && !window->asleep());
+            QCOMPARE(opened.count(), 1);
+            QCOMPARE(host.session()->state().value("position").toString(), position);
+        } else if (!live) {
             QVERIFY(window);
             // Delete the notice that the sleep dismissed, so the check
             // after wake finds the new one.

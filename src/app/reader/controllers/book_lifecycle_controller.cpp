@@ -110,7 +110,7 @@ void BookLifecycleController::checkpointForBackground(std::function<void(bool)> 
         // finish the same durable checkpoint as other background events.
         const bool saved = checkpoint();
         if (saved)
-            publishProgress(false);
+            publishBackgroundCheckpoint();
         done(saved);
         return;
     }
@@ -129,11 +129,22 @@ void BookLifecycleController::checkpointForBackground(std::function<void(bool)> 
                     return;
                 }
                 if (saved)
-                    publishProgress(false);
+                    publishBackgroundCheckpoint();
                 else
                     callbacks.showCheckpointError();
                 done(saved);
             });
+}
+
+void BookLifecycleController::publishBackgroundCheckpoint()
+{
+    publishProgress(false);
+    // Home ends a reading interval. Use the close schedule and deadline
+    // without waiting for the network or consuming the window's close.
+    progressSync.flushForClose([guard = QPointer<BookLifecycleController>(this)] {
+        if (guard)
+            guard->progressSync.queueSyncTime();
+    });
 }
 
 void BookLifecycleController::publishProgress(bool final)

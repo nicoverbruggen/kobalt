@@ -66,7 +66,9 @@ kobalt_add_strings("${CMAKE_CURRENT_SOURCE_DIR}/valid.strings" "${CMAKE_CURRENT_
     "${CMAKE_CURRENT_BINARY_DIR}/strings.inc")
 ]=] project_file @ONLY)
 file(WRITE "${scratch}/CMakeLists.txt" "${project_file}")
-execute_process(COMMAND "${CMAKE_COMMAND}" -S "${scratch}" -B "${scratch}/build"
+file(REMOVE_RECURSE "${scratch}/build")
+# Match the native presets. Ninja tracks edits within the same second.
+execute_process(COMMAND "${CMAKE_COMMAND}" -G Ninja -S "${scratch}" -B "${scratch}/build"
     COMMAND_ERROR_IS_FATAL ANY)
 set(table "${scratch}/build/strings.inc")
 if(NOT EXISTS "${table}")
@@ -75,10 +77,6 @@ endif()
 function(rebuild)
     execute_process(COMMAND "${CMAKE_COMMAND}" --build "${scratch}/build"
         COMMAND_ERROR_IS_FATAL ANY)
-    # The system Make on macOS compares file times in whole seconds.
-    if(EXISTS "${scratch}/build/Makefile")
-        execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 1)
-    endif()
 endfunction()
 rebuild()
 file(APPEND "${scratch}/valid.strings" "\"new.key\" = \"New copy\";\n")

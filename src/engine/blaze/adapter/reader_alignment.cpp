@@ -300,7 +300,12 @@ void markBodyAlignment(ldomDocument *document)
             const auto style = node->getStyle();
             if (!style.isNull() && style->display == css_d_none)
                 frame.boundaryBlocked = true;
-            if (plain) {
+            // A plain span or KePub wrapper cannot introduce a heading or
+            // a section. Keep inherited centering and clear supplied markers.
+            const bool wrapper = tag == el_span && publisherClasses(node).empty()
+                    && node->getAttributeValue(attr_role).empty()
+                    && node->getAttributeValue(LXML_NS_ANY, typeAttribute).empty();
+            if (plain || wrapper) {
                 if (!style.isNull() && style->text_align == css_ta_center)
                     frame.blocked = true;
                 frame.paragraphBlocked = frame.paragraphBlocked || frame.blocked;
@@ -312,7 +317,7 @@ void markBodyAlignment(ldomDocument *document)
                         || (frame.block
                             && namedSceneBreak(node, type,
                                                frame.paragraph ? paragraphNames : containerNames));
-                frame.fragment = node->isNodeName("DocFragment");
+                frame.fragment = tag == el_DocFragment;
                 if (frame.fragment)
                     opening = false;
                 // Paragraph gaps must not flatten verse, quotations, lists or notes.

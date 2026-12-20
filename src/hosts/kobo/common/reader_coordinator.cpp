@@ -771,7 +771,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     };
     // Push the hidden page before binding the book. Keeping the same parent
     // saves Qt from recomputing Nickel's style sheets for the entire reader.
-    const QPointer<QWidget> host = openReaderPage();
+    const QPointer<QWidget> host = openPage(readerPage);
     services.display.parent = host;
     // A text-size change can leave no reusable window. Build its replacement
     // in the held page so the following switch can park it again.
@@ -870,9 +870,11 @@ void ReaderCoordinator::showReader()
         QPointer<ReaderWindow> parked;
         if (retained && !lifecycle->blocked() && !NativeLifecycle::suspended() && run.reader
             && readerPage && readerPage->content() == run.reader) {
-            // A switch keeps this page in the stack. For a normal close,
-            // move the reader before Nickel deletes the page on pop.
-            const bool switching = !recentTarget.isEmpty() && readerPage->holdForSwitch();
+            // Keep Nickel's bars hidden through the drain and the next opening.
+            const bool returning = run.libraryOpening.fromLibrary && !homeNavigation.pending()
+                    && standalone::enabled();
+            const bool switching =
+                    (returning || !recentTarget.isEmpty()) && readerPage->holdForSwitch();
             auto next = switching ? nullptr : std::make_unique<NickelPage>();
             auto *host = switching ? readerPage->heldPage() : next->prepare();
             if (auto controls = run.reader->park(host)) {
@@ -934,7 +936,7 @@ void ReaderCoordinator::showReader()
                     disposeForTransition([] { });
                     return;
                 }
-                if (lifecycle->blocked() || recentTarget.isEmpty())
+                if (lifecycle->blocked() || (recentTarget.isEmpty() && !returnToLibrary))
                     releaseReaderPage();
                 if (lifecycle->blocked() && !lifecycle->storageBlocked())
                     kobalt::engineActivity().pause(true);
@@ -943,9 +945,12 @@ void ReaderCoordinator::showReader()
                     timer.start();
                     if (!recentTarget.isEmpty())
                         finishRecentOpening();
-                    else if (returnToLibrary)
+                    else if (returnToLibrary) {
                         openLibrary();
-                    else
+                        // The Library takes the page on success. A disabled tab
+                        // or a failed opening must still uncover Nickel.
+                        releaseReaderPage();
+                    } else
                         prepareReaderControls();
                 }
             });
@@ -1252,68 +1257,45 @@ bool ReaderCoordinator::loadInterfaceFonts()
     return interfaceFontsLoaded;
 }
 
-namespace {
-// Shows Kobalt's content as a page of Nickel's view stack, where the firmware
-// has the functions for it. Returns false otherwise.
-bool showAsPage(std::unique_ptr<nickel::NickelPage> &slot, QWidget *content,
-                const std::function<void()> &changed = {})
+NickelPage::Events ReaderCoordinator::pageEvents()
 {
-    if (!nickel::NickelPage::available())
-        return false;
-    QPointer<QWidget> shown = content;
-    // Nickel shows the page again when a view of its own that covered it
-    // goes, such as its sleep view at wake. The screen still shows that view,
-    // so the content returns with one clean refresh. Firmware 6 calls this
-    // before it shows the page, so paint once Nickel is done.
-    auto appeared = std::make_shared<bool>(false);
-    const auto appearing = [shown, appeared, changed] {
-        if (changed)
-            changed();
-        if (!std::exchange(*appeared, true) || !shown)
-            return;
-        platform::requestScreenCleanup(shown);
-        kobalt::qt::later(0, shown, [shown] {
-            if (shown && shown->isVisible())
-                shown->update();
-        });
-    };
-    // Nickel also removes the page itself when it clears its stack, as at a
-    // USB connect. The content then leaves the page, and Kobalt's own
-    // transition closes it.
-    auto page = std::make_unique<nickel::NickelPage>();
-    if (!page->push(content, { appearing, changed, changed }))
-        return false;
-    slot = std::move(page);
-    return true;
-}
-} // namespace
-
-QWidget *ReaderCoordinator::openReaderPage()
-{
-    if (readerPage)
-        return readerPage->heldPage();
-    if (!nickel::NickelPage::available())
-        return nullptr;
-    // The first appearance is the push itself. A switch may have replaced
-    // the reader widget since then, so look up the current content on wake.
-    auto appeared = std::make_shared<bool>(false);
+    // Nickel keeps one full-screen page across book and Library changes.
+    // Look up its current content each time a covering view goes away.
     const QPointer<ReaderCoordinator> guard(this);
-    const auto appearing = [guard, appeared] {
-        const QPointer<QWidget> shown =
-                guard && guard->readerPage ? guard->readerPage->content() : nullptr;
-        if (!std::exchange(*appeared, true) || !shown)
+    const auto changed = [guard, sleep = QPointer<HomeSleepScreen>(homeSleep.get())] {
+        if (guard && sleep && guard->battery && guard->libraryPage)
+            guard->sampleBattery(guard->battery->lastStatus());
+    };
+    auto appeared = std::make_shared<bool>(false);
+    const auto appearing = [guard, appeared, changed] {
+        changed();
+        if (!std::exchange(*appeared, true) || !guard)
             return;
+        const auto &page = guard->libraryPage ? guard->libraryPage : guard->readerPage;
+        const QPointer<QWidget> shown = page ? page->content() : nullptr;
+        if (!shown)
+            return;
+        // Firmware 6 calls this before showing the page.
         platform::requestScreenCleanup(shown);
         kobalt::qt::later(0, shown, [shown] {
             if (shown && shown->isVisible())
                 shown->update();
         });
     };
+    return { appearing, changed, changed };
+}
+
+QWidget *ReaderCoordinator::openPage(std::unique_ptr<NickelPage> &slot)
+{
+    if (slot)
+        return slot->heldPage();
+    if (!NickelPage::available())
+        return nullptr;
     auto page = preparedPage ? std::move(preparedPage) : std::make_unique<nickel::NickelPage>();
-    QWidget *host = page->open({ appearing, {}, {} });
+    QWidget *host = page->open(pageEvents());
     if (!host)
         return nullptr;
-    readerPage = std::move(page);
+    slot = std::move(page);
     return host;
 }
 
@@ -1325,7 +1307,10 @@ void ReaderCoordinator::presentReader(QWidget *reader)
         readerPage->reveal();
         return;
     }
-    if (!showAsPage(readerPage, reader))
+    auto page = std::make_unique<NickelPage>();
+    if (page->push(reader, pageEvents()))
+        readerPage = std::move(page);
+    else
         reader->showFullScreen();
 }
 
@@ -1437,11 +1422,9 @@ void ReaderCoordinator::openLibrary()
         return reader ? reader->prepareForStandby() : nullptr;
     };
     kobalt::diagnostic("standalone-library-opened");
-    const auto changed = [this, guard = QPointer<HomeSleepScreen>(homeSleep.get())] {
-        if (guard && battery && libraryPage)
-            sampleBattery(battery->lastStatus());
-    };
-    if (!showAsPage(libraryPage, library, changed)) {
+    if (readerPage && readerPage->heldPage())
+        libraryPage = std::move(readerPage);
+    if (!openPage(libraryPage) || !libraryPage->showLibrary(library)) {
         kobalt::diagnostic("standalone-library-push-failed", {},
                            kobalt::DiagnosticSeverity::Warning);
         closeLibrary();
@@ -1453,7 +1436,10 @@ void ReaderCoordinator::closeLibrary()
 {
     if (!library)
         return;
-    // Nickel shows its view under the page again, such as the Kobalt tab.
+    // On Exit or USB, the page also owns any hidden, prepared reader.
+    // When opening a book the page and those controls go to the reader.
+    if (libraryPage)
+        preparedControls.reset();
     libraryPage.reset();
     if (battery)
         sampleBattery(battery->lastStatus());

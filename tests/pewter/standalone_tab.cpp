@@ -336,6 +336,7 @@ void checkLibrary(const QString &fixtures, bool usb)
         QJsonObject preferences;
         preferences["schema"] = 1;
         preferences["rendering_mode"] = QStringLiteral("accurate");
+        preferences["show_recent_books"] = true;
         require(storage::writePreferences(paths.preferences(), preferences), "set Accurate mode");
     }
     const QString root = QDir(directory.path()).absoluteFilePath("books");
@@ -368,7 +369,7 @@ void checkLibrary(const QString &fixtures, bool usb)
         exited = true;
         page.pop();
     });
-    require(page.push(&session, {}), "push the Library over the tab panel");
+    require(page.open({}) && page.showLibrary(&session), "open the Library over the tab panel");
     auto *start = session.findChild<standalone::StartScreen *>();
     require(start && start->library(), "Standalone Library screen");
     const auto identity = [](const QString &path) { return "file://" + path; };
@@ -484,8 +485,29 @@ void checkLibrary(const QString &fixtures, bool usb)
     check(state().value("position").toString() == position
                   && state().value("percent").toInt() == savedPercent,
           "restore the first book's position and progress");
-    session.reader()->close();
-    waitFor([&] { return session.idle() && start->isVisible(); }, "return to the Library");
+    // A My Books target takes over only after the local book has drained.
+    // Refuse the action to check that the shelf can then show the error.
+    bool offered = false;
+    session.reader()->recentBooks(5, [&](const auto &books) {
+        for (const auto &book : books)
+            if (book.key == shared)
+                offered = true;
+    });
+    waitFor([&] { return offered; }, "offer the My Books title in Recent books");
+    const auto lastPage = session.grab().toImage();
+    bool requested = false;
+    session.openNativeBook = [&](const QString &id, LibraryOpening) {
+        requested = true;
+        check(id == identity(shared) && !session.reader() && !start->isVisible()
+                      && session.grab().toImage() == lastPage,
+              "the last local page stays visible until Nickel takes over");
+        return false;
+    };
+    require(session.reader()->openRecentBook(shared), "switch to the My Books title");
+    waitFor([&] { return requested && session.idle() && start->isVisible(); },
+            "return to the Library after refusal");
+    require(start->dismissModal(), "dismiss the unavailable recent book notice");
+    session.openNativeBook = {};
 
     auto *view = start->library();
     auto *more = view->findChild<QAbstractButton *>("libraryMore");

@@ -21,6 +21,7 @@
 #include <QScreen>
 #include <QFile>
 #include <QFileInfo>
+#include <QLabel>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -168,8 +169,18 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     });
     connect(&controller, &standalone::ReaderController::retiring, this, [this] {
         auto *window = controller.window();
-        if (asleep || afterClose || controller.switchingBooks() || !window || !window->isVisible())
+        if (asleep || afterClose || !window || !window->isVisible())
             return;
+        if (controller.switchingBooks()) {
+            // Closing the window would expose the shelf before the recent
+            // target is checked. Keep the last page in the stack instead.
+            auto *frame = new QLabel(stack);
+            frame->setPixmap(window->grab());
+            stack->addWidget(frame);
+            stack->setCurrentWidget(frame);
+            switchFrame = frame;
+            return;
+        }
         // The reader closes before its engine has drained. Show the Library
         // at once: a book chosen meanwhile opens once the drain ends.
         returnToLibrary();
@@ -278,6 +289,9 @@ void LibrarySession::openBook(const QString &path, const QString &position,
 
 void LibrarySession::closed()
 {
+    // A My Books opening captures this frame before it releases the Library.
+    // A refused or missing target must uncover the shelf again.
+    std::unique_ptr<QWidget> frame(std::exchange(switchFrame, nullptr));
     // The book's progress is saved once its engine has drained. The Library
     // updates the book's tile then, if it already shows.
     standalone::recordLibraryProgress(controller, store, openedKey);

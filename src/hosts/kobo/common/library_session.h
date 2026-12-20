@@ -73,6 +73,7 @@ private:
     QString root, openedKey;
     QStackedWidget *stack = nullptr;
     standalone::StartScreen *start = nullptr;
+    QWidget *switchFrame = nullptr;
     std::function<void()> afterClose;
     bool failed = false, asleep = false;
     // The Library returned when the book hid, before its engine drained.

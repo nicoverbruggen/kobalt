@@ -252,6 +252,18 @@ bool NickelPage::place(QWidget *content)
     return true;
 }
 
+bool NickelPage::showLibrary(QWidget *library)
+{
+    if (!page || !placed || content_ || !library)
+        return false;
+    library->setParent(page, Qt::Widget);
+    if (!place(library))
+        return false;
+    library->show();
+    reveal();
+    return true;
+}
+
 bool NickelPage::holdForSwitch()
 {
     if (!shown() || !placed || !content() || heldFrame)

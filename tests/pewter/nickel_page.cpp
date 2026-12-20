@@ -391,6 +391,40 @@ void switchInPlace()
     }
 }
 
+// The shelf can close for authorization and reopen without exposing the tab.
+void libraryRoundTrip()
+{
+    calls.clear();
+    auto *nickel = MainWindowController::sharedInstance();
+    auto *tab = nickel->currentView();
+    NickelPage page;
+    QPointer<QWidget> host = page.prepare();
+    QPointer<QWidget> reader = new QWidget(host);
+    reader->hide();
+    auto shelf = std::make_unique<QWidget>();
+    check(page.open({}) == host && page.showLibrary(shelf.get()), "show the first shelf");
+    check(reader->isHidden() && page.content() == shelf.get(), "the prepared reader stays hidden");
+    check(page.holdForSwitch(), "hold the shelf during authorization");
+    shelf.reset();
+    deliverDeletes();
+    check(page.heldPage() == host && nickel->currentView() == host && page.place(reader),
+          "the prepared reader takes the shelf's page after its session is gone");
+    reader->show();
+    page.reveal();
+    check(page.holdForSwitch(), "keep the reading frame during the close");
+    shelf = std::make_unique<QWidget>();
+    check(page.showLibrary(shelf.get()) && page.content() == shelf.get() && !page.heldPage()
+                  && reader->isHidden() && reader->parentWidget() == host,
+          "the new shelf replaces the frame and keeps the reader parked");
+    check(nickel->currentView() == host && calls.count("push(0)") == 1 && !calls.contains("pop"),
+          "Nickel never returns to the tab during the round trip");
+    page.pop();
+    deliverDeletes();
+    check(!host && !reader && !shelf->parentWidget() && nickel->currentView() == tab,
+          "only Exit returns to the tab and deletes the parked reader");
+    calls.clear();
+}
+
 // Content that is built inside an opened page never changes its parent.
 void openAndPlace()
 {
@@ -554,6 +588,7 @@ void runChecks(int argc, char **argv)
     prepareBeforeOpen();
     reuseOnNextPage();
     switchInPlace();
+    libraryRoundTrip();
     homeAfterReaderClose();
     pushAndPop();
     clearedByNickel();

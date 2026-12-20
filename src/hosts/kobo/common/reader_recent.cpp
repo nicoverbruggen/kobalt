@@ -92,17 +92,31 @@ void ReaderCoordinator::enableLibraryOpening()
         library->finish([this, session = library, identity, opening, storage] {
             if (!session || session != library || lifecycle->blocked())
                 return;
+            // The Store must go before Nickel authorizes the book. Keep only
+            // its last frame and the full-screen page, including any prepared
+            // reader already parented there.
+            if (libraryPage && libraryPage->holdForSwitch()) {
+                session->setParent(nullptr);
+                readerPage = std::move(libraryPage);
+            }
             connect(
                     session.data(), &QObject::destroyed, this,
                     [this, identity, opening, storage, epoch = generation] {
-                        if (epoch != generation || updating || !idle() || lifecycle->blocked()
-                            || NativeLifecycle::suspended()
-                            || NativeLifecycle::stockStorageGeneration() != storage)
+                        // A newer transition owns the page and its cleanup.
+                        if (epoch != generation)
                             return;
-                        if (recentAction)
-                            recentAction->deleteLater();
-                        if (!openRecentVolume(identity, this, recentAction, opening))
-                            openLibrary();
+                        if (!updating && idle() && !lifecycle->blocked()
+                            && !NativeLifecycle::suspended()
+                            && NativeLifecycle::stockStorageGeneration() == storage) {
+                            if (recentAction)
+                                recentAction->deleteLater();
+                            if (!openRecentVolume(identity, this, recentAction, opening))
+                                openLibrary();
+                        }
+                        // A native prompt can defer authorization. Keep the
+                        // frame only when begin() accepted the opening.
+                        if (!busy && !run.reader)
+                            releaseReaderPage();
                     },
                     Qt::QueuedConnection);
             closeLibrary();

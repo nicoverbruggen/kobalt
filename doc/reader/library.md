@@ -22,7 +22,7 @@ The Library checks files in the background, newest first, until the row is full 
 
 On Kobo, Recent books uses the grid cover from My Books when available. For a local book, Kobalt can also use its own Library cover. If no cover is available, the panel shows the title on a plain cover.
 
-When switching between Nickel books, Kobalt finishes any save prompts and keeps the previous page visible until the next book appears. The [normal loading screen delays](opening.md) apply. Cancel during loading leaves the previous book closed. Kobalt keeps its reset controls on a hidden page for the next opening when Nickel allows it. If Nickel needs to show its own authorization prompt, Kobalt releases the page.
+When you switch to a title in My Books from a local document or another My Books title, Kobalt finishes any save prompts and keeps the previous page visible until the next book appears. The [normal loading screen delays](opening.md) apply. Cancel during loading leaves the previous book closed. Kobalt keeps its reset controls on a hidden page for the next opening when Nickel allows it. If Nickel needs to show its own authorization prompt, Kobalt releases the page.
 
 The reader checks the selected book again before closing. If it is unavailable or the user cancels a save prompt, the current book stays open. After saving and closing, the host checks the selection once more. If the book disappeared during the save, Kobalt returns to the Library. On PocketBook, closing a book opened from Home returns to PocketBook.
 
@@ -106,7 +106,7 @@ Kobalt keeps your Markdown position and annotations in its profile. Empty files,
   - Tap the tab, then **Open Library**. The tab uses Nickel’s navigation and shares its status bar and controls.
   - Another tab shows that tab's page again. Nickel's own views, such as its settings, the USB screen and the sleep and power-off view, cover the panel as they cover Home.
 
-- Kobalt Library opens as a page in Nickel. Local documents open inside that page. For a book from My Books, Kobalt closes the shelf before it asks Nickel to open the book. The USB and sleep screens can cover either page. See [Nickel views and display](../nickel-views.md).
+- Kobalt Library opens as a full-screen page in Nickel. Local documents open inside that page. For a book from My Books, Kobalt closes the shelf before it asks Nickel to open the book. Kobalt keeps the same page while it opens the book and when you return to the shelf. If Nickel needs to show an authorization prompt, Kobalt releases the page. The USB and sleep screens can cover the page. See [Nickel views and display](../nickel-views.md).
   - A firmware without the functions for that page does not open the library. Firmware 4 and 6 have them.
   - Kobalt uses the screen density of the device for the Library and for the default text size in a new book. It keeps existing text size choices.
   - Each time the Library opens or rescans, Kobalt checks `.adds/kobalt/books` first. If it finds at least one readable book there or in a subfolder, it scans only that folder and its subfolders. My Words in the Library shows words from that folder. There is no setting to turn this on.

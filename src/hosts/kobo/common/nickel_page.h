@@ -69,8 +69,10 @@ public:
     // The content stays hidden until its owner shows it. Returns false for
     // content that is not a child of the page.
     bool place(QWidget *content);
-    // Keep Nickel on this page while a parked reader changes books. The
-    // page owns the hidden widget until the next place() or a stack clear.
+    // Install the shelf in a new page or in the page of a closed book.
+    bool showLibrary(QWidget *library);
+    // Keep the last frame on the page while the book or shelf closes.
+    // A parked reader can stay here until the next place() or a stack clear.
     bool holdForSwitch();
 
     // On cancellation, move the reset reader off the page Nickel will delete.

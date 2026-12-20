@@ -68,22 +68,9 @@ ReaderLifecycleController::ReaderLifecycleController(
     if (auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
         connect(app, &QGuiApplication::applicationStateChanged, this,
                 [this](Qt::ApplicationState state) {
-                    if (!canKeepStandby(state))
-                        standby = {};
+                    if (state == Qt::ApplicationSuspended || state == Qt::ApplicationHidden)
+                        discardPreparedFonts();
                 });
-}
-
-bool ReaderLifecycleController::canKeepStandby(Qt::ApplicationState state) const
-{
-    return standbyPolicy != StandbyPolicy::Disabled && state != Qt::ApplicationSuspended
-            && (state != Qt::ApplicationHidden || standbyPolicy == StandbyPolicy::WhileHidden);
-}
-
-void ReaderLifecycleController::setStandbyPolicy(StandbyPolicy policy)
-{
-    standbyPolicy = policy;
-    if (!canKeepStandby(QGuiApplication::applicationState()))
-        standby = {};
 }
 
 void ReaderLifecycleController::prepareProfile()
@@ -136,8 +123,6 @@ bool ReaderLifecycleController::resetBook(const QString &path)
     if (!idle() || path.isEmpty())
         return false;
     const auto identity = this->identity(path);
-    if (standby.identity == identity)
-        standby = {};
     // Reset progress and reading preferences, retaining this book's privacy choice.
     const auto saved = storage::readBookState(paths, identity, paths.bookState(identity));
     if (saved.status != storage::ReadStatus::Ok && saved.status != storage::ReadStatus::Missing)
@@ -166,11 +151,14 @@ void ReaderLifecycleController::prepareReaderControls(QSize pixels)
 {
     if (window_ || (phase != Phase::Idle && phase != Phase::Opening))
         return;
-    if (idle() && !standby.session && canKeepStandby(QGuiApplication::applicationState())) {
-        standby.session = std::make_unique<ReaderSession>(fonts, placeholder);
-        standby.session->prepareFonts();
-    }
     auto host = windowServices(pixels);
+    const auto state = QGuiApplication::applicationState();
+    if (idle() && !preparedFonts && state != Qt::ApplicationSuspended
+        && state != Qt::ApplicationHidden && host.hardware.brand != ReaderBrand::Kobo
+        && host.hardware.brand != ReaderBrand::Tolino) {
+        preparedFonts = std::make_unique<ReaderSession>(fonts, placeholder);
+        preparedFonts->prepareFonts();
+    }
     const auto theme = preferences();
     reader::prepareControls(preparedControls, host.display, host.hardware, host.integrations,
                             orientation.automaticAvailable(), &theme);
@@ -332,25 +320,14 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
         body.rheight() -= safe.top + safe.bottom;
     }
     const auto viewport = readerInterface().readingViewport(body, settings);
-    // Reuse still goes through inspection, the current lease and the engine's
-    // appearance and resource checks. Never infer progress from an old layout.
-    const auto mode = renderingMode::effective(renderingMode::fromPreferences(settings));
-    const bool reusable = input.source->allowDocumentCache;
-    const bool sameBook = reusable && standby.session && !standby.identity.isEmpty()
-            && standby.identity == identity && standby.mode == mode
-            && !saved.value("position").toString().isEmpty()
-            && saved.value("fingerprint").toString().toLatin1() == standby.session->sourceHash()
-            && input.source->publication.fingerprint() == standby.session->sourceHash();
     const bool reload = kept && keptPath == path;
     if (reload)
         opening = std::move(kept);
-    else if (standby.session && (standby.identity.isEmpty() || sameBook))
-        opening = std::move(standby.session);
+    else if (preparedFonts)
+        opening = std::move(preparedFonts);
     else
-        // Create the next engine before dropping the last one. Both use the
-        // controller's immutable fonts and share the worker's font manager.
         opening = std::make_unique<ReaderSession>(fonts, placeholder);
-    standby = {};
+    discardPreparedFonts();
     kept.reset();
     keptPath.clear();
     QPointer<ReaderLifecycleController> guard(this);
@@ -391,7 +368,7 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
     }
     opening->open(
             std::move(request),
-            [guard, identity, statePath, pixels, observed, previous, reusable, mode,
+            [guard, identity, statePath, pixels, observed, previous,
              thumbnail = std::move(book.thumbnail)](const OpeningResult &result) {
                 if (!guard || guard->phase != Phase::Opening)
                     return;
@@ -447,8 +424,7 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
                 emit guard->openingProgress(openingBarWindow, OpeningStage::Ready);
                 if (!guard || guard->phase != Phase::Opening || guard->window_ != window)
                     return;
-                window->finished = [guard, identity, reusable,
-                                    mode](std::unique_ptr<ReaderSession> retained) {
+                window->finished = [guard](std::unique_ptr<ReaderSession> retained) {
                     if (guard && guard->window_)
                         guard->closing = guard->window_->closingTiming();
                     // Show the host's captured frame before this close event hides
@@ -469,11 +445,6 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
                     }
                     if (!guard)
                         return;
-                    if (reusable && !identity.isEmpty() && retained
-                        && !retained->wholeBookMemoryLimited()
-                        && guard->canKeepStandby(QGuiApplication::applicationState())
-                        && guard->phase == Phase::Reading)
-                        guard->standby = { std::move(retained), identity, mode };
                     if (guard->switchingBooks()) {
                         // Another open or a shutdown can supersede this request
                         // before the close event returns.
@@ -730,11 +701,11 @@ void ReaderLifecycleController::closeForShutdown()
 
 void ReaderLifecycleController::requestClose(CloseReason reason)
 {
-    // Even an idle Library may have a worker holding the previous document.
+    // Even an idle Library may have a worker preparing fonts.
     // Complete the release barrier before reporting that storage is available.
-    const bool drain = idle() && standby.session && reason != CloseReason::Interactive;
+    const bool drain = idle() && preparedFonts && reason != CloseReason::Interactive;
     if (reason != CloseReason::Interactive || idle())
-        standby = {};
+        discardPreparedFonts();
     recentTarget.clear();
     pending = {};
     kept.reset();
@@ -765,7 +736,7 @@ void ReaderLifecycleController::retire(CloseReason reason)
         if (reason == CloseReason::Interactive) {
             finishRelease();
         } else {
-            // Shutdown can release the retained document after the first drain.
+            // A shutdown can supersede an interactive close after the first drain.
             phase = Phase::Releasing;
             release();
         }
@@ -800,7 +771,7 @@ void ReaderLifecycleController::retire(CloseReason reason)
 void ReaderLifecycleController::release()
 {
     if (phase != Phase::Closing || !window_)
-        standby = {};
+        discardPreparedFonts();
     if (lease)
         lease->cancel();
     if (auto *window = window_.data()) {

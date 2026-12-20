@@ -1114,7 +1114,8 @@ void ReaderCoordinator::preloadLastBook()
     const auto paths = environment_.paths;
     // The record, the book's saved state and the preferences are read on the
     // writer thread. The archive check reads the book's ZIP directory.
-    const bool queued = lastBook->tryPost([guard, paths, recordPath = lastBookPath()] {
+    const bool queued = lastBook->tryPost([guard, paths, requestId = ++preloadRequest,
+                                           recordPath = lastBookPath()] {
         const auto record = storage::readJson(recordPath);
         const auto identity = record.value("book").toString();
         const auto path = record.value("path").toString();
@@ -1139,8 +1140,8 @@ void ReaderCoordinator::preloadLastBook()
         const auto preferences = storage::readPreferences(paths.preferences()).object;
         kobalt::qt::invoke(
                 qApp,
-                [guard, identity, path, saved = stored.object, preferences, source] {
-                    if (guard)
+                [guard, requestId, identity, path, saved = stored.object, preferences, source] {
+                    if (guard && guard->preloadRequest == requestId)
                         guard->startPreload(identity, path, saved, preferences, *source);
                 },
                 Qt::QueuedConnection);
@@ -1232,6 +1233,8 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
 
 void ReaderCoordinator::cancelPreload()
 {
+    // A profile read can still be queued before the engine session exists.
+    ++preloadRequest;
     if (!preload.session)
         return;
     if (preload.lease)
@@ -1328,6 +1331,21 @@ void ReaderCoordinator::releaseReaderPage()
     readerPage.reset();
 }
 
+void ReaderCoordinator::openingInNickel()
+{
+    if (activeCoordinator && activeCoordinator->idle())
+        activeCoordinator->releaseIdleBook();
+}
+
+void ReaderCoordinator::releaseIdleBook()
+{
+    preparedSession.reset();
+    cancelPreload();
+    authorization->end();
+    run.session.reset();
+    run.sourceLease.reset();
+}
+
 void ReaderCoordinator::openLibrary()
 {
     if (updating || !libraryTab::enabled() || lifecycle->blocked())
@@ -1347,11 +1365,7 @@ void ReaderCoordinator::openLibrary()
     }
     // Drop any speculative or retained document before the Library can
     // change its position or reopen the same book with a different layout.
-    preparedSession.reset();
-    cancelPreload();
-    authorization->end();
-    run.session.reset();
-    run.sourceLease.reset();
+    releaseIdleBook();
     loadInterfaceFonts();
     auto services = [this] {
         auto services = servicesForReader();

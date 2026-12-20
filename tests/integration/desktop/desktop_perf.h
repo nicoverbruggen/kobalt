@@ -328,8 +328,8 @@ private:
         // Parsed books and layouts are disposable caches.
         kobalt::storage::RecordWriter scenarioWriter;
         host.forget = [&](const QString &) {
-            // A cold scenario must also release the last in-memory layout.
-            fixture.window.discardStandby();
+            // A cold scenario must also release any prepared fonts.
+            fixture.window.discardPreparedFonts();
             return kobalt::scenario::clearCaches(scenarioWriter, fixture.paths);
         };
         // The reader is drawn into the window's canvas scene, so input goes to

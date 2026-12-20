@@ -353,7 +353,7 @@ private slots:
     void liveBackgroundCheckpoints();
     void readerInspection();
     void readerReopensParsedBook();
-    void readerRetainsLastBook();
+    void readerReleasesClosedBook();
     void readerInterruptedProgress();
     void directOpeningWaitsForPaint();
     void libraryOpeningDelay();

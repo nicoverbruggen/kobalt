@@ -93,6 +93,7 @@ kobalt_handle_opener(void *mixin, const void *volume, const void *context)
         && kobalt::readerChoice(volume, alternativeEnabled(), &opening) && beginOpening
         && beginOpening(volume, context, opening))
         return;
+    kobalt::nickel::ReaderCoordinator::openingInNickel();
     nativeHandleOpener(mixin, volume, context);
 }
 

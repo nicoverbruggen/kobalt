@@ -102,6 +102,7 @@ public:
     bool begin(const RetainOpening &retainOpening, LibraryOpening opening = {});
     bool handleHomeKey(QKeyEvent *event);
     void forgetSleepScreen();
+    static void openingInNickel();
     // Opens the book that Kobalt showed last in the background, when it is
     // still a plain EPUB on the device, and keeps it as a closed book is kept.
     // Tapping it then takes the fast reopening path. Any opening, USB or
@@ -303,6 +304,8 @@ private:
     void startPreload(const QString &identity, const QString &path, QJsonObject saved,
                       const QJsonObject &preferences, const native::PublicationEndpoint &source);
     void cancelPreload();
+    void releaseIdleBook();
+    quint64 preloadRequest = 0;
 };
 
 } // namespace nickel

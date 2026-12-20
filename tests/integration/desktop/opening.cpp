@@ -249,8 +249,8 @@ void DesktopTests::readerInspection()
     }
 }
 
-// Only the last unchanged book with a valid checkpoint can reuse its layout after inspection.
-void DesktopTests::readerRetainsLastBook()
+// Returning to the shelf releases the document. Prepared fonts and saved progress survive.
+void DesktopTests::readerReleasesClosedBook()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -283,7 +283,7 @@ void DesktopTests::readerRetainsLastBook()
     const QSize size(600, 800);
     connect(&controller, &ReaderLifecycleController::opened, &controller,
             [&] { controller.window()->show(); });
-    const auto open = [&](const QString &path, bool retained) {
+    const auto open = [&](const QString &path) {
         const int checked = inspections.load(), before = hits.load();
         controller.open(path, size);
         return QTest::qWaitFor(
@@ -292,7 +292,7 @@ void DesktopTests::readerRetainsLastBook()
                                    && controller.window()->readyForPresentation();
                        },
                        10000)
-                && inspections == checked + 1 && hits == before + int(retained);
+                && inspections == checked + 1 && hits == before;
     };
     const auto leave = [&] {
         controller.window()->close();
@@ -300,7 +300,7 @@ void DesktopTests::readerRetainsLastBook()
     };
     controller.prepareReaderControls(size);
     controller.prepareReaderControls(size);
-    QVERIFY(open(copy, false));
+    QVERIFY(open(copy));
     QCOMPARE(prepared.load(), 1);
     const auto position = [&] {
         return controller.window()->automation().inspect().value("position");
@@ -310,65 +310,44 @@ void DesktopTests::readerRetainsLastBook()
     QTRY_VERIFY(controller.window()->readyForPresentation() && position() != start);
     const auto next = position();
     QVERIFY(leave());
-    QVERIFY(open(copy, true));
+    QVERIFY(open(copy));
     QCOMPARE(position(), next);
     QVERIFY(leave());
-    controller.discardStandby();
-    QVERIFY(open(copy, false));
+    controller.prepareReaderControls(size);
+    QVERIFY(open(copy));
     QCOMPARE(position(), next);
     QVERIFY(leave());
 
     // Same bytes under a different identity must not inherit the previous position.
-    QVERIFY(open(book, false));
+    QVERIFY(open(book));
     QCOMPARE(position(), start);
     QVERIFY(leave());
-    QVERIFY(open(copy, false));
+    QVERIFY(open(copy));
     QCOMPARE(position(), next);
     QVERIFY(leave());
     QVERIFY(controller.resetBook(copy));
-    QVERIFY(open(copy, false));
+    QVERIFY(open(copy));
     QCOMPARE(position(), start);
     QVERIFY(leave());
-    // Returning to a launcher is different from system suspension. Only a
-    // host that opts in can keep the document while its task is hidden.
-    const auto background = [](Qt::ApplicationState state) {
-        qApp->applicationStateChanged(state);
-        qApp->applicationStateChanged(Qt::ApplicationActive);
-    };
-    using Policy = ReaderLifecycleController::StandbyPolicy;
-    background(Qt::ApplicationHidden);
-    QVERIFY(open(copy, false));
-    QVERIFY(leave());
-    controller.setStandbyPolicy(Policy::WhileHidden);
-    background(Qt::ApplicationHidden);
-    QVERIFY(open(copy, true));
-    QVERIFY(leave());
-    background(Qt::ApplicationSuspended);
-    QVERIFY(open(copy, false));
-    QVERIFY(leave());
+    controller.prepareReaderControls(size);
     QSignalSpy closed(&controller, &ReaderLifecycleController::closed);
     controller.requestClose(ReaderLifecycleController::CloseReason::Usb);
     QTRY_COMPARE(closed.count(), 1);
     QVERIFY(controller.idle());
-    QVERIFY(open(copy, false));
+    QVERIFY(open(copy));
     QVERIFY(leave());
 
-    // A host can keep a book in memory without a disk cache.
-    controller.setStandbyPolicy(Policy::Disabled);
     controller.setDocumentCacheDirectory({});
-    QVERIFY(open(copy, false));
+    QVERIFY(open(copy));
     QVERIFY(leave());
-    controller.setStandbyPolicy(Policy::Foreground);
-    QVERIFY(open(copy, false));
-    QVERIFY(leave());
-    QVERIFY(open(copy, true));
+    QVERIFY(open(copy));
     QVERIFY(leave());
 
     // A replacement at the same path must open its own publication.
     const auto previous = controller.lastBook().value("title");
     QVERIFY(QFile::remove(copy));
     QVERIFY(writeBook(directory.path(), "copy.epub", test::lookupBook()));
-    QVERIFY(open(copy, false));
+    QVERIFY(open(copy));
     QTRY_VERIFY(controller.lastBook().value("title") != previous);
 }
 

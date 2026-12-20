@@ -138,7 +138,6 @@ public:
         });
         controller.setUserDictionaryDirectory(userDictionaries(paths.directory));
         controller.setDocumentCacheDirectory(paths.documentCache());
-        controller.setStandbyPolicy(ReaderLifecycleController::StandbyPolicy::WhileHidden);
         // The firmware can suspend while the reading page stays visible.
         controller.setReadingClock([] { return qint64(clockMs(bootClock)); });
         qApp->installEventFilter(this);
@@ -401,7 +400,6 @@ public:
         if (closing || !QDir::isAbsolutePath(path)
             || !HomeProgress::supportsFileName(QFileInfo(path).fileName()))
             return false;
-        // Avoid closing an already idle reader. That would evict the kept book.
         if (controller.idle()) {
             // A Recent switch may still be reading the next book's progress.
             releaseFrame();

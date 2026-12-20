@@ -28,6 +28,8 @@ A revoked source also discards queued illustration frames and neighbour-cache up
 
 `lifecycle.readerAsPageOfAnotherWindow` switches books in the prepared reader. It checks that the navigation bar and bookmark shortcuts survive without the previous book’s state. The second book must respond once to each menu action. Switching again after opening Chapters must release the reading page even when the reader rebuilds the panel.
 
+`desktop.readerReleasesClosedBook` checks that closing to the Library releases the book. It opens the same file again, checks that the saved page returns without a retained document hit and verifies that idle font preparation still works.
+
 `lifecycle.preloadedBookOpensWithFreshHost` prepares a book on the engine worker, retains it and checks that its original source lease has ended. It opens the retained book through a fresh publication, checks for a reuse hit with unchanged settings and a new layout after dark mode changes. Both openings register the window’s device observers. `session.reader-session` holds a background chapter read until the first session closes, and checks that the stopped read does not prevent reuse.
 
 A session discards an unfinished frame when the host revokes the source or the reader cancels it. Font and viewport changes must keep the last displayed image and finish their progress indication.

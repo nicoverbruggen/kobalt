@@ -64,8 +64,6 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
 {
     // The Library can open before the first book has set the screen density.
     ui::setDensity(currentScreenDensity());
-    // Nickel owns the retained reader and its USB and account lifecycle.
-    controller.setStandbyPolicy(ReaderLifecycleController::StandbyPolicy::Disabled);
     store.setFixedFolder({ this->root, QFileInfo(this->root).fileName() },
                          this->root + "/.adds/kobalt/books");
     if (catalogue)

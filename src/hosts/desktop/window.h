@@ -43,7 +43,7 @@ public:
 
     ReaderWindow *readerWindow() const { return controller.window(); }
 
-    void discardStandby() { controller.discardStandby(); }
+    void discardPreparedFonts() { controller.discardPreparedFonts(); }
 
     void setReadingClock(ReadingTimer::Clock clock)
     {

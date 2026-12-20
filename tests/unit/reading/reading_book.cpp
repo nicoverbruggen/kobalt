@@ -929,6 +929,10 @@ int main(int argc, char **argv)
                                    position.toString());
             require(hostReread->page() == continued->page(),
                     "A newer host passage must win over the old local finish");
+            auto unmapped = open(QSize(758, 900), reading, identity, direct, false, {}, nullptr,
+                                 "unresolvable-passage");
+            require(unmapped->nativePositionFallback() && unmapped->page() == continued->page(),
+                    "A failed host import must protect the passage and keep the local page");
             auto hostFinished = open(QSize(758, 900), reading, identity, direct, true, {}, nullptr,
                                      position.toString());
             require(hostFinished->page() == 0, "Host-finished book did not restart");

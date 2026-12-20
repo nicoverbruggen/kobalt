@@ -278,9 +278,12 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
 
 static void restoreHostPassage(const OpeningJob &job, OpeningState &state)
 {
-    if (!job.restartAtStart && !job.exactHostPassage.isEmpty()
-        && job.engine->goToPlatform(job.positions, job.exactHostPassage, nullptr))
+    if (job.restartAtStart || job.exactHostPassage.isEmpty())
+        return;
+    if (job.engine->goToPlatform(job.positions, job.exactHostPassage, nullptr))
         state.positionSource = "host-passage";
+    else
+        state.outcome.nativePositionFallback = true;
 }
 
 void openRetained(OpeningJob &job, OpeningState &state)

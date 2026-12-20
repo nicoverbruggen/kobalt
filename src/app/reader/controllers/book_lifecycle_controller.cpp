@@ -157,8 +157,11 @@ void BookLifecycleController::publishProgress(bool final)
         host.lifecycle.publishProgress = {};
     QString error;
     const auto location = session->savedNativePosition(&error);
-    publish(session->bookPage(), session->bookPages(), book->finishedHere(),
-            error.isEmpty() ? location : QString(), book->hostProgressAcknowledgement(final));
+    auto acknowledge = book->hostProgressAcknowledgement(final);
+    // An unresolved native passage must survive a fallback to a local page.
+    const auto position = acknowledge && error.isEmpty() ? location : QString();
+    publish(session->bookPage(), session->bookPages(), book->finishedHere(), position,
+            std::move(acknowledge));
 }
 
 void BookLifecycleController::prepareShutdown(std::function<void()> finished, bool allowFailedSave)

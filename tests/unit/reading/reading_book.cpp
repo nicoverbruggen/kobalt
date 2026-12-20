@@ -1591,6 +1591,35 @@ int main(int argc, char **argv)
                 "Legacy diagnostic backend wrote session history");
         qputenv("KOBALT_ANNOTATIONS_SQLITE", "1");
     }
+    enum class Save { Position, Close, Activity, Appearance };
+    for (const auto save : { Save::Position, Save::Close, Save::Activity, Save::Appearance }) {
+        auto session = open();
+        const auto hash = session->sourceHash();
+        ReadingBook book(std::move(session), paths.bookState("usb-discard"), paths, "usb-discard",
+                         hash, nullptr, {}, {});
+        QSemaphore release;
+        storage::RecordWriter blocker;
+        require(blocker.tryPost([&] { return release.tryAcquire(1, 5000); }),
+                "Cannot hold the profile worker");
+        switch (save) {
+        case Save::Position:
+            book.queueCheckpoint();
+            break;
+        case Save::Close:
+            book.checkpointForClose([](bool) { require(false, "Discarded close completed"); });
+            break;
+        case Save::Activity:
+            book.saveReadingActivity();
+            break;
+        case Save::Appearance:
+            book.rememberAppearance();
+            break;
+        }
+        require(book.savesPending(), "Expected a queued book save");
+        const bool released = book.discardQueuedWrites();
+        release.release();
+        require(released && !book.savesPending(), "USB left a discarded book save pending");
+    }
     {
         auto session = open();
         const auto hash = session->sourceHash();

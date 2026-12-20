@@ -57,6 +57,12 @@ bool ReadingBook::savesPending() const
 bool ReadingBook::Persistence::discardQueuedWrites()
 {
     source.discardSaves = true;
+    // Discarded jobs have no completion. Retire their pending state and
+    // invalidate late replies and retries. The writers still track active I/O.
+    beginCheckpoint();
+    ++activityGeneration;
+    ++appearanceGeneration;
+    activityPending = appearancePending = closeCheckpointPending = false;
     deferredCheckpointEpoch = 0;
     deferredCloses.clear();
     bool idle = !source.history || source.history->discardQueuedWrites();

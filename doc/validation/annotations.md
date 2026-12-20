@@ -28,6 +28,8 @@ On desktop, a right-click turns highlight mode on or off. Other hosts disable th
 
 CTest runs the first-paint lifecycle check in Accurate and Hybrid. Use `lifecycle.annotationFramesKeepFirstPaintComplete.hybrid` to run the Hybrid case alone. The check reopens a book with 256 off-page highlights. It repeats presentation and switches the display to grayscale, checking the saved color and the number of display capability queries. The reader-session check moves a draft without copying its saved ranges and opens an appearance preview with the reopened book's saved highlights and draft in its first frame.
 
+`lifecycle.annotationListResolvesPagesOnDemand` sends a session update before the host prepares the first page of a book with 2,000 highlights. It checks that the first page has its marks and the reader waits until the list opens to look up all the page numbers. It repeats the check after text reflow.
+
 Physical-device touch and e-ink refresh still need device validation.
 
 Custom-pin discovery requires 64-bit inode and file-offset types, including in 32-bit firmware builds. A compile-time check enforces this contract. The model check reports valid-file discovery separately from unsafe-file rejection, so an empty catalog cannot be mistaken for an accepted unsafe file.

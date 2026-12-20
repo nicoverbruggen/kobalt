@@ -1004,7 +1004,9 @@ void Reader::syncAnnotations()
         return;
     }
     annotationImageKey = imageKey;
-    if (annotationPresentationReady) {
+    // A session update can precede preparePresentation(). Let it capture
+    // the first page's marks before falling back to a lookup of every range.
+    if (!shownOnce || annotationPresentationReady) {
         return;
     }
     if (annotationFrame == tintFrame) {

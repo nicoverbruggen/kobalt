@@ -40,6 +40,10 @@ void ReaderLifecycleTests::annotationListResolvesPagesOnDemand()
     QTRY_VERIFY(host.idle());
     host.open(textBook, nativeSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+    // A session update can reach the hidden window before the host asks it
+    // to prepare the first page. It must not start a whole-book lookup.
+    QVERIFY(host.session()->updated);
+    host.session()->updated();
     done = false;
     bool prepared = false;
     host.window()->preparePresentation([&](bool ready) {

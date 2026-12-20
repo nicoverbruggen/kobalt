@@ -38,6 +38,9 @@ inline QElapsedTimer noOpeningPress()
 
 QElapsedTimer takeOpeningPress();
 
+enum class RecentReader { Kobalt, Nickel };
+bool matchesRecentBook(const void *volume, const QString &identity, RecentReader reader);
+
 // Nickel can authorize a book asynchronously. Keep the cancellation
 // destination and passage with this choice. Back uses the live preference.
 struct LibraryOpening
@@ -46,9 +49,10 @@ struct LibraryOpening
     QString passage{};
     QString fingerprint{};
     QElapsedTimer press = noOpeningPress();
+    RecentReader reader = RecentReader::Kobalt;
 };
 
-void chooseKobaltForOpening(const QString &identity, LibraryOpening opening = {});
+void chooseReaderForOpening(const QString &identity, LibraryOpening opening = {});
 bool readerChoice(const void *volume, bool preferred, LibraryOpening *opening = nullptr);
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 extern void (*nativeBookMenu)(void *, void *, const void *, QMenu *, const QString &,

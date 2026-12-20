@@ -245,6 +245,7 @@ private:
     void finishRecentOpening();
     storage::RecordWriter recentWriter{ storage::RecordWriter::Delivery::All };
     QString recentTarget;
+    RecentReader recentReader = RecentReader::Kobalt;
     QElapsedTimer recentTap;
     QPointer<QObject> recentAction;
     HomeNavigation homeNavigation;

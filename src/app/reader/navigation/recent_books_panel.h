@@ -28,6 +28,7 @@ private:
     void ensureButtons(int count);
     QPointer<QWidget> prompt;
     void confirmRemoval(const ReaderWindow::RecentBook &book);
+    void paintEvent(QPaintEvent *event) override;
     void hideEvent(QHideEvent *event) override;
     void load();
 };

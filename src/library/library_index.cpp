@@ -181,6 +181,13 @@ QString Index::removeBook(const QString &key)
     return cover;
 }
 
+const Book *Index::recentBook(const QString &key) const
+{
+    const auto &entries = recentOnly.contains(key) ? recentOnly : books;
+    const auto it = entries.constFind(key);
+    return it != entries.cend() && isRecent(*it) ? &it.value() : nullptr;
+}
+
 bool Index::isRecent(const Book &book) const
 {
     return !book.hidden && !book.key.isEmpty() && !settings.dismissedRecent.contains(book.key)
@@ -195,6 +202,9 @@ QVector<const Book *> Index::recentBooks(const QString &currentKey, int capacity
     // soon as the row is full, even on a shelf with thousands of books.
     QVector<const Book *> candidates;
     for (const auto &book : books)
+        if (book.key != currentKey && isRecent(book))
+            candidates.append(&book);
+    for (const auto &book : recentOnly)
         if (book.key != currentKey && isRecent(book))
             candidates.append(&book);
     const auto older = [](const Book *a, const Book *b) {

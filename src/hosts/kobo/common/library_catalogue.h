@@ -87,6 +87,7 @@ inline QVector<library::Scanner::HostBook> catalogueBooks(const QSqlDatabase &da
         if (protection == BookProtection::Kobo) {
             // Metadata matching only. Nickel still checks access on every open.
             const BookRequest request{ path, id, query.value(4).toString(), BookAccess::Native };
+            match.allowSystemReader = true;
             match.supported = [request] { return bookProviders().resolve(request) != nullptr; };
         }
         books.append(std::move(match));

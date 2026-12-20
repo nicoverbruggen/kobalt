@@ -73,6 +73,7 @@ public:
         QString coverPath;
         // Native provider callbacks can only inspect metadata on the UI thread.
         std::function<bool()> supported;
+        bool allowSystemReader = false;
     };
 
     using Catalogue = std::function<QVector<HostBook>(const std::atomic_bool &)>;

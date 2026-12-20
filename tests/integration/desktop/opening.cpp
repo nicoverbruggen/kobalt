@@ -402,7 +402,8 @@ void DesktopTests::readerReopensParsedBook()
     QVERIFY(directory.isValid());
     storage::Paths paths{ directory.path() };
     library::Store store(paths.directory, std::make_shared<library::LocalSource>());
-    QVERIFY(storage::updatePreferences(paths.preferences(), {}, { { "show_recent_books", true } }));
+    QVERIFY(storage::updatePreferences(paths.preferences(), {},
+                                       { { "show_recent_books", false } }));
     // Hybrid saves only the whole book, once a page turn has shown it.
     renderingMode::setOverride(2);
     const int quiet = renderingMode::buildQuietMilliseconds();

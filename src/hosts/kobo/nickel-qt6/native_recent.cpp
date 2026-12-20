@@ -43,16 +43,15 @@ const RecentApi &api()
     return instance;
 }
 
-bool withRecentVolume(const QString &identity, const std::function<void(const Volume &)> &use)
+bool withRecentVolume(const QString &identity, RecentReader reader,
+                      const std::function<void(const Volume &)> &use)
 {
     const auto &native = api();
     const auto *device = recentOpeningAvailable() ? native.device() : nullptr;
     if (!device || identity.isEmpty())
         return false;
     const auto volume = native.get(identity, native.dbName(device));
-    QString found;
-    if (readerBookCandidateRoute(&volume, &found) != ReaderBookRoute::Direct || found != identity
-        || !native.canRead(volume))
+    if (!matchesRecentBook(&volume, identity, reader) || !native.canRead(volume))
         return false;
     if (use)
         use(volume);
@@ -65,22 +64,22 @@ bool recentOpeningAvailable()
     return api().available();
 }
 
-bool canOpenRecentVolume(const QString &identity)
+bool canOpenRecentVolume(const QString &identity, RecentReader reader)
 {
-    return withRecentVolume(identity, {});
+    return withRecentVolume(identity, reader, {});
 }
 
 bool openRecentVolume(const QString &identity, QObject *parent, QPointer<QObject> &action,
                       LibraryOpening opening)
 {
     bool dispatched = false;
-    withRecentVolume(identity, [&](const Volume &volume) {
+    withRecentVolume(identity, opening.reader, [&](const Volume &volume) {
         auto *storage = ::operator new(RecentApi::bytes, std::nothrow);
         if (!storage)
             return;
         api().construct(storage, parent, volume);
         action = static_cast<QObject *>(storage);
-        chooseKobaltForOpening(identity, opening);
+        chooseReaderForOpening(identity, opening);
         dispatched = true;
         api().select(action);
     });

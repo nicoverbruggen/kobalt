@@ -289,6 +289,8 @@ void checkFixedLibrary(const QTemporaryDir &root)
             shared.coverPath = cover;
             provider.book.key = providerKey;
             provider.book.nativeId = "provider-id";
+            provider.book.opened = enabled ? 0 : lastRead;
+            provider.allowSystemReader = true;
             provider.supported = [&] { return enabled; };
             return QVector<Scanner::HostBook>{ shared, provider };
         });
@@ -333,8 +335,21 @@ void checkFixedLibrary(const QTemporaryDir &root)
         scan(store);
         require(store.index().visibleCount() == 1 && !store.index().books.contains(providerKey),
                 "Disabling a provider left an unavailable book on the shelf");
+        const auto *locked = store.index().recentBook(providerKey);
+        require(locked && locked->nativeId == "provider-id",
+                "A downloaded purchase must still be available through the system reader");
+        store.removeFromRecent(providerKey);
+        scan(store);
+        require(!store.index().recentBook(providerKey),
+                "A scan restored a dismissed purchase without a new opening");
+        ++lastRead;
+        scan(store);
+        require(store.index().recentBook(providerKey) && !store.index().books.contains(providerKey),
+                "Reopening a purchase restores only its Recent books entry");
         store.setHostCatalogue({});
         scan(store);
+        require(!store.index().recentBook(providerKey),
+                "A retired host catalogue left a stale system-reader choice");
         require(store.coverPath(shared.cover).isEmpty(),
                 "A retired catalogue thumbnail must not resolve in Kobalt's cover cache");
         require(store.index().books.value(outside).nativeId.isEmpty()

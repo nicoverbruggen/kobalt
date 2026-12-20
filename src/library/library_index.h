@@ -106,6 +106,10 @@ public:
     QStringList removeFolder(const QString &key, QStringList *removedBooks = nullptr);
     // Removes one book. Returns its cover file name, if any.
     QString removeBook(const QString &key);
+    // Transient host entries that can only open in the system reader.
+    // Keep them out of the shelf, local scanner and persisted catalogue.
+    QMap<QString, Book> recentOnly;
+    const Book *recentBook(const QString &key) const;
     int visibleCount() const;
     bool isRecent(const Book &book) const;
     QVector<const Book *> recentBooks(const QString &currentKey, int capacity,

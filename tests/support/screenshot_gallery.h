@@ -303,6 +303,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "menu-minimal", "Minimal reading menu" },
         { "recent-books", "Recent books button" },
         { "recent-books-open", "Recent books" },
+        { "recent-books-partial", "Recent books with one title" },
+        { "recent-books-empty", "Recent books without previous titles" },
         { "recent-books-remove", "Remove from Recent books" },
         { "layout", "Page layout" },
         { "margin-preview-horizontal", "Horizontal margin preview" },

@@ -321,7 +321,9 @@ void checkCatalogueOpening(kobalt::nickel::LibrarySession &session,
     session.openNativeBook = {};
 }
 
-void checkLibrary(const QString &fixtures, bool usb, bool disableInReader = false)
+enum class DisableLibrary { No, BeforeShared, BeforePurchase };
+
+void checkLibrary(const QString &fixtures, bool usb, DisableLibrary disable = DisableLibrary::No)
 {
     using namespace kobalt;
     QTemporaryDir directory;
@@ -336,7 +338,6 @@ void checkLibrary(const QString &fixtures, bool usb, bool disableInReader = fals
         QJsonObject preferences;
         preferences["schema"] = 1;
         preferences["rendering_mode"] = QStringLiteral("accurate");
-        preferences["show_recent_books"] = true;
         require(storage::writePreferences(paths.preferences(), preferences), "set Accurate mode");
     }
     const QString root = QDir(directory.path()).absoluteFilePath("books");
@@ -350,7 +351,9 @@ void checkLibrary(const QString &fixtures, bool usb, bool disableInReader = fals
     const auto converted = root + "/converted.TXT.EPUB";
     require(QFile::copy(first, shared) && QFile::copy(first, converted),
             "copy a shared EPUB and a Nickel text conversion");
-    const auto catalogue = [root, shared](const std::atomic_bool &) {
+    const auto locked = root + "/purchased-book";
+    require(QFile::copy(first, locked), "copy the downloaded purchase fixture");
+    const auto catalogue = [root, shared, locked](const std::atomic_bool &) {
         library::Scanner::HostBook entry;
         entry.book.key = shared;
         entry.book.folder = root;
@@ -358,7 +361,13 @@ void checkLibrary(const QString &fixtures, bool usb, bool disableInReader = fals
         entry.book.nativeId = "file://" + shared;
         entry.book.opened = 1;
         entry.book.percent = 43;
-        return QVector<library::Scanner::HostBook>{ entry };
+        auto purchase = entry;
+        purchase.book.key = locked;
+        purchase.book.nativeId = "store-id";
+        purchase.book.name = "Purchased book";
+        purchase.supported = [] { return false; };
+        purchase.allowSystemReader = true;
+        return QVector<library::Scanner::HostBook>{ entry, purchase };
     };
     bool libraryEnabled = true;
     const auto services = [&] {
@@ -416,31 +425,50 @@ void checkLibrary(const QString &fixtures, bool usb, bool disableInReader = fals
                 && session.reader()->readyForPresentation()
                 && !session.reader()->automation().busy();
     };
+    bool authorized = false;
+    session.canOpenLockedBook = [&](const QString &id) {
+        require(id == "store-id", "check the exact purchase before closing");
+        return authorized;
+    };
     start->library()->openBook(first);
     waitFor([&] { return reading(first); }, "present the first book");
     const auto offerShared = [&] {
-        bool offered = false;
+        bool offered = false, purchase = false;
         session.reader()->recentBooks(5, [&](const auto &books) {
-            for (const auto &book : books)
-                if (book.key == shared)
+            for (const auto &book : books) {
+                if (book.key == shared && !book.opensInNickel)
                     offered = true;
+                if (book.key == locked && book.opensInNickel)
+                    purchase = true;
+            }
         });
-        waitFor([&] { return offered; }, "offer the My Books title in Recent books");
+        waitFor([&] { return offered && purchase; }, "only the protected title has a lock");
     };
-    if (disableInReader) {
+    if (disable != DisableLibrary::No) {
         libraryEnabled = false;
         bool shelfShown = false;
         QObject::connect(session.reader(), &QObject::destroyed, &session,
                          [&] { shelfShown = start->isVisible(); });
         offerShared();
+        const bool purchase = disable == DisableLibrary::BeforePurchase;
         bool refused = false;
+        session.reader()->recentBookUnavailable = [&] { refused = true; };
+        require(session.reader()->openRecentBook(locked), "select the unavailable purchase");
+        waitFor([&] { return refused && reading(first); }, "keep reading after a failed check");
+        authorized = true;
+        refused = false;
+        offerShared();
         session.openNativeBook = [&](const QString &id, LibraryOpening opening) {
             refused = true;
-            check(id == identity(shared) && !opening.fromLibrary && !start->isVisible(),
+            check(id == (purchase ? QStringLiteral("store-id") : identity(shared))
+                          && opening.reader
+                                  == (purchase ? RecentReader::Nickel : RecentReader::Kobalt)
+                          && !opening.fromLibrary && !start->isVisible(),
                   "the disabled Library stays hidden during a switch");
             return false;
         };
-        require(session.reader()->openRecentBook(shared), "switch after disabling the Library");
+        require(session.reader()->openRecentBook(purchase ? locked : shared),
+                "switch after disabling the Library");
         waitFor([&] { return exited && refused; }, "exit after a refused My Books switch");
         check(!shelfShown && session.idle() && !page.content()
                       && MainWindowController::sharedInstance()->currentView() == panel,
@@ -641,7 +669,8 @@ int main(int argc, char **argv)
     const auto openLibrary = [&] {
         ++libraryOpens;
         if (libraryOpens == 1)
-            checkLibrary(QString::fromLocal8Bit(argv[1]), false, true);
+            for (auto mode : { DisableLibrary::BeforeShared, DisableLibrary::BeforePurchase })
+                checkLibrary(QString::fromLocal8Bit(argv[1]), false, mode);
         checkLibrary(QString::fromLocal8Bit(argv[1]), libraryOpens == 2);
     };
     kobalt::libraryTab::watchNavigation(false, openLibrary);

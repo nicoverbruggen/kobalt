@@ -259,9 +259,11 @@ static void checkRecentVolumes(QSqlDatabase database, const QString &directory)
                     && native.first().nativeRequest.access == kobalt::BookAccess::Native
                     && native.last().nativeRequest.identity.isEmpty(),
             "Only native candidates need matching on the GUI thread");
-    const auto refill = recentVolumes(database, ids[8], dismissed, 2, {}, true, { ids[3] });
-    require(refill.size() == 2 && refill.first().id == ids[2] && refill.last().id == ids[1],
-            "A provider refusal must leave room for the next readable book");
+    require(!kobalt::BookProviders::builtIn().resolve(native.first().nativeRequest),
+            "The public reader must send a Kobo-protected book to Nickel");
+    const auto selected = recentVolumes(database, ids[8], dismissed, 1, ids[3], true);
+    require(selected.size() == 1 && selected.first().nativeRequest.identity == ids[3],
+            "A locked recent book remains eligible for a Nickel handoff");
     for (int i : { 3, 4, 5 })
         require(recentVolumes(database, ids[8], dismissed, 1, ids[i]).isEmpty()
                         && !dismissed.contains(ids[i]),
@@ -273,15 +275,14 @@ static void checkRecentVolumes(QSqlDatabase database, const QString &directory)
     const auto refused = ids[5].mid(7);
     kobalt::rememberNativeBook(ids[5], refused, false);
     const auto routes = kobalt::rememberedBooks();
-    const auto retry = recentVolumes(database, ids[8], dismissed, 1, {}, false, {}, routes);
+    const auto retry = recentVolumes(database, ids[8], dismissed, 1, {}, false, routes);
     require(retry.size() == 1 && retry.first().id == ids[4],
             "A known opening failure must leave room for an older book");
     QFile replacement(refused);
     require(replacement.open(QIODevice::WriteOnly) && replacement.write("new") == 3,
             "Replace a previously refused file");
     replacement.close();
-    require(recentVolumes(database, ids[8], dismissed, 1, {}, false, {}, routes).first().id
-                    == ids[5],
+    require(recentVolumes(database, ids[8], dismissed, 1, {}, false, routes).first().id == ids[5],
             "A replacement should be offered again");
     const auto choices = recentVolumes(database, ids[8], dismissed, 5);
     require(choices.size() == 5 && choices.first().title == "5" && choices.last().id == ids[1]
@@ -415,7 +416,14 @@ int main(int argc, char **argv)
         identity = "file://" + path;
         fields["MimeType"] = "application/epub+zip";
     }
-    kobalt::chooseKobaltForOpening(identity);
+    kobalt::LibraryOpening locked;
+    locked.reader = kobalt::RecentReader::Nickel;
+    kobalt::chooseReaderForOpening(identity, locked);
+    require(!kobalt::readerChoice(&fields, true) && kobalt::readerChoice(&fields, true),
+            "A locked book overrides the Kobalt default for one opening only");
+    kobalt::chooseReaderForOpening(identity + ".other", locked);
+    require(kobalt::readerChoice(&fields, true), "Do not divert a different book to Nickel");
+    kobalt::chooseReaderForOpening(identity);
     require(kobalt::readerChoice(&fields, false) && !kobalt::readerChoice(&fields, false),
             "Switching requests Kobalt for one native opening only");
     const kobalt::LibraryOpening passage{ true, "chapter", "edition" };
@@ -423,6 +431,16 @@ int main(int argc, char **argv)
     QWidget tile;
     QMouseEvent press(QEvent::MouseButtonPress, QPointF(), QPointF(), Qt::LeftButton,
                       Qt::LeftButton, Qt::NoModifier);
+    QWidget prompt;
+    prompt.setWindowModality(Qt::ApplicationModal);
+    prompt.show();
+    kobalt::chooseReaderForOpening(identity, locked);
+    QApplication::sendEvent(&prompt, &press);
+    prompt.hide();
+    require(!kobalt::readerChoice(&fields, true), "Nickel confirmation keeps the locked choice");
+    kobalt::chooseReaderForOpening(identity, locked);
+    QApplication::sendEvent(&tile, &press);
+    require(kobalt::readerChoice(&fields, true), "A new tap abandons an unconsumed choice");
     press.setTimestamp(42);
     QApplication::sendEvent(&tile, &press);
     QElapsedTimer highlight;
@@ -445,10 +463,10 @@ int main(int argc, char **argv)
     recent.press = kobalt::takeOpeningPress();
     require(recent.press.isValid() && !kobalt::takeOpeningPress().isValid(),
             "a recent switch consumes the press before the save");
-    kobalt::chooseKobaltForOpening(identity, recent);
+    kobalt::chooseReaderForOpening(identity, recent);
     require(kobalt::readerChoice(&fields, false, &selected) && selected.press == recent.press,
             "a recent switch includes the previous book's save time");
-    kobalt::chooseKobaltForOpening(identity, passage);
+    kobalt::chooseReaderForOpening(identity, passage);
     require(kobalt::readerChoice(&fields, false, &selected) && selected.fromLibrary
                     && selected.passage == passage.passage
                     && selected.fingerprint == passage.fingerprint,
@@ -456,7 +474,7 @@ int main(int argc, char **argv)
     require(kobalt::readerChoice(&fields, true, &selected) && !selected.fromLibrary
                     && selected.passage.isEmpty(),
             "A later opening from My Books must not return to the Library");
-    kobalt::chooseKobaltForOpening(identity + ".other", passage);
+    kobalt::chooseReaderForOpening(identity + ".other", passage);
     require(!kobalt::readerChoice(&fields, false, &selected) && !selected.fromLibrary
                     && selected.passage.isEmpty(),
             "A different book cannot inherit the requested passage");
@@ -551,6 +569,12 @@ int main(int argc, char **argv)
         require(metadata() == Protection::Kobo, "key presence is sufficient without reading keys");
         require(kobalt::readerBookRoute(&fields) == kobalt::ReaderBookRoute::Protected,
                 "keys keep OSS books native");
+        require(kobalt::matchesRecentBook(&fields, identity, kobalt::RecentReader::Nickel),
+                "A purchase without a provider can open in Nickel");
+        fields["AdobeLocation"] = "protected";
+        require(!kobalt::matchesRecentBook(&fields, identity, kobalt::RecentReader::Nickel),
+                "A different protection type cannot reuse a purchase selection");
+        fields.remove("AdobeLocation");
         bool ready = true;
         int matches = 0;
         kobalt::BookProviders providers;

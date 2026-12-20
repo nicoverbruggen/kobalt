@@ -18,32 +18,36 @@ namespace kobalt::nickel {
 namespace {
 using Books = QVector<ReaderWindow::RecentBook>;
 
+struct Offer
+{
+    QString stamp;
+    RecentReader reader = RecentReader::Kobalt;
+};
+
 struct Result
 {
     Books books;
-    QVector<BookRequest> nativeRequests;
-    QHash<QString, QString> offered;
+    QHash<QString, BookRequest> nativeRequests;
+    QHash<QString, Offer> offered;
 };
 
 struct Drawer
 {
     quint64 request = 0;
     bool checking = false;
-    QSet<QString> skipped;
     ReaderWindow::RecentBooksReady waiting;
     std::shared_ptr<const Result> cached;
     quint64 revision = 0;
     int capacity = 0;
     QElapsedTimer age;
-    QHash<QString, QString> offered;
+    QHash<QString, Offer> offered;
 };
 
 // Run only on the profile writer. Reads of Nickel's database use a separate
 // read-only connection and finish before any Kobalt state is written.
 bool loadBooks(const QString &directory, const QString &current, const QString &target,
                const QString &remove, const QString &stamp, int capacity, Result &result,
-               bool allowNative = false, const QSet<QString> &skipped = {},
-               const RememberedBooks &remembered = {})
+               bool allowNative = false, const RememberedBooks &remembered = {})
 {
     const auto name = QStringLiteral("nickel-recent-books");
     constexpr int limit = 256 * 1024;
@@ -59,16 +63,16 @@ bool loadBooks(const QString &directory, const QString &current, const QString &
         dismissed.insert(remove, stamp);
     } else {
         const auto volumes = recentVolumes(NickelDatabase().connection(), current, dismissed,
-                                           capacity, target, allowNative, skipped, remembered);
+                                           capacity, target, allowNative, remembered);
         for (const auto &volume : volumes) {
             if (!volume.nativeRequest.identity.isEmpty())
-                result.nativeRequests.append(volume.nativeRequest);
+                result.nativeRequests.insert(volume.id, volume.nativeRequest);
             QImage cover;
             if (target.isEmpty() && !volume.cover.isEmpty()
                 && QFileInfo(volume.cover).size() <= 128 * 1024)
                 cover = library::readShelfCover(volume.cover);
             result.books.append({ volume.id, volume.title, cover });
-            result.offered.insert(volume.id, volume.stamp);
+            result.offered.insert(volume.id, Offer{ volume.stamp });
         }
     }
     if (dismissed == before)
@@ -81,11 +85,14 @@ bool loadBooks(const QString &directory, const QString &current, const QString &
 
 void ReaderCoordinator::enableLibraryOpening()
 {
+    library->canOpenLockedBook = [](const QString &id) {
+        return canOpenRecentVolume(id, RecentReader::Nickel);
+    };
     library->openNativeBook = [this](const QString &identity, LibraryOpening opening) {
         const auto storage = NativeLifecycle::stockStorageGeneration();
         if (!storage || !library || updating || busy || lifecycle->blocked() || lifecycle->draining
             || NativeLifecycle::suspended() || !available() || !bindings_.enabled()
-            || !canOpenRecentVolume(identity))
+            || !canOpenRecentVolume(identity, opening.reader))
             return false;
         // A book chosen while the previous reader drains must wait for that
         // reader and the Library scanner to release the profile. Recheck the
@@ -111,6 +118,8 @@ void ReaderCoordinator::enableLibraryOpening()
                             && NativeLifecycle::stockStorageGeneration() == storage) {
                             if (recentAction)
                                 recentAction->deleteLater();
+                            if (opening.reader == RecentReader::Nickel)
+                                releaseReaderPage();
                             if (!openRecentVolume(identity, this, recentAction, opening))
                                 openLibrary();
                         }
@@ -155,7 +164,7 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
         if (!active() || drawer->checking || !drawer->offered.contains(id))
             return;
         drawer->cached.reset();
-        const auto stamp = drawer->offered.take(id);
+        const auto stamp = drawer->offered.take(id).stamp;
         guard->recentWriter.post(
                 [=] {
                     Result unused;
@@ -187,15 +196,13 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
         }
         const auto request = ++drawer->request;
         const auto result = std::make_shared<Result>();
-        const bool allowNative =
-                readerBrand() == ReaderBrand::Kobo && bookProviders().hasNativeProvider();
+        const bool allowNative = readerBrand() == ReaderBrand::Kobo;
         const auto remembered = rememberedBooks();
-        const auto skipped = std::exchange(drawer->skipped, {});
         guard->recentWriter.post(
                 [=] {
                     return NativeLifecycle::stockStorageGeneration() == storage
                             && loadBooks(directory, current, target, {}, {}, capacity, *result,
-                                         allowNative, skipped, remembered);
+                                         allowNative, remembered);
                 },
                 [=](bool ok) {
                     qt::invoke(
@@ -208,16 +215,15 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
                                 if (!active())
                                     return;
                                 if (target.isEmpty()) {
-                                    // Provider callbacks belong to the GUI thread. If a provider
-                                    // declines a candidate, refill its slot on the worker.
-                                    auto rejected = skipped;
-                                    for (const auto &book : result->nativeRequests)
-                                        if (!bookProviders().resolve(book))
-                                            rejected.insert(book.identity);
-                                    if (rejected.size() > skipped.size()) {
-                                        drawer->skipped = std::move(rejected);
-                                        reader->recentBooks(capacity, std::move(reply));
-                                        return;
+                                    // Match providers on the GUI thread. Nickel alone authorizes
+                                    // a protected title when the reader actually opens it.
+                                    for (auto &book : result->books) {
+                                        const auto it = result->nativeRequests.constFind(book.key);
+                                        if (it != result->nativeRequests.cend()
+                                            && !bookProviders().resolve(it.value())) {
+                                            book.opensInNickel = true;
+                                            result->offered[book.key].reader = RecentReader::Nickel;
+                                        }
                                     }
                                     if (ok && !result->books.isEmpty()
                                         && revision == progress->recentBooksRevision()) {
@@ -228,8 +234,9 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
                                     reply(result->books);
                                     return;
                                 }
+                                const auto destination = drawer->offered.value(target).reader;
                                 if (!ok || !result->offered.contains(target)
-                                    || !canOpenRecentVolume(target)) {
+                                    || !canOpenRecentVolume(target, destination)) {
                                     drawer->cached.reset();
                                     if (reader->recentBookUnavailable)
                                         reader->recentBookUnavailable();
@@ -237,6 +244,7 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
                                 }
                                 // The normal close owns progress, sync and any save prompt.
                                 guard->recentTarget = target;
+                                guard->recentReader = destination;
                                 reader->close();
                             },
                             Qt::QueuedConnection);
@@ -284,6 +292,10 @@ void ReaderCoordinator::finishRecentOpening()
     // The old reader has closed. Cancel now uses its Back destination.
     LibraryOpening next{ libraryTab::requested() };
     next.press = recentTap;
+    next.reader = recentReader;
+    // Give Nickel its page back before it presents a prompt or its own reader.
+    if (recentReader == RecentReader::Nickel)
+        releaseReaderPage();
     if (!openRecentVolume(target, this, recentAction, next) && next.fromLibrary)
         openLibrary();
     // A native prompt can defer or refuse authorization. Release the old

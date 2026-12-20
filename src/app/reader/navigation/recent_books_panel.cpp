@@ -2,6 +2,7 @@
 #include "app/library/book_pages.h"
 #include "support/reading_density.h"
 #include "support/strings.h"
+#include "ui/controls/icons.h"
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/text.h"
 #include "ui/style/fonts.h"
@@ -116,6 +117,17 @@ protected:
             entry.title = book.title;
             library::BookPages::paintPlainCover(painter, cover, entry, ink, paper);
         }
+        if (book.opensInNickel) {
+            const int size = qMin(ui::px(48), cover.width() / 2);
+            const int inset = size / 8;
+            // Keep the title and the plain cover's outline clear.
+            const QRect badge(cover.left() + inset, cover.bottom() + 1 - inset - size, size, size);
+            painter.fillRect(badge, paper);
+            painter.setPen(QPen(ink, ui::metrics::control::border));
+            painter.drawRect(badge.adjusted(0, 0, -1, -1));
+            ui::paintOpeningIcon(painter, ui::ControlIcon::Lock,
+                                 badge.adjusted(inset, inset, -inset, -inset), ink);
+        }
         painter.setPen(ink);
         painter.setFont(ui::brandFontForText(titleSize(parentWidget()->width()), book.title));
         ui::drawWrappedInterfaceText(painter, caption, book.title, Qt::AlignLeft | Qt::AlignTop,
@@ -129,6 +141,7 @@ RecentBooksPanel::RecentBooksPanel(ReaderWindow *parent)
     setObjectName("recentBooksPanel");
     setEdgeWidth(chrome::heavyRule);
     message = new ui::InterfaceLabel(this);
+    message->setObjectName("recentBooksMessage");
     message->setAlignment(Qt::AlignCenter);
     ui::setTreeLook(message, ui::looks::font(chrome::labelText));
 }
@@ -193,6 +206,22 @@ void RecentBooksPanel::cancelRemoval()
     }
 }
 
+void RecentBooksPanel::paintEvent(QPaintEvent *event)
+{
+    Panel::paintEvent(event);
+    if (!message->isHidden() || !columns || buttons.front()->isHidden())
+        return;
+    // Unused slots are decoration only. Keep them out of hit testing and focus order.
+    QPainter painter(this);
+    painter.setPen(QPen(palette().color(QPalette::Mid), ui::metrics::control::border, Qt::DotLine,
+                        Qt::FlatCap));
+    for (int i = 0; i < columns; ++i) {
+        const auto *button = buttons[i];
+        if (button->isHidden())
+            painter.drawRect(button->cover.translated(button->pos()).adjusted(0, 0, -1, -1));
+    }
+}
+
 void RecentBooksPanel::hideEvent(QHideEvent *event)
 {
     cancelRemoval();
@@ -232,6 +261,9 @@ void RecentBooksPanel::load()
             button->book = choices[i];
             button->setEnabled(true);
             button->setAccessibleName(button->book.title);
+            button->setAccessibleDescription(button->book.opensInNickel
+                                                     ? strings::get("native_ui.read_with_nickel")
+                                                     : QString());
             button->show();
             button->update();
         }

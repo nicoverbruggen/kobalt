@@ -132,7 +132,7 @@ void Navigation::resetZenToolbar()
 
 void Navigation::placeZenToolbar(QSize size, const NavigationState &state)
 {
-    // The back arrow, reading stats and Settings in a centered group, below a
+    // The back arrow, books, reading stats and Settings form a group below a
     // status line with the Zen mark, the clock and a low battery. The other
     // actions are tabs in the bottom group, or hidden. Like the bottom group,
     // it keeps the usual inset from the screen edges.

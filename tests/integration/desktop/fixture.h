@@ -471,10 +471,6 @@ struct Fixture
         prepared = directory.isValid()
                 && storage::writeJson(paths.preferences(),
                                       { { "dark_mode", dark }, { "highlight_help_seen", true } });
-        if (recentBooks)
-            prepared = prepared
-                    && storage::updatePreferences(paths.preferences(), {},
-                                                  { { "show_recent_books", true } });
         if (variableFont)
             prepared = prepared && QDir().mkpath(directory.path() + "/fonts")
                     && QFile::copy(QStringLiteral(KOBALT_TEST_VARIABLE_FONT),

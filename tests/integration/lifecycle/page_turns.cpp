@@ -2,7 +2,6 @@
 #include "app/reader/navigation/menu_progress_strip.h"
 #include "app/reader/navigation/zen_stats_panel.h"
 #include "platform/api/reader_refresh.h"
-#include "settings/page_navigation.h"
 #include "suite.h"
 #include "fixture.h"
 
@@ -366,9 +365,6 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
         services.display.parent = nextPage;
         services.display.preparedControls = parkedControls;
     };
-    auto preferences = storage::readJson(testPaths().preferences());
-    preferences[pageNavigation::recentBooksKey] = true;
-    QVERIFY(storage::writeJson(testPaths().preferences(), preferences));
     host.open(textBook, screenSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     QCOMPARE(host.window(), reader);

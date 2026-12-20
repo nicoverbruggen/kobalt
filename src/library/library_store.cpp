@@ -86,8 +86,8 @@ public:
                 keys.append(qMakePair(book->key, path.isEmpty() ? QImage() : readShelfCover(path)));
             }
         } else {
-            const auto book = snapshot.books.constFind(target);
-            if (book != snapshot.books.cend() && snapshot.isRecent(*book) && readable(*book))
+            const auto *book = snapshot.recentBook(target);
+            if (book && readable(*book))
                 keys.append(qMakePair(target, QImage()));
         }
         qt::invoke(
@@ -125,6 +125,7 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
     scanner.selected = [this](const QString &scope, const QVector<Scanner::HostBook> &host) {
         fixed->restrictedFolder = scope;
         fixed->books.clear();
+        fixed->recentOnly.clear();
         hostCovers.clear();
         const auto &books = data.books;
         for (const auto &book : books)
@@ -134,9 +135,11 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
             auto book = entry.book;
             if (book.nativeId.isEmpty() || !inScope(book.key))
                 continue;
-            if (entry.supported && !entry.supported()) {
+            const bool systemOnly = entry.supported && !entry.supported();
+            if (systemOnly) {
                 fixed->books.remove(book.key);
-                continue;
+                if (!entry.allowSystemReader || !book.opened)
+                    continue;
             }
             const auto dismissed = data.settings.dismissedRecent.value(book.key);
             if (dismissed > 0 && book.opened > dismissed) {
@@ -160,7 +163,8 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
                 book.cover = QStringLiteral("host:") + book.nativeId;
                 hostCovers.insert(book.cover, entry.coverPath);
             }
-            fixed->books.insert(book.key, book);
+            auto &entries = systemOnly ? fixed->recentOnly : fixed->books;
+            entries.insert(book.key, book);
         }
         if (changed)
             changed(Change::Books);
@@ -337,6 +341,7 @@ void Store::scan(bool onOpen)
             // A rescan can switch to a private collection. Retire global
             // rows and actions while the worker checks the preferred folder.
             fixed->books.clear();
+            fixed->recentOnly.clear();
             hostCovers.clear();
             fixed->restrictedFolder = preferredFolder;
         }
@@ -504,9 +509,8 @@ void Store::removeFromRecent(const QString &key)
         }
         return;
     }
-    const auto &books = index().books;
-    const auto it = books.constFind(key);
-    if (it == books.cend() || !index().isRecent(*it))
+    const auto *it = index().recentBook(key);
+    if (!it)
         return;
     const auto opened = it->nativeId.isEmpty() ? 0 : it->opened;
     data.settings.dismissedRecent.insert(key, opened);

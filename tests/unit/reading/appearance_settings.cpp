@@ -580,21 +580,10 @@ int main()
                         .toBool(true),
                 "Invalid opening cover preference did not use the cover default");
 
-    const auto recent = pageNavigation::recentBooksKey;
-    require(!pageNavigation::showRecentBooks(
-                    appearance::readerPreferences({}, { { recent, true } })),
-            "A book enabled recent books without a profile choice");
-    for (bool show : { false, true }) {
-        const auto cleaned = appearance::cleanPreferences({ { recent, show } });
-        const auto merged = appearance::readerPreferences(cleaned, { { recent, !show } });
-        require(pageNavigation::showRecentBooks(merged) == show && appearance::same({}, merged),
-                "The recent books choice changed layout or did not follow the profile");
-    }
-    for (const auto &invalid : { QJsonValue(), QJsonValue(1), QJsonValue("true") }) {
-        const auto cleaned = appearance::cleanPreferences({ { recent, invalid } });
-        require(!cleaned.contains(recent) && !pageNavigation::showRecentBooks(cleaned),
-                "Invalid preferences enabled recent books");
-    }
+    for (bool show : { false, true })
+        require(!appearance::cleanPreferences({ { "show_recent_books", show } })
+                         .contains("show_recent_books"),
+                "Retired Recent books option survived preference cleanup");
 
     const auto dictionary =
             appearance::cleanPreferences(qt::object({ { "dictionary_font_face", "Libron" },

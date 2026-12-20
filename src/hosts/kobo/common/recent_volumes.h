@@ -4,7 +4,6 @@
 #include "publication/book_provider.h"
 #include "local_book_path.h"
 #include "native_cover_cache.h"
-#include <QSet>
 #include <QFileInfo>
 #include <QJsonObject>
 #include <QSqlDatabase>
@@ -24,7 +23,6 @@ struct RecentVolume
 inline QVector<RecentVolume> recentVolumes(const QSqlDatabase &database, const QString &current,
                                            QJsonObject &dismissed, int capacity,
                                            const QString &target = {}, bool allowNative = false,
-                                           const QSet<QString> &skipped = {},
                                            const RememberedBooks &remembered = {})
 {
     QVector<RecentVolume> books;
@@ -51,7 +49,7 @@ inline QVector<RecentVolume> recentVolumes(const QSqlDatabase &database, const Q
     while (books.size() < capacity && query.next()) {
         const auto id = query.value(0).toString();
         const auto stamp = query.value(3).toString();
-        if (id.isEmpty() || skipped.contains(id) || dismissed.value(id).toString() == stamp)
+        if (id.isEmpty() || dismissed.value(id).toString() == stamp)
             continue;
         const auto local = localReaderBookPath(id);
         const auto path = local.isEmpty() ? downloadedReaderBookPath(id) : local;

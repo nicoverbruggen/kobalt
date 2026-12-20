@@ -77,7 +77,8 @@ public:
     bool reload(QSize pixels);
     // Install on an opened Library reader. Once closed, let the host open
     // the chosen book through the same route as a tap in the Library.
-    void enableRecentBooks(library::Store &store);
+    void enableRecentBooks(library::Store &store,
+                           std::function<bool(const QString &)> canOpenLocked = {});
     QString takeRecentBook(const library::Store &store);
 
     bool switchingBooks() const { return !recentTarget.isEmpty(); }

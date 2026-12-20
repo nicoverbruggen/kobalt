@@ -45,7 +45,6 @@ public:
     struct Draft
     {
         bool edgeLight = false, lightFeedback = false, minimalAnnotation = false;
-        bool showRecentBooks = false;
 
         static Draft load(const QJsonObject &preferences);
         void applyToPreferences(QJsonObject &next) const;
@@ -53,7 +52,6 @@ public:
 
     void build(QWidget *page, bool lightSupported, bool screenBrightness, bool warmthSupported);
     void showFeatures(bool navigate, bool annotations);
-    void setRecentBooksSupported(bool supported);
     void updateButtonControls(const pageButtons::Buttons &buttons, const QJsonObject &preferences);
     // The reader updates the navigation bar caption and the page scrubber together.
     void showCaptions(const QJsonObject &preferences, bool pageButtons,
@@ -79,6 +77,6 @@ private:
     std::array<ui::CaptionButton *, int(Row::NavigationBar) + 1> rowButtons{};
     QWidget *annotationHeading = nullptr, *navigationBarHeading = nullptr;
     ui::DescribedOption *edgeLightOption = nullptr, *lightGestureFeedbackOption = nullptr,
-                        *minimalAnnotationOption = nullptr, *recentBooksOption = nullptr;
+                        *minimalAnnotationOption = nullptr;
 };
 } // namespace kobalt::reader

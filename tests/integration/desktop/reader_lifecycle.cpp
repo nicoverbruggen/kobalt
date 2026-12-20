@@ -269,11 +269,10 @@ void DesktopTests::readerReadingClock()
     boot += 60000;
     QCOMPARE(elapsed(), 6 * 60000 + 1000);
 
-    // The shortcut and reading time have independent visibility settings.
+    // Only a host with a switch route offers Recent books. Reading time is independent.
     auto *settings = reader->findChild<QPushButton *>("readingMenuSettings");
     QVERIFY(settings);
-    for (int step = 0; step < 3; ++step) {
-        const bool enabled = step == 1;
+    for (bool enabled : { false, true }) {
         if (enabled)
             controller.enableRecentBooks(store);
         settings->click();
@@ -282,16 +281,7 @@ void DesktopTests::readerReadingClock()
         auto *controls = panel->findChild<QPushButton *>("settingsControls");
         QVERIFY(controls && controls->isVisible());
         controls->click();
-        auto *option = panel->findChild<QCheckBox *>("settingsRecentBooks");
-        QVERIFY(option);
-        if (step == 0) {
-            // Hosts with no switch route must not offer the preference.
-            QVERIFY(option->isHidden());
-        } else {
-            QCOMPARE(option->isChecked(), !enabled);
-            option->click();
-            QCOMPARE(option->isChecked(), enabled);
-        }
+        QVERIFY(!panel->findChild<QWidget *>("settingsRecentBooks"));
         auto *close = panel->findChild<QPushButton *>("settingsClose");
         QVERIFY(close);
         if (!close->isVisible()) {
@@ -306,13 +296,14 @@ void DesktopTests::readerReadingClock()
             QTest::mouseClick(page, Qt::LeftButton, {}, page->rect().center());
         QTRY_VERIFY(settings->isVisible());
         QCOMPARE(reader->recentBooksEnabled(), enabled);
+        auto *recent = reader->findChild<QPushButton *>("readingMenuRecentBooks");
+        QVERIFY(recent);
+        QCOMPARE(recent->isVisible(), enabled);
         if (enabled) {
             // At 600 by 800, Library sits above five actions without manual sync.
             auto *back = reader->findChild<QWidget *>("readingMenuReturn");
-            auto *recent = reader->findChild<QPushButton *>("readingMenuRecentBooks");
             auto *search = reader->findChild<QPushButton *>("readingMenuSearchOpen");
             QVERIFY(back && back->isVisible() && search && search->isVisible());
-            QVERIFY(recent && recent->isVisible());
             QCOMPARE(recent->width(), reader->width() / 5);
             QCOMPARE(recent->x(), 0);
             QCOMPARE(recent->y(), back->geometry().bottom() + 1);
@@ -363,7 +354,6 @@ void DesktopTests::readerHistorySourceKeys()
     storage::Paths paths{ directory.path() };
     library::Index index;
     QVERIFY(index.loadDatabase(paths.directory));
-    QVERIFY(storage::updatePreferences(paths.preferences(), {}, { { "show_recent_books", true } }));
     for (const auto *key : { "content://library/first", "content://library/second" }) {
         auto &entry = index.books[key];
         entry.key = key;

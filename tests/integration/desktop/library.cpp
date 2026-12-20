@@ -154,7 +154,14 @@ void DesktopTests::libraryRecentBooks()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     auto *reader = fixture.window.readerWindow();
     QVERIFY(reader && reader->recentBooks && reader->openRecentBook);
-    QVERIFY(!reader->recentBooksEnabled());
+    QVERIFY(reader->recentBooksEnabled());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuRecentBooks"));
+    QVERIFY(fixture.press("readingMenuRecentBooks"));
+    QTRY_VERIFY(fixture.visible("recentBooksPanel"));
+    QVERIFY(fixture.press("readingMenuRecentBooks"));
+    QTRY_VERIFY(!fixture.visible("recentBooksPanel"));
+    QVERIFY(fixture.press("readingPage"));
     QVERIFY(recent(reader->recentBooks).isEmpty());
     QVERIFY(!reader->openRecentBook(first));
     QVERIFY(!reader->openRecentBook(other));
@@ -163,30 +170,7 @@ void DesktopTests::libraryRecentBooks()
     fixture.window.openBook(other);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     reader = fixture.window.readerWindow();
-    QVERIFY(recent(reader->recentBooks).isEmpty());
-    QVERIFY(!reader->openRecentBook(first));
-    const auto setShortcut = [&](bool enabled) {
-        if (!fixture.visible("readingMenuSettings"))
-            QVERIFY(fixture.press("readingPage"));
-        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
-        QTRY_COMPARE(fixture.visible("readingMenuRecentBooks"), !enabled);
-        QVERIFY(fixture.press("readingMenuSettings"));
-        QTRY_VERIFY(fixture.visible("settingsPanel"));
-        QVERIFY(fixture.press("settingsControls"));
-        QVERIFY(revealSettingsOption(fixture, "settingsRecentBooks"));
-        auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsRecentBooks"));
-        QVERIFY(option);
-        QCOMPARE(option->isChecked(), !enabled);
-        QVERIFY(fixture.press("settingsRecentBooks"));
-        QCOMPARE(option->isChecked(), enabled);
-        QVERIFY(fixture.press("settingsClose"));
-        QTRY_VERIFY(!fixture.visible("settingsPanel") && !reader->pendingStorageSave());
-        QCOMPARE(reader->recentBooksEnabled(), enabled);
-        QCOMPARE(storage::readJson(fixture.paths.preferences())
-                         .value(pageNavigation::recentBooksKey),
-                 QJsonValue(enabled));
-    };
-    setShortcut(true);
+    QVERIFY(reader->recentBooksEnabled());
     // A changed capacity supersedes the warmup. A second request for the same
     // width joins the pending lookup and replaces its callback.
     const auto superseded = std::make_shared<bool>(false);
@@ -296,15 +280,6 @@ void DesktopTests::libraryRecentBooks()
     const auto previous = recent(reader->recentBooks);
     QCOMPARE(previous.size(), 1);
     QCOMPARE(previous.first().key, other);
-    const auto staleChoices = reader->recentBooks;
-    const auto staleSwitch = reader->openRecentBook;
-    setShortcut(false);
-    QVERIFY(recent(staleChoices).isEmpty());
-    QVERIFY(!staleSwitch(other));
-    setShortcut(true);
-    const auto restored = recent(reader->recentBooks);
-    QCOMPARE(restored.size(), 1);
-    QCOMPARE(restored.first().key, other);
     QVERIFY(QFile::remove(other));
     const auto unavailable = std::make_shared<bool>(false);
     reader->recentBookUnavailable = [unavailable] { *unavailable = true; };

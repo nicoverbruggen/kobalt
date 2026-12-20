@@ -506,7 +506,6 @@ void Reader::showSettingsPage(SettingsPage section)
         showScreenRefresh();
         break;
     case SettingsPage::Controls:
-        panel->controlsPage.setRecentBooksSupported(recentBooks && openRecentBook);
         panel->controlsPage.showCaptions(preferences, services.hardware.pageButtons(),
                                          [this] { showNavigationBarButtons(); });
         break;
@@ -582,6 +581,10 @@ void Reader::fitAppearance()
     // openAppearance fits the current page before showing the sheet.
     if (menu->isHidden() && !appearanceEdit->panelOpen())
         return;
+    // Text and Layout hide Recent books. Measure the sheet before the next
+    // navigation update, without reserving the reading menu's second row.
+    if (navigation)
+        navigation->updateStatusLayout(size(), false);
     const int top = navigation ? navigation->toolbarHeight() : int(metrics::panel::toolbarHeight);
     const int bottom = navigation ? navigation->contentBottom(size()) : height();
     // Leave space for the passage on short screens too. The sheet pages its controls.
@@ -664,7 +667,7 @@ void Reader::saveButtonControls(const QJsonObject &actions)
 
 bool Reader::recentBooksEnabled() const
 {
-    return recentBooks && openRecentBook && pageNavigation::showRecentBooks(preferences);
+    return recentBooks && openRecentBook;
 }
 
 bool Reader::settingsVisible() const
@@ -759,12 +762,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         flashAfterZenSwitch = true;
     const bool pageLabelsChanged =
             publisherPagesEnabled() != next.value("publisher_page_numbers").toBool();
-    const bool hadRecentBooks = recentBooksEnabled();
     preferences = next;
-    if (cancelRecentBooks && !recentBooksEnabled())
-        cancelRecentBooks();
-    if (!hadRecentBooks && recentBooksEnabled())
-        recentBooks(RecentBooksPanel::capacity(width()), {});
     updateReadingMenuTime();
     session->setPaginationTiming(renderingMode::pagination(preferences));
     page->setLongPressDuration(pageNavigation::longPressDuration(preferences));

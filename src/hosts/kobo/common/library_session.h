@@ -25,6 +25,7 @@ public:
                    library::Scanner::Catalogue catalogue = {});
     ~LibrarySession() override;
 
+    std::function<bool(const QString &identity)> canOpenLockedBook;
     std::function<bool(const QString &identity, LibraryOpening opening)> openNativeBook;
 
     ReaderWindow *reader() const { return controller.window(); }

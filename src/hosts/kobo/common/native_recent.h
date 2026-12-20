@@ -6,7 +6,7 @@ class QObject;
 
 namespace kobalt::nickel {
 bool recentOpeningAvailable();
-bool canOpenRecentVolume(const QString &identity);
+bool canOpenRecentVolume(const QString &identity, RecentReader reader = RecentReader::Kobalt);
 // False only if no action was dispatched. An asynchronous refusal belongs to Nickel.
 bool openRecentVolume(const QString &identity, QObject *parent, QPointer<QObject> &action,
                       LibraryOpening opening = {});

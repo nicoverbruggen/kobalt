@@ -155,7 +155,7 @@ The reader's return control combines the arrow and optically centered title in o
 
 - The top group hangs from the top edge.
   - Its status line shows a ZEN caption on the left and the clock in the center. The caption has the same space to its left as above and below it, and the battery icon the same space to its right.
-  - The battery appears on the right only at 20% or lower. Zen Mode hides the reading-time count and the Wi-Fi and Bluetooth indicators. A gray divider separates the status line from three cells, the back arrow, Reading stats and Settings.
+  - The battery appears on the right only at 20% or lower. Zen Mode hides the reading-time count and the Wi-Fi and Bluetooth indicators. A gray divider separates the status line from the back arrow, Recent books, Reading stats and Settings. Readers without book switching omit Recent books.
   - The arrow has no label. It keeps the accessible name of the return button.
 
 - Reading stats shows the chart icon with a chevron.

@@ -140,6 +140,18 @@ void ScreenshotTests::recentBooks()
     }
     QVERIFY(capture(fixture, name + "-recent-books"));
     QCOMPARE(session->text(), strings::get("reader.session_minutes").arg(12));
+    // Exercise the same lock on both the plain cover and the thumbnail layouts.
+    auto *reader = fixture.window.readerWindow();
+    const auto request = reader->recentBooks;
+    reader->recentBooks = [request](int count, ReaderWindow::RecentBooksReady ready) {
+        if (!ready)
+            return request(count, {});
+        request(count, [ready](auto books) {
+            if (books.size() > 1)
+                books[1].opensInNickel = true;
+            ready(books);
+        });
+    };
     QVERIFY(fixture.press("readingMenuRecentBooks"));
     const int count = preset == 3 ? 3 : preset == 1 ? 5 : preset == 2 ? 6 : 7;
     const auto last = QStringLiteral("recentBook%1").arg(count - 1).toLatin1();
@@ -149,6 +161,9 @@ void ScreenshotTests::recentBooks()
     QVERIFY(drawer->geometry().bottom() < fixture.widget("bottomNavigation")->y());
     QCOMPARE(recent->accessibleName(), strings::get("reader.close_recent_books"));
     auto *first = fixture.widget("recentBook0");
+    QVERIFY(first->accessibleDescription().isEmpty());
+    QCOMPARE(fixture.widget("recentBook1")->accessibleDescription(),
+             strings::get("native_ui.read_with_nickel"));
     QCOMPARE(first->y(), 0);
     QVERIFY(drawer->height() - first->height() <= int(ui::metrics::chrome::heavyRule));
     QCOMPARE(drawer->findChildren<QPushButton *>().size(), count);
@@ -187,8 +202,6 @@ void ScreenshotTests::recentBooks()
 
     // The usual gallery covers all have the same proportions. Check actual ink with
     // narrower and wider images as well, including large text and landscape.
-    auto *reader = fixture.window.readerWindow();
-    const auto libraryBooks = reader->recentBooks;
     reader->recentBooks = [](int capacity, ReaderWindow::RecentBooksReady ready) {
         if (!ready)
             return;
@@ -224,7 +237,27 @@ void ScreenshotTests::recentBooks()
     }
     QTest::keyClick(drawer, Qt::Key_Escape);
     QTRY_VERIFY(!drawer->isVisible());
-    reader->recentBooks = libraryBooks;
+    reader->recentBooks = [](int, ReaderWindow::RecentBooksReady ready) {
+        if (ready)
+            ready({ { "book", "The Secret Garden", {}, true } });
+    };
+    QVERIFY(fixture.press("readingMenuRecentBooks"));
+    QTRY_VERIFY(first->isVisible());
+    QVERIFY(!fixture.visible("recentBook1") && !fixture.visible("recentBooksMessage"));
+    QVERIFY(capture(fixture, name + "-recent-books-partial"));
+    QVERIFY(fixture.press("readingMenuRecentBooks"));
+    reader->recentBooks = [](int, ReaderWindow::RecentBooksReady ready) {
+        if (ready)
+            ready({});
+    };
+    QVERIFY(fixture.press("readingMenuRecentBooks"));
+    QTRY_VERIFY(fixture.visible("recentBooksMessage"));
+    QVERIFY(!first->isVisible());
+    QCOMPARE(fixture.widget("recentBooksMessage")->property("text").toString(),
+             strings::get("reader.recent_empty"));
+    QVERIFY(capture(fixture, name + "-recent-books-empty"));
+    QVERIFY(fixture.press("readingMenuRecentBooks"));
+    reader->recentBooks = request;
 
     // Resizing across the narrow-width boundary must keep the status
     // indicators clear of the buttons, including with larger text.

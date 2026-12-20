@@ -15,8 +15,7 @@ ControlsPage::Draft ControlsPage::Draft::load(const QJsonObject &preferences)
 {
     return { preferences.value("edge_light_gestures").toBool(true),
              preferences.value("show_light_gesture_feedback").toBool(true),
-             preferences.value("minimal_annotation_mode").toBool(false),
-             pageNavigation::showRecentBooks(preferences) };
+             preferences.value("minimal_annotation_mode").toBool(false) };
 }
 
 void ControlsPage::Draft::applyToPreferences(QJsonObject &next) const
@@ -24,8 +23,6 @@ void ControlsPage::Draft::applyToPreferences(QJsonObject &next) const
     next["edge_light_gestures"] = edgeLight;
     next["show_light_gesture_feedback"] = lightFeedback;
     next["minimal_annotation_mode"] = minimalAnnotation;
-    if (showRecentBooks || next.contains(pageNavigation::recentBooksKey))
-        next[pageNavigation::recentBooksKey] = showRecentBooks;
     next.remove(pageNavigation::barVisibleKey);
 }
 
@@ -61,12 +58,6 @@ void ControlsPage::build(QWidget *controlsPage, bool lightSupported, bool screen
             strings::get("settings.section_reading_menu"));
     add(Row::MenuView, "settingsDefaultMenuView", strings::get("settings.default_menu_view"),
         ui::ControlIcon::Layout);
-    recentBooksOption =
-            settingsOption(controlsPage, "settingsRecentBooks", strings::get("reader.recent_books"),
-                           strings::get("settings.recent_books_description"));
-    recentBooksOption->setLeadingIcon(ui::ControlIcon::Books);
-    recentBooksOption->hide();
-    controlsRows->addWidget(recentBooksOption);
     section(controlsPage, controlsRows, "settingsControlsLinksHeading",
             strings::get("settings.section_links"));
     add(Row::TappableLinks, "settingsTappableLinks", strings::get("settings.tappable_links"),
@@ -126,7 +117,6 @@ void ControlsPage::setDraft(Draft value)
     edgeLightOption->setChecked(value.edgeLight);
     lightGestureFeedbackOption->setChecked(value.lightFeedback);
     minimalAnnotationOption->setChecked(value.minimalAnnotation);
-    recentBooksOption->setChecked(value.showRecentBooks);
 }
 
 ControlsPage::Draft ControlsPage::draft() const
@@ -134,13 +124,7 @@ ControlsPage::Draft ControlsPage::draft() const
     if (!edgeLightOption)
         return initial;
     return { edgeLightOption->isChecked(), lightGestureFeedbackOption->isChecked(),
-             minimalAnnotationOption->isChecked(), recentBooksOption->isChecked() };
-}
-
-void ControlsPage::setRecentBooksSupported(bool supported)
-{
-    if (recentBooksOption)
-        recentBooksOption->setVisible(supported);
+             minimalAnnotationOption->isChecked() };
 }
 
 void ControlsPage::showFeatures(bool navigate, bool annotations)

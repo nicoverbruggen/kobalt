@@ -542,12 +542,11 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
 
 static bool listed(const library::Store &store, const QString &key)
 {
-    const auto &index = store.recentIndex();
-    const auto book = index.books.constFind(key);
-    return book != index.books.cend() && index.isRecent(*book);
+    return store.recentIndex().recentBook(key) != nullptr;
 }
 
-void ReaderLifecycleController::enableRecentBooks(library::Store &store)
+void ReaderLifecycleController::enableRecentBooks(
+        library::Store &store, std::function<bool(const QString &)> canOpenLocked)
 {
     if (!reading() || !window_ || store.profileDirectory() != paths.directory)
         return;
@@ -621,11 +620,13 @@ void ReaderLifecycleController::enableRecentBooks(library::Store &store)
             QVector<ReaderWindow::RecentBook> choices;
             for (const auto &entry : keys) {
                 const auto &candidate = entry.first;
-                if (!listed(*shelf, candidate))
+                const auto &index = shelf->recentIndex();
+                const auto *book = index.recentBook(candidate);
+                if (!book)
                     continue;
-                const auto book = shelf->recentIndex().books.constFind(candidate);
                 selection->offered.append(candidate);
-                choices.append({ book->key, book->displayTitle(), entry.second });
+                choices.append({ book->key, book->displayTitle(), entry.second,
+                                 index.recentOnly.contains(candidate) });
             }
             if (cacheable && revision == shelf->indexRevision()) {
                 selection->cached = choices;
@@ -637,7 +638,8 @@ void ReaderLifecycleController::enableRecentBooks(library::Store &store)
         if (active() && !selection->checking && selection->offered.removeAll(target))
             shelf->removeFromRecent(target);
     };
-    window_->openRecentBook = [active, guard, shelf, key, selection](const QString &target) {
+    window_->openRecentBook = [active, guard, shelf, key, selection,
+                               canOpenLocked](const QString &target) {
         if (!active() || selection->checking || !guard->window_->canReload()
             || !selection->offered.contains(target) || !listed(*shelf, target))
             return false;
@@ -649,7 +651,11 @@ void ReaderLifecycleController::enableRecentBooks(library::Store &store)
             selection->checking = false;
             if (!active() || !guard->window_->canReload())
                 return;
-            if (keys.isEmpty() || !listed(*shelf, target)) {
+            const auto &index = shelf->recentIndex();
+            const auto *book = index.recentBook(target);
+            if (keys.isEmpty() || !book
+                || (index.recentOnly.contains(target)
+                    && (!canOpenLocked || !canOpenLocked(book->nativeId)))) {
                 selection->offered.removeAll(target);
                 selection->cached.clear();
                 if (guard->window_->recentBookUnavailable)

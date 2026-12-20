@@ -139,7 +139,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             openedKey = path;
             store.setOpened(openedKey);
         }
-        controller.enableRecentBooks(store);
+        controller.enableRecentBooks(store, canOpenLockedBook);
         auto *window = controller.window();
         start->releaseOpening();
         window->ensurePolished();
@@ -311,7 +311,14 @@ void LibrarySession::closed()
         ui::WidgetTheme::set(this, ui::WidgetTheme::local(start));
         keepWindowActive();
         claimRefresh();
-        if (openBook(recent)) {
+        const auto &locked = store.index().recentOnly;
+        const auto entry = locked.constFind(recent);
+        LibraryOpening opening{ !libraryEnabled || libraryEnabled() };
+        opening.reader = RecentReader::Nickel;
+        const bool dispatched = entry == locked.cend()
+                ? openBook(recent)
+                : openNativeBook && openNativeBook(entry->nativeId, opening);
+        if (dispatched) {
             // A local opening keeps the captured page until its delayed loader
             // or the new reader is visible. Nickel has already taken its copy.
             if (controller.idle())

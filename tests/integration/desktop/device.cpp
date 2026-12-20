@@ -513,7 +513,9 @@ void DesktopTests::desktopControls()
     QTest::mouseClick(previous, Qt::LeftButton);
     QTRY_VERIFY(!fixture.state().value("busy").toBool()
                 && fixture.state().value("page").toInt() == page);
-    // The return divider depends on the gap, including the exact cell-width boundary.
+    // A host without switching draws the return divider only when the gap
+    // reaches a full cell. With Recent books beside Back it always draws one.
+    fixture.window.readerWindow()->openRecentBook = {};
     screen->setCurrentIndex(0);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     if (!fixture.visible("readingMenuControlsTop"))

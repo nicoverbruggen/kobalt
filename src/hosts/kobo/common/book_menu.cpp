@@ -83,6 +83,15 @@ std::unique_ptr<OpeningChoice> pendingChoice;
 // handoff. The release which selected the action has already been delivered.
 class ChoiceLifetime final : public QObject
 {
+    static void abandonChoice()
+    {
+        // A modal confirmation can be part of Nickel's authorization.
+        if (pendingChoice && pendingChoice->opening.reader == RecentReader::Nickel
+            && QApplication::activeModalWidget())
+            return;
+        pendingChoice.reset();
+    }
+
     bool eventFilter(QObject *, QEvent *event) override
     {
         switch (event->type()) {
@@ -95,7 +104,7 @@ class ChoiceLifetime final : public QObject
             if (!stamp || stamp != lastStamp || !press.isValid())
                 press.start();
             lastStamp = stamp;
-            pendingChoice.reset();
+            abandonChoice();
             break;
         }
         case QEvent::TouchCancel:
@@ -103,7 +112,7 @@ class ChoiceLifetime final : public QObject
             break;
         case QEvent::KeyPress:
             menuCallbacks().press.invalidate();
-            pendingChoice.reset();
+            abandonChoice();
             break;
         default:
             break;
@@ -180,7 +189,7 @@ bool readerBookFormatSupported(const void *volume)
 
 static ReaderBookRoute bookRoute(const void *volume, QString *identity, QString *path,
                                  bool inspectPublication, const BookProvider **provider,
-                                 BookInspection *inspection)
+                                 BookInspection *inspection, bool *missingNative = nullptr)
 {
     if (provider)
         *provider = nullptr;
@@ -223,8 +232,11 @@ static ReaderBookRoute bookRoute(const void *volume, QString *identity, QString 
     if (route != Route::Direct)
         return route;
     const auto *selected = menuCallbacks().providers->resolve(request);
-    if (!selected)
+    if (!selected) {
+        if (missingNative)
+            *missingNative = request.access == BookAccess::Native;
         return request.access == BookAccess::Native ? Route::Protected : Route::Unsupported;
+    }
     const QFileInfo fileInfo(filename);
     const auto cached = nativeBooks.constFind(id);
     if (cached != nativeBooks.constEnd()) {
@@ -277,6 +289,15 @@ ReaderBookRoute readerBookCandidateRoute(const void *volume, QString *identity, 
     return bookRoute(volume, identity, path, false, nullptr, nullptr);
 }
 
+bool matchesRecentBook(const void *volume, const QString &identity, RecentReader reader)
+{
+    QString found;
+    bool missingNative = false;
+    const auto route = bookRoute(volume, &found, nullptr, false, nullptr, nullptr, &missingNative);
+    return found == identity
+            && (reader == RecentReader::Nickel ? missingNative : route == ReaderBookRoute::Direct);
+}
+
 void configureBookMenu(std::function<bool()> available, std::function<bool()> preferred,
                        const BookProviders &providers)
 {
@@ -288,9 +309,10 @@ void configureBookMenu(std::function<bool()> available, std::function<bool()> pr
     qApp->installEventFilter(lifetime);
 }
 
-void chooseKobaltForOpening(const QString &identity, LibraryOpening opening)
+void chooseReaderForOpening(const QString &identity, LibraryOpening opening)
 {
-    pendingChoice = std::make_unique<OpeningChoice>(OpeningChoice{ identity, true, opening });
+    pendingChoice = std::make_unique<OpeningChoice>(
+            OpeningChoice{ identity, opening.reader == RecentReader::Kobalt, opening });
 }
 
 QElapsedTimer takeOpeningPress()

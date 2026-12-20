@@ -1946,7 +1946,6 @@
 
 "settings.default_menu_view" = "Default menu style";
 "settings.default_menu_view_description" = "Choose the view shown when you open the reading menu.";
-"settings.recent_books_description" = "Show your recent books in the reading menu.";
 "settings.menu_view_standard" = "Standard";
 "settings.menu_view_seek" = "Navigate Mode";
 "settings.menu_view_stats" = "Stats Mode";

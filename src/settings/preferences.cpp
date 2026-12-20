@@ -77,6 +77,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
         return preferences;
     preferences.remove("kobalt_sleep_screen");
     preferences.remove("highlight_help_seen");
+    preferences.remove("show_recent_books");
     bool oldChrome = false;
     for (const auto *key : { "show_header", "show_footer", "show_clock", "show_progress_bar",
                              "header_text_size", "footer_text_size" })
@@ -118,7 +119,6 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "show_light_gesture_feedback",
                              disableWarmthSwipesKey,
                              "show_opening_cover",
-                             pageNavigation::recentBooksKey,
                              sleep::followOrientationKey,
                              "dense_stats_chart",
                              "hanging_punctuation",

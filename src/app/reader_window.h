@@ -54,6 +54,7 @@ public:
     {
         QString key, title;
         QImage cover;
+        bool opensInNickel = false;
     };
 
     // A provider can be slow. The reply runs on the GUI thread.

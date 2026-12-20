@@ -442,10 +442,13 @@ void DesktopTests::settingsZenMode()
     auto *exit = fixture.widget("readingMenuReturn");
     const auto *settings = fixture.widget("readingMenuSettings");
     const auto *stats = fixture.widget("zenStats");
-    // Three equal cells: the back arrow, reading stats and Settings.
+    const auto *recent = fixture.widget("readingMenuRecentBooks");
+    QVERIFY(recent && recent->isVisible());
+    QCOMPARE(recent->width(), settings->width());
     QCOMPARE(exit->width(), settings->width());
     QCOMPARE(stats->width(), settings->width());
-    QCOMPARE(exit->x() + exit->width(), stats->x());
+    QCOMPARE(exit->geometry().right() + 1, recent->x());
+    QCOMPARE(recent->geometry().right() + 1, stats->x());
     QCOMPARE(stats->x() + stats->width(), settings->x());
     QVERIFY(qAbs((exit->x() + settings->geometry().right() + 1) / 2 - width / 2) <= 1);
     QVERIFY(!fixture.visible("readingMenuReturnTitle"));

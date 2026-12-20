@@ -149,6 +149,12 @@ void markBeautifierContent(ldomDocument *document)
                 continue;
             }
         }
+        // Only a paragraph uses its own block state. A text leaf has
+        // no element descendants that could inherit that state.
+        if (tag != el_p && node->getChildCount() == 1 && node->isChildNodeText(0)) {
+            stopPoint();
+            continue;
+        }
         const bool blocked = frame.blocked || special(node, tag, seenNames);
         for (int i = node->getChildCount() - 1; i >= 0; --i)
             stack.push_back({ node->getChildNode(i), blocked });

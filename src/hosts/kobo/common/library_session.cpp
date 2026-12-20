@@ -261,25 +261,29 @@ LibrarySession::~LibrarySession()
     delete stack;
 }
 
-void LibrarySession::openBook(const QString &path, const QString &position,
+bool LibrarySession::openBook(const QString &path, const QString &position,
                               const QString &fingerprint)
 {
     // While a closed book drains, the Library already shows, and the
     // controller opens the chosen book once the drain ends.
     if ((!controller.idle() && !returnedEarly) || afterClose)
-        return;
+        return false;
     const auto absolute = QFileInfo(path).absoluteFilePath();
     const auto &books = store.index().books;
     const auto found = books.constFind(absolute);
     if (found == books.constEnd() || found->hidden)
-        return;
+        return false;
     if (!found->nativeId.isEmpty()) {
         // Never retry a failed or unavailable Nickel action as a local file.
         const auto id = found->nativeId;
-        if (!openNativeBook
-            || !openNativeBook(id, { !libraryEnabled || libraryEnabled(), position, fingerprint }))
+        const bool fromLibrary = !libraryEnabled || libraryEnabled();
+        if (openNativeBook && openNativeBook(id, { fromLibrary, position, fingerprint }))
+            return true;
+        if (fromLibrary) {
+            failed = true;
             start->showLibraryError(strings::get("error.the_book_is_no_longer_available"));
-        return;
+        }
+        return false;
     }
     failed = false;
     returnedEarly = false;
@@ -291,6 +295,7 @@ void LibrarySession::openBook(const QString &path, const QString &position,
     // Keep literal #, ? and % in the file name when saving a word's source.
     controller.open(absolute, stack->size(), absolute, false, position, start->openingThumbnail(),
                     fingerprint);
+    return true;
 }
 
 void LibrarySession::closed()
@@ -304,12 +309,14 @@ void LibrarySession::closed()
         ui::WidgetTheme::set(this, ui::WidgetTheme::local(start));
         keepWindowActive();
         claimRefresh();
-        openBook(recent);
-        // A local opening keeps the captured page until its delayed loader
-        // or the new reader is visible. Nickel has already taken its copy.
-        if (controller.idle())
-            delete std::exchange(switchFrame, nullptr);
-        return;
+        if (openBook(recent)) {
+            // A local opening keeps the captured page until its delayed loader
+            // or the new reader is visible. Nickel has already taken its copy.
+            if (controller.idle())
+                delete std::exchange(switchFrame, nullptr);
+            return;
+        }
+        // A refused switch uses the current return destination.
     }
     std::unique_ptr<QWidget> frame(std::exchange(switchFrame, nullptr));
     if (auto done = std::exchange(afterClose, {})) {

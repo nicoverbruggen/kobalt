@@ -418,13 +418,30 @@ void checkLibrary(const QString &fixtures, bool usb, bool disableInReader = fals
     };
     start->library()->openBook(first);
     waitFor([&] { return reading(first); }, "present the first book");
+    const auto offerShared = [&] {
+        bool offered = false;
+        session.reader()->recentBooks(5, [&](const auto &books) {
+            for (const auto &book : books)
+                if (book.key == shared)
+                    offered = true;
+        });
+        waitFor([&] { return offered; }, "offer the My Books title in Recent books");
+    };
     if (disableInReader) {
         libraryEnabled = false;
         bool shelfShown = false;
         QObject::connect(session.reader(), &QObject::destroyed, &session,
                          [&] { shelfShown = start->isVisible(); });
-        session.reader()->close();
-        waitFor([&] { return exited; }, "close a local book after disabling the Library");
+        offerShared();
+        bool refused = false;
+        session.openNativeBook = [&](const QString &id, LibraryOpening opening) {
+            refused = true;
+            check(id == identity(shared) && !opening.fromLibrary && !start->isVisible(),
+                  "the disabled Library stays hidden during a switch");
+            return false;
+        };
+        require(session.reader()->openRecentBook(shared), "switch after disabling the Library");
+        waitFor([&] { return exited && refused; }, "exit after a refused My Books switch");
         check(!shelfShown && session.idle() && !page.content()
                       && MainWindowController::sharedInstance()->currentView() == panel,
               "disabling the Library returns directly to Nickel");
@@ -538,13 +555,7 @@ void checkLibrary(const QString &fixtures, bool usb, bool disableInReader = fals
 
     // A My Books target takes over only after the local book has drained.
     // Refuse the action to check that the shelf can then show the error.
-    bool offered = false;
-    session.reader()->recentBooks(5, [&](const auto &books) {
-        for (const auto &book : books)
-            if (book.key == shared)
-                offered = true;
-    });
-    waitFor([&] { return offered; }, "offer the My Books title in Recent books");
+    offerShared();
     const auto lastPage = session.grab().toImage();
     bool requested = false;
     session.openNativeBook = [&](const QString &id, LibraryOpening) {

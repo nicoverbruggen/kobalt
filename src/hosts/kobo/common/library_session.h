@@ -79,7 +79,7 @@ private:
     bool failed = false, asleep = false;
     // The Library returned when the book hid, before its engine drained.
     bool returnedEarly = false;
-    void openBook(const QString &path, const QString &position = {},
+    bool openBook(const QString &path, const QString &position = {},
                   const QString &fingerprint = {});
     void closed();
     // Shows the Library in the session's stack, in the book's theme.

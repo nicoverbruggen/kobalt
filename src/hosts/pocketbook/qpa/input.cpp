@@ -52,22 +52,31 @@ Input::Input(QRect screen)
     QCoreApplication::instance()->setProperty("kobalt.inkviewInput",
                                               QVariant::fromValue(static_cast<QObject *>(this)));
     pollInput = reinterpret_cast<int (*)()>(dlsym(RTLD_DEFAULT, "iv_process_event_loop_quick"));
+    // InkViewMain treats 1 as a request to exit. ProcessEventLoopQuick calls
+    // the same function but discards its result. On reboot the firmware can
+    // set that request without delivering EVT_EXIT to an embedded loop.
+    const auto processLoop =
+            reinterpret_cast<int (*)()>(dlsym(RTLD_DEFAULT, "iv_process_event_loop_ex"));
     lastFirmwareStep.start();
-    QObject::connect(&pump, &QTimer::timeout, &pump, [this] {
+    QObject::connect(&pump, &QTimer::timeout, &pump, [this, processLoop] {
         // The SDK's Quick function can wait for input on the GUI thread. During
         // interaction use the firmware's nonwaiting poll. Still service firmware
         // timers, power management and task messages during a continuous drag.
         if (pollInput) {
             pollQueuedInput();
-            if (lastInput.isValid() && lastInput.elapsed() < 200
-                && lastFirmwareStep.elapsed() < 250)
+            if (exiting
+                || (lastInput.isValid() && lastInput.elapsed() < 200
+                    && lastFirmwareStep.elapsed() < 250))
                 return;
         }
         emit beforeFirmwarePoll();
         QElapsedTimer wait;
         if (pbtrace::tracing())
             wait.start();
-        ProcessEventLoopQuick();
+        if (!processLoop)
+            ProcessEventLoopQuick();
+        else if (processLoop() == 1)
+            event(EVT_EXIT, 0, 0);
         if (wait.isValid() && lastInput.isValid() && lastInput.elapsed() < 500)
             pbtrace::mark("firmware-loop-us", int(wait.nsecsElapsed() / 1000));
         lastFirmwareStep.restart();
@@ -146,6 +155,7 @@ void Input::event(int type, int first, int second)
         || (type == EVT_SUBTASKCLOSE && first == GetCurrentTask() && second == 0)) {
         if (!exiting) {
             exiting = true;
+            pump.stop();
             cancelTouch();
             QCoreApplication::postEvent(QCoreApplication::instance(), new QEvent(QEvent::Close));
         }

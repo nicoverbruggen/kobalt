@@ -85,7 +85,22 @@ On Era Lite firmware `U710_6.11.2124`, the current ZIP passed four alternating r
 
 On Era Lite firmware `U710_6.11.2124`, ZIP `5bb90b70e64f0b71cbd39fc0096ab48ff453185314c8b777dfb7c138f5611a08` showed the book cover on the firmware lock screen. Kobalt accepted a page turn after unlock. The stock power-off viewer loaded Kobalt’s cover bitmap, which contained the “Powered off” label. The virtual display capture did not show that final frame. Selecting Stock restored the previous lock bitmap and power-off logo selection. An earlier build also displayed the Card design on the lock screen. A physical shutdown is still needed to check the panel.
 
-The Era Lite firmware test also found the open book path in the InkView current-book marker. Tapping Exit in Kobalt cleared it. Asking the process to close through its local socket also left the marker absent. Neither action tests the firmware’s power-off and startup sequence.
+### Shutdown and startup
+
+On InkPad Color 3 firmware 6.10.2854, the monitor checks the last active task, ignoring system overlays. Before closing tasks it saves the registered book path in `/mnt/ext1/system/state/current`. Startup consumes the saved path and checks Open at Startup. The temporary file `/tmp/.current` can disappear while a book is open. Its absence alone does not indicate a failed handoff.
+
+Make Kobalt the default EPUB reader. Open a cover through PocketBook and turn to a distinctive passage before each shutdown. Check the path in `/var/run/task/<task>/0/book` and the visible passage. On a stopped emulator, check the saved path before booting the same disk. After boot, check the destination and confirm that the firmware consumed the saved path.
+
+For reboot, turn a page and reboot directly from the reader without visiting Home or putting the device to sleep. Either action saves the page and can mask a missed shutdown. InkView can request exit through the event loop result before it sends `EVT_EXIT`. Check that Kobalt finishes saving even in that case.
+
+| Open at Startup | Action | Saved path | Expected destination |
+| --- | --- | --- | --- |
+| Last opened book | Power off while reading | EPUB | Kobalt at the same passage |
+| Last opened book | Press Home, leave the reader running and power off | None | PocketBook Home |
+| Main menu | Power off while reading | EPUB | PocketBook Home |
+| Last opened book | Reboot while reading | EPUB | Kobalt at the same passage |
+
+### Task switching
 
 PocketBook build 1512 from `c4844925` (ZIP SHA-256 `205f7bb81d4b985f3f608f3dc02a08887e58cf85f3fa783e9d236087e4a82171`) opened two EPUBs on each firmware in the table. The second launch returned successfully, the first process stayed alive, and the firmware current-book marker changed to the second EPUB. Each run preserved a replacement stock lock bitmap, removed Kobalt’s previous power-off bitmap and closed normally. These checks launched the packaged executable directly.
 

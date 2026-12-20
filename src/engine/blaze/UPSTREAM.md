@@ -1533,6 +1533,12 @@ The importer uses MD4C with the GitHub dialect. It treats raw HTML as text and d
 
 These changes serve Kobalt's reader on slow single-core devices. They add host interfaces that KOReader does not use. They are listed so that a maintainer who reads the diff knows what they are. [How Blaze opens a book in parts](#how-blaze-opens-a-book-in-parts) explains how they work together.
 
+### Find the edges of a figure or decoration
+
+The page spacing pass needs the first and last visible final blocks of a group. It walks from each end until it finds one, skipping invisible subtrees. For a decoration with `aria-hidden="true"`, the first text node with more than spaces or tabs rules out a blank decoration. This avoids collecting the entire caption or hidden text at each block.
+
+**Code:** `BlockSpacing` in [page_spacing.cpp](extensions/page_spacing.cpp).
+
 ### Reader line spacing and floats
 
 The reader stylesheet sets `-cr-reader-line-height` on text blocks. The declaration competes with `line-height` in the normal cascade. Blaze also computes the book's line height without this one declaration. A float and its descendants lay out their text with the book's value. This covers floated first letters, nested inline floats and floats that contain paragraphs. Parsed-book format 23 records the separate value.

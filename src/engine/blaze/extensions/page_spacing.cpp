@@ -34,6 +34,20 @@ int spacingPage(const LVRendPageList &pages, int previous, int y)
     return lo;
 }
 
+// getText() concatenates the descendant text with no separator. Its
+// trimmed result is empty exactly when every text fragment trims to empty.
+static bool hasOnlySpacing(ldomNode *node)
+{
+    if (node->isText())
+        return node->getText().trim().empty();
+    const int count = node->getChildCount();
+    for (int i = 0; i < count; ++i) {
+        if (!hasOnlySpacing(node->getChildNode(i)))
+            return false;
+    }
+    return true;
+}
+
 BlockSpacing::BlockSpacing(ldomNode *enode, bool vertical)
 {
     // Known decorations and captions may move as rigid groups. A
@@ -51,8 +65,8 @@ BlockSpacing::BlockSpacing(ldomNode *enode, bool vertical)
             spacing_figure = true;
             spacing_group = ancestor;
         }
-        spacing_decoration |= ancestor->getAttributeValue(attr_aria_hidden) == U"true" &&
-            ancestor->getText().trim().empty();
+        if (!spacing_decoration && ancestor->getAttributeValue(attr_aria_hidden) == U"true")
+            spacing_decoration = hasOnlySpacing(ancestor);
         if (ancestor_id == el_p) {
             // The reader marks text initials even when normalization removes
             // their float. Only a floated opening letter needs a fixed prefix.
@@ -128,21 +142,33 @@ BlockSpacing::BlockSpacing(ldomNode *enode, bool vertical)
     // A figure split across columns must retain its authored layout.
     ldomNode *group_first = NULL, *group_last = NULL;
     if (spacing_group) {
-        std::vector<ldomNode *> pending{spacing_group};
-        while (!pending.empty()) {
-            ldomNode *node = pending.back();
-            pending.pop_back();
-            if (node->getRendMethod() == erm_invisible) continue;
-            if (node->getRendMethod() == erm_final) {
-                if (!group_first) group_first = node;
-                group_last = node;
-            } else {
-                for (int c=node->getChildCount()-1; c>=0; --c) {
-                    ldomNode *child = node->getChildNode(c);
-                    if (child->isElement()) pending.push_back(child);
+        // Only the two edge blocks set group flags. Search each edge lazily.
+        // As in the renderer, stop at a final block and skip invisible subtrees.
+        struct Frame { ldomNode *node; int nextChild; };
+        std::vector<Frame> path;
+        auto edge = [&](bool reverse) -> ldomNode * {
+            path.clear();
+            path.push_back({spacing_group, 0});
+            while (!path.empty()) {
+                auto &frame = path.back();
+                auto *node = frame.node;
+                auto method = node->getRendMethod();
+                if (method == erm_final)
+                    return node;
+                if (method == erm_invisible || frame.nextChild >= node->getChildCount()) {
+                    path.pop_back();
+                    continue;
                 }
+                int n = frame.nextChild++;
+                auto *child = node->getChildNode(reverse ? node->getChildCount() - 1 - n : n);
+                if (child->isElement())
+                    path.push_back({child, 0});
             }
-        }
+            return nullptr;
+        };
+        group_first = edge(false);
+        if (group_first)
+            group_last = edge(true);
     }
     if (spacing_safe) {
         text_flags = justify_prose && !justify_fixed ? RN_LINE_JUSTIFIABLE_TEXT : RN_LINE_FIXED_SPACING;

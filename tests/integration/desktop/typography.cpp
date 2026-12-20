@@ -58,7 +58,12 @@ void DesktopTests::advancedText()
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    // Let the first page paint and Hybrid prepare its neighbours before
+    // Settings covers the page and the test blocks the engine worker.
+    auto *openingReader = fixture.window.readerWindow();
+    QVERIFY(openingReader);
+    QTRY_VERIFY_WITH_TIMEOUT(openingReader->isVisible() && !openingReader->automation().busy(),
+                             10000);
     QCOMPARE(fixture.state().value("font_face").toString(), bookFont);
     const auto beforeStyling = fixture.state();
     const auto sampleFace =
@@ -86,8 +91,6 @@ void DesktopTests::advancedText()
             std::atomic_bool entered{ false };
         };
 
-        // Let Hybrid finish preparing neighbouring pages before blocking its worker.
-        QTRY_VERIFY_WITH_TIMEOUT(!fixture.window.readerWindow()->automation().busy(), 10000);
         auto gate = std::make_shared<Gate>();
         auto unblock = qScopeGuard([gate] { gate->release.release(); });
         qt::invoke(

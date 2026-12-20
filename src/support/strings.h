@@ -13,14 +13,7 @@ struct Entry
     const char *value;
 };
 
-inline const Entry *entries(int *count)
-{
-    static const Entry values[] = {
-#include <kobalt_strings.inc>
-    };
-    *count = sizeof(values) / sizeof(values[0]);
-    return values;
-}
+const Entry *entries(int *count);
 
 inline std::atomic_bool &keyDisplay()
 {

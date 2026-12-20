@@ -22,11 +22,13 @@ final class LibraryFiles {
         }
     }
 
-    static String importExtension(String name, String type) throws IOException {
+    static String importExtension(String name, String... types) throws IOException {
         String suffix = extension(name);
         if (!suffix.isEmpty()) return suffix;
-        if ("text/markdown".equals(type) || "text/x-markdown".equals(type)) return ".md";
-        if ("application/epub+zip".equals(type)) return ".epub";
+        for (String type : types) {
+            if ("text/markdown".equals(type) || "text/x-markdown".equals(type)) return ".md";
+            if ("application/epub+zip".equals(type)) return ".epub";
+        }
         throw new IOException("Choose an EPUB or Markdown file.");
     }
 
@@ -38,7 +40,8 @@ final class LibraryFiles {
         if (modified <= 0 || !target.isFile() || target.length() != size || target.lastModified() != modified) {
             File temporary = File.createTempFile("library-", ".part", folder);
             try {
-                if (!copy(source, temporary, null, 0, current)) return false;
+                long limit = markdown(extension(target.getName())) ? MAX_MARKDOWN_BYTES : 0;
+                if (!copy(source, temporary, null, limit, current)) return false;
                 // A provider can replace a document with an older one.
                 temporary.setLastModified(Math.max(0L, modified));
                 if (!current.getAsBoolean()) return false;
@@ -58,26 +61,50 @@ final class LibraryFiles {
         return current.getAsBoolean();
     }
 
-    static File importBook(File books, String name, String type, Source source, BooleanSupplier current)
+    static final class Import {
+        final File file;
+        private final boolean created;
+
+        Import(File file, boolean created) {
+            this.file = file;
+            this.created = created;
+        }
+
+        void discard() {
+            if (created) file.delete();
+        }
+    }
+
+    static Import importBook(File books, String name, String type, String intentType, Source source, BooleanSupplier current)
             throws IOException, NoSuchAlgorithmException {
-        String suffix = importExtension(name, type);
+        String suffix = importExtension(name, type, intentType);
         if (!books.isDirectory() && !books.mkdirs()) throw new IOException("Cannot create book storage");
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
         File temporary = File.createTempFile("import-", ".part", books);
         try {
-            long limit = suffix.equals(".md") || suffix.equals(".markdown") ? MAX_MARKDOWN_BYTES : MAX_BOOK_BYTES;
+            long limit = markdown(suffix) ? MAX_MARKDOWN_BYTES : MAX_BOOK_BYTES;
             if (!copy(source, temporary, hash, limit, current)) return null;
             StringBuilder key = new StringBuilder();
             for (byte value : hash.digest()) key.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
             File destination = new File(books, key + suffix);
-            if (!destination.exists() && !temporary.renameTo(destination)) throw new IOException("Cannot save this document");
-            return destination;
+            if (destination.isFile()) return new Import(destination, false);
+            // Progress and annotations follow the private path. Beta 12 always used .epub.
+            if (suffix.equals(".epub") || suffix.equals(".epub3")) {
+                File alias = new File(books, key + (suffix.equals(".epub") ? ".epub3" : ".epub"));
+                if (alias.isFile()) return new Import(alias, false);
+            }
+            if (!temporary.renameTo(destination)) throw new IOException("Cannot save this document");
+            return new Import(destination, true);
         } finally {
             temporary.delete();
         }
     }
 
-    // Private imports have a size limit and a content hash. Folder copies use provider metadata.
+    private static boolean markdown(String suffix) {
+        return suffix.equals(".md") || suffix.equals(".markdown");
+    }
+
+    // A folder document can grow between the scan and the provider read.
     private static boolean copy(Source source, File temporary, MessageDigest hash, long limit, BooleanSupplier current)
             throws IOException {
         try (InputStream input = source.open(); FileOutputStream output = new FileOutputStream(temporary)) {
@@ -87,12 +114,10 @@ final class LibraryFiles {
             int count;
             while ((count = input.read(buffer)) != -1) {
                 if (!current.getAsBoolean()) return false;
-                if (hash != null) {
-                    total += count;
-                    if (total > limit) throw new IOException(limit == MAX_MARKDOWN_BYTES
-                            ? "Markdown files must be 10 MiB or smaller." : "Book exceeds the 128 MiB import limit");
-                    hash.update(buffer, 0, count);
-                }
+                total += count;
+                if (limit > 0 && total > limit) throw new IOException(limit == MAX_MARKDOWN_BYTES
+                        ? "Markdown files must be 10 MiB or smaller." : "Book exceeds the 128 MiB import limit");
+                if (hash != null) hash.update(buffer, 0, count);
                 output.write(buffer, 0, count);
             }
             if (hash != null && total == 0) throw new IOException("This document is empty");

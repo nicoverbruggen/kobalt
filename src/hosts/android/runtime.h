@@ -20,6 +20,7 @@ void setCallbacks(QObject *owner, std::function<void(QString, qint64)> openBook,
                   std::function<void(QSize, QMargins, int corner)> surfaceResized = {});
 QString syncFilename(const QString &path);
 void supersedeBookRequest();
+bool cancelPendingImport();
 void setPageButtonsAvailable(bool available);
 void setLibraryDark(bool dark);
 void activity(const char *method);

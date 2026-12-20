@@ -221,6 +221,10 @@ public:
                 this,
                 [this](const QString &path, qint64 request) {
                     if (!request) {
+                        if (path.isEmpty()) {
+                            cancelSupersededCopy();
+                            return;
+                        }
                         libraryOpen.cancel();
                         openBook(path);
                         return;
@@ -631,6 +635,13 @@ private:
         return true;
     }
 
+    void cancelSupersededCopy()
+    {
+        if (libraryOpen.back(controller.idle(), start->openingCanvas() != nullptr)
+            == android::LibraryOpen::Back::CancelCopy)
+            abandonCopy();
+    }
+
     void closeEvent(QCloseEvent *event) override
     {
         // Qt closes top-level windows while quitting. Accept that request
@@ -642,6 +653,11 @@ private:
         event->ignore();
         if (closing)
             return;
+        if (android::cancelPendingImport()) {
+            // An Open With request may have superseded a folder copy.
+            cancelSupersededCopy();
+            return;
+        }
         if (cancelReplacement() || start->dismissModal())
             return;
         if (controller.reading() && !start->openingCanvas()) {

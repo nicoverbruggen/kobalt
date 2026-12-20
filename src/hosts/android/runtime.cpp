@@ -120,6 +120,12 @@ void supersedeBookRequest()
     QNativeInterface::QAndroidApplication::context().callMethod<void>("supersedeBookRequest");
 }
 
+bool cancelPendingImport()
+{
+    return QNativeInterface::QAndroidApplication::context().callMethod<jboolean>(
+            "cancelPendingImport");
+}
+
 void setPageButtonsAvailable(bool available)
 {
     pageButtonsAvailable.store(available);
@@ -241,7 +247,7 @@ extern "C" JNIEXPORT void JNICALL Java_org_kobalt_android_KobaltActivity_openBoo
         return;
     const auto path = QJniObject(value).toString();
     QMetaObject::invokeMethod(qApp, [path, request, generation, activity = QJniObject(activity)] {
-        if (owner && bookOpened && activity.callMethod<jboolean>("currentBookRequest", generation))
+        if (owner && bookOpened && activity.callMethod<jboolean>("takeBookRequest", generation))
             bookOpened(path, request);
     });
 }

@@ -84,7 +84,8 @@ public class KobaltActivity extends QtActivity {
     private native void openBook(String path, long request, long generation);
 
     // Qt checks the generation again when its queued open reaches the reader.
-    public boolean currentBookRequest(long generation) { return picker.current(generation); }
+    public boolean takeBookRequest(long generation) { return picker.takeBook(generation); }
+    public boolean cancelPendingImport() { return picker.cancelImport(); }
     public void supersedeBookRequest() { picker.beginBook(); }
     private native boolean turnPage(int direction, int volumeKey);
     private int volumeButtons;
@@ -459,7 +460,7 @@ public class KobaltActivity extends QtActivity {
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (code == ApkUpdate.ALLOW_INSTALL) updates.install(false);
-        if (code == PICK_BOOK && result == RESULT_OK && data != null) importBook(data.getData());
+        if (code == PICK_BOOK && result == RESULT_OK && data != null) importBook(data);
         if (code >= PICK_RESOURCE_FOLDER && code < PICK_RESOURCE_FOLDER + UserFolders.KINDS.length
                 && result == RESULT_OK && data != null && data.getData() != null) {
             Uri tree = data.getData();
@@ -624,33 +625,49 @@ public class KobaltActivity extends QtActivity {
         });
     }
     private void receive(Intent intent) {
-        if (isBookIntent(intent)) importBook(intent.getData());
+        if (isBookIntent(intent)) importBook(intent);
     }
     private void toast(String message) {
         runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
     }
-    private void importBook(Uri uri) {
+    private void importBook(Intent intent) {
+        Uri uri = intent.getData();
+        String intentType = intent.getType();
         if (uri == null || !"content".equals(uri.getScheme())) {
             toast("Open a book through Android's document picker.");
             return;
         }
-        final long generation = picker.beginBook();
+        final long generation = picker.beginImport();
         importer.execute(() -> {
+            if (!picker.current(generation)) return;
             try {
                 String name = documentName(uri);
-                File destination = LibraryFiles.importBook(new File(getFilesDir(), "books"), name,
-                        LibraryFiles.extension(name).isEmpty() ? getContentResolver().getType(uri) : null,
+                String type = LibraryFiles.extension(name).isEmpty()
+                        ? PickerDelivery.label(null, () -> getContentResolver().getType(uri)) : null;
+                // Load preferences on the importer. Qt only publishes the prepared
+                // edit in memory, leaving the disk write to Android's apply().
+                android.content.SharedPreferences.Editor editor = name == null || name.isEmpty()
+                        ? null : getSharedPreferences("book-filenames", MODE_PRIVATE).edit();
+                LibraryFiles.Import copy = LibraryFiles.importBook(new File(getFilesDir(), "books"), name,
+                        type, intentType,
                         () -> getContentResolver().openInputStream(uri), () -> picker.current(generation));
-                if (destination == null) return;
-                final String path = destination.getAbsolutePath();
-                rememberSyncFilename(name, path);
+                if (copy == null) return;
+                final String path = copy.file.getAbsolutePath();
+                if (!picker.stageImport(generation, () -> {
+                    if (editor != null) editor.putString(path, name).apply();
+                }, () -> importer.execute(copy::discard))) {
+                    copy.discard();
+                    return;
+                }
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     picker.book(generation, () -> openBook(path, 0, generation));
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
-                    if (picker.current(generation) && !isDestroyed()) toast("Could not open book. " + error.getMessage());
+                    if (!picker.current(generation) || isDestroyed()) return;
+                    toast("Could not open book. " + error.getMessage());
+                    picker.book(generation, () -> openBook("", 0, generation));
                 });
             }
         });
@@ -660,7 +677,7 @@ public class KobaltActivity extends QtActivity {
         picker.destroy();
         if (brightnessObserver != null) getContentResolver().unregisterContentObserver(brightnessObserver);
         if (booxRefresh != null) booxRefresh.cancel();
-        importer.shutdownNow();
+        importer.shutdown(); // Drain cleanup for a cancelled private copy.
         lightWriter.shutdown();
         updates.close();
         super.onDestroy();

@@ -73,7 +73,7 @@ void HostLifecycleController::checkpointForSleep()
     flushSleepCheckpoint(writes.bookmarks, writes.highlights);
 }
 
-void HostLifecycleController::checkpoint()
+bool HostLifecycleController::checkpoint()
 {
     // The host asks before sleep, USB or leaving the app, and needs the
     // position on storage when this returns. Android and desktop also ask
@@ -81,7 +81,7 @@ void HostLifecycleController::checkpoint()
     mainthread::AllowBlocking allow("host checkpoint");
     if (exitPending() || closing()) {
         book->stopReading(true);
-        return;
+        return false;
     }
     // Hosts can checkpoint before our application-state callback. Freeze the
     // clock before any save can block, so background I/O is not reading time.
@@ -101,18 +101,54 @@ void HostLifecycleController::checkpoint()
     postReport(std::move(state));
     if (saved && host.deferKosync && host.lifecycle.suspended())
         progressSync.deferOnPause(host.deferKosync);
+    return saved;
 }
 
-void HostLifecycleController::publishClosedBook()
+void HostLifecycleController::checkpointForBackground(std::function<void(bool)> done)
 {
-    if (!host.lifecycle.bookClosed || closeWithoutSaving
+    if (host.lifecycle.suspended()) {
+        // Physical Home has already withdrawn input. Freeze the clock and
+        // finish the same durable checkpoint as other background events.
+        const bool saved = checkpoint();
+        if (saved)
+            publishProgress(false);
+        done(saved);
+        return;
+    }
+    if (exitPending() || closing() || window.asleep()) {
+        done(false);
+        return;
+    }
+    const QPointer<HostLifecycleController> guard(this);
+    book->checkpointForClose(
+            [this, guard, request = closeRequest, done = std::move(done)](bool saved) {
+                if (!guard)
+                    return;
+                if (request != closeRequest || closing() || exitPending() || window.asleep()
+                    || host.lifecycle.suspended()) {
+                    done(false);
+                    return;
+                }
+                if (saved)
+                    publishProgress(false);
+                else
+                    callbacks.showCheckpointError();
+                done(saved);
+            });
+}
+
+void HostLifecycleController::publishProgress(bool final)
+{
+    if (!host.lifecycle.publishProgress || closeWithoutSaving
         || attempt.progress == ExitProgress::LocalOnly)
         return;
-    auto publish = std::exchange(host.lifecycle.bookClosed, {});
+    auto publish = host.lifecycle.publishProgress;
+    if (final)
+        host.lifecycle.publishProgress = {};
     QString error;
     const auto location = session->savedNativePosition(&error);
     publish(session->bookPage(), session->bookPages(), book->finishedHere(),
-            error.isEmpty() ? location : QString());
+            error.isEmpty() ? location : QString(), book->hostProgressAcknowledgement(final));
 }
 
 void HostLifecycleController::prepareShutdown(std::function<void()> finished, bool allowFailedSave)
@@ -134,9 +170,9 @@ void HostLifecycleController::prepareShutdown(std::function<void()> finished, bo
         }
         return;
     }
-    if (closeWithoutSaving) {
-        // Hosts also call this while retiring an accepted reader close. The
-        // explicit quit waives failed saves, but already queued work must drain.
+    if (closeWithoutSaving || closeOwner == CloseOwner::Window) {
+        // An accepted window close already saved or explicitly waived the
+        // save. Drain pending work without overwriting the host's new baseline.
         // Defer completion so the host cannot delete us inside closeEvent().
         qt::later(0, this, [this, finished] {
             if (pendingStorageSave())
@@ -147,13 +183,13 @@ void HostLifecycleController::prepareShutdown(std::function<void()> finished, bo
         });
         return;
     }
-    if (!host.lifecycle.bookClosed) {
+    if (!host.lifecycle.publishProgress) {
         prepareTransition(std::move(finished), false);
         return;
     }
     prepareTransition(
             [this, finished = std::move(finished)] {
-                publishClosedBook();
+                publishProgress(true);
                 finished();
             },
             false);
@@ -162,9 +198,9 @@ void HostLifecycleController::prepareShutdown(std::function<void()> finished, bo
 void HostLifecycleController::prepareUsb(std::function<void()> finished, bool save)
 {
     // A bounded save never asks the reader to Retry.
-    if (save && closeWithoutSaving) {
-        // Quit may still be unwinding closeEvent. Do not retry its discarded
-        // checkpoint or let the host destroy the window inside that event.
+    if (save && (closeWithoutSaving || closeOwner == CloseOwner::Window)) {
+        // An accepted close may still be unwinding closeEvent. Do not retry
+        // its checkpoint or destroy the window inside that event.
         qt::later(0, this, [this, finished] { prepareUsb(finished, false); });
         return;
     }
@@ -581,7 +617,7 @@ void HostLifecycleController::handoff()
 {
     QElapsedTimer step;
     step.start();
-    publishClosedBook();
+    publishProgress(true);
     book->releaseNative(!closeWithoutSaving && attempt.progress != ExitProgress::LocalOnly);
     attempt.timing.add("session", step);
 }

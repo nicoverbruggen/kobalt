@@ -73,12 +73,34 @@ HomeProgress::HomeProgress(QString database, QString book, QString profile)
 
 bool HomeProgress::capture()
 {
+    baseline.clear();
+    mainthread::blocking("PocketBook library progress read");
+    QFile source(book);
+    if (!source.open(QIODevice::ReadOnly) || !zip::identity(source, file))
+        return false;
     if (!supportsFileName(QFileInfo(book).fileName()))
         return false;
-    mainthread::blocking("PocketBook library progress read");
     Connection connection(database, false);
     baseline = connection.db.isOpen() ? read(connection.db, book, profile) : QVariantList{};
     return !baseline.isEmpty();
+}
+
+bool HomeProgress::sameFile() const
+{
+    QFile source(book);
+    zip::FileIdentity current{};
+    return source.open(QIODevice::ReadOnly) && zip::identity(source, current) && current == file;
+}
+
+bool HomeProgress::canResume(const QString &currentProfile) const
+{
+    mainthread::blocking("PocketBook resume check");
+    if (profile != currentProfile || !sameFile())
+        return false;
+    if (!supportsFileName(QFileInfo(book).fileName()))
+        return true;
+    Connection connection(database, false);
+    return connection.db.isOpen() && read(connection.db, book, profile) == baseline;
 }
 
 ReadingProgress HomeProgress::observed() const
@@ -92,7 +114,7 @@ ReadingProgress HomeProgress::observed() const
 bool HomeProgress::save(int page, int pages, bool finished, const QString &position)
 {
     mainthread::blocking("PocketBook library progress write");
-    if (baseline.isEmpty() || pages <= 0 || page < 0 || page >= pages)
+    if (baseline.isEmpty() || pages <= 0 || page < 0 || page >= pages || !sameFile())
         return false;
     Connection connection(database, true);
     auto &db = connection.db;

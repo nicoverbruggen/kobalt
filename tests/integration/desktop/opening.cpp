@@ -3,10 +3,77 @@
 #include "fixture.h"
 #include "publication/local_resources.h"
 #include "reading/reader_session.h"
+#include "storage/record_writer.h"
 #include <QProgressBar>
 #include <QTextStream>
 
 using namespace desktop_tests;
+
+// Home publishes repeatedly without consuming the final close or replacing the reader.
+void DesktopTests::liveBackgroundCheckpoints()
+{
+    QTemporaryDir directory;
+    storage::Paths paths{ directory.path() };
+    bool hidden = false;
+    int publications = 0;
+    storage::RecordWriter writer(storage::RecordWriter::Delivery::All);
+    const auto services = [&] {
+        auto result = desktop::readerHostServices();
+        result.lifecycle.suspended = [&] { return hidden; };
+        result.lifecycle.publishProgress = [&](int page, int pages, bool, const QString &,
+                                               ReaderLifecycle::Acknowledge acknowledge) {
+            QVERIFY(page >= 0 && pages > page);
+            QVERIFY(acknowledge);
+            const ReadingProgress row{ "profile/book", QString::number(page), ++publications, 1,
+                                       true };
+            writer.post(
+                    [acknowledge, row] {
+                        acknowledge(row);
+                        return true;
+                    },
+                    [](bool) {});
+        };
+        return result;
+    };
+    standalone::ReaderController controller(paths, engineFontInputs(*assets, {}, {}),
+                                            placeholderFontFamily(*assets, *copies), services,
+                                            [](Qt::ScreenOrientation) { });
+    const auto drain = qScopeGuard([&] {
+        if (!controller.idle()) {
+            controller.closeForShutdown();
+            if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+                QTest::qFail("Reader did not drain", __FILE__, __LINE__);
+        }
+    });
+    connect(&controller, &standalone::ReaderController::opened, &controller,
+            [&] { controller.window()->show(); });
+    QSignalSpy opened(&controller, &standalone::ReaderController::opened);
+    controller.open(book, QSize(600, 800));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    auto *reader = controller.window();
+    const auto baseline = [&] {
+        return ReadingProgress::fromJson(
+                controller.savedState(book).value("nickel_progress").toObject());
+    };
+    for (int cycle = 1; cycle <= 3; ++cycle) {
+        hidden = cycle == 2;
+        bool saved = false;
+        reader->checkpointForBackground([&](bool ok) { saved = ok; });
+        QTRY_VERIFY(saved);
+        QTRY_COMPARE(baseline().modified, cycle);
+        hidden = false;
+        QCoreApplication::processEvents();
+        reader->checkpoint();
+        QCOMPARE(baseline().modified, cycle);
+        QCOMPARE(controller.window(), reader);
+        QVERIFY(controller.reading());
+    }
+    QCOMPARE(opened.count(), 1);
+    reader->close();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
+    QCOMPARE(publications, 4);
+    QTRY_COMPARE(baseline().modified, 4);
+}
 
 // Checks that a second controller in the same process does not recover the first one's active reading session.
 void DesktopTests::sameProcessReadersDoNotRecoverEachOther()

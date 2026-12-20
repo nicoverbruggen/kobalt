@@ -93,7 +93,8 @@ public:
                             Writes writes, Host host, Callbacks callbacks);
     enum class Report { IfEnabled, Snapshot };
     void queueCheckpoint(Report report = Report::IfEnabled);
-    void checkpoint();
+    bool checkpoint();
+    void checkpointForBackground(std::function<void(bool)> done);
     void checkpointForSleep();
     const char *prepareForStandby();
     void saveSoon();
@@ -189,7 +190,7 @@ private:
     void releaseUsbWrites(std::function<void()> finished);
     void finishUsbSave(std::function<void()> finished);
     void releaseForUsb(std::function<void()> finished);
-    void publishClosedBook();
+    void publishProgress(bool final);
     void postReport(QJsonObject state);
     bool localStorageSavePending() const;
     void saveExit(quint64 request);

@@ -45,7 +45,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 
 - When you select a book in the visible Kobalt Library on PocketBook, Android, Kindle or desktop, the Library stays on screen while the book starts opening. A fast opening goes straight to the first page. Hybrid and Fast show the Kobalt logo after one second, or 1.35 seconds if page layout has started. Accurate shows the cover or logo after 700 ms. The progress bar and a short message appear after three seconds. These delays start when the Library accepts your selection.
   - When you switch from Recent books, Kobalt saves and closes the old book first. It can keep the last frame on screen while the next book opens. The same delays apply from the start of the new opening. If the selection becomes unavailable, Kobalt returns to the Library or PocketBook Home.
-  - When you open a book from PocketBook Home, Kobalt shows its logo immediately, even if Kobalt is already running. The logo stays on screen without a progress bar until the page is ready.
+  - A cold launch from PocketBook Home shows the logo until the page is ready. A live reader checks the file, PocketBook profile and stock progress on the writer thread before resuming the same book. A change requires a fresh opening. An unchanged book resumes without a loader or a new opening.
   - Android Open With paints the opening screen before starting the reader. There may be no Library screen to display.
 
 - The progress screen normally shows a small cover when one is available. Otherwise it shows the Kobalt logo. The caption, progress bar and status line keep the same positions.

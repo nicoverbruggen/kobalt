@@ -191,6 +191,7 @@ public:
     // Save the final immutable snapshot and acknowledge history without blocking
     // the GUI. A false result retains the book's state for another attempt.
     void checkpointForClose(std::function<void(bool)> done);
+    std::function<void(const ReadingProgress &)> hostProgressAcknowledgement(bool final) const;
     QJsonObject checkpointState() const;
     bool savesPending() const;
 

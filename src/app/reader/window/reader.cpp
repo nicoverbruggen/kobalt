@@ -239,6 +239,11 @@ void Reader::checkpoint()
     hostLifecycle->checkpoint();
 }
 
+void Reader::checkpointForBackground(std::function<void(bool)> done)
+{
+    hostLifecycle->checkpointForBackground(std::move(done));
+}
+
 void Reader::updateReadingMenuTime()
 {
     // Hiding the whole window for sleep does not dismiss its menus.

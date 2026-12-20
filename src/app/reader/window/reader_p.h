@@ -411,6 +411,7 @@ public:
     void prepareRotation(QSize target, std::function<void()> rotate) override;
     void preparePresentation(std::function<void(bool)> finished) override;
     void checkpoint() override;
+    void checkpointForBackground(std::function<void(bool)> done) override;
     const char *prepareForStandby() override;
     bool pendingStorageSave() const override;
 

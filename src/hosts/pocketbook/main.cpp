@@ -90,11 +90,16 @@ public:
                               };
                       if (external)
                           host.display.backButtonLabel = strings::get("reader.home");
-                      host.lifecycle.exitCancelled = [this] { homeReturn.activate(); };
-                      host.lifecycle.bookClosed = [this](int page, int pages, bool finished,
-                                                         const QString &position) {
-                          saveHomeProgress(page, pages, finished, position);
+                      host.lifecycle.exitCancelled = [this] {
+                          nextHomeBook.clear();
+                          homeReturn.activate();
                       };
+                      host.lifecycle.publishProgress =
+                              [this](int page, int pages, bool finished, const QString &position,
+                                     ReaderLifecycle::Acknowledge acknowledge) {
+                                  saveHomeProgress(page, pages, finished, position,
+                                                   std::move(acknowledge));
+                              };
                       return host;
                   },
                   [this](Qt::ScreenOrientation value) {
@@ -150,7 +155,13 @@ public:
                         if (state == Qt::ApplicationHidden) {
                             if (get_keylock() > 0 && !reader->asleep())
                                 reader->sleepReader(true);
-                            else if (!reader->asleep())
+                            else if (controller.reading() && !reader->asleep() && !closing
+                                     && !homeReturn.parked()) {
+                                ++launch;
+                                homeReturn.activate();
+                                reader->checkpointForBackground([](bool) { });
+                                backgrounded = true;
+                            } else if (!reader->asleep())
                                 reader->checkpoint();
                         } else if (state == Qt::ApplicationActive && reader->asleep()) {
                             reader->prepareWake();
@@ -159,7 +170,10 @@ public:
                     }
                     if (state == Qt::ApplicationActive) {
                         // The task switcher can foreground Kobalt without a launcher request.
-                        if (!closing && homeReturn.parked())
+                        if (!closing && controller.reading()
+                            && (backgrounded || homeReturn.parked()))
+                            resumeBook();
+                        else if (!closing && controller.idle() && homeReturn.parked())
                             resumeApplication();
                         if (sensor)
                             emit sensor->foregrounded();
@@ -214,12 +228,15 @@ public:
         connect(&controller, &standalone::ReaderController::reopeningBook, start,
                 &standalone::StartScreen::setReopening);
         connect(&controller, &standalone::ReaderController::retiring, this, [this] {
+            ++launch;
+            backgrounded = false;
             // A launch during the reader's save already chose Applications.
-            if (external && !closing && !failed)
+            if (external && !closing && !failed && nextHomeBook.isEmpty())
                 homeReturn.request();
             // The e-ink panel already has the last frame. Do not copy it or
             // flush an empty canvas between two books.
-            if (controller.switchingBooks() && currentWidget() == canvas)
+            if ((controller.switchingBooks() || !nextHomeBook.isEmpty())
+                && currentWidget() == canvas)
                 holdFrame();
             trialPage.clear();
             endMenuTrial();
@@ -234,6 +251,8 @@ public:
             controller.enableRecentBooks(store);
             auto *reader = controller.window();
             opened = controller.path();
+            if (external)
+                reader->returnHome = [this] { backgroundBook(); };
             markCurrentBook(opened, true);
             if (!external || store.index().books.value(opened).mark != library::Book::Mark::None)
                 store.setOpened(opened);
@@ -257,7 +276,7 @@ public:
                 [this, color = host.display.colorSchemes] {
                     const auto recent = controller.takeRecentBook(store);
                     start->releaseOpening();
-                    if (recent.isEmpty() || !nextHomeBook.isEmpty() || closing)
+                    if ((recent.isEmpty() && nextHomeBook.isEmpty()) || closing)
                         releaseFrame();
                     // A normal close clears the firmware boot target, including when
                     // a selected recent book disappeared during the save. A system
@@ -364,6 +383,8 @@ public:
         // forward without cancelling an opening or its save prompt.
         if (controller.idle() && !openingBook && !(external && failed))
             resumeApplication();
+        else if (controller.reading() && !controller.window()->exitPending())
+            resumeBook();
         else if (external)
             homeReturn.launchDuringRead(controller.window() && controller.window()->exitPending());
         SetActiveTask(GetCurrentTask(), 0);
@@ -383,12 +404,64 @@ public:
             SetActiveTask(GetCurrentTask(), 0);
             return true;
         }
+        if (controller.reading() && !controller.window()->exitPending() && opened == path)
+            resumeBook();
+        else
+            replaceBook(path);
         SetActiveTask(GetCurrentTask(), 0);
+        return true;
+    }
+
+    void replaceBook(const QString &path)
+    {
+        ++launch;
+        backgrounded = false;
+        homeReturn.activate();
         nextHomeBook = path;
         // The current reader owns any save-error prompt. Keep it foreground
         // until its normal close finishes, then open the requested book.
-        controller.close();
-        return true;
+        if (controller.reading())
+            controller.window()->close();
+        else
+            controller.close();
+    }
+
+    static QString currentProfile()
+    {
+        const char *name = GetCurrentProfile();
+        return name && *name ? QString::fromUtf8(name) : QStringLiteral("default");
+    }
+
+    void resumeBook()
+    {
+        homeReturn.activate();
+        backgrounded = false;
+        const auto request = ++launch;
+        if (!homeProgress)
+            return;
+        // Check behind all earlier Home writes. A later launch, Home, or
+        // retirement invalidates this decision even for the same path.
+        ++pendingWrites;
+        writes.post([snapshot = homeProgress,
+                     profile = currentProfile()] { return snapshot->canResume(profile); },
+                    [this, request](bool unchanged) {
+                        qt::invoke(
+                                this,
+                                [this, request, unchanged] {
+                                    writeFinished();
+                                    if (closing || request != launch || !controller.reading()
+                                        || controller.window()->exitPending())
+                                        return;
+                                    if (!unchanged) {
+                                        replaceBook(opened);
+                                        return;
+                                    }
+                                    diagnostic("pocketbook-resumed");
+                                    platform::requestRefresh(this,
+                                                             platform::RefreshIntent::CleanPage);
+                                },
+                                Qt::QueuedConnection);
+                    });
     }
 
     void openBook(const QString &path, const QString &position = {},
@@ -402,11 +475,8 @@ public:
             openTimer.start();
         updateSleepMode();
         const QString absolute = QFileInfo(path).absoluteFilePath();
-        const char *profileName = GetCurrentProfile();
-        homeProgress = std::make_shared<HomeProgress>(
-                "/mnt/ext1/system/explorer-3/explorer-3.db", absolute,
-                profileName && *profileName ? QString::fromUtf8(profileName)
-                                            : QStringLiteral("default"));
+        homeProgress = std::make_shared<HomeProgress>("/mnt/ext1/system/explorer-3/explorer-3.db",
+                                                      absolute, currentProfile());
         if (!external && !store.index().books.contains(absolute))
             store.addBook(absolute);
         failed = false;
@@ -619,16 +689,36 @@ private:
         finishHomeReturn();
     }
 
+    void backgroundBook()
+    {
+        if (closing || !controller.reading() || homeReturn.pending()
+            || !controller.window()->isEnabled())
+            return;
+        const auto request = ++launch;
+        auto *reader = controller.window();
+        reader->setEnabled(false);
+        reader->checkpointForBackground([this, reader, request](bool saved) {
+            if (controller.reading() && controller.window() == reader)
+                reader->setEnabled(true);
+            if (closing || request != launch || !saved)
+                return;
+            homeReturn.request(true);
+            finishHomeReturn();
+        });
+    }
+
     void finishHomeReturn()
     {
-        if (!homeReturn.take(controller.idle(), pendingWrites, closing))
+        if (!homeReturn.take(controller.idle(), pendingWrites, closing,
+                             controller.reading() && !controller.window()->exitPending()))
             return;
         interactionTimer.stop();
         updateSleepMode();
         const auto state = qApp->applicationState();
         if (state != Qt::ApplicationHidden && state != Qt::ApplicationSuspended)
             OpenMainMenu();
-        controller.prepareReaderControls(contentsRect().size());
+        if (controller.idle())
+            controller.prepareReaderControls(contentsRect().size());
     }
 
     void markCurrentBook(const QString &path, bool open)
@@ -673,23 +763,31 @@ private:
             finishHomeReturn();
     }
 
-    void saveHomeProgress(int page, int pages, bool finished, const QString &position)
+    void saveHomeProgress(int page, int pages, bool finished, const QString &position,
+                          ReaderLifecycle::Acknowledge acknowledge)
     {
         if (!homeProgress || !HomeProgress::supportsFileName(QFileInfo(opened).fileName()))
             return;
         ++pendingWrites;
-        writes.post([snapshot = homeProgress, page, pages, finished,
-                     position] { return snapshot->save(page, pages, finished, position); },
-                    [this](bool saved) {
-                        qt::invoke(
-                                this,
-                                [this, saved] {
-                                    if (!saved)
-                                        qInfo("PocketBook library progress unchanged");
-                                    writeFinished();
-                                },
-                                Qt::QueuedConnection);
-                    });
+        writes.post(
+                [snapshot = homeProgress, page, pages, finished, position,
+                 acknowledge = std::move(acknowledge)] {
+                    if (!snapshot->save(page, pages, finished, position))
+                        return false;
+                    if (acknowledge)
+                        acknowledge(snapshot->observed());
+                    return true;
+                },
+                [this](bool saved) {
+                    qt::invoke(
+                            this,
+                            [this, saved] {
+                                if (!saved)
+                                    qInfo("PocketBook library progress unchanged");
+                                writeFinished();
+                            },
+                            Qt::QueuedConnection);
+                });
     }
 
     void finishOpening()
@@ -859,6 +957,8 @@ private:
 
     bool external;
     HomeReturn homeReturn;
+    quint64 launch = 0;
+    bool backgrounded = false;
     bool holdingFrame = false;
     QString nextHomeBook;
     const QString preferencesPath, bookFolder;

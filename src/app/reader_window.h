@@ -85,6 +85,10 @@ public:
     virtual void preparePresentation(std::function<void(bool)> finished) { finished(true); }
 
     virtual void checkpoint() = 0;
+    // A Home action leaves this reader alive. Completion means the local
+    // save succeeded and any firmware publication has been queued.
+    std::function<void()> returnHome;
+    virtual void checkpointForBackground(std::function<void(bool)> done) = 0;
 
     // Prepare for standby. A static reason means the host should try again.
     virtual const char *prepareForStandby() { return nullptr; }

@@ -68,6 +68,7 @@ register_desktop_tests(integration
 register_desktop_tests(fast
     gallerySceneSelection galleryWorkerFailure galleryIntegrity)
 register_desktop_tests(integration sameProcessReadersDoNotRecoverEachOther)
+register_desktop_tests(fast liveBackgroundCheckpoints)
 register_desktop_tests(fast standaloneInspection)
 register_desktop_tests(integration standaloneReopensParsedBook standaloneRetainsLastBook)
 register_desktop_tests(fast standaloneInterruptedProgress openingProgressStages)

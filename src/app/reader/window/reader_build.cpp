@@ -1193,7 +1193,14 @@ void Reader::buildToolbar()
     menuBluetooth = toolbarComposition.bluetooth;
     menuWifi = toolbarComposition.wifi;
     updateMenuStatus();
-    connect(toolbarComposition.exitAction, &QPushButton::clicked, this, [this] { close(); });
+    connect(toolbarComposition.exitAction, &QPushButton::clicked, this, [this] {
+        if (returnHome) {
+            dismissControls();
+            returnHome();
+        } else {
+            close();
+        }
+    });
     lightPopup = std::exchange(prepared.lightPanel, nullptr);
     if (lightPopup)
         lightPopup->bind(*light);

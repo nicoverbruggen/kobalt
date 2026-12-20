@@ -350,6 +350,7 @@ private slots:
     void desktopProfileReset();
     void desktopControls();
     void sameProcessReadersDoNotRecoverEachOther();
+    void liveBackgroundCheckpoints();
     void standaloneInspection();
     void standaloneReopensParsedBook();
     void standaloneRetainsLastBook();

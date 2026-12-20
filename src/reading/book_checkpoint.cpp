@@ -360,6 +360,45 @@ struct ReadingBook::Persistence::CloseCheckpoint
     quint64 request, epoch;
 };
 
+std::function<void(const ReadingProgress &)>
+ReadingBook::hostProgressAcknowledgement(bool final) const
+{
+    if (unresolvedNativeImport || bridge)
+        return {};
+    std::weak_ptr<ReadingBook *> guard;
+    if (!final)
+        guard = alive;
+    return [paths = paths_, identity = identity_, path = statePath, guard,
+            fingerprint = QString::fromLatin1(digest)](const ReadingProgress &committed) {
+        // The firmware assigns the timestamp. Patch only the matching book,
+        // keeping a newer local page if another checkpoint ran in the meantime.
+        auto saved = storage::readBookState(paths, identity, path);
+        if (saved.status != storage::ReadStatus::Ok || saved.object.value("book") != identity
+            || saved.object.value("fingerprint") != fingerprint)
+            return;
+        if (saved.object.value("nickel_progress").toObject() != committed.json()) {
+            saved.object["nickel_progress"] = committed.json();
+            if (!storage::writeBookCheckpoint(paths, identity, saved.object, path))
+                diagnostic("host-baseline-save-failed", {}, DiagnosticSeverity::Warning);
+        }
+        qt::invoke(
+                QCoreApplication::instance(),
+                [guard, committed] {
+                    if (auto live = guard.lock()) {
+                        auto &book = **live;
+                        if (book.baseline == committed)
+                            return;
+                        book.baseline = committed;
+                        book.reconciliation.reset(committed);
+                        // A local save queued before this acknowledgement may still
+                        // carry the old baseline. Supersede it while the book is live.
+                        book.queueCheckpoint();
+                    }
+                },
+                Qt::QueuedConnection);
+    };
+}
+
 void ReadingBook::checkpointForClose(std::function<void(bool)> done)
 {
     persistence.checkpointForClose(std::move(done), positionSaveEpoch);

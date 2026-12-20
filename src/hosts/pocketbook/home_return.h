@@ -6,10 +6,10 @@ namespace kobalt::pocketbook {
 class HomeReturn
 {
 public:
-    void request()
+    void request(bool keepBook = false)
     {
         if (state != State::Resuming)
-            state = State::Waiting;
+            state = keepBook ? State::WaitingForPublication : State::Waiting;
     }
 
     void launchDuringRead(bool exitPending)
@@ -18,24 +18,29 @@ public:
             state = State::Resuming;
     }
 
-    bool take(bool idle, int pendingWrites, bool closing)
+    bool take(bool idle, int pendingWrites, bool closing, bool live = false)
     {
         if (closing)
             state = State::Active;
-        if (state != State::Waiting || !idle || pendingWrites)
+        const bool ready = (state == State::Waiting && idle)
+                || (state == State::WaitingForPublication && live);
+        if (!ready || pendingWrites)
             return false;
         state = State::Parked;
         return true;
     }
 
-    bool pending() const { return state == State::Waiting; }
+    bool pending() const
+    {
+        return state == State::Waiting || state == State::WaitingForPublication;
+    }
 
     bool parked() const { return state == State::Parked; }
 
     void activate() { state = State::Active; }
 
 private:
-    enum class State { Active, Waiting, Parked, Resuming };
+    enum class State { Active, Waiting, WaitingForPublication, Parked, Resuming };
     State state = State::Active;
 };
 } // namespace kobalt::pocketbook

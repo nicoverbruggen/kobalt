@@ -47,6 +47,13 @@ static void checkHomeReturn()
     check(!home.take(true, 0, false), "An incoming book supersedes the pending Home request");
     home.request();
     check(!home.take(true, 0, true) && !home.parked(), "USB and shutdown supersede Home");
+    home.request(true);
+    check(!home.take(false, 1, false, true), "Keep the live page until publication finishes");
+    check(home.take(false, 0, false, true) && home.parked(), "Park a live reader without closing");
+    home.activate();
+    home.request(true);
+    home.launchDuringRead(false);
+    check(!home.take(false, 0, false, true), "A new launch supersedes a live Home request");
 }
 
 static void checkHistory(QSqlDatabase db, const QString &path, const QString &root,
@@ -123,7 +130,9 @@ int main(int argc, char **argv)
     checkHomeReturn();
     QTemporaryDir directory;
     const auto path = directory.filePath("explorer-3.db");
-    const auto book = QStringLiteral("/mnt/ext1/books/Test.epub");
+    const auto book = directory.filePath("books/Test.epub");
+    check(argc == 2 && QDir().mkpath(directory.filePath("books")) && QFile::copy(argv[1], book),
+          "Create a readable book for the live session");
     check(HomeProgress::supportsFileName("Book.EPUB")
                   && HomeProgress::supportsFileName("Book.epub3")
                   && !HomeProgress::supportsFileName(".hidden.epub")
@@ -141,11 +150,13 @@ int main(int argc, char **argv)
          { "CREATE TABLE files(book_id,folder_id,storageid,filename)",
            "CREATE TABLE folders(id,storageid,name)", "CREATE TABLE profiles(id,name)",
            "CREATE TABLE books_settings(bookid,profileid,position,position_ts,cpage,npage,completed,completed_ts,opentime,favorite,PRIMARY KEY(bookid,profileid))",
-           "INSERT INTO folders VALUES(8,1,'/mnt/ext1/books')",
            "INSERT INTO profiles VALUES(1,'default'),(2,'guest')",
            "INSERT INTO files VALUES(4,8,1,'Test.epub')",
            "INSERT INTO books_settings VALUES(4,1,'stock passage',12,9,20,0,3,6,1)" })
         check(q.exec(sql), sql);
+    check(q.prepare("INSERT INTO folders VALUES(8,1,?)"), "Prepare the book folder");
+    q.addBindValue(directory.filePath("books"));
+    check(q.exec(), "Add the book folder");
     HomeProgress home(path, book, "default");
     check(home.capture() && home.save(4, 17, true),
           "Save an explicit finish without a mapped passage");
@@ -163,9 +174,12 @@ int main(int argc, char **argv)
           "A committed move advances the stock baseline");
     check(home.save(3, 17, false) && home.observed() == earlier,
           "An unmapped page keeps the last exported position and timestamp");
+    check(home.canResume("default") && !home.canResume("guest"),
+          "Resume a live book only in the same profile");
     check(q.exec("UPDATE books_settings SET position='new stock passage', position_ts=8, cpage=1"),
           "Simulate PBReader moving backward after the last export");
-    check(!home.save(12, 17, false, "old Kobalt passage"), "Respect concurrent stock progress");
+    check(!home.canResume("default") && !home.save(12, 17, false, "old Kobalt passage"),
+          "Respect concurrent stock progress");
     check(home.observed() == earlier && !home.save(13, 17, false, "another stale passage"),
           "A refused export must not acknowledge the external edit");
     HomeProgress guest(path, book, "guest");
@@ -175,6 +189,9 @@ int main(int argc, char **argv)
                   && q.next() && q.value(0).toInt() == 1,
           "Keep the other profile intact");
     q.finish();
-    check(argc == 2, "EPUB fixture argument");
+    check(guest.canResume("guest") && QFile::rename(book, book + ".old")
+                  && QFile::copy(argv[1], book) && !guest.canResume("guest")
+                  && !guest.save(2, 9, false, "stale"),
+          "A replaced book requires a fresh inspection even with the same path and size");
     checkHistory(db, path, directory.path(), QString::fromLocal8Bit(argv[1]));
 }

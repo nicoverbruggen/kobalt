@@ -2,6 +2,7 @@
 
 #include "reading/reading_progress.h"
 #include "library/library_store.h"
+#include "publication/zip_directory.h"
 #include <QString>
 #include <QVariantList>
 
@@ -15,13 +16,16 @@ public:
     static bool supportsFileName(const QString &name);
     HomeProgress(QString database, QString book, QString profile);
     bool capture();
+    bool canResume(const QString &currentProfile) const;
     library::Store::RecentSource recentSource(const QString &directory, const QString &internal,
                                               const QString &card) const;
     ReadingProgress observed() const;
     bool save(int page, int pages, bool finished, const QString &position = {});
 
 private:
+    bool sameFile() const;
     QString database, book, profile;
+    zip::FileIdentity file{};
     QVariantList baseline;
 };
 } // namespace kobalt::pocketbook

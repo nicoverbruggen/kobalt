@@ -344,7 +344,8 @@ void reuseOnNextPage()
 void switchInPlace()
 {
     auto *nickel = MainWindowController::sharedInstance();
-    for (const QString action : { "reuse", "rebuild", "cancel", "discard", "clear" }) {
+    for (const QString action :
+         { "reuse", "rebuild", "cancel", "cancelToLibrary", "discard", "clear" }) {
         NickelPage page;
         QPointer<QWidget> host = page.open({});
         QPointer<QWidget> reader = new QWidget(host);
@@ -379,6 +380,17 @@ void switchInPlace()
                           && next->place(reader),
                   "the next book can reuse the reader after cancelling");
             next->pop();
+        } else if (action == "cancelToLibrary") {
+            check(page.place(reader) && reader->isHidden(), "prepare the next reader");
+            delete reader.data();
+            deliverDeletes();
+            check(page.heldPage() == host && nickel->currentView() == host
+                          && host->findChild<QWidget *>("recentBookFrame"),
+                  "late cancellation keeps the previous frame while the reader drains");
+            QWidget shelf;
+            check(page.showLibrary(&shelf) && nickel->currentView() == host && !page.heldPage(),
+                  "the Library replaces the cancelled reader on the same page");
+            page.pop();
         } else if (action == "discard") {
             page.pop();
         } else {

@@ -520,10 +520,20 @@ void ReaderCoordinator::hideLoading()
 
 void ReaderCoordinator::cancelOpening()
 {
+    // The loading dialog has already uncovered the previous frame. Give the
+    // page back to the Library before disposal can pop it while a hidden
+    // reader finishes saving. The reader is gone before openLibrary runs.
+    if (run.libraryOpening.fromLibrary && readerPage && readerPage->heldPage()
+        && !lifecycle->blocked() && !NativeLifecycle::suspended())
+        libraryPage = std::move(readerPage);
     const auto cancelled = [this] {
-        status("cancelled");
         if (run.libraryOpening.fromLibrary)
             openLibrary();
+        // Sleep, USB or a disabled tab can prevent the Library from opening.
+        if (libraryPage && library.isNull()) {
+            preparedControls.reset();
+            libraryPage.reset();
+        }
     };
     if (run.reader && busy) {
         disposeForTransition(cancelled);
@@ -531,6 +541,7 @@ void ReaderCoordinator::cancelOpening()
     }
     release();
     run.openingDiagnostics.reset();
+    status("cancelled");
     cancelled();
 }
 

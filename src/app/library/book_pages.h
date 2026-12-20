@@ -42,7 +42,7 @@ public:
     static void paintPlainCover(QPainter &painter, const QRect &rect, const Book &book,
                                 const QColor &ink, const QColor &paper);
     BookPages(std::function<QString(const QString &)> coverPath, QWidget *parent);
-    void rebuild(const Index &index, const QString &text, bool keepPage);
+    void rebuild(const Index &index, const QString &text, bool keepPage, bool scanning);
 
     void invalidateLayout() { dirty = true; }
 

@@ -99,7 +99,7 @@ BookPages::BookPages(std::function<QString(const QString &)> coverPath, QWidget 
     connect(&hold, &QTimer::timeout, this, [this] { triggerHold(); });
 }
 
-void BookPages::rebuild(const Index &index, const QString &text, bool keepPage)
+void BookPages::rebuild(const Index &index, const QString &text, bool keepPage, bool scanning)
 {
     const auto &settings = index.settings;
     const auto previousView = view;
@@ -124,7 +124,7 @@ void BookPages::rebuild(const Index &index, const QString &text, bool keepPage)
     if (!keepPage)
         page = 0;
     dirty = true;
-    if (!books.isEmpty())
+    if (scanning || !books.isEmpty())
         emptyText.clear();
     else if (!text.trimmed().isEmpty())
         emptyText = strings::get("library.no_matches");

@@ -985,6 +985,14 @@ void ReaderUiTests::libraryScanCaption()
     QTRY_VERIFY(progress->isVisible() && sort->isVisible());
     const auto image = sort->grab().toImage();
     const QColor paper = dark ? Qt::black : Qt::white;
+    // The scan caption is enough while the first rows are still pending.
+    // The grid paints its own empty-folder message outside the onboarding panel.
+    auto *pages = view.findChild<QWidget *>("libraryPages");
+    QVERIFY(pages && pages->isVisible());
+    const auto grid = pages->grab().toImage();
+    auto blank = grid;
+    blank.fill(paper);
+    QVERIFY(grid == blank);
     // Render the caption without its sibling indicator. The indicator and
     // the padding after it must contain no caption pixels in any frame.
     const int right = progress->geometry().right() + ui::px(24);
@@ -999,6 +1007,7 @@ void ReaderUiTests::libraryScanCaption()
     QVERIFY(inkAfter > 20);
     view.setScanning(false, 99);
     QVERIFY(!progress->isVisible());
+    QVERIFY(pages->grab().toImage() != blank);
     const auto directory = qEnvironmentVariable("KOBALT_CAPTURE_MODALS");
     if (!directory.isEmpty()) {
         view.setScanning(true, 99);

@@ -493,7 +493,7 @@ void LibraryView::rebuild(bool keepPage)
             && (fixedBookFolder.isEmpty() ? index.folders.isEmpty() : !searching)
             && index.visibleCount() == 0;
     const auto text = searching ? query->text() : QString();
-    pages->rebuild(index, text, keepPage);
+    pages->rebuild(index, text, keepPage, scanning);
     for (int i = 0; i < modes.size(); ++i)
         modes[i]->setChecked(settings.view == modeViews[i]);
     SortSheet::updateCaption(*sort, settings, scanning, found);

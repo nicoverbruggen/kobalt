@@ -85,6 +85,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     stack = new QStackedWidget(this);
     layout->addWidget(stack, 1);
     const auto hostServices = services();
+    libraryEnabled = hostServices.integrations.showKobaltLibrary;
     start = new shell::StartScreen(hostServices.display.presentation, store,
                                    hostServices.display.textScale, stack, this->root,
                                    QGraphicsItem::NoCache, hostServices.integrations.providerIds);
@@ -165,9 +166,8 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         auto *window = controller.window();
         if (asleep || afterClose || !window || !window->isVisible())
             return;
-        if (controller.switchingBooks()) {
-            // Closing the window would expose the shelf before the recent
-            // target is checked. Keep the last page in the stack instead.
+        if (controller.switchingBooks() || (libraryEnabled && !libraryEnabled())) {
+            // Keep the last page until the next reader or Nickel takes over.
             auto *frame = new QLabel(stack);
             frame->setPixmap(window->grab());
             stack->addWidget(frame);
@@ -266,7 +266,8 @@ void LibrarySession::openBook(const QString &path, const QString &position,
     if (!found->nativeId.isEmpty()) {
         // Never retry a failed or unavailable Nickel action as a local file.
         const auto id = found->nativeId;
-        if (!openNativeBook || !openNativeBook(id, { true, position, fingerprint }))
+        if (!openNativeBook
+            || !openNativeBook(id, { !libraryEnabled || libraryEnabled(), position, fingerprint }))
             start->showLibraryError(strings::get("error.the_book_is_no_longer_available"));
         return;
     }
@@ -305,6 +306,10 @@ void LibrarySession::closed()
         }
         store.save();
         done();
+        return;
+    }
+    if (libraryEnabled && !libraryEnabled()) {
+        finish([this] { emit exited(); });
         return;
     }
     if (!std::exchange(returnedEarly, false)) {

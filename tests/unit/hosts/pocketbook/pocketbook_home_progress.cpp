@@ -18,7 +18,17 @@ static void check(bool ok, const char *why)
 
 static void checkHomeReturn()
 {
-    kobalt::pocketbook::HomeReturn home;
+    using Return = kobalt::pocketbook::HomeReturn;
+    Return home;
+    for (bool enabled : { false, true }) {
+        home.setOrigin(Return::Origin::PocketBook);
+        check(!home.toLibrary(enabled), "A cancelled Home launch goes back to PocketBook");
+        home.setOrigin(Return::Origin::Library);
+        check(home.toLibrary(enabled), "A cancelled shelf launch goes back to the shelf");
+        home.setOrigin(Return::Origin::Reader);
+        check(home.toLibrary(enabled) == enabled,
+              "Back and cancelled Recent switches use the Library setting");
+    }
     check(!home.take(true, 0, false), "A write alone must not send a reader to Home");
     home.request();
     check(!home.take(false, 0, false), "Let the reader finish its save first");

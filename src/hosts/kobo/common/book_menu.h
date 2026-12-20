@@ -38,8 +38,8 @@ inline QElapsedTimer noOpeningPress()
 
 QElapsedTimer takeOpeningPress();
 
-// Nickel can authorize a book asynchronously. Carry the Library destination
-// and optional passage only with the one choice for that exact volume.
+// Nickel can authorize a book asynchronously. Keep the cancellation
+// destination and passage with this choice. Back uses the live preference.
 struct LibraryOpening
 {
     bool fromLibrary = false;

@@ -222,7 +222,7 @@
 "library.search_placeholder" = "Title, author or series";
 "pocketbook.integration" = "PocketBook integration";
 "pocketbook.integration_intro" = "Choose how to open your books and where to browse them.";
-"pocketbook.show_kobalt_library_description" = "Open Kobalt's Library when you choose Kobalt in Applications.";
+"pocketbook.show_kobalt_library_description" = "Open Kobalt's Library from Applications and when you close a book.";
 "pocketbook.change_default" = "To change this later, open Kobalt from PocketBook's Applications menu.";
 "pocketbook.change_library" = "To change this later, open More (⋯) > PocketBook integration in Kobalt's Library.";
 "pocketbook.continue" = "Continue";
@@ -1013,7 +1013,7 @@
 "settings.automatic_book_opening_off_description" = "Books from My Books will open in the built-in reader. To open a book in Kobalt, long-press it and choose Read with Kobalt.";
 "settings.automatic_book_opening_off" = "Use built-in reader";
 "settings.show_kobalt_library" = "Show Kobalt Library";
-"settings.show_kobalt_library_description" = "Add a Kobalt tab to browse your books.";
+"settings.show_kobalt_library_description" = "Show the Kobalt tab and open the Library when you close a book.";
 "settings.hide_book_on_sleep_screen" = "Hide this book while asleep";
 "settings.hide_book_on_sleep_screen_description" = "Hide the cover and book details while asleep or off.";
 "settings.sleep_screen" = "Sleep and power-off screen";

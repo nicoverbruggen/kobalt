@@ -75,6 +75,7 @@ private:
     shell::StartScreen *start = nullptr;
     QWidget *switchFrame = nullptr;
     std::function<void()> afterClose;
+    std::function<bool()> libraryEnabled;
     bool failed = false, asleep = false;
     // The Library returned when the book hid, before its engine drained.
     bool returnedEarly = false;

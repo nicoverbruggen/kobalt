@@ -443,7 +443,7 @@ public:
         bindings.automaticBookOpening = alternativeEnabled;
         // Show the switch only on firmware that supports the tab.
         if (kobalt::libraryTab::supported()) {
-            bindings.showKobaltLibrary = kobalt::libraryTab::saved;
+            bindings.showKobaltLibrary = kobalt::libraryTab::requested;
             bindings.setShowKobaltLibrary = kobalt::libraryTab::saveInBackground;
         }
         bindings.setAutomaticBookOpening = setAlternativeFromKobalt;

@@ -1078,13 +1078,28 @@ QWidget *PreparedControls::root() const
     return staged ? static_cast<QWidget *>(staged.data()) : holder.get();
 }
 
+static QString backButtonLabel(const ReaderDisplay &display, const ReaderIntegrations &integrations)
+{
+    if (integrations.showKobaltLibrary)
+        return strings::get(integrations.showKobaltLibrary() ? "library.exit_to_library"
+                                                             : "reader.home");
+    return display.backButtonLabel.isEmpty() ? strings::get("reader.exit")
+                                             : display.backButtonLabel;
+}
+
+void Reader::updateReturnButton()
+{
+    auto &controls = *services.display.preparedControls;
+    controls.returnLabel = backButtonLabel(services.display, services.integrations);
+    toolbarComposition.exitAction->setCaption(controls.returnLabel);
+}
+
 void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDisplay &display,
                      const ReaderHardware &hardware, const ReaderIntegrations &integrations,
                      bool automaticRotation, const QJsonObject *themePreferences,
                      QWidget *preparedPage)
 {
-    const auto returnLabel = display.backButtonLabel.isEmpty() ? strings::get("reader.exit")
-                                                               : display.backButtonLabel;
+    const auto returnLabel = backButtonLabel(display, integrations);
     const AppearancePanelInputs appearance{ display.phoneLayout, hardware.pageButtons(),
                                             hardware.reverseLandscapeButtons(), automaticRotation,
                                             display.systemRotation };
@@ -1194,7 +1209,8 @@ void Reader::buildToolbar()
     menuWifi = toolbarComposition.wifi;
     updateMenuStatus();
     connect(toolbarComposition.exitAction, &QPushButton::clicked, this, [this] {
-        if (returnHome) {
+        const auto &library = services.integrations.showKobaltLibrary;
+        if (returnHome && (!library || !library())) {
             dismissControls();
             returnHome();
         } else {

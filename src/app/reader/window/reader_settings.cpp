@@ -921,6 +921,8 @@ void Reader::applyShowKobaltLibrary(bool enabled)
                     return;
                 // A text size change can rebuild Settings meanwhile.
                 const bool on = saved ? enabled : guard->services.integrations.showKobaltLibrary();
+                if (saved)
+                    guard->updateReturnButton();
                 if (!guard->general) {
                     guard->settingsEdit.detached.system.showKobaltLibrary = on;
                     return;

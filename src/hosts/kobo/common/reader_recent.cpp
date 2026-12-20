@@ -1,5 +1,6 @@
 #include "reader_coordinator.h"
 #include "library_session.h"
+#include "library_tab.h"
 #include "storage/reader_storage.h"
 #include "native_lifecycle.h"
 #include "native_recent.h"
@@ -282,7 +283,8 @@ void ReaderCoordinator::finishRecentOpening()
         recentAction->deleteLater();
     // If the target vanished during the save, ask Nickel to resume the
     // previous book. Never retry after Nickel has accepted the action.
-    LibraryOpening next{ run.libraryOpening.fromLibrary };
+    // The old reader has closed. Cancel now uses its Back destination.
+    LibraryOpening next{ libraryTab::requested() };
     next.press = recentTap;
     if (!openRecentVolume(target, this, recentAction, next) && !run.identity.isEmpty()
         && !lifecycle->blocked() && !NativeLifecycle::suspended())

@@ -759,8 +759,6 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.baseline, run.diskBaseline, QString(), kobalt::ReadingHistory::UtcClock(),
             nickel::bootTimeClock());
     auto services = servicesForReader();
-    if (run.libraryOpening.fromLibrary)
-        services.display.backButtonLabel = strings::get("library.exit_to_library");
     provideBatteryReport(services);
     services.display.preparedControls = std::move(preparedControls);
 #ifdef KOBALT_SCENARIO_PLAYER
@@ -871,8 +869,7 @@ void ReaderCoordinator::showReader()
         if (retained && !lifecycle->blocked() && !NativeLifecycle::suspended() && run.reader
             && readerPage && readerPage->content() == run.reader) {
             // Keep Nickel's bars hidden through the drain and the next opening.
-            const bool returning = run.libraryOpening.fromLibrary && !homeNavigation.pending()
-                    && libraryTab::enabled();
+            const bool returning = libraryTab::requested() && !homeNavigation.pending();
             const bool switching =
                     (returning || !recentTarget.isEmpty()) && readerPage->holdForSwitch();
             auto next = switching ? nullptr : std::make_unique<NickelPage>();
@@ -893,7 +890,7 @@ void ReaderCoordinator::showReader()
             disposeForTransition([this] {
                 if (homeNavigation.pending())
                     finishHomeNavigation();
-                else if (run.libraryOpening.fromLibrary)
+                else if (libraryTab::requested())
                     openLibrary();
             });
             return;
@@ -926,8 +923,7 @@ void ReaderCoordinator::showReader()
                 timing.add("profile", profile);
                 kobalt::reportBookClose(timing);
                 status("closed");
-                const bool returnToLibrary =
-                        run.libraryOpening.fromLibrary && !homeNavigation.pending();
+                const bool returnToLibrary = libraryTab::requested() && !homeNavigation.pending();
                 if (homeNavigation.pending())
                     recentTarget.clear();
                 finishHomeNavigation();
@@ -1348,7 +1344,7 @@ void ReaderCoordinator::releaseIdleBook()
 
 void ReaderCoordinator::openLibrary()
 {
-    if (updating || !libraryTab::enabled() || lifecycle->blocked())
+    if (updating || !libraryTab::requested() || lifecycle->blocked())
         return;
     if (!idle() || NativeLifecycle::suspended())
         return;
@@ -1369,7 +1365,6 @@ void ReaderCoordinator::openLibrary()
     loadInterfaceFonts();
     auto services = [this] {
         auto services = servicesForReader();
-        services.display.backButtonLabel.clear();
         provideBatteryReport(services);
         services.lifecycle.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
             homeSleep->setPrivacy(identity, hidden);

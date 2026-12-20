@@ -946,6 +946,7 @@ private:
     void openNavigationBarButtons();
     void applyAutomaticOpening(bool enabled);
     void applyShowKobaltLibrary(bool enabled);
+    void updateReturnButton();
     void applySettings();
     void applyPreferences(const QJsonObject &next);
     void finishSettingsWrite(const QJsonObject &next, bool saved);

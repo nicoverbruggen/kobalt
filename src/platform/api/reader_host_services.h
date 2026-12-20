@@ -265,7 +265,8 @@ struct ReaderIntegrations
     // together; a successful write affects future book openings.
     std::function<bool()> automaticBookOpening;
     std::function<void(bool, std::function<void(bool)>)> setAutomaticBookOpening;
-    // Optional Library entry in the host UI, independent of automatic opening.
+    // Optional Library entry and reader Back destination. Read the current
+    // applied choice without I/O, independently of how the book was opened.
     // Both callbacks are supplied together. The setter saves in the background
     // and reports the result on the main thread.
     std::function<bool()> showKobaltLibrary;

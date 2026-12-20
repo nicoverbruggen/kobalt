@@ -321,7 +321,7 @@ void checkCatalogueOpening(kobalt::nickel::LibrarySession &session,
     session.openNativeBook = {};
 }
 
-void checkLibrary(const QString &fixtures, bool usb)
+void checkLibrary(const QString &fixtures, bool usb, bool disableInReader = false)
 {
     using namespace kobalt;
     QTemporaryDir directory;
@@ -360,8 +360,18 @@ void checkLibrary(const QString &fixtures, bool usb)
         entry.book.percent = 43;
         return QVector<library::Scanner::HostBook>{ entry };
     };
-    nickel::LibrarySession session(paths, test::readerFonts(), test::readerPlaceholder(),
-                                   nickel::readerHostServices, root, catalogue);
+    bool libraryEnabled = true;
+    const auto services = [&] {
+        auto host = nickel::readerHostServices();
+        host.integrations.showKobaltLibrary = [&] { return libraryEnabled; };
+        host.integrations.setShowKobaltLibrary = [&](bool enabled, std::function<void(bool)> done) {
+            libraryEnabled = enabled;
+            done(true);
+        };
+        return host;
+    };
+    nickel::LibrarySession session(paths, test::readerFonts(), test::readerPlaceholder(), services,
+                                   root, catalogue);
     nickel::NickelPage page;
     auto *panel = MainWindowController::sharedInstance()->currentView();
     bool exited = false;
@@ -408,6 +418,18 @@ void checkLibrary(const QString &fixtures, bool usb)
     };
     start->library()->openBook(first);
     waitFor([&] { return reading(first); }, "present the first book");
+    if (disableInReader) {
+        libraryEnabled = false;
+        bool shelfShown = false;
+        QObject::connect(session.reader(), &QObject::destroyed, &session,
+                         [&] { shelfShown = start->isVisible(); });
+        session.reader()->close();
+        waitFor([&] { return exited; }, "close a local book after disabling the Library");
+        check(!shelfShown && session.idle() && !page.content()
+                      && MainWindowController::sharedInstance()->currentView() == panel,
+              "disabling the Library returns directly to Nickel");
+        return;
+    }
     const auto state = [&] { return session.reader()->automation().inspect(); };
     require(!state().contains("book_fraction"), "the reader has an accurate page count");
     require(!nickel::readerHostServices().lifecycle.suspended(), "Nickel accepts reader input");
@@ -580,6 +602,8 @@ int main(int argc, char **argv)
     require(argc == 2, "expected fixture directory");
     const auto openLibrary = [&] {
         ++libraryOpens;
+        if (libraryOpens == 1)
+            checkLibrary(QString::fromLocal8Bit(argv[1]), false, true);
         checkLibrary(QString::fromLocal8Bit(argv[1]), libraryOpens == 2);
     };
     kobalt::libraryTab::watchNavigation(false, openLibrary);

@@ -83,13 +83,11 @@ public:
                   paths, std::move(fonts), std::move(placeholder),
                   [this, profile = paths.directory] {
                       auto host = services(profile);
-                      host.integrations.showKobaltLibrary = [this] { return showLibraryOnLaunch; };
+                      host.integrations.showKobaltLibrary = [this] { return libraryEnabled; };
                       host.integrations.setShowKobaltLibrary =
                               [this](bool on, std::function<void(bool)> done) {
                                   setLibraryVisible(on, std::move(done));
                               };
-                      if (external)
-                          host.display.backButtonLabel = strings::get("reader.home");
                       host.lifecycle.exitCancelled = [this] {
                           nextHomeBook.clear();
                           homeReturn.activate();
@@ -188,7 +186,7 @@ public:
                                     shell::StartScreen::Destination::Home);
         start->setKeyboardFactory(host.integrations.keyboard);
         const auto preferences = controller.preferences();
-        showLibraryOnLaunch = preferences.value("pocketbook_standalone_mode").toBool();
+        libraryEnabled = preferences.value("pocketbook_standalone_mode").toBool();
         start->applyLibraryTheme(preferences, controller.fontSources(), host.display.colorSchemes);
         canvas = new shell::WidgetCanvas(this, QGraphicsItem::NoCache);
         addWidget(start);
@@ -219,7 +217,7 @@ public:
                 // Invalidate the queued progress read and its first-paint callback.
                 homeProgress.reset();
                 finishOpening();
-                if (external)
+                if (!homeReturn.toLibrary(libraryEnabled))
                     homeReturn.request();
             }
             controller.close();
@@ -234,7 +232,8 @@ public:
             ++launch;
             backgrounded = false;
             // A launch during the reader's save already chose Applications.
-            if (external && !closing && !failed && nextHomeBook.isEmpty())
+            if (!homeReturn.toLibrary(libraryEnabled) && !closing && !failed
+                && nextHomeBook.isEmpty())
                 homeReturn.request();
             // The e-ink panel already has the last frame. Do not copy it or
             // flush an empty canvas between two books.
@@ -254,8 +253,8 @@ public:
             controller.enableRecentBooks(store);
             auto *reader = controller.window();
             opened = controller.path();
-            if (external)
-                reader->returnHome = [this] { backgroundBook(); };
+            homeReturn.setOrigin(HomeReturn::Origin::Reader);
+            reader->returnHome = [this] { backgroundBook(); };
             markCurrentBook(opened, true);
             if (!external || store.index().books.value(opened).mark != library::Book::Mark::None)
                 store.setOpened(opened);
@@ -286,54 +285,43 @@ public:
                     // shutdown leaves the boot decision to PocketBook.
                     if (!closing && !opened.isEmpty())
                         markCurrentBook(opened, false);
-                    if (!closing && !nextHomeBook.isEmpty()) {
-                        if (!external && !opened.isEmpty()) {
-                            const auto progress =
-                                    library::savedProgress(controller.savedState(opened));
-                            store.setProgress(opened, progress.percent, progress.finished);
-                        }
-                        opened.clear();
-                        openExternalBook(std::exchange(nextHomeBook, {}));
-                        return;
-                    }
-                    if (external && !closing && !recent.isEmpty()) {
-                        opened.clear();
-                        openExternalBook(recent);
-                        return;
-                    }
-                    if (external) {
-                        if (closing)
-                            close();
-                        else if (!failed) {
-                            opened.clear();
-                            homeProgress.reset();
-                            store.setRecentSource({});
-                            SetSubtaskInfo(GetCurrentTask(), 0, "Kobalt", "N/A");
-                            if (homeReturn.pending())
-                                finishHomeReturn();
-                            else
-                                resumeApplication();
-                        }
-                        return;
-                    }
-                    if (!opened.isEmpty()) {
-                        SetSubtaskInfo(GetCurrentTask(), 0, "Kobalt", "N/A");
+                    if (!opened.isEmpty() && !external) {
                         const auto progress = library::savedProgress(controller.savedState(opened));
-                        store.setProgress(std::exchange(opened, {}), progress.percent,
-                                          progress.finished);
+                        store.setProgress(opened, progress.percent, progress.finished);
                     }
+                    opened.clear();
+                    homeProgress.reset();
                     if (closing) {
                         close();
                         return;
                     }
-                    start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
-                                             color);
-                    if (!recent.isEmpty()) {
-                        openBook(recent);
+                    if (!nextHomeBook.isEmpty()) {
+                        openExternalBook(std::exchange(nextHomeBook, {}));
                         return;
                     }
-                    if (!failed)
-                        start->showLibrary();
+                    if (!recent.isEmpty()) {
+                        if (!external)
+                            start->applyLibraryTheme(controller.preferences(),
+                                                     controller.fontSources(), color);
+                        beginBook(recent, {}, {}, HomeReturn::Origin::Reader);
+                        return;
+                    }
+                    SetSubtaskInfo(GetCurrentTask(), 0, "Kobalt", "N/A");
+                    if (external)
+                        store.setRecentSource({});
+                    if (failed)
+                        return;
+                    if (homeReturn.pending()) {
+                        finishHomeReturn();
+                        return;
+                    }
+                    if (external) {
+                        resumeApplication();
+                        return;
+                    }
+                    start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
+                                             color);
+                    start->showLibrary();
                     controller.prepareReaderControls(contentsRect().size());
                     setCurrentWidget(start);
                 });
@@ -341,9 +329,13 @@ public:
                 [this](const QString &error) {
                     failed = true;
                     releaseFrame();
-                    if (external) {
+                    if (!homeReturn.toLibrary(libraryEnabled)) {
                         showError(error);
                         return;
+                    }
+                    if (external) {
+                        store.setRecentSource({});
+                        resumeApplication();
                     }
                     setCurrentWidget(start);
                     start->showLibraryError(error);
@@ -501,9 +493,17 @@ public:
     void openBook(const QString &path, const QString &position = {},
                   const QString &fingerprint = {})
     {
+        beginBook(path, position, fingerprint,
+                  external ? HomeReturn::Origin::PocketBook : HomeReturn::Origin::Library);
+    }
+
+    void beginBook(const QString &path, const QString &position, const QString &fingerprint,
+                   HomeReturn::Origin origin)
+    {
         if (closing || openingBook || !controller.idle() || (!external && homeReturn.parked()))
             return;
         homeReturn.activate();
+        homeReturn.setOrigin(origin);
         openingBook = true;
         if (diagnosticsActive())
             openTimer.start();
@@ -698,7 +698,7 @@ private:
 
     void showApplication()
     {
-        if (showLibraryOnLaunch)
+        if (libraryEnabled)
             showLibrary();
         else
             showIntegration(false);
@@ -707,7 +707,7 @@ private:
     void resumeApplication()
     {
         homeReturn.activate();
-        if (external) {
+        if (external || !libraryEnabled) {
             external = false;
             start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
                                      qApp->property("kobalt.colorDisplay").toBool());
@@ -898,7 +898,7 @@ private:
                             this,
                             [this, visible, saved, done] {
                                 if (saved)
-                                    showLibraryOnLaunch = visible;
+                                    libraryEnabled = visible;
                                 done(saved);
                                 writeFinished();
                             },
@@ -910,7 +910,7 @@ private:
     {
         if (integrationNotice)
             integrationNotice->deleteLater();
-        const IntegrationChoices initial{ defaultForEpub(userExtensions), showLibraryOnLaunch };
+        const IntegrationChoices initial{ defaultForEpub(userExtensions), libraryEnabled };
         auto *notice = new Integration(this, start, initial);
         integrationNotice = notice;
         notice->dismissed = [this, fromLibrary] {
@@ -963,10 +963,9 @@ private:
                                 if (closing || external)
                                     return;
                                 if (status == IntegrationResult::RestoreError) {
-                                    showLibraryOnLaunch =
-                                            controller.preferences()
-                                                    .value("pocketbook_standalone_mode")
-                                                    .toBool();
+                                    libraryEnabled = controller.preferences()
+                                                             .value("pocketbook_standalone_mode")
+                                                             .toBool();
                                     showIntegration(fromLibrary);
                                     integrationNotice->showWriteError(
                                             "pocketbook.integration_restore_error");
@@ -976,7 +975,7 @@ private:
                                                     ? "pocketbook.integration_error"
                                                     : "reader.settings_write_error_description");
                                 } else {
-                                    showLibraryOnLaunch = selected.showLibrary;
+                                    libraryEnabled = selected.showLibrary;
                                     if (!selected.showLibrary)
                                         close();
                                     else if (fromLibrary)
@@ -989,6 +988,8 @@ private:
                 });
     }
 
+    // Selects the firmware Recent source and opening splash. Navigation
+    // depends on the opening origin and the applied Library preference.
     bool external;
     HomeReturn homeReturn;
     quint64 launch = 0;
@@ -1005,7 +1006,7 @@ private:
     QTimer interactionTimer;
     storage::RecordWriter artworkWrites;
     Integration *integrationNotice = nullptr;
-    bool showLibraryOnLaunch = false;
+    bool libraryEnabled = false;
     storage::RecordWriter writes{ storage::RecordWriter::Delivery::All };
     std::shared_ptr<HomeProgress> homeProgress;
     int pendingWrites = 0;

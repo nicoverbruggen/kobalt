@@ -6,6 +6,17 @@ namespace kobalt::pocketbook {
 class HomeReturn
 {
 public:
+    // A cold opening can be cancelled back to its source. Once a reader
+    // has opened, including a Recent switch, use the applied preference.
+    enum class Origin { PocketBook, Library, Reader };
+
+    void setOrigin(Origin value) { origin = value; }
+
+    bool toLibrary(bool enabled) const
+    {
+        return origin == Origin::Reader ? enabled : origin == Origin::Library;
+    }
+
     void request(bool keepBook = false)
     {
         if (state != State::Resuming)
@@ -42,5 +53,6 @@ public:
 private:
     enum class State { Active, Waiting, WaitingForPublication, Parked, Resuming };
     State state = State::Active;
+    Origin origin = Origin::PocketBook;
 };
 } // namespace kobalt::pocketbook

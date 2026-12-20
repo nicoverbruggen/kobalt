@@ -3,7 +3,7 @@
 The reader's return control combines the arrow and optically centered title in one button.
 
 - The arrow and title share a pressed state, with a 6-point gap between the visible arrow and text and a divider after the label.
-  - The arrow and label have small optical vertical offsets. For a book opened from Kobalt Library, Library returns to that shelf. When you open a book from Nickel, Home closes the book and returns to Nickel. Closing the book remains separate from exiting the application.
+  - The arrow and label have small optical vertical offsets. On Kobo, Tolino and PocketBook, the top left button follows Show Kobalt Library, including for a book opened directly from the device. When enabled, Library closes the book and opens the shelf. When disabled, Home closes the book on Kobo and Tolino. On PocketBook, Home saves the page and backgrounds the live reader.
 
 - In the light theme, list rows draw their secondary lines in black, as their titles: the words and definitions in My Words, chapter page numbers, bookmark excerpts, sizes, licences and folder paths. A lighter grey is dithered on e-ink. The dark theme keeps a softer secondary ink.
 

@@ -8,6 +8,7 @@
 #include "app/reader/settings/settings_check.h"
 #include "fixture.h"
 #include "support/percentage_text.h"
+#include "support/strings.h"
 
 using namespace lifecycle;
 
@@ -179,6 +180,9 @@ void ReaderLifecycleTests::settingsKobaltLibraryVisibility()
     upgrade->settingsTabButtons[int(reader::SettingsPage::System)]->click();
     auto *existing = upgrade->findChild<QCheckBox *>("settingsShowKobaltLibrary");
     auto *opening = upgrade->findChild<QCheckBox *>("settingsAutomaticBookOpening");
+    auto *back = host.window()->findChild<QPushButton *>("readingMenuReturn");
+    QVERIFY(back);
+    QCOMPARE(back->accessibleName(), strings::get("library.exit_to_library"));
     QVERIFY(existing && existing->isChecked());
     QVERIFY(opening && opening->isEnabled() && !opening->isChecked());
     opening->click();
@@ -188,6 +192,7 @@ void ReaderLifecycleTests::settingsKobaltLibraryVisibility()
     QVERIFY(opening->isEnabled() && opening->isChecked());
     finishSave(false);
     QVERIFY(existing->isEnabled() && existing->isChecked() && showLibrary);
+    QCOMPARE(back->accessibleName(), strings::get("library.exit_to_library"));
 
     // Retry and switch back without leaving the page.
     for (bool visible : { false, true }) {
@@ -199,6 +204,9 @@ void ReaderLifecycleTests::settingsKobaltLibraryVisibility()
         QVERIFY(existing->isEnabled());
         QCOMPARE(existing->isChecked(), visible);
         QCOMPARE(showLibrary, visible);
+        QCOMPARE(back->accessibleName(),
+                 strings::get(visible ? "library.exit_to_library" : "reader.home"));
+        QCOMPARE(opened.count(), 1);
     }
     upgrade->settingsTabButtons[int(reader::SettingsPage::System)]->click();
     QCOMPARE(upgrade->findChildren<QCheckBox *>("settingsShowKobaltLibrary").size(), 1);

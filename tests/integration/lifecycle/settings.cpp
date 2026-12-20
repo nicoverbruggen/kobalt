@@ -205,7 +205,7 @@ void ReaderLifecycleTests::settingsKobaltLibraryVisibility()
         QCOMPARE(existing->isChecked(), visible);
         QCOMPARE(showLibrary, visible);
         QCOMPARE(back->accessibleName(),
-                 strings::get(visible ? "library.exit_to_library" : "reader.home"));
+                 strings::get(visible ? "library.exit_to_library" : "common.back"));
         QCOMPARE(opened.count(), 1);
     }
     upgrade->settingsTabButtons[int(reader::SettingsPage::System)]->click();

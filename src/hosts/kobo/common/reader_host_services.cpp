@@ -249,7 +249,7 @@ ReaderHostServices readerHostServices()
     result.hardware.brand = deviceBrand(device, model);
     // Tolino can cache the first reading page as the full-size book cover.
     result.lifecycle.preferEmbeddedSleepCover = result.hardware.brand == ReaderBrand::Tolino;
-    result.display.backButtonLabel = strings::get("reader.home");
+    result.display.backButtonLabel = strings::get("common.back");
     result.display.colorDisplay = [] { return pageAnimationPanel() == AnimationPanel::Color; };
     result.integrations.downloadableDictionaries = false;
     result.integrations.browserAvailable = nativeReaderBrowserAvailable;

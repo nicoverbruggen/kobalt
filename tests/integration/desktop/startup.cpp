@@ -56,16 +56,6 @@ void DesktopTests::reading()
     const auto checkCaption = [dark](QPushButton *button, QLabel *title) {
         QVERIFY(title);
         const auto caption = title->text();
-        const auto image = title->grab().toImage();
-        int first = image.height(), last = -1;
-        for (int y = 0; y < image.height(); ++y)
-            for (int x = 0; x < image.width(); ++x) {
-                const auto pixel = image.pixel(x, y);
-                if (qAlpha(pixel) > 128 && (dark ? qGray(pixel) > 128 : qGray(pixel) < 128)) {
-                    first = qMin(first, y);
-                    last = qMax(last, y);
-                }
-            }
         const auto buttonImage = button->grab().toImage();
         const auto arrow =
                 returnInkBounds(buttonImage, QRect(0, 0, title->x(), button->height()), dark);
@@ -79,23 +69,18 @@ void DesktopTests::reading()
         QVERIFY(!arrow.isEmpty() && !word.isEmpty() && !firstLetter.isEmpty());
         const int expectedGap = qRound(6 * ui::density() / 72.0);
         QVERIFY(qAbs(word.left() - arrow.right() - 1 - expectedGap) <= 2);
-        QVERIFY(qAbs(firstLetter.top() + firstLetter.bottom()
-                     + 2
-                             * (int(ui::metrics::chrome::returnArrowOffset)
-                                - int(ui::metrics::chrome::returnTitleOffset))
-                     - arrow.top() - arrow.bottom())
-                <= 2);
-        QVERIFY(last >= first);
-        QVERIFY2(qAbs(first + last - (image.height() - 1)
-                      - 2 * int(ui::metrics::chrome::returnTitleOffset))
-                         <= 2,
-                 qPrintable(QString("%1 ink center is %2 px from the toolbar center")
+        QVERIFY(qAbs(arrow.top() + arrow.bottom() - (button->height() - 1)) <= 1);
+        QVERIFY2(qAbs(firstLetter.top() + firstLetter.bottom() - arrow.top() - arrow.bottom()) <= 3,
+                 qPrintable(QString("%1 capital %2..%3, arrow %4..%5")
                                     .arg(caption)
-                                    .arg((first + last - image.height() + 1) / 2.0)));
+                                    .arg(firstLetter.top())
+                                    .arg(firstLetter.bottom())
+                                    .arg(arrow.top())
+                                    .arg(arrow.bottom())));
     };
     checkCaption(exit, returnTitle);
     // The button sets the arrow gap from the caption's ink when it is constructed.
-    for (const auto &caption : { strings::get("reader.exit"), strings::get("reader.home") }) {
+    for (const auto &caption : { strings::get("reader.exit"), strings::get("common.back") }) {
         kobalt::reader::ReturnButton button(caption, exit->parentWidget());
         button.resize(button.sizeHint().width(), exit->height());
         button.show();

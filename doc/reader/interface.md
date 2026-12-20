@@ -1,9 +1,9 @@
 # Reading interface
 
-The reader's return control combines the arrow and optically centered title in one button.
+The reader centers the arrow in the return button. Capital letters align with the arrow. The caption keeps the same baseline when it changes.
 
 - The arrow and title share a pressed state, with a 6-point gap between the visible arrow and text and a divider after the label.
-  - The arrow and label have small optical vertical offsets. On Kobo, Tolino and PocketBook, the top left button follows Show Kobalt Library, including for a book opened directly from the device. When enabled, Library closes the book and opens the shelf. When disabled, Home closes the book on Kobo and Tolino. On PocketBook, Home saves the page and backgrounds the live reader.
+  - On Kobo, Tolino and PocketBook, the top left button follows Show Kobalt Library, including for a book opened directly from the device. When enabled, Library closes the book and opens the shelf. When disabled, Back closes the book on Kobo and Tolino. On PocketBook, Back saves the page and backgrounds the live reader.
 
 - In the light theme, list rows draw their secondary lines in black, as their titles: the words and definitions in My Words, chapter page numbers, bookmark excerpts, sizes, licences and folder paths. A lighter grey is dithered on e-ink. The dark theme keeps a softer secondary ink.
 

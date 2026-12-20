@@ -57,7 +57,7 @@ Kobo lock screens use the percentage shown in Stats.
 
 - Books downloaded through servers compatible with Kobo's built-in sync mechanism use the server's book ID unchanged. Kobalt accepts safe string IDs in Nickel's download directory, including numeric IDs. It does not require UUID syntax. The EPUB format and protection checks still apply.
 
-- If Kobo is syncing when you select Home or Library in the reading menu, the menu closes and Kobalt waits for sync to finish.
+- If Kobo is syncing when you select Back or Library in the reading menu, the menu closes and Kobalt waits for sync to finish.
   - Wait for sync to complete confirms the wait. Dismiss the dialog to cancel the exit and keep reading. Exit without sending progress saves your place in Kobalt and closes the book. Kobo keeps its own position.
   - A book that only Kobalt tracks does not wait for Kobo's sync.
   - If you wait, Kobalt checks for a changed Kobo position before it closes.

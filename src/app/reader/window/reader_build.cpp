@@ -1082,7 +1082,7 @@ static QString backButtonLabel(const ReaderDisplay &display, const ReaderIntegra
 {
     if (integrations.showKobaltLibrary)
         return strings::get(integrations.showKobaltLibrary() ? "library.exit_to_library"
-                                                             : "reader.home");
+                                                             : "common.back");
     return display.backButtonLabel.isEmpty() ? strings::get("reader.exit")
                                              : display.backButtonLabel;
 }

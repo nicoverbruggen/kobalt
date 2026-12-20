@@ -36,9 +36,12 @@ protected:
                                ? ui::labelInk(this)
                                : colors.color(pressed ? QPalette::Window : QPalette::WindowText));
         const auto bounds = contentsRect().adjusted(margin(), margin(), -margin(), -margin());
-        // Font line boxes include padding above and below the visible letters.
-        ui::drawOpticalText(painter, bounds.translated(0, metrics::chrome::returnTitleOffset),
-                            text(), true);
+        // Center the capitals on the arrow. A descender in Library must not
+        // move the baseline when the caption changes to Back.
+        const QRectF word = ui::interfaceInkBounds(text(), font());
+        const QRectF capital = ui::interfaceInkBounds(QStringLiteral("H"), font());
+        const auto shift = word.center().y() - capital.center().y();
+        ui::drawOpticalText(painter, QRectF(bounds).translated(0, shift), text(), true);
     }
 };
 
@@ -114,15 +117,7 @@ void ReturnButton::paintEvent(QPaintEvent *)
     const QRect iconCell = arrowOnly ? rect() : QRect(0, 0, metrics::chrome::cellWidth, height());
     if (divider)
         ui::paintEdges(painter, rect(), Qt::RightEdge, palette().color(QPalette::Mid));
-    qreal letterOffset = 0;
-    if (!arrowOnly && !title->text().isEmpty()) {
-        const auto word = ui::interfaceInkBounds(title->text(), title->font());
-        const auto first = ui::interfaceInkBounds(title->text().left(1), title->font());
-        letterOffset = (first.top() + first.bottom() - word.top() - word.bottom()) / 2.0;
-    }
-    const int top =
-            qRound((height() - 1) / 2.0 + letterOffset - (arrowInk.top() + arrowInk.bottom()) / 2.0)
-            + int(metrics::chrome::returnArrowOffset);
+    const int top = qRound((height() - 1 - arrowInk.top() - arrowInk.bottom()) / 2.0);
     const QRect bounds((iconCell.width() - glyph) / 2, top, glyph, glyph);
     if (arrowOnly) {
         const int side = metrics::chrome::cellIcon;

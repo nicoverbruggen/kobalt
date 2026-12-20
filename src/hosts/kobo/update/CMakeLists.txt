@@ -62,4 +62,6 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         "$<TARGET_FILE:kobalt-update-transaction>" "${CMAKE_CURRENT_BINARY_DIR}")
     add_test(NAME kobo.manifest-update COMMAND "${node}" "${root}/tests/integration/update/kobo_update.mjs"
         "$<TARGET_FILE:kobalt-update-probe>" "${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME kobo.ota-trial COMMAND "${node}" "${root}/tests/integration/update/ota_trial.mjs"
+        "$<TARGET_FILE:kobalt-update-probe>" "${CMAKE_CURRENT_BINARY_DIR}")
 endif()

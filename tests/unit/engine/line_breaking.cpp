@@ -25,10 +25,11 @@ static void checkParagraphCopy()
     require(!font.isNull(), "Missing paragraph font");
     auto *language = TextLangMan::getTextLangCfg(lString32(U"en"), true);
     ldomDocument document;
+    const auto *mixed = U"First fragment ends with a space ";
     for (const auto *text :
          { U" One two three four five six seven eight nine ",
            U"“Café”—one\u00a0two, three‑four and five.", U" One  two three   four five six seven ",
-           U" Long words with a\u2060joiner and 日本語 " }) {
+           U" Long words with a\u2060joiner and 日本語 ", mixed }) {
         auto *node = document.getRootNode()->insertChildText(lString32(text));
         for (bool light : { false, true }) {
             LFormattedText plain, reference;
@@ -36,8 +37,15 @@ static void checkParagraphCopy()
                 if (light)
                     block->requestLightFormatting();
                 block->setStrut(font->getHeight(), font->getBaseline());
-                block->AddSourceLine(text, 0, 0, 0, font.get(), language, LTEXT_ALIGN_WIDTH, 42, 0,
-                                     0, block == &plain ? node : nullptr);
+                const auto flags = LTEXT_ALIGN_WIDTH | (block == &plain ? LTEXT_FLAG_OWNTEXT : 0);
+                block->AddSourceLine(text, 0, 0, 0, font.get(), language, flags, 42, 0, 0,
+                                     block == &plain ? node : nullptr);
+                // A second source bypasses the paragraph cache. Exercise a
+                // run that ends at a collapsed space and one ending at a digit.
+                if (text == mixed)
+                    block->AddSourceLine(U" This second fragment  has another word 123.", 0, 0, 0,
+                                         font.get(), language, flags & LTEXT_FLAG_OWNTEXT, 42, 0, 0,
+                                         block == &plain ? node : nullptr);
                 block->Format(148, 640);
             }
             require(plain.GetLineCount() > 1 && plain.GetLineCount() == reference.GetLineCount(),
@@ -94,6 +102,7 @@ static void checkParagraphBreaks()
     // left by the preceding letters and spaces.
     const lString32 sample(U"A   word next. X a t A\u0301bb  cc\u200Ddd ee\u2060ff "
                            U"אב-Hello 42.7% xyz (abc)日本語 zz\r\nHello 🇯🇵abc "
+                           U"What?!Yes! No? Next,word:foo; x.y 3.14! Hello?!  A... B,  C!—end "
                            U"words before\u2014and after  A  i K s   ab\u2e3a  end\u2e3bX Z  ");
     for (const auto *tag : { U"en", U"pl", U"cs", U"ru", U"ja" }) {
         auto *language = TextLangMan::getTextLangCfg(lString32(tag), true);

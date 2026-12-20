@@ -64,6 +64,49 @@ static bool alphabeticContext(const LineBreakContext *ctx)
             && !ctx->fLb8aZwj && !ctx->fLb21aHebrew && !ctx->cLb30aRI && ctx->eLb25 == LB25_NONE;
 }
 
+// For these four ASCII classes libunibreak 7 allows a break before
+// a letter only after a space or an exclamation-class character.
+// No other pair from this set allows a break. Spaces leave the
+// effective class unchanged. Keep both prior classes for the next
+// character that goes through the full state machine.
+struct ProseClasses {
+    lUInt8 value[128] = {};
+
+    constexpr ProseClasses()
+    {
+        for (int c = 'A'; c <= 'Z'; ++c)
+            value[c] = LBP_AL;
+        for (int c = 'a'; c <= 'z'; ++c)
+            value[c] = LBP_AL;
+        value[' '] = LBP_SP;
+        value['.'] = value[','] = value[':'] = value[';'] = LBP_IS;
+        value['!'] = value['?'] = LBP_EX;
+    }
+};
+
+static int processProse(LineBreakContext &ctx, const lChar32 *text, int i, int length, lUInt8 *dst)
+{
+    static constexpr ProseClasses classes;
+    auto last = ctx.lbcLast;
+    auto previous = ctx.lbcNew;
+    auto current = ctx.lbcCur;
+    for (; i < length && text[i] < 128; ++i) {
+        const auto next = static_cast<LineBreakClass>(classes.value[text[i]]);
+        if (next == LBP_Undefined)
+            break;
+        dst[i] = next == LBP_AL && (previous == LBP_SP || previous == LBP_EX)
+                ? LINEBREAK_ALLOWBREAK : LINEBREAK_NOBREAK;
+        last = previous;
+        previous = next;
+        if (next != LBP_SP)
+            current = next;
+    }
+    ctx.lbcLast = last;
+    ctx.lbcNew = previous;
+    ctx.lbcCur = current;
+    return i;
+}
+
 static bool alphabeticOrSpace(lChar32 ch)
 {
     return ch == ' ' || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
@@ -128,17 +171,14 @@ const lUInt8 *ldomDocument::paragraphBreaks(ldomNode *node, const lChar32 *text,
     const bool cssTweaks = lineBreak > css_lb_auto || wordBreak > css_wb_break_word;
     int i = 0;
 #if UNIBREAK_VERSION == 0x0700
-    // A letter or space leaves this context valid for the next one.
-    // Only batch them when neither language nor CSS can substitute them.
+    // Only English (which substitutes dashes) or no language callback
+    // can take this path. Neither changes the ASCII punctuation above.
     const bool simple = !cssTweaks && language->keepsAsciiLettersAndSpaces();
 #endif
     while (i < length) {
 #if UNIBREAK_VERSION == 0x0700
         if (simple && alphabeticContext(&ctx)) {
-            while (i < length && alphabeticOrSpace(text[i])) {
-                entry.decisions[i] = alphabeticBreak(&ctx, text[i]);
-                ++i;
-            }
+            i = processProse(ctx, text, i, length, entry.decisions.data());
             if (i == length)
                 break;
         }
@@ -1378,29 +1418,52 @@ public:
         // The first visible character must establish has_non_space.
         if ( m_text[m_text[0] == ' ' ? 1 : 0] == UNICODE_NO_BREAK_SPACE )
             return false;
-        // Separate scans let the compiler check several characters at once.
-        bool special = false;
+        // Test all ranges without short-circuiting so the compiler
+        // can check several characters at a time.
+        unsigned special = 0;
         for ( int j = 0; j < len; ++j ) {
             lChar32 c = m_text[j];
-            special |= !((c >= ' ' && c <= '~') || (c >= 0xA0 && c <= 0x24F)
-                         || (c >= 0x2010 && c <= 0x201D));
+            special |= !(((c >= ' ') & (c <= '~')) | ((c >= 0xA0) & (c <= 0x24F))
+                         | ((c >= 0x2010) & (c <= 0x201D)));
         }
         for ( int j = 1; j < len; ++j )
-            special |= m_text[j-1] == ' ' && m_text[j] == ' ';
+            special |= (m_text[j-1] == ' ') & (m_text[j] == ' ');
         if ( special )
             return false;
 
+        auto **sources = m_srcs;
+        auto *indices = m_charindex;
         for ( int j = 0; j < len; ++j ) {
-            m_srcs[j] = src;
-            m_charindex[j] = j;
+            sources[j] = src;
+            indices[j] = j;
         }
         if ( m_text[0] == ' ' )
             m_flags[0] = LCHAR_IS_COLLAPSED_SPACE;
+        auto *flags = m_flags;
         for ( int j = 1; j < len; ++j )
-            m_flags[j-1] |= breaks[j] == LINEBREAK_ALLOWBREAK ? LCHAR_ALLOW_WRAP_AFTER : 0;
+            flags[j-1] |= breaks[j] == LINEBREAK_ALLOWBREAK ? LCHAR_ALLOW_WRAP_AFTER : 0;
         return true;
     }
 #endif
+
+    // lvtextAddSourceLine() copies the full declared span for owned
+    // text, even when it contains a zero. Keep the original stop at the
+    // first zero. Borrowed text still uses the original bounded copy.
+    static void copySourceText(lChar32 *out, const src_text_fragment_t *src, int len)
+    {
+        const lChar32 *input = src->t.text + src->t.offset;
+        if ((src->flags & LTEXT_FLAG_OWNTEXT) && len > 0) {
+            unsigned hasZero = 0;
+            for (int j = 0; j < len; ++j)
+                hasZero |= input[j] == 0;
+            if (!hasZero) {
+                memcpy(out, input, len * sizeof(lChar32));
+                out[len] = 0;
+                return;
+            }
+        }
+        lStr_ncpy(out, input, len);
+    }
 
     /// copy text of current paragraph to buffers
     void copyText( int start, int end )
@@ -1660,7 +1723,7 @@ public:
                 #endif
 
                 int len = src->t.len - src->t.offset;
-                lStr_ncpy( m_text+pos, src->t.text + src->t.offset, len );
+                copySourceText(m_text + pos, src, len);
                 #if USE_LIBUNIBREAK == 1
                 // Blaze: reuse the line break decisions of this paragraph, see paragraphBreaks().
                 // Only a paragraph with one text fragment can use them. That fragment starts at
@@ -1748,7 +1811,47 @@ public:
                 }
 #endif
                 bool preformatted = (src->flags & LTEXT_FLAG_PREFORMATTED);
+#if USE_LIBUNIBREAK == 1 && UNIBREAK_VERSION == 0x0700
+                // Multi-fragment paragraphs have no cached breaks. After the
+                // general loop handles the start of a fragment, consume plain
+                // letters and isolated spaces until a character needs full
+                // processing. Keep the second space for the collapse logic.
+                const bool batch = src->object && !breaks && len >= 16 && !preformatted && !nowrap
+                        && !(src->flags & LTEXT_LOCKED_SPACING) && !has_css_line_breaking_tweaks
+                        && src->lang_cfg->keepsAsciiLettersAndSpaces();
+#endif
                 for ( int k=0; k<len; k++ ) {
+#if USE_LIBUNIBREAK == 1 && UNIBREAK_VERSION == 0x0700
+                    if (batch && k && !prev_was_space && has_non_space && !is_locked_spacing
+                            && alphabeticContext(&lbCtx) && lbCtx.lbcNew == LBP_AL && m_text[pos-1] != ' '
+                            && alphabeticOrSpace(m_text[pos-1])) {
+                        const int begin = pos;
+                        bool space = false;
+                        while (k < len && alphabeticOrSpace(m_text[pos])) {
+                            const bool nowSpace = m_text[pos] == ' ';
+                            if (space && nowSpace)
+                                break;
+                            m_flags[pos-1] &= ~LCHAR_ALLOW_WRAP_AFTER;
+                            if (space)
+                                m_flags[pos-1] |= LCHAR_ALLOW_WRAP_AFTER;
+                            m_charindex[pos] = k;
+                            m_srcs[pos] = src;
+                            ++k;
+                            ++pos;
+                            space = nowSpace;
+                        }
+                        if (pos > begin) {
+                            // The character preceding this run is always an ASCII letter.
+                            lbCtx.lbcLast = m_text[pos-2] == ' ' ? LBP_SP : LBP_AL;
+                            lbCtx.lbcNew = space ? LBP_SP : LBP_AL;
+                            prev_was_space = space;
+                            last_non_collapsed_space_pos = space ? pos - 1 : -1;
+                            last_non_space_pos = space ? pos - 2 : pos - 1;
+                            if (k == len)
+                                break;
+                        }
+                    }
+#endif
                     lChar32 c = m_text[pos];
 
                     // We flag some chars as we want them to be ignored: some font

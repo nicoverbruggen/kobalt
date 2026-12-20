@@ -246,6 +246,12 @@ int main(int argc, char **argv)
                                QFileInfo(parser.value("screenshots")).absoluteFilePath());
 #endif
     if (smoke) {
+        // Check before the event loop can start a deferred scan.
+        auto *empty = window.findChild<QWidget *>("libraryEmpty");
+        if (empty && empty->isVisible()) {
+            qCritical() << "Kindle Library showed an empty shelf before scanning";
+            return 1;
+        }
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
         const auto host = kindle::readerServices(kindle::makeDevice(), paths.directory);
         kindle::checkFolderDictionary(window, profile, host.integrations);

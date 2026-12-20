@@ -135,6 +135,16 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             standby.stop();
     });
     qApp->installEventFilter(this);
+    // Start scanning before the first paint to avoid showing "Add your first
+    // book" while the documents folder still has unread entries.
+    const QFileInfo folder(libraryRoot);
+    const bool available = folder.isDir();
+    if (available) {
+        if (!store.index().hasFolder(libraryRoot))
+            store.addFolder({ libraryRoot, folder.fileName() });
+        else if (store.index().settings.checkAtStart)
+            store.scan();
+    }
     const auto host = readerServices(device, paths.directory);
     start = new shell::StartScreen(host.display.presentation, store, {}, stack, libraryRoot,
                                    QGraphicsItem::NoCache);
@@ -267,19 +277,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             update();
         }
     });
-    QTimer::singleShot(0, this, [this] {
+    QTimer::singleShot(0, this, [this, available] {
         controller.prepareReaderControls(readerPixels());
-        if (!QFileInfo(libraryRoot).isDir()) {
+        if (!available)
             start->showLibraryError(tr("Library folder %1 does not exist.").arg(libraryRoot));
-            return;
-        }
-        bool known = false;
-        for (const auto &folder : store.index().folders)
-            known = known || folder.key == libraryRoot;
-        if (!known)
-            store.addFolder({ libraryRoot, QFileInfo(libraryRoot).fileName() });
-        else if (store.index().settings.checkAtStart)
-            store.scan();
     });
 }
 

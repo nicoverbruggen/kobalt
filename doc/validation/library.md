@@ -2,7 +2,7 @@
 
 Label `library`. Build `mac-tests`, then run `ctest --preset mac -L library` from the repository root. `ctest --preset mac -N -L library` lists its tests.
 
-`ui.libraryScanCaption` checks that the scan caption and indicator fit together. An empty grid must wait until the scan finishes before it reports that no books were found.
+`ui.libraryScanCaption` checks that the scan caption and indicator fit together. An empty grid must wait until the scan finishes before it reports that no books were found. The Kindle smoke test checks the first frame with a fresh profile. On Kindle, open the Library with a book in Documents and check that the first screen skips the empty shelf prompt.
 
 `model.library` holds the profile writer busy when the Library save timer fires. It checks that the next event runs while storage is busy, the settings reach storage while the Library is open, and closing saves the most recent edit. It also checks that progress saves and edits to other folders leave unchanged folder rows alone. Its scan fixtures cover background refresh of individually added books, folder removal during a scan and thumbnail cleanup after catalogue saves. Folder order and labels survive reopening. Import accepts literal UTF-8 and escaped U+FEFF in book keys. Removing an imported book whose key starts with U+FEFF preserves the book with the otherwise identical key.
 

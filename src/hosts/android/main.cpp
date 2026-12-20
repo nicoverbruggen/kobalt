@@ -516,6 +516,12 @@ private:
             cancelReplacement();
             return;
         }
+        // Open With can arrive again after the old window retires. Let closed()
+        // start only the latest request once the old engine has drained.
+        if (!replacementPath.isEmpty()) {
+            replacementPath = path;
+            return;
+        }
         if (controller.reading() && !start->openingCanvas() && selection.key.isEmpty()) {
             android::setPageButtonsAvailable(false);
             replacementPath = path;

@@ -797,9 +797,19 @@ void DesktopTests::libraryOpeningDelay()
     QVERIFY(elapsed.elapsed() >= 3000);
     QCOMPARE(bar->value(), openingBarEngine);
     QCOMPARE(presented.count(), 1);
+    QCOMPARE(surface->content->findChild<QLabel *>("openingHint")->text(),
+             QLocale().toUpper(strings::get("opening.weak_spot")));
     start.showLibrary();
 
-    renderingMode::setOverride(0);
+    // Exercise the saved mode without the test runner forcing Accurate.
+    const auto pinned = qgetenv("KOBALT_CHAPTER_MODE");
+    qunsetenv("KOBALT_CHAPTER_MODE");
+    const auto restoreEnvironment = qScopeGuard([pinned] {
+        if (!pinned.isNull())
+            qputenv("KOBALT_CHAPTER_MODE", pinned);
+    });
+    renderingMode::setOverride(-1);
+    start.library()->setReaderPreferences({ { "rendering_mode", "accurate" } });
     elapsed.restart();
     open();
     QCOMPARE(opens, 4);
@@ -809,6 +819,9 @@ void DesktopTests::libraryOpeningDelay()
     QCOMPARE(presented.count(), 2);
     bar = surface->content->findChild<QProgressBar *>("openingProgress");
     QVERIFY(bar && bar->isHidden());
+    QTRY_VERIFY(bar->isVisible());
+    QCOMPARE(surface->content->findChild<QLabel *>("openingHint")->text(),
+             QLocale().toUpper(strings::get("opening.may_take_a_while")));
     start.showLibrary();
     QVERIFY(start.libraryShown() && library->isInteractive());
 }

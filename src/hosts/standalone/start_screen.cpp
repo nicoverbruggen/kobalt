@@ -445,7 +445,7 @@ void StartScreen::showOpening(const QString &bookKey, Origin origin)
     layingOut = false;
     openingPercent = 0;
     // A book launch can refresh preferences while the Library is hidden.
-    const auto preferences = view->readerPreferences();
+    auto preferences = view->readerPreferences();
     const bool openingDark = preferences.value("dark_mode").toBool(dark);
     auto *content = openingContent(openingDark, property("kobalt_palette"));
     const bool logoOnly = origin == Origin::Splash;
@@ -475,7 +475,9 @@ void StartScreen::showOpening(const QString &bookKey, Origin origin)
     auto *timer = new QTimer(openingSurface);
     timer->setSingleShot(true);
     timer->setTimerType(Qt::PreciseTimer);
-    connect(timer, &QTimer::timeout, openingSurface, [this, timer, elapsed, splash, openingDark] {
+    if (!preferences.value("dark_mode").isBool())
+        preferences["dark_mode"] = openingDark;
+    connect(timer, &QTimer::timeout, openingSurface, [this, timer, elapsed, splash, preferences] {
         const auto now = elapsed.elapsed();
         const int remaining = openingScreenDelay(splash, layingOut, now, now);
         if (remaining > 0) {
@@ -486,9 +488,7 @@ void StartScreen::showOpening(const QString &bookKey, Origin origin)
         if (progress)
             timer->start(progress);
         if (!splash || !progress) {
-            QJsonObject theme;
-            theme["dark_mode"] = openingDark;
-            opening->prepareControls(theme,
+            opening->prepareControls(preferences,
                                      progress ? OpeningControls::Waiting : OpeningControls::Slow);
             opening->setProgress(openingPercent);
         }

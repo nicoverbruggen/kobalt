@@ -70,7 +70,12 @@ void DesktopTests::reading()
         const int expectedGap = qRound(6 * ui::density() / 72.0);
         QVERIFY(qAbs(word.left() - arrow.right() - 1 - expectedGap) <= 2);
         QVERIFY(qAbs(arrow.top() + arrow.bottom() - (button->height() - 1)) <= 1);
-        QVERIFY2(qAbs(firstLetter.top() + firstLetter.bottom() - arrow.top() - arrow.bottom()) <= 3,
+        const int capHeight = ui::interfaceInkBounds(QStringLiteral("H"), title->font()).height();
+        const int xHeight = ui::interfaceInkBounds(QStringLiteral("x"), title->font()).height();
+        const int lift = qRound((capHeight - xHeight) / 8.0);
+        QVERIFY2(qAbs(firstLetter.top() + firstLetter.bottom() + 2 * lift - arrow.top()
+                      - arrow.bottom())
+                         <= 3,
                  qPrintable(QString("%1 capital %2..%3, arrow %4..%5")
                                     .arg(caption)
                                     .arg(firstLetter.top())

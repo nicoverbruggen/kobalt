@@ -36,11 +36,13 @@ protected:
                                ? ui::labelInk(this)
                                : colors.color(pressed ? QPalette::Window : QPalette::WindowText));
         const auto bounds = contentsRect().adjusted(margin(), margin(), -margin(), -margin());
-        // Center the capitals on the arrow. A descender in Library must not
-        // move the baseline when the caption changes to Back.
+        // Move a quarter of the way from the capital center to the lowercase
+        // center. Round once so Back and Library keep the same baseline.
         const QRectF word = ui::interfaceInkBounds(text(), font());
         const QRectF capital = ui::interfaceInkBounds(QStringLiteral("H"), font());
-        const auto shift = word.center().y() - capital.center().y();
+        const QRectF lowercase = ui::interfaceInkBounds(QStringLiteral("x"), font());
+        const auto lift = qRound((lowercase.center().y() - capital.center().y()) / 4);
+        const auto shift = word.center().y() - capital.center().y() - lift;
         ui::drawOpticalText(painter, QRectF(bounds).translated(0, shift), text(), true);
     }
 };

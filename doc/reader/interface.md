@@ -1,6 +1,6 @@
 # Reading interface
 
-The reader centers the arrow in the return button. Capital letters align with the arrow. The caption keeps the same baseline when it changes.
+The reader centers the arrow in the return button. It aligns the caption using 75% of the font’s cap height and 25% of its x-height. Back and Library share the same baseline.
 
 - The arrow and title share a pressed state, with a 6-point gap between the visible arrow and text and a divider after the label.
   - On Kobo, Tolino and PocketBook, the top left button follows Show Kobalt Library, including for a book opened directly from the device. When enabled, Library closes the book and opens the shelf. When disabled, Back closes the book on Kobo and Tolino. On PocketBook, Back saves the page and backgrounds the live reader.

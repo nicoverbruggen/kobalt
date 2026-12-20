@@ -104,8 +104,11 @@ void DesktopTests::settingsStylingSamples()
 
     // Closing Settings cancels the queued sample. Its reply must release
     // the reader without filling the cache for the next opening.
-    QVERIFY(openStyling());
+    // A settings sheet can cover the page before its first paint. Let the
+    // opening and its neighbour renders finish before holding the engine.
     auto *reader = fixture.window.readerWindow();
+    QTRY_VERIFY_WITH_TIMEOUT(!reader->automation().busy(), 10000);
+    QVERIFY(openStyling());
     QTRY_VERIFY_WITH_TIMEOUT(!reader->automation().busy(), 10000);
     {
         const auto gate = holdEngine();

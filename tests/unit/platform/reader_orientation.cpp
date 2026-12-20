@@ -259,6 +259,30 @@ void checkOpening(Factory &factory)
     settle();
     require(f.turns == QList<Qt::ScreenOrientation>{ Qt::PortraitOrientation },
             "Opening obeys the portrait lock");
+    f.turns.clear();
+    f.rotation.reconcileShown(Qt::LandscapeOrientation);
+    f.rotation.start(Qt::LandscapeOrientation);
+    f.rotation.reconcileShown(Qt::PortraitOrientation);
+    require(f.turns == QList<Qt::ScreenOrientation>{ Qt::PortraitOrientation },
+            "A late native quarter turn is corrected once at presentation");
+    f.turns.clear();
+    std::function<void()> present;
+    f.rotation.prepareQuarterTurn = [&](auto turn) { present = std::move(turn); };
+    f.rotation.configure(f.rotation.settings());
+    f.rotation.reconcileShown(Qt::LandscapeOrientation);
+    require(present && f.turns.isEmpty(), "Reselecting Portrait waits for the page layout");
+    present();
+    require(f.turns == QList<Qt::ScreenOrientation>{ Qt::PortraitOrientation },
+            "The prepared page restores Portrait");
+    f.rotation.toggleLock();
+    f.turns.clear();
+    f.rotation.reconcileShown(Qt::InvertedPortraitOrientation);
+    require(f.turns == QList<Qt::ScreenOrientation>{ Qt::PortraitOrientation },
+            "Exact lock also corrects the wrong end of the screen");
+    f.rotation.freeze();
+    f.turns.clear();
+    f.rotation.reconcileShown(Qt::LandscapeOrientation);
+    require(f.turns.isEmpty(), "Presentation never turns a sleeping screen");
 }
 
 void checkSleepLifecycle(Factory &factory)
@@ -474,7 +498,8 @@ int main(int argc, char **argv)
     QList<Qt::ScreenOrientation> turns;
     ReaderOrientation rotation(&sensor, [&](Qt::ScreenOrientation value) { turns.append(value); });
     rotation.configure({});
-    require(!rotation.automatic() && !rotation.locked() && rotation.manual() == Qt::PortraitOrientation,
+    require(!rotation.automatic() && !rotation.locked()
+                    && rotation.manual() == Qt::PortraitOrientation,
             "Old settings without an exact lock keep the default portrait mode");
     rotation.start(Qt::PortraitOrientation);
     require(factory.backend && sensor.isActive(), "Locks start the sensor");

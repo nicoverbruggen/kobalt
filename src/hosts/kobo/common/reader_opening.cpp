@@ -38,6 +38,21 @@
 
 namespace kobalt::nickel {
 namespace {
+void turnWithDiagnostics(Qt::ScreenOrientation target)
+{
+    const auto before = shownOrientation(QGuiApplication::primaryScreen());
+    turnReaderScreen(target);
+    const auto *screen = QGuiApplication::primaryScreen();
+    const auto size = screen ? screen->size() : QSize();
+    diagnostic("reader-orientation-turn",
+               { { "before_orientation", int(before) },
+                 { "target_orientation", int(target) },
+                 { "shown_orientation", int(shownOrientation(screen)) },
+                 { "screen_width", size.width() },
+                 { "screen_height", size.height() } },
+               false);
+}
+
 // Until the modal is visible, a second tap could navigate Nickel away from
 // the book being opened. Leave power events and other windows alone.
 class OpeningInput final : public QObject
@@ -433,8 +448,8 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
     } else {
         run.openingStep("route");
         run.orientation = std::make_unique<kobalt::ReaderOrientation>(
-                kobalt::nativeOrientationSensor(), kobalt::turnReaderScreen,
-                kobalt::ownReaderRotation, kobalt::NativeLifecycle::pinScreenActive);
+                kobalt::nativeOrientationSensor(), turnWithDiagnostics, kobalt::ownReaderRotation,
+                kobalt::NativeLifecycle::pinScreenActive);
         run.orientation->configure(preferences);
         run.statePath = environment_.paths.bookState(run.identity);
         load(preferences, *provider, std::move(inspected));

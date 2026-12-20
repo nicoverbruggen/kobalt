@@ -5,8 +5,11 @@ On Kindle, open Layout in a book to choose portrait, landscape or either upside-
 On devices with automatic rotation, Layout has a lock button to the left of Portrait, Landscape and Both.
 
 - Portrait and Landscape follow both directions of the chosen orientation.
+  - If Nickel turns the screen while a book opens, Kobalt checks the screen again when it shows the reader. A locked direction takes priority. Selecting Portrait or Landscape again also corrects a screen that is on the wrong axis.
   - Both follows all four directions. Press the lock to keep the exact direction already on screen, including upside down. The padlock closes and the mode stays selected. Press the lock again to resume the mode and enable the choices.
   - Both settings apply to every book and are saved when Layout closes.
+
+If a book opens sideways from Nickel’s library, compare the first `reader-orientation-turn` event with `reader-orientation-show` in the diagnostic log. Each turn records the screen direction before the request, the target, and the resulting direction and screen size. The show event records the rotation settings, screen direction and window size before correction. Check the next turn and `reader-resize-text` for the result. Direction values are Qt flags (1 portrait, 2 landscape, 4 inverted portrait, 8 inverted landscape). A lock value of 0 means unlocked.
 
 ## Viewport transitions
 

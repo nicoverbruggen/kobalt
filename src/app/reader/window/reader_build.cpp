@@ -1479,6 +1479,9 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
                 settings["orientation"] = value;
                 settings["auto_rotate"] = false;
                 orientation->configure(settings);
+                if (rotationTarget.isEmpty())
+                    orientation->reconcileShown(
+                            kobalt::shownOrientation(QGuiApplication::primaryScreen()));
                 kobalt::diagnostic(
                         "reader-orientation-dispatched",
                         { { "target_orientation", value },

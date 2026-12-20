@@ -41,6 +41,8 @@ public:
     // freeze(), then follow fresh awake readings. Discard sleep samples and
     // the stale public sensor cache; the shared sensor has no polling API.
     void start(Qt::ScreenOrientation nativeOrientation);
+    // Nickel may change the screen between opening a book and presenting its view.
+    void reconcileShown(Qt::ScreenOrientation shown);
     // Restore nativeOrientation, unless it is PrimaryOrientation. Sleep keeps
     // a same-axis orientation until wake or a final stop(), including when the
     // reader closes or is destroyed while hidden. Quarter turns restore native.

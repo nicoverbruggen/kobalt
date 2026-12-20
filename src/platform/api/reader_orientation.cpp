@@ -169,6 +169,18 @@ void ReaderOrientation::start(Qt::ScreenOrientation orientation)
     }
 }
 
+void ReaderOrientation::reconcileShown(Qt::ScreenOrientation shown)
+{
+    if (active && !frozen && rotationOwnership && shown != Qt::PrimaryOrientation && !permits(shown)
+        && permits(currentOrientation)) {
+        // Compare the target with the actual screen so a visible reader can
+        // lay out a quarter turn before it replaces the page.
+        const auto target = currentOrientation;
+        currentOrientation = shown;
+        requestTurn(target);
+    }
+}
+
 void ReaderOrientation::stop(bool keepForSleep)
 {
     if (keepForSleep) {

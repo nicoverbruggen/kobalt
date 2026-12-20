@@ -1208,7 +1208,15 @@ void Reader::showEvent(QShowEvent *event)
     // Those background flushes can request GC16 over our reading page.
     presentation->pauseBackground();
     if (orientation) {
-        orientation->start(kobalt::shownOrientation(QGuiApplication::primaryScreen()));
+        const auto shown = kobalt::shownOrientation(QGuiApplication::primaryScreen());
+        auto fields = orientation->settings();
+        fields["shown_orientation"] = int(shown);
+        fields["width"] = width();
+        fields["height"] = height();
+        kobalt::diagnostic("reader-orientation-show", fields, false);
+        // Nickel can turn the screen after we start loading the book.
+        orientation->reconcileShown(shown);
+        orientation->start(shown);
         if (!services.display.systemRotation && !services.display.desktopUi) {
             orientation->prepareQuarterTurn = [guard = BookGuard(this)](auto turn) {
                 if (guard)

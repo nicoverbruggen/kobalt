@@ -444,7 +444,15 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
     QVERIFY(selector && selector->isVisible());
     QVERIFY(fixture.press("dictionarySelect"));
     QTRY_VERIFY(fixture.visible("dictionaryChoices"));
-    QVERIFY(fixture.press("dictionaryChoice1"));
+    // A short landscape card fits one dictionary group per page. Row
+    // numbers start at zero on each page.
+    const bool paged = fixture.visible("dictionaryChoicesNext");
+    if (paged)
+        QVERIFY(fixture.press("dictionaryChoicesNext"));
+    const auto *choice = paged ? "dictionaryChoice0" : "dictionaryChoice1";
+    QTRY_VERIFY(fixture.visible(choice));
+    QCOMPARE(fixture.widget(choice)->toolTip(), QString("Other dictionary"));
+    QVERIFY(fixture.press(choice));
     QTRY_COMPARE(selector->toolTip(), QString("Other dictionary"));
     QVERIFY(dictionary->width() < reader->width());
     QVERIFY(fixture.visible("dictionaryActions"));

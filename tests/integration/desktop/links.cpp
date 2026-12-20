@@ -239,6 +239,27 @@ void DesktopTests::links()
     QCOMPARE(fixture.state().value("position"), origin);
     if (fixture.visible("readingMenuControlsTop"))
         QVERIFY(fixture.press("readingPage"));
+    const auto missing = fixture.linkPoint(path, "missing passage");
+    QVERIFY(missing.x() >= 0);
+    QVERIFY(fixture.hold(page, missing));
+    QTRY_VERIFY(fixture.visible("sectionConfirmation"));
+    QCOMPARE(fixture.state().value("position"), origin);
+    QVERIFY(fixture.press("sectionCancel"));
+    QTRY_VERIFY(!fixture.visible("sectionConfirmation"));
+    QCOMPARE(fixture.state().value("position"), origin);
+    QVERIFY(fixture.hold(page, missing));
+    QTRY_VERIFY(fixture.visible("sectionConfirmation"));
+    QVERIFY(fixture.press("sectionGo"));
+    QTRY_VERIFY(!fixture.visible("sectionConfirmation") && !fixture.state().value("busy").toBool()
+                && fixture.state().value("position") != origin);
+    QVERIFY(fixture.linkPoint(path, "Return through a link").x() >= 0);
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("scrubberReturn"));
+    QVERIFY(fixture.press("scrubberReturn"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("position"), origin);
+    if (fixture.visible("readingMenuControlsTop"))
+        QVERIFY(fixture.press("readingPage"));
     const auto website = fixture.linkPoint(path, "website");
     QVERIFY(website.x() >= 0);
     QVERIFY(fixture.hold(page, website));

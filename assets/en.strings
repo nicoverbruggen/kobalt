@@ -735,6 +735,9 @@
 "light_panel.brightness_swipe_hint" = "Swipe up or down along the left edge for brightness.";
 
 /* link_panel */
+"link_panel.unavailable" = "Passage unavailable";
+"link_panel.missing_anchor" = "The linked passage could not be found. This may be a formatting error in the book.\n\nWould you like to jump to the beginning of the section that should contain this passage?";
+"link_panel.go_to_section" = "Go to section";
 "link_panel.close_footnote_or_link" = "Close footnote or link";
 "link_panel.footnote" = "Footnote";
 "link_panel.link" = "Link";

@@ -16,12 +16,12 @@ class QUrl;
 namespace kobalt {
 struct LinkDetails;
 class LinkPanel;
-class WebsiteDialog;
 class ReaderSession;
 class ReadingPage;
 class SearchPanel;
 
 namespace ui {
+class ChoiceModal;
 class PageScrubber;
 class PanelTiming;
 } // namespace ui
@@ -59,9 +59,10 @@ public:
     bool dismissLinks();
     QWidget *openWebsite(QWidget &window, const QString &target, std::function<bool()> available,
                          std::function<bool(const QUrl &)> open);
-    QWidget *websiteDialog() const;
+    QWidget *offerSection(QWidget &window, std::function<void()> go);
+    QWidget *linkDialog() const;
 
-    // The website confirmation, scrubber and panels occupy
+    // The link confirmation, scrubber and panels occupy
     // different positions among the other features' widgets.
     void addLinkOverlay(OverlayManager::Inventory &inventory) const;
     void addControls(OverlayManager::Inventory &inventory) const;
@@ -124,7 +125,8 @@ private:
     ReaderSession &session;
     OverlayPiece<LinkPanel> &linkPanel;
     OverlayPiece<SearchPanel> &searchPanel;
-    QPointer<WebsiteDialog> website;
+    void trackConfirmation(ui::ChoiceModal *dialog);
+    QPointer<ui::ChoiceModal> confirmation;
     QPointer<ui::PageScrubber> attachedScrubber;
     const std::function<bool()> inactive;
     // The engine worker polls only this token, never the controller or its widgets.

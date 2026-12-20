@@ -1176,12 +1176,16 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
     // The engine names a link into spine item n "#_doc_fragment_n_ id".
     EngineDocument *targetDocument = this;
     std::unique_ptr<EngineDocument> sideWindow;
-    if (!target && windowFirst_ >= 0) {
-        static const QRegularExpression fragment(QStringLiteral("^_doc_fragment_(\\d+)_ "));
+    int item = -1, prefixLength = 0;
+    if (!target) {
+        static const QRegularExpression fragment(QStringLiteral("^(_doc_fragment_(\\d+))_ "));
         const auto found = fragment.match(text(id));
-        const int item = found.hasMatch() ? found.captured(1).toInt() : -1;
-        if (item < 0 || (item >= windowFirst_ && item <= windowLast_))
+        item = found.hasMatch() ? found.captured(2).toInt() : -1;
+        if (item < 0 || item == spineItemIndex(source) || found.capturedLength() >= id.length())
             return result;
+        prefixLength = found.capturedLength(1);
+    }
+    if (!target && windowFirst_ >= 0 && (item < windowFirst_ || item > windowLast_)) {
         // A lookup without a preview needs no side-window layout. A missing target
         // stays unavailable; a note without markup remains a guess.
         // A tap on an ordinary word can skip layout when the target markup
@@ -1194,7 +1198,7 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
             if (source_) {
                 kind = source_->linkTargets.value(target, Target::Unknown);
                 if (kind == Target::Unknown) {
-                    const auto rawId = target.mid(found.capturedLength());
+                    const auto rawId = target.mid(prefixLength + 2);
                     kind = linkTargetKind(*source_, spineItems().value(item), rawId, target,
                                           interrupt_);
                 }
@@ -1219,8 +1223,19 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
         auto *other = targetDocument->engine_->getDocument();
         target = other->getNodeById(other->findAttrValueIndex(id.c_str()));
     }
-    if (!target)
+    if (!target) {
+        // Use the loaded fragment itself. A chapter window can contain empty
+        // placeholders, and an unreadable spine item can have an error page.
+        if (preview && !noteOnly) {
+            auto *book = targetDocument->engine_->getDocument();
+            const auto sectionId = id.substr(0, prefixLength);
+            auto *section = book->getNodeById(book->findAttrValueIndex(sectionId.c_str()));
+            if (section && section->isNodeName("DocFragment")
+                && section->getAttributeValue(attr_T) != U"SpineItemUnsupported")
+                result.sectionStart = targetDocument->linkDestination(section);
+        }
         return result;
+    }
     auto *note = target;
     const auto targetStyle = target->getStyle();
     if (match == NoteMatch::Unmarked && !targetStyle.isNull()) {

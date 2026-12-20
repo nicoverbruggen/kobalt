@@ -816,7 +816,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     if (type == QEvent::Show
         && (watched == topControls || watched == general || choices.is(watched)
             || dictionaryPanel.is(watched) || searchPanel.is(watched) || linkPanel.is(watched)
-            || watched == navigationController->websiteDialog() || watched == syncDialog
+            || watched == navigationController->linkDialog() || watched == syncDialog
             || watched == progressSync->dialog() || watched == finishDialog)) {
         book->pauseLocalPace();
     }
@@ -837,7 +837,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     if ((type == QEvent::Hide || type == QEvent::Show)
         && (watched == topControls || watched == general || dictionaryPanel.is(watched)
             || searchPanel.is(watched) || linkPanel.is(watched)
-            || watched == navigationController->websiteDialog())) {
+            || watched == navigationController->linkDialog())) {
         syncStatusTimer();
         if (type == QEvent::Hide && statusTimer && statusTimer->isActive()) {
             showChapterText();
@@ -1774,6 +1774,9 @@ void Reader::presentLink(const LinkDetails &details, QRect bounds, ui::PanelTimi
 {
     if (details.kind == kobalt::LinkKind::Passage) {
         goToPassage(details.target);
+    } else if (!details.sectionStart.isEmpty()) {
+        textRefresh(navigationController->offerSection(
+                *this, [this, start = details.sectionStart] { goToPassage(start); }));
     } else if (details.kind == kobalt::LinkKind::Website) {
         textRefresh(navigationController->openWebsite(
                 *this, details.target, [this] { return services.integrations.browserAvailable(); },

@@ -131,15 +131,23 @@ void ScreenshotTests::directLinks()
     QVERIFY(fixture.press("linkNext"));
     QVERIFY(capture(fixture, name + "-footnotes-page-2"));
     QVERIFY(fixture.press("linkClose"));
-    // A short screen can push the website link to the next page.
-    auto website = fixture.linkPoint(path, "website");
-    for (int turn = 0; turn < 3 && website.x() < 0; ++turn) {
-        fixture.window.readerWindow()->pageButton(1);
-        QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        website = fixture.linkPoint(path, "website");
-    }
-    QVERIFY(website.x() >= 0);
-    QVERIFY(fixture.click(page, website));
+    // A short screen can push the last links to the next page.
+    const auto follow = [&](const QString &label) {
+        auto point = fixture.linkPoint(path, label);
+        for (int turn = 0; turn < 3 && point.x() < 0; ++turn) {
+            fixture.window.readerWindow()->pageButton(1);
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            point = fixture.linkPoint(path, label);
+        }
+        QVERIFY(point.x() >= 0);
+        QVERIFY(fixture.click(page, point));
+    };
+    follow("missing passage");
+    QTRY_VERIFY(fixture.visible("sectionConfirmation"));
+    QVERIFY(capture(fixture, name + "-links-missing-anchor"));
+    QVERIFY(fixture.press("sectionCancel"));
+    QTRY_VERIFY(!fixture.visible("sectionConfirmation"));
+    follow("website");
     QTRY_VERIFY(fixture.visible("browserConfirmation"));
     QVERIFY(capture(fixture, name + "-links-website"));
 }

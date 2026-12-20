@@ -30,8 +30,8 @@ NavigationController::~NavigationController()
 
 void NavigationController::addLinkOverlay(OverlayManager::Inventory &inventory) const
 {
-    inventory.add(
-            { { website.data(), OverlayManager::Role::Popup, OverlayManager::Removal::Dialogs } });
+    inventory.add({ { confirmation.data(), OverlayManager::Role::Popup,
+                      OverlayManager::Removal::Dialogs } });
 }
 
 void NavigationController::addControls(OverlayManager::Inventory &inventory) const
@@ -64,8 +64,9 @@ void NavigationController::detachPanels()
         panel->cardSizeChanged = {};
         panel->navigate = {};
     }
-    if (website) {
-        website->dismissed = {};
+    if (confirmation)
+        confirmation->dismissed = {};
+    if (auto *website = dynamic_cast<WebsiteDialog *>(confirmation.data())) {
         website->openBrowser = {};
         website->browserAvailable = {};
     }
@@ -75,17 +76,17 @@ void NavigationController::resetPanels()
 {
     linkPanel.reset();
     searchPanel.reset();
-    website.clear();
+    confirmation.clear();
 }
 
 bool NavigationController::linksActive() const
 {
-    return resolving || website || linkPanel.shown();
+    return resolving || confirmation || linkPanel.shown();
 }
 
-QWidget *NavigationController::websiteDialog() const
+QWidget *NavigationController::linkDialog() const
 {
-    return website.data();
+    return confirmation.data();
 }
 
 QWidget *NavigationController::openWebsite(QWidget &window, const QString &target,
@@ -93,16 +94,45 @@ QWidget *NavigationController::openWebsite(QWidget &window, const QString &targe
                                            std::function<bool(const QUrl &)> open)
 {
     auto *dialog = new WebsiteDialog(&window);
-    website = dialog;
+    trackConfirmation(dialog);
     dialog->browserAvailable = std::move(available);
     dialog->openBrowser = std::move(open);
-    dialog->dismissed = [this, owner = website] {
-        if (!owner || owner.data() != website.data())
+    dialog->open(target);
+    return dialog;
+}
+
+void NavigationController::trackConfirmation(ui::ChoiceModal *dialog)
+{
+    confirmation = dialog;
+    dialog->dismissed = [this, dialog] {
+        if (confirmation != dialog)
             return;
         links.dismissLookup();
         links.updateReturn();
     };
-    dialog->open(target);
+}
+
+QWidget *NavigationController::offerSection(QWidget &window, std::function<void()> go)
+{
+    auto *dialog = new ui::ChoiceModal(&window,
+                                       { strings::get("link_panel.missing_anchor"),
+                                         strings::get("link_panel.unavailable"),
+                                         {} },
+                                       { strings::get("common.cancel"), "sectionCancel" },
+                                       { strings::get("link_panel.go_to_section"), "sectionGo" });
+    dialog->setObjectName("sectionConfirmation");
+    trackConfirmation(dialog);
+    connect(dialog->secondaryButton(), &QPushButton::clicked, dialog, [dialog] {
+        if (dialog->dismissed)
+            dialog->dismissed();
+    });
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog, go] {
+        if (confirmation == dialog)
+            go();
+    });
+    dialog->show();
+    dialog->raise();
+    dialog->setFocus();
     return dialog;
 }
 
@@ -112,10 +142,10 @@ bool NavigationController::dismissLinks()
     const bool visible = linkPanel.shown();
     if (auto *panel = linkPanel.built())
         panel->dismiss();
-    if (website) {
-        website->hide();
-        website->deleteLater();
-        website.clear();
+    if (confirmation) {
+        confirmation->hide();
+        confirmation->deleteLater();
+        confirmation.clear();
     }
     return visible;
 }

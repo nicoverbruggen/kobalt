@@ -598,11 +598,14 @@ void linksOutsideCurrentLayout()
     files["OEBPS/first.xhtml"] =
             "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>"
             "<a href='#caf%C3%A9'>Later</a> <a href='second.xhtml#caf%C3%A9'>1</a> "
-            "<a href='#hidden'>Hidden</a> <a role='doc-noteref' href='second.xhtml#missing'>Missing</a></p>"
+            "<a href='#hidden'>Hidden</a> <a role='doc-noteref' href='second.xhtml#missing'>Missing</a> "
+            "<a href='#absent'>Local</a> <a href='absent.xhtml#missing'>Absent</a></p>"
             + QByteArray("<p>A paragraph of the chapter for the reader to turn through.</p>")
                       .repeated(100)
             + "<p id='café'>The last passage.</p><div style='display:none'><p id='hidden'>Hidden passage.</p></div></body></html>";
     files["OEBPS/second.xhtml"].replace("id='destination'", "id='café'");
+    // The spine lists a file that the archive does not contain.
+    files["OEBPS/book.opf"].replace("Notes/foot%20notes.xhtml", "absent.xhtml");
     // A numeric link to a contents entry is a passage, including across a chapter window.
     files["OEBPS/nav.xhtml"].replace("second.xhtml'", "second.xhtml#caf%C3%A9'");
     QTemporaryDir directory;
@@ -636,14 +639,14 @@ void linksOutsideCurrentLayout()
             require(later && later->getRendMethod() == erm_final, "Missing linked paragraph");
             doc->getRendBlockCache().remove(later);
         }
-        QString nextSource;
+        QString nextSource, sectionStart;
         const auto links = model.pageLinks();
         if (slicePages < 0) {
             LFormattedTextRef block;
             require(!doc->getRendBlockCache().get(later, block),
                     "Finding visible links formatted the offscreen destination");
         }
-        require(links.size() == 4, "The link fixture lost a reference");
+        require(links.size() == 6, "The link fixture lost a reference");
         for (const auto &link : links) {
             const auto details = model.linkDetails(link.source);
             require(model.position() == origin, "Inspecting a link moved the page");
@@ -660,8 +663,12 @@ void linksOutsideCurrentLayout()
                                 U"_doc_fragment_1_ missing")
                                 == lUInt32(-1),
                         "Inspecting a missing passage added its ID to the document");
+                sectionStart = details.sectionStart;
+            } else {
+                require(details.sectionStart.isEmpty(), "Unexpected section fallback");
             }
-            if (details.label == "Hidden" || details.label == "Missing") {
+            if (details.label == "Hidden" || details.label == "Missing" || details.label == "Local"
+                || details.label == "Absent") {
                 require(details.kind == LinkKind::Unavailable && details.target.isEmpty(),
                         "A missing or hidden passage became navigable");
             } else {
@@ -682,6 +689,10 @@ void linksOutsideCurrentLayout()
         model.setChapters({ { "Custom chapter", destinations["1"], -1, 0 } }, {});
         require(model.linkDetails(nextSource).chapter == "Custom chapter",
                 "Remote passage lost the host's chapter title");
+        require(!sectionStart.isEmpty() && model.goTo(sectionStart)
+                        && model.image(model.page()) == pages.value("1"),
+                "Missing anchor did not offer the start of the destination section");
+        require(model.goTo(origin), "Cannot return from the section start");
     }
 }
 
@@ -1358,8 +1369,9 @@ int main(int argc, char **argv)
                     && details["nearby passage"].chapter == "References",
             "Link targets do not name their chapter");
     require(details["missing passage"].kind == LinkKind::Unavailable
-                    && details["missing passage"].target.isEmpty(),
-            "Missing target appeared navigable");
+                    && details["missing passage"].target.isEmpty()
+                    && !details["missing passage"].sectionStart.isEmpty(),
+            "Missing anchor should offer only the section start");
     require(details["website"].kind == LinkKind::Website
                     && details["website"].target == "https://example.org/book",
             "Website URL was changed or followed");

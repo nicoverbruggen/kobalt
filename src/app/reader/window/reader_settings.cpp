@@ -214,11 +214,11 @@ qint64 Reader::cachedCountHoldMilliseconds() const
 void Reader::syncStatusTimer()
 {
     const auto needed = [this] {
-        const auto *website = navigationController->websiteDialog();
+        const auto *dialog = navigationController->linkDialog();
         return isVisible() && !lifecycleHidden && !closing() && countingPages() && bookStatusShown()
                 && !services.lifecycle.suspended() && !topControls->isVisible()
                 && !settingsVisible() && !dictionaryPanel.shown() && !searchPanel.shown()
-                && !linkPanel.shown() && !(website && website->isVisible());
+                && !linkPanel.shown() && !(dialog && dialog->isVisible());
     };
     if (!needed()) {
         if (statusTimer)

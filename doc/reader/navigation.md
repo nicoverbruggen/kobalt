@@ -102,6 +102,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
     - The expanded panel’s Show in book row jumps to the note in the book; a small uppercase caption below it names the chapter that holds the note, without a trailing colon or full stop.
     - The reading status strip draws a divider whenever a panel meets its lower edge.
   - Other internal links jump after you choose Follow link.
+  - If a link points to another XHTML file in the book and its anchor is missing, choose Go to section to open the start of that file or Cancel to keep reading. If the file itself is missing, Kobalt shows the usual unavailable message.
   - Return to passage appears as a footer row only while the reading menu is open.
     - Closing the menu keeps the saved passage. The row shows an undo icon, Return to page followed by the current page number of that passage, and a small uppercase caption naming the original chapter. Its close button discards the return position.
     - After a layout change or when Hybrid finishes counting pages, the number updates to the page that contains the saved passage. You can still return to the passage while Kobalt looks up its page number.

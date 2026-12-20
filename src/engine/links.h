@@ -91,5 +91,7 @@ struct LinkDetails
     // The chapter that contains the target, for passages and notes.
     QString chapter;
     bool vertical = false;
+    // Only offered after confirmation when a different section lacks the requested anchor.
+    QString sectionStart;
 };
 } // namespace kobalt

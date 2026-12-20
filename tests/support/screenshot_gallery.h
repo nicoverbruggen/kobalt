@@ -347,6 +347,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "library-search-results", "Matching books" },
         { "library-sort", "Sort the book list" },
         { "license", "License text" },
+        { "links-missing-anchor", "Missing passage" },
         { "links-website", "Open a website" },
         { "maths-equations", "Equations" },
         { "maths-reading", "Calculus Made Easy" },

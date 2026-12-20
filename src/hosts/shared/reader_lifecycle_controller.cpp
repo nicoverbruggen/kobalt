@@ -147,15 +147,14 @@ ReaderHostServices ReaderLifecycleController::windowServices(QSize pixels) const
     return host;
 }
 
-void ReaderLifecycleController::prepareReaderControls(QSize pixels)
+void ReaderLifecycleController::prepareReaderControls(QSize pixels, Preparation mode)
 {
     if (window_ || (phase != Phase::Idle && phase != Phase::Opening))
         return;
     auto host = windowServices(pixels);
     const auto state = QGuiApplication::applicationState();
-    if (idle() && !preparedFonts && state != Qt::ApplicationSuspended
-        && state != Qt::ApplicationHidden && host.hardware.brand != ReaderBrand::Kobo
-        && host.hardware.brand != ReaderBrand::Tolino) {
+    if (mode == Preparation::ControlsAndFonts && idle() && !preparedFonts
+        && state != Qt::ApplicationSuspended && state != Qt::ApplicationHidden) {
         preparedFonts = std::make_unique<ReaderSession>(fonts, placeholder);
         preparedFonts->prepareFonts();
     }

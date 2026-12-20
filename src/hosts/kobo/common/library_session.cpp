@@ -29,6 +29,8 @@
 namespace kobalt {
 namespace nickel {
 namespace {
+constexpr auto controlsOnly = ReaderLifecycleController::Preparation::ControlsOnly;
+
 // Nickel's ContentID of a sideloaded book is a literal file URL.
 QString contentId(const QString &path)
 {
@@ -100,7 +102,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             });
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
     if (controller.idle())
-        controller.prepareReaderControls(QGuiApplication::primaryScreen()->size());
+        controller.prepareReaderControls(QGuiApplication::primaryScreen()->size(), controlsOnly);
     stack->addWidget(start);
 
     connect(start, &shell::StartScreen::bookRequested, this,
@@ -335,10 +337,10 @@ void LibrarySession::closed()
     }
     if (!std::exchange(returnedEarly, false)) {
         returnToLibrary();
-        controller.prepareReaderControls(stack->size());
+        controller.prepareReaderControls(stack->size(), controlsOnly);
         return;
     }
-    controller.prepareReaderControls(stack->size());
+    controller.prepareReaderControls(stack->size(), controlsOnly);
     // The book's widgets went with the drain.
     keepWindowActive();
 }

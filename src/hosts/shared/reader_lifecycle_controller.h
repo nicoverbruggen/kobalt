@@ -60,9 +60,10 @@ public:
 
     void discardPreparedFonts() { preparedFonts.reset(); }
 
-    // Called at Library startup and on return. A direct book launch prepares
-    // the same controls while the engine is opening the book.
-    void prepareReaderControls(QSize pixels);
+    // Called at Library startup and on return. Nickel already prepares fonts
+    // in its coordinator, even when the device model is unknown.
+    enum class Preparation { ControlsOnly, ControlsAndFonts };
+    void prepareReaderControls(QSize pixels, Preparation mode = Preparation::ControlsAndFonts);
     enum class CloseReason { Interactive, Usb, Shutdown };
     void requestClose(CloseReason reason);
     void close();

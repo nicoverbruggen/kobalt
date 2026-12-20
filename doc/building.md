@@ -263,7 +263,7 @@ First-party C and C++ code uses the Qt project style in `.clang-format`. Format 
 Use clang-tidy 21 to check selected first-party C++ sources for correctness and performance issues. Configure the desktop build with a compilation database and build the tests to generate the required headers. For example, from the repository root on Mac:
 
 ```sh
-cmake --preset mac -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && cmake --build --preset mac-tests
+cmake --preset mac -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON && cmake --build --preset mac-tests
 cmake -DBUILD=build/desktop-mac -P tools/checks/tidy.cmake src/reading/appearance_settings.cpp
 ```
 

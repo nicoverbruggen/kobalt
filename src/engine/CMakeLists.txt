@@ -14,3 +14,9 @@ target_include_directories(kobalt_engine SYSTEM PRIVATE
 if(TARGET kobalt-local-engine)
     add_dependencies(kobalt_engine kobalt-local-engine)
 endif()
+if(TARGET kobalt-font-metadata)
+    add_dependencies(kobalt_engine kobalt-font-metadata)
+else()
+    # Device launchers prepare the table with the native Linux SDK.
+    target_include_directories(kobalt_engine PRIVATE "${KOBALT_ROOT}/build/font-metadata")
+endif()

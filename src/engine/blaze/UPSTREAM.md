@@ -350,9 +350,9 @@ Upstream's `TextLangCfg` constructor resolves the hyphenation method, which load
 
 **Summary:** a host that discovers fonts with FreeType can use the same open face to collect the engine's registration metadata.
 
-Kobalt first opens fonts to build its picker, then registers the selected files in family order. Upstream's `RegisterFont` opens each file again. Blaze can inspect a borrowed, single-face font during discovery and register its metadata later in the original order. The metadata includes variable axes and OpenType capabilities. It holds no open font file. Collections still use `RegisterFont` to enumerate every face.
+Kobalt discovers families for the picker, then registers the selected files in family order. Upstream's `RegisterFont` opens each file again. Blaze can inspect a borrowed, single-face font during discovery and register its metadata later in the original order. The metadata includes variable axes and OpenType capabilities. It holds no open font file. Collections still use `RegisterFont` to enumerate every face.
 
-For Kobalt’s 112 bundled files (33 families), this cut `FT_New_Face` calls from 224 to 112 and kept the font-list hash unchanged. In ten alternating pairs on a Mac with warm files, median CPU time for discovery and registration fell from 7.91 to 4.93 ms.
+Hosts that ship a fixed set of fonts can use [LVFontMetadata](crengine/include/lvfontmetadata.h) to record the same properties ahead of time. `describeFontFace` borrows the typeface name from the inspected face. `makeFontFace` copies the name and supplies the installed file path. This applies to global, single-face files at index zero. Kobalt uses the compiled data only when the verified file digest matches. Device and user fonts still use FreeType discovery.
 
 **Code:** `InspectOpenFont` and `RegisterInspectedFont` in [lvfntman.cpp](crengine/src/lvfntman.cpp), used by [engine_document.cpp](adapter/engine_document.cpp).
 

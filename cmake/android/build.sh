@@ -41,6 +41,7 @@ if [[ "$release" == 1 && $unsigned == 0 ]]; then
         -e KOBALT_ANDROID_KEYSTORE=/signing/release.keystore -e KOBALT_ANDROID_KEY_ALIAS
         -e KOBALT_ANDROID_KEYSTORE_PASSWORD -e KOBALT_ANDROID_KEY_PASSWORD -e KOBALT_ANDROID_CERT_SHA256)
 fi
+prepare_font_metadata
 own_build_container "$root/build/android-run.XXXXXX"
 export_mode=
 if [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi

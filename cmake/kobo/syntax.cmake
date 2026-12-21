@@ -270,7 +270,11 @@ endif()
 
 set(generated "${work}/generated")
 file(MAKE_DIRECTORY "${generated}")
-foreach(name build_info.h kobalt_strings.inc reader_styles.h reader_hyphenation.h dictionary_catalog.h annotation_export_html.h)
+if(NOT EXISTS "${desktop}/bundled_font_data.inc")
+    execute_process(COMMAND "${CMAKE_COMMAND}" --build "${desktop}" --target kobalt-font-metadata
+        --parallel 2 COMMAND_ERROR_IS_FATAL ANY)
+endif()
+foreach(name build_info.h bundled_font_data.inc kobalt_strings.inc reader_styles.h reader_hyphenation.h dictionary_catalog.h annotation_export_html.h)
     if(NOT EXISTS "${desktop}/${name}")
         message(FATAL_ERROR "Missing ${desktop}/${name}. Configure the desktop build again.")
     endif()

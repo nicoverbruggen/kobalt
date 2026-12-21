@@ -16,6 +16,7 @@ export KOBALT_RELEASE_VERSION=$version
 export JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be positive' >&2; exit 2; }
 echo "CI compiler jobs: $JOBS"
+if [[ $mode != assemble ]]; then docker pull "$(sh cmake/sdk-image.sh linux)"; fi
 image=$(sh cmake/sdk-image.sh "$1")
 if [[ $mode == runtime ]]; then
     docker pull --platform linux/amd64 "$image"

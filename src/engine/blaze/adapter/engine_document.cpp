@@ -1,5 +1,6 @@
 #include "column_view.h"
 #include "assets/bundled_fonts.h"
+#include "assets/font_discovery.h"
 #include <cmath>
 #include "render/image_damage.h"
 #include "support/qt_compat.h"
@@ -42,6 +43,7 @@
 #  include <koblaze.h>
 #endif
 #include <lvfntman.h>
+#include <lvfontmetadata.h>
 #include <fb2def.h>
 #include <lvrend.h>
 #include <hyphman.h>
@@ -76,11 +78,35 @@ bool fontFacesReady = false, fontCatalogReady = false;
 struct FontDiscovery
 {
     QByteArray stamp;
+    QMap<QString, QByteArray> digests;
     QVector<ReadingFont> fonts;
     QMap<QString, std::shared_ptr<const LVFontFace>> metadata;
 };
 
 FontDiscovery lastDiscovery;
+
+struct BundledFace
+{
+    const char *digest;
+    const char *family;
+    FontWeightAxis weight;
+    FontOpticalSizeAxis optical;
+    LVFontMetadata metadata;
+};
+
+const BundledFace *bundledFace(const QByteArray &digest)
+{
+    if (digest.size() != 64)
+        return nullptr;
+    static constexpr BundledFace faces[] = {
+#include "bundled_font_data.inc"
+    };
+    const auto found = std::lower_bound(std::begin(faces), std::end(faces), digest,
+                                        [](const BundledFace &face, const QByteArray &value) {
+                                            return qstrcmp(face.digest, value.constData()) < 0;
+                                        });
+    return found != std::end(faces) && digest == found->digest ? found : nullptr;
+}
 
 QString qstring(const lString32 &s)
 {
@@ -778,15 +804,27 @@ bool EngineDocument::initializeFonts()
                 lString8(fonts_.contentAddressedFontDirectory.toUtf8().constData()));
     QMap<QString, std::shared_ptr<const LVFontFace>> inspected;
     const auto stamp = fontDiscoveryStamp(fonts_.sources);
-    if (stamp.isEmpty() || stamp != lastDiscovery.stamp) {
+    if (stamp.isEmpty() || stamp != lastDiscovery.stamp
+        || fonts_.verifiedFontDigests != lastDiscovery.digests) {
         lastDiscovery = {};
-        lastDiscovery.fonts =
-                discoverReadingFonts(fonts_.sources, [&](const QString &file, FT_FaceRec_ *face) {
+        lastDiscovery.digests = fonts_.verifiedFontDigests;
+        const auto lookup = [&](const QString &file) -> FontDescription {
+            const auto *face = bundledFace(fonts_.verifiedFontDigests.value(file));
+            if (!face)
+                return {};
+            lastDiscovery.metadata.insert(
+                    file, makeFontFace(lString8(file.toUtf8().constData()), face->metadata));
+            return { QString::fromUtf8(face->family), face->weight, face->optical };
+        };
+        lastDiscovery.fonts = discoverReadingFonts(
+                fonts_.sources,
+                [&](const QString &file, FT_FaceRec_ *face) {
                     auto metadata =
                             fontMan->InspectOpenFont(lString8(file.toUtf8().constData()), face);
                     if (metadata)
                         lastDiscovery.metadata.insert(file, std::move(metadata));
-                });
+                },
+                lookup);
         if (!lastDiscovery.fonts.isEmpty())
             lastDiscovery.stamp = stamp;
     }
@@ -824,6 +862,9 @@ bool EngineDocument::initializeFonts()
                 registered &= fontMan->RegisterStaticFontFace(
                         lString8(file.toUtf8().constData()), int(index),
                         lString8(cjkFallbackFontFaces[index]), 400, false);
+        } else if (const auto *face = bundledFace(fonts_.verifiedFontDigests.value(file))) {
+            registered = fontMan->RegisterInspectedFont(
+                    *makeFontFace(lString8(file.toUtf8().constData()), face->metadata));
         } else {
             registered = fontMan->RegisterFont(lString8(file.toUtf8().constData()));
         }

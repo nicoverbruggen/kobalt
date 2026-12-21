@@ -1,4 +1,5 @@
 #include "font_catalog.h"
+#include "font_discovery.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -224,6 +225,13 @@ QByteArray fontDiscoveryStamp(const FontSources &sources)
 QVector<ReadingFont> discoverReadingFonts(const FontSources &sources,
                                           const ReadingFontInspector &inspect)
 {
+    return discoverReadingFonts(sources, inspect, {});
+}
+
+QVector<ReadingFont> discoverReadingFonts(const FontSources &sources,
+                                          const ReadingFontInspector &inspect,
+                                          const FontLookup &lookup)
+{
     FT_Library library = nullptr;
     if (FT_Init_FreeType(&library))
         return {};
@@ -231,21 +239,26 @@ QVector<ReadingFont> discoverReadingFonts(const FontSources &sources,
     QMap<QString, int> seen;
     const auto add = [&](const QString &path, FontOrigin origin) {
         FT_Face face = nullptr;
-        if (FT_New_Face(library, path.toUtf8().constData(), 0, &face))
-            return;
-        const auto family = QString::fromUtf8(face->family_name);
+        auto description = lookup ? lookup(path) : FontDescription{};
+        auto &family = description.family;
+        if (family.isEmpty()) {
+            if (FT_New_Face(library, path.toUtf8().constData(), 0, &face))
+                return;
+            family = QString::fromUtf8(face->family_name);
+        }
         const auto key = fontFamilyKey(family);
         auto found = seen.constFind(key);
         if (family.isEmpty()
             || (found != seen.cend()
                 && (result[*found].origin != origin || result[*found].files.contains(path)))) {
-            FT_Done_Face(face);
+            if (face)
+                FT_Done_Face(face);
             return;
         }
-        FontWeightAxis axis;
-        FontOpticalSizeAxis optical;
+        auto &axis = description.weight;
+        auto &optical = description.opticalSize;
         FT_MM_Var *variations = nullptr;
-        if (!FT_Get_MM_Var(face, &variations) && variations) {
+        if (face && !FT_Get_MM_Var(face, &variations) && variations) {
             for (FT_UInt i = 0; i < variations->num_axis; ++i) {
                 const auto &value = variations->axis[i];
                 if (value.tag == FT_MAKE_TAG('w', 'g', 'h', 't'))
@@ -257,9 +270,11 @@ QVector<ReadingFont> discoverReadingFonts(const FontSources &sources,
             }
             FT_Done_MM_Var(library, variations);
         }
-        if (inspect)
-            inspect(path, face);
-        FT_Done_Face(face);
+        if (face) {
+            if (inspect)
+                inspect(path, face);
+            FT_Done_Face(face);
+        }
         const qint64 bytes = QFileInfo(path).size();
         QByteArray version;
         if (origin == FontOrigin::Sideloaded

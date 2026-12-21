@@ -25,6 +25,7 @@ read -r commit modified KOBALT_RESOLVED_VERSION <<< "$info"
 export KOBALT_RESOLVED_VERSION
 cache=$("${CMAKE_COMMAND:-cmake}" -P "$root/dependencies/cache.cmake")
 mkdir -p "$cache" "$root/build"
+prepare_font_metadata
 own_build_container "$root/build/kindle-run.XXXXXX"
 "$engine" run "${build_options[@]}" --cidfile "$container_run_dir/container.cid" --platform linux/amd64 --init \
     --label kobalt.purpose=kindle-app --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e KOBALT_RESOLVED_VERSION -e HOME=/tmp \

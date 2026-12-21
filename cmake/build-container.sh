@@ -40,3 +40,26 @@ own_build_container() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
 }
+
+# A device SDK cannot run its ARM binaries on the builder. Share a native
+# Blaze build across device targets, including parallel builds of both ABIs.
+prepare_font_metadata() (
+    local image sdk_id
+    image=${KOBALT_LINUX_IMAGE:-$(sh "$root/cmake/sdk-image.sh" linux)}
+    sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}') || {
+        echo "The Linux SDK is required for font inspection. Pull $image first." >&2
+        exit 1
+    }
+    own_build_container "$root/build/font-run.XXXXXX"
+    "$engine" run --pull=never --init --cpus "${KOBALT_DOCKER_CPUS:-$jobs}" \
+        --cidfile "$container_run_dir/container.cid" --user "$(id -u):$(id -g)" \
+        -e HOME=/tmp -e KOBALT_RESOLVED_VERSION -e KOBALT_CONTAINER_BUILD_ORIGIN \
+        -v "$root:/work" -v "$cache:/dependency-cache" --workdir /work "$image" bash -euc '
+            exec 9>build/font-metadata.lock
+            flock 9
+            build=build/font-metadata
+            cmake --preset linux -B "$build" -DBUILD_TESTING=OFF -DKOBALT_FONT_TOOL_ONLY=ON \
+                -DKOBALT_DEPENDENCY_CACHE=/dependency-cache -DKOBALT_DEPENDENCY_JOBS="$1" -DKOBALT_SDK_ID="$2"
+            cmake --build "$build" --target kobalt-font-metadata --parallel "$1"
+        ' bash "$jobs" "$sdk_id"
+)

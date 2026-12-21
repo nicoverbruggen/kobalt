@@ -85,7 +85,7 @@ The first run of a lane copies its SDK headers out of the prepared image into `s
 
 On the development Mac, a first run of one lane, including the header copy, took 7 to 12 seconds. A first check of both lanes with copied headers took 15 seconds while other builds ran. A run with no changes takes less than a second.
 
-The check reads Kobalt's generated headers and the dependency headers from the desktop build. Configure the `mac` preset first, as described in [Mac](#mac).
+The check reads Kobalt's generated headers and the dependency headers from the desktop build. Configure the `mac` preset first, as described in [Mac](#mac). If the bundled font table is missing, the check builds it first.
 
 The quick check runs the compiler in syntax-only mode. Use `mac-kobo-checks` on `develop` or `main` for full compile, link and adapter validation.
 
@@ -134,6 +134,17 @@ Pass `-DCMAKE_PREFIX_PATH=/path/to/qt` when using a separate SDK. The executable
 Linux performance runs require `taskset` from util-linux for CPU affinity. Linux provides the same light, fast, integration and full test lanes, performance and evaluation tools, and screenshot galleries as Mac. Substitute `linux` for `mac` in desktop preset commands. Full validation uses `cmake --build --preset linux-tests` then `ctest --preset linux`; full captures use `linux-screenshots`. Captures go to `build/screenshots/linux/` and `build/screenshots/linux-light/`. Tests use Fusion and the minimal platform plugin without X11, Wayland or a visible window. Each platform owns its output and temporary files. Compare screenshots with the same host and Qt SDK. GUI operation under X11/Wayland requires separate validation.
 
 ## Assets
+
+The build generates `bundled_font_data.inc` in the build directory. The [font generator](../tools/fonts/generate.cpp) checks the staged single-face fonts against the manifest and inspects them with FreeType and Blaze. The engine looks up faces by verified SHA-256 digest. Unknown files use FreeType discovery. The CJK collection has its own face index list.
+
+Desktop builds run the generator before compiling the engine adapter. The Kobo, Kindle, PocketBook and Android build scripts first run it in the pinned Linux SDK from [Prepare build dependencies](#prepare-build-dependencies). They share the native build in `build/font-metadata/` within this checkout. Use those scripts for device builds. The device SDK alone cannot build and run the native generator.
+
+After changing fonts or inspection code, run the following checks on Mac. The test compares the table with the verified bundle and compares compiled registration with dynamic discovery.
+
+```sh
+cmake --build build/desktop-mac --target kobalt-font-sources-tests
+ctest --test-dir build/desktop-mac -R '^platform\.font-sources$' --output-on-failure
+```
 
 Kobo verifies the complete runtime asset bundle on the engine worker from the first queued startup callback. It retains that result for book openings. Pending or failed verification keeps the native reader available and disables Kobalt reading and private sleep screens. USB release invalidates the result only after the current storage handoff succeeds. Nickel's completed remount and library processing trigger a fresh verification. Ordinary library scans, cancellations before storage release and book openings do not repeat it. A cancellation after storage release rechecks when the profile becomes available again. Individual font reads retain their checksum checks. Desktop and Android keep their existing on-demand bundle verification.
 

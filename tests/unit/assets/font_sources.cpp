@@ -4,6 +4,7 @@
 #include "engine/blaze/adapter/engine_document.h"
 #include "reader_inputs.h"
 #include "font_fixtures.h"
+#include "tools/fonts/font_metadata.h"
 #include "support/qt_compat.h"
 
 #include <QCoreApplication>
@@ -22,11 +23,74 @@ static void expect(bool value, const char *message)
         qFatal("%s", message);
 }
 
+static void checkFontRegistration()
+{
+    auto inputs = test::readerFonts();
+    QVector<ReadingFont> inspected;
+    QStringList faces;
+    lUInt32 hash;
+    {
+        auto dynamic = inputs;
+        dynamic.verifiedFontDigests.clear();
+        EngineDocument model(dynamic);
+        inspected = model.fontCatalog();
+        faces = model.fontFaces();
+        expect(!inspected.isEmpty(), "discover the shipped fonts with FreeType");
+        hash = fontMan->GetFontListHash(-1);
+    }
+    {
+        EngineDocument model(inputs);
+        const auto compiled = model.fontCatalog();
+        expect(compiled.size() == inspected.size() && model.fontFaces() == faces
+                       && fontMan->GetFontListHash(-1) == hash,
+               "compiled registration preserves the engine font list");
+        for (int i = 0; i < compiled.size(); ++i) {
+            const auto &a = compiled[i];
+            const auto &b = inspected[i];
+            const auto sameAxis = [](auto x, auto y) {
+                return x.minimum == y.minimum && x.maximum == y.maximum
+                        && x.defaultValue == y.defaultValue;
+            };
+            expect(a.family == b.family && a.origin == b.origin && a.files == b.files
+                           && a.bytes == b.bytes && sameAxis(a.weightAxis, b.weightAxis)
+                           && sameAxis(a.opticalSizeAxis, b.opticalSizeAxis),
+                   "compiled discovery preserves family grouping, order and axes");
+        }
+    }
+
+    // Substitute an absent path after verification to prove that registration
+    // needs no file open. The next manager must reject an unknown digest even
+    // though the candidate path and its filesystem stamp have not changed.
+    QTemporaryDir directory;
+    expect(directory.isValid(), "create isolated font source");
+    const auto path = directory.filePath("ebook-core/test.ttf");
+    const auto digest = inputs.verifiedFontDigests.value(inputs.sources.bundled.first());
+    inputs.sources = { { path }, {}, {} };
+    inputs.verifiedFontDigests = { { path, digest } };
+    {
+        EngineDocument model(inputs);
+        expect(model.initializeFonts(), "register verified metadata without opening the file");
+    }
+    inputs.verifiedFontDigests[path] = QByteArray(64, '0');
+    EngineDocument unknown(inputs);
+    expect(!unknown.initializeFonts(), "unknown digest requires real font discovery");
+}
+
 // Checks font-source precedence, KF/NV collection pairs and hidden KF rows that still render under their saved name.
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
-    expect(argc == 3, "supply a bundled font fixture and a book");
+    expect(argc == 4, "supply a font fixture, book and bundled font table");
+    QMap<QString, QByteArray> digests;
+    const auto verified = test::readerFonts().verifiedFontDigests;
+    for (auto it = verified.cbegin(); it != verified.cend(); ++it) {
+        if (it.key().endsWith(".ttf") || it.key().endsWith(".otf"))
+            digests.insert(it.key(), it.value());
+    }
+    QFile table(QString::fromLocal8Bit(argv[3]));
+    expect(table.open(QIODevice::ReadOnly) && table.readAll() == bundledFontTable(digests),
+           "generated metadata matches the reader's verified fonts");
+    checkFontRegistration();
     const QVector<ReadingFont> unordered{ { "Zeta", {}, FontOrigin::Recommended, {}, {} },
                                           { "Personal", {}, FontOrigin::Sideloaded, {}, {} },
                                           { "Alpha", {}, FontOrigin::Recommended, {}, {} },

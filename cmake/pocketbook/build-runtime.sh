@@ -19,6 +19,7 @@ sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}') || {
 }
 cache=$("${CMAKE_COMMAND:-cmake}" -P "$root/dependencies/cache.cmake")
 mkdir -p "$cache" "$root/build"
+prepare_font_metadata
 own_build_container "$root/build/pocketbook-run.XXXXXX"
 "$engine" run "${build_options[@]}" --cidfile "$container_run_dir/container.cid" --platform linux/amd64 --init \
     --label kobalt.purpose=pocketbook-app --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e KOBALT_RESOLVED_VERSION -e HOME=/tmp \

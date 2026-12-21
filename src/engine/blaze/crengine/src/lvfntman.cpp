@@ -19,6 +19,7 @@
 #include <stdio.h>
 
 #include "../include/lvfntman.h"
+#include "../include/lvfontmetadata.h"
 #include "../../extensions/vertical/lvfntman_vert.h"  // Blaze: TTB glyph metrics cache
 #include "../../extensions/vertical/lvfntman_vert_buffer.h"
 #include "../../extensions/vertical/lvtextfm_vert_diag.h"
@@ -6992,6 +6993,40 @@ struct LVFontFace {
         return h;
     }
 };
+
+LVFontMetadata describeFontFace(const LVFontFace &face)
+{
+    return { face.typeface.c_str(), face.css_family == css_ff_monospace, face.is_italic,
+             face.has_emojis, face.has_ot_math, face.has_small_caps,
+             { face._has_wght, face._wght_min, face._wght_max },
+             { face._has_opsz, face._opsz_min, face._opsz_max },
+             { face._has_ital, face._ital_min, face._ital_max },
+             { face._has_slnt, face._slnt_min, face._slnt_max },
+             { face._has_wdth, face._wdth_min, face._wdth_max } };
+}
+
+std::shared_ptr<const LVFontFace> makeFontFace(const lString8 &path, const LVFontMetadata &info)
+{
+    auto face = std::make_shared<LVFontFace>();
+    face->file_path = path;
+    face->face_index = 0;
+    face->typeface = info.typeface;
+    face->css_family = info.monospace ? css_ff_monospace : css_ff_sans_serif;
+    face->is_italic = info.italic;
+    face->has_emojis = info.emojis;
+    face->has_ot_math = info.math;
+    face->has_small_caps = info.smallCaps;
+    const auto set = [&](lUInt32 tag, LVFontMetadata::Axis axis) {
+        if (axis.present)
+            face->setAxisInfo(tag, axis.minimum, axis.maximum);
+    };
+    set(LVFONT_TAG_WGHT, info.weight);
+    set(LVFONT_TAG_OPSZ, info.opticalSize);
+    set(LVFONT_TAG_ITAL, info.italicAxis);
+    set(LVFONT_TAG_SLNT, info.slant);
+    set(LVFONT_TAG_WDTH, info.width);
+    return face;
+}
 
 /// All faces registered under one family name.
 class LVFontFamily {

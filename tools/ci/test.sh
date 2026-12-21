@@ -290,7 +290,8 @@ grep -Fx 'https://kobo.example.org/ota' "$scratch/export-engine.log" > /dev/null
 # mounted at the fixed container path.
 [[ -d $exported/build/dependency-cache ]]
 [[ $(grep -cF -- "--volume $exported/build/dependency-cache:/dependency-cache" "$scratch/export-engine.log") == 2 ]]
-[[ $(grep -cF -- "-DKOBALT_DEPENDENCY_CACHE=/dependency-cache" "$scratch/export-engine.log") == 2 ]]
+[[ $(grep -cF -- "--target kobalt-font-metadata" "$scratch/export-engine.log") == 2 ]]
+[[ $(grep -cF -- "-DKOBALT_DEPENDENCY_CACHE=/dependency-cache" "$scratch/export-engine.log") == 4 ]]
 grep -Fx 'v9.8.7-beta.6' "$scratch/export-engine.log" > /dev/null
 grep -F 'fffffff OFF' "$scratch/export-engine.log" > /dev/null
 

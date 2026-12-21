@@ -56,6 +56,10 @@ export KOBALT_BUILD_NUMBER
 read -r commit modified KOBALT_RESOLVED_VERSION <<< "$info"
 export KOBALT_RESOLVED_VERSION
 mkdir -p "$root/build"
+# Older comparison checkouts predate the generated table.
+if [[ "$root" == "$launcher" || -f "$root/tools/fonts/generate.cpp" ]]; then
+    prepare_font_metadata
+fi
 own_build_container "$root/build/kobo-run.XXXXXX"
 record begin
 # Leave CPUs for the rest of the machine: half of the host's, at least two and

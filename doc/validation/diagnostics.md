@@ -7,7 +7,8 @@ These checks cover the diagnostic log, its batches and limits, descriptor-exhaus
 - Hosts install providers for process measurements, descriptor summaries, boot time and startup metadata before logging starts.
   - Shared diagnostics retain app counters, batching and pressure reporting. An absent measurement stays absent.
   - The model checks cover supplied and unavailable measurements, worker-thread sampling and boot-clock fields.
-  - Kobo owns firmware parsing and descriptor naming for its folders.
+  - Kobo reads the firmware and model UUID from `.kobo/version` and omits the serial number. Diagnostics record `hardware_family` alongside a valid `hardware_uuid`. The [model list](../../src/hosts/kobo/common/device_version.h) groups the Clara BW, Clara Colour and Libra Colour as `recent`. Older Kobo models with up to 256 MiB of RAM are `vintage`. Other listed models are `legacy`. Unlisted IDs are `unknown`.
+  - Kobo owns descriptor naming for its folders.
 
 ## Asking a contributor for Kobo diagnostics
 

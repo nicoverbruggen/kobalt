@@ -151,22 +151,56 @@ static void checkOpeningDiagnostics()
         qFatal("Abandoning the opening lost its diagnostics");
 }
 
+// Only the complete model UUID identifies a family. Keep serial numbers out of every report.
+static void checkDeviceFields()
+{
+    using kobalt::nickel::diagnosticDeviceFields;
+    const QByteArray fields("PRIVATE-SERIAL-391,4.9.77,4.45.23646,4.9.77,4.9.77,");
+    const auto check = [&](const char *id, const char *family) {
+        const auto uuid =
+                QByteArray("00000000-0000-0000-0000-") + QByteArray(id).rightJustified(12, '0');
+        const auto device = diagnosticDeviceFields(fields + uuid + "\r\n");
+        if (device.value("hardware_uuid").toString() != QString::fromLatin1(uuid)
+            || device.value("hardware_family").toString() != QString::fromLatin1(family)
+            || device.value("firmware").toString() != "4.45.23646" || device.size() != 3
+            || QJsonDocument(device).toJson().contains("PRIVATE-SERIAL"))
+            qFatal("Invalid or identifying diagnostics for model %s", id);
+    };
+    for (const char *id : { "390", "391", "393", "395" })
+        check(id, "recent");
+    for (const char *id : { "310", "320", "330", "360", "375", "379", "382" })
+        check(id, "vintage");
+    for (const char *id : { "350", "370", "371", "372", "373", "374", "376", "377", "378", "380",
+                            "381", "383", "384", "386", "387", "388", "389" })
+        check(id, "legacy");
+    // Mini, unassigned models, Tolino, and values that alias a known ID if truncated.
+    for (const char *id : { "340", "385", "392", "690", "691", "693", "999", "1391", "4294967687" })
+        check(id, "unknown");
+
+    for (const char *invalid : { "391", "10000000-0000-0000-0000-000000000391",
+                                 "00000000-0000-0000-0000-00000000x391" }) {
+        const auto device = diagnosticDeviceFields(fields + invalid);
+        if (device.size() != 1 || device.value("firmware").toString() != "4.45.23646")
+            qFatal("Invalid model UUID changed firmware or supplied a hardware family");
+    }
+    const QByteArray clara("00000000-0000-0000-0000-000000000393");
+    const auto colour =
+            kobalt::nickel::parseDeviceVersion("PRIVATE-SERIAL,x,6.1.286258,x,x," + clara);
+    if (colour.family != kobalt::nickel::HardwareFamily::Recent || colour.firmware != "6.1.286258")
+        qFatal("Clara Colour classification depended on the firmware version");
+    if (!diagnosticDeviceFields("PRIVATE-SERIAL,broken").isEmpty()
+        || !diagnosticDeviceFields("PRIVATE-SERIAL,x,private firmware,x,x,PRIVATE-SERIAL").isEmpty()
+        || !diagnosticDeviceFields(fields + "x," + clara).isEmpty()
+        || !diagnosticDeviceFields(fields + '\n' + clara).isEmpty()
+        || !diagnosticDeviceFields(fields + '\0' + clara).isEmpty()) {
+        qFatal("Malformed device fields disclosed arbitrary data");
+    }
+}
+
 static void checkDiagnostics(QCoreApplication &app)
 {
     kobalt::setDiagnosticSystem(kobalt::platform::processDiagnosticSystem());
-    const auto device = kobalt::nickel::diagnosticDeviceFields(
-            "PRIVATE-SERIAL,4.9.77,4.45.23646,4.9.77,4.9.77,00000000-0000-0000-0000-000000000390\n");
-    if (device.value("hardware_uuid").toString() != "00000000-0000-0000-0000-000000000390"
-        || device.value("firmware").toString() != "4.45.23646" || device.size() != 2
-        || QJsonDocument(device).toJson().contains("PRIVATE-SERIAL")) {
-        qFatal("Device diagnostics lost model or disclosed serial");
-    }
-    if (!kobalt::nickel::diagnosticDeviceFields("PRIVATE-SERIAL,broken").isEmpty()
-        || !kobalt::nickel::diagnosticDeviceFields(
-                    "PRIVATE-SERIAL,x,private firmware,x,x,PRIVATE-SERIAL")
-                    .isEmpty()) {
-        qFatal("Malformed device fields disclosed arbitrary data");
-    }
+    checkDeviceFields();
     const auto code = QStringLiteral("error.native_publication_transfer_timed_out");
     if (kobalt::diagnosticErrorCode(kobalt::strings::get(code.toLatin1().constData())) != code
         || kobalt::diagnosticErrorCode(code) != code || !kobalt::diagnosticErrorCode({}).isEmpty()

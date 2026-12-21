@@ -398,7 +398,7 @@ private:
     {
         const auto preferences = controller.preferences();
         const bool dark = preferences.value("dark_mode").toBool(false);
-        start->applyLibraryTheme(preferences, controller.fontSources(), colorSchemes);
+        start->applyLibraryTheme(preferences, controller.fontInputs(), colorSchemes);
         setPalette(start->palette());
         android::setLibraryDark(dark);
     }

@@ -216,7 +216,7 @@ void DesktopTests::androidColorSchemes()
 
     auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->libraryShown());
-    start->applyLibraryTheme(saved, engineFontInputs(*assets, {}, {}).sources, true);
+    start->applyLibraryTheme(saved, engineFontInputs(*assets, {}, {}), true);
     const auto paper = ui::themeColors(dark, QStringLiteral("sepia")).paper;
     QCOMPARE(start->library()->palette().color(QPalette::Window), paper);
     start->showOpening();

@@ -213,7 +213,7 @@ public:
         start->setKeyboardFactory(host.integrations.keyboard);
         const auto preferences = controller.preferences();
         libraryEnabled = preferences.value("pocketbook_standalone_mode").toBool();
-        start->applyLibraryTheme(preferences, controller.fontSources(), host.display.colorSchemes);
+        start->applyLibraryTheme(preferences, controller.fontInputs(), host.display.colorSchemes);
         canvas = new shell::WidgetCanvas(this, QGraphicsItem::NoCache);
         // Keep one proxy and one page. The controller can prepare and reuse
         // the controls here without reparenting them when a book opens.
@@ -332,7 +332,7 @@ public:
                     if (reopening || !recent.isEmpty()) {
                         if (!external)
                             start->applyLibraryTheme(controller.preferences(),
-                                                     controller.fontSources(), color);
+                                                     controller.fontInputs(), color);
                         const auto path = reopening ? std::exchange(nextHomeBook, {}) : recent;
                         beginBook(path, {}, {}, HomeReturn::Origin::Reader);
                         return;
@@ -350,7 +350,7 @@ public:
                         resumeApplication();
                         return;
                     }
-                    start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
+                    start->applyLibraryTheme(controller.preferences(), controller.fontInputs(),
                                              color);
                     start->showLibrary();
                     controller.prepareReaderControls(contentsRect().size());
@@ -757,7 +757,7 @@ private:
         homeReturn.activate();
         if (external || !libraryEnabled) {
             external = false;
-            start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
+            start->applyLibraryTheme(controller.preferences(), controller.fontInputs(),
                                      qApp->property("kobalt.colorDisplay").toBool());
             showApplication();
         }

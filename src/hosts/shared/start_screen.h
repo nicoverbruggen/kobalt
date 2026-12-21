@@ -10,7 +10,7 @@
 
 namespace kobalt {
 class ReaderLifecycleController;
-struct FontSources;
+struct EngineFontInputs;
 enum class OpeningStage;
 } // namespace kobalt
 
@@ -80,7 +80,7 @@ public:
                               std::function<void()> openIntegration = {},
                               Destination destination = Destination::Quit);
     // Follows the reader's dark mode and any color scheme supported by the host.
-    void applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
+    void applyLibraryTheme(const QJsonObject &preferences, const EngineFontInputs &inputs,
                            bool colorSchemes = false);
     void setReaderPreferences(const QJsonObject &preferences);
     void setDark(bool dark, const QString &palette = {});

@@ -150,7 +150,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                                    QGraphicsItem::NoCache);
     start->setLibraryExitAction([this] { close(); });
     start->setKeyboardFactory(host.integrations.keyboard);
-    start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+    start->applyLibraryTheme(controller.preferences(), controller.fontInputs());
     canvas = new shell::WidgetCanvas(stack, QGraphicsItem::NoCache);
     canvas->setObjectName("kindleReaderCanvas");
     stack->addWidget(start);
@@ -243,7 +243,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     connect(&controller, &ReaderLifecycleController::closed, this, [this] {
         shell::recordLibraryProgress(controller, store, openedKey);
-        start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+        start->applyLibraryTheme(controller.preferences(), controller.fontInputs());
         const auto recent = controller.takeRecentBook(store);
         if (!closing && !device->state().sleeping && !recent.isEmpty()) {
             openBook(recent);

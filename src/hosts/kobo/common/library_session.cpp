@@ -105,7 +105,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             [canvas, keyboard = hostServices.integrations.keyboard](QWidget *, QWidget *editor) {
                 return keyboard(canvas, editor);
             });
-    start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+    start->applyLibraryTheme(controller.preferences(), controller.fontInputs());
     if (controller.idle())
         controller.prepareReaderControls(QGuiApplication::primaryScreen()->size(), controlsOnly);
     stack->addWidget(start);
@@ -312,7 +312,7 @@ void LibrarySession::closed()
     shell::recordLibraryProgress(controller, store, openedKey);
     const auto recent = controller.takeRecentBook(store);
     if (!asleep && !afterClose && !recent.isEmpty()) {
-        start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+        start->applyLibraryTheme(controller.preferences(), controller.fontInputs());
         ui::WidgetTheme::set(this, ui::WidgetTheme::local(start));
         keepWindowActive();
         claimRefresh();
@@ -359,7 +359,7 @@ void LibrarySession::closed()
 
 void LibrarySession::showLibrary()
 {
-    start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+    start->applyLibraryTheme(controller.preferences(), controller.fontInputs());
     // The theme can have changed in the book.
     ui::WidgetTheme::set(this, ui::WidgetTheme::local(start));
     if (!failed)

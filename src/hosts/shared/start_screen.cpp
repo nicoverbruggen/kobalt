@@ -13,6 +13,7 @@
 #include "canvas.h"
 #include "app/reader/window/opening.h"
 #include "engine/types.h"
+#include "engine/interface_fonts.h"
 #include "reading/opening_timing.h"
 #include "reading/rendering_mode.h"
 #include "ui/style/metrics.h"
@@ -314,7 +315,7 @@ void StartScreen::setReaderPreferences(const QJsonObject &preferences)
         view->setReaderPreferences(preferences);
 }
 
-void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
+void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const EngineFontInputs &inputs,
                                     bool colorSchemes)
 {
     setReaderPreferences(preferences);
@@ -332,7 +333,7 @@ void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSo
         wordsFamilies.removeAll(QString::fromLatin1(defaultFontFace));
     }
     if (!style.mainFace.isEmpty() || !mono.isEmpty() || !wordsFamilies.isEmpty()) {
-        for (const auto &font : discoverReadingFonts(sources)) {
+        for (const auto &font : discoverInterfaceFonts(inputs)) {
             // Only interface families are kept in memory. My Words uses the
             // reading and dictionary faces, including their emphasis styles.
             const bool interface = (font.family == style.mainFace || font.family == mono)

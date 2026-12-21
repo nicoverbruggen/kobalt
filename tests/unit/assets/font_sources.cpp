@@ -2,6 +2,7 @@
 #include "assets/font_catalog.h"
 #include "assets/system_fonts.h"
 #include "engine/blaze/adapter/engine_document.h"
+#include "engine/interface_fonts.h"
 #include "reader_inputs.h"
 #include "font_fixtures.h"
 #include "tools/fonts/font_metadata.h"
@@ -67,11 +68,17 @@ static void checkFontRegistration()
     const auto digest = inputs.verifiedFontDigests.value(inputs.sources.bundled.first());
     inputs.sources = { { path }, {}, {} };
     inputs.verifiedFontDigests = { { path, digest } };
+    const auto catalog = discoverInterfaceFonts(inputs);
+    expect(catalog.size() == 1 && catalog.first().files == QStringList{ path }
+                   && !catalog.first().family.isEmpty(),
+           "discover the verified interface family without opening the file");
     {
         EngineDocument model(inputs);
         expect(model.initializeFonts(), "register verified metadata without opening the file");
     }
     inputs.verifiedFontDigests[path] = QByteArray(64, '0');
+    expect(discoverInterfaceFonts(inputs).isEmpty(),
+           "an unknown interface digest needs a readable font");
     EngineDocument unknown(inputs);
     expect(!unknown.initializeFonts(), "unknown digest requires real font discovery");
 }
@@ -301,6 +308,10 @@ int main(int argc, char **argv)
     auto sideload = discoverReadingFonts(sources);
     expect(sideload.size() == 1 && sideload.first().origin == FontOrigin::Sideloaded,
            "disabled system source leaves sideload");
+    const auto interfaceFonts = discoverInterfaceFonts({ sources, {}, {} });
+    expect(interfaceFonts.size() == 1 && interfaceFonts.first().family == sideload.first().family
+                   && interfaceFonts.first().files == sideload.first().files,
+           "interface discovery reads sideloaded fonts without a verified digest");
     qint64 sideloadBytes = 0;
     for (const auto &file : sideload.first().files)
         sideloadBytes += QFileInfo(file).size();

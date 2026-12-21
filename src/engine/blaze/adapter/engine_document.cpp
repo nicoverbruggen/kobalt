@@ -9,6 +9,7 @@
 #include "reader_locations.h"
 #include <QDir>
 #include "engine/engine_worker.h"
+#include "engine/interface_fonts.h"
 #include "reader_source.h"
 #include "publication/font_limits.h"
 #include "publication/image_policy.h"
@@ -92,6 +93,8 @@ struct BundledFace
     FontWeightAxis weight;
     FontOpticalSizeAxis optical;
     LVFontMetadata metadata;
+
+    FontDescription description() const { return { QString::fromUtf8(family), weight, optical }; }
 };
 
 const BundledFace *bundledFace(const QByteArray &digest)
@@ -761,6 +764,14 @@ std::unique_ptr<Engine> createEngine(EngineFontInputs fonts)
     return std::make_unique<EngineDocument>(std::move(fonts));
 }
 
+QVector<ReadingFont> discoverInterfaceFonts(const EngineFontInputs &inputs)
+{
+    return discoverReadingFonts(inputs.sources, {}, [&](const QString &file) {
+        const auto *face = bundledFace(inputs.verifiedFontDigests.value(file));
+        return face ? face->description() : FontDescription{};
+    });
+}
+
 EngineDocument::EngineDocument(EngineFontInputs fonts) : fonts_(std::move(fonts))
 {
     ++liveDocuments;
@@ -814,7 +825,7 @@ bool EngineDocument::initializeFonts()
                 return {};
             lastDiscovery.metadata.insert(
                     file, makeFontFace(lString8(file.toUtf8().constData()), face->metadata));
-            return { QString::fromUtf8(face->family), face->weight, face->optical };
+            return face->description();
         };
         lastDiscovery.fonts = discoverReadingFonts(
                 fonts_.sources,

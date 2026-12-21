@@ -92,7 +92,7 @@ public:
     // Reader preferences such as dark mode, shared by every book.
     QJsonObject preferences() const;
 
-    const FontSources &fontSources() const { return fonts.sources; }
+    const EngineFontInputs &fontInputs() const { return fonts; }
 
     ReaderWindow *window() const { return window_; }
 

@@ -135,7 +135,7 @@ Linux performance runs require `taskset` from util-linux for CPU affinity. Linux
 
 ## Assets
 
-The build generates `bundled_font_data.inc` in the build directory. The [font generator](../tools/fonts/generate.cpp) checks the staged single-face fonts against the manifest and inspects them with FreeType and Blaze. The engine looks up faces by verified SHA-256 digest. Unknown files use FreeType discovery. The CJK collection has its own face index list.
+The build generates `bundled_font_data.inc` in the build directory. The [font generator](../tools/fonts/generate.cpp) checks the staged single-face fonts against the manifest and inspects them with FreeType and Blaze. The engine and Library theme look up faces by verified SHA-256 digest. Unknown files use FreeType discovery. The CJK collection has its own face index list.
 
 Desktop builds run the generator before compiling the engine adapter. The Kobo, Kindle, PocketBook and Android build scripts first run it in the pinned Linux SDK from [Prepare build dependencies](#prepare-build-dependencies). They share the native build in `build/font-metadata/` within this checkout. Use those scripts for device builds. The device SDK alone cannot build and run the native generator.
 

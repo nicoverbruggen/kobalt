@@ -823,7 +823,7 @@ void Window::applyLibraryTheme()
 {
     // The Library follows the reader's rule: a color scheme needs a host that
     // offers them, such as Android, and a color display.
-    start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
+    start->applyLibraryTheme(controller.preferences(), controller.fontInputs(),
                              hostColorSchemes
                                      && refreshPreviewPicker->currentData().toInt() != Carta1300);
     if (!closing && controller.idle())

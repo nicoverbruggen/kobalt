@@ -660,7 +660,7 @@ void DesktopTests::libraryOnboarding()
     QTRY_VERIFY(saved);
     const QJsonObject current{ { "default_font_face", "NV Ancizar Serif" },
                                { "dictionary_font_face", "Amaron" } };
-    start.applyLibraryTheme(current, engineFontInputs(*assets, {}, {}).sources);
+    start.applyLibraryTheme(current, engineFontInputs(*assets, {}, {}));
     // Use the private renderer's selected font bytes, not just the QFont family name.
     for (const auto &entry : { qMakePair(QString("Libron"), QString("Libron")),
                                qMakePair(QString("NV Ancizar Serif"), QString("NV_Ancizar_Serif")),

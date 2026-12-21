@@ -579,6 +579,13 @@ int main(int argc, char **argv)
             }
         }
         check(qt->isVisible(), "version information is reachable");
+        if (scale == 1) {
+            auto *version = dialog->findChild<QWidget *>("kobaltVersionRow");
+            auto *build = dialog->findChild<QWidget *>("kobaltBuildRow");
+            check(version && build && version->height() == qt->height()
+                          && build->height() == qt->height(),
+                  "single-line About values use the same height as the Qt row");
+        }
         emit dialog->prevPage();
         check(dialog->page == dialog->pages - 1, "Back one page updates the count");
         emit dialog->goToPage(1);

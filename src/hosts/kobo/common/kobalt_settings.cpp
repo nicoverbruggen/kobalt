@@ -226,7 +226,12 @@ QWidget *valueRow(QWidget *parent, const QString &text, const QString &value, co
     layout->addWidget(label(row, text + QLatin1Char(':'), look), 1);
     auto *shown = label(row, value, look);
     shown->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    // Qt 5 can reserve a second line for a wrapped value even when the
+    // whole row fits. Give the value its natural width when there is room.
+    shown->setWordWrap(false);
     layout->addWidget(shown);
+    if (row->sizeHint().width() > look.rowWidth)
+        shown->setWordWrap(true);
     return row;
 }
 

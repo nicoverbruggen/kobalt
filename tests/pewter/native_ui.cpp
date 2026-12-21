@@ -698,6 +698,25 @@ void checkReaderRefresh()
         require(submitted == QRegion(reader.rect()) && submittedFlags == (ordinary | screenFlush),
                 "Strong text turn did not use full mode and the reading waveform over the screen");
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        reader.driver = "mxc_epdc_fb";
+        for (auto strength : { PageTurnRefresh::Standard, PageTurnRefresh::Strong }) {
+            const bool strong = strength == PageTurnRefresh::Strong;
+            requestReadingRefresh(&page,
+                                  { RefreshIntent::ReadingText, {}, strength, strong ? 1 : 0 });
+            send(store, text | partial | theme);
+            const auto mode = strong ? full | screenFlush : partial;
+            require(submitted == QRegion(reader.rect()) && submittedFlags == (text | theme | mode),
+                    "i.MX strength lost the reading waveform, mode or screen coverage");
+        }
+        requestScreenCleanup(&reader);
+        requestReadingRefresh(&page,
+                              { RefreshIntent::ReadingText, {}, PageTurnRefresh::Strong, 1 });
+        send(store, text | partial | theme);
+        require(submitted == QRegion(reader.rect()) && submittedFlags == cleanup,
+                "Strong replaced a scheduled i.MX cleanup");
+        reader.driver = "hwtcon";
+#endif
         const PageRefreshContent illustration{ QRegion(damage), QRegion(damage), false };
         requestReadingRefresh(
                 &page, { RefreshIntent::ReadingPage, illustration, PageTurnRefresh::Standard, 0 });

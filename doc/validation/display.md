@@ -36,6 +36,8 @@ On i.MX and MediaTek, Nickel can clear the pressed book while Kobalt opens it. I
 
 Check Home, My Books cover view and My Books list view. Verify that the press stays visible until the page or loading screen appears. Cancel an opening and check the cover again. `pewter.qt5-refresh` checks both flag widths, cancellation, unrelated updates and the first page cleanup.
 
+On i.MX and MediaTek, open System > Nitpicks > Page turn refresh strength. Compare Standard and Strong in both themes with page animations on and off. Check that Strong persists after reopening the book. With animations off, Strong should request one full-mode reading update. With animations on, check that eligible text turns sweep and `page-animation` reports `full` only for Strong. On i.MX, dark mode must still suppress sweeps. Check that scheduled cleanups replace sweeps at either strength. Only a physical display can confirm flashing and ghosting.
+
 On mxcfb v2, the firmware can send a full automatic update after the screen turns and before Qt flushes its new backing store. The adapter check covers that gap and the first paint. On a Libra 2, check both directions while reading and confirm that the page appears without a black frame.
 
 Opening a note repairs visible colour highlights on the dimmed page. Repainting that same background during typing keeps the normal text refresh. A change to a highlight can still request a repair. Highlights covered by the note field or Nickel keyboard keep their pending cleanup until the page is exposed again. Both Kobo adapters use this rule, and the Qt5 adapter check exercises it through both policy-list ABIs.

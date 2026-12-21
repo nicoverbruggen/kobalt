@@ -65,6 +65,9 @@ int main(int argc, char **argv)
                         : backend == "hwtcon"         ? PageAnimationSupport::Supported
                         : backend == "mxc_epdc_fb"    ? PageAnimationSupport::Uncertain
                                                       : PageAnimationSupport::Unavailable;
+                require(strongPageTurnRefreshSupported()
+                                == (hook && (backend == "hwtcon" || backend == "mxc_epdc_fb")),
+                        "Strong needs a recognized display hook, independent of animation support");
                 require(pageAnimationSupport() == expected,
                         "Backend, build flag or missing hook misclassified");
                 require(pageAnimationsAvailable() == pageAnimationsAvailable(expected),
@@ -176,6 +179,53 @@ int main(int argc, char **argv)
                 require(bands == 10 && coverage == QRegion(rect),
                         "Sweep does not cover exactly the page");
             }
+    // Only the Clara Colour keeps the native light reading waveform
+    // on Strong sweeps. Keep the colour filter bypass on every text band.
+    const auto savedProduct = qgetenv("PRODUCT");
+    for (const auto &product : { QByteArray("spaKoboColour"), QByteArray("monzaKobo") }) {
+        qputenv("PRODUCT", product);
+        for (auto mode : { SweepMode::Full, SweepMode::Partial })
+            for (bool dark : { false, true }) {
+                PageAnimation animation;
+                std::array<uint32_t, 18> update{ 0, 0, 1072, 1448, dark ? 9u : 4u, 1, 456 };
+                calls.clear();
+                animation.arm(1, QRect(0, 0, 1072, 1448), dark, false, false, false, mode);
+                animation.submit(submit, 1, PageAnimation::send, update.data());
+                const bool glr = product == "spaKoboColour" && mode == SweepMode::Full;
+                const auto expectedWaveform = dark ? 9u : (glr ? 4u : 8u);
+                int bands = 0;
+                for (const auto &call : calls) {
+                    if (call.request != PageAnimation::send)
+                        continue;
+                    ++bands;
+                    require(call.data[4] == expectedWaveform && call.data[5] == uint32_t(mode)
+                                    && (call.data[7] & 0x8000),
+                            "Wrong colour sweep waveform, update mode or filter flag");
+                }
+                require(bands == 10 && animation.result() == PageAnimationResult::Swept,
+                        "Colour sweep did not complete all ten bands");
+            }
+    }
+    qputenv("PRODUCT", savedProduct);
+    // A full-mode turn must not change the following Standard sweep.
+    for (bool imx : { false, true }) {
+        PageAnimation animation;
+        const auto request = imx ? PageAnimation::sendImx : PageAnimation::send;
+        for (auto mode : { SweepMode::Full, SweepMode::Partial }) {
+            std::array<uint32_t, 18> update{
+                0, 0, 1072, 1448, imx ? 6u : 4u, imx ? uint32_t(mode) : 1u, 456
+            };
+            calls.clear();
+            animation.arm(1, QRect(0, 0, 1072, 1448), false, false, true, imx, mode);
+            require(animation.submit(submit, 1, request, update.data()) == 0
+                            && animation.result() == PageAnimationResult::Swept,
+                    "An eligible text turn did not sweep");
+            for (const auto &call : calls)
+                if (call.request == request)
+                    require(call.data[5] == uint32_t(mode) && call.data[4] == update[4],
+                            "Sweep changed mode or monochrome reading waveform");
+        }
+    }
     for (unsigned waveform : { 0u, 1u, 2u, 4u, 5u, 6u, 7u, 9u, 10u, 257u })
         for (unsigned mode : { 0u, 1u }) {
             PageAnimation animation;

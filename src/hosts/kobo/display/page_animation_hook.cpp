@@ -21,11 +21,6 @@ PageAnimationSupport pageAnimationSupport()
 #endif
 }
 
-bool strongPageTurnRefreshSupported()
-{
-    return nextAnimationIoctl && mtkFramebuffer(framebufferDriver());
-}
-
 void installPageAnimationHook()
 {
     // Older NickelHook mods, including released NickelDissolve builds, replace
@@ -38,13 +33,9 @@ void installPageAnimationHook()
     if (attempted)
         return;
     attempted = true;
-#ifdef KOBALT_PAGE_ANIMATIONS
+    // Strong page turns use this hook even when sweeps are compiled out.
     if (pageAnimationPanel() == AnimationPanel::None)
         return;
-#else
-    if (!mtkFramebuffer(framebufferDriver()))
-        return;
-#endif
     void *library = dlopen("/usr/local/Kobo/platforms/libkobo.so", RTLD_LAZY | RTLD_NOLOAD);
     if (library) {
         nextAnimationIoctl = reinterpret_cast<PageAnimation::Ioctl>(

@@ -17,10 +17,10 @@
 The shared reader decides when to request a screen cleanup and supplies refresh intent for text, covers and reading pages. Qt supplies the painted damage. The page also supplies image and colour regions from both pages and can request a sweep for a completed turn. Kobo maps those requests to its native waveforms, update modes and batching while Nickel owns the display.
 
 - Kobalt paints one completed frame per page turn. Ordinary turns use Kobo's reading policy for the detected display backend.
-- On firmware 4's i.MX backend, Kobalt queries Nickel's hardware capabilities and the native DisableRegal setting. It uses partial REAGL when Regal is supported and enabled, or partial GLKW16 in dark mode when Eclipse is supported. Other i.MX revisions use driver-selected automatic updates.
+- On firmware 4's i.MX backend, Kobalt queries Nickel's hardware capabilities and the native DisableRegal setting. Standard uses partial REAGL when Regal is supported and enabled, or partial GLKW16 in dark mode when Eclipse is supported. Other i.MX revisions use driver-selected automatic updates.
 - On firmware 4 with the mxcfb v2 display hook, Kobalt skips the black frame that Kobo sends when switching between portrait and landscape in the reader. The first painted frame uses the normal refresh policy. This works with page animations turned off in Settings.
 - With Standard, ordinary MediaTek page turns use partial GLR16/GLRC16 or dark GLKW16 in one submission. Unknown backends keep Kobo's automatic policy.
-- Ordinary turns on i.MX and unknown backends use one whole-screen update with their existing mode and waveform. On MediaTek, a page turn with a large image or with colour refreshes the whole screen once in full update mode using the reading waveform for that content.
+- Standard turns on i.MX and unknown backends use one whole-screen update with their existing mode and waveform. On MediaTek, a page turn with a large image or with colour refreshes the whole screen once in full update mode using the reading waveform for that content.
 - The full update can drive pixels whose values stayed the same, depending on the waveform. A turn uses this full update when the outgoing or incoming page has a loaded image covering at least 10% of the reading image. A loading outline does not count towards this threshold. On colour devices, any colour region also uses it, including coloured text and backgrounds, and so does a page with coloured highlights.
 - Page turns do not request a cleanup for pictures, coloured book content or highlights. Adding, changing or removing a coloured highlight still cleans up its area. Requested cleanups use GC16, GCK16 in dark mode and GCC16 for colour.
 - Entering dark mode requests one whole-screen cleanup. On MediaTek in light mode, opening the plain reading bars uses one screen-spanning partial text update, even on illustrated pages. The bars appear together and unchanged pixels between them stay as they are. Bottom panels keep localized updates.
@@ -35,7 +35,7 @@ The shared reader decides when to request a screen cleanup and supplies refresh 
   - Every 6, 10 or 20 pages flashes on that many turns since the last flash, in either direction. Manually skips scheduled cleanup on page turns.
 - Dismissing a visible sync notice requests one full cleanup, including after success, cancellation or a timeout. Sleep and closing keep their own screen handoff.
 - Any requested screen cleanup restarts the count and logs a `full-flash` event with its reason. A cleanup on a page turn replaces its animation.
-- System > Nitpicks > Page turn refresh strength appears on MediaTek Kobo devices where the display hook is available. Standard is the default. Strong uses one whole-screen update in full mode with the normal reading waveform on eligible turns, like the stock reader. This takes the place of the sweep. The selected cleanup frequency still applies.
+- System > Nitpicks > Page turn refresh strength appears on i.MX EPDC and MediaTek Kobo devices with a working display hook. Standard is the default. With animations off, Strong requests one whole-screen update in full mode with the normal reading waveform. With animations on, eligible turns still sweep. Each band uses partial mode for Standard or full mode for Strong. The selected cleanup frequency still applies.
 
 ## Grayscale on Kobo
 
@@ -88,9 +88,10 @@ On MediaTek Kindles, Settings > Display offers Page turn animations when Kobalt 
   - Devices with the i.MX `mxcfb` interface can also enable animations, with a warning: “Animations are only potentially working in light mode on this device. Turn this off if they do not work correctly.” This includes Libra 2 and Clara 2E, but compatibility depends on the hardware revision.
   - The driver decides availability, not a model allowlist. Unknown drivers and Allwinner/sunxi remain unavailable.
 - Animations follow NickelDissolve's sweep. On i.MX, dark mode suppresses animations without changing the saved preference. Returning to light mode restores the chosen behavior. MediaTek animations remain available in both themes.
-- Text and images below 10% of the reading image can use the sweep. Strong turns on MediaTek and turns with a full update for a large image, colour or coloured highlights skip the sweep. Colour alone does not trigger this policy on monochrome devices.
+- Text and images below 10% of the reading image can use the sweep. Turns with a large image, colour or coloured highlights skip the sweep at either strength. Colour alone does not trigger this policy on monochrome devices.
 - Both the outgoing and incoming pages are checked. Kobalt keeps the final page pixels throughout the turn and does not flash image regions separately after a sweep. These are Kobalt's conservative thresholds, not a claim about Nickel's internal thresholds.
-- A failed band or wait requests whole-page cleanup instead of leaving stale bands. Each animated turn logs a `page-animation` event.
+- In light mode on the Clara Colour, Strong sweeps keep the GLR16 reading waveform and Standard sweeps use GCK16.
+- A failed band or wait requests whole-page cleanup instead of leaving stale bands. Each animated turn logs a `page-animation` event. A successful sweep records the requested band waveform in `waveform` and whether its bands used full mode in `full`.
 - Animations are off by default. A missing display hook also disables the option. Tolino and i.MX animation behavior still need physical-device validation. `-DKOBALT_PAGE_ANIMATIONS=OFF` removes them from a build.
 
 - The compatibility reference is [NickelDissolve at `3449254`](https://github.com/nicoverbruggen/NickelDissolve/tree/3449254ef098a4360ff5264abc34cda92f994de4), built with Qt5 Widgets for firmware 4.

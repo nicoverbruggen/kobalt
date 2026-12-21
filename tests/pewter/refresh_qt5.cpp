@@ -386,13 +386,35 @@ int main(int argc, char **argv)
                         "Qt5 i.MX turn changed its expected update bounds");
                 require(updates.back()[6] == 42, "Qt5 sweep lost the final update marker");
             }
+            // On i.MX the ordinary waveform stays the same in both modes.
+            for (int direction : { 0, 1 }) {
+                updates.clear();
+                policies.clear();
+                setPageTurnHint(&reader, PageTurnRefresh::Strong);
+                setRefreshAnimation(&reader, direction);
+                submit();
+                const auto expected = (policy & ~(1U << 2)) | (1U << 3) | 1U;
+                require(policies.size() == 1 && policies.front() == expected
+                                && updates.size() == (direction && !dark ? 10u : 1u),
+                        "Strong ignored the i.MX animation setting or dark mode");
+                QRegion coverage;
+                for (const auto &update : updates) {
+                    require(update[4] == (dark ? 10U : 6U) && update[5] == 1,
+                            "Strong lost the i.MX reading waveform or full mode");
+                    coverage +=
+                            QRect(int(update[1]), int(update[0]), int(update[2]), int(update[3]));
+                }
+                require(coverage == QRegion(reader.rect()), "Strong left part of the page stale");
+            }
             for (int excluded : { 0, 1, 2, 3 }) {
                 updates.clear();
                 flushes = 0;
                 available = excluded != 0;
                 setRefreshAnimation(&reader, excluded == 1 ? 0 : 1);
-                if (excluded == 2)
+                if (excluded == 2) {
+                    setPageTurnHint(&reader, PageTurnRefresh::Strong);
                     requestScreenCleanup(&reader);
+                }
                 auto content = pageRefreshContent(&reader);
                 content.monoRepairs = excluded == 3 ? QRegion(damage) : QRegion();
                 setPageRefreshContent(&reader, content);
@@ -400,7 +422,8 @@ int main(int argc, char **argv)
                 require(flushes == 1 && updates.size() == 1,
                         "Excluded Qt5 update submitted animation bands");
                 if (excluded == 2)
-                    require(updates[0][5] == 1, "Full flash lost its full update mode");
+                    require(policies.back() == ((dark ? 1U << 12 : 1U << 6) | (1U << 3)),
+                            "Strong replaced a scheduled i.MX cleanup");
             }
             available = true;
             auto content = pageRefreshContent(&reader);
@@ -794,7 +817,7 @@ int main(int argc, char **argv)
                 "The exposed highlight cleanup did not clear its pending damage");
     }
     require(!kobalt::platform::noteEditor(&reader), "The reader retained a deleted note field");
-    // Strong sends one full-mode reading update even when a sweep is requested.
+    // MediaTek sweeps use the selected mode only on eligible text turns.
     mtkIoctl = true;
     setReaderRefreshWindow(&reader);
     kobalt::ui::WidgetTheme::setDark(&reader, false);
@@ -809,7 +832,12 @@ int main(int argc, char **argv)
         for (auto &update : pendingPartial)
             kobalt_animation_ioctl(1, PageAnimation::send, update.data());
         pendingPartial.clear();
-        require(updates.size() == 1, "A page turn submitted multiple updates");
+        const bool sweep = direction && images.isEmpty();
+        require(updates.size() == (sweep ? 10u : 1u), "Unexpected MediaTek sweep or update count");
+        if (sweep)
+            for (const auto &update : updates)
+                require(update[5] == unsigned(strength == PageTurnRefresh::Strong),
+                        "MediaTek sweep ignored the page turn strength");
         return updates.front();
     };
     for (bool illustrated : { false, true }) {
@@ -817,12 +845,14 @@ int main(int argc, char **argv)
         const auto standard = submitTurn(PageTurnRefresh::Standard, images);
         require(standard[4] == 4 && standard[5] == unsigned(illustrated),
                 "Standard changed the page turn policy");
-        const auto strong = submitTurn(PageTurnRefresh::Strong, images, 1);
+        const auto strong = submitTurn(PageTurnRefresh::Strong, images, illustrated ? 1 : 0);
         require(strong[0] == 0 && strong[1] == 0 && strong[2] == unsigned(reader.width())
                         && strong[3] == unsigned(reader.height()) && strong[4] == 4
                         && strong[5] == 1,
                 "Strong did not use a whole-screen full-mode reading update");
     }
+    submitTurn(PageTurnRefresh::Strong, {}, 1);
+    submitTurn(PageTurnRefresh::Standard, {}, -1);
     const auto ui = submitTurn(PageTurnRefresh::None, {});
     require(ui[4] == 4, "Strong leaked into a later UI update");
 

@@ -192,7 +192,7 @@ PageAnimationSupport pageAnimationSupport()
     return available ? support : PageAnimationSupport::Unavailable;
 }
 
-void armPageAnimation(int, const QRect &, bool, bool)
+void armPageAnimation(int, const QRect &, bool, SweepMode, bool)
 {
     ++arms;
     result = PageAnimationResult::None;
@@ -254,7 +254,8 @@ int main(int argc, char **argv)
                             std::vector<QRegion> requests;
                             std::vector<quint64> policies;
                             require(kobalt::submitPageTransition(
-                                            &store, &reader, direction, dark, 10, 20,
+                                            &store, &reader, direction, dark,
+                                            kobalt::SweepMode::Partial, 10, 20,
                                             [&](const QRegion &regions, quint64 policy) {
                                                 requests.push_back(regions);
                                                 policies.push_back(policy);
@@ -294,7 +295,8 @@ int main(int argc, char **argv)
                 &reader, { {}, pictures ? QRegion(image) : QRegion(), false });
         arms = 0;
         bool submitted = false;
-        require(!kobalt::submitPageTransition(&store, &reader, 1, true, 10, 20,
+        require(!kobalt::submitPageTransition(&store, &reader, 1, true, kobalt::SweepMode::Partial,
+                                              10, 20,
                                               [&](const QRegion &, quint64) { submitted = true; })
                         && !submitted && arms == 0,
                 "Dark i.MX turn entered the animation transition path");
@@ -302,13 +304,13 @@ int main(int argc, char **argv)
     support = kobalt::PageAnimationSupport::Supported;
     available = false;
     bool submitted = false;
-    require(!kobalt::submitPageTransition(&store, &reader, 1, false, 10, 20,
-                                          [&](const QRegion &, quint64) { submitted = true; })
+    require(!kobalt::submitPageTransition(&store, &reader, 1, false, kobalt::SweepMode::Partial, 10,
+                                          20, [&](const QRegion &, quint64) { submitted = true; })
                     && !submitted,
             "Unsupported device submitted an animation");
     available = true;
-    require(!kobalt::submitPageTransition(&store, &reader, 0, false, 10, 20,
-                                          [&](const QRegion &, quint64) { submitted = true; })
+    require(!kobalt::submitPageTransition(&store, &reader, 0, false, kobalt::SweepMode::Partial, 10,
+                                          20, [&](const QRegion &, quint64) { submitted = true; })
                     && !submitted,
             "Non-turn submitted an animation");
     std::puts(

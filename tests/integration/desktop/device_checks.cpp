@@ -20,14 +20,13 @@ void checkPageAnimationCompatibility(int preset, bool dark)
                         return platform::readerRefreshWindow() ? support
                                                                : PageAnimationSupport::Unavailable;
                     };
-                    if (support == PageAnimationSupport::Supported) {
+                    if (support != PageAnimationSupport::Unavailable) {
                         const auto available = [&refreshAvailable] { return refreshAvailable; };
                         services.display.screenRefreshSupported = available;
                         services.display.strongPageTurnRefreshSupported = available;
                     } else {
                         services.display.strongPageTurnRefreshSupported = {};
-                        if (support == PageAnimationSupport::Unavailable)
-                            services.display.screenRefreshSupported = {};
+                        services.display.screenRefreshSupported = {};
                     }
                 });
         QVERIFY(fixture.prepared);
@@ -77,7 +76,7 @@ void checkPageAnimationCompatibility(int preset, bool dark)
         auto *frequency =
                 dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsScreenRefresh"));
         QCOMPARE(bool(frequency), support != PageAnimationSupport::Unavailable);
-        if (support == PageAnimationSupport::Supported) {
+        if (support != PageAnimationSupport::Unavailable) {
             QVERIFY(frequency);
             QTRY_VERIFY(fixture.reveal(frequency));
             QVERIFY(fixture.press("settingsScreenRefresh"));
@@ -91,14 +90,15 @@ void checkPageAnimationCompatibility(int preset, bool dark)
         QVERIFY(openNitpicks(fixture));
         auto *strength = dynamic_cast<ui::CaptionButton *>(
                 fixture.widget("settingsPageTurnRefreshStrength"));
-        QCOMPARE(bool(strength), support == PageAnimationSupport::Supported);
+        QCOMPARE(bool(strength), support != PageAnimationSupport::Unavailable);
         if (strength) {
             QCOMPARE(strength->font(), frequency->font());
             QVERIFY(revealNitpick(fixture, "settingsPageTurnRefreshStrength"));
             QVERIFY(fixture.press("settingsPageTurnRefreshStrength"));
             QTRY_VERIFY(fixture.visible("refreshStrengthStandard"));
-            QVERIFY(capture(fixture,
-                            screenshotVariant(preset, dark) + "-settings-refresh-strength"));
+            if (support == PageAnimationSupport::Uncertain)
+                QVERIFY(capture(fixture,
+                                screenshotVariant(preset, dark) + "-settings-refresh-strength"));
             QTRY_VERIFY(fixture.reveal(fixture.widget("refreshStrengthStrong")));
             QVERIFY(fixture.press("refreshStrengthStrong"));
             QTRY_VERIFY(!fixture.visible("refreshStrengthStrong"));

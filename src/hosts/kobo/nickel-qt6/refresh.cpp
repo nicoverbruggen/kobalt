@@ -413,9 +413,10 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
     // On MTK, every update of one reader paint is collected and sent as one
     // screen update when the flush ends; see singleUpdate.
     QList<QPair<QRegion, FlushFlags>> batch;
-    const bool batching = refreshBackend(readerWindow) == RefreshBackend::Mtk;
-    const bool strongTurn =
-            batching && nextAnimationIoctl && refresh.strongPageTurn && !refresh.clean;
+    const auto backend = refreshBackend(readerWindow);
+    const bool batching = backend == RefreshBackend::Mtk;
+    const bool strongTurn = refresh.strongPageTurn && !refresh.clean && nextAnimationIoctl
+            && backend != RefreshBackend::Unknown;
     auto submit = [&](const QRegion &damage, const FlushFlags &chosen) {
         if (batching)
             batch.append({ damage, chosen });
@@ -596,12 +597,17 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
     };
     auto completedFlush = [&](const QRegion &damage, const FlushFlags &policies) {
         cancelPageAnimation();
-        const bool strongFullTurn = strongTurn && compatible && ordinaryControls;
-        if (!strongFullTurn && direction && compatible && policies.size() == 1
+        const bool strong = strongTurn && compatible && ordinaryControls;
+        const auto fullReading = [&] {
+            return (ordinaryPolicy(dark) & ~(partialMode | heuristic)) | full;
+        };
+        if (direction && compatible && policies.size() == 1
             && policies[0].second == ordinaryPolicy(dark)) {
+            const auto mode = strong ? SweepMode::Full : SweepMode::Partial;
             if (submitPageTransition(
-                        store, readerWindow, direction, dark, ordinaryPolicy(dark),
-                        repairPolicy(dark), [&](const QRegion &parts, quint64 policy) {
+                        store, readerWindow, direction, dark, mode,
+                        strong ? fullReading() : ordinaryPolicy(dark), repairPolicy(dark),
+                        [&](const QRegion &parts, quint64 policy) {
                             FlushFlags selected;
                             // Submit now so the animation hook runs before the sweep is cancelled.
                             for (const auto &part : parts)
@@ -613,11 +619,9 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         const bool fullScreenTurn = pageTurn && compatible
                 && refreshBackend(readerWindow) == RefreshBackend::Mtk
                 && pageNeedsFullUpdate(readerWindow, pageAnimationPanel() == AnimationPanel::Color);
-        // Strong sends a whole-screen reading update like a stock MediaTek turn.
-        if (strongFullTurn || fullScreenTurn) {
+        if (strong || fullScreenTurn) {
             const QRect rect = readerWindow->rect();
-            submit(QRegion(rect),
-                   { { rect, ordinaryPolicy(dark) | bit(Qt::WA_KoboEpdScreenFlush) } });
+            submit(QRegion(rect), { { rect, fullReading() | bit(Qt::WA_KoboEpdScreenFlush) } });
             return;
         }
         const bool plainControls = !dark && controlsRefresh(readerWindow).plain;

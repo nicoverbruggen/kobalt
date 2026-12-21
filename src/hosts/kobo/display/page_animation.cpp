@@ -17,7 +17,7 @@ thread_local PageAnimation animation;
 } // namespace
 
 void PageAnimation::arm(int direction, const QRect &update, bool dark, bool vertical, bool mono,
-                        bool imx)
+                        bool imx, SweepMode mode)
 {
     const auto support = imx ? PageAnimationSupport::Uncertain : PageAnimationSupport::Supported;
     direction_ = pageAnimationsEnabled(support, dark) ? direction : 0;
@@ -27,6 +27,7 @@ void PageAnimation::arm(int direction, const QRect &update, bool dark, bool vert
     vertical_ = vertical;
     mono_ = mono;
     imx_ = imx;
+    mode_ = mode;
     armed_ = std::chrono::steady_clock::now();
 }
 
@@ -53,17 +54,22 @@ AnimationPanel animationPanel(const QByteArray &product, const QByteArray &drive
     return AnimationPanel::Mono;
 }
 
+bool strongPageTurnRefreshSupported()
+{
+    return nextAnimationIoctl && pageAnimationPanel() != AnimationPanel::None;
+}
+
 bool pageAnimationsAvailable()
 {
     return pageAnimationsAvailable(pageAnimationSupport());
 }
 
-void armPageAnimation(int direction, const QRect &update, bool dark, bool vertical)
+void armPageAnimation(int direction, const QRect &update, bool dark, SweepMode mode, bool vertical)
 {
     if (pageAnimationsAvailable())
         animation.arm(direction, update, dark, vertical,
                       pageAnimationPanel() == AnimationPanel::Mono,
-                      pageAnimationSupport() == PageAnimationSupport::Uncertain);
+                      pageAnimationSupport() == PageAnimationSupport::Uncertain, mode);
     else
         animation.cancel();
 }
@@ -145,7 +151,7 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
     // This request must belong to the completed page-turn flush. Never sweep
     // a clean/color update, another rectangle, or a later frame.
     // Each armed turn logs why it did or did not animate.
-    const bool imxReading = imx_ && original[5] == 0
+    const bool imxReading = imx_ && original[5] == uint32_t(mode_)
             && (original[4] == 5 || original[4] == 6 || original[4] == 7 || original[4] == 10);
     const bool nativeLight = !imx_ && !dark_ && original[4] == 4 && original[5] == 1;
     const bool nativeDark = !imx_ && dark_ && original[4] == 9 && original[5] == 1;
@@ -175,6 +181,11 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
                 : QRect(update_.left() + start, update_.top(), end - start, update_.height());
         parts.push_back(band);
     }
+    // On the Clara Colour, keep Nickel's GLR16 (4) for Strong text turns.
+    // Standard colour sweeps still use GCK16 (8). Dark turns keep GLKW16 (9).
+    const bool keepGlr = mode_ == SweepMode::Full && nativeLight && !mono_
+            && qgetenv("PRODUCT") == "spaKoboColour";
+    const auto waveform = nativeLight && !mono_ && !keepGlr ? 8u : original[4];
     int failed = 0;
     for (size_t i = 0; i < parts.size(); ++i) {
         const auto &rect = parts[i];
@@ -183,11 +194,8 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
         band[1] = uint32_t(rect.left());
         band[2] = uint32_t(rect.width());
         band[3] = uint32_t(rect.height());
-        // Colour panels use GCC16 and GCK16. The Clara BW keeps greyscale
-        // page-turn waveforms, GLR16 and GLKW16; 8 is a flash there.
-        band[5] = 0; // Animation bands use partial mode, as in NickelDissolve.
-        if (!imx_)
-            band[4] = mono_ ? (dark_ ? 9 : 4) : (dark_ ? 9 : 8);
+        band[4] = waveform;
+        band[5] = uint32_t(mode_);
         if (!imx_ && !mono_)
             band[7] |= 0x8000; // HWTCON_FLAG_CFA_SKIP, text only.
         const bool last = i + 1 == parts.size();
@@ -230,7 +238,11 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
     result_ = PageAnimationResult::Swept;
     if (diagnosticsActive())
         diagnostic("page-animation",
-                   { { "result", "swept" }, { "bands", int(parts.size()) }, { "mono", mono_ } },
+                   { { "result", "swept" },
+                     { "bands", int(parts.size()) },
+                     { "mono", mono_ },
+                     { "waveform", int(waveform) },
+                     { "full", mode_ == SweepMode::Full } },
                    false);
     return 0;
 }

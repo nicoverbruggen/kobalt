@@ -84,7 +84,7 @@ else()
         target_link_libraries(kindle-device-test PRIVATE Qt6::Widgets)
         add_executable(kindle-dictionary-test "${kindle_tests}/dictionary_test.cpp" "${host_dir}/dictionary.cpp")
         target_include_directories(kindle-dictionary-test PRIVATE "${host_dir}" "${source}" "${prefix}/include" "${CMAKE_CURRENT_BINARY_DIR}")
-        target_link_libraries(kindle-dictionary-test PRIVATE Qt6::Core Qt6::Sql "${prefix}/lib/libmobi.a")
+        target_link_libraries(kindle-dictionary-test PRIVATE kobalt_support Qt6::Core Qt6::Sql "${prefix}/lib/libmobi.a")
         add_test(NAME kindle.dictionaries COMMAND kindle-dictionary-test
             "${prefix}/../sources/libmobi/tests/samples/sample-dict-infl2.mobi")
         add_test(NAME kindle.device COMMAND "${CMAKE_COMMAND}" "-DAPP=$<TARGET_FILE:kindle-device-test>"

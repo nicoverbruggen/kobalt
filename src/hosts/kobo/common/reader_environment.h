@@ -125,6 +125,39 @@ struct ReaderEnvironment
     std::function<void()> assetsChanged;
     std::function<void(bool)> setSystemGrayscale;
 
+    // Manage Kobalt edits the same field as the reader. Merge on the profile
+    // writer so changes to other preferences survive. USB can revoke access
+    // before the job runs or before its result reaches the display.
+    void saveSystemGrayscale(bool on, std::function<void(bool)> done)
+    {
+        const auto current = [permit = requestedStorage, storage = stockStorage] {
+            return permit && (!storage || storage() == permit);
+        };
+        if (!setSystemGrayscale || !assetsAvailable() || !current()) {
+            done(false);
+            return;
+        }
+        grayscaleWriter.post(
+                [path = paths.preferences(), current, on] {
+                    std::lock_guard<std::mutex> lock(stockStorageWork());
+                    return current()
+                            && storage::updatePreferences(
+                                    path, {},
+                                    qt::object({ { appearance::systemGrayscaleKey, on } }));
+                },
+                [apply = setSystemGrayscale, current, on, done](bool saved) {
+                    qt::invoke(
+                            qApp,
+                            [apply, current, on, done, saved] {
+                                const bool accepted = saved && current();
+                                if (accepted)
+                                    apply(on);
+                                done(accepted);
+                            },
+                            Qt::QueuedConnection);
+                });
+    }
+
     bool verificationForStorage(quint64 permit) const
     {
         return permit && permit == requestedStorage;
@@ -564,6 +597,7 @@ private:
     }
 
     mutable storage::RecordWriter sessionReports;
+    storage::RecordWriter grayscaleWriter{ storage::RecordWriter::Delivery::All };
     // Accessed on the writer thread while the stock storage lock is held.
     QString lastRecordedRelease;
     storage::RecordWriter lastBoot;

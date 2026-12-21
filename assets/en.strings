@@ -975,7 +975,7 @@
 
 /* settings */
 "settings.system_grayscale" = "Grayscale";
-"settings.system_grayscale_description" = "Show books, covers and menus in grayscale across your Kobo.";
+"settings.system_grayscale_description" = "Show books, covers and menus in grayscale across your Kobo. Colors will no longer be used.";
 "settings.animations_uncertain_description" = "Animations may only work in light mode on this device. Turn this off if they don't look right.";
 "settings.animations_description" = "Animations are fully supported on this device in light and dark mode.";
 "settings.unsupported_caption" = "Disabled: unsupported on this device.";

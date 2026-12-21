@@ -73,6 +73,11 @@ bool installSystemGrayscale()
     return nextBeginPaint && nextEndPaint;
 }
 
+bool systemGrayscaleEnabled()
+{
+    return grayscale;
+}
+
 void setSystemGrayscale(bool enabled)
 {
     if (grayscale == enabled || !nextBeginPaint || !nextEndPaint)

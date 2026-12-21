@@ -271,10 +271,14 @@ extern "C" __attribute__((visibility("default"))) void kobalt_settings_construct
     settingsConstructor(view, parent);
     if (!settingsReady)
         return;
-    kobalt::nickel::installKobaltSettings(view,
-                                          { alternativeEnabled, setAlternativeFromNickel,
-                                            kobalt::libraryTab::saved,
-                                            kobalt::libraryTab::saveInBackground });
+    kobalt::nickel::installKobaltSettings(
+            view,
+            { alternativeEnabled, setAlternativeFromNickel, kobalt::libraryTab::saved,
+              kobalt::libraryTab::saveInBackground,
+              environment().setSystemGrayscale ? systemGrayscaleEnabled : nullptr,
+              [](bool on, std::function<void(bool)> done) {
+                  environment().saveSystemGrayscale(on, std::move(done));
+              } });
 }
 #ifdef KOBALT_READER_HARDWARE
 #  ifdef KOBALT_READER_TEMPORARY

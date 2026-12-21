@@ -267,6 +267,30 @@ int main(int argc, char **argv)
             automatic = on;
         done(!saveFails);
     };
+    // A settings list without the color display capability keeps its original
+    // controls, even when a profile from a color reader is present.
+    {
+        QWidget monoList(settings);
+        auto *row = new RegularTouchLabelVPadded("About", &monoList);
+        row->setObjectName("about");
+        kobalt::nickel::installKobaltSettings(&monoList, bindings);
+        emit row->tapped(true);
+        check(createdDialog && !createdDialog->findChild<QCheckBox *>("kobaltSystemGrayscale"),
+              "Manage Kobalt omits Grayscale without the display capability");
+        if (createdDialog)
+            emit static_cast<N3Dialog *>(createdDialog)->backTapped();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        createdDialog = nullptr;
+    }
+    bool grayscale = false;
+    bindings.systemGrayscale = [&] { return grayscale; };
+    bindings.setSystemGrayscale = [&](bool on, std::function<void(bool)> done) {
+        pending = [&, on, done](bool saved) {
+            if (saved)
+                grayscale = on;
+            done(saved);
+        };
+    };
     kobalt::nickel::installKobaltSettings(list, bindings);
     QWidget unsupported;
     auto *plain = new QLabel("About", &unsupported);
@@ -308,6 +332,36 @@ int main(int argc, char **argv)
     check(librarySwitch && !librarySwitch->isChecked() && librarySwitch->isEnabled(),
           "Manage Kobalt offers the Library on Kobo");
     check(opening && opening->isChecked(), "Open books in Kobalt shows the saved choice");
+    auto *gray = createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltSystemGrayscale")
+                               : nullptr;
+    check(gray && !gray->isChecked(), "Grayscale starts off on a color Kobo");
+    if (gray) {
+        auto *error = createdDialog->findChild<QLabel *>("kobaltSettingsError");
+        gray->click();
+        check(pending && !gray->isEnabled() && gray->isChecked() && !grayscale,
+              "the switch waits for the profile writer");
+        if (pending)
+            pending(false);
+        check(gray->isEnabled() && !gray->isChecked() && error && error->isVisible(),
+              "a failed save restores the display choice");
+        pending = {};
+        gray->click();
+        emit static_cast<N3Dialog *>(createdDialog)->backTapped();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        createdDialog = nullptr;
+        emit about->tapped(true);
+        if (!createdDialog)
+            return EXIT_FAILURE;
+        gray = createdDialog->findChild<QCheckBox *>("kobaltSystemGrayscale");
+        opening = createdDialog->findChild<QCheckBox *>("kobaltAutomaticOpening");
+        librarySwitch = createdDialog->findChild<QCheckBox *>("kobaltShowLibrary");
+        check(gray && !gray->isEnabled(), "reopening the page waits for a pending save");
+        if (pending)
+            pending(true);
+        check(gray && gray->isEnabled() && gray->isChecked() && grayscale,
+              "the reopened page shows the result of the pending save");
+        pending = {};
+    }
 
     if (opening) {
         opening->setChecked(false);
@@ -330,6 +384,8 @@ int main(int argc, char **argv)
     librarySwitch =
             createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltShowLibrary") : nullptr;
     check(librarySwitch && librarySwitch->isChecked(), "Kobo shows the saved Library choice");
+    gray = createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltSystemGrayscale") : nullptr;
+    check(gray && gray->isChecked(), "reopening the page shows the current grayscale choice");
     opening = createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltAutomaticOpening")
                             : nullptr;
     check(opening && opening->isEnabled() && !opening->isChecked(),
@@ -378,6 +434,8 @@ int main(int argc, char **argv)
         emit static_cast<N3Dialog *>(createdDialog)->backTapped();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     check(!shown, "Back closes Kobalt's screen");
+    app.setProperty("tolino", false);
+    grayscale = false; // Changed in the reader while Manage Kobalt was closed.
 
     // Leave room for Nickel's title and margins. Kobo's Qt applies Large Print
     // to the Settings row before Manage Kobalt copies its font.
@@ -401,6 +459,8 @@ int main(int argc, char **argv)
         auto *qt = createdDialog->findChild<QWidget *>("kobaltQtRow");
         auto *content = createdDialog->findChild<QWidget *>("kobaltSettingsContent");
         auto *toggle = createdDialog->findChild<QCheckBox *>("kobaltAutomaticOpening");
+        gray = createdDialog->findChild<QCheckBox *>("kobaltSystemGrayscale");
+        check(gray && !gray->isChecked(), "the switch follows changes made in the reader");
         auto *error = createdDialog->findChild<QLabel *>("kobaltSettingsError");
         if (!library || !pager || !qt || !content || !toggle || !error)
             return EXIT_FAILURE;
@@ -431,6 +491,8 @@ int main(int argc, char **argv)
             if (page > 1)
                 emit dialog->nextPage();
             check(dialog->page == page, "the dialog numbers each page from one");
+            if (page == 2)
+                check(gray && gray->isVisible(), "Grayscale is reachable in Display");
             for (auto *cell : labels) {
                 if (!cell->isVisible() || cell->text().isEmpty())
                     continue;

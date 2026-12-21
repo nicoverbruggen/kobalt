@@ -493,10 +493,14 @@ public:
         }
 #endif
         watchSettings(candidate, [](QWidget *view) {
-            kobalt::nickel::installKobaltSettings(view,
-                                                  { alternativeEnabled, setAlternativeFromNickel,
-                                                    kobalt::libraryTab::saved,
-                                                    kobalt::libraryTab::saveInBackground });
+            kobalt::nickel::installKobaltSettings(
+                    view,
+                    { alternativeEnabled, setAlternativeFromNickel, kobalt::libraryTab::saved,
+                      kobalt::libraryTab::saveInBackground,
+                      environment().setSystemGrayscale ? systemGrayscaleEnabled : nullptr,
+                      [](bool on, std::function<void(bool)> done) {
+                          environment().saveSystemGrayscale(on, std::move(done));
+                      } });
         });
         controller = candidate;
         watchSleepWifi(candidate);

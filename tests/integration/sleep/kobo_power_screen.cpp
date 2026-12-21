@@ -235,6 +235,49 @@ private slots:
         QTRY_COMPARE(changes, QList<bool>({ true, false }));
     }
 
+    void manageKobaltSavesOnlyGrayscale()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(!kobalt::test::copyOpeningFontFixture(QStringLiteral(KOBALT_TEST_ASSET_ROOT),
+                                                      root.path())
+                         .isEmpty());
+        std::atomic<quint64> permit{ 1 };
+        QList<bool> changes, results;
+        kobalt::nickel::ReaderEnvironment environment(root.path());
+        environment.paths.directory = root.path();
+        const auto settings = environment.paths.preferences();
+        QVERIFY(kobalt::storage::writeJson(settings, { { "schema", 1 }, { "dark_mode", true } }));
+        environment.setSystemGrayscale = [&](bool on) {
+            QCOMPARE(QThread::currentThread(), qApp->thread());
+            changes.append(on);
+        };
+        environment.verifyAssets(this, "boot", {}, [&] { return permit.load(); });
+        QTRY_COMPARE(changes, QList<bool>{ false });
+        const auto done = [&](bool ok) {
+            QCOMPARE(QThread::currentThread(), qApp->thread());
+            results.append(ok);
+        };
+        environment.saveSystemGrayscale(true, done);
+        QTRY_COMPARE(results, QList<bool>{ true });
+        QCOMPARE(changes, QList<bool>({ false, true }));
+        const auto saved = kobalt::storage::readPreferencesOnly(settings).object;
+        QVERIFY(saved.value("system_grayscale").toBool());
+        QVERIFY(saved.value("dark_mode").toBool());
+
+        QVERIFY(kobalt::storage::writeJson(settings, { { "schema", 99 } }));
+        environment.saveSystemGrayscale(false, done);
+        QTRY_COMPARE(results, QList<bool>({ true, false }));
+        QCOMPARE(kobalt::storage::readJson(settings).value("schema").toInt(), 99);
+        QCOMPARE(changes.size(), 2);
+
+        QVERIFY(kobalt::storage::writeJson(settings, saved));
+        environment.saveSystemGrayscale(false, done);
+        permit.store(0);
+        QTRY_COMPARE(results, QList<bool>({ true, false, false }));
+        QCOMPARE(changes.size(), 2);
+    }
+
     void openingFontsDeliverOnlyToCurrentRequest()
     {
         QTemporaryDir root;

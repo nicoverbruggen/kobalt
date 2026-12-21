@@ -424,10 +424,30 @@ public slots:
 
     void automaticToggled(bool on) { save(automaticSwitch, on, bindings.setAutomaticOpening); }
 
+    void grayscaleToggled(bool on)
+    {
+        grayscaleSaving = true;
+        grayscaleSwitch->setEnabled(false);
+        // Back can destroy the page before the profile writer finishes. Update
+        // the current switch if the user has already reopened Manage Kobalt.
+        bindings.setSystemGrayscale(on, [owner = QPointer<KobaltSettings>(this)](bool saved) {
+            if (!owner)
+                return;
+            owner->grayscaleSaving = false;
+            if (!owner->grayscaleSwitch || !owner->pages)
+                return;
+            const qt::SignalBlocker blocked(owner->grayscaleSwitch);
+            owner->grayscaleSwitch->setChecked(owner->bindings.systemGrayscale());
+            owner->grayscaleSwitch->setEnabled(true);
+            owner->pages->showError(!saved);
+        });
+    }
+
 private:
     QPointer<QWidget> view, screen;
     KobaltSettingsBindings bindings;
-    QPointer<QCheckBox> librarySwitch, automaticSwitch;
+    QPointer<QCheckBox> librarySwitch, automaticSwitch, grayscaleSwitch;
+    bool grayscaleSaving = false;
     QPointer<SettingsPages> pages;
 
     void save(QPointer<QCheckBox> toggle, bool on,
@@ -488,6 +508,20 @@ private:
             integration->addWidget(separator(content));
             integration->addWidget(switchRow(content, strings::get("settings.show_kobalt_library"),
                                              librarySwitch, "kobaltShowLibraryRow", look));
+        }
+
+        if (bindings.systemGrayscale && bindings.setSystemGrayscale) {
+            grayscaleSwitch = nativeCheckBox(content);
+            if (grayscaleSwitch) {
+                auto *display = content->addSection(
+                        heading(content, strings::get("settings.display"), look));
+                grayscaleSwitch->setObjectName("kobaltSystemGrayscale");
+                grayscaleSwitch->setChecked(bindings.systemGrayscale());
+                grayscaleSwitch->setEnabled(!grayscaleSaving);
+                connect(grayscaleSwitch, SIGNAL(toggled(bool)), this, SLOT(grayscaleToggled(bool)));
+                display->addWidget(switchRow(content, strings::get("settings.system_grayscale"),
+                                             grayscaleSwitch, "kobaltSystemGrayscaleRow", look));
+            }
         }
 
         auto *about = content->addSection(heading(content, strings::get("library.about"), look));

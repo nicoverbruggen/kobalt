@@ -13,6 +13,8 @@ struct KobaltSettingsBindings
     std::function<void(bool, std::function<void(bool)>)> setAutomaticOpening;
     std::function<bool()> showKobaltLibrary;
     std::function<void(bool, std::function<void(bool)>)> setShowKobaltLibrary;
+    std::function<bool()> systemGrayscale;
+    std::function<void(bool, std::function<void(bool)>)> setSystemGrayscale;
 };
 
 // Turns the About row of Nickel's More > Settings list into a Kobalt row. The

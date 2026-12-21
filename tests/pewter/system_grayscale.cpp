@@ -63,6 +63,7 @@ void checkFrames()
     dialog.show();
     QApplication::processEvents();
     auto check = [&](bool gray) {
+        require(systemGrayscaleEnabled() == gray, "Manage Kobalt sees the wrong display mode");
         QApplication::processEvents();
         for (auto *window : { &home, &dialog }) {
             const auto frame = frames.take(window->backingStore());

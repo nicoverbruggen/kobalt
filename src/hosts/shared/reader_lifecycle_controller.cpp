@@ -55,7 +55,7 @@ ReaderLifecycleController::ReaderLifecycleController(
         std::function<ReaderHostServices()> services,
         std::function<void(Qt::ScreenOrientation)> rotate, QOrientationSensor *sensor,
         std::function<void(bool)> rotationOwnership, std::function<bool()> nativeRotationAllowed,
-        QObject *parent)
+        QObject *parent, Startup startup)
     : QObject(parent),
       paths(std::move(paths)),
       fonts(std::move(fonts)),
@@ -64,6 +64,10 @@ ReaderLifecycleController::ReaderLifecycleController(
       orientation(sensor, std::move(rotate), std::move(rotationOwnership),
                   std::move(nativeRotationAllowed))
 {
+    // A direct launch already has verified assets. The engine can discover
+    // typefaces while the host prepares its profile and first window.
+    if (startup == Startup::OpeningBook)
+        prepareFonts();
     prepareProfile();
     if (auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
         connect(app, &QGuiApplication::applicationStateChanged, this,
@@ -147,6 +151,12 @@ ReaderHostServices ReaderLifecycleController::windowServices(QSize pixels) const
     return host;
 }
 
+void ReaderLifecycleController::prepareFonts()
+{
+    preparedFonts = std::make_unique<ReaderSession>(fonts, placeholder);
+    preparedFonts->prepareFonts();
+}
+
 void ReaderLifecycleController::prepareReaderControls(QSize pixels, Preparation mode)
 {
     if (window_ || (phase != Phase::Idle && phase != Phase::Opening))
@@ -154,13 +164,11 @@ void ReaderLifecycleController::prepareReaderControls(QSize pixels, Preparation 
     auto host = windowServices(pixels);
     const auto state = QGuiApplication::applicationState();
     if (mode == Preparation::ControlsAndFonts && idle() && !preparedFonts
-        && state != Qt::ApplicationSuspended && state != Qt::ApplicationHidden) {
-        preparedFonts = std::make_unique<ReaderSession>(fonts, placeholder);
-        preparedFonts->prepareFonts();
-    }
+        && state != Qt::ApplicationSuspended && state != Qt::ApplicationHidden)
+        prepareFonts();
     const auto theme = preferences();
     reader::prepareControls(preparedControls, host.display, host.hardware, host.integrations,
-                            orientation.automaticAvailable(), &theme);
+                            orientation.automaticAvailable(), &theme, host.display.parent);
 }
 
 void ReaderLifecycleController::open(const QString &path, QSize pixels, QString sourceKey,
@@ -536,7 +544,7 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
         const auto windowHost = guard->windowServices(pixels);
         reader::prepareControls(guard->preparedControls, windowHost.display, windowHost.hardware,
                                 windowHost.integrations, guard->orientation.automaticAvailable(),
-                                &settings);
+                                &settings, windowHost.display.parent);
     }
 }
 
@@ -552,9 +560,12 @@ void ReaderLifecycleController::enableRecentBooks(
         return;
     const QPointer<library::Store> shelf(&store);
     const QPointer<ReaderLifecycleController> guard(this);
-    const auto active = [guard, shelf, reader = window_] {
+    // An embedded window can now outlive the book that requested the row.
+    const auto active = [guard, shelf, reader = window_,
+                         source = std::weak_ptr<SourceLease>(lease)] {
         return guard && shelf && reader && guard->window_ == reader && guard->reading()
-                && !guard->switchingBooks() && !reader->asleep() && reader->recentBooksEnabled();
+                && source.lock() == guard->lease && !guard->switchingBooks() && !reader->asleep()
+                && reader->recentBooksEnabled();
     };
     const auto key = currentSourceKey.isEmpty() ? current : currentSourceKey;
 
@@ -783,7 +794,13 @@ void ReaderLifecycleController::release()
         window->finished = {};
         // Removing child widgets sends events through the host's application filter.
         window_.clear();
-        delete window;
+        // A persistent host page owns its hidden controls between books. Drop
+        // the book before draining its engine, also on a switch from Home.
+        auto *page = window->parentWidget();
+        if (phase == Phase::Closing && page && window->park(page))
+            window->releaseBook();
+        else
+            delete window;
     }
     opening.reset();
     openingDiagnostics.reset();

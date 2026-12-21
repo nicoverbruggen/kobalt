@@ -37,13 +37,14 @@ class StartScreen final : public QStackedWidget
 {
     Q_OBJECT
 public:
+    enum class InitialPage { Library, Book };
     // `textScale` reports the platform's text size setting, where 1 is
     // standard. The library takes it when it is built and whenever it is shown.
     StartScreen(PresentationFactory presentation, library::Store &store,
                 std::function<qreal()> textScale = {}, QWidget *parent = nullptr,
                 QString fixedBookFolder = {},
                 QGraphicsItem::CacheMode proxyCache = QGraphicsItem::DeviceCoordinateCache,
-                QStringList providerIds = {});
+                QStringList providerIds = {}, InitialPage initial = InitialPage::Library);
     ~StartScreen() override;
     // Splash shows only the logo immediately. With HeldFrame the host keeps
     // the previous frame until the loader or the next book is ready.
@@ -81,6 +82,7 @@ public:
     // Follows the reader's dark mode and any color scheme supported by the host.
     void applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
                            bool colorSchemes = false);
+    void setReaderPreferences(const QJsonObject &preferences);
     void setDark(bool dark, const QString &palette = {});
     library::LibraryView *library();
     WidgetCanvas *libraryCanvas();
@@ -159,8 +161,10 @@ private:
     std::function<void(int, bool)> chooseResourceFolder;
     // The text scale the library was built with.
     qreal builtTextScale = 1;
-    // The Settings that choose the interface text size.
-    QJsonObject textSizePreferences;
+    // A host can supply settings before the shelf exists. Without a snapshot
+    // the Library reads the profile on first use, even if it is empty.
+    QJsonObject readerPreferences;
+    bool hasReaderPreferences = false;
     bool libraryRepairPending = false;
     bool dark = false, hostScaled = false, singleBooksAreCopies = false;
 

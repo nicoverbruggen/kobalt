@@ -33,7 +33,8 @@
 namespace kobalt::shell {
 StartScreen::StartScreen(PresentationFactory presentation, library::Store &store,
                          std::function<qreal()> textScale, QWidget *parent, QString fixedBookFolder,
-                         QGraphicsItem::CacheMode proxyCache, QStringList providerIds)
+                         QGraphicsItem::CacheMode proxyCache, QStringList providerIds,
+                         InitialPage initial)
     : QStackedWidget(parent),
       presentation(std::move(presentation)),
       store(store),
@@ -44,10 +45,18 @@ StartScreen::StartScreen(PresentationFactory presentation, library::Store &store
 {
     setObjectName("androidStart");
     qApp->installEventFilter(this);
-    showLibrary();
+    // Keep an empty page behind the loader so a held frame can delay its
+    // reveal. A direct book launch does not need the shelf or its covers.
+    canvas = new WidgetCanvas(this, proxyCache);
+    canvas->setObjectName("androidLibraryCanvas");
+    canvas->viewportResized = [this] { fitLibrary(); };
+    addWidget(canvas);
+    if (initial == InitialPage::Library)
+        showLibrary();
     store.changed = [this](library::Store::Change change) {
-        view->refresh(this->store.scanning(), this->store.found(),
-                      change != library::Store::Change::Scan);
+        if (view)
+            view->refresh(this->store.scanning(), this->store.found(),
+                          change != library::Store::Change::Scan);
         if (change == library::Store::Change::Books)
             emit booksChanged();
     };
@@ -64,12 +73,6 @@ void StartScreen::buildLibrary()
         return;
     // The library uses the reader's controls, which are sized in device
     // pixels. Its canvas maps them onto this logical-pixel window.
-    if (!canvas) {
-        canvas = new WidgetCanvas(this, proxyCache);
-        canvas->setObjectName("androidLibraryCanvas");
-        canvas->viewportResized = [this] { fitLibrary(); };
-        addWidget(canvas);
-    }
     // Views read sizes while they are built; see applyTextSize.
     builtTextScale = ui::textScale();
     view = new library::LibraryView(
@@ -112,7 +115,15 @@ void StartScreen::buildLibrary()
     view->setProperty("kobalt_icon_style", property("kobalt_icon_style"));
     view->setProperty("kobalt_palette", property("kobalt_palette"));
     view->setProperty(ui::softerDividersProperty, ui::softerDividers(this));
+    if (hasReaderPreferences) {
+        view->setReaderPreferences(readerPreferences);
+        view->setFont(ui::interfaceFont());
+    }
     view->setDark(dark);
+    if (hasReaderPreferences) {
+        ui::WidgetTheme::setDark(canvas, dark);
+        ui::applyReaderPalette(canvas, view->palette());
+    }
     view->show();
     if (hostScaled)
         setLibraryScale(scale.pixels, scale.scale, scale.nativePixels, scale.rasterScale,
@@ -125,7 +136,7 @@ void StartScreen::applyTextSize()
 {
     ui::setLargeText(textScale ? textScale() : 1);
     // The reader saves the migration when it opens.
-    auto sizePreferences = textSizePreferences;
+    auto sizePreferences = readerPreferences;
     appearance::migrateSlightlyLargerText(sizePreferences, ui::platformTextScale());
     ui::setInterfaceTextSize(appearance::interfaceTextSize(sizePreferences));
     if (!view || ui::textScale() == builtTextScale)
@@ -254,6 +265,7 @@ WidgetCanvas *StartScreen::libraryCanvas()
 
 void StartScreen::setLibrarySystemBarBorders(bool visible)
 {
+    buildLibrary();
     const int width = visible
             ? qMax(1, qRound(int(ui::metrics::control::border) / qt::pixelRatio(canvas)))
             : 0;
@@ -291,17 +303,24 @@ void StartScreen::setSingleBooksAreCopies(bool value)
 
 bool StartScreen::libraryShown() const
 {
-    return canvas && !openingSurface && currentWidget() == canvas;
+    return view && !openingSurface && currentWidget() == canvas;
+}
+
+void StartScreen::setReaderPreferences(const QJsonObject &preferences)
+{
+    readerPreferences = preferences;
+    hasReaderPreferences = true;
+    if (view)
+        view->setReaderPreferences(preferences);
 }
 
 void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
                                     bool colorSchemes)
 {
-    textSizePreferences = preferences;
+    setReaderPreferences(preferences);
     setProperty(ui::softerDividersProperty,
                 preferences.value(appearance::softerDividersKey).toBool());
     applyTextSize();
-    view->setReaderPreferences(preferences);
     const auto style = reader::savedInterfaceStyle(preferences);
     QString mainFace, monoFace;
     const auto mono = preferences.value("ui_mono_font_face").toString();
@@ -333,8 +352,10 @@ void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSo
     ui::setInterfaceMonoFontFamily(monoFace);
     ui::setInterfaceAddedWeight(preferences.value("ui_added_weight").toInt());
     setProperty("kobalt_icon_style", int(style.icons));
-    view->setProperty("kobalt_icon_style", int(style.icons));
-    view->setFont(ui::interfaceFont());
+    if (view) {
+        view->setProperty("kobalt_icon_style", int(style.icons));
+        view->setFont(ui::interfaceFont());
+    }
     setDark(preferences.value("dark_mode").toBool(), colorSchemes ? style.palette : QString());
 }
 
@@ -349,8 +370,6 @@ void StartScreen::setDark(bool value, const QString &paletteId)
         view->setProperty("kobalt_palette", paletteId);
         view->setProperty(ui::softerDividersProperty, softer);
         view->setDark(dark);
-    }
-    if (canvas) {
         ui::WidgetTheme::setDark(canvas, dark);
         ui::applyReaderPalette(canvas, view->palette());
     }
@@ -460,7 +479,7 @@ void StartScreen::showOpening(const QString &bookKey, Origin origin)
     layingOut = false;
     openingPercent = 0;
     // A book launch can refresh preferences while the Library is hidden.
-    auto preferences = view->readerPreferences();
+    auto preferences = view ? view->readerPreferences() : readerPreferences;
     const bool openingDark = preferences.value("dark_mode").toBool(dark);
     auto *content = openingContent(openingDark, property("kobalt_palette"));
     const bool logoOnly = origin == Origin::Splash;
@@ -470,7 +489,8 @@ void StartScreen::showOpening(const QString &bookKey, Origin origin)
                 && renderingMode::effective(renderingMode::fromPreferences(preferences))
                         != renderingMode::Mode::Accurate);
     showOpeningCover = !splash && preferences.value("show_opening_cover").toBool(true);
-    thumbnail = view->cachedCover(bookKey, showOpeningCover);
+    if (view)
+        thumbnail = view->cachedCover(bookKey, showOpeningCover);
     if (!thumbnail.isNull() && showOpeningCover)
         opening->setCover(thumbnail);
     openingSurface = new WidgetCanvas(this, proxyCache);

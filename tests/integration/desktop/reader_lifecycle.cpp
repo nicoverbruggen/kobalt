@@ -1,10 +1,68 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "hosts/shared/canvas.h"
 #include <QCheckBox>
 #include <QSemaphore>
 
 using namespace desktop_tests;
+
+// The embedded reader keeps controls, drops the old page and releases the window on USB.
+void DesktopTests::readerReusesEmbeddedControls()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(writeBook(directory.path(), "first.epub", test::songbook(12)));
+    QVERIFY(writeBook(directory.path(), "next.epub", test::songbook(18)));
+    shell::WidgetCanvas canvas(nullptr, QGraphicsItem::NoCache);
+    canvas.resize(600, 800);
+    canvas.setContent(new QWidget);
+    canvas.show();
+    canvas.fitContent();
+    ReaderLifecycleController controller(
+            storage::Paths{ directory.path() }, fixtureFonts(), fixturePlaceholder(),
+            [&] {
+                auto host = desktop::readerHostServices();
+                host.display.parent = canvas.content;
+                host.lifecycle.suspended = [] { return false; };
+                return host;
+            },
+            [](Qt::ScreenOrientation) {}, nullptr, {}, {}, nullptr,
+            ReaderLifecycleController::Startup::OpeningBook);
+    const auto drain = qScopeGuard([&] {
+        controller.closeForShutdown();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("Embedded controller did not drain", __FILE__, __LINE__);
+    });
+    connect(&controller, &ReaderLifecycleController::opened, &controller,
+            [&] { controller.window()->show(); });
+    controller.open(directory.filePath("first.epub"), canvas.pixelSize());
+    QTRY_VERIFY_WITH_TIMEOUT(controller.reading(), 10000);
+    QPointer<ReaderWindow> reader = controller.window();
+    QPointer<QWidget> page = reader->findChild<QWidget *>("readingPage");
+    QPointer<QWidget> settings = reader->findChild<QWidget *>("readingMenuSettings");
+    QVERIFY(page && settings);
+    QTRY_VERIFY(page->isVisible());
+    reader->returnHome = [] { QFAIL("Stale Home handler"); };
+    reader->automation().scriptedPageButton(1);
+    QTRY_VERIFY(reader->automation().inspect().value("page").toInt() > 0);
+    controller.close();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
+    QVERIFY(!controller.window() && !page);
+    QVERIFY(reader && reader->isHidden() && settings);
+    QVERIFY(!reader->returnHome);
+    controller.open(directory.filePath("next.epub"), canvas.pixelSize());
+    QTRY_VERIFY_WITH_TIMEOUT(controller.reading(), 10000);
+    QCOMPARE(controller.window(), reader.data());
+    QCOMPARE(reader->findChild<QWidget *>("readingMenuSettings"), settings.data());
+    QVERIFY(!reader->returnHome);
+    page = reader->findChild<QWidget *>("readingPage");
+    QVERIFY(page && page->isVisible());
+    QCOMPARE(reader->automation().inspect().value("page").toInt(-1), 0);
+    controller.requestClose(ReaderLifecycleController::CloseReason::Usb);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
+    QVERIFY(!page && !settings && !reader);
+}
 
 // Cancelling and replacing an opening keeps only the latest request's passage.
 void DesktopTests::readerOpeningPassageFollowsRequest()

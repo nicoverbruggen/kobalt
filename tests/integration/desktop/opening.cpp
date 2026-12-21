@@ -770,6 +770,39 @@ void DesktopTests::readerInterruptedProgress()
     }
 }
 
+// PocketBook can start on a book without visiting the shelf until Back.
+void DesktopTests::directOpeningDefersLibrary()
+{
+    QTemporaryDir directory;
+    library::Store store(directory.path(), std::make_shared<library::LocalSource>());
+    using Start = shell::StartScreen;
+    Start start(desktop::readerHostServices().display.presentation, store, {}, nullptr, {},
+                QGraphicsItem::NoCache, {}, Start::InitialPage::Book);
+    start.resize(640, 800);
+    auto *canvas = start.findChild<QGraphicsView *>("androidLibraryCanvas");
+    QVERIFY(canvas && canvas->scene()->items().isEmpty());
+    const QJsonObject preferences{ { "dark_mode", true }, { "show_opening_cover", false } };
+    start.applyLibraryTheme(preferences, {});
+    const auto key = QFileInfo(book).absoluteFilePath();
+    QVERIFY(store.addBook(key));
+    start.showOpening(key, Start::Origin::Splash);
+    bool painted = false;
+    start.whenOpeningReady([&] { painted = true; });
+    start.show();
+    QTRY_VERIFY(painted);
+    QVERIFY(!start.libraryShown() && !start.dismissModal());
+    QVERIFY(canvas->scene()->items().isEmpty());
+    start.releaseOpening();
+    QVERIFY(!start.libraryShown());
+    start.showOpening(key, Start::Origin::HeldFrame);
+    QVERIFY(!start.openingCanvas()->isVisible());
+    start.showLibrary();
+    QVERIFY(start.libraryShown() && !start.openingCanvas());
+    QVERIFY(canvas->isVisible() && !canvas->scene()->items().isEmpty());
+    QCOMPARE(start.library()->readerPreferences(), preferences);
+    QVERIFY(canvas->isInteractive());
+}
+
 // A cold direct launch runs once the current loading screen has painted.
 void DesktopTests::directOpeningWaitsForPaint()
 {

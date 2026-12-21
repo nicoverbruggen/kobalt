@@ -356,11 +356,13 @@ private slots:
     void readerReopensParsedBook();
     void readerReleasesClosedBook();
     void readerInterruptedProgress();
+    void directOpeningDefersLibrary();
     void directOpeningWaitsForPaint();
     void libraryOpeningDelay();
     void openingProgressStages_data();
     void openingProgressStages();
     void readerOpeningPassageFollowsRequest();
+    void readerReusesEmbeddedControls();
     void readerCloseDuringSaveFailure_data();
     void readerCloseDuringSaveFailure();
     void readerReadingClock();

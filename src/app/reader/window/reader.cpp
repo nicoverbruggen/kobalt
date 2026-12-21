@@ -219,6 +219,7 @@ void Reader::releaseBook()
     removeRecentBook = {};
     openRecentBook = {};
     recentBookUnavailable = {};
+    returnHome = {};
     minuteTicked = {};
     static_cast<ReaderBookState &>(*this) = ReaderBookState{};
     // The host disables input while the closing book saves.

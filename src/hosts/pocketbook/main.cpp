@@ -103,6 +103,7 @@ public:
                   paths, std::move(fonts), std::move(placeholder),
                   [this, profile = paths.directory] {
                       auto host = services(profile);
+                      host.display.parent = canvas->content;
                       host.integrations.showKobaltLibrary = [this] { return libraryEnabled; };
                       host.integrations.setShowKobaltLibrary =
                               [this](bool on, std::function<void(bool)> done) {
@@ -125,7 +126,9 @@ public:
                       if (auto *handle = windowHandle())
                           handle->reportContentOrientationChange(value);
                   },
-                  sensor),
+                  sensor, {}, {}, nullptr,
+                  launchedForBook ? ReaderLifecycleController::Startup::OpeningBook
+                                  : ReaderLifecycleController::Startup::Idle),
           store(paths.directory,
                 std::make_shared<library::LocalSource>(
                         library::LocalSource::Options{ {}, QStringLiteral(SDCARDDIR) }))
@@ -201,8 +204,10 @@ public:
                     }
                 });
         auto host = services(paths.directory);
+        using InitialPage = shell::StartScreen::InitialPage;
         start = new shell::StartScreen(host.display.presentation, store, {}, this, bookFolder,
-                                       QGraphicsItem::NoCache);
+                                       QGraphicsItem::NoCache, {},
+                                       external ? InitialPage::Book : InitialPage::Library);
         start->setLibraryExitAction([this] { returnHome(); }, [this] { showIntegration(true); },
                                     shell::StartScreen::Destination::Home);
         start->setKeyboardFactory(host.integrations.keyboard);
@@ -210,6 +215,9 @@ public:
         libraryEnabled = preferences.value("pocketbook_standalone_mode").toBool();
         start->applyLibraryTheme(preferences, controller.fontSources(), host.display.colorSchemes);
         canvas = new shell::WidgetCanvas(this, QGraphicsItem::NoCache);
+        // Keep one proxy and one page. The controller can prepare and reuse
+        // the controls here without reparenting them when a book opens.
+        canvas->setContent(new QWidget);
         addWidget(start);
         addWidget(canvas);
         canvas->framePainted = [this](const QRegion &) {
@@ -229,7 +237,7 @@ public:
                     windowHandle()->setProperty("kobalt.fullRefresh", true);
             }
         };
-        canvas->viewportResized = [this] { canvas->fitContent(); };
+        canvas->viewportResized = [this] { fitReader(); };
         connect(start, &shell::StartScreen::bookRequested, this,
                 [this](const QString &path) { openBook(path); });
         connect(start, &shell::StartScreen::passageRequested, this, &Window::openBook);
@@ -284,12 +292,11 @@ public:
                            QFile::encodeName(opened).constData());
             if (menuComparison)
                 trialPage = reader->refreshPage();
-            canvas->setContent(reader);
             // Reader construction registered its own widget. The canvas now
             // paints that widget into this host's native backing store.
             platform::setReaderRefreshWindow(this);
             setCurrentWidget(canvas);
-            canvas->fitContent();
+            fitReader();
             reader->show();
             releaseFrame();
             start->releaseOpening();
@@ -710,6 +717,13 @@ protected:
     }
 
 private:
+    void fitReader()
+    {
+        canvas->fitContent();
+        if (auto *reader = controller.window())
+            reader->resize(canvas->content->size());
+    }
+
     void holdFrame()
     {
         if (!std::exchange(holdingFrame, true))
@@ -726,7 +740,7 @@ private:
     {
         external = true;
         finishOpening();
-        start->library()->setReaderPreferences(controller.preferences());
+        start->setReaderPreferences(controller.preferences());
         openBook(path);
     }
 

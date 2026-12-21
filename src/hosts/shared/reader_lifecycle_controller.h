@@ -22,6 +22,7 @@ class ReaderLifecycleController : public QObject
 {
     Q_OBJECT
 public:
+    enum class Startup { Idle, OpeningBook };
     // `rotate` and the optional sensor, ownership and permission functions
     // are those of ReaderOrientation. Kobo passes its own, as for Nickel books.
     ReaderLifecycleController(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
@@ -30,7 +31,7 @@ public:
                               QOrientationSensor *sensor = nullptr,
                               std::function<void(bool)> rotationOwnership = {},
                               std::function<bool()> nativeRotationAllowed = {},
-                              QObject *parent = nullptr);
+                              QObject *parent = nullptr, Startup startup = Startup::Idle);
     ~ReaderLifecycleController() override;
     // Reject a saved passage if the inspected book no longer matches it.
     void open(const QString &path, QSize pixels, QString sourceKey = {},
@@ -166,6 +167,7 @@ private:
     // This session has never opened a document. Only a live reload can
     // transfer a loaded engine between two reader windows.
     std::unique_ptr<ReaderSession> preparedFonts;
+    void prepareFonts();
 
     QPointer<ReaderWindow> window_;
     std::shared_ptr<SourceLease> lease;

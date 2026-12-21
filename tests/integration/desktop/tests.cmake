@@ -72,7 +72,7 @@ register_desktop_tests(fast liveBackgroundCheckpoints)
 register_desktop_tests(fast readerInspection)
 register_desktop_tests(integration readerReopensParsedBook readerReleasesClosedBook)
 register_desktop_tests(fast readerInterruptedProgress openingProgressStages)
-register_desktop_tests(integration readerOpeningPassageFollowsRequest)
+register_desktop_tests(integration readerOpeningPassageFollowsRequest readerReusesEmbeddedControls)
 register_desktop_tests(fast readerCloseDuringSaveFailure readerReadingClock)
 register_desktop_tests(integration readerHistorySourceKeys verticalJustification)
 register_desktop_tests(fast
@@ -97,7 +97,8 @@ register_desktop_tests(fast
     settingsTextPreviewPages settingsTextSizeDialog settingsDisplayOnePage settingsModesRow
     settingsModesFeedback settingsModesRotation settingsZenLayoutsKept)
 register_desktop_tests(integration
-    directOpeningWaitsForPaint libraryOpeningDelay softwarePageAnimations annotationSectionBoundary themeChanges)
+    directOpeningDefersLibrary directOpeningWaitsForPaint libraryOpeningDelay softwarePageAnimations
+    annotationSectionBoundary themeChanges)
 register_desktop_tests(fast settingsSearch settingsLazyPages settingsPlainChecks)
 register_desktop_tests(integration
     settingsSectionCaptions hybridCountsPages hybridColumnPairs hybridSearchPages

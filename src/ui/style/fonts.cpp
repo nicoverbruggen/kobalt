@@ -198,14 +198,9 @@ OpeningFonts readFaces(const AssetBundle &assets, bool opening,
     faces->generation = assets.generation();
     const auto files = interfaceFiles();
     if (opening) {
-        for (const auto &file : files) {
-            QByteArray digest;
-            const auto bytes = assets.manifestFontData(file, &digest);
-            if (bytes.isEmpty())
-                return {};
-            faces->sources.insert(file, bytes);
-            faces->digests.insert(file, digest);
-        }
+        faces->sources = assets.manifestFonts(files, &faces->digests);
+        if (faces->sources.size() != files.size())
+            return {};
     } else {
         const auto readers = assets.deferredFontData(files, &faces->digests);
         if (readers.size() != files.size())

@@ -128,6 +128,57 @@ int main(int argc, char **argv)
     bundle(second, "second synthetic font");
     AssetBundle a(first, "asset-test"), b(second, "asset-test");
     {
+        const auto root = temporary.path() + "/until-invalidated";
+        AssetBundle assets(root, "asset-test", AssetBundle::Verification::UntilInvalidated);
+        expect(!assets.available(), "missing assets must not enable the bundle");
+        bundle(root, "verified font");
+        expect(assets.available(), "retry the first check after installation");
+        const auto read = assets.deferredFontData("IBMPlexSans-Regular.ttf");
+        expect(read && read() == "verified font", "read a verified font");
+        write(root + "/fonts/IBMPlexSans-Regular.ttf", "damaged");
+        expect(assets.available(), "reuse the bundle check until storage changes");
+        expect(read().isEmpty() && assets.fontData("IBMPlexSans-Regular.ttf").isEmpty(),
+               "cached verification must not bypass font byte checks");
+        assets.invalidate();
+        expect(!assets.available(), "a fresh storage lifecycle rejects a damaged bundle");
+        bundle(root, "repaired font");
+        expect(assets.available(), "a failed check must not prevent recovery");
+    }
+    {
+        // A large member can finish after the other files. Do not publish
+        // the bundle or its verification record before checking that result.
+        const auto root = temporary.path() + "/large-member";
+        const QByteArray large(4 * 1024 * 1024, 'x');
+        bundle(root, large);
+        auto manifest = storage::readJson(root + "/manifest.json");
+        auto member = manifest["files"].toArray().first().toObject();
+        const auto required = root + "/fonts/IBMPlexSans-Regular.ttf";
+        const QByteArray damaged(large.size(), 'y');
+        write(required, damaged);
+        AssetBundle assets(root, "asset-test", AssetBundle::Verification::UntilInvalidated);
+        expect(!assets.available() && !QFile::exists(root + "/.verified.json"),
+               "required asset mismatch must fail before recording success");
+        bundle(root, "small");
+        manifest = storage::readJson(root + "/manifest.json");
+        auto entries = manifest["files"].toArray();
+        const auto optional = QStringLiteral("fonts/Extra.ttf");
+        member["path"] = optional;
+        entries.prepend(member);
+        manifest["files"] = entries;
+        expect(storage::writeJson(root + "/manifest.json", manifest), "write large manifest");
+        write(root + "/" + optional, damaged);
+        expect(assets.available() && assets.setAside(optional)
+                       && assets.fontData("IBMPlexSans-Regular.ttf") == "small"
+                       && !storage::readJson(root + "/.verified.json")["files"].toObject().contains(
+                               optional),
+               "exclude a corrupt optional member while keeping the small required face");
+        assets.invalidate();
+        write(root + "/" + optional, large);
+        expect(assets.available() && !assets.setAside(optional)
+                       && assets.fontData("Extra.ttf") == large,
+               "recheck the repaired member alongside cached assets");
+    }
+    {
         const auto root = temporary.path() + "/explicit";
         bundle(root, "verified font");
         AssetBundle assets(root, "asset-test", AssetBundle::Verification::Explicit);
@@ -177,6 +228,17 @@ int main(int argc, char **argv)
         QMap<QString, std::function<QByteArray()>> readers;
         {
             AssetBundle batch(root, "asset-test");
+            const QStringList faces{ "IBMPlexSans-Regular.ttf", "IBMPlexMono-Regular.ttf" };
+            QMap<QString, QByteArray> hashes;
+            const auto opening = batch.manifestFonts(faces, &hashes);
+            expect(opening.size() == 2 && opening.value(faces.first()) == "first batch font"
+                           && opening.value(faces.last()) == other && hashes.size() == 2,
+                   "read all opening fonts and their checksums from one manifest");
+            expect(batch.manifestFonts({ faces.first(), "missing.ttf" }, &hashes).isEmpty()
+                           && hashes.isEmpty(),
+                   "a missing opening font does not publish partial bytes or checksums");
+            expect(batch.available() && batch.manifestFonts(faces) == opening,
+                   "the verified bundle returns the same opening faces");
             readers = batch.deferredFontData(QStringList{ "IBMPlexSans-Regular.ttf",
                                                           "IBMPlexMono-Regular.ttf",
                                                           "IBMPlexSans-Regular.ttf" });

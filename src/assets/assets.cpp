@@ -1,4 +1,5 @@
 #include "support/diagnostics.h"
+#include "support/main_thread.h"
 #include "assets.h"
 #include "storage/reader_storage.h"
 #include <QCryptographicHash>
@@ -16,8 +17,10 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QTemporaryDir>
+#include <QThread>
 #include <algorithm>
 #include <atomic>
+#include <future>
 
 namespace kobalt {
 namespace {
@@ -51,17 +54,17 @@ bool regular(const QFileInfo &file)
     return file.isFile() && !file.isSymLink();
 }
 
-bool regularMember(const QString &root, const QString &path)
+bool regularMember(const QString &root, const QFileInfo &file)
 {
-    const auto relative = path.mid(root.size() + 1).split('/');
+    const auto relative = file.filePath().mid(root.size() + 1).split('/');
     QString current = root;
-    for (int i = 0; i < relative.size(); ++i) {
+    for (int i = 0; i + 1 < relative.size(); ++i) {
         current += '/' + relative[i];
         const QFileInfo info(current);
-        if (info.isSymLink() || (i + 1 < relative.size() && !info.isDir()))
+        if (info.isSymLink() || !info.isDir())
             return false;
     }
-    return regular(QFileInfo(path));
+    return regular(file);
 }
 
 bool recoveryName(const QString &name)
@@ -71,16 +74,15 @@ bool recoveryName(const QString &name)
     return pattern.match(name).hasMatch();
 }
 
-bool restoreRecoveredAsset(const QString &root, const QString &path, qint64 size,
+bool restoreRecoveredAsset(const QString &root, const QFileInfo &target, qint64 size,
                            const QByteArray &hash, const std::function<bool()> &current)
 {
-    const QFileInfo target(path);
     if (target.exists() || target.isSymLink())
         return false;
     const QDir parent(target.absolutePath());
     for (const auto &candidate : parent.entryInfoList(QDir::Files | QDir::NoSymLinks)) {
         if (!recoveryName(candidate.fileName()) || candidate.size() != size
-            || !regularMember(root, candidate.absoluteFilePath()))
+            || !regularMember(root, candidate))
             continue;
         QFile recovered(candidate.absoluteFilePath());
         if (!recovered.open(QIODevice::ReadOnly) || digest(recovered, current) != hash)
@@ -88,7 +90,7 @@ bool restoreRecoveredAsset(const QString &root, const QString &path, qint64 size
         recovered.close();
         // QFile::rename refuses an existing destination. Never replace another
         // asset, and leave unmatched recovery files for the user to inspect.
-        if (recovered.rename(path))
+        if (recovered.rename(target.filePath()))
             return true;
     }
     return false;
@@ -255,6 +257,8 @@ bool AssetBundle::available() const
     if (data->verification == Verification::Explicit)
         return data->verified.load();
     QMutexLocker lock(&data->mutex);
+    if (data->verification == Verification::UntilInvalidated && !data->checked.isEmpty())
+        return true;
     return verifyFiles();
 }
 
@@ -282,7 +286,7 @@ bool AssetBundle::verifyFiles(const std::function<bool()> &current) const
         recheck.start();
     for (const auto &entry : checked) {
         const QFileInfo file(entry.path);
-        if (!regularMember(data->root, entry.path) || file.size() != entry.size
+        if (!regularMember(data->root, file) || file.size() != entry.size
             || file.lastModified() != entry.modified) {
             unchanged = false;
             break;
@@ -316,6 +320,32 @@ bool AssetBundle::verifyFiles(const std::function<bool()> &current) const
     QList<Entry> verified;
     QStringList setAside;
     int hashed = 0;
+    enum class Check { Unreadable, Mismatch, Match };
+    const auto check = [](const Entry &asset, const std::function<bool()> &current) {
+        QFile file(asset.path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            reportDescriptorExhaustion("asset-open");
+            return Check::Unreadable;
+        }
+        return file.size() == asset.size && digest(file, current) == asset.digest ? Check::Match
+                                                                                  : Check::Mismatch;
+    };
+    const auto accept = [&](const QString &name, const Entry &asset, Check result) {
+        if (result == Check::Unreadable || (current && !current()))
+            return false;
+        if (result == Check::Mismatch) {
+            if (requiredAsset(name))
+                return false;
+            setAside.append(name);
+            return true;
+        }
+        verified.append(asset);
+        record[name] = fileRecord(asset.size, asset.modified, asset.digest);
+        return true;
+    };
+    std::future<Check> pending;
+    QString pendingName;
+    Entry pendingAsset{};
     for (const auto &value : entries) {
         // USB can revoke the storage while a cold check hashes the fonts. The
         // main thread then waits for this check, so stop at the next file or
@@ -330,20 +360,14 @@ bool AssetBundle::verifyFiles(const std::function<bool()> &current) const
         if ((!name.startsWith("fonts/") && !name.startsWith("hyph/")) || path.isEmpty() || size < 0
             || size > 32 * 1024 * 1024 || hash.size() != 64)
             return false;
-        // A required asset fails the whole bundle. Another one is set aside.
-        const auto failed = [&] {
-            if (requiredAsset(name))
-                return false;
-            setAside.append(name);
-            return true;
-        };
-        restoreRecoveredAsset(data->root, path, size, hash, current);
-        if (!regularMember(data->root, path)) {
-            if (!failed())
+        QFileInfo info(path);
+        if (restoreRecoveredAsset(data->root, info, size, hash, current))
+            info.refresh();
+        if (!regularMember(data->root, info)) {
+            if (!accept(name, {}, Check::Mismatch))
                 return false;
             continue;
         }
-        const QFileInfo info(path);
         const auto known = previous.value(name).toObject();
         if (info.size() == size && known.value("sha256").toString().toLatin1() == hash
             && qint64(known.value("size").toDouble(-1)) == size
@@ -353,22 +377,25 @@ bool AssetBundle::verifyFiles(const std::function<bool()> &current) const
             record[name] = known;
             continue;
         }
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            reportDescriptorExhaustion("asset-open");
-            return false;
-        }
         ++hashed;
-        if (file.size() != size || digest(file, current) != hash) {
-            if (current && !current())
-                return false;
-            if (!failed())
-                return false;
+        const Entry asset{ path, size, info.lastModified(), hash };
+        // The large CJK collection accounts for about a third of a fresh
+        // install. Hash one large file alongside the rest before the task
+        // takes input. Cancellable checks stay on their calling thread.
+        if (data->verification == Verification::UntilInvalidated && !current && !pending.valid()
+            && size >= 4 * 1024 * 1024 && QThread::idealThreadCount() > 1
+            && !mainthread::interactive()) {
+            mainthread::blocking("startup asset verification");
+            pendingName = name;
+            pendingAsset = asset;
+            pending = std::async([check, asset] { return check(asset, {}); });
             continue;
         }
-        verified.append({ path, size, info.lastModified(), hash });
-        record[name] = fileRecord(size, info.lastModified(), hash);
+        if (!accept(name, asset, check(asset, current)))
+            return false;
     }
+    if (pending.valid() && !accept(pendingName, pendingAsset, pending.get()))
+        return false;
     if (record != previous)
         writeVerifiedRecord(data->root, data->version, record);
     if (!setAside.isEmpty())
@@ -391,49 +418,77 @@ QByteArray AssetBundle::fontData(const QString &name) const
 
 QByteArray AssetBundle::manifestFontData(const QString &name, QByteArray *digest) const
 {
+    QMap<QString, QByteArray> digests;
+    const auto bytes = manifestFonts({ name }, digest ? &digests : nullptr).value(name);
     if (digest)
-        digest->clear();
+        *digest = digests.value(name);
+    return bytes;
+}
+
+QMap<QString, QByteArray> AssetBundle::manifestFonts(const QStringList &names,
+                                                     QMap<QString, QByteArray> *digests) const
+{
+    if (digests)
+        digests->clear();
+    QMap<QString, QByteArray> sources, expected;
+    QSet<QString> requested;
+    for (const auto &name : names)
+        requested.insert(name);
+    bool verified;
     {
         QMutexLocker lock(&data->mutex);
-        if (data->checked.isEmpty()) {
-            const auto path = file("fonts/" + name);
+        verified = !data->checked.isEmpty();
+        if (!verified) {
             QFile manifest(data->root + "/manifest.json");
-            if (path.isEmpty() || !regular(QFileInfo(manifest))
+            if (data->root.isEmpty() || !regular(QFileInfo(manifest))
                 || !manifest.open(QIODevice::ReadOnly) || manifest.size() > 65536)
                 return {};
             const auto document = QJsonDocument::fromJson(manifest.readAll()).object();
             if (document.value("schema").toInt() != 1
                 || document.value("version").toString() != data->version)
                 return {};
-            for (const auto &value : document.value("files").toArray()) {
+            const auto entries = document.value("files").toArray();
+            for (const auto &value : entries) {
                 const auto entry = value.toObject();
-                if (entry.value("path").toString() != "fonts/" + name)
+                const auto relative = entry.value("path").toString();
+                if (!relative.startsWith("fonts/"))
                     continue;
+                const auto name = relative.mid(6);
+                if (!requested.contains(name) || sources.contains(name))
+                    continue;
+                const auto path = file(relative);
                 const qint64 size = qint64(entry.value("size").toDouble(-1));
                 QFile font(path);
-                if (size < 0 || size > 32 * 1024 * 1024 || !regularMember(data->root, path)
+                if (path.isEmpty() || size < 0 || size > 32 * 1024 * 1024
+                    || !regularMember(data->root, QFileInfo(path))
                     || !font.open(QIODevice::ReadOnly) || font.size() != size)
                     return {};
                 const auto bytes = font.readAll();
-                const auto expected = entry.value("sha256").toString().toLatin1();
-                if (bytes.size() != size
-                    || QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()
-                            != expected)
+                const auto hash = entry.value("sha256").toString().toLatin1();
+                if (bytes.isEmpty() || bytes.size() != size
+                    || QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex() != hash)
                     return {};
-                if (digest)
-                    *digest = expected;
-                return bytes;
+                sources.insert(name, bytes);
+                expected.insert(name, hash);
+                if (sources.size() == requested.size())
+                    break;
             }
-            return {};
         }
     }
-    QMap<QString, QByteArray> digests;
-    const auto read =
-            deferredFontData(QStringList{ name }, digest ? &digests : nullptr).value(name);
-    const auto bytes = read ? read() : QByteArray();
-    if (digest && !bytes.isEmpty())
-        *digest = digests.value(name);
-    return bytes;
+    if (verified) {
+        const auto readers = deferredFontData(names, &expected);
+        for (auto it = readers.cbegin(); it != readers.cend(); ++it) {
+            const auto bytes = it.value()();
+            if (bytes.isEmpty())
+                return {};
+            sources.insert(it.key(), bytes);
+        }
+    }
+    if (sources.size() != requested.size())
+        return {};
+    if (digests)
+        *digests = std::move(expected);
+    return sources;
 }
 
 std::function<QByteArray()> AssetBundle::deferredManifestFontData(const QString &name) const
@@ -474,7 +529,7 @@ AssetBundle::deferredFontData(const QStringList &names, QMap<QString, QByteArray
         if (digests)
             expected.insert(name, found->digest);
         readers.insert(name, [root = data->root, entry = *found] {
-            if (!regularMember(root, entry.path))
+            if (!regularMember(root, QFileInfo(entry.path)))
                 return QByteArray();
             QFile original(entry.path);
             if (!original.open(QIODevice::ReadOnly) || original.size() != entry.size)

@@ -43,7 +43,6 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
-#include <QFontDatabase>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPainter>
@@ -1190,7 +1189,6 @@ int main(int argc, char **argv)
         cpu[name] = clockMs(CLOCK_THREAD_CPUTIME_ID) - initialCpu;
     };
     mark("probe");
-    FontCopies copies;
     PocketBookApplication app(argc, argv);
     mark("qt_screen");
     if (claim == pocketbook::ProfileClaim::Available)
@@ -1200,7 +1198,9 @@ int main(int argc, char **argv)
 
     const QDir home(QCoreApplication::applicationDirPath() + "/..");
     setDiagnosticSystem(platform::processDiagnosticSystem());
-    AssetBundle assets(home.filePath("assets"), QStringLiteral(KOBALT_VERSION));
+    // USB storage export closes this process. A new task verifies the bundle again.
+    AssetBundle assets(home.filePath("assets"), QStringLiteral(KOBALT_VERSION),
+                       AssetBundle::Verification::UntilInvalidated);
     mark("claim");
     const bool owner = claim == pocketbook::ProfileClaim::Owner;
     if (owner && ui::initializeOpeningFonts(assets)) {
@@ -1218,19 +1218,13 @@ int main(int argc, char **argv)
         return 2;
     }
     mark("interface_fonts");
-    const auto bundled = bundledFontFiles(assets);
-    mark("list_fonts");
-    for (const auto &font : bundled) {
-        if (QFontDatabase::addApplicationFont(font) < 0) {
-            qCritical() << "Cannot register bundled font" << font;
-            return 2;
-        }
-    }
-    mark("register_fonts");
     const int dpi = qRound(app.primaryScreen()->physicalDotsPerInch());
     readingPpi.store(dpi);
     ui::setDensity(dpi);
-    app.setFont(ui::interfaceFont());
+    // Qt already owns the interface faces, including the placeholder family.
+    // The engine gets the full reading catalogue separately.
+    const auto interfaceFont = ui::interfaceFont();
+    app.setFont(interfaceFont);
     const auto launchError = [&app](const QString &message) {
         QWidget background;
         ui::NoticeModal notice(&background, { message, strings::get("library.open_failed"), {} },
@@ -1261,10 +1255,9 @@ int main(int argc, char **argv)
     }
     auto fonts = engineFontInputs(assets, {}, home.filePath("profile/fonts"));
     fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/ext1/system/fonts"));
+    const auto fontCount = int(fonts.sources.bundled.size());
     mark("engine_inputs");
-    const auto placeholder = placeholderFontFamily(assets, copies);
-    mark("placeholder");
-    pocketbook::Window window(paths, std::move(fonts), placeholder, books, external);
+    pocketbook::Window window(paths, std::move(fonts), interfaceFont.family(), books, external);
     instance.handleRequests(
             window, [&window](const QString &path) { return window.openFromHome(path); },
             [&window] { window.close(); }, [&window] { return window.activateFromLauncher(); });
@@ -1280,7 +1273,7 @@ int main(int argc, char **argv)
                { { "launcher_ms", known && entered >= launched ? entered - launched : -1 },
                  { "wall_ms", wall },
                  { "gui_cpu_ms", cpu },
-                 { "fonts", int(bundled.size()) },
+                 { "fonts", fontCount },
                  { "book", !book.isEmpty() } },
                false);
     return app.exec();

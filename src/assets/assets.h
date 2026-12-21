@@ -10,7 +10,9 @@ namespace kobalt {
 class AssetBundle
 {
 public:
-    enum class Verification { OnDemand, Explicit };
+    // UntilInvalidated checks on first use and reuses a successful check
+    // while the host owns storage. Deferred readers still check font bytes.
+    enum class Verification { OnDemand, Explicit, UntilInvalidated };
     AssetBundle(QString root, QString expectedVersion,
                 Verification verification = Verification::OnDemand);
     ~AssetBundle();
@@ -45,6 +47,9 @@ public:
     // Checks one font against the manifest without verifying the whole bundle
     // first. After a full verification, this is the same as fontData().
     QByteArray manifestFontData(const QString &name, QByteArray *digest = nullptr) const;
+    // Read the opening faces from one manifest. Return no partial set.
+    QMap<QString, QByteArray> manifestFonts(const QStringList &names,
+                                            QMap<QString, QByteArray> *digests = nullptr) const;
     // Retain an independent manifest reader for text shown before full verification.
     std::function<QByteArray()> deferredManifestFontData(const QString &name) const;
     const QString &root() const;

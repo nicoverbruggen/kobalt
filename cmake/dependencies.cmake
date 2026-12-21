@@ -19,6 +19,21 @@ set(kobalt_engine_archives
     "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a"
     "${prefix}/lib/libmd4c-html.a" "${prefix}/lib/libmd4c.a")
 
+function(kobalt_add_native_engine)
+    add_library(kobalt-blaze INTERFACE)
+    target_link_libraries(kobalt-blaze INTERFACE
+        "${CRENGINE_BUILD}/libcrengine.a" ${kobalt_engine_archives} z)
+    # The engine and Qt must keep separate FreeType glyph implementations.
+    if(APPLE)
+        target_link_options(kobalt-blaze INTERFACE "LINKER:-force_load,${KOBALT_TEST_DEPENDENCIES}/lib/libfreetype.a")
+    else()
+        # Keep private static dependencies out of the executable dynamic symbol table,
+        # so Qt and its plugins resolve their own font and image library symbols.
+        target_link_options(kobalt-blaze INTERFACE "LINKER:--exclude-libs,ALL")
+    endif()
+    add_subdirectory(tools/fonts)
+endfunction()
+
 # Redirect only the engine's FreeType calls. Qt keeps its own glyph functions.
 function(kobalt_prepare_reader_engine target output)
     set(archive "${CMAKE_CURRENT_BINARY_DIR}/libcrengine-reader.a")

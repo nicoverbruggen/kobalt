@@ -103,6 +103,7 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
             reader->finishStorageSave(released, nativeAllowed);
         return;
     }
+    run.cpus.release();
     homeSleep->setOpeningBook({}, {});
     run.session.reset();
     run.nativeProgress.reset();
@@ -142,6 +143,7 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
 
 void ReaderCoordinator::release(bool endAuthorization)
 {
+    run.cpus.release();
     recentTarget.clear();
     environment_.cancelOpeningFontWait();
     cancelPreload();

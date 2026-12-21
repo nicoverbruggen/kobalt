@@ -25,6 +25,7 @@ struct Call
 struct Options
 {
     bool sleepShowCover = true, sleepFullScreen = false, sleepInfo = true;
+    bool stylusEnabled = false;
     bool sleeping = false; // N3PowerWorkflowManager::sleeping
     bool tolino = false; // Device::isTolino
     bool claraColour = false, claraBW = false;

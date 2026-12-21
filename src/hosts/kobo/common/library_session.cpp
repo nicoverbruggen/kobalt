@@ -292,6 +292,7 @@ bool LibrarySession::openBook(const QString &path, const QString &position,
         }
         return false;
     }
+    cpus.acquire();
     failed = false;
     returnedEarly = false;
     using Origin = shell::StartScreen::Origin;
@@ -307,6 +308,7 @@ bool LibrarySession::openBook(const QString &path, const QString &position,
 
 void LibrarySession::closed()
 {
+    cpus.release();
     // The book's progress is saved once its engine has drained. The Library
     // updates the book's tile then, if it already shows.
     shell::recordLibraryProgress(controller, store, openedKey);

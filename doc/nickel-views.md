@@ -166,6 +166,9 @@ class PageController : public QObject, public AbstractController { /* ... */ };
 
 ## Nickel's reader
 
+- On 4.46.23852 and 6.1.286258, `ReadingController::setVolume` posts a `CPUAllocationEvent` to the application. The controller posts `-1` for the same context on destruction. The CPU allocator manages requests by context. Releasing one request leaves other clients' requests in place.
+  - On 4.38.23852 and 4.46.23852, the reader requests three cores for a book with the stylus enabled and one otherwise. The ARM event occupies 20 bytes and takes a context and a count (4.46.23852 at `0xf91fe0`, release at `0xf909fc`).
+  - On 6.1.286258, the ARM event occupies 36 bytes. The reader requests three cores. Both acquisition and release pass governor value `3` and `false` for disabling CPU idle (`0x179e442` and `0x179d746`).
 - `ReadingViewMixin::showReaderChapter` creates a `ReadingController` and calls `MainWindowController::show(controller)` when `isLocked()` is false. The stack becomes `[library, ReadingView]`, full height, with both bars hidden.
 - The reading menu (`ReadingMenuView`, header and footer) is a page of `ReadingView`'s own `QStackedLayout` in `StackAll` mode. It is not a window.
 - First-use hints are `ConfirmationDialog` children of `MainWindowView`.

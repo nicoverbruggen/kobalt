@@ -11,6 +11,7 @@
 #include "hosts/kobo/common/native_ui.h"
 #include "hosts/kobo/common/browser_handoff.h"
 #include "hosts/kobo/common/reader_host_services.h"
+#include "hosts/kobo/common/reading_cpus.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "hosts/kobo/display/page_animation.h"
@@ -162,14 +163,102 @@ HardwareInterface *HardwareFactory::sharedInstance()
     return currentHardware;
 }
 
+static bool hideCpuEvent;
 static int batteryLookups;
 extern "C" void *__real_dlsym(void *, const char *);
 
 extern "C" void *__wrap_dlsym(void *handle, const char *name)
 {
+    if (hideCpuEvent && std::strstr(name, "CPUAllocationEvent"))
+        return nullptr;
     if (std::strstr(name, "getBatteryLevel") || std::strstr(name, "chargingState"))
         ++batteryLookups;
     return __real_dlsym(handle, name);
+}
+
+static const auto cpuEventType = QEvent::Type(QEvent::registerEventType());
+
+enum CPUFreqGovernor { ReaderGovernor = 3 };
+
+struct CPUAllocationEvent : QEvent
+{
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    CPUAllocationEvent(const QString &, int);
+#else
+    CPUAllocationEvent(const QString &, int, CPUFreqGovernor, bool);
+#endif
+    QString context;
+    int cores;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    CPUFreqGovernor governor;
+    bool disableIdle;
+#endif
+};
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+static_assert(sizeof(CPUAllocationEvent) == 0x14);
+
+CPUAllocationEvent::CPUAllocationEvent(const QString &name, int count)
+    : QEvent(cpuEventType), context(name), cores(count)
+{
+}
+#else
+static_assert(sizeof(CPUAllocationEvent) == 0x24);
+
+CPUAllocationEvent::CPUAllocationEvent(const QString &name, int count, CPUFreqGovernor policy,
+                                       bool disable)
+    : QEvent(cpuEventType), context(name), cores(count), governor(policy), disableIdle(disable)
+{
+}
+#endif
+
+// Match the native reading policy and release only accepted requests.
+static void checkReadingCpus()
+{
+    struct Receiver : QObject
+    {
+        QList<int> requests;
+
+        bool eventFilter(QObject *target, QEvent *event) override
+        {
+            if (event->type() != cpuEventType)
+                return false;
+            auto *cpu = static_cast<CPUAllocationEvent *>(event);
+            require(target == qApp, "Nickel receives CPU requests on the application");
+            require(cpu->context == QStringLiteral("KobaltReader"), "private CPU context");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+            require(cpu->governor == ReaderGovernor && !cpu->disableIdle,
+                    "keep Nickel's reading governor and idle policy");
+#endif
+            requests.append(cpu->cores);
+            return true;
+        }
+    } receiver;
+
+    qApp->installEventFilter(&receiver);
+    {
+        kobalt::nickel::ReadingCpus cpus;
+        hideCpuEvent = true;
+        cpus.acquire();
+        hideCpuEvent = false;
+        cpus.release();
+        pewter::options().stylusEnabled = false;
+        cpus.acquire();
+        cpus.acquire();
+        cpus.release();
+        cpus.release();
+        pewter::options().stylusEnabled = true;
+        cpus.acquire();
+        pewter::options().stylusEnabled = false;
+        require(receiver.requests.isEmpty(), "CPU requests must be asynchronous");
+    }
+    QCoreApplication::sendPostedEvents(qApp, cpuEventType);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    const QList<int> expected{ 1, -1, 3, -1 };
+#else
+    const QList<int> expected{ 3, -1, 3, -1 };
+#endif
+    require(receiver.requests == expected, "balance each request through close or destruction");
 }
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -963,6 +1052,7 @@ static void checkUpdateChannels()
 int main(int argc, char **argv)
 {
     QApplication application(argc, argv);
+    checkReadingCpus();
     checkErrorAlert();
     pewter::dictionary::check();
     {

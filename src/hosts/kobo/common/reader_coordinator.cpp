@@ -871,6 +871,7 @@ void ReaderCoordinator::showReader()
         kobalt::qt::later(0, this, [this] { poll(); });
     };
     run.reader->finished = [this](std::unique_ptr<kobalt::ReaderSession> retained) {
+        run.cpus.release();
         homeSleep->setOpeningBook({}, {});
         auto closing = run.reader ? run.reader->closingTiming() : kobalt::ActionTiming{};
         QPointer<ReaderWindow> parked;

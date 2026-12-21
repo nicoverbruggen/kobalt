@@ -4,6 +4,7 @@
 #include "home_navigation.h"
 #include "book_menu.h"
 #include "opening_screen.h"
+#include "reading_cpus.h"
 #include "battery_tracker.h"
 #include "native_dialog_overlay.h"
 #include "nickel_page.h"
@@ -173,6 +174,7 @@ private:
     {
         ReadingRun();
         ~ReadingRun();
+        ReadingCpus cpus;
         QPointer<kobalt::ReaderWindow> reader;
         QPointer<QDialog> fallbackAlert;
         std::unique_ptr<kobalt::ReaderOpeningView> loading;

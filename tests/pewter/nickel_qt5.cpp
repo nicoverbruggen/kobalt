@@ -8,6 +8,11 @@ using pewter::record;
 
 static_assert(sizeof(Volume) == 8, "firmware 4 Volume handle");
 
+bool PowerSettings::stylusEnabled()
+{
+    return pewter::options().stylusEnabled;
+}
+
 // The firmware 4 adapter looks the Volume size up by metatype name.
 struct VolumeMetaType
 {

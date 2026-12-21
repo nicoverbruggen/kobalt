@@ -37,6 +37,8 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - Direct loading does not turn it into a sideloaded book.
   - If the device cannot start the profile worker or the worker that reads from Nickel, Kobalt tries again once after half a second. If both attempts fail, the reader can go back or open the book in Nickel. Kobalt does not mark the book as incompatible.
 
+- On Kobo and Tolino, Kobalt requests the [built-in reader's CPU allocation](../nickel-views.md#nickels-reader) when it accepts a book. This also applies to local books in the Kobalt Library. Nickel decides how many cores it can supply. Kobalt continues opening without waiting for Nickel. If the event is unavailable, Nickel keeps its existing policy.
+  - The request lasts through reading, including sleep with the book open. Kobalt releases its own request on close, cancellation, failure or handoff. A background preload or a book kept in memory after close holds no request.
 - In Nickel on Kobo and Tolino, Kobalt starts opening the book immediately. The loading screen can still appear during a wait for sync or annotations before Kobalt shows the first page.
   - Hybrid and Fast check the opening stage 350 ms after you lift your finger. If Kobalt is still reading the book or parsing the text, it shows the logo and Cancel. It skips the logo if it kept the book in memory or has started styling the text. The page replaces the logo as soon as it is ready. Without a recent release, the delay starts when Nickel hands over the request.
   - Accurate shows the cover or logo and opening status after 700 ms from the handoff.

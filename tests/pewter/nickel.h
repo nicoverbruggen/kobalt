@@ -91,6 +91,7 @@ class PowerSettings : public Settings
 {
 public:
     ~PowerSettings() override;
+    bool stylusEnabled();
     bool getShowCover();
     bool getFullscreenCoverStretch();
     bool getFullscreenCoverInfoPanel();

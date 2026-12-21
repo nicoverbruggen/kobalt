@@ -111,6 +111,7 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening, LibraryOpening
         return false;
     if (!readerBookFormatSupported(request->volume()))
         return false;
+    run.cpus.acquire();
     run.openingDiagnostics = std::make_unique<OpeningDiagnostics>();
     // A preload that is still running gives way to the book that was tapped.
     // One that finished is the kept book in run.session.

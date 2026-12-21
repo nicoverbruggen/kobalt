@@ -1,5 +1,6 @@
 #pragma once
 #include "book_menu.h"
+#include "reading_cpus.h"
 #include "hosts/shared/reader_lifecycle_controller.h"
 #include "library/library_store.h"
 #include <QWidget>
@@ -69,6 +70,7 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
+    ReadingCpus cpus;
     ReaderLifecycleController controller;
     library::Store store;
     QString root, openedKey;

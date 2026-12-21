@@ -24,7 +24,9 @@ On hardware, compare the light gradient in Trevelyan's Type Tester in the galler
 
 ## Qt6 book openings
 
-On MediaTek, My Books can send two updates for one grid tile. The press sets ScreenFlush and CanCollide. The release sets only CanCollide. If Kobalt accepts the book, the next screen can replace the press. The adapter defers only the matching release in the active window. Check a quick opening, a slow opening and cancellation in My Books. Use `pewter.native-ui` to check the update requests. Verify the flash count on the device.
+On MediaTek, My Books can send two updates for one grid tile. The press sets ScreenFlush and CanCollide. The release sets only CanCollide. If Kobalt accepts the book, the next screen can replace the press. The adapter defers only the matching release in the active window.
+
+Firmware 6 [prepares the reader before pushing it](../nickel-views.md#push-and-pop). When Nickel hides the stack, Kobalt keeps the selected grid hidden until the page changes. This avoids showing My Books twice. Use `pewter.native-ui` to check the update requests and the return to My Books. On a device, check the flash count and the grid after a quick opening, a slow opening and cancellation.
 
 ## Qt5 refresh adapter
 

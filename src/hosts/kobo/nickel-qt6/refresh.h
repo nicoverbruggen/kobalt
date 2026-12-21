@@ -9,6 +9,7 @@ class QWindow;
 
 namespace kobalt::platform {
 void beginOpeningFeedback(QDialog *loading, const QElapsedTimer &press);
+void readerPageAppearing();
 void endOpeningFeedback(bool presented);
 using LookupRefreshFlags = void (*)(void *, quint64 &, const QRect &);
 extern LookupRefreshFlags nativeRefreshFlags;

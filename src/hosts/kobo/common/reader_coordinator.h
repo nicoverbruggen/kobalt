@@ -73,6 +73,7 @@ struct CoordinatorBindings
     void (*configureWifiPower)(ReaderHostServices &, QObject *) = nullptr;
     void (*holdLibraryWifi)(QObject *, std::function<bool(quintptr)>) = nullptr;
     void (*beginOpeningFeedback)(QDialog *, const QElapsedTimer &) = nullptr;
+    void (*readerPageAppearing)() = nullptr;
     void (*endOpeningFeedback)(bool presented) = nullptr;
 };
 

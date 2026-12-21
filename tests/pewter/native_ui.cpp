@@ -26,6 +26,7 @@
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QPaintEvent>
+#include <QStackedLayout>
 #include <QPainter>
 #include <QWidget>
 #include <cstdio>
@@ -385,7 +386,23 @@ void checkTileRelease()
 
     grid.resize(600, 800);
     grid.driver = "hwtcon";
-    QWidget item(&grid);
+    QWidget container(&grid);
+    container.setGeometry(grid.rect());
+    QStackedLayout stack(&container);
+
+    struct Library final : QWidget
+    {
+        // The adapter asks only whether this widget inherits GridLibraryView.
+        void *qt_metacast(const char *type) override
+        {
+            return std::strcmp(type, "GridLibraryView") == 0 ? this : QWidget::qt_metacast(type);
+        }
+    } library;
+
+    QWidget reader;
+    stack.addWidget(&library);
+    stack.addWidget(&reader);
+    QWidget item(&library);
     item.setObjectName("GridViewItemWidget");
     const QRect area(50, 100, 160, 300);
     item.setGeometry(area);
@@ -415,6 +432,27 @@ void checkTileRelease()
     endOpeningFeedback(false);
     QApplication::processEvents();
     require(grid.damage.contains(area), "Cancellation did not clear the tile");
+    // Firmware 6 hides the stack, prepares the reader, shows the stack and
+    // only then makes the reader current. Back must show the grid again.
+    press();
+    require(!paint(area, ordinary), "Lost the release before the page push");
+    readerPageAppearing();
+    require(library.isVisible(), "Hid a visible grid");
+    container.hide();
+    readerPageAppearing();
+    container.show();
+    require(library.isHidden(), "Showed the library while pushing the reader");
+    stack.setCurrentWidget(&reader);
+    endOpeningFeedback(true);
+    stack.setCurrentWidget(&library);
+    require(library.isVisible(), "Back left the library hidden");
+    press();
+    require(!paint(area, ordinary), "Lost the next tile release");
+    container.hide();
+    readerPageAppearing();
+    endOpeningFeedback(false);
+    container.show();
+    require(library.isVisible(), "A refused push left the grid hidden");
     press();
     require(!paint(area, ordinary) && paint(area, ordinary), "Deferred more than one release");
     endOpeningFeedback(true);

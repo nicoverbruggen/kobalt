@@ -510,6 +510,7 @@ public:
         }
         bindings.setAutomaticBookOpening = setAlternativeFromKobalt;
         bindings.beginOpeningFeedback = kobalt::platform::beginOpeningFeedback;
+        bindings.readerPageAppearing = kobalt::platform::readerPageAppearing;
         bindings.endOpeningFeedback = kobalt::platform::endOpeningFeedback;
 #if defined(KOBALT_BENCHMARK_API) || defined(KOBALT_SCENARIO_PLAYER)
         bindings.setBenchmarkReader = setBenchmarkReader;

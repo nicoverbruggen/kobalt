@@ -24,6 +24,7 @@
 #include <QApplication>
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QStackedLayout>
 #include <QThread>
 #include <QScopedValueRollback>
 #include <QBackingStore>
@@ -116,6 +117,8 @@ struct TilePress
     QElapsedTimer painted;
     QPointer<QDialog> opening;
     QPointer<QWidget> item;
+    QPointer<QWidget> grid;
+    QPointer<QStackedLayout> stack;
     bool deferred = false;
 };
 
@@ -176,9 +179,34 @@ void beginOpeningFeedback(QDialog *loading, const QElapsedTimer &press)
     tile = {};
 }
 
+// Firmware 6 shows the stack before switching to the new page. Without an
+// explicit hide, My Books runs its show handler just to hide again.
+// StackOne shows the old page normally when Nickel pops the reader.
+void readerPageAppearing()
+{
+    if (!tile.opening || !tile.deferred || !tile.window || !tile.item)
+        return;
+    auto *grid = tile.item.data();
+    while (grid && !grid->isWindow() && !grid->inherits("GridLibraryView"))
+        grid = grid->parentWidget();
+    if (!grid || grid->isWindow() || grid->window()->windowHandle() != tile.window)
+        return;
+    auto *parent = grid->parentWidget();
+    auto *stack = parent ? qobject_cast<QStackedLayout *>(parent->layout()) : nullptr;
+    if (stack && stack->stackingMode() == QStackedLayout::StackOne && stack->currentWidget() == grid
+        && !parent->isVisible() && !grid->isVisible() && !grid->isHidden()) {
+        tile.grid = grid;
+        tile.stack = stack;
+        grid->hide();
+    }
+}
+
 void endOpeningFeedback(bool presented)
 {
     const auto previous = std::exchange(tile, TilePress{});
+    // A refused push can leave My Books current.
+    if (previous.grid && previous.stack && previous.stack->currentWidget() == previous.grid)
+        previous.grid->show();
     if (!presented && previous.deferred && previous.opening) {
         auto *parent = previous.opening->parentWidget();
         if (parent && previous.window && parent->windowHandle() == previous.window)

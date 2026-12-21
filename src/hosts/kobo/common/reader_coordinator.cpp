@@ -1281,8 +1281,13 @@ NickelPage::Events ReaderCoordinator::pageEvents()
     auto appeared = std::make_shared<bool>(false);
     const auto appearing = [guard, appeared, changed] {
         changed();
-        if (!std::exchange(*appeared, true) || !guard)
+        if (!guard)
             return;
+        if (!std::exchange(*appeared, true)) {
+            if (guard->busy && guard->bindings_.readerPageAppearing)
+                guard->bindings_.readerPageAppearing();
+            return;
+        }
         const auto &page = guard->libraryPage ? guard->libraryPage : guard->readerPage;
         const QPointer<QWidget> shown = page ? page->content() : nullptr;
         if (!shown)

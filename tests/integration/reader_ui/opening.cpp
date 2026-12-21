@@ -380,7 +380,7 @@ void ReaderUiTests::openingLogoSplash()
         QCOMPARE(view->findChild<QLabel *>("openingLabel")->text(),
                  strings::get("opening.loading"));
         QCOMPARE(view->findChild<QLabel *>("openingHint")->text(),
-                 QLocale().toUpper(strings::get("opening.weak_spot")));
+                 QLocale().toUpper(strings::get("opening.may_take_a_while")));
     }
     renderingMode::setOverride(2);
     for (bool dark : { false, true }) {
@@ -427,7 +427,7 @@ void ReaderUiTests::openingLogoSplash()
             auto *label = view->findChild<QLabel *>("openingLabel");
             auto *hint = view->findChild<QLabel *>("openingHint");
             QCOMPARE(label->text(), strings::get("opening.loading"));
-            QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.weak_spot")));
+            QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.may_take_a_while")));
             QVERIFY(label->geometry().bottom() < bar->geometry().top());
             QVERIFY(hint->geometry().top() > bar->geometry().bottom());
             for (auto *text : { label, hint }) {

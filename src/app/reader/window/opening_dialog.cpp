@@ -1,5 +1,4 @@
 #include "opening_dialog.h"
-#include "reading/rendering_mode.h"
 #include "ui/controls/buttons/button.h"
 #include "ui/controls/buttons/back_button.h"
 #include "ui/controls/icons.h"
@@ -109,15 +108,11 @@ void OpeningDialog::prepareCancel()
     cancel->setVisible(cancellable);
 }
 
-void OpeningDialog::showSlowOpening(const QJsonObject &preferences)
+void OpeningDialog::showSlowOpening()
 {
     delayed = true;
     hintTimer.stop();
-    const auto mode = renderingMode::effective(renderingMode::fromPreferences(preferences));
-    const bool accurate = mode == renderingMode::Mode::Accurate;
-    const auto caption =
-            accurate ? strings::get("opening.may_take_a_while") : strings::get("opening.weak_spot");
-    hint->setText(QLocale().toUpper(caption));
+    hint->setText(QLocale().toUpper(strings::get("opening.may_take_a_while")));
     progress->show();
 }
 
@@ -125,7 +120,7 @@ void OpeningDialog::prepareControls(const QJsonObject &preferences, OpeningContr
 {
     if (progress) {
         if (controls == OpeningControls::Slow && !fallback)
-            showSlowOpening(preferences);
+            showSlowOpening();
         return;
     }
     const bool dark = preferences.value("dark_mode").toBool(false);
@@ -175,7 +170,7 @@ void OpeningDialog::prepareControls(const QJsonObject &preferences, OpeningContr
     painted = false;
     layoutWidgets();
     if (controls == OpeningControls::Slow)
-        showSlowOpening(preferences);
+        showSlowOpening();
     else
         progress->setVisible(controls == OpeningControls::Standard);
     if (isVisible()) {

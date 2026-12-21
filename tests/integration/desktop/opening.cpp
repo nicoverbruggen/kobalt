@@ -886,7 +886,7 @@ void DesktopTests::libraryOpeningDelay()
     QCOMPARE(bar->value(), openingBarEngine);
     QCOMPARE(presented.count(), 1);
     QCOMPARE(surface->content->findChild<QLabel *>("openingHint")->text(),
-             QLocale().toUpper(strings::get("opening.weak_spot")));
+             QLocale().toUpper(strings::get("opening.may_take_a_while")));
     auto *cancel = surface->content->findChild<QPushButton *>("openingCancel");
     QVERIFY(cancel && cancel->isVisible());
     cancel->click();

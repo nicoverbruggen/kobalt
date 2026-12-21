@@ -358,7 +358,7 @@ bool Reader::syncFontPicker()
 void Reader::showChapterText()
 {
     platform::requestRefresh(page, platform::RefreshIntent::ReadingPage);
-    page->notice = session->error();
+    page->notice = session->notice();
     page->stripPageMargin = session->margin();
     const auto values = chromeValues(ChromeFields::Reading);
     using namespace headerfooter;

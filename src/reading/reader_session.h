@@ -72,7 +72,10 @@ struct ReaderFrame
     QRect damage;
     qint64 damageFrom = 0;
     QJsonObject state, resources;
-    QString title, author, error;
+    QString title, author, error, resourceWarning;
+
+    QString notice() const { return error.isEmpty() ? resourceWarning : error; }
+
     // Source identity of the painted page, independent of later slice preparation.
     QString pageStart, printedPage, printedPosition;
     qint64 totalWords = -1;
@@ -384,6 +387,8 @@ public:
     // Preview and later reading-command errors. Initial opening failures are
     // delivered only through the typed completion result.
     QString error() const { return frame.error; }
+
+    QString notice() const { return frame.notice(); }
 
     bool formattingWarning() const { return frame.formattingWarning; }
 

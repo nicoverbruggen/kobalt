@@ -135,7 +135,15 @@ ReaderFrame capture(Engine &engine, const PositionCodec &positions, bool neighbo
     }
     result.state["cached_pages"] = engine.cachedPages();
     result.resources = engine.resourceStats();
-    result.error = engine.resourceError();
+    // The resource cache remembers a failed read across turns. A usable page
+    // can still refresh, even if an earlier read failed on a different page.
+    const auto problem = engine.resourceError();
+    if (!problem.isEmpty()) {
+        if (result.image.isNull() || engine.pages() <= 0 || engine.resourcesCancelled())
+            result.error = problem;
+        else
+            result.resourceWarning = problem;
+    }
     return result;
 }
 

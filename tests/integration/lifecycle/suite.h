@@ -66,6 +66,7 @@ private slots:
     void appearanceFailedPreviewDismisses_data();
     void appearanceFailedPreviewDismisses();
     void appearanceApplyFailureCanExit();
+    void appearanceResourceFailureKeepsPageTurnsAndSettings();
     void appearanceCloseDuringPreview_data();
     void appearanceCloseDuringPreview();
     void appearanceSleepDuringFirstEdit();

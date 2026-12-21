@@ -354,6 +354,7 @@ public:
     ReadingHistory::UtcClock utc;
     ReadingTimer::Clock readingClock;
     std::function<void(ReaderHostServices &)> configureServices;
+    std::function<ResourceFactory(std::shared_ptr<SourceLease>)> resources;
 
     void open(const QString &path, QSize size = nativeSize,
               std::unique_ptr<ReaderSession> kept = {})
@@ -378,13 +379,10 @@ public:
         (rotation ? rotation : &orientation)->configure(preferences);
         opening = kept ? std::move(kept) : std::make_unique<ReaderSession>(fonts, placeholder);
         session_ = opening.get();
-        OpenRequest request{ identity,
-                             path,
-                             readerInterface().readingViewport(size, preferences),
-                             saved,
-                             {},
-                             lease,
-                             source->resources(lease) };
+        OpenRequest request{
+            identity, path,  readerInterface().readingViewport(size, preferences),   saved,
+            {},       lease, resources ? resources(lease) : source->resources(lease)
+        };
         opening->setScreenSize(size);
         request.appearanceDefaults = appearance::bookDefaults(preferences, opening->marginLimit());
         request.positions = positions;

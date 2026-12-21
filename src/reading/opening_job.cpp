@@ -430,9 +430,10 @@ OpeningOutput runOpening(OpeningJob &job)
         // From here only the engine keeps the resources, if it opened them.
         state.resources.reset();
     }
-    if (outcome.ready() && !state.frame.error.isEmpty())
+    // Opening still requires a readable publication before we accept the book.
+    if (outcome.ready() && !state.frame.notice().isEmpty())
         outcome = OpeningResult::failed(OpeningFailureKind::Io, "opening.resource-read",
-                                        state.frame.error);
+                                        state.frame.notice());
     if (!outcome.ready() && state.contentRejected->load())
         outcome.rememberContentRejection();
     if (job.cancelled())

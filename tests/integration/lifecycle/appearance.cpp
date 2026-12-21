@@ -784,6 +784,60 @@ void ReaderLifecycleTests::appearanceApplyFailureCanExit()
     QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 10000);
 }
 
+// A failed resource read must allow another page turn and closing Settings.
+void ReaderLifecycleTests::appearanceResourceFailureKeepsPageTurnsAndSettings()
+{
+    const auto path = fixture();
+    std::weak_ptr<ResourceCache> resources;
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    host.resources = [&](std::shared_ptr<SourceLease> lease) {
+        return [&, factory = localResourceFactory(path, lease)](
+                       QMap<QString, qint64> sizes, const QString &font,
+                       std::shared_ptr<std::atomic_bool> rejected) {
+            sizes.insert("missing.png", 1024);
+            auto cache = factory(sizes, font, rejected);
+            resources = cache;
+            return cache;
+        };
+    };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(path, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    // Fail an actual ZIP read after opening. The document still has usable pages.
+    bool failed = false;
+    qt::invoke(
+            engineWorker(),
+            [&] {
+                if (auto cache = resources.lock()) {
+                    cache->readBounded("missing.png", ResourceCache::budgetBytes);
+                    failed = cache->failure() == ResourceCache::Failure::Transfer;
+                }
+            },
+            Qt::BlockingQueuedConnection);
+    QVERIFY(failed);
+    for (int direction : { 1, 1, -1 }) {
+        const auto previous = host.session()->image().cacheKey();
+        QVERIFY(host.session()->turn(direction));
+        QTRY_VERIFY(!host.session()->busy());
+        QVERIFY(host.session()->image().cacheKey() != previous);
+        QCOMPARE(host.session()->turnDirection(), direction);
+        QVERIFY(host.session()->error().isEmpty());
+        QVERIFY(!host.session()->notice().isEmpty());
+    }
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("readingMenuSettings")));
+    QPointer<QPushButton> close = host.window()->findChild<QPushButton *>("settingsClose");
+    QVERIFY(close && close->isVisible());
+    QVERIFY(click(canvas, close));
+    QTRY_VERIFY(!close || !close->isVisible());
+}
+
 void ReaderLifecycleTests::appearanceCloseDuringPreview_data()
 {
     QTest::addColumn<bool>("edit");

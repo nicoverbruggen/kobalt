@@ -1253,7 +1253,9 @@ int main(int argc, char **argv)
         return launchError(strings::get("pocketbook.no_book"));
     if (claim == pocketbook::ProfileClaim::Failed)
         return launchError(strings::get("error.profile_already_in_use"));
-    storage::Paths paths{ home.filePath("profile/config") };
+    // History resolves the profile directory before taking its lock. Keep
+    // the same database path across recovery, history and saved book state.
+    storage::Paths paths{ QDir::cleanPath(home.filePath("profile/config")) };
     if (!QDir().mkpath(paths.directory)) {
         qCritical() << "Cannot create settings directory" << paths.directory;
         return 2;

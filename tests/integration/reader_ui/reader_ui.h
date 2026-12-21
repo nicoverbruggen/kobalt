@@ -100,6 +100,7 @@ private slots:
     void annotationDetailsOnlyLoadVisiblePage();
     void landscapeStatsReturnKeepsDestination();
     void landscapeStatsReturnFitsTabLabels();
+    void unchangedCellRuleDoesNotRepaint();
     void navigationPressKeepsDamageInItsTab_data();
     void navigationPressKeepsDamageInItsTab();
     void paletteSwitchKeepsSheetColors();

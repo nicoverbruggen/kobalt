@@ -83,6 +83,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         stripSizesIgnoreInterfaceText
         landscapeStatsReturnKeepsDestination
         landscapeStatsReturnFitsTabLabels
+        unchangedCellRuleDoesNotRepaint
         navigationPressKeepsDamageInItsTab
         navigationRefreshKeepsOverlayAndPanelPolicies
         buttonFeedbackPointsInsideButton

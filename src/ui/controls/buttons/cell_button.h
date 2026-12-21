@@ -55,6 +55,8 @@ public:
 
     void setRule(Edges edges)
     {
+        if (rule == edges)
+            return;
         rule = edges;
         update();
     }

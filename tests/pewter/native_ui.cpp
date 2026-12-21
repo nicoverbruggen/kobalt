@@ -24,6 +24,8 @@
 #include <QApplication>
 #include <QBackingStore>
 #include <QDialog>
+#include <QElapsedTimer>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QWidget>
 #include <cstdio>
@@ -370,6 +372,77 @@ void checkSleepRefresh()
     nativeFlush = nullptr;
 }
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+// Only the matching My Books release can wait for the next screen.
+void checkTileRelease()
+{
+    struct Grid final : QWidget, kobalt::RefreshDriverOverride
+    {
+        QRegion damage;
+
+        void paintEvent(QPaintEvent *event) override { damage += event->region(); }
+    } grid;
+
+    grid.resize(600, 800);
+    grid.driver = "hwtcon";
+    QWidget item(&grid);
+    item.setObjectName("GridViewItemWidget");
+    const QRect area(50, 100, 160, 300);
+    item.setGeometry(area);
+    grid.show();
+    grid.activateWindow();
+    QApplication::processEvents();
+    QDialog loading(&grid);
+    QBackingStore store(grid.windowHandle());
+    store.resize(grid.size());
+    nativeFlush = captureSingleFlush<FlushFlags>;
+    constexpr quint64 ordinary = quint64(1)
+            << (Qt::WA_KoboEpdFlagCanCollide - Qt::WA_KoboEpdFlagsStart);
+    auto paint = [&](QRect rect, quint64 policy) {
+        submitted = {};
+        flushReader(&store, rect, store.window(), {}, { { rect, policy } });
+        return !submitted.isEmpty();
+    };
+    auto press = [&] {
+        QElapsedTimer tap;
+        tap.start();
+        require(paint(area, ordinary | 1), "Lost the tile press");
+        beginOpeningFeedback(&loading, tap);
+    };
+    press();
+    require(!paint(area, ordinary), "Repeated the tile update before the reader");
+    grid.damage = {};
+    endOpeningFeedback(false);
+    QApplication::processEvents();
+    require(grid.damage.contains(area), "Cancellation did not clear the tile");
+    press();
+    require(!paint(area, ordinary) && paint(area, ordinary), "Deferred more than one release");
+    endOpeningFeedback(true);
+    press();
+    require(paint(area.translated(160, 0), ordinary) && paint(area, ordinary),
+            "An unrelated update did not disarm the release");
+    press();
+    require(paint(area, ordinary | 8), "Deferred a full refresh");
+    press();
+    item.hide();
+    require(paint(area, ordinary), "Deferred an update after the tile disappeared");
+    item.show();
+    press();
+    loading.show();
+    require(paint(area, ordinary), "Deferred an update under the opening dialog");
+    loading.hide();
+    grid.driver = "mxcfb";
+    press();
+    require(paint(area, ordinary), "Deferred an update on another backend");
+    grid.driver = "hwtcon";
+    item.setObjectName("other");
+    press();
+    require(paint(area, ordinary), "Deferred an update outside My Books");
+    endOpeningFeedback(true);
+    nativeFlush = nullptr;
+}
+#endif
+
 // The same reading and cleanup requests reach both MTK adapters with their native flags.
 void checkReaderRefresh()
 {
@@ -667,6 +740,9 @@ int main(int argc, char **argv)
     }
     checkUpdateChannels();
     checkSleepRefresh();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    checkTileRelease();
+#endif
     checkReaderRefresh();
     checkBattery();
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)

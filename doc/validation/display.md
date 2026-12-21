@@ -22,6 +22,10 @@ Use `pewter.qt5-refresh` and `pewter.native-ui` to check the painter hint or ord
 
 On hardware, compare the light gradient in Trevelyan's Type Tester in the gallery, editor, sleep cover, image-only page and image viewer. Check sleep from a text page and from an open image. Pan and zoom, then turn away from the image to a text page. Check a mixed page and a colour panel separately. A framebuffer screenshot precedes hardware dithering, so inspect the panel or the controller's working buffer.
 
+## Qt6 book openings
+
+On MediaTek, My Books can send two updates for one grid tile. The press sets ScreenFlush and CanCollide. The release sets only CanCollide. If Kobalt accepts the book, the next screen can replace the press. The adapter defers only the matching release in the active window. Check a quick opening, a slow opening and cancellation in My Books. Use `pewter.native-ui` to check the update requests. Verify the flash count on the device.
+
 ## Qt5 refresh adapter
 
 On MediaTek, Nickel can paint the pressed book and then clear it while the book opens. The second update can block the UI thread or delay the next page. Kobalt keeps the press feedback and lets the loading screen or the reader replace it. My Books clears a row or tile with an ordinary update. Home uses a direct update for both paints. The adapter check verifies that cancellation repaints the book and that unrelated updates still reach the display. On hardware, check a quick opening, a slow opening and a return to each view.

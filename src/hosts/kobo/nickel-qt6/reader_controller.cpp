@@ -1,5 +1,6 @@
 #include "../common/uninstall_marker.h"
 #include "display_format.h"
+#include "refresh.h"
 #include "../common/diagnostics.h"
 #include "../common/sync_exclusion.h"
 #include "hosts/kobo/common/native_symbol.h"
@@ -508,6 +509,8 @@ public:
             bindings.setShowKobaltLibrary = kobalt::libraryTab::saveInBackground;
         }
         bindings.setAutomaticBookOpening = setAlternativeFromKobalt;
+        bindings.beginOpeningFeedback = kobalt::platform::beginOpeningFeedback;
+        bindings.endOpeningFeedback = kobalt::platform::endOpeningFeedback;
 #if defined(KOBALT_BENCHMARK_API) || defined(KOBALT_SCENARIO_PLAYER)
         bindings.setBenchmarkReader = setBenchmarkReader;
 #endif

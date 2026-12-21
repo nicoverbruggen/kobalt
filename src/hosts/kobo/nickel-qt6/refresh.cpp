@@ -22,6 +22,8 @@
 #include <QVariant>
 #include <QPointer>
 #include <QApplication>
+#include <QDialog>
+#include <QElapsedTimer>
 #include <QThread>
 #include <QScopedValueRollback>
 #include <QBackingStore>
@@ -104,7 +106,85 @@ bool readerOwnsScreen()
     return qApp && QThread::currentThread() == qApp->thread()
             && platform::readerOwnsScreen(readerWindow);
 }
+
+// My Books paints the pressed tile with ScreenFlush and clears the highlight
+// without it. On MTK let the next screen replace that highlight in one update.
+struct TilePress
+{
+    QPointer<QWindow> window;
+    QRect area;
+    QElapsedTimer painted;
+    QPointer<QDialog> opening;
+    QPointer<QWidget> item;
+    bool deferred = false;
+};
+
+TilePress tile;
+
+QWidget *gridTile(QWidget *parent, const QRect &area)
+{
+    for (auto *item = parent->childAt(area.center()); item && item != parent;
+         item = item->parentWidget()) {
+        if (item->objectName() == QLatin1String("GridViewItemWidget")
+            && QRect(item->mapTo(parent, QPoint()), item->size()) == area)
+            return item;
+    }
+    return nullptr;
+}
+
+bool deferTileRelease(QWindow *window, const QRegion &region, const FlushFlags &flags)
+{
+    if (tile.deferred)
+        return false;
+    constexpr auto ordinary = bit(Qt::WA_KoboEpdFlagCanCollide);
+    const auto area = region.boundingRect();
+    const bool single = window && !readerWindow && region.rectCount() == 1 && flags.size() == 1
+            && flags.first().first == area;
+    if (tile.opening) {
+        auto *parent = tile.opening->parentWidget();
+        if (single && flags.first().second == ordinary && window == tile.window && area == tile.area
+            && !tile.opening->isVisible() && parent && parent == QApplication::activeWindow()
+            && parent->windowHandle() == window && tile.item
+            && gridTile(parent, area) == tile.item) {
+            tile.deferred = true;
+            return true;
+        }
+    } else if (single && flags.first().second == (ordinary | bit(Qt::WA_KoboEpdScreenFlush))) {
+        tile.window = window;
+        tile.area = area;
+        tile.painted.start();
+        return false;
+    }
+    if (tile.window)
+        tile = {};
+    return false;
+}
 } // namespace
+
+void beginOpeningFeedback(QDialog *loading, const QElapsedTimer &press)
+{
+    auto *parent = loading ? loading->parentWidget() : nullptr;
+    if (parent && tile.window && parent->windowHandle() == tile.window && press.isValid()
+        && tile.painted.isValid() && !(tile.painted < press)
+        && refreshBackend(parent) == RefreshBackend::Mtk) {
+        if (auto *item = gridTile(parent, tile.area)) {
+            tile.opening = loading;
+            tile.item = item;
+            return;
+        }
+    }
+    tile = {};
+}
+
+void endOpeningFeedback(bool presented)
+{
+    const auto previous = std::exchange(tile, TilePress{});
+    if (!presented && previous.deferred && previous.opening) {
+        auto *parent = previous.opening->parentWidget();
+        if (parent && previous.window && parent->windowHandle() == previous.window)
+            parent->update(previous.area);
+    }
+}
 
 QWidget *readerRefreshWindow()
 {
@@ -168,12 +248,18 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
                                 nativeRefreshFlags != nullptr)) {
         const QRect screen(QPoint(), window->size());
         const quint64 clean = bit(Qt::WA_KoboEpdWfModeGC16) | bit(Qt::WA_KoboEpdUpdateModeFull);
+        tile = {};
         keyboardPixels.clear();
         deliver(QRegion(screen), { { screen, clean } });
         return;
     }
     verifyDisplayFormat(store);
     choosePageFormat(store);
+    if (deferTileRelease(image.isEmpty() && (!target || target == window) && offset.isNull()
+                                 ? window
+                                 : nullptr,
+                         region, flags))
+        return;
     if (!readerOwnsScreen() || store->window() != readerHandle(readerWindow)
         || (target && target != store->window()) || !offset.isNull() || region.isEmpty()
         || !readerWindow->rect().contains(region.boundingRect())) {

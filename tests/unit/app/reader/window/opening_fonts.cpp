@@ -30,6 +30,15 @@ void checkPreparedOpeningFonts()
     const auto faces = test::copyOpeningFontFixture(installed.root(), directory.path());
     require(!faces.isEmpty(), "Cannot copy the opening font fixture");
     const auto manifest = directory.filePath("manifest.json");
+    AssetBundle splash(directory.path(), QStringLiteral(KOBALT_VERSION),
+                       AssetBundle::Verification::UntilInvalidated);
+    const auto early = readSplashFonts(splash);
+    require(early && splash.verifiedFontDigests().isEmpty(),
+            "The splash must not verify or repair the rest of the bundle");
+    setPreparedOpeningFonts(splash, early);
+    require(openingFontsPrepared(splash), "Cannot stage manifest-checked splash faces");
+    splash.invalidate();
+    require(!openingFontsPrepared(splash), "Invalidated splash faces stayed ready");
     qint64 faceBytes = 0;
     for (const auto &name : faces)
         faceBytes += QFileInfo(fonts + '/' + name).size();

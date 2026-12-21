@@ -52,7 +52,9 @@
 #include <QScreen>
 #include <QSaveFile>
 #include <QTimer>
+#include <QThread>
 #include <QWindow>
+#include <future>
 #include <utility>
 
 namespace {
@@ -1203,29 +1205,50 @@ int main(int argc, char **argv)
         cpu[name] = clockMs(CLOCK_THREAD_CPUTIME_ID) - initialCpu;
     };
     mark("probe");
+    // The launcher uses an absolute path for both ABIs. Resolve the same
+    // executable as Qt before InkView opens the screen.
+    auto executable = QFile::symLinkTarget(QStringLiteral("/proc/self/exe"));
+    if (executable.isEmpty() && argc > 0)
+        executable = QFileInfo(QFile::decodeName(argv[0])).canonicalFilePath();
+    if (executable.isEmpty())
+        return 2;
+    const QDir home(QFileInfo(executable).absolutePath() + "/..");
+    // USB storage export closes this process. A new task verifies the bundle again.
+    AssetBundle assets(home.filePath("assets"), QStringLiteral(KOBALT_VERSION),
+                       AssetBundle::Verification::UntilInvalidated);
+    const bool parallel = QThread::idealThreadCount() > 1;
+    std::future<ui::OpeningFonts> splash;
+    if (claim == pocketbook::ProfileClaim::Available && parallel)
+        splash = std::async([&assets] { return ui::readSplashFonts(assets); });
     PocketBookApplication app(argc, argv);
     mark("qt_screen");
+    if (splash.valid()) {
+        mainthread::blocking("PocketBook splash fonts");
+        ui::setPreparedOpeningFonts(assets, splash.get());
+    }
     if (claim == pocketbook::ProfileClaim::Available)
         claim = instance.claimProfile(path);
     if (claim == pocketbook::ProfileClaim::Forwarded)
         return 0;
 
-    const QDir home(QCoreApplication::applicationDirPath() + "/..");
     setDiagnosticSystem(platform::processDiagnosticSystem());
-    // USB storage export closes this process. A new task verifies the bundle again.
-    AssetBundle assets(home.filePath("assets"), QStringLiteral(KOBALT_VERSION),
-                       AssetBundle::Verification::UntilInvalidated);
     mark("claim");
     const bool owner = claim == pocketbook::ProfileClaim::Owner;
+    std::future<bool> verification;
     if (owner && ui::initializeOpeningFonts(assets)) {
         mark("opening_fonts");
+        // The splash uses its own checked bytes. Verify the rest of the
+        // bundle while InkView draws it, before the window takes input.
+        if (parallel)
+            verification = std::async([&assets] { return assets.available(); });
         if (pocketbook::prepareLaunchFrame(pocketbook::LaunchFrame::Starting))
             mark("splash_submitted");
     }
     if (owner)
         initializeDiagnostics(home.filePath("profile/diagnostics"));
     mark("diagnostics");
-    const bool verified = assets.available();
+    mainthread::blocking("PocketBook startup asset verification");
+    const bool verified = verification.valid() ? verification.get() : assets.available();
     mark("verify_assets");
     if (!verified || !ui::initializeInterfaceFonts(assets)) {
         qCritical() << "Cannot load bundled assets from" << assets.root();

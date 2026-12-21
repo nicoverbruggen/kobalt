@@ -263,6 +263,11 @@ OpeningFonts interfaceFaces(const AssetBundle &assets, bool opening)
 }
 } // namespace
 
+OpeningFonts readSplashFonts(const AssetBundle &assets)
+{
+    return readFaces(assets, true);
+}
+
 OpeningFonts readOpeningFonts(const AssetBundle &assets, const std::function<bool()> &current)
 {
     if ((current && !current()) || !assets.available())

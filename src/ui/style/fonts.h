@@ -27,6 +27,9 @@ bool initializeInterfaceFonts(const AssetBundle &assets, bool *changed = nullptr
 bool initializeOpeningFonts(const AssetBundle &assets);
 struct OpeningFontData;
 using OpeningFonts = std::shared_ptr<const OpeningFontData>;
+// Read just the splash faces against the manifest before full verification.
+// Does not register fonts with Qt or change any files.
+OpeningFonts readSplashFonts(const AssetBundle &assets);
 // Read and check the interface faces on the storage worker after bundle verification.
 // A superseded storage operation stops before reading the next face.
 OpeningFonts readOpeningFonts(const AssetBundle &assets, const std::function<bool()> &current = {});

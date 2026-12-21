@@ -55,7 +55,7 @@ QHash<QString, NativeBook> nativeBooks;
 
 struct MenuCallbacks
 {
-    QElapsedTimer press = noOpeningPress();
+    OpeningTap tap;
     std::function<bool()> ready, defaultReader;
     const BookProviders *providers = &BookProviders::builtIn();
 };
@@ -100,18 +100,27 @@ class ChoiceLifetime final : public QObject
             // Qt delivers one press to the window and then to the widget.
             // Home can already paint the highlight between those deliveries.
             const auto stamp = static_cast<QInputEvent *>(event)->timestamp();
-            auto &press = menuCallbacks().press;
-            if (!stamp || stamp != lastStamp || !press.isValid())
-                press.start();
+            auto &tap = menuCallbacks().tap;
+            if (!stamp || stamp != lastStamp || !tap.press.isValid()) {
+                tap.press.start();
+                tap.release.invalidate();
+            }
             lastStamp = stamp;
             abandonChoice();
             break;
         }
+        case QEvent::TouchEnd:
+        case QEvent::MouseButtonRelease: {
+            auto &tap = menuCallbacks().tap;
+            if (tap.press.isValid() && !tap.release.isValid())
+                tap.release.start();
+            break;
+        }
         case QEvent::TouchCancel:
-            menuCallbacks().press.invalidate();
+            menuCallbacks().tap = {};
             break;
         case QEvent::KeyPress:
-            menuCallbacks().press.invalidate();
+            menuCallbacks().tap = {};
             abandonChoice();
             break;
         default:
@@ -315,23 +324,28 @@ void chooseReaderForOpening(const QString &identity, LibraryOpening opening)
             OpeningChoice{ identity, opening.reader == RecentReader::Kobalt, opening });
 }
 
-QElapsedTimer takeOpeningPress()
+OpeningTap takeOpeningTap()
 {
-    const auto press = menuCallbacks().press;
-    menuCallbacks().press.invalidate();
-    return press.isValid() && !press.hasExpired(1000) ? press : noOpeningPress();
+    auto tap = menuCallbacks().tap;
+    menuCallbacks().tap = {};
+    // A held press can be too old for highlight feedback while its release is fresh.
+    if (tap.press.isValid() && tap.press.hasExpired(1000))
+        tap.press.invalidate();
+    if (tap.release.isValid() && tap.release.hasExpired(1000))
+        tap.release.invalidate();
+    return tap;
 }
 
 bool readerChoice(const void *volume, bool preferred, LibraryOpening *opening)
 {
     auto choice = std::move(pendingChoice);
-    const auto press = takeOpeningPress();
+    const auto tap = takeOpeningTap();
     const bool matches = choice && choice->identity == bookIdentity(volume);
     if (opening) {
         *opening = matches ? choice->opening : LibraryOpening{};
         // A later automatic open must not inherit an old gesture.
-        if (!opening->press.isValid())
-            opening->press = press;
+        if (!opening->tap.press.isValid() && !opening->tap.release.isValid())
+            opening->tap = tap;
     }
     if (!matches)
         return preferred;

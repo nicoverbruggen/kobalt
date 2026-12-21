@@ -12,13 +12,15 @@ inline OpeningScreen openingScreen(renderingMode::Mode mode, bool allowCover)
     return allowCover ? OpeningScreen::Cover : OpeningScreen::Progress;
 }
 
-// Return the time left before painting. Check again at the deadline because
-// layout can start while the timer is running. Never extend a stalled layout
-// more than once.
+// Recheck when the timer fires. A logo refresh can delay a page that is
+// already being laid out. Keep the progress deadline even on a retained book.
 inline int openingScreenDelay(OpeningScreen screen, OpeningStage stage, qint64 sinceHandoff,
-                              qint64 sincePress)
+                              qint64 sinceRelease, bool retained = false)
 {
-    return openingScreenDelay(screen == OpeningScreen::Splash, stage >= OpeningStage::Pages,
-                              sinceHandoff, sincePress);
+    if (screen != OpeningScreen::Splash)
+        return openingScreenDelay(false, false, sinceHandoff, sinceRelease);
+    if (retained || stage >= OpeningStage::Styles)
+        return openingProgressDelay(sinceRelease);
+    return int(qMax<qint64>(0, 350 - sinceRelease));
 }
 } // namespace kobalt

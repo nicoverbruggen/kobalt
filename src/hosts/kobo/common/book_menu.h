@@ -28,15 +28,20 @@ void rememberNativeBook(const QString &identity, const QString &path, bool prote
 void configureBookMenu(std::function<bool()> available, std::function<bool()> preferred,
                        const BookProviders &providers = BookProviders::builtIn());
 
-// Qt 5.2 can report a default-constructed timer as valid.
-inline QElapsedTimer noOpeningPress()
+struct OpeningTap
 {
-    QElapsedTimer timer;
-    timer.invalidate();
-    return timer;
-}
+    // Qt 5.2 can report a default-constructed timer as valid.
+    OpeningTap()
+    {
+        press.invalidate();
+        release.invalidate();
+    }
 
-QElapsedTimer takeOpeningPress();
+    QElapsedTimer press;
+    QElapsedTimer release;
+};
+
+OpeningTap takeOpeningTap();
 
 enum class RecentReader { Kobalt, Nickel };
 bool matchesRecentBook(const void *volume, const QString &identity, RecentReader reader);
@@ -48,7 +53,7 @@ struct LibraryOpening
     bool fromLibrary = false;
     QString passage{};
     QString fingerprint{};
-    QElapsedTimer press = noOpeningPress();
+    OpeningTap tap{};
     RecentReader reader = RecentReader::Kobalt;
 };
 

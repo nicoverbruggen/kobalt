@@ -125,7 +125,7 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening, LibraryOpening
     connect(run.loading->window(), &QDialog::rejected, this, [this] { cancelOpening(); });
     run.openingInput = new OpeningInput(run.loading->window());
     if (bindings_.beginOpeningFeedback && !run.libraryOpening.fromLibrary)
-        bindings_.beginOpeningFeedback(run.loading->window(), run.libraryOpening.press);
+        bindings_.beginOpeningFeedback(run.loading->window(), run.libraryOpening.tap.press);
     const auto epoch = generation;
     const QPointer<ReaderCoordinator> guard(this);
     environment_.whenOpeningFontsReady([guard, epoch, preferences] {
@@ -215,7 +215,7 @@ void ReaderCoordinator::showLoading(QJsonObject preferences)
         if (!window)
             return;
         const bool showing = window->isVisible();
-        const int progressDelay = openingProgressDelay(run.sinceOpeningPress());
+        const int progressDelay = openingProgressDelay(run.sinceOpeningRelease());
         const int remaining = showing ? progressDelay : run.loadingDelay();
         if (remaining > 0) {
             delay->start(remaining);
@@ -230,11 +230,10 @@ void ReaderCoordinator::showLoading(QJsonObject preferences)
                 window->raise();
         }
     });
-    delay->start(run.loadingDelay());
     // Leave Nickel's opener before touching its database.
     qt::invoke(
             this,
-            [this, epoch, preferences] {
+            [this, epoch, preferences, delay] {
                 if (epoch != generation || !busy || !run.opening || !run.loading)
                     return;
                 if (lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended()
@@ -242,6 +241,7 @@ void ReaderCoordinator::showLoading(QJsonObject preferences)
                     cancelOpening();
                     return;
                 }
+                delay->start(run.loadingDelay());
                 startLoading(preferences);
             },
             Qt::QueuedConnection);
@@ -258,6 +258,7 @@ void ReaderCoordinator::startLoading(QJsonObject preferences)
         return;
     }
     const bool prepared = run.session && nextIdentity == run.identity && nextPath == run.filePath;
+    run.retainedOpening = prepared;
     const bool discardRetained = run.session && !prepared;
     run.identity = nextIdentity;
     const auto values = symbol<QVariantMap (*)(const void *)>("_ZNK6Volume11getDbValuesEv");
@@ -458,6 +459,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
 
 void ReaderCoordinator::ReadingRun::startProgress()
 {
+    retainedOpening = false;
     openingStage = OpeningStage::Content;
     openingPercent = -1;
     progressPainted = -1000;
@@ -466,26 +468,32 @@ void ReaderCoordinator::ReadingRun::startProgress()
 
 int ReaderCoordinator::ReadingRun::loadingDelay() const
 {
-    return openingScreenDelay(screen, openingStage, openingTimer.elapsed(), sinceOpeningPress());
+    return openingScreenDelay(screen, openingStage, openingTimer.elapsed(), sinceOpeningRelease(),
+                              retainedOpening || !opening);
 }
 
-qint64 ReaderCoordinator::ReadingRun::sinceOpeningPress() const
+qint64 ReaderCoordinator::ReadingRun::sinceOpeningRelease() const
 {
-    const auto &press = libraryOpening.press;
-    return press.isValid() ? press.elapsed() : openingTimer.elapsed();
+    const auto &release = libraryOpening.tap.release;
+    return release.isValid() ? release.elapsed() : openingTimer.elapsed();
 }
 
 void ReaderCoordinator::ReadingRun::showLateControls(const QJsonObject &preferences, bool slow)
 {
+    const auto &press = libraryOpening.tap.press;
     if (!slow && screen == OpeningScreen::Splash) {
-        const auto &press = libraryOpening.press;
+        if (!preferences.value("dark_mode").toBool())
+            loading->window()->setProperty("kobalt_opening_logo", true);
         diagnostic("opening-logo",
                    { { "stage", int(openingStage) },
+                     { "release_ms", double(sinceOpeningRelease()) },
                      { "tap_ms", press.isValid() ? double(press.elapsed()) : -1.0 } });
         return;
     }
+    loading->window()->setProperty("kobalt_opening_logo", QVariant());
     diagnostic(slow ? "opening-slow" : "opening-controls-late",
-               { { "tap_ms", double(sinceOpeningPress()) } });
+               { { "tap_ms", double(press.isValid() ? press.elapsed() : openingTimer.elapsed()) },
+                 { "release_ms", double(sinceOpeningRelease()) } });
     NativeFontScaleScope building;
     loading->prepareControls(preferences, slow ? OpeningControls::Slow : OpeningControls::Waiting);
     loading->setProgress(
@@ -573,8 +581,10 @@ void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback stat
     auto fallback = std::move(run.opening);
     // Keep the splash on screen while releasing failed loading resources.
     auto view = std::move(run.loading);
-    if (view && view->window())
+    if (view && view->window()) {
+        view->window()->setProperty("kobalt_opening_logo", QVariant());
         view->window()->disconnect(this);
+    }
     release(false);
     status("stock", reason);
     run.openingDiagnostics.reset();

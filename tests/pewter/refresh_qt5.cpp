@@ -317,6 +317,35 @@ int main(int argc, char **argv)
         require(flushes == 2, "Visible loading screen suppressed a cover update");
         endOpeningFeedback(false);
         opening.hide();
+        {
+            QDialog logoDialog(&reader);
+            logoDialog.resize(reader.size());
+            logoDialog.setModal(true);
+            logoDialog.show();
+            QBackingStore logo(logoDialog.windowHandle());
+            auto submit = [&](const QRect &area, bool narrow) {
+                policies.clear();
+                if (narrow)
+                    flushReader32(&logo, area, logo.window(), {}, { { area, 8 } });
+                else
+                    flushReader(&logo, area, logo.window(), {}, { { area, 8 } });
+                require(policies.size() == 1, "Opening lost a frame");
+                return policies.front();
+            };
+            for (bool narrow : { false, true }) {
+                logoDialog.setProperty("kobalt_opening_logo", true);
+                require(submit(logoDialog.rect(), narrow) == ((1U << 5) | (1U << 2)),
+                        "Light logo needs a direct partial refresh");
+                require(submit(row, narrow) == 8, "Changed a partial Cancel repaint");
+                logoDialog.setProperty("kobalt_revealing_reader", true);
+                require(submit(logoDialog.rect(), narrow) == 8, "Changed the page reveal");
+                logoDialog.setProperty("kobalt_revealing_reader", QVariant());
+                logoDialog.setProperty("kobalt_opening_logo", QVariant());
+                require(submit(logoDialog.rect(), narrow) == 8, "Changed the progress screen");
+            }
+            logoDialog.hide();
+            app.processEvents();
+        }
         QApplication::setActiveWindow(&reader);
         reader.driver = "mxc_epdc_fb";
         updates.clear();

@@ -103,6 +103,21 @@ void choosePageFormat(QBackingStore *store)
         EngineDocument::setPageFormat(QImage::Format_RGBX8888);
 }
 
+// Only a complete, light logo frame is suitable for the direct waveform.
+// Keep Cancel interactions and the page underneath on their normal policies.
+static bool directOpeningLogo(QWindow *window, const QRegion &damage)
+{
+    if (!window || damage.rectCount() != 1
+        || damage.boundingRect() != QRect(QPoint(), window->size()))
+        return false;
+    auto *dialog = QApplication::activeModalWidget();
+    if (!dialog || dialog->windowHandle() != window
+        || !dialog->property("kobalt_opening_logo").toBool()
+        || dialog->property("kobalt_revealing_reader").isValid() || QApplication::mouseButtons())
+        return false;
+    return refreshBackend(dialog->parentWidget()) == RefreshBackend::Mtk;
+}
+
 bool readerOwnsScreen()
 {
     return qApp && QThread::currentThread() == qApp->thread()
@@ -378,6 +393,11 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         return;
     case TileUpdate::Native:
         break;
+    }
+    if (directOpeningLogo(tileWindow, region)) {
+        const auto policy = bit(Qt::WA_KoboEpdWfModeDirect) | bit(Qt::WA_KoboEpdUpdateModePartial);
+        deliver(region, { { region.boundingRect(), policy } });
+        return;
     }
     if (!readerOwnsScreen() || store->window() != readerHandle(readerWindow)
         || (target && target != store->window()) || !offset.isNull() || region.isEmpty()

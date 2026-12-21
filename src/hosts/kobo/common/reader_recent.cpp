@@ -268,9 +268,11 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
     reader->openRecentBook = [=](const QString &target) {
         if (!active() || drawer->checking || !drawer->offered.contains(target))
             return false;
-        guard->recentTap = takeOpeningPress();
-        if (!guard->recentTap.isValid())
-            guard->recentTap.start();
+        guard->recentTap = takeOpeningTap();
+        if (!guard->recentTap.press.isValid())
+            guard->recentTap.press.start();
+        if (!guard->recentTap.release.isValid())
+            guard->recentTap.release.start();
         drawer->checking = true;
         check(target, 1, {});
         return true;
@@ -291,7 +293,7 @@ void ReaderCoordinator::finishRecentOpening()
         recentAction->deleteLater();
     // The old reader has closed. Cancel now uses its Back destination.
     LibraryOpening next{ libraryTab::requested() };
-    next.press = recentTap;
+    next.tap = recentTap;
     next.reader = recentReader;
     // Give Nickel its page back before it presents a prompt or its own reader.
     if (recentReader == RecentReader::Nickel)

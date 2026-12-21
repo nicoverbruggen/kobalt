@@ -569,6 +569,32 @@ void checkTileRelease()
     beginOpeningFeedback(&loading, QElapsedTimer{});
     require(paint(area, home), "Deferred Home without a valid press");
     endOpeningFeedback(true);
+    {
+        loading.resize(grid.size());
+        loading.setModal(true);
+        loading.show();
+        QBackingStore logo(loading.windowHandle());
+        auto submit = [&](const QRect &damage) {
+            submitted = {};
+            flushReader(&logo, damage, logo.window(), {}, { { damage, 8 } });
+            require(submitted == damage, "Opening lost a frame");
+            return submittedFlags;
+        };
+        constexpr auto direct = quint64(1)
+                << (Qt::WA_KoboEpdWfModeDirect - Qt::WA_KoboEpdFlagsStart);
+        constexpr auto partial = quint64(1)
+                << (Qt::WA_KoboEpdUpdateModePartial - Qt::WA_KoboEpdFlagsStart);
+        loading.setProperty("kobalt_opening_logo", true);
+        require(submit(loading.rect()) == (direct | partial),
+                "Light logo needs a direct partial refresh");
+        require(submit(area) == 8, "Changed a partial Cancel repaint");
+        loading.setProperty("kobalt_revealing_reader", true);
+        require(submit(loading.rect()) == 8, "Changed the page reveal");
+        loading.setProperty("kobalt_revealing_reader", QVariant());
+        loading.setProperty("kobalt_opening_logo", QVariant());
+        require(submit(loading.rect()) == 8, "Changed the progress screen");
+        loading.hide();
+    }
     nativeFlush = nullptr;
 }
 #endif

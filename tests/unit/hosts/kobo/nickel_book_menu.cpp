@@ -316,13 +316,17 @@ static void checkOpeningScreen()
     const auto quick = openingScreen(Mode::Hybrid, true);
     require(quick == OpeningScreen::Splash && openingScreen(Mode::Fast, true) == quick,
             "chapter loading skips the cover");
-    require(openingScreenDelay(quick, OpeningStage::Text, 865, 999) == 1
-                    && openingScreenDelay(quick, OpeningStage::Text, 866, 1000) == 0,
-            "Hybrid includes the time Nickel spent handling the tap");
-    require(openingScreenDelay(quick, OpeningStage::Pages, 866, 1000) == 350
-                    && openingScreenDelay(quick, OpeningStage::Ready, 1215, 1349) == 1
-                    && openingScreenDelay(quick, OpeningStage::Ready, 1216, 1350) == 0,
-            "layout and first page capture share one bounded extension");
+    require(openingScreenDelay(quick, OpeningStage::Content, 215, 349) == 1
+                    && openingScreenDelay(quick, OpeningStage::Text, 216, 350) == 0
+                    && openingScreenDelay(quick, OpeningStage::Text, 216, 500) == 0,
+            "The logo counts Nickel's time after release, including a late handoff");
+    for (auto stage : { OpeningStage::Styles, OpeningStage::Pages, OpeningStage::Ready })
+        require(openingScreenDelay(quick, stage, 216, 350) == 2650
+                        && openingScreenDelay(quick, stage, 2900, 3000) == 0,
+                "Once styling starts only the slow progress screen can appear");
+    require(openingScreenDelay(quick, OpeningStage::Content, 350, 350, true) == 2650
+                    && openingScreenDelay(quick, OpeningStage::Text, 2900, 3000, true) == 0,
+            "A retained book skips the logo and keeps slow progress");
     const auto cover = openingScreen(Mode::Accurate, true);
     const auto hidden = openingScreen(Mode::Accurate, false);
     require(cover == OpeningScreen::Cover && hidden == OpeningScreen::Progress
@@ -446,26 +450,54 @@ int main(int argc, char **argv)
     QElapsedTimer highlight;
     highlight.start();
     QApplication::sendEvent(&tile, &press);
-    require(kobalt::readerChoice(&fields, true, &selected) && selected.press.isValid(),
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(), QPointF(), Qt::LeftButton,
+                        Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&tile, &release);
+    QElapsedTimer released;
+    released.start();
+    QApplication::sendEvent(&tile, &release);
+    require(kobalt::readerChoice(&fields, true, &selected) && selected.tap.press.isValid(),
             "the opening receives the start of the tap");
-    require(!(highlight < selected.press), "a propagated press lost the original tap time");
-    require(kobalt::readerChoice(&fields, true, &selected) && !selected.press.isValid(),
+    require(selected.tap.release.isValid() && !(selected.tap.release < highlight)
+                    && !(released < selected.tap.release),
+            "Only the first release starts the logo delay");
+    require(!(highlight < selected.tap.press), "a propagated press lost the original tap time");
+    require(kobalt::readerChoice(&fields, true, &selected) && !selected.tap.press.isValid()
+                    && !selected.tap.release.isValid(),
             "an automatic reopening cannot reuse a previous tap");
     QApplication::sendEvent(&tile, &press);
+    QApplication::sendEvent(&tile, &release);
     highlight.start();
     press.setTimestamp(43);
     QApplication::sendEvent(&tile, &press);
-    const auto nextTap = kobalt::takeOpeningPress();
-    require(nextTap.isValid() && !(nextTap < highlight), "a new tap inherited the old highlight");
-    kobalt::LibraryOpening recent;
-    require(!recent.press.isValid(), "a new opening has no inherited tap");
+    const auto nextTap = kobalt::takeOpeningTap();
+    require(nextTap.press.isValid() && !(nextTap.press < highlight),
+            "a new tap inherited the old highlight");
+    require(!nextTap.release.isValid(), "A new press clears the previous release");
     QApplication::sendEvent(&tile, &press);
-    recent.press = kobalt::takeOpeningPress();
-    require(recent.press.isValid() && !kobalt::takeOpeningPress().isValid(),
+    QEvent cancel(QEvent::TouchCancel);
+    QApplication::sendEvent(&tile, &cancel);
+    QApplication::sendEvent(&tile, &release);
+    const auto cancelled = kobalt::takeOpeningTap();
+    require(!cancelled.press.isValid() && !cancelled.release.isValid(),
+            "A release after cancellation cannot start a logo delay");
+    kobalt::LibraryOpening recent;
+    require(!recent.tap.press.isValid(), "a new opening has no inherited tap");
+    QApplication::sendEvent(&tile, &press);
+    QApplication::sendEvent(&tile, &release);
+    recent.tap = kobalt::takeOpeningTap();
+    require(recent.tap.press.isValid() && !kobalt::takeOpeningTap().press.isValid(),
             "a recent switch consumes the press before the save");
     kobalt::chooseReaderForOpening(identity, recent);
-    require(kobalt::readerChoice(&fields, false, &selected) && selected.press == recent.press,
+    require(kobalt::readerChoice(&fields, false, &selected)
+                    && selected.tap.press == recent.tap.press && recent.tap.release.isValid()
+                    && selected.tap.release == recent.tap.release,
             "a recent switch includes the previous book's save time");
+    recent.tap.press.invalidate();
+    kobalt::chooseReaderForOpening(identity, recent);
+    require(kobalt::readerChoice(&fields, false, &selected) && !selected.tap.press.isValid()
+                    && selected.tap.release == recent.tap.release,
+            "An expired highlight cannot reset the release deadline");
     kobalt::chooseReaderForOpening(identity, passage);
     require(kobalt::readerChoice(&fields, false, &selected) && selected.fromLibrary
                     && selected.passage == passage.passage

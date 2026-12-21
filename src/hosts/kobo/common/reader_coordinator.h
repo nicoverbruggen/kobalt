@@ -189,6 +189,7 @@ private:
         QByteArray expectedHash;
         QString identity, filePath, statePath;
         LibraryOpening libraryOpening;
+        bool retainedOpening = false;
         std::unique_ptr<OpeningDiagnostics> openingDiagnostics;
         QElapsedTimer openingTimer;
         QJsonObject openingTimings;
@@ -198,7 +199,7 @@ private:
         void openingStep(const char *name) const;
         void startProgress();
         int loadingDelay() const;
-        qint64 sinceOpeningPress() const;
+        qint64 sinceOpeningRelease() const;
         void showLateControls(const QJsonObject &preferences, bool slow);
         void updateOpening(kobalt::OpeningStage stage, int percent);
 
@@ -248,7 +249,7 @@ private:
     storage::RecordWriter recentWriter{ storage::RecordWriter::Delivery::All };
     QString recentTarget;
     RecentReader recentReader = RecentReader::Kobalt;
-    QElapsedTimer recentTap;
+    OpeningTap recentTap;
     QPointer<QObject> recentAction;
     HomeNavigation homeNavigation;
     void finishHomeNavigation();

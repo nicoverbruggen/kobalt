@@ -134,6 +134,21 @@ QRegion dragArea;
 KeyboardRefreshCache keyboardPixels;
 AnnotationRepair annotationRepair;
 
+// Only a complete, light logo frame is suitable for the direct waveform.
+// Keep Cancel interactions and the page underneath on their normal policies.
+static bool directOpeningLogo(QWindow *window, const QRegion &damage)
+{
+    if (!window || damage.rectCount() != 1
+        || damage.boundingRect() != QRect(QPoint(), window->size()))
+        return false;
+    auto *dialog = QApplication::activeModalWidget();
+    if (!dialog || dialog->windowHandle() != window
+        || !dialog->property("kobalt_opening_logo").toBool()
+        || dialog->property("kobalt_revealing_reader").isValid() || QApplication::mouseButtons())
+        return false;
+    return refreshBackend(dialog->parentWidget()) != RefreshBackend::Unknown;
+}
+
 bool readerOwnsScreen()
 {
     return qApp && QThread::currentThread() == qApp->thread()
@@ -293,6 +308,11 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
     if (deferBookRelease((!target || target == window) && offset.isNull() ? window : nullptr,
                          region, flags))
         return;
+    if (image.isEmpty() && (!target || target == window) && offset.isNull()
+        && directOpeningLogo(window, region)) {
+        deliver(region, { { region.boundingRect(), direct | partialMode } });
+        return;
+    }
     if (!readerOwnsScreen() || store->window() != readerHandle(readerWindow)
         || (target && target != store->window()) || !offset.isNull() || region.isEmpty()
         || !readerWindow->rect().contains(region.boundingRect())) {

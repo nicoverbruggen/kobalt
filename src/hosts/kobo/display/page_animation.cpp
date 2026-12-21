@@ -173,9 +173,14 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
     // make the body wait for those updates before its first band can begin.
     const int length = vertical_ ? update_.height() : update_.width();
     const int count = pageTurn::sweepBandCount(submitted.size());
+    // On mxcfb, NickelDissolve leaves the remainder at the right edge,
+    // even when that band is submitted first.
+    const auto edge = [&](int column) {
+        return imx_ && column < count ? (length / count) * column : length * column / count;
+    };
     for (int i = 0; i < count; ++i) {
         const int column = direction > 0 ? count - 1 - i : i;
-        const int start = length * column / count, end = length * (column + 1) / count;
+        const int start = edge(column), end = edge(column + 1);
         const QRect band = vertical_
                 ? QRect(update_.left(), update_.top() + start, update_.width(), end - start)
                 : QRect(update_.left() + start, update_.top(), end - start, update_.height());
@@ -203,8 +208,9 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
         if (imx_ && !last)
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
     }
-    if (!failed) {
-        // Submission wait does not mean the panel has finished its last band.
+    // Standard mxcfb turns leave completion to Nickel, as ordinary partial
+    // updates do. Waiting here blocks input while the last band settles.
+    if (!failed && (!imx_ || mode_ == SweepMode::Full)) {
         uint32_t completion[2] = { original[6], 0 };
         DiagnosticOperation operation("display-wait-complete");
         const int completed = next(fd, waitComplete, completion);

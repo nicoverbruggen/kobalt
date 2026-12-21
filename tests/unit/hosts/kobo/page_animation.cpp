@@ -217,6 +217,27 @@ int main(int argc, char **argv)
                         "Colour sweep did not complete all bands");
             }
     }
+    // On the Libra 2 the right edge gets the extra four pixels in both
+    // directions. Nickel keeps the last marker for any later wait.
+    for (int direction : { -1, 1 }) {
+        PageAnimation animation;
+        std::array<uint32_t, 18> update{ 0, 0, 1264, 1680, 6, 0, 456 };
+        calls.clear();
+        animation.arm(direction, QRect(0, 0, 1264, 1680), false, false, true, true);
+        require(animation.submit(submit, 1, PageAnimation::sendImx, update.data()) == 0
+                        && animation.result() == PageAnimationResult::Swept,
+                "Libra 2 sweep failed");
+        require(calls.size() == 12, "Standard mxcfb sweep should return after the last send");
+        for (size_t i = 0; i < calls.size(); ++i) {
+            const auto &call = calls[i];
+            const auto column = direction > 0 ? 11 - i : i;
+            require(call.request == PageAnimation::sendImx && call.data[1] == 105 * column
+                            && call.data[2] == (column == 11 ? 109u : 105u),
+                    "Wrong Libra 2 band boundaries");
+            require((call.data[6] == update[6]) == (i == 11),
+                    "Only the last submitted band should use Nickel's marker");
+        }
+    }
     // A full-mode turn must not change the following Standard sweep.
     for (bool imx : { false, true }) {
         PageAnimation animation;
@@ -230,6 +251,9 @@ int main(int argc, char **argv)
             require(animation.submit(submit, 1, request, update.data()) == 0
                             && animation.result() == PageAnimationResult::Swept,
                     "An eligible text turn did not sweep");
+            const bool wait = !imx || mode == SweepMode::Full;
+            require(calls.back().request == (wait ? PageAnimation::waitComplete : request),
+                    "Unexpected final wait for this driver and refresh strength");
             for (const auto &call : calls)
                 if (call.request == request)
                     require(call.data[5] == uint32_t(mode) && call.data[4] == update[4],
@@ -251,10 +275,13 @@ int main(int argc, char **argv)
                 require(calls.size() == 1 && calls[0].data == update,
                         "Rejected update did not pass through unchanged");
         }
-    for (int failure : { 1, 4, 11 }) {
+    for (int failure : { 1, 4, 10, 11 }) {
         PageAnimation animation;
         std::array<uint32_t, 18> update{ 0, 0, 1072, 1448, 6, 0, 123 };
-        animation.arm(1, QRect(0, 0, 1072, 1448), false, false, true, true);
+        // Only Strong sends an eleventh request to wait for completion.
+        const auto mode = failure == 11 ? SweepMode::Full : SweepMode::Partial;
+        update[5] = uint32_t(mode);
+        animation.arm(1, QRect(0, 0, 1072, 1448), false, false, true, true, mode);
         calls.clear();
         failAt = failure;
         require(animation.submit(submit, 1, PageAnimation::sendImx, update.data()) < 0,
@@ -262,7 +289,9 @@ int main(int argc, char **argv)
         require(animation.result() == PageAnimationResult::Fallback,
                 "Failed sweep did not request repair");
         require(calls[calls.size() - 2].request == PageAnimation::sendImx
-                        && calls[calls.size() - 2].data == update,
+                        && calls[calls.size() - 2].data == update
+                        && calls.back().request == PageAnimation::waitComplete
+                        && calls.back().data[0] == update[6],
                 "Failed sweep did not resubmit the exact original rectangle");
     }
 }

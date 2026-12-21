@@ -375,6 +375,8 @@ int main(int argc, char **argv)
                 submit();
                 require(flushes == 1 && updates.size() == (dark ? 1u : 10u),
                         "Qt5 i.MX must sweep only in light mode");
+                require(bool(policies.back() & (1U << 23)) == !dark,
+                        "Only Standard i.MX sweeps should skip Nickel's completion wait");
                 QRegion coverage;
                 for (const auto &update : updates) {
                     require(update[4] == (dark ? 10U : 6U) && update[5] == 0,
@@ -421,6 +423,8 @@ int main(int argc, char **argv)
                 submit();
                 require(flushes == 1 && updates.size() == 1,
                         "Excluded Qt5 update submitted animation bands");
+                require(!(policies.back() & (1U << 23)),
+                        "Excluded i.MX updates must keep their normal marker tracking");
                 if (excluded == 2)
                     require(policies.back() == ((dark ? 1U << 12 : 1U << 6) | (1U << 3)),
                             "Strong replaced a scheduled i.MX cleanup");

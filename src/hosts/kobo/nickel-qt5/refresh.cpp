@@ -159,7 +159,8 @@ bool readerOwnsScreen()
 // the same direct policy for both paints of the cover on 4.38 and 4.46.
 // Let the reader replace the highlight. Clearing it can block the UI thread.
 constexpr quint64 immediate = bit(128);
-constexpr quint64 homeCover = immediate | direct | bit(151);
+constexpr quint64 canCollide = bit(151);
+constexpr quint64 homeCover = immediate | direct | canCollide;
 
 struct OpeningFeedback
 {
@@ -556,16 +557,22 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
         if (direction && compatible && chosen.size() == 1
             && chosen[0].second == ordinaryPolicy(dark, wide)) {
             const auto mode = strong ? SweepMode::Full : SweepMode::Partial;
-            if (submitPageTransition(store, readerWindow, direction, dark, mode,
-                                     strong ? fullReading() : ordinaryPolicy(dark, wide),
-                                     repairPolicy(dark, wide),
-                                     [&](const QRegion &parts, quint64 policy) {
-                                         FlushFlags selected;
-                                         // Submit now so the animation hook runs before the sweep is cancelled.
-                                         for (const auto &part : parts.rects())
-                                             selected.append({ part, policy | bit(128) });
-                                         deliver(parts, selected);
-                                     }))
+            // KoboScreenNXP::blitV2 waits for tracked markers after SEND.
+            // Keep the immediate flush but let Standard text bands settle
+            // without blocking the next input. Pictures and repairs still wait.
+            const auto sweepFlags = backend == RefreshBackend::Imx && !strong ? canCollide : 0;
+            if (submitPageTransition(
+                        store, readerWindow, direction, dark, mode,
+                        strong ? fullReading() : ordinaryPolicy(dark, wide),
+                        repairPolicy(dark, wide),
+                        [&](const QRegion &parts, quint64 policy) {
+                            FlushFlags selected;
+                            // Submit now so the animation hook runs before the sweep is cancelled.
+                            for (const auto &part : parts.rects())
+                                selected.append({ part, policy | bit(128) });
+                            deliver(parts, selected);
+                        },
+                        sweepFlags))
                 return;
         }
         const bool fullScreenTurn = wide && pageTurn && compatible

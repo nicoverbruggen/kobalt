@@ -5,6 +5,7 @@
 #include "../common/sync_exclusion.h"
 #include "hosts/kobo/common/native_symbol.h"
 #include "support/qt_compat.h"
+#include "hosts/kobo/display/framebuffer_driver.h"
 #include "hooks.h"
 #include "periodic_sync.h"
 #include "hosts/kobo/common/native_tile_cover.h"
@@ -676,6 +677,12 @@ int initialize()
     if (!kobalt::nickel::excludeKobaltFolder(true))
         kobalt::diagnostic("sync-exclusion-failed", {}, kobalt::DiagnosticSeverity::Warning);
     kobalt::initializeNativeTileCoverProbe();
+    if (kobalt::colorKoboPanel(qgetenv("PRODUCT"), kobalt::framebufferDriver())) {
+        if (installSystemGrayscale())
+            environment().setSystemGrayscale = setSystemGrayscale;
+        else
+            kobalt::diagnostic("grayscale-unavailable", {}, kobalt::DiagnosticSeverity::Warning);
+    }
     auto *startup = new Startup(qApp);
     beginOpening = [startup](const void *volume, const void *context,
                              kobalt::LibraryOpening opening) {

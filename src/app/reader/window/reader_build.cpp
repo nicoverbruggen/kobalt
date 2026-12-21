@@ -1061,6 +1061,7 @@ static void preparePanels(PreparedControls &c, const KeyboardFactory &keyboard,
         inputs.downloadableDictionaries = downloadableDictionaries;
         inputs.animationSupport = c.animations;
         inputs.screenRefreshSupported = c.refreshSupported;
+        inputs.systemGrayscale = c.systemGrayscale;
         c.settings = new SettingsPanel(parent, inputs);
         c.settings->ensurePage(SettingsPage::Display);
         c.settings->ensurePage(SettingsPage::Zen);
@@ -1112,6 +1113,7 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
         if (controls->density != ui::density() || controls->scale != ui::textScale()
             || controls->iconScale != ui::detail::iconScale || controls->font != ui::interfaceFont()
             || controls->includeWords != annotationDatabaseEnabled()
+            || controls->systemGrayscale != bool(display.setSystemGrayscale)
             || controls->refreshSupported != refresh || old.phone != appearance.phone
             || old.sideButtons != appearance.sideButtons
             || old.systemRotation != appearance.systemRotation
@@ -1144,6 +1146,7 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
         controls->appearanceInputs = appearance;
         controls->animations = animations;
         controls->refreshSupported = refresh;
+        controls->systemGrayscale = bool(display.setSystemGrayscale);
         controls->root()->setObjectName("preparedReaderControls");
         platform::markReaderRoot(controls->root());
         ui::styleRoot(controls->root());
@@ -1779,6 +1782,7 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.downloadableDictionaries = services.integrations.downloadableDictionaries;
     settingsInputs.animationSupport = services.display.animationSupport();
     settingsInputs.screenRefreshSupported = bool(services.display.screenRefreshSupported);
+    settingsInputs.systemGrayscale = bool(services.display.setSystemGrayscale);
     settingsInputs.strongPageTurnRefreshSupported =
             bool(services.display.strongPageTurnRefreshSupported);
     settingsInputs.lightSupported = services.hardware.lightAvailable();
@@ -1900,7 +1904,8 @@ void Reader::buildSettings(QWidget *parent)
         };
         page.bind(this,
                   { settingsEdit.darkOption, settingsEdit.animationOption,
-                    settingsEdit.zenModeOption, settingsEdit.bionicOption },
+                    settingsEdit.zenModeOption, settingsEdit.bionicOption,
+                    settingsEdit.grayscaleOption },
                   std::move(actions));
     };
     settingsInputs.defaults.newBookTextRequested = [this] { textPresets->openNewBookText(); };

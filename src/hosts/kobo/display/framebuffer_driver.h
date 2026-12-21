@@ -16,6 +16,13 @@ inline bool mtkFramebuffer(const QByteArray &driver)
     return driver == "hwtcon";
 }
 
+inline bool colorKoboPanel(const QByteArray &product, const QByteArray &driver)
+{
+    return mtkFramebuffer(driver)
+            && (product == "spaColour" || product == "spaKoboColour" || product == "monza"
+                || product == "monzaKobo");
+}
+
 inline bool imxFramebuffer(const QByteArray &driver)
 {
     return driver.startsWith("mxc_epdc");

@@ -37,6 +37,14 @@ The shared reader decides when to request a screen cleanup and supplies refresh 
 - Any requested screen cleanup restarts the count and logs a `full-flash` event with its reason. A cleanup on a page turn replaces its animation.
 - System > Nitpicks > Page turn refresh strength appears on MediaTek Kobo devices where the display hook is available. Standard is the default. Strong uses one whole-screen update in full mode with the normal reading waveform on eligible turns, like the stock reader. This takes the place of the sweep. The selected cleanup frequency still applies.
 
+## Grayscale on Kobo
+
+Grayscale applies to Nickel and Kobalt, including Home, My Books, covers, menus and reading pages. Kobalt loads the saved choice when it checks the profile at startup and after USB access. Switching modes asks visible windows to repaint. Kobalt leaves the book, cover files, cached images and saved highlight colors unchanged.
+
+On a supported MediaTek color Kobo, the Qt Widgets adapter tracks each window's painted region from `QBackingStore::beginPaint` until just before `endPaint`. It converts the RGB channels of those pixels in the raster backing store and preserves alpha. It skips shared images, active painters, unfamiliar formats and scaled stores. Screens drawn outside Qt Widgets, including the boot screen, are outside its scope.
+
+Kobalt keeps the existing refresh requests. On [firmware 4 and 6.1.286258](../nickel-views.md#compositing), the MediaTek backend can use the RGB values to choose a grayscale waveform for automatic updates. The setting does not force a faster waveform. Physical refresh speed and ghosting need device checks.
+
 ## Targeted updates
 
 - An already visible layout progress bar repaints only the strip where its fill changes, in either direction.

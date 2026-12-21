@@ -18,7 +18,7 @@ class DisplayPage
 public:
     struct Checks
     {
-        SettingsCheck &dark, &animations, &zen, &bold;
+        SettingsCheck &dark, &animations, &zen, &bold, &grayscale;
     };
 
     struct Actions
@@ -27,7 +27,8 @@ public:
         std::function<void(bool)> darkChanged, boldChanged;
     };
 
-    void build(QWidget *content, PageAnimationSupport animations, bool screenRefreshSupported);
+    void build(QWidget *content, PageAnimationSupport animations, bool screenRefreshSupported,
+               bool systemGrayscale);
     void setAnimationSupport(PageAnimationSupport support);
     // The checks belong to the reader. Detach before replacing the controls
     // or destroying the reader, keeping the values for the next binding.
@@ -47,7 +48,7 @@ public:
 private:
     std::unique_ptr<ModeOptions> modes;
     QCheckBox *zenModeOption = nullptr, *darkOption = nullptr, *bionicOption = nullptr;
-    ui::DescribedOption *animationOption = nullptr;
+    ui::DescribedOption *animationOption = nullptr, *grayscaleOption = nullptr;
     ui::CaptionButton *textSizeButton = nullptr, *columnsButton = nullptr, *refreshButton = nullptr;
     QVector<QMetaObject::Connection> connections;
     QVector<SettingsCheck *> boundChecks;

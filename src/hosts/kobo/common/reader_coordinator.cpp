@@ -222,6 +222,7 @@ void ReaderCoordinator::sampleBattery(NativeBatteryStatus status, bool fresh)
 ReaderHostServices ReaderCoordinator::servicesForReader() const
 {
     auto services = readerHostServices();
+    services.display.setSystemGrayscale = environment_.setSystemGrayscale;
 #ifdef KOBALT_PACKAGE_READER
     services.integrations.otaTrial = update::hasTrialApi();
 #endif
@@ -1099,7 +1100,8 @@ void ReaderCoordinator::prepareReaderControls()
     auto preferences = storage::readPreferencesOnly(environment_.paths.preferences()).object;
     appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
-    const auto services = readerHostServices();
+    auto services = readerHostServices();
+    services.display.setSystemGrayscale = environment_.setSystemGrayscale;
     if (!preparedSession && !run.session && !preload.session) {
         preparedSession = takePreparedSession();
         preparedSession->prepareFonts();

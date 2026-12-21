@@ -23,7 +23,7 @@ void DisplayPage::setAnimationSupport(PageAnimationSupport support)
 }
 
 void DisplayPage::build(QWidget *displayPage, PageAnimationSupport animationSupport,
-                        bool screenRefreshSupported)
+                        bool screenRefreshSupported, bool systemGrayscale)
 {
     displayPage->setObjectName("settingsDisplayOptions");
     auto *generalOptions = new QVBoxLayout(displayPage);
@@ -77,6 +77,13 @@ void DisplayPage::build(QWidget *displayPage, PageAnimationSupport animationSupp
         refreshButton->setIconVisible(true);
         ui::buttonIcon(refreshButton, ui::ControlIcon::Refresh);
     }
+    if (systemGrayscale) {
+        grayscaleOption = settingsOption(displayPage, "settingsSystemGrayscale",
+                                         strings::get("settings.system_grayscale"),
+                                         strings::get("settings.system_grayscale_description"));
+        grayscaleOption->setLeadingIcon(ui::ControlIcon::Image);
+        generalOptions->addWidget(grayscaleOption);
+    }
     generalOptions->addWidget(animationOption);
     generalOptions->addStretch(1);
 }
@@ -89,6 +96,10 @@ void DisplayPage::bind(QObject *context, Checks checks, Actions actions)
     checks.zen.bind(modes->shown(zenModeOption));
     checks.bold.bind(modes->shown(bionicOption));
     boundChecks = { &checks.dark, &checks.animations, &checks.zen, &checks.bold };
+    if (grayscaleOption) {
+        checks.grayscale.bind(grayscaleOption);
+        boundChecks.append(&checks.grayscale);
+    }
     modes->switched = [this, checks] {
         for (auto *check : { &checks.zen, &checks.dark, &checks.bold }) {
             auto *shown = modes->shown(check->widget);

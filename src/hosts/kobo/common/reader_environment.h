@@ -12,6 +12,7 @@
 #include "assets/system_fonts.h"
 #include "diagnostics.h"
 #include "last_boot.h"
+#include "settings/preferences.h"
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
 #include "support/diagnostics.h"
@@ -122,6 +123,7 @@ struct ReaderEnvironment
 
     AssetBundle assets;
     std::function<void()> assetsChanged;
+    std::function<void(bool)> setSystemGrayscale;
 
     bool verificationForStorage(quint64 permit) const
     {
@@ -251,9 +253,15 @@ struct ReaderEnvironment
                     const bool valid = current() && assets.verify(current);
 #endif
                     auto fonts = valid ? ui::readOpeningFonts(assets, current) : ui::OpeningFonts{};
+                    // Home can be the first screen after boot or USB. Read the
+                    // preference under the same storage permit as the assets.
+                    const bool grayscale = valid && setSystemGrayscale && current()
+                            && storage::readPreferencesOnly(paths.preferences())
+                                       .object.value(appearance::systemGrayscaleKey)
+                                       .toBool();
                     qt::invoke(
                             qApp,
-                            [this, guard, generation, reason, valid, fonts, finished,
+                            [this, guard, generation, reason, valid, fonts, finished, grayscale,
 #ifdef KOBALT_PACKAGE_READER
                              restartRequired,
 #endif
@@ -280,6 +288,8 @@ struct ReaderEnvironment
                                 if (restartRequired)
                                     NativeLifecycle::restartForPackageUpdate();
 #endif
+                                if (guard && setSystemGrayscale)
+                                    setSystemGrayscale(grayscale);
                                 ui::setPreparedOpeningFonts(assets, fonts);
                                 preparingOpeningFonts = false;
                                 finishHomeFontWait(bool(fonts));

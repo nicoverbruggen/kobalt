@@ -1,5 +1,6 @@
 #include <QKeyEvent>
 #include "reading/remaining_time.h"
+#include "settings/preferences.h"
 #include "render/page_content.h"
 #include "reading/rendering_mode.h"
 #include "model/sleep_settings.h"
@@ -715,6 +716,9 @@ void Reader::applySettings()
             return;
         // A saving transition waits for this acknowledgement before its final
         // book checkpoint. A USB handoff that discards writes drops this callback.
+        if (saved && services.display.setSystemGrayscale)
+            services.display.setSystemGrayscale(
+                    applied.value(appearance::systemGrayscaleKey).toBool());
         if (saved && hideBook != book->hideBookOnSleepScreen()) {
             book->setHideBookOnSleepScreen(hideBook);
             if (services.lifecycle.sleepPrivacyChanged)

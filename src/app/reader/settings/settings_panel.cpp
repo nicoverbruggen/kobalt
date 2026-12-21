@@ -465,7 +465,8 @@ void SettingsPanel::ensurePage(SettingsPage page)
     QWidget *content = placeholder;
     switch (page) {
     case SettingsPage::Display:
-        displayPage.build(content, inputs.animationSupport, inputs.screenRefreshSupported);
+        displayPage.build(content, inputs.animationSupport, inputs.screenRefreshSupported,
+                          inputs.systemGrayscale);
         break;
     case SettingsPage::Controls:
         controlsPage.build(content, inputs.lightSupported, inputs.screenBrightness,

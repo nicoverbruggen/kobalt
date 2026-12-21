@@ -27,6 +27,7 @@
 #include <QScreen>
 #include <QScopeGuard>
 #include <QSemaphore>
+#include <QThread>
 #include <atomic>
 #include <array>
 #include <algorithm>
@@ -201,6 +202,37 @@ private slots:
         home.show();
         QVERIFY(screen.activity() == State::Home);
         QCOMPARE(changes, 5);
+    }
+
+    // Home gets the saved mode before a book opens. A stale USB result
+    // must not change the mode after a newer profile has arrived.
+    void systemGrayscaleFollowsCurrentProfile()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(!kobalt::test::copyOpeningFontFixture(QStringLiteral(KOBALT_TEST_ASSET_ROOT),
+                                                      root.path())
+                         .isEmpty());
+        QList<bool> changes;
+        kobalt::nickel::ReaderEnvironment environment(root.path());
+        environment.paths.directory = root.path();
+        environment.setSystemGrayscale = [&](bool on) {
+            QCOMPARE(QThread::currentThread(), qApp->thread());
+            changes.append(on);
+        };
+        const auto settings = environment.paths.preferences();
+        QVERIFY(kobalt::storage::writeJson(settings,
+                                           { { "schema", 1 }, { "system_grayscale", true } }));
+        environment.verifyAssets(this, "boot");
+        QTRY_COMPARE(changes, QList<bool>{ true });
+        environment.verifyAssets(this, "usb");
+        QSemaphore done;
+        kobalt::qt::invoke(kobalt::engineWorker(), [&] { done.release(); }, Qt::QueuedConnection);
+        done.acquire();
+        QVERIFY(kobalt::storage::writeJson(settings,
+                                           { { "schema", 1 }, { "system_grayscale", "true" } }));
+        environment.verifyAssets(this, "usb");
+        QTRY_COMPARE(changes, QList<bool>({ true, false }));
     }
 
     void openingFontsDeliverOnlyToCurrentRequest()

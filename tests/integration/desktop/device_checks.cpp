@@ -11,9 +11,10 @@ void checkPageAnimationCompatibility(int preset, bool dark)
     for (const auto support : { PageAnimationSupport::Supported, PageAnimationSupport::Uncertain,
                                 PageAnimationSupport::Unavailable }) {
         bool refreshAvailable = true;
+        QList<bool> grayscale;
         Fixture fixture(
                 dark, false, false, false, false, false,
-                [support, &refreshAvailable](ReaderHostServices &services) {
+                [support, &refreshAvailable, &grayscale](ReaderHostServices &services) {
                     services.display.softwarePageAnimations = false;
                     // Kobo installs the hook on first window registration.
                     services.display.animationSupport = [support] {
@@ -21,6 +22,9 @@ void checkPageAnimationCompatibility(int preset, bool dark)
                                                                : PageAnimationSupport::Unavailable;
                     };
                     if (support == PageAnimationSupport::Supported) {
+                        services.display.setSystemGrayscale = [&grayscale](bool on) {
+                            grayscale.append(on);
+                        };
                         const auto available = [&refreshAvailable] { return refreshAvailable; };
                         services.display.screenRefreshSupported = available;
                         services.display.strongPageTurnRefreshSupported = available;
@@ -73,6 +77,20 @@ void checkPageAnimationCompatibility(int preset, bool dark)
                                                                       : "unsupported";
         QVERIFY(capture(fixture,
                         screenshotVariant(preset, dark) + "-settings-animations-" + state));
+        auto *gray = dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsSystemGrayscale"));
+        QCOMPARE(bool(gray), support == PageAnimationSupport::Supported);
+        if (gray) {
+            QVERIFY(!gray->isChecked());
+            QCOMPARE(gray->font(), option->font());
+            QCOMPARE(gray->presentation().labelPixels, option->presentation().labelPixels);
+            QCOMPARE(gray->presentation().descriptionPixels,
+                     option->presentation().descriptionPixels);
+            QCOMPARE(gray->presentation().horizontalInset, option->presentation().horizontalInset);
+            QTRY_VERIFY(fixture.reveal(gray));
+            QVERIFY(gray->height() >= gray->heightForWidth(gray->width()));
+            QVERIFY(fixture.press("settingsSystemGrayscale"));
+            QVERIFY(gray->isChecked() && grayscale.isEmpty());
+        }
         QVERIFY(!fixture.widget("settingsPageTurnRefreshStrength"));
         auto *frequency =
                 dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsScreenRefresh"));
@@ -115,6 +133,8 @@ void checkPageAnimationCompatibility(int preset, bool dark)
             QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
             if (strength) {
                 const auto settings = fixture.paths.preferences();
+                QTRY_COMPARE(grayscale, QList<bool>{ true });
+                QVERIFY(storage::readJson(settings).value("system_grayscale").toBool());
                 QTRY_COMPARE(storage::readPreferences(settings)
                                      .object.value("page_turn_refresh_strength")
                                      .toString(),
@@ -133,6 +153,9 @@ void checkPageAnimationCompatibility(int preset, bool dark)
             QTRY_VERIFY(fixture.visible("settingsPageAnimations"));
             QVERIFY(option->isChecked());
             if (strength) {
+                QVERIFY(gray->isChecked());
+                QTRY_VERIFY(fixture.reveal(gray));
+                QVERIFY(fixture.press("settingsSystemGrayscale"));
                 refreshAvailable = false;
                 QVERIFY(fixture.press("settingsClose"));
                 QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
@@ -141,6 +164,11 @@ void checkPageAnimationCompatibility(int preset, bool dark)
                 if (!fixture.visible("settingsPageAnimations"))
                     QVERIFY(fixture.press("settingsDisplay"));
                 QTRY_VERIFY(frequency->isHidden() && strength->isHidden());
+                QCOMPARE(grayscale, QList<bool>({ true, false }));
+                QVERIFY(!gray->isChecked());
+                QVERIFY(!storage::readJson(fixture.paths.preferences())
+                                 .value("system_grayscale")
+                                 .toBool());
             }
         } else {
             option->click();

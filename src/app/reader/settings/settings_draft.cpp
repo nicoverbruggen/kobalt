@@ -74,6 +74,7 @@ void SettingsDraft::load(SettingsPanel &panel, const QJsonObject &preferences,
     landscapeColumns = preferences.value("two_columns_landscape").toBool(false);
     chapterSpread = preferences.value("chapter_starts_spread").toBool(false);
     columnSpacing = preferences.value("column_spacing_percent").toInt(defaultColumnSpacingPercent);
+    grayscaleOption.set(preferences.value(appearance::systemGrayscaleKey).toBool());
     animationOption.set(display.softwarePageAnimations
                                 ? pageTurn::selected(preferences) == pageTurn::Style::Sweep
                                 : preferences.value("page_animations").toBool(false));
@@ -103,6 +104,7 @@ void SettingsDraft::restoreDefaults(SettingsPanel &panel, bool canTurnOffWifi)
         fallbackFaces[key] = QString();
     darkOption.set(false);
     animationOption.set(false);
+    grayscaleOption.set(false);
     bionicOption.set(false);
     panel.stylingPage.restoreDefaults();
     screenRefreshMode = kobalt::ScreenRefresh::Smart;
@@ -168,6 +170,8 @@ QJsonObject SettingsDraft::preferencesForSave(const SettingsPanel &panel,
     next["two_columns_landscape"] = landscapeColumns;
     next["chapter_starts_spread"] = chapterSpread;
     next["column_spacing_percent"] = columnSpacing;
+    if (display.setSystemGrayscale)
+        next[appearance::systemGrayscaleKey] = grayscaleOption.checked();
     if (display.softwarePageAnimations)
         next[pageTurn::preferenceKey] = pageTurn::value(
                 animationOption.checked() ? pageTurn::Style::Sweep : pageTurn::Style::Off);

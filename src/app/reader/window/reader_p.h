@@ -180,6 +180,7 @@ struct PreparedControls : PreparedWidgets
     AppearancePanelInputs appearanceInputs;
     PageAnimationSupport animations = PageAnimationSupport::Unavailable;
     bool refreshSupported = false;
+    bool systemGrayscale = false;
 };
 
 // Values tied to one opening. Reset them together before another book can bind.

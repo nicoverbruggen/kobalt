@@ -573,12 +573,13 @@ static void checkDisplayBinding(bool prepared)
 {
     using reader::SettingsPage;
     QWidget host;
-    reader::SettingsCheck dark, animations, zen, bold;
+    reader::SettingsCheck dark, animations, zen, bold, grayscale;
     dark.set(true);
     animations.set(true);
     reader::SettingsPanelInputs inputs;
     inputs.animationSupport = PageAnimationSupport::Supported;
     inputs.screenRefreshSupported = true;
+    inputs.systemGrayscale = prepared;
     reader::SettingsPanel panel(&host, inputs);
     const int narrow = ui::metrics::settings::modeCellsWidth;
     if (prepared) {
@@ -598,7 +599,7 @@ static void checkDisplayBinding(bool prepared)
         actions.columnsRequested = [&] { ++columns; };
         actions.darkChanged = [&](bool on) { darkChanges.append(on); };
         actions.boldChanged = [&](bool on) { boldChanges.append(on); };
-        page.bind(&host, { dark, animations, zen, bold }, std::move(actions));
+        page.bind(&host, { dark, animations, zen, bold, grayscale }, std::move(actions));
     };
     panel.bindReader(inputs, {});
     QCOMPARE(bindings, prepared ? 1 : 0);
@@ -607,6 +608,13 @@ static void checkDisplayBinding(bool prepared)
     QCOMPARE(bindings, 1);
     auto *animation = panel.findChild<QCheckBox *>("settingsPageAnimations");
     QVERIFY(animation && animation->isEnabled() && animation->isChecked());
+    auto *gray = panel.findChild<QCheckBox *>("settingsSystemGrayscale");
+    QCOMPARE(bool(gray), prepared);
+    if (gray) {
+        QVERIFY(!gray->isChecked());
+        gray->click();
+        QVERIFY(grayscale.checked());
+    }
     animation->click();
     QVERIFY(!animations.checked());
     for (const char *name :

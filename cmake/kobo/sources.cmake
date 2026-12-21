@@ -89,6 +89,7 @@ set(kobo_progress_test_sources "${kobo_pewter}/progress.cpp")
 # The progress test uses the device build's view of the adapter headers.
 set(kobo_progress_test_definitions KOBALT_READER_HARDWARE)
 set(kobo_keyboard_test_sources "${kobo_pewter}/keyboard.cpp")
+set(kobo_grayscale_test_sources "${kobo_pewter}/system_grayscale.cpp")
 set(kobo_native_ui_test_sources "${kobo_pewter}/native_ui.cpp")
 set(kobo_tile_cover_test_sources "${kobo_pewter}/tile_cover.cpp")
 set(kobo_event_history_test_sources "${kobo_pewter}/event_history.cpp")
@@ -108,7 +109,7 @@ endif()
 set(kobo_test_sources ${kobo_wifi_idle_test_sources} ${kobo_progress_test_sources} ${kobo_keyboard_test_sources}
     ${kobo_native_ui_test_sources} ${kobo_tile_cover_test_sources} ${kobo_event_history_test_sources}
     ${kobo_radios_test_sources} ${kobo_library_tab_test_sources} ${kobo_nickel_page_test_sources}
-    ${kobo_settings_screen_test_sources}
+    ${kobo_settings_screen_test_sources} ${kobo_grayscale_test_sources}
     ${kobo_custom_pins_test_sources} ${kobo_save_wait_test_sources})
 # The Qt5 refresh test fakes the display driver call itself. It compiles its
 # own copy of two adapter sources and does not use pewter's Nickel.

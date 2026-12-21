@@ -105,6 +105,8 @@ struct ReaderDisplay
     // Missing capability means monochrome; independent of theme and animation preferences.
     std::function<bool()> colorDisplay;
     bool colorSchemes = false;
+    // Optional host capability. Covers the native interface as well as the reader.
+    std::function<void(bool)> setSystemGrayscale;
     // Optional desktop query. Device previews retain simulated status chrome.
     std::function<bool()> devicePreview;
     bool systemRotation = false;

@@ -26,6 +26,7 @@ Kobo and Android store the selected update channel in `update_channel`. Values a
 | `ui_icon_style` | `plain`, `tiles`, `rings`, `soft_disc`, `keyline`, `inset_badge` | `plain` | The older `pastel` style selects tiles. |
 | `ui_icon_color` | `default`, `monochrome`, `color`, `nickel_red`, `nickel_blue` | `monochrome` | A missing color uses a previous combined color selection when present. Old colored icons, tiles and rings use Color Variety. |
 | `ui_palette` | `grayscale`, `blue`, `sage`, `sepia` | `grayscale` | Applies where the host offers color themes. |
+| `system_grayscale` | Boolean | `false` | Show Kobalt and Nickel in grayscale on supported color Kobo readers. Other devices preserve the value. |
 | `dark_mode` | Boolean | `false` | Dark theme for the reader and its pages. |
 | `ui_font_face` | font name | theme font | Sans-serif interface typeface, used by the Custom theme. This is the primary font override that `ui_theme` checks. At most 512 characters, as for every font key. |
 | `ui_mono_font_face` | font name | theme font | Monospace interface typeface. |

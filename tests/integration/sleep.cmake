@@ -15,10 +15,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_tests_properties(platform.screensaver-loader PROPERTIES LABELS "platform" TIMEOUT 30)
 endif()
 add_library(kobalt-screensaver-fixture SHARED "${KOBALT_ROOT}/tests/support/screensaver_fixture.cpp")
+add_library(kobalt-sleep-only-fixture SHARED "${KOBALT_ROOT}/tests/support/sleep_only_fixture.cpp")
+add_library(kobalt-power-forwarder SHARED "${KOBALT_ROOT}/tests/support/power_forwarder.cpp")
+target_include_directories(kobalt-power-forwarder PRIVATE "${KOBALT_ROOT}")
+target_include_directories(kobalt-sleep-only-fixture PRIVATE "${KOBALT_ROOT}")
 target_include_directories(kobalt-screensaver-fixture PRIVATE "${KOBALT_ROOT}")
 target_compile_definitions(kobalt-shutdown-tests PRIVATE
+    KOBALT_POWER_FORWARDER="$<TARGET_FILE:kobalt-power-forwarder>"
+    KOBALT_SLEEP_ONLY_FIXTURE="$<TARGET_FILE:kobalt-sleep-only-fixture>"
     KOBALT_SCREENSAVER_FIXTURE="$<TARGET_FILE:kobalt-screensaver-fixture>" KOBALT_TEST_ASSET_ROOT="${KOBALT_ASSETS}")
-add_dependencies(kobalt-shutdown-tests kobalt-screensaver-fixture)
+add_dependencies(kobalt-shutdown-tests kobalt-screensaver-fixture kobalt-sleep-only-fixture kobalt-power-forwarder)
 set_target_properties(kobalt-shutdown-tests PROPERTIES ENABLE_EXPORTS ON)
 target_compile_definitions(kobalt-shutdown-tests PRIVATE KOBALT_CONFIG_DIR="." KOBALT_SYSTEM_FONT_DIRECTORY="")
 target_include_directories(kobalt-shutdown-tests PRIVATE "${KOBALT_ROOT}/tests")
@@ -31,6 +37,13 @@ add_test(NAME platform.shutdown COMMAND "${CMAKE_COMMAND}"
     -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
 set_tests_properties(platform.shutdown PROPERTIES ENVIRONMENT "${headless_environment}"
     LABELS "platform;integration" TIMEOUT 125)
+add_test(NAME platform.shutdown-sleep-only COMMAND "${CMAKE_COMMAND}"
+    "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-shutdown-tests>"
+    "-DTEST_ARGUMENTS=screensaverChain" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
+    -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
+set_tests_properties(platform.shutdown-sleep-only PROPERTIES
+    ENVIRONMENT "${headless_environment};KOBALT_TEST_SLEEP_ONLY=1"
+    LABELS "platform;integration" TIMEOUT 35)
 add_executable(kobalt-sleep-persistence-tests "${KOBALT_ROOT}/tests/integration/sleep/sleep_persistence.cpp"
     "${source}/storage/sleep_snapshot.cpp"
     "${source}/support/main_thread.cpp"

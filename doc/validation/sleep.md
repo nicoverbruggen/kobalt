@@ -18,12 +18,13 @@ These checks cover sleep screens and snapshots, sleep and wake, session timeouts
 | --- | --- |
 | `platform.native-lifecycle` | The Kobo lifecycle adapter: standby refused while a book opens, the sleep-view handoff and its fallback, PIN rotation, USB entry and power-off |
 | `platform.shutdown` | Power-off, battery-low power-off and reboot, and the Nickel Screensaver fixture |
+| `platform.shutdown-sleep-only` | Nickel Screensaver with the older sleep hooks and no power-off function |
 | `platform.kobo-power-screen` | The native power and sleep views and their database reads |
 | `platform.sleep-persistence` | The sleep-image writer and native-cover references |
 | `platform.usb-removal` | Detecting that Kobalt was removed over USB, once per USB session |
 | `desktop.deviceEmulation` | Sleep and power-off designs, wake, simulated unlock, and return to the Library through the desktop preview toolbar |
 
-`platform.shutdown` loads `tests/support/screensaver_fixture.cpp` as a shared library with Nickel Screensaver's old call-through behavior and NickelHook descriptor. The fixture does not contain Screensaver's image composition or real Nickel firmware.
+The shutdown checks load `tests/support/screensaver_fixture.cpp` and `tests/support/sleep_only_fixture.cpp` in separate processes. Both identify themselves as Nickel Screensaver. A third fixture, `tests/support/power_forwarder.cpp`, represents an unrelated mod that forwards power-off to the previous callback. The checks cover cooperating hooks and reject a cycle. These fixtures do not include Screensaver's image composition or real Nickel firmware.
 
 `platform.sleep-persistence` does not measure Kobo storage. The opt-in device benchmark is described in [Sleep persistence benchmark](../release-evaluation.md#sleep-persistence-benchmark).
 

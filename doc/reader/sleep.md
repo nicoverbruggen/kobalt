@@ -13,9 +13,10 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - Kobalt leaves the PIN prompt in Nickel's control. `sleep-start` records whether the signal, hook or queued check started sleep. `sleep-view-handoff` records when Kobalt hands off its reader, and `sleep-view-unavailable` records a check that could not hand off.
   - These events describe the application transition. They do not prove that the hardware entered suspend.
 
-- For Nickel Screensaver 1.3.1, Kobalt checks the power-off callback chain before opening its reader.
-  - If Screensaver has replaced Kobalt's hook, Kobalt reconnects its save gate through Screensaver's call-through pointer. Both load orders retain Screensaver's image preparation and block new Kobalt saves before Nickel powers off. This also applies to battery-low software shutdown.
-  - An unrecognized callback chain leaves Kobalt unavailable for that startup attempt and records `screensaver-power-hook` with `ready=false`. Kobalt does not rename libraries or reinstall another mod.
+- Kobalt checks the power-off callback chain before opening its reader with Nickel Screensaver.
+  - Versions 1.0 through 1.2.1 hook only sleep functions. Kobalt leaves those hooks in place and checks that its power-off callback still reaches Nickel.
+  - Versions 1.3.0 and 1.3.1 also hook power-off. If Screensaver has replaced Kobalt's hook, Kobalt reconnects its save gate through Screensaver's call-through pointer. Both load orders retain Screensaver's image preparation and block new Kobalt saves before Nickel powers off. This also applies to battery-low software shutdown.
+  - Other NickelHook mods can forward power-off calls between Kobalt, Screensaver and Nickel. Kobalt checks their declared callbacks without changing them. If a callback loops or Kobalt cannot verify the path to Nickel, the reader stays unavailable for that startup attempt and records `screensaver-power-hook` with `ready=false`.
 
 - Select **Stock** when Nickel Screensaver should supply the image.
   - The Kobalt options display their own image above Nickel's sleep view. Nickel Screensaver 1.3.1 recognizes only Nickel's built-in reader for its reading-page overlay. Kobalt can use the same PNG files directly in its own overlay mode.

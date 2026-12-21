@@ -2,6 +2,7 @@
 #include "native_lifecycle.h"
 #include "support/diagnostics.h"
 #include "cmake/kobo/toolchains/nickelhook-qt6/NickelHook.h"
+#include <algorithm>
 #include <cstring>
 #include <dlfcn.h>
 #include <string>
@@ -21,12 +22,113 @@ constexpr auto replacement = "hook_N3PowerWorkflowManager_powerOff";
 
 struct Inspection
 {
-    int found = 0;
-    bool ready = true;
+    bool ready;
+    const char *reason;
     void **reconnect = nullptr;
 };
 
-void inspect(const char *path, const void *base, Inspection &result)
+bool matches(const nh_hook &entry, const char *target, const char *name = nullptr)
+{
+    return entry.sym && !std::strcmp(entry.sym, target) && entry.sym_new
+            && (!name || !std::strcmp(entry.sym_new, name)) && entry.lib
+            && (!std::strcmp(entry.lib, "libnickel.so.1.0.0")
+                || !std::strcmp(entry.lib, "/usr/local/Kobo/libnickel.so.1.0.0"))
+            && entry.out;
+}
+
+// Follow only the declared call-through of the mod that owns this exact callback.
+// Never change an unrelated mod's pointer or invoke its code to test it.
+void *forwardTarget(void *callback)
+{
+    Dl_info owner{};
+    if (!dladdr(callback, &owner) || !owner.dli_fname)
+        return nullptr;
+    auto *handle = dlopen(owner.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
+    if (!handle)
+        return nullptr;
+    auto *mod = static_cast<nh *>(dlsym(handle, "NickelHook"));
+    Dl_info descriptor{};
+    void *next = nullptr;
+    if (mod && dladdr(mod, &descriptor) && descriptor.dli_fbase == owner.dli_fbase) {
+        for (auto *entry = mod->hook; entry && entry->sym; ++entry) {
+            if (!matches(*entry, symbol) || dlsym(handle, entry->sym_new) != callback)
+                continue;
+            next = *entry->out;
+            break;
+        }
+    }
+    dlclose(handle);
+    return next;
+}
+
+void *chainEnd(void *next, void *stock, void *hook)
+{
+    std::vector<void *> visited;
+    while (next && next != stock && next != hook
+           && next != reinterpret_cast<void *>(kobalt_power_off)) {
+        if (std::find(visited.begin(), visited.end(), next) != visited.end())
+            return nullptr;
+        visited.push_back(next);
+        next = forwardTarget(next);
+    }
+    return next;
+}
+
+// Versions 1.0 and 1.1 declare only handleSleep. Version 1.2 adds showSleepView.
+// Match the entire table so a broken power-off hook cannot pass as an old build.
+bool sleepOnly(const nh_hook *entry)
+{
+    if (matches(*entry, "_ZN22N3PowerWorkflowManager13showSleepViewEv", "ns_show_sleep_view"))
+        ++entry;
+    return matches(*entry, "_ZN22N3PowerWorkflowManager11handleSleepEv", "ns_handle_sleep")
+            && !entry[1].sym;
+}
+
+Inspection checkChain(void *handle, const void *base, const nh_hook *hooks)
+{
+    if (!hooks)
+        return { false, "missing-table" };
+    auto *stock = dlsym(RTLD_DEFAULT, symbol);
+    if (!stock)
+        return { false, "missing-stock" };
+    auto *hook = dlsym(handle, replacement);
+    auto *next = chainEnd(reinterpret_cast<void *>(nativePowerOff), stock, hook);
+    if (!hook) {
+        if (!sleepOnly(hooks))
+            return { false, "missing-replacement" };
+        if (next != stock)
+            return { false, "unknown-chain" };
+        return { true, "sleep-only" };
+    }
+
+    Dl_info owner{};
+    if (!dladdr(hook, &owner) || owner.dli_fbase != base)
+        return { false, "foreign-replacement" };
+    const nh_hook *power = nullptr;
+    for (auto *entry = hooks; entry->sym; ++entry) {
+        if (std::strcmp(entry->sym, symbol))
+            continue;
+        if (power || !matches(*entry, symbol, replacement))
+            return { false, "invalid-descriptor" };
+        power = entry;
+    }
+    if (!power)
+        return { false, "missing-descriptor" };
+
+    // Loaded last, Kobalt already wraps Screensaver. In the other order,
+    // reconnect the save gate only through a known call-through pointer.
+    auto *ours = reinterpret_cast<void *>(kobalt_power_off);
+    auto *afterScreensaver = chainEnd(*power->out, stock, hook);
+    if (next == hook && afterScreensaver == stock)
+        return { true, "wrapped" };
+    if (next == stock && afterScreensaver == ours)
+        return { true, "chained" };
+    if (next == stock && *power->out == stock)
+        return { true, "chained", power->out };
+    return { false, "unknown-chain" };
+}
+
+void inspect(const char *path, const void *base, Inspection &result, int &found)
 {
     if (!path || !*path)
         return;
@@ -41,44 +143,21 @@ void inspect(const char *path, const void *base, Inspection &result)
         dlclose(handle);
         return;
     }
-    ++result.found;
-    bool ready = false;
-    auto *stock = dlsym(RTLD_DEFAULT, symbol);
-    auto *hook = dlsym(handle, replacement);
-    auto *ours = reinterpret_cast<void *>(kobalt_power_off);
-    auto *next = reinterpret_cast<void *>(nativePowerOff);
-    Dl_info hookOwner{};
-    if (stock && hook && dladdr(hook, &hookOwner) && hookOwner.dli_fbase == base && mod->hook) {
-        for (auto *entry = mod->hook; entry->sym; ++entry) {
-            if (std::strcmp(entry->sym, symbol) || !entry->sym_new
-                || std::strcmp(entry->sym_new, replacement) || !entry->lib
-                || std::strcmp(entry->lib, "libnickel.so.1.0.0") || !entry->out)
-                continue;
-            // Kobalt loaded last: its own hook already wraps Screensaver.
-            // Screensaver loaded last: its older NickelHook discarded ours.
-            // Insert our save gate into its call-through, leaving its image
-            // preparation and stock power-view hook intact. Never reapply a
-            // GOT hook blindly: that can create a cycle with a cooperating mod.
-            if (next == hook && *entry->out == stock) {
-                ready = true;
-            } else if (next == stock && (*entry->out == stock || *entry->out == ours)) {
-                result.reconnect = entry->out;
-                ready = true;
-            }
-            break;
-        }
-    }
-    result.ready = result.ready && ready;
+    if (++found == 1)
+        result = checkChain(handle, base, mod->hook);
+    else
+        result = { false, "multiple-instances" };
     dlclose(handle);
 }
 } // namespace
 
 bool connectScreensaverPowerOff()
 {
-    Inspection result;
+    Inspection result{};
+    int found = 0;
 #ifdef __APPLE__
     for (uint32_t i = 0; i < _dyld_image_count(); ++i)
-        inspect(_dyld_get_image_name(i), _dyld_get_image_header(i), result);
+        inspect(_dyld_get_image_name(i), _dyld_get_image_header(i), result, found);
 #else
     struct Library
     {
@@ -99,14 +178,15 @@ bool connectScreensaverPowerOff()
             },
             &libraries);
     for (const auto &library : libraries)
-        inspect(library.path.c_str(), library.base, result);
+        inspect(library.path.c_str(), library.base, result, found);
 #endif
-    const bool ready = result.ready && result.found <= 1;
-    if (ready && result.reconnect)
+    if (!found)
+        return true;
+    if (result.ready && result.reconnect)
         *result.reconnect = reinterpret_cast<void *>(kobalt_power_off);
-    if (result.found)
-        diagnostic("screensaver-power-hook", { { "ready", ready }, { "instances", result.found } },
-                   false);
-    return ready;
+    diagnostic("screensaver-power-hook",
+               { { "ready", result.ready }, { "instances", found }, { "reason", result.reason } },
+               false);
+    return result.ready;
 }
 } // namespace kobalt

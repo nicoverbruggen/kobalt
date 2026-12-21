@@ -2,6 +2,7 @@
 #include "hosts/kobo/common/reader_environment.h"
 #include "support/font_fixtures.h"
 #include "hosts/kobo/common/screensaver_compatibility.h"
+#include "support/diagnostics.h"
 #include "storage/profile_database.h"
 #include "storage/record_writer.h"
 #include <QAbstractEventDispatcher>
@@ -543,7 +544,76 @@ private slots:
         QVERIFY(!kobalt::NativeLifecycle::nativeProgressSaveAllowed());
     }
 
+    // Each CTest process loads one plugin exporting the NickelHook descriptor.
     void screensaverChain()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QLibrary forwarder(QStringLiteral(KOBALT_POWER_FORWARDER));
+        QVERIFY2(forwarder.load(), qPrintable(forwarder.errorString()));
+        forward = reinterpret_cast<PowerOff>(forwarder.resolve("forwardPowerOff"));
+        setTarget = reinterpret_cast<int *(*)(PowerOff)>(forwarder.resolve("setForwardTarget"));
+        QVERIFY(forward && setTarget);
+        kobalt::setDiagnosticFileWrites(false);
+        kobalt::pauseDiagnostics(false);
+        kobalt::initializeDiagnostics(root.path(), false);
+        if (qEnvironmentVariableIsSet("KOBALT_TEST_SLEEP_ONLY"))
+            sleepOnlyScreensaver(root.path());
+        else
+            powerOffScreensaver();
+        QVERIFY(forwarder.unload());
+    }
+
+private:
+    using PowerOff = void (*)(void *, bool);
+    PowerOff forward = nullptr;
+    int *(*setTarget)(PowerOff) = nullptr;
+
+    // Both sleep-only layouts leave shutdown and battery-low saves with Kobalt.
+    void sleepOnlyScreensaver(const QString &path)
+    {
+        QLibrary screensaver(QStringLiteral(KOBALT_SLEEP_ONLY_FIXTURE));
+        QVERIFY2(screensaver.load(), qPrintable(screensaver.errorString()));
+        auto configure =
+                reinterpret_cast<void (*)(bool, bool)>(screensaver.resolve("fixtureSleepHooks"));
+        auto stock = reinterpret_cast<PowerOff>(
+                dlsym(RTLD_DEFAULT, "_ZN22N3PowerWorkflowManager8powerOffEb"));
+        QVERIFY(configure && stock);
+        for (bool withView : { false, true }) {
+            configure(withView, false);
+            for (bool low : { false, true }) {
+                init();
+                auto *calls = setTarget(stock);
+                kobalt::nativePowerOff = low ? forward : stock;
+                profilePath = path;
+                QVERIFY(kobalt::storage::profileTransaction(profilePath,
+                                                            [](QSqlDatabase &) { return true; }));
+                {
+                    kobalt::NativeLifecycle lifecycle(nullptr);
+                    QVERIFY(lifecycle.connected());
+                    QCOMPARE(hookReason(true), QStringLiteral("sleep-only"));
+                    QVERIFY(kobalt::nativePowerOff == (low ? forward : stock));
+                    kobalt_power_off(N3PowerWorkflowManager::sharedInstance(), low);
+                    QCOMPARE(*calls, low ? 1 : 0);
+                    QCOMPARE(powerOffs, 1);
+                    QCOMPARE(batteryLow, low);
+                    QVERIFY(profileClosedAtHandoff);
+                }
+                cleanup();
+            }
+        }
+        kobalt::nativePowerOff = forward;
+        setTarget(forward);
+        QCOMPARE(hookReason(false), QStringLiteral("unknown-chain"));
+        kobalt::nativePowerOff = powerOff;
+        QCOMPARE(hookReason(false), QStringLiteral("unknown-chain"));
+        kobalt::nativePowerOff = stock;
+        configure(true, true);
+        QCOMPARE(hookReason(false), QStringLiteral("missing-replacement"));
+        QVERIFY(screensaver.unload());
+    }
+
+    void powerOffScreensaver()
     {
         // Load once for all four scenarios so ASan registers the fixture globals once.
         QLibrary screensaver(QStringLiteral(KOBALT_SCREENSAVER_FIXTURE));
@@ -559,10 +629,23 @@ private slots:
         QVERIFY(screensaver.unload());
     }
 
-private:
+    QString hookReason(bool expected)
+    {
+        QJsonObject event;
+        kobalt::setDiagnosticObserver([&](const QJsonObject &record) {
+            if (record.value("event").toString() == "screensaver-power-hook")
+                event = record;
+        });
+        const bool ready = kobalt::connectScreensaverPowerOff();
+        kobalt::setDiagnosticObserver({});
+        if (ready != expected || event.value("ready").toBool(!expected) != expected
+            || event.value("instances").toInt() != 1)
+            return {};
+        return event.value("reason").toString();
+    }
+
     void checkScreensaverChain(QLibrary &screensaver, bool screensaverLast, bool low)
     {
-        using PowerOff = void (*)(void *, bool);
         const auto hook = reinterpret_cast<PowerOff>(
                 screensaver.resolve("hook_N3PowerWorkflowManager_powerOff"));
         const auto reset =
@@ -571,8 +654,9 @@ private:
         const auto stock = reinterpret_cast<PowerOff>(
                 dlsym(RTLD_DEFAULT, "_ZN22N3PowerWorkflowManager8powerOffEb"));
         QVERIFY(hook && reset && calls && stock);
-        reset(stock);
-        kobalt::nativePowerOff = screensaverLast ? stock : hook;
+        auto *forwarded = setTarget(screensaverLast ? kobalt_power_off : hook);
+        reset(low && screensaverLast ? forward : stock);
+        kobalt::nativePowerOff = screensaverLast ? stock : (low ? forward : hook);
         QTemporaryDir profile;
         profilePath = profile.path();
         QVERIFY(kobalt::storage::profileTransaction(profilePath,
@@ -581,18 +665,20 @@ private:
             kobalt::NativeLifecycle lifecycle(nullptr);
             QVERIFY(lifecycle.connected());
             // Repeated discovery must not turn either load order into a cycle.
-            QVERIFY(kobalt::connectScreensaverPowerOff());
+            QCOMPARE(hookReason(true),
+                     screensaverLast ? QStringLiteral("chained") : QStringLiteral("wrapped"));
             const auto entry = screensaverLast ? hook : kobalt_power_off;
             entry(N3PowerWorkflowManager::sharedInstance(), low);
             QCOMPARE(powerOffs, 1);
             QCOMPARE(calls(), 1);
+            QCOMPARE(*forwarded, low ? 1 : 0);
             QCOMPARE(batteryLow, low);
             QVERIFY(profileClosedAtHandoff);
         }
         // An unknown third-party continuation must not be overwritten.
         reset(powerOff);
         kobalt::nativePowerOff = stock;
-        QVERIFY(!kobalt::connectScreensaverPowerOff());
+        QCOMPARE(hookReason(false), QStringLiteral("unknown-chain"));
         {
             kobalt::NativeLifecycle unsupported(nullptr);
             QVERIFY(!unsupported.connected());

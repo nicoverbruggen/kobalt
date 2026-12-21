@@ -604,6 +604,8 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         if (direction && compatible && policies.size() == 1
             && policies[0].second == ordinaryPolicy(dark)) {
             const auto mode = strong ? SweepMode::Full : SweepMode::Partial;
+            // The sweep handles band submission. Skip Nickel's marker waits
+            // only for animated text. Pictures and repairs keep tracking.
             if (submitPageTransition(
                         store, readerWindow, direction, dark, mode,
                         strong ? fullReading() : ordinaryPolicy(dark), repairPolicy(dark),
@@ -613,7 +615,8 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
                             for (const auto &part : parts)
                                 selected.append({ part, policy | bit(Qt::WA_KoboEpdScreenFlush) });
                             deliver(parts, selected);
-                        }))
+                        },
+                        bit(Qt::WA_KoboEpdFlagCanCollide)))
                 return;
         }
         const bool fullScreenTurn = pageTurn && compatible

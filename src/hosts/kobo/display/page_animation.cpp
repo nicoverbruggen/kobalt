@@ -208,18 +208,6 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
         if (imx_ && !last)
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
     }
-    // Standard mxcfb turns leave completion to Nickel, as ordinary partial
-    // updates do. Waiting here blocks input while the last band settles.
-    if (!failed && (!imx_ || mode_ == SweepMode::Full)) {
-        uint32_t completion[2] = { original[6], 0 };
-        DiagnosticOperation operation("display-wait-complete");
-        const int completed = next(fd, waitComplete, completion);
-        if (completed < 0)
-            failed = errno ? errno : EIO;
-        if (diagnosticsActive())
-            diagnostic("display-complete",
-                       { { "marker", double(original[6]) }, { "ok", completed >= 0 } }, false);
-    }
     if (failed) {
         result_ = PageAnimationResult::Fallback;
         // A failed sweep may have painted some bands. Repaint the full area.
@@ -236,6 +224,8 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
         errno = failed;
         return -1;
     }
+    // Both strengths return after submission so the reader can accept input
+    // while the last band settles.
     result_ = PageAnimationResult::Swept;
     if (diagnosticsActive())
         diagnostic("page-animation",

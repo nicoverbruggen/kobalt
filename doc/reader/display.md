@@ -91,13 +91,14 @@ On MediaTek Kindles, Settings > Display offers Page turn animations when Kobalt 
 - Text and images below 10% of the reading image can use the sweep. Turns with a large image, colour or coloured highlights skip the sweep at either strength. Colour alone does not trigger this policy on monochrome devices.
 - Both the outgoing and incoming pages are checked. Kobalt keeps the final page pixels throughout the turn and does not flash image regions separately after a sweep. These are Kobalt's conservative thresholds, not a claim about Nickel's internal thresholds.
 - On MediaTek colour panels, including the Clara Colour and Libra Colour, both sweep strengths keep the reading waveform. Light mode uses GLR16 and dark mode uses GLKW16.
-- A failed band or wait requests whole-page cleanup instead of leaving stale bands. Each animated turn logs a `page-animation` event. A successful sweep records the requested band waveform in `waveform` and whether its bands used full mode in `full`.
+- A failed send or submission wait requests whole-page cleanup. With detailed diagnostics, a successful `page-animation` event records the band waveform in `waveform` and whether the bands used full mode in `full`.
 - Animations are off by default. A missing display hook also disables the option. Tolino and i.MX animation behavior still need physical-device validation. `-DKOBALT_PAGE_ANIMATIONS=OFF` removes them from a build.
 
 - The compatibility reference is [NickelDissolve](https://github.com/nicoverbruggen/NickelDissolve) v1.0, built with Qt5 Widgets for firmware 4.
   - Kobalt keeps its own firmware and package requirements. Both Qt5 refresh-policy ABIs can submit page animations.
   - On mxcfb, Kobalt recognizes the 72-byte send request and keeps the original GL16, REAGL, REAGLD or GLKW16 reading waveform. Standard accepts partial updates and Strong accepts full updates. Cleaning flashes, automatic and unknown waveforms pass through.
-  - On i.MX, Kobalt places any remaining pixels in the rightmost band and waits 30 ms between sends. Standard returns after sending the last band with Kobo's original marker. On firmware 4, Kobalt asks Nickel to skip its own completion wait for that sweep. Strong and MediaTek sweeps wait for the last band to finish. A failed send still triggers a full-page repair.
+  - On i.MX, Kobalt places any remaining pixels in the rightmost band and waits 30 ms between sends. On MediaTek, it waits for the driver to accept each band.
+  - Both strengths keep Kobo's original marker on the last band. Kobalt asks Nickel to skip marker tracking for text sweeps and returns after submission. The reader can accept input while the panel finishes the turn. Pictures, scheduled flashes and repairs keep their usual synchronization.
 
 - Kobalt installs its animation hook when its reader first opens, after startup mods have loaded.
   - It preserves the existing display hook so older NickelDissolve installations keep controlling the built-in reader's animations. The two animation settings are independent. An `animation-hook` event records whether installation succeeded; if it fails, Kobalt leaves its animation setting unavailable.

@@ -376,7 +376,7 @@ int main(int argc, char **argv)
                 require(flushes == 1 && updates.size() == (dark ? 1u : 10u),
                         "Qt5 i.MX must sweep only in light mode");
                 require(bool(policies.back() & (1U << 23)) == !dark,
-                        "Only Standard i.MX sweeps should skip Nickel's completion wait");
+                        "Only animated i.MX turns should skip Nickel's completion wait");
                 QRegion coverage;
                 for (const auto &update : updates) {
                     require(update[4] == (dark ? 10U : 6U) && update[5] == 0,
@@ -395,7 +395,8 @@ int main(int argc, char **argv)
                 setPageTurnHint(&reader, PageTurnRefresh::Strong);
                 setRefreshAnimation(&reader, direction);
                 submit();
-                const auto expected = (policy & ~(1U << 2)) | (1U << 3) | 1U;
+                const auto expected = (policy & ~(1U << 2)) | (1U << 3) | 1U
+                        | (direction && !dark ? 1U << 23 : 0U);
                 require(policies.size() == 1 && policies.front() == expected
                                 && updates.size() == (direction && !dark ? 10u : 1u),
                         "Strong ignored the i.MX animation setting or dark mode");
@@ -837,6 +838,8 @@ int main(int argc, char **argv)
             kobalt_animation_ioctl(1, PageAnimation::send, update.data());
         pendingPartial.clear();
         const bool sweep = direction && images.isEmpty();
+        require(bool(policies.back() & (1U << 23)) == sweep,
+                "Only MediaTek text sweeps should skip Nickel's marker waits");
         require(updates.size() == (sweep ? 10u : 1u), "Unexpected MediaTek sweep or update count");
         if (sweep)
             for (const auto &update : updates)

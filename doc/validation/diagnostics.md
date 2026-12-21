@@ -116,7 +116,7 @@ Native position export and save events include a safe `error_code`; native saves
 - Display events distinguish flush return from driver completion.
   - On firmware 4, `rotation-blank-skipped` records when the display hook skips the empty mxcfb v2 frame during a quarter turn. It does not measure the physical panel.
   - Display-flush spans end when the native flush returns. This does not establish universal physical panel completion.
-  - On i.MX, a successful Standard sweep emits `page-animation` after the last send. It has no `display-wait-complete` span or `display-complete` event. Strong sweeps on i.MX and both strengths on MediaTek emit `display-complete` after the final driver wait.
+  - At either strength, a successful sweep emits `page-animation` after the last send on i.MX or the last submission wait on MediaTek. Neither path waits for the panel to finish.
   - Input delivery timestamps are not physical sensor timestamps unless the platform supplies them.
 
 - With detailed diagnostics on Kobo, `sleep-start`, `sleep-end` and `shutdown-save-start` include `battery_usage`. It contains session totals (`ms` and possibly fractional `points` per activity), `mixed_points`, `charging_ms`, `percent` (−1 when unavailable), `charging` and `fully_charged`. Standby time is part of the foreground activity. Exclude it when adding activity durations. `battery-history-save-failed` reports a failed shutdown save to [battery.sqlite](../storage.md#battery-history).

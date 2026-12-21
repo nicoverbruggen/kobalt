@@ -228,6 +228,7 @@ int main(int argc, char **argv)
     QBackingStore store(reader.windowHandle());
     store.resize(reader.size());
     const QRect image(24, 70, 180, 100);
+    constexpr quint64 ordinary = 10, repair = 20, canCollide = 1u << 23;
     for (const auto format :
          { QImage::Format_RGB32, QImage::Format_RGBA8888, QImage::Format_RGBA8888_Premultiplied })
         for (bool mono : { false, true })
@@ -255,19 +256,18 @@ int main(int argc, char **argv)
                             std::vector<quint64> policies;
                             require(kobalt::submitPageTransition(
                                             &store, &reader, direction, dark,
-                                            kobalt::SweepMode::Partial, 10, 20,
+                                            kobalt::SweepMode::Partial, ordinary, repair,
                                             [&](const QRegion &regions, quint64 policy) {
                                                 requests.push_back(regions);
                                                 policies.push_back(policy);
                                                 require(*pixels == expected,
                                                         "Transition altered the final backing-store pixels");
-                                                if (policy == 10)
+                                                if (policy == (ordinary | canCollide))
                                                     result = success
                                                             ? kobalt::PageAnimationResult::Swept
                                                             : kobalt::PageAnimationResult::Fallback;
-                                                else
-                                                    require(policy == 20, "Unknown cleanup policy");
-                                            }),
+                                            },
+                                            canCollide),
                                     "Valid backing store did not submit a transition");
                             const bool quality =
                                     content == 1 || (!mono && (content == 2 || content == 3));
@@ -279,9 +279,10 @@ int main(int argc, char **argv)
                             require(arms == (quality ? 0 : 1),
                                     "Picture turn armed a sweep or text turn skipped it");
                             // Picture turns refresh like Nickel, with the ordinary policy and no cleanup flash.
-                            require(policies[0] == 10u, "Turn selected the wrong refresh policy");
+                            require(policies[0] == (quality ? ordinary : ordinary | canCollide),
+                                    "Only text sweeps should opt out of marker tracking");
                             if (!quality && !success)
-                                require(policies[1] == 20,
+                                require(policies[1] == repair,
                                         "Failed sweep did not clean the entire page");
                             require(repairs == 0, "Turn attempted a post-sweep regional repair");
                             require(*pixels == expected,

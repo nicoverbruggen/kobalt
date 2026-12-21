@@ -557,10 +557,8 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
         if (direction && compatible && chosen.size() == 1
             && chosen[0].second == ordinaryPolicy(dark, wide)) {
             const auto mode = strong ? SweepMode::Full : SweepMode::Partial;
-            // KoboScreenNXP::blitV2 waits for tracked markers after SEND.
-            // Keep the immediate flush but let Standard text bands settle
-            // without blocking the next input. Pictures and repairs still wait.
-            const auto sweepFlags = backend == RefreshBackend::Imx && !strong ? canCollide : 0;
+            // The sweep handles band submission. Skip Nickel's marker waits
+            // only for animated text. Pictures and repairs keep tracking.
             if (submitPageTransition(
                         store, readerWindow, direction, dark, mode,
                         strong ? fullReading() : ordinaryPolicy(dark, wide),
@@ -572,7 +570,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
                                 selected.append({ part, policy | bit(128) });
                             deliver(parts, selected);
                         },
-                        sweepFlags))
+                        canCollide))
                 return;
         }
         const bool fullScreenTurn = wide && pageTurn && compatible

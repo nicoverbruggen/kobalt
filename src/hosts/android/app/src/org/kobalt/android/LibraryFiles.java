@@ -7,7 +7,7 @@ import java.util.function.BooleanSupplier;
 
 // The importer owns both kinds of copy. Only a folder book can evict the cache.
 final class LibraryFiles {
-    private static final long MAX_BOOK_BYTES = 128L * 1024 * 1024;
+    private static final long MAX_EPUB_BYTES = 1024L * 1024 * 1024;
     private static final long MAX_MARKDOWN_BYTES = 10L * 1024 * 1024;
     interface Source { InputStream open() throws IOException; }
 
@@ -40,7 +40,7 @@ final class LibraryFiles {
         if (modified <= 0 || !target.isFile() || target.length() != size || target.lastModified() != modified) {
             File temporary = File.createTempFile("library-", ".part", folder);
             try {
-                long limit = markdown(extension(target.getName())) ? MAX_MARKDOWN_BYTES : 0;
+                long limit = copyLimit(extension(target.getName()), false);
                 if (!copy(source, temporary, null, limit, current)) return false;
                 // A provider can replace a document with an older one.
                 temporary.setLastModified(Math.max(0L, modified));
@@ -82,8 +82,7 @@ final class LibraryFiles {
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
         File temporary = File.createTempFile("import-", ".part", books);
         try {
-            long limit = markdown(suffix) ? MAX_MARKDOWN_BYTES : MAX_BOOK_BYTES;
-            if (!copy(source, temporary, hash, limit, current)) return null;
+            if (!copy(source, temporary, hash, copyLimit(suffix, true), current)) return null;
             StringBuilder key = new StringBuilder();
             for (byte value : hash.digest()) key.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
             File destination = new File(books, key + suffix);
@@ -105,6 +104,11 @@ final class LibraryFiles {
         return suffix.equals(".md") || suffix.equals(".markdown");
     }
 
+    static long copyLimit(String suffix, boolean importing) {
+        if (markdown(suffix)) return MAX_MARKDOWN_BYTES;
+        return importing ? MAX_EPUB_BYTES : 0;
+    }
+
     // A folder document can grow between the scan and the provider read.
     private static boolean copy(Source source, File temporary, MessageDigest hash, long limit, BooleanSupplier current)
             throws IOException {
@@ -117,7 +121,7 @@ final class LibraryFiles {
                 if (!current.getAsBoolean()) return false;
                 total += count;
                 if (limit > 0 && total > limit) throw new IOException(limit == MAX_MARKDOWN_BYTES
-                        ? "Markdown files must be 10 MiB or smaller." : "Book exceeds the 128 MiB import limit");
+                        ? "Markdown files must be 10 MiB or smaller." : "EPUB files must be 1 GiB or smaller.");
                 if (hash != null) hash.update(buffer, 0, count);
                 output.write(buffer, 0, count);
             }

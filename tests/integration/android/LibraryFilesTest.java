@@ -34,6 +34,12 @@ public final class LibraryFilesTest {
                 "A nameless reimport duplicated an EPUB3");
         check(books.list().length == 1 && fresh.list().length == 1, "Duplicate private EPUB");
 
+        // Check the limits without writing a gigabyte to the test directory.
+        for (String extension : new String[]{".epub", ".epub3"}) {
+            check(LibraryFiles.copyLimit(extension, true) == (1L << 30), "Allow EPUB imports up to 1 GiB");
+            check(LibraryFiles.copyLimit(extension, false) == 0, "Folder EPUBs have no import limit");
+        }
+
         for (String extension : new String[]{".Md", ".MARKDOWN"}) {
             byte[] content = ("# Morning " + extension).getBytes(java.nio.charset.StandardCharsets.UTF_8);
             LibraryFiles.Source noteSource = () -> new ByteArrayInputStream(content);

@@ -90,7 +90,7 @@ On MediaTek Kindles, Settings > Display offers Page turn animations when Kobalt 
 - Animations follow NickelDissolve's sweep. On i.MX, dark mode suppresses animations without changing the saved preference. Returning to light mode restores the chosen behavior. MediaTek animations remain available in both themes.
 - Text and images below 10% of the reading image can use the sweep. Turns with a large image, colour or coloured highlights skip the sweep at either strength. Colour alone does not trigger this policy on monochrome devices.
 - Both the outgoing and incoming pages are checked. Kobalt keeps the final page pixels throughout the turn and does not flash image regions separately after a sweep. These are Kobalt's conservative thresholds, not a claim about Nickel's internal thresholds.
-- In light mode on the Clara Colour, Strong sweeps keep the GLR16 reading waveform and Standard sweeps use GCK16.
+- On MediaTek colour panels, including the Clara Colour and Libra Colour, both sweep strengths keep the reading waveform. Light mode uses GLR16 and dark mode uses GLKW16.
 - A failed band or wait requests whole-page cleanup instead of leaving stale bands. Each animated turn logs a `page-animation` event. A successful sweep records the requested band waveform in `waveform` and whether its bands used full mode in `full`.
 - Animations are off by default. A missing display hook also disables the option. Tolino and i.MX animation behavior still need physical-device validation. `-DKOBALT_PAGE_ANIMATIONS=OFF` removes them from a build.
 

@@ -9,6 +9,7 @@
 
 namespace {
 QByteArray driver;
+QByteArray panelProduct;
 bool enabled = true;
 
 struct Call
@@ -45,7 +46,7 @@ PageAnimationSupport pageAnimationSupport()
 
 AnimationPanel pageAnimationPanel()
 {
-    return animationPanel("", driver);
+    return animationPanel(panelProduct, driver);
 }
 } // namespace kobalt
 
@@ -165,48 +166,57 @@ int main(int argc, char **argv)
                     coverage += band;
                     ++bands;
                     require(data[5] == 0, "Sweep band is not partial");
+                    require(data[4] == original[4], "Sweep changed the reading waveform");
                     if (imx) {
-                        require(data[4] == original[4], "mxcfb reading waveform changed");
                         for (size_t i = 7; i < original.size(); ++i)
                             require(data[i] == original[i],
                                     "mxcfb flags or trailing structure fields changed");
-                    } else
-                        require(data[4] == (dark ? 9u : 8u),
-                                "Existing MTK colour waveform changed");
+                    }
                     if (bands == 10)
                         require(data[6] == original[6], "Final marker was not retained");
                 }
                 require(bands == 10 && coverage == QRegion(rect),
                         "Sweep does not cover exactly the page");
             }
-    // Only the Clara Colour keeps the native light reading waveform
-    // on Strong sweeps. Keep the colour filter bypass on every text band.
-    const auto savedProduct = qgetenv("PRODUCT");
-    for (const auto &product : { QByteArray("spaKoboColour"), QByteArray("monzaKobo") }) {
-        qputenv("PRODUCT", product);
+
+    // Both colour panels keep the reading waveform and bypass the colour filter on text bands.
+    struct Panel
+    {
+        const char *product;
+        uint32_t width, height;
+        int bands;
+    };
+
+    driver = "hwtcon";
+    enabled = true;
+    nextAnimationIoctl = submit;
+    for (const auto panel :
+         { Panel{ "spaKoboColour", 1072, 1448, 10 }, Panel{ "monzaKobo", 1264, 1680, 12 } }) {
+        panelProduct = panel.product;
+        require(pageAnimationPanel() == AnimationPanel::Color, "Kobo colour panel misclassified");
+        const QRect screen(0, 0, int(panel.width), int(panel.height));
         for (auto mode : { SweepMode::Full, SweepMode::Partial })
             for (bool dark : { false, true }) {
-                PageAnimation animation;
-                std::array<uint32_t, 18> update{ 0, 0, 1072, 1448, dark ? 9u : 4u, 1, 456 };
+                const auto waveform = dark ? 9u : 4u;
+                std::array<uint32_t, 18> update{
+                    0, 0, panel.width, panel.height, waveform, 1, 456
+                };
                 calls.clear();
-                animation.arm(1, QRect(0, 0, 1072, 1448), dark, false, false, false, mode);
-                animation.submit(submit, 1, PageAnimation::send, update.data());
-                const bool glr = product == "spaKoboColour" && mode == SweepMode::Full;
-                const auto expectedWaveform = dark ? 9u : (glr ? 4u : 8u);
+                armPageAnimation(1, screen, dark, mode);
+                kobalt_animation_ioctl(1, PageAnimation::send, update.data());
                 int bands = 0;
                 for (const auto &call : calls) {
                     if (call.request != PageAnimation::send)
                         continue;
                     ++bands;
-                    require(call.data[4] == expectedWaveform && call.data[5] == uint32_t(mode)
+                    require(call.data[4] == waveform && call.data[5] == uint32_t(mode)
                                     && (call.data[7] & 0x8000),
                             "Wrong colour sweep waveform, update mode or filter flag");
                 }
-                require(bands == 10 && animation.result() == PageAnimationResult::Swept,
-                        "Colour sweep did not complete all ten bands");
+                require(bands == panel.bands && pageAnimationSucceeded(),
+                        "Colour sweep did not complete all bands");
             }
     }
-    qputenv("PRODUCT", savedProduct);
     // A full-mode turn must not change the following Standard sweep.
     for (bool imx : { false, true }) {
         PageAnimation animation;

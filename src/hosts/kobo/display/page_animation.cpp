@@ -181,11 +181,6 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
                 : QRect(update_.left() + start, update_.top(), end - start, update_.height());
         parts.push_back(band);
     }
-    // On the Clara Colour, keep Nickel's GLR16 (4) for Strong text turns.
-    // Standard colour sweeps still use GCK16 (8). Dark turns keep GLKW16 (9).
-    const bool keepGlr = mode_ == SweepMode::Full && nativeLight && !mono_
-            && qgetenv("PRODUCT") == "spaKoboColour";
-    const auto waveform = nativeLight && !mono_ && !keepGlr ? 8u : original[4];
     int failed = 0;
     for (size_t i = 0; i < parts.size(); ++i) {
         const auto &rect = parts[i];
@@ -194,7 +189,7 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
         band[1] = uint32_t(rect.left());
         band[2] = uint32_t(rect.width());
         band[3] = uint32_t(rect.height());
-        band[4] = waveform;
+        // Keep Nickel's reading waveform. Strength only changes the update mode.
         band[5] = uint32_t(mode_);
         if (!imx_ && !mono_)
             band[7] |= 0x8000; // HWTCON_FLAG_CFA_SKIP, text only.
@@ -241,7 +236,7 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
                    { { "result", "swept" },
                      { "bands", int(parts.size()) },
                      { "mono", mono_ },
-                     { "waveform", int(waveform) },
+                     { "waveform", int(original[4]) },
                      { "full", mode_ == SweepMode::Full } },
                    false);
     return 0;

@@ -8,6 +8,7 @@ class QElapsedTimer;
 class QWindow;
 
 namespace kobalt::platform {
+void setHomePressEnabled(bool enabled);
 void beginOpeningFeedback(QDialog *loading, const QElapsedTimer &press);
 void readerPageAppearing();
 void endOpeningFeedback(bool presented);

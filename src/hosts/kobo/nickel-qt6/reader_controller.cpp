@@ -182,6 +182,9 @@ void updatePrerendering()
         block = benchmarkReader != 0;
 #endif
     const bool next = block && settingsReady && readerAvailable();
+    // Cache the choice at startup and after USB. A Home paint must not
+    // read settings from storage while the finger is on the screen.
+    kobalt::platform::setHomePressEnabled(next && alternativeEnabled());
     if (next == prerenderSuppressed)
         return;
     prerenderSuppressed = next;
@@ -238,8 +241,16 @@ void saveReaderChoice(bool on, const char *source, std::function<void(bool)> don
 {
     static kobalt::storage::RecordWriter writer(kobalt::storage::RecordWriter::Delivery::All);
     writer.post([on, source] { return setAlternativeEnabled(on, source); },
-                [done = std::move(done)](bool saved) {
-                    kobalt::qt::invoke(qApp, [saved, done] { done(saved); }, Qt::QueuedConnection);
+                [on, done = std::move(done)](bool saved) {
+                    kobalt::qt::invoke(
+                            qApp,
+                            [saved, on, done] {
+                                if (saved)
+                                    kobalt::platform::setHomePressEnabled(on
+                                                                          && prerenderSuppressed);
+                                done(saved);
+                            },
+                            Qt::QueuedConnection);
                 });
 }
 

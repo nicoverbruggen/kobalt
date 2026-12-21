@@ -349,7 +349,12 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
         previousDark = dark;
         clearAnnotationRepairs(readerWindow);
         const QRect screen = readerWindow->rect();
-        submit(QRegion(screen), { { screen, repairPolicy(dark, wide) } });
+        // A quick Home opening has no dialog to hide. Submit its first
+        // page now instead of waiting for Nickel's next batch.
+        const bool opening = batching && feedback.home && feedback.deferred && feedback.loading
+                && !feedback.loading->isVisible();
+        const auto clean = repairPolicy(dark, wide) | (opening ? immediate : 0);
+        submit(QRegion(screen), { { screen, clean } });
         return;
     }
     previousDark = dark;

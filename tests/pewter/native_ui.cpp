@@ -20,6 +20,7 @@
 #  include "hosts/kobo/nickel-qt5/refresh.h"
 #else
 #  include "hosts/kobo/nickel-qt6/refresh.h"
+#  include <QMouseEvent>
 #endif
 #include <QApplication>
 #include <QBackingStore>
@@ -374,7 +375,7 @@ void checkSleepRefresh()
 }
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-// Only the matching My Books release can wait for the next screen.
+// Only the matching Home or My Books release can wait for the next screen.
 void checkTileRelease()
 {
     struct Grid final : QWidget, kobalt::RefreshDriverOverride
@@ -399,7 +400,8 @@ void checkTileRelease()
         }
     } library;
 
-    QWidget reader;
+    Grid reader;
+    reader.driver = "hwtcon";
     stack.addWidget(&library);
     stack.addWidget(&reader);
     QWidget item(&library);
@@ -476,6 +478,96 @@ void checkTileRelease()
     item.setObjectName("other");
     press();
     require(paint(area, ordinary), "Deferred an update outside My Books");
+    endOpeningFeedback(true);
+
+    struct HomeBook final : QWidget
+    {
+        using QWidget::QWidget;
+
+        void *qt_metacast(const char *type) override
+        {
+            return std::strcmp(type, "SingleBookHomeWidget") == 0 ? this
+                                                                  : QWidget::qt_metacast(type);
+        }
+    } book(&library);
+
+    grid.activateWindow();
+    QApplication::processEvents();
+    item.hide();
+    book.setGeometry(area);
+    book.show();
+    // Observed on 6.1. Both paints ask for Direct and AutoImage.
+    constexpr quint64 home = 0x2000800021ULL;
+    const auto pressHome = [&] {
+        QElapsedTimer tap;
+        tap.start();
+        require(paint(area, home), "Lost the Home press");
+        beginOpeningFeedback(&loading, tap);
+    };
+    require(paint(area, home) && paint(area, home), "Deferred Home without an accepted book");
+    QObject contact;
+    const auto product = qgetenv("PRODUCT");
+    qputenv("PRODUCT", "spaColour");
+    const auto touch = [&](const QPoint &point) {
+        QMouseEvent down(QEvent::MouseButtonPress, point, grid.mapToGlobal(point), Qt::LeftButton,
+                         Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&contact, &down);
+    };
+    touch(area.center());
+    require(paint(area, home) && submittedFlags == home, "Changed a disabled Home press");
+    setHomePressEnabled(true);
+    touch(area.center());
+    require(paint(area, home) && submittedFlags == 0x800025, "Home lost its direct outline");
+    require(paint(area, home) && submittedFlags == home, "Changed a native Home release");
+    touch(area.topLeft() - QPoint(2, 2));
+    require(paint(area, home) && submittedFlags == home, "Changed an unrelated Home book");
+    touch(area.center());
+    QEvent cancel(QEvent::TouchCancel);
+    QCoreApplication::sendEvent(&contact, &cancel);
+    require(paint(area, home) && submittedFlags == home, "Reused a cancelled press");
+    qputenv("PRODUCT", "spaBW");
+    setHomePressEnabled(true);
+    touch(area.center());
+    require(paint(area, home) && submittedFlags == home, "Changed a monochrome Home press");
+    setHomePressEnabled(false);
+    qputenv("PRODUCT", product);
+    pressHome();
+    require(!paint(area, home), "Repeated the Home update before the reader");
+    grid.damage = {};
+    endOpeningFeedback(false);
+    QApplication::processEvents();
+    require(grid.damage.contains(area), "Cancellation did not clear the Home highlight");
+    pressHome();
+    require(!paint(area, home), "Missed the next Home release");
+    require(paint(area, home), "Deferred a second Home update");
+    endOpeningFeedback(true);
+    pressHome();
+    require(!paint(area, home), "Home cleared the highlight before the first page");
+    stack.setCurrentWidget(&reader);
+    setReaderRefreshWindow(&reader);
+    const auto cleanup = [&] {
+        requestScreenCleanup(&reader);
+        require(paint(reader.rect(), 0) && submitted == QRegion(reader.rect()),
+                "Missed the full cleanup on Home opening");
+        return submittedFlags;
+    };
+    require(cleanup() == 0x2000000009ULL, "Queued the first Home page or changed its waveform");
+    endOpeningFeedback(true);
+    require(cleanup() == 0x2000000008ULL, "Changed a later reader cleanup");
+    setReaderRefreshWindow(nullptr);
+    stack.setCurrentWidget(&library);
+    pressHome();
+    require(paint(area, ordinary) && paint(area, home), "Deferred a mismatched Home release");
+    pressHome();
+    book.hide();
+    require(paint(area, home), "Deferred an update after the Home book disappeared");
+    book.show();
+    pressHome();
+    require(paint(area.translated(160, 0), home) && paint(area, home),
+            "Deferred Home after unrelated damage");
+    pressHome();
+    beginOpeningFeedback(&loading, QElapsedTimer{});
+    require(paint(area, home), "Deferred Home without a valid press");
     endOpeningFeedback(true);
     nativeFlush = nullptr;
 }

@@ -24,13 +24,15 @@ On hardware, compare the light gradient in Trevelyan's Type Tester in the galler
 
 ## Qt6 book openings
 
-On MediaTek, My Books can send two updates for one grid tile. The press sets ScreenFlush and CanCollide. The release sets only CanCollide. If Kobalt accepts the book, the next screen can replace the press. The adapter defers only the matching release in the active window.
+On MediaTek, Home and My Books can send two updates for one book. In My Books the press sets ScreenFlush and CanCollide. The release sets only CanCollide. On firmware 6.1 Home sets ScreenFlush, CanCollide, Direct and AutoImage on both updates of a single book. When Kobalt accepts the book, the reader or loading screen replaces the highlight. The adapter defers only the matching release of the same tile in the active window. A cancelled opening repaints the tile. When the reading page replaces Home without a loading screen, its full AutoImage cleanup sets ScreenFlush so Nickel can submit it immediately.
+
+On a colour panel with Kobalt selected, the first Home update under a single press uses Direct and partial mode for the black outline. AutoImage would refresh the colour cover as well. A release outside Kobalt keeps the native image policy. Check the outline on a colour cover, release outside the cover and check the cover again after closing the book.
 
 Firmware 6 [prepares the reader before pushing it](../nickel-views.md#push-and-pop). When Nickel hides the stack, Kobalt keeps the selected grid hidden until the page changes. This avoids showing My Books twice. Use `pewter.native-ui` to check the update requests and the return to My Books. On a device, check the flash count and the grid after a quick opening, a slow opening and cancellation.
 
 ## Qt5 refresh adapter
 
-On MediaTek, Nickel can paint the pressed book and then clear it while the book opens. The second update can block the UI thread or delay the next page. Kobalt keeps the press feedback and lets the loading screen or the reader replace it. My Books clears a row or tile with an ordinary update. Home uses a direct update for both paints. The adapter check verifies that cancellation repaints the book and that unrelated updates still reach the display. On hardware, check a quick opening, a slow opening and a return to each view.
+On MediaTek, Nickel can paint the pressed book and then clear it while the book opens. The second update can block the UI thread or delay the next page. Kobalt keeps the press feedback and lets the loading screen or the reader replace it. My Books clears a row or tile with an ordinary update. Home uses a direct update for both paints. When the page replaces the pressed cover directly, Kobalt submits the full cleanup immediately. A visible loading screen keeps its normal handoff. The adapter check verifies that cancellation repaints the book and that unrelated updates still reach the display. On hardware, check a quick opening, a slow opening and a return to each view.
 
 On mxcfb v2, the firmware can send a full automatic update after the screen turns and before Qt flushes its new backing store. The adapter check covers that gap and the first paint. On a Libra 2, check both directions while reading and confirm that the page appears without a black frame.
 

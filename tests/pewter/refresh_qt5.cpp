@@ -257,6 +257,23 @@ int main(int argc, char **argv)
             require(reader.painted.contains(tile), "Cancellation left the cover highlighted");
         }
         pressTile(home);
+        paintTile(home);
+        require(flushes == 1, "Home refreshed the cover before the page");
+        setReaderRefreshWindow(&reader);
+        auto cleanup = [&] {
+            policies.clear();
+            requestScreenCleanup(&reader);
+            paint(reader.rect(), 0);
+            require(policies.size() == 1 && (policies.front() & 8), "Lost the page cleanup");
+            return policies.front();
+        };
+        const auto firstPage = cleanup();
+        endOpeningFeedback(true);
+        const auto laterPage = cleanup();
+        require(!(laterPage & 1) && firstPage == (laterPage | 1),
+                "Only the first reading page should flush immediately");
+        setReaderRefreshWindow(nullptr);
+        pressTile(home);
         paint(tile, 0);
         require(flushes == 2, "Home suppressed an ordinary update");
         endOpeningFeedback(true);

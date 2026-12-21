@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QVariant>
 #include <QPointer>
+#include <QPointerEvent>
 #include <QApplication>
 #include <QDialog>
 #include <QElapsedTimer>
@@ -108,8 +109,62 @@ bool readerOwnsScreen()
             && platform::readerOwnsScreen(readerWindow);
 }
 
-// My Books paints the pressed tile with ScreenFlush and clears the highlight
-// without it. On MTK let the next screen replace that highlight in one update.
+// Home uses the same policy for pressing and releasing a book. My Books
+// drops ScreenFlush when it clears the highlight. On MTK let the next
+// screen replace that highlight in one update.
+constexpr auto ordinary = bit(Qt::WA_KoboEpdFlagCanCollide);
+constexpr auto pressFlags = ordinary | bit(Qt::WA_KoboEpdScreenFlush);
+constexpr auto homePolicy =
+        pressFlags | bit(Qt::WA_KoboEpdWfModeDirect) | bit(Qt::WA_KoboEpdWfModeAutoImage);
+
+// A touch on Home need not generate a mouse press. Only the first flush
+// under this finger can use the fast black outline.
+class HomePress final : public QObject
+{
+public:
+    explicit HomePress(QObject *parent) : QObject(parent) { parent->installEventFilter(this); }
+
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::TouchBegin:
+        case QEvent::MouseButtonPress: {
+            const auto *press = dynamic_cast<const QPointerEvent *>(event);
+            if (!press || press->pointCount() != 1) {
+                age.invalidate();
+                return false;
+            }
+            position = press->points().first().globalPosition().toPoint();
+            age.start();
+            break;
+        }
+        case QEvent::TouchEnd:
+        case QEvent::TouchCancel:
+        case QEvent::TouchUpdate:
+        case QEvent::MouseButtonRelease:
+        case QEvent::KeyPress:
+            age.invalidate();
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+    bool take(const QRect &tile)
+    {
+        const bool match = age.isValid() && !age.hasExpired(250) && tile.contains(position);
+        age.invalidate();
+        return match;
+    }
+
+private:
+    QPoint position;
+    QElapsedTimer age;
+};
+
+QPointer<HomePress> homePress;
+
 struct TilePress
 {
     QPointer<QWindow> window;
@@ -119,50 +174,76 @@ struct TilePress
     QPointer<QWidget> item;
     QPointer<QWidget> grid;
     QPointer<QStackedLayout> stack;
+    bool home = false;
     bool deferred = false;
 };
 
 TilePress tile;
 
-QWidget *gridTile(QWidget *parent, const QRect &area)
+QWidget *bookTile(QWidget *parent, const QRect &area, bool home)
 {
     for (auto *item = parent->childAt(area.center()); item && item != parent;
          item = item->parentWidget()) {
-        if (item->objectName() == QLatin1String("GridViewItemWidget")
+        if ((home ? item->inherits("SingleBookHomeWidget")
+                  : item->objectName() == QLatin1String("GridViewItemWidget"))
             && QRect(item->mapTo(parent, QPoint()), item->size()) == area)
             return item;
     }
     return nullptr;
 }
 
-bool deferTileRelease(QWindow *window, const QRegion &region, const FlushFlags &flags)
+enum class TileUpdate { Native, Outline, Defer };
+
+TileUpdate tileUpdate(QWindow *window, const QRegion &region, const FlushFlags &flags)
 {
     if (tile.deferred)
-        return false;
-    constexpr auto ordinary = bit(Qt::WA_KoboEpdFlagCanCollide);
+        return TileUpdate::Native;
     const auto area = region.boundingRect();
     const bool single = window && !readerWindow && region.rectCount() == 1 && flags.size() == 1
             && flags.first().first == area;
     if (tile.opening) {
         auto *parent = tile.opening->parentWidget();
-        if (single && flags.first().second == ordinary && window == tile.window && area == tile.area
+        const auto release = tile.home ? homePolicy : ordinary;
+        if (single && flags.first().second == release && window == tile.window && area == tile.area
             && !tile.opening->isVisible() && parent && parent == QApplication::activeWindow()
             && parent->windowHandle() == window && tile.item
-            && gridTile(parent, area) == tile.item) {
+            && bookTile(parent, area, tile.home) == tile.item) {
             tile.deferred = true;
-            return true;
+            return TileUpdate::Defer;
         }
-    } else if (single && flags.first().second == (ordinary | bit(Qt::WA_KoboEpdScreenFlush))) {
+    } else if (single
+               && (flags.first().second == pressFlags || flags.first().second == homePolicy)) {
+        tile.home = flags.first().second == homePolicy;
         tile.window = window;
         tile.area = area;
         tile.painted.start();
-        return false;
+        if (!tile.home)
+            return TileUpdate::Native;
+        auto *parent = QApplication::activeWindow();
+        tile.item =
+                parent && parent->windowHandle() == window ? bookTile(parent, area, true) : nullptr;
+        // On a colour panel AutoImage wins over Direct and refreshes the
+        // cover just to draw its black outline. Only change the press.
+        // A release outside Kobalt keeps Nickel's original image policy.
+        if (tile.item && homePress
+            && homePress->take(area.translated(window->mapToGlobal(QPoint())))
+            && refreshBackend(parent) == RefreshBackend::Mtk)
+            return TileUpdate::Outline;
+        return TileUpdate::Native;
     }
     if (tile.window)
         tile = {};
-    return false;
+    return TileUpdate::Native;
 }
 } // namespace
+
+void setHomePressEnabled(bool enabled)
+{
+    if (!enabled || animationPanel(qgetenv("PRODUCT"), "hwtcon") != AnimationPanel::Color)
+        delete homePress.data();
+    else if (!homePress)
+        homePress = new HomePress(qApp);
+}
 
 void beginOpeningFeedback(QDialog *loading, const QElapsedTimer &press)
 {
@@ -170,7 +251,8 @@ void beginOpeningFeedback(QDialog *loading, const QElapsedTimer &press)
     if (parent && tile.window && parent->windowHandle() == tile.window && press.isValid()
         && tile.painted.isValid() && !(tile.painted < press)
         && refreshBackend(parent) == RefreshBackend::Mtk) {
-        if (auto *item = gridTile(parent, tile.area)) {
+        if (auto *item = bookTile(parent, tile.area, tile.home);
+            item && (!tile.home || tile.item == item)) {
             tile.opening = loading;
             tile.item = item;
             return;
@@ -184,7 +266,7 @@ void beginOpeningFeedback(QDialog *loading, const QElapsedTimer &press)
 // StackOne shows the old page normally when Nickel pops the reader.
 void readerPageAppearing()
 {
-    if (!tile.opening || !tile.deferred || !tile.window || !tile.item)
+    if (tile.home || !tile.opening || !tile.deferred || !tile.window || !tile.item)
         return;
     auto *grid = tile.item.data();
     while (grid && !grid->isWindow() && !grid->inherits("GridLibraryView"))
@@ -283,11 +365,20 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
     }
     verifyDisplayFormat(store);
     choosePageFormat(store);
-    if (deferTileRelease(image.isEmpty() && (!target || target == window) && offset.isNull()
-                                 ? window
-                                 : nullptr,
-                         region, flags))
+    auto *tileWindow =
+            image.isEmpty() && (!target || target == window) && offset.isNull() ? window : nullptr;
+    switch (tileUpdate(tileWindow, region, flags)) {
+    case TileUpdate::Defer:
         return;
+    case TileUpdate::Outline:
+        deliver(region,
+                { { tile.area,
+                    pressFlags | bit(Qt::WA_KoboEpdWfModeDirect)
+                            | bit(Qt::WA_KoboEpdUpdateModePartial) } });
+        return;
+    case TileUpdate::Native:
+        break;
+    }
     if (!readerOwnsScreen() || store->window() != readerHandle(readerWindow)
         || (target && target != store->window()) || !offset.isNull() || region.isEmpty()
         || !readerWindow->rect().contains(region.boundingRect())) {
@@ -347,7 +438,11 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         previousDark = dark;
         clearAnnotationRepairs(readerWindow);
         const QRect screen = readerWindow->rect();
-        const auto clean = repairPolicy(dark);
+        // A direct handoff from Home needs no further window update.
+        // Ask Nickel to flush this cleanup before it queues more work.
+        const bool opening = batching && tile.home && tile.deferred && tile.opening
+                && !tile.opening->isVisible();
+        const auto clean = repairPolicy(dark) | (opening ? bit(Qt::WA_KoboEpdScreenFlush) : 0);
         submit(QRegion(screen), { { screen, clean } });
         return;
     }

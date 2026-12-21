@@ -18,6 +18,7 @@
 #include <QApplication>
 #include <QVariant>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPointer>
 #include <QtMath>
 #include "check.h"
@@ -216,6 +217,43 @@ void checkButton(QApplication &app, QWidget &panel, const QPalette &originalPale
         WidgetTheme::useNativeColors(&frame);
         require(!looked(&frame) && !looked(&child) && looked(&sibling) && darkTheme(&child),
                 "Native colors must exclude only the keyboard subtree from reader styling");
+    }
+    {
+        using namespace kobalt::ui;
+        QWidget host;
+        ChildLooks outer;
+        outer.labels.size(23).inked(Tone::Note).slanted();
+        styleRoot(&host, outer);
+        auto *parent = &host;
+        for (int i = 0; i < 20; ++i)
+            parent = new QWidget(parent);
+        QLabel label(parent);
+        const auto inherited = resolvedLook(&label);
+        require(inherited.pixels == 23 && inherited.ink == Tone::Note && inherited.italic == 1,
+                "A deeply nested label lost the root's child look");
+        ChildLooks inner;
+        inner.labels.size(19).inked(Tone::Ink);
+        styleRoot(parent, inner);
+        setLook(&label, Look().size(17));
+        const auto nested = resolvedLook(&label);
+        require(nested.pixels == 17 && nested.ink == Tone::Ink,
+                "A nested root or local look lost precedence");
+        require(nested.italic == -1, "The outer label style leaked past a nested root");
+
+        for (bool dark : { false, true }) {
+            WidgetTheme::setDark(&host, dark);
+            QImage box(21, 21, QImage::Format_RGB32);
+            QPainter painter(&box);
+            SideTones sides;
+            sides.right = Tone::Ink;
+            paintBox(painter, &label, box.rect(), Tone::Paper, QMargins(3, 3, 3, 3), Tone::Divider,
+                     0, false, sides);
+            painter.end();
+            require(box.pixelColor(1, 10) == dividerColor(&label)
+                            && box.pixelColor(19, 10) == themeColors(&label).ink
+                            && box.pixelColor(10, 10) == themeColors(&label).paper,
+                    "A themed box lost its inherited or explicit side color");
+        }
     }
     {
         QWidget host;

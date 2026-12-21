@@ -21,6 +21,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QVarLengthArray>
 #include <QTextEdit>
 #include <QStyleOptionButton>
 #include <QVariant>
@@ -299,20 +300,17 @@ QString markedFill(Tone fill)
 // back the theme's; see readerPalette().
 void keepThemeRoles(QWidget *widget)
 {
-    const std::pair<QPalette::ColorRole, Tone> roles[] = {
-        { QPalette::Highlight, Tone::Ink },        { QPalette::HighlightedText, Tone::Paper },
-        { QPalette::Mid, Tone::Disabled },         { QPalette::Midlight, Tone::Pressed },
-        { QPalette::Light, Tone::Divider },        { QPalette::Dark, Tone::Outline },
-#if QT_VERSION >= QT_VERSION_CHECK(5, 12, 0)
-        { QPalette::PlaceholderText, Tone::Note },
-#endif
-    };
+    const auto &colors = themeColors(widget);
     auto palette = widget->palette();
-    for (const auto &role : roles) {
-        const auto color = toneColor(widget, role.second);
-        for (const auto group : { QPalette::Active, QPalette::Inactive, QPalette::Disabled })
-            palette.setColor(group, role.first, color);
-    }
+    palette.setColor(QPalette::Highlight, colors.ink);
+    palette.setColor(QPalette::HighlightedText, colors.paper);
+    palette.setColor(QPalette::Mid, colors.disabledInk);
+    palette.setColor(QPalette::Midlight, colors.pressedPaper);
+    palette.setColor(QPalette::Light, dividerColor(widget));
+    palette.setColor(QPalette::Dark, colors.outline);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 12, 0)
+    palette.setColor(QPalette::PlaceholderText, colors.secondaryInk);
+#endif
     if (palette != widget->palette())
         widget->setPalette(palette);
 }
@@ -742,19 +740,17 @@ Look resolvedLook(const QWidget *widget)
     Look look;
     // Without a root, a look still applies with its ancestors' child looks,
     // as a widget's own style sheet did outside a styled window.
-    const auto *root = styleRootOf(widget);
     const bool label = qobject_cast<const QLabel *>(widget);
     const bool button = qobject_cast<const QPushButton *>(widget);
-    QVector<const QWidget *> ancestors;
-    if (widget != root)
-        for (auto *ancestor = widget->parentWidget(); ancestor;
-             ancestor = ancestor->parentWidget()) {
-            ancestors.prepend(ancestor);
-            if (ancestor == root)
-                break;
-        }
-    for (const auto *ancestor : ancestors) {
-        const auto value = ancestor->property(childLooksProperty);
+    QVarLengthArray<const QWidget *, 16> ancestors;
+    for (auto *ancestor = widget; !ancestor->property(styleRootProperty).toBool();) {
+        ancestor = ancestor->parentWidget();
+        if (!ancestor)
+            break;
+        ancestors.append(ancestor);
+    }
+    for (int i = ancestors.size() - 1; i >= 0; --i) {
+        const auto value = ancestors[i]->property(childLooksProperty);
         if (!value.isValid())
             continue;
         const auto looks = value.value<ChildLooks>();
@@ -795,28 +791,31 @@ void restyleTree(QWidget *root)
 
 QColor toneColor(const QWidget *widget, Tone tone)
 {
-    const auto &colors = themeColors(widget);
     switch (tone) {
     case Tone::Paper:
-        return colors.paper;
+        return themeColors(widget).paper;
     case Tone::Ink:
-        return colors.ink;
-    case Tone::Caption:
-        return darkTheme(widget) ? colors.secondaryInk : colors.ink;
+        return themeColors(widget).ink;
+    case Tone::Caption: {
+        const bool dark = darkTheme(widget);
+        const auto palette = interfacePalette(widget);
+        const auto &colors = themeColors(dark, palette);
+        return dark ? colors.secondaryInk : colors.ink;
+    }
     case Tone::Note:
-        return colors.secondaryInk;
+        return themeColors(widget).secondaryInk;
     case Tone::Disabled:
-        return colors.disabledInk;
+        return themeColors(widget).disabledInk;
     case Tone::DisabledLabel:
-        return colors.disabledLabel;
+        return themeColors(widget).disabledLabel;
     case Tone::Pressed:
-        return colors.pressedPaper;
+        return themeColors(widget).pressedPaper;
     case Tone::Divider:
         return dividerColor(widget);
     case Tone::Outline:
-        return colors.outline;
+        return themeColors(widget).outline;
     case Tone::SwipeCaption:
-        return colors.swipeCaptionInk;
+        return themeColors(widget).swipeCaptionInk;
     case Tone::Inherit:
     case Tone::Transparent:
         break;
@@ -892,7 +891,7 @@ void paintBox(QPainter &painter, const QWidget *widget, const QRect &rect, Tone 
         // Qt's square sides, in its order. Where two sides of different
         // colors meet, each takes a diagonal half of the corner.
         const auto sideColor = [&](Tone side) {
-            return toneColor(widget, side == Tone::Inherit ? border : side);
+            return side == Tone::Inherit || side == border ? color : toneColor(widget, side);
         };
         const QColor left = sideColor(sides.left), top = sideColor(sides.top),
                      right = sideColor(sides.right), bottom = sideColor(sides.bottom);

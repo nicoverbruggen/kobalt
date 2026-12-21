@@ -32,7 +32,9 @@ Firmware 6 [prepares the reader before pushing it](../nickel-views.md#push-and-p
 
 ## Qt5 refresh adapter
 
-On MediaTek, Nickel can paint the pressed book and then clear it while the book opens. The second update can block the UI thread or delay the next page. Kobalt keeps the press feedback and lets the loading screen or the reader replace it. My Books clears a row or tile with an ordinary update. Home uses a direct update for both paints. When the page replaces the pressed cover directly, Kobalt submits the full cleanup immediately. A visible loading screen keeps its normal handoff. The adapter check verifies that cancellation repaints the book and that unrelated updates still reach the display. On hardware, check a quick opening, a slow opening and a return to each view.
+On i.MX and MediaTek, Nickel can clear the pressed book while Kobalt opens it. In My Books this refresh can block the UI thread. Kobalt keeps the press feedback and lets the loading screen or the reader replace it. The adapter skips only the next matching release in the active window after Kobalt accepts the book. My Books clears a row or tile with an ordinary update. Home uses a direct update for both paints. When the reading page replaces Home directly, Kobalt submits its full cleanup immediately. A visible loading screen keeps its normal handoff.
+
+Check Home, My Books cover view and My Books list view. Verify that the press stays visible until the page or loading screen appears. Cancel an opening and check the cover again. `pewter.qt5-refresh` checks both flag widths, cancellation, unrelated updates and the first page cleanup.
 
 On mxcfb v2, the firmware can send a full automatic update after the screen turns and before Qt flushes its new backing store. The adapter check covers that gap and the first paint. On a Libra 2, check both directions while reading and confirm that the page appears without a black frame.
 

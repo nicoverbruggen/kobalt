@@ -179,7 +179,7 @@ int main(int argc, char **argv)
     *pixels = QImage(reader.size(), QImage::Format_RGB32);
     pixels->fill(Qt::white);
     store.endPaint();
-    {
+    for (const char *driver : { "hwtcon", "mxc_epdc_fb" }) {
         setReaderRefreshWindow(nullptr);
         QDialog opening(&reader);
         QApplication::setActiveWindow(&reader);
@@ -196,11 +196,12 @@ int main(int argc, char **argv)
             beginOpeningFeedback(&opening, tap);
             flushes = 0;
         };
+        reader.driver = "unknown";
         press();
         paint(row, 0);
-        require(flushes == 1, "Opening suppressed a non-MTK update");
+        require(flushes == 1, "Opening suppressed an unrecognized backend update");
         endOpeningFeedback(true);
-        reader.driver = "hwtcon";
+        reader.driver = driver;
         press();
         paint(row, 0);
         require(!flushes, "Opening submitted the redundant row release");
@@ -231,7 +232,7 @@ int main(int argc, char **argv)
         app.processEvents();
         require(reader.painted.isEmpty(), "Presentation repainted the hidden book row");
         const QRect tile(10, 40, 65, 140);
-        const quint64 home = 8388641; // Home cover on firmware 4.46
+        const quint64 home = 8388641; // Home cover on firmware 4.38 and 4.46
         auto paintTile = [&](quint64 policy) {
             if (policy == home)
                 flushReader(&store, tile, reader.windowHandle(), {},
@@ -255,6 +256,25 @@ int main(int argc, char **argv)
             endOpeningFeedback(false);
             app.processEvents();
             require(reader.painted.contains(tile), "Cancellation left the cover highlighted");
+        }
+        // Older firmware passes 32-bit flags. Exercise the two policies for
+        // the same cover and the ordinary release of a My Books row or tile.
+        for (const auto policy : { quint32(1), quint32(home) }) {
+            const auto &area = policy == home ? tile : row;
+            QElapsedTimer tap;
+            tap.start();
+            flushes = 0;
+            flushReader32(&store, area, reader.windowHandle(), {},
+                          { { area, policy }, { area, 0 } });
+            require(flushes == 1, "Narrow flags lost the press");
+            beginOpeningFeedback(&opening, tap);
+            if (policy == home)
+                flushReader32(&store, tile, reader.windowHandle(), {},
+                              { { tile, policy }, { tile, 0 } });
+            else
+                flushReader32(&store, row, reader.windowHandle(), {}, { { row, 0 } });
+            require(flushes == 1, "Narrow flags submitted the release");
+            endOpeningFeedback(true);
         }
         pressTile(home);
         paintTile(home);

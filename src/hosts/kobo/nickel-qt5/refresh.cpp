@@ -141,8 +141,8 @@ bool readerOwnsScreen()
 }
 
 // My Books clears a pressed row or tile with an ordinary update. Home uses
-// the same direct policy for both paints of the cover (observed on 4.46).
-// On MTK that extra update can block the GUI thread or delay the next page.
+// the same direct policy for both paints of the cover on 4.38 and 4.46.
+// Let the reader replace the highlight. Clearing it can block the UI thread.
 constexpr quint64 immediate = bit(128);
 constexpr quint64 homeCover = immediate | direct | bit(151);
 
@@ -206,7 +206,7 @@ void beginOpeningFeedback(QDialog *loading, const QElapsedTimer &press)
     auto *parent = loading ? loading->parentWidget() : nullptr;
     if (parent && feedback.window && feedback.window == parent->windowHandle() && press.isValid()
         && feedback.painted.isValid() && !(feedback.painted < press)
-        && refreshBackend(parent) == RefreshBackend::Mtk)
+        && refreshBackend(parent) != RefreshBackend::Unknown)
         feedback.loading = loading;
     else
         feedback = {};
@@ -351,7 +351,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
         const QRect screen = readerWindow->rect();
         // A quick Home opening has no dialog to hide. Submit its first
         // page now instead of waiting for Nickel's next batch.
-        const bool opening = batching && feedback.home && feedback.deferred && feedback.loading
+        const bool opening = feedback.home && feedback.deferred && feedback.loading
                 && !feedback.loading->isVisible();
         const auto clean = repairPolicy(dark, wide) | (opening ? immediate : 0);
         submit(QRegion(screen), { { screen, clean } });

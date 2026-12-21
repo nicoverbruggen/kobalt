@@ -43,6 +43,7 @@
 extern const struct nh NickelHook;
 extern void nh_resources_uninstalled(void) __attribute__((weak, visibility("hidden")));
 extern bool nh_startup_failed(void) __attribute__((weak, visibility("hidden")));
+extern void nh_initialization_failed(const char *hook, bool storage) __attribute__((weak, visibility("hidden")));
 
 // nh_init is the main entry point for NickelHook which sets up the mod
 // according to the information in the external NickelHook struct and handles
@@ -89,6 +90,7 @@ __attribute__((visibility("hidden"))) void nh_failsafe_uninstall(nh_failsafe_t *
 
 void nh_init() {
     const struct nh *nh = &NickelHook;
+    const char *required_hook = NULL;
 
     if (!nh->info) {
         syslog(LOG_DEBUG, "(NickelHook) fatal: NickelHook->info is NULL");
@@ -191,6 +193,7 @@ void nh_init() {
         nh_log("(NickelHook) info: nh_hook: setting hook on ('%s', '%s') to (self, '%s')%s%s%s%s", v->lib, v->sym, v->sym_new, v->desc ? " (desc: " : "", v->desc ?: "", v->desc ? ")" : "", v->optional ? " (optional)" : "");
 
         *v->out = NULL;
+        required_hook = v->optional ? NULL : v->sym_new;
 
         void *lib = libnickel;
         if (!(!strcmp(v->lib, "libnickel.so.1.0.0") || !strcmp(v->lib, "/usr/local/Kobo/libnickel.so.1.0.0"))) {
@@ -229,6 +232,7 @@ void nh_init() {
         continue;
     }
 
+    required_hook = NULL;
     if (nh->init) {
         nh_log("(NickelHook) calling next init");
         if (nh->init()) {
@@ -262,6 +266,8 @@ nh_init_return_err_rhook:
 nh_init_return_err:
     nh_log("(NickelHook) fatal error");
     nh_dump_log();
+    // Report only after rollback. Uninstall and optional hooks bypass this path.
+    if (nh_initialization_failed) nh_initialization_failed(required_hook, false);
 
 nh_init_return:
     if (nh->info->failsafe_delay) {
@@ -480,7 +486,13 @@ nh_failsafe_t *nh_failsafe_create() {
     NH_FAILSAFE_CHECK((fs->self = dlopen(fs->orig, RTLD_LAZY|RTLD_NODELETE)), "could not dlopen self");
 
     nh_log("(NickelHook) ... failsafe: info: renaming %s to %s", fs->orig, fs->tmp);
-    NH_FAILSAFE_CHECK(!rename(fs->orig, fs->tmp), "could not rename lib");
+    if (rename(fs->orig, fs->tmp)) {
+        nh_log("(NickelHook) ... failsafe: error: could not rename lib");
+        if (nh_initialization_failed) nh_initialization_failed(NULL, true);
+        dlclose(fs->self); // RTLD_NODELETE keeps the queued callback valid.
+        free(fs);
+        return NULL;
+    }
 
     return fs;
 

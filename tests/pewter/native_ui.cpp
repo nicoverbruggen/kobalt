@@ -6,6 +6,8 @@
 #include <QCheckBox>
 #include <QPushButton>
 #include "hosts/kobo/common/native_light.h"
+#include "hosts/kobo/common/native_fallback.h"
+#include "support/strings.h"
 #include "hosts/kobo/common/native_ui.h"
 #include "hosts/kobo/common/browser_handoff.h"
 #include "hosts/kobo/common/reader_host_services.h"
@@ -25,6 +27,8 @@
 #include <QApplication>
 #include <QBackingStore>
 #include <QDialog>
+#include <QMainWindow>
+#include <QMessageBox>
 #include <QElapsedTimer>
 #include <QPaintEvent>
 #include <QStackedLayout>
@@ -35,6 +39,71 @@
 #include <dlfcn.h>
 
 extern "C" void nh_log(const char *, ...) { }
+
+struct ConfirmationDialogFactory
+{
+    static QDialog *showErrorDialog(const QString &title, const QString &message);
+};
+
+static QDialog *errorDialog;
+static int errorsShown;
+static QString errorTitle, errorMessage;
+
+QDialog *ConfirmationDialogFactory::showErrorDialog(const QString &title, const QString &message)
+{
+    ++errorsShown;
+    errorTitle = title;
+    errorMessage = message;
+    if (errorDialog)
+        errorDialog->show();
+    return errorDialog;
+}
+
+// Wait for Nickel, respect its child dialogs, cancel on recovery and show only once.
+static void checkErrorAlert()
+{
+    QMainWindow window;
+    QDialog other(&window), error(&window);
+    other.setWindowFlags(Qt::Widget);
+    error.setWindowFlags(Qt::Widget);
+    error.hide();
+    errorDialog = &error;
+    const auto message = kobalt::strings::get("native_ui.startup_message");
+    kobalt::NativeErrorAlert alert;
+    alert.request(message);
+    QApplication::processEvents();
+    require(errorsShown == 0, "no startup dialog before Nickel shows its window");
+    window.show();
+    other.show();
+    QApplication::processEvents();
+    require(errorsShown == 0, "startup dialog covered a Nickel dialog");
+    other.hide();
+    alert.cancel();
+    kobalt::nickel::reportDeferredStartup("portrait-screen");
+    QApplication::processEvents();
+    require(errorsShown == 0, "recovery or a screen wait left a queued error");
+    other.show();
+    alert.request(message);
+    QApplication::processEvents();
+    other.hide();
+    QApplication::processEvents();
+    require(errorsShown == 1 && error.isVisible(), "missing native error after Nickel was ready");
+    requireSame(errorTitle, kobalt::strings::get("native_ui.missing_assets_title"), "error title");
+    requireSame(errorMessage, message, "startup instructions");
+    error.hide();
+    alert.request(message);
+    QApplication::processEvents();
+    require(errorsShown == 1 && !error.isVisible(), "startup retries repeated the alert");
+
+    errorDialog = nullptr;
+    kobalt::NativeErrorAlert fallback;
+    fallback.request(message);
+    QApplication::processEvents();
+    auto *box = window.findChild<QMessageBox *>();
+    require(box && box->isVisible() && box->isModal(), "missing Qt fallback for failed factory");
+    requireSame(box->text(), message, "fallback instructions");
+    box->accept();
+}
 
 extern "C" void *nh_dlhook(void *, const char *, void *)
 {
@@ -894,6 +963,7 @@ static void checkUpdateChannels()
 int main(int argc, char **argv)
 {
     QApplication application(argc, argv);
+    checkErrorAlert();
     pewter::dictionary::check();
     {
         kobalt::BrowserHandoff handoff;

@@ -11,6 +11,8 @@ Choose the ZIP for your Kobo’s firmware version.
 2. Copy `.adds` to the root of the Kobo drive. Merge it with the existing folder.
 3. Copy `.kobo` to the drive root and merge it too. Eject the Kobo and disconnect USB. The device installs Kobalt and restarts.
 
+If you see **Kobalt can't start**, you can still use the built-in reader. For a possible mod conflict, disable the other mods and restart the device. If Kobalt starts, enable one mod at a time and restart after each change. If Kobalt still cannot start, check the firmware and package in the table above. For a storage error, check the free space on the Kobo.
+
 ## Update
 
 You can update through the Kobalt website. Follow its installation steps with your Kobo connected over USB.

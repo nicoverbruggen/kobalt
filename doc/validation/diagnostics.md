@@ -24,6 +24,14 @@ Use this reply when a contributor can try to reproduce a problem on their Kobo:
 >
 > Afterwards, you can turn Detailed diagnostics and Debug mode back off if you enabled them for this report.
 
+## Kobo startup
+
+- `startup-failsafe-failed` means NickelHook could not move the library before registration. Kobalt reports a storage problem. A temporary wait for a portrait screen does not trigger a compatibility warning.
+- `startup-hooks-failed` means NickelHook could not initialize Kobalt. The `hook` field names the required Kobalt function if registration failed. Check `firmware-rejected`, `hardware-rejected` and `native-api-unavailable` for failures after hook installation.
+- For `startup-deferred` with `reason=lifecycle`, check the preceding `screensaver-power-hook` events. `sleep-only` identifies the older sleep hooks. `wrapped` means Kobalt calls Screensaver. `chained` means Screensaver calls Kobalt. These values describe the hooks, not an installed version.
+- If `ready=false`, `reason` identifies a missing table, symbol or descriptor, a replacement from another library, an invalid descriptor, an unknown callback chain or multiple instances. Kobalt leaves the callbacks unchanged.
+- `startup-alert` records whether Nickel showed the dialog (`native=true`) or Kobalt used a Qt message box. A pending alert waits for the main window and clears if the reader recovers before it appears.
+
 ## Setting changes
 
 - Normal logging, as in release builds, writes one `setting-changed` event for each reader setting that a user changes.

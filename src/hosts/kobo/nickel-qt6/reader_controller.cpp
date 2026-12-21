@@ -16,6 +16,7 @@
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
 #include "storage/preview_store.h"
+#include "hosts/kobo/common/native_fallback.h"
 #include "hosts/kobo/common/native_lifecycle.h"
 #include "hosts/kobo/common/native_publication.h"
 #include "hosts/kobo/common/native_progress.h"
@@ -440,6 +441,7 @@ public:
         if (nativeWaitResult == WaitResult::Waiting || nativeWaitResult == WaitResult::TimedOut) {
             if (nativeWaitResult == WaitResult::TimedOut) {
                 retry.stop();
+                reportStartupFailure();
                 environment().reportSession(
                         kobalt::qt::object({ { "status", "stock" },
                                              { "reason", "Waiting for native initialization" } }));
@@ -452,6 +454,7 @@ public:
             return;
         }
         if (nativeWaitResult == WaitResult::Recovered) {
+            cancelStartupFailure();
             // Resume bounded retries if the screen or native services need more time.
             ticks = 0;
             retry.start();
@@ -493,6 +496,7 @@ public:
             rejected = true;
             retry.stop();
             kobalt::diagnostic("startup-arm-failed", {}, kobalt::DiagnosticSeverity::Error);
+            reportStartupFailure(true);
             return;
         }
 #endif
@@ -506,6 +510,7 @@ public:
                 rejected = true;
                 retry.stop();
                 kobalt::diagnostic("startup-disarm-failed", {}, kobalt::DiagnosticSeverity::Error);
+                reportStartupFailure(true);
             }
 #endif
             initializing = false;
@@ -559,6 +564,7 @@ public:
             return;
         }
 #endif
+        cancelStartupFailure();
         controller = candidate;
         kobalt::libraryTab::watchNavigation(kobalt::libraryTab::saved(),
                                             [coordinator = QPointer<ReaderCoordinator>(candidate)] {
@@ -595,6 +601,9 @@ private:
 #endif
     void waiting(const QString &reason)
     {
+        // A book opening can reach a new failure after the timer stops.
+        if (ticks >= 120 && nativeInitialized && !rejected)
+            reportDeferredStartup(reason);
         if (lastWait == reason)
             return;
         lastWait = reason;
@@ -638,6 +647,7 @@ int initialize()
     if (!armFlag(KOBALT_CONFIG_DIR "/uninstall-now",
                  "Temporary reader: remove on the next Nickel start.\n")) {
         kobalt::diagnostic("removal-arm-failed", {}, kobalt::DiagnosticSeverity::Error);
+        reportStartupFailure(true);
         nh_log("reader: cannot arm removal; disabling library");
         nh_delete_file("/usr/local/Kobo/libkobalt.so.failsafe");
         return 0;
@@ -649,6 +659,7 @@ int initialize()
     }
     if (!firmwareSupported()) {
         kobalt::diagnostic("firmware-rejected", {}, kobalt::DiagnosticSeverity::Warning);
+        reportStartupFailure();
         return 0;
     }
     prerenderManager = kobalt::symbol<decltype(prerenderManager)>(
@@ -659,12 +670,14 @@ int initialize()
         || !kobalt::NativeProgress::available() || !kobalt::NativeLifecycle::powerAvailable()
         || !prerenderManager || !stopPrerendering) {
         kobalt::diagnostic("native-api-unavailable", {}, kobalt::DiagnosticSeverity::Warning);
+        reportStartupFailure();
         return 0;
     }
     kobalt::nickel::redirectUsbDialog();
 #ifdef KOBALT_READER_HARDWARE
     if (!supportedFirmware()) {
         kobalt::diagnostic("hardware-rejected", {}, kobalt::DiagnosticSeverity::Warning);
+        reportStartupFailure();
         environment().reportSession(
                 { { "status", "stock" },
                   { "reason", "Requires firmware 5.18 or later 5.x, or 6.x" } });

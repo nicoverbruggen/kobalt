@@ -33,6 +33,7 @@
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
+#include <optional>
 #include <unistd.h>
 #include <utility>
 
@@ -132,7 +133,8 @@ int main(int argc, char **argv)
                 ? 0
                 : 1;
     }
-    FontCopies copies;
+    // File-backed fonts must outlive Qt if in-memory registration fails.
+    std::optional<FontCopies> fallbackCopies;
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Kobalt"));
     app.setOrganizationName(QStringLiteral("Kobalt"));
@@ -183,7 +185,9 @@ int main(int argc, char **argv)
         qCritical() << "Cannot create profile" << profile;
         return 2;
     }
-    AssetBundle assets(parser.value("assets"), QStringLiteral(KOBALT_VERSION));
+    // The launcher closes the reader before exporting USB storage.
+    AssetBundle assets(parser.value("assets"), QStringLiteral(KOBALT_VERSION),
+                       AssetBundle::Verification::UntilInvalidated);
     if (!assets.available() || !ui::initializeInterfaceFonts(assets)) {
         qCritical() << "Kobalt bundled assets are unavailable" << assets.root();
         return 2;
@@ -193,7 +197,8 @@ int main(int argc, char **argv)
     const int panelPpi = screen ? qRound(screen->physicalDotsPerInch()) : 300;
     readingPpi.store(panelPpi);
     ui::setDensity(panelPpi);
-    app.setFont(ui::interfaceFont());
+    const auto interfaceFont = ui::interfaceFont();
+    app.setFont(interfaceFont);
     initializeDiagnostics(profile + "/diagnostics");
     const storage::Paths paths{ profile + "/config" };
     if (!QDir().mkpath(paths.directory)) {
@@ -211,8 +216,10 @@ int main(int argc, char **argv)
     }
     auto fonts = engineFontInputs(assets, {}, profile + "/fonts");
     fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/us/fonts"));
-    kindle::Window window(paths, std::move(fonts), placeholderFontFamily(assets, copies),
-                          parser.value("library"));
+    auto placeholder = interfaceFont.family();
+    if (placeholder.isEmpty())
+        placeholder = placeholderFontFamily(assets, fallbackCopies.emplace());
+    kindle::Window window(paths, std::move(fonts), placeholder, parser.value("library"));
     TerminationHandler termination;
     if (!termination.install(window)) {
         qCritical() << "Cannot install graceful termination handler";

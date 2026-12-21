@@ -237,6 +237,7 @@ private slots:
     void settingsAndroidBrightness_data();
     void settingsAndroidBrightness();
     void settingsAutomaticOpening();
+    void settingsSystemGrayscale();
     void dictionarySafeArea();
     void dictionaryAppearance_data();
     void dictionaryAppearance();

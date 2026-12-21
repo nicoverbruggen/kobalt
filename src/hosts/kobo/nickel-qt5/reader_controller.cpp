@@ -498,6 +498,7 @@ public:
                     { alternativeEnabled, setAlternativeFromNickel, kobalt::libraryTab::saved,
                       kobalt::libraryTab::saveInBackground,
                       environment().setSystemGrayscale ? systemGrayscaleEnabled : nullptr,
+                      [] { return environment().grayscaleConfirmed; },
                       [](bool on, std::function<void(bool)> done) {
                           environment().saveSystemGrayscale(on, std::move(done));
                       } });

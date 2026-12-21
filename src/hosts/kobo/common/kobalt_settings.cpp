@@ -7,6 +7,7 @@
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
+#include "ui/dialogs/choice_modal.h"
 #include <QApplication>
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -415,6 +416,7 @@ public slots:
     void close()
     {
         qApp->removeEventFilter(this);
+        grayscaleDialog = nullptr;
         if (screen)
             screen->deleteLater();
         screen = nullptr;
@@ -425,6 +427,52 @@ public slots:
     void automaticToggled(bool on) { save(automaticSwitch, on, bindings.setAutomaticOpening); }
 
     void grayscaleToggled(bool on)
+    {
+        if (on && !bindings.grayscaleConfirmed()) {
+            {
+                const qt::SignalBlocker blocked(grayscaleSwitch);
+                grayscaleSwitch->setChecked(false);
+            }
+            showGrayscaleConfirmation();
+            return;
+        }
+        saveGrayscale(on);
+    }
+
+private:
+    QPointer<ui::ChoiceModal> grayscaleDialog;
+
+    void showGrayscaleConfirmation()
+    {
+        if (!screen)
+            return;
+        if (!grayscaleDialog) {
+            auto *dialog =
+                    new ui::ChoiceModal(screen,
+                                        { strings::get("settings.system_grayscale_warning"),
+                                          strings::get("settings.system_grayscale_title"),
+                                          {} },
+                                        { strings::get("common.cancel"), "kobaltKeepColors" },
+                                        { strings::get("settings.system_grayscale_confirm"),
+                                          "kobaltConfirmGrayscale" });
+            grayscaleDialog = dialog;
+            dialog->setObjectName("kobaltGrayscaleConfirmation");
+            dialog->setProperty("kobalt_touch_window", true);
+            dialog->dismissed = [dialog] { dialog->hide(); };
+            connect(dialog->secondaryButton(), &QPushButton::clicked, dialog, &QWidget::hide);
+            connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog] {
+                if (dialog != grayscaleDialog || !dialog->isVisible() || !grayscaleSwitch)
+                    return;
+                dialog->hide();
+                saveGrayscale(true);
+            });
+        }
+        grayscaleDialog->show();
+        grayscaleDialog->raise();
+        grayscaleDialog->secondaryButton()->setFocus();
+    }
+
+    void saveGrayscale(bool on)
     {
         grayscaleSaving = true;
         grayscaleSwitch->setEnabled(false);
@@ -443,7 +491,6 @@ public slots:
         });
     }
 
-private:
     QPointer<QWidget> view, screen;
     KobaltSettingsBindings bindings;
     QPointer<QCheckBox> librarySwitch, automaticSwitch, grayscaleSwitch;
@@ -510,17 +557,18 @@ private:
                                              librarySwitch, "kobaltShowLibraryRow", look));
         }
 
-        if (bindings.systemGrayscale && bindings.setSystemGrayscale) {
+        if (bindings.systemGrayscale && bindings.grayscaleConfirmed
+            && bindings.setSystemGrayscale) {
             grayscaleSwitch = nativeCheckBox(content);
             if (grayscaleSwitch) {
-                auto *display = content->addSection(
-                        heading(content, strings::get("settings.display"), look));
                 grayscaleSwitch->setObjectName("kobaltSystemGrayscale");
                 grayscaleSwitch->setChecked(bindings.systemGrayscale());
                 grayscaleSwitch->setEnabled(!grayscaleSaving);
                 connect(grayscaleSwitch, SIGNAL(toggled(bool)), this, SLOT(grayscaleToggled(bool)));
-                display->addWidget(switchRow(content, strings::get("settings.system_grayscale"),
-                                             grayscaleSwitch, "kobaltSystemGrayscaleRow", look));
+                integration->addWidget(separator(content));
+                integration->addWidget(switchRow(content, strings::get("settings.system_grayscale"),
+                                                 grayscaleSwitch, "kobaltSystemGrayscaleRow",
+                                                 look));
             }
         }
 

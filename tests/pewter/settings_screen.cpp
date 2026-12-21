@@ -2,6 +2,7 @@
 #ifndef Q_MOC_RUN
 #  include "nickel.h"
 #  include "support/strings.h"
+#  include "ui/style/scale.h"
 #endif
 #include "hosts/kobo/common/kobalt_settings.h"
 #include "hosts/kobo/common/nickel_controller.h"
@@ -9,6 +10,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QPointer>
+#include <QPushButton>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -282,10 +284,13 @@ int main(int argc, char **argv)
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         createdDialog = nullptr;
     }
-    bool grayscale = false;
+    bool grayscale = false, confirmed = false;
     bindings.systemGrayscale = [&] { return grayscale; };
+    bindings.grayscaleConfirmed = [&] { return confirmed; };
     bindings.setSystemGrayscale = [&](bool on, std::function<void(bool)> done) {
         pending = [&, on, done](bool saved) {
+            if (saved && on)
+                confirmed = true;
             if (saved)
                 grayscale = on;
             done(saved);
@@ -338,14 +343,27 @@ int main(int argc, char **argv)
     if (gray) {
         auto *error = createdDialog->findChild<QLabel *>("kobaltSettingsError");
         gray->click();
-        check(pending && !gray->isEnabled() && gray->isChecked() && !grayscale,
-              "the switch waits for the profile writer");
+        auto *prompt = createdDialog->findChild<QWidget *>("kobaltGrayscaleConfirmation");
+        auto *cancel = createdDialog->findChild<QPushButton *>("kobaltKeepColors");
+        auto *accept = createdDialog->findChild<QPushButton *>("kobaltConfirmGrayscale");
+        if (!prompt || !cancel || !accept)
+            return EXIT_FAILURE;
+        check(prompt->isVisible() && !pending && !gray->isChecked(),
+              "the first request needs confirmation before saving");
+        cancel->click();
+        check(!prompt->isVisible() && !pending && !gray->isChecked(), "Cancel keeps color");
+        gray->click();
+        accept->click();
+        check(pending && !gray->isEnabled() && !grayscale && !prompt->isVisible(),
+              "the switch waits for the profile writer after confirmation");
         if (pending)
             pending(false);
         check(gray->isEnabled() && !gray->isChecked() && error && error->isVisible(),
               "a failed save restores the display choice");
         pending = {};
         gray->click();
+        check(!confirmed && prompt->isVisible(), "a failed write does not confirm grayscale");
+        accept->click();
         emit static_cast<N3Dialog *>(createdDialog)->backTapped();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         createdDialog = nullptr;
@@ -386,6 +404,17 @@ int main(int argc, char **argv)
     check(librarySwitch && librarySwitch->isChecked(), "Kobo shows the saved Library choice");
     gray = createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltSystemGrayscale") : nullptr;
     check(gray && gray->isChecked(), "reopening the page shows the current grayscale choice");
+    if (gray) {
+        for (bool on : { false, true }) {
+            gray->click();
+            check(pending && !createdDialog->findChild<QWidget *>("kobaltGrayscaleConfirmation"),
+                  "disabling and later enabling need no confirmation");
+            if (pending)
+                pending(true);
+            pending = {};
+            check(gray->isChecked() == on, "the saved grayscale state follows the switch");
+        }
+    }
     opening = createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltAutomaticOpening")
                             : nullptr;
     check(opening && opening->isEnabled() && !opening->isChecked(),
@@ -435,6 +464,7 @@ int main(int argc, char **argv)
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     check(!shown, "Back closes Kobalt's screen");
     app.setProperty("tolino", false);
+    pending = {};
     grayscale = false; // Changed in the reader while Manage Kobalt was closed.
 
     // Leave room for Nickel's title and margins. Kobo's Qt applies Large Print
@@ -444,6 +474,7 @@ int main(int argc, char **argv)
                       "QCheckBox::indicator { width: 36px; height: 36px; }"
                       "RegularLabelVPadded { padding: 14px 0; }");
     for (float scale : { 1.0f, 1.25f, 1.5f, 2.0f }) {
+        kobalt::ui::setLargeText(scale);
         if (scale > 1)
             app.setProperty("fontScale", scale);
         about->setStyleSheet("font-size: 36px;");
@@ -471,6 +502,22 @@ int main(int argc, char **argv)
               "the Library switch follows the default reader");
         check(dialog->pages == pager->count() && pager->gestureDelegate == dialog,
               "the dialog knows the page count and accepts swipes");
+        confirmed = false;
+        if (!gray)
+            return EXIT_FAILURE;
+        gray->click();
+        auto *prompt = dialog->findChild<QWidget *>("kobaltGrayscaleConfirmation");
+        auto *cancel = dialog->findChild<QPushButton *>("kobaltKeepColors");
+        auto *accept = dialog->findChild<QPushButton *>("kobaltConfirmGrayscale");
+        if (!prompt || !cancel || !accept)
+            return EXIT_FAILURE;
+        for (auto *button : { cancel, accept }) {
+            const QRect bounds(button->mapTo(dialog, QPoint()), button->size());
+            check(button->isVisible() && dialog->rect().contains(bounds),
+                  "the confirmation actions are visible and reachable");
+        }
+        cancel->click();
+        check(!gray->isChecked() && !pending, "dismissal does not queue a write");
         for (auto *box : content->findChildren<QCheckBox *>()) {
             check(box->style()->pixelMetric(QStyle::PM_IndicatorWidth, nullptr, box)
                           == qRound(36 * scale),
@@ -491,8 +538,8 @@ int main(int argc, char **argv)
             if (page > 1)
                 emit dialog->nextPage();
             check(dialog->page == page, "the dialog numbers each page from one");
-            if (page == 2)
-                check(gray && gray->isVisible(), "Grayscale is reachable in Display");
+            if (page == 1)
+                check(gray && gray->isVisible(), "Grayscale is reachable in System Integration");
             for (auto *cell : labels) {
                 if (!cell->isVisible() || cell->text().isEmpty())
                     continue;

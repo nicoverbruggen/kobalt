@@ -763,6 +763,52 @@ void DesktopTests::settingsAndroidBrightness()
     checkAndroidBrightness(preset, dark, true);
 }
 
+void DesktopTests::settingsSystemGrayscale()
+{
+    QList<bool> changes;
+    Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.display.setSystemGrayscale = [&](bool on) { changes.append(on); };
+    });
+    selectPreview(fixture, 1);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto openSystem = [&] {
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealSettingsOption(fixture, "settingsSystemGrayscale"));
+    };
+    openSystem();
+    auto *gray = qobject_cast<QCheckBox *>(fixture.widget("settingsSystemGrayscale"));
+    QVERIFY(gray && !gray->isChecked());
+    QVERIFY(fixture.widget("settingsSystemOptions")->isAncestorOf(gray));
+    QVERIFY(fixture.press("settingsSystemGrayscale"));
+    QTRY_VERIFY(fixture.visible("settingsGrayscaleConfirmation"));
+    QVERIFY(!gray->isChecked() && changes.isEmpty());
+    QVERIFY(fixture.press("settingsKeepColors"));
+    QVERIFY(!gray->isChecked() && !fixture.visible("settingsGrayscaleConfirmation"));
+    QVERIFY(fixture.press("settingsSystemGrayscale"));
+    QVERIFY(fixture.press("settingsConfirmGrayscale"));
+    QVERIFY(gray->isChecked() && changes.isEmpty());
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_COMPARE(changes, QList<bool>{ true });
+    const auto path = fixture.paths.preferences();
+    QVERIFY(storage::readJson(path).value("system_grayscale").toBool());
+    QVERIFY(storage::readJson(path).value("system_grayscale_confirmed").toBool());
+    for (bool on : { false, true }) {
+        QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+        openSystem();
+        QVERIFY(fixture.press("settingsSystemGrayscale"));
+        QVERIFY(!fixture.visible("settingsGrayscaleConfirmation"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_COMPARE(storage::readJson(path).value("system_grayscale"), QJsonValue(on));
+        QVERIFY(storage::readJson(path).value("system_grayscale_confirmed").toBool());
+    }
+    QTRY_COMPARE(changes, QList<bool>({ true, false, true }));
+}
+
 void DesktopTests::settingsAutomaticOpening()
 {
     auto opening = std::make_shared<bool>(true);

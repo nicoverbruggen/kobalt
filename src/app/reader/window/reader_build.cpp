@@ -1904,8 +1904,7 @@ void Reader::buildSettings(QWidget *parent)
         };
         page.bind(this,
                   { settingsEdit.darkOption, settingsEdit.animationOption,
-                    settingsEdit.zenModeOption, settingsEdit.bionicOption,
-                    settingsEdit.grayscaleOption },
+                    settingsEdit.zenModeOption, settingsEdit.bionicOption },
                   std::move(actions));
     };
     settingsInputs.defaults.newBookTextRequested = [this] { textPresets->openNewBookText(); };

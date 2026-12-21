@@ -46,6 +46,7 @@ inline constexpr auto wifiPowerSaverKey = "turn_off_wifi_on_open";
 inline constexpr bool wifiPowerSaverDefault = true;
 inline constexpr auto disableReaderStandbyKey = "disable_reader_standby";
 inline constexpr auto systemGrayscaleKey = "system_grayscale";
+inline constexpr auto systemGrayscaleConfirmedKey = "system_grayscale_confirmed";
 inline constexpr auto softerDividersKey = "softer_dividers";
 inline constexpr auto disableWarmthSwipesKey = "disable_warmth_swipes";
 inline constexpr auto immediatelySaveHighlightKey = "immediately_save_highlight";

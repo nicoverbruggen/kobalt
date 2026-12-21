@@ -627,7 +627,10 @@ void ScreenshotTests::automaticOpeningConfirmation()
 {
     QFETCH(int, preset);
     QFETCH(bool, dark);
-    Fixture fixture(dark, false, false, true, false, false, koboIntegrationSettings);
+    Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
+        koboIntegrationSettings(services);
+        services.display.setSystemGrayscale = [](bool) { };
+    });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -649,4 +652,10 @@ void ScreenshotTests::automaticOpeningConfirmation()
     QVERIFY(fixture.press("settingsShowKobaltLibrary"));
     QTRY_VERIFY(library->isChecked() && library->isEnabled());
     QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-settings-library-visible"));
+    QVERIFY(revealSettingsOption(fixture, "settingsSystemGrayscale"));
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-settings-system-grayscale"));
+    QVERIFY(fixture.press("settingsSystemGrayscale"));
+    QTRY_VERIFY(fixture.visible("settingsGrayscaleConfirmation"));
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-settings-grayscale-confirmation"));
+    QVERIFY(fixture.press("settingsKeepColors"));
 }

@@ -351,6 +351,7 @@ private:
     QMetaObject::Connection pageConnection;
     void dismissRestore();
     void dismissStandbyConfirmation();
+    void dismissGrayscaleConfirmation();
     void dismissAutomaticOpeningConfirmation();
     bool detached = false;
     bool connectionsShown = false;
@@ -427,6 +428,7 @@ private:
     QPointer<ui::ChoiceModal> restoreDialog, restorePresetsDialog, restoreBookDialog;
 
     QPointer<ui::ChoiceModal> standbyDialog;
+    QPointer<ui::ChoiceModal> grayscaleDialog;
     QPointer<ui::ChoiceModal> automaticOpeningDialog;
     // Builds a confirmation once and keeps it in `dialog`. Cancel and
     // dismissal run `dismiss`, and the primary button runs `confirmed`.

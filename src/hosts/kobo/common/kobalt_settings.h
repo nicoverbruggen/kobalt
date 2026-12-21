@@ -14,6 +14,7 @@ struct KobaltSettingsBindings
     std::function<bool()> showKobaltLibrary;
     std::function<void(bool, std::function<void(bool)>)> setShowKobaltLibrary;
     std::function<bool()> systemGrayscale;
+    std::function<bool()> grayscaleConfirmed;
     std::function<void(bool, std::function<void(bool)>)> setSystemGrayscale;
 };
 

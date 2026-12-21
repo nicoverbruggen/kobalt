@@ -222,7 +222,10 @@ void ReaderCoordinator::sampleBattery(NativeBatteryStatus status, bool fresh)
 ReaderHostServices ReaderCoordinator::servicesForReader() const
 {
     auto services = readerHostServices();
-    services.display.setSystemGrayscale = environment_.setSystemGrayscale;
+    if (environment_.setSystemGrayscale)
+        services.display.setSystemGrayscale = [&environment = environment_](bool on) {
+            environment.applySavedGrayscale(on);
+        };
 #ifdef KOBALT_PACKAGE_READER
     services.integrations.otaTrial = update::hasTrialApi();
 #endif

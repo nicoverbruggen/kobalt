@@ -490,6 +490,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "settings-standby-confirmation", "Disable reader standby confirmation" },
         { "settings-automatic-opening-confirmation", "Turn off automatic opening confirmation" },
         { "settings-library-visible", "Show Kobalt Library enabled" },
+        { "settings-system-grayscale", "Use grayscale across your Kobo" },
+        { "settings-grayscale-confirmation", "Turn off colors across your Kobo" },
         { "settings-debug", "Debug settings" },
         { "settings-power-savings", "Power Savings" },
         { "settings-battery-match", "Battery information search result" },

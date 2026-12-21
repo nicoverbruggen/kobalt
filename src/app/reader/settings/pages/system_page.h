@@ -25,6 +25,7 @@ public:
     {
         std::function<void()> hiddenFeatures, theming, nitpicks, powerSavings;
         std::function<void(bool)> automaticOpening, libraryVisibility;
+        std::function<void()> confirmGrayscale;
         std::function<void()> showDebug;
     };
 
@@ -45,6 +46,7 @@ public:
     struct Draft
     {
         bool automaticOpening = false, showKobaltLibrary = false, saveWords = false;
+        bool grayscale = false, grayscaleConfirmed = false;
         bool hideBookOnSleep = false, wifiPowerSaver = false, disableStandby = false, debug = false;
         QString webSearchProvider, rendering;
         QString pagination = QStringLiteral("default");
@@ -73,6 +75,8 @@ public:
     void setShowKobaltLibrary(bool on);
     void enableLibraryOption(bool enabled);
     void confirmDisableStandby();
+    void confirmGrayscale();
+    void focusGrayscale();
     void focusAutomaticOpening();
     void focusStandby();
 
@@ -89,9 +93,9 @@ private:
     void showPowerDraft();
     Draft initial;
     ui::DescribedOption *automaticOpeningOption = nullptr, *showKobaltLibraryOption = nullptr,
-                        *saveWordsOption = nullptr, *hideBookOnSleepOption = nullptr,
-                        *wifiPowerSaverOption = nullptr, *disableStandbyOption = nullptr,
-                        *debugModeOption = nullptr;
+                        *grayscaleOption = nullptr, *saveWordsOption = nullptr,
+                        *hideBookOnSleepOption = nullptr, *wifiPowerSaverOption = nullptr,
+                        *disableStandbyOption = nullptr, *debugModeOption = nullptr;
     ui::CaptionButton *sleepScreenButton = nullptr, *sessionTimeoutButton = nullptr,
                       *disabledFeaturesButton = nullptr, *webSearchProviderButton = nullptr,
                       *renderingButton = nullptr, *paginationButton = nullptr;

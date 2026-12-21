@@ -26,7 +26,7 @@ struct SettingsDraft
     appearance::Patch bookPatch(const QJsonObject &preferences, const SettingsPanel *panel) const;
 
     SettingsPanel::DraftSnapshot detached;
-    SettingsCheck darkOption, animationOption, grayscaleOption, hideTabLabelsOption, zenModeOption,
+    SettingsCheck darkOption, animationOption, hideTabLabelsOption, zenModeOption,
             softerDividersOption, hideNonlinearOption, inpageFootnotesOption, bionicOption;
     int textSizePercent = 0; // Zero follows the platform size.
     swipeLimits::Limits limits;

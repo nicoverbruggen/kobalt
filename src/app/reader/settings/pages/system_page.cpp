@@ -24,6 +24,8 @@ void SystemPage::Draft::loadPreferences(const QJsonObject &preferences, PowerSup
     pagination = renderingMode::paginationValues().at(int(renderingMode::pagination(preferences)));
     saveWords = preferences.value("save_looked_up_words").toBool(true);
     debug = features::debugMode(preferences);
+    grayscale = preferences.value(appearance::systemGrayscaleKey).toBool();
+    grayscaleConfirmed = preferences.value(appearance::systemGrayscaleConfirmedKey).toBool();
     if (power.wifiPowerSaver)
         wifiPowerSaver = preferences.value(appearance::wifiPowerSaverKey)
                                  .toBool(appearance::wifiPowerSaverDefault);
@@ -47,6 +49,8 @@ void SystemPage::Draft::applyToPreferences(QJsonObject &next, PowerSupport power
 void SystemPage::setDraft(Draft value)
 {
     initial = value;
+    if (grayscaleOption)
+        grayscaleOption->setChecked(value.grayscale);
     if (showKobaltLibraryOption)
         showKobaltLibraryOption->setChecked(value.showKobaltLibrary);
     showPowerDraft();
@@ -61,6 +65,8 @@ void SystemPage::setDraft(Draft value)
 SystemPage::Draft SystemPage::draft() const
 {
     auto value = initial;
+    if (grayscaleOption)
+        value.grayscale = grayscaleOption->isChecked();
     if (wifiPowerSaverOption)
         value.wifiPowerSaver = wifiPowerSaverOption->isChecked();
     if (disableStandbyOption)
@@ -80,6 +86,7 @@ void SystemPage::restoreDefaults(bool wifiSupported)
     if (wifiSupported)
         value.wifiPowerSaver = appearance::wifiPowerSaverDefault;
     value.saveWords = true;
+    value.grayscale = false;
     value.pagination = QStringLiteral("default");
     value.rendering = renderingMode::value(renderingMode::Mode::Hybrid);
     setDraft(value);
@@ -108,6 +115,17 @@ void SystemPage::setShowKobaltLibrary(bool on)
     initial.showKobaltLibrary = on;
     if (showKobaltLibraryOption)
         showKobaltLibraryOption->setChecked(on);
+}
+
+void SystemPage::confirmGrayscale()
+{
+    initial.grayscaleConfirmed = true;
+    grayscaleOption->setChecked(true);
+}
+
+void SystemPage::focusGrayscale()
+{
+    grayscaleOption->setFocus();
 }
 
 void SystemPage::confirmDisableStandby()
@@ -215,7 +233,7 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
     auto *systemRows = new QVBoxLayout(systemPage);
     systemRows->setContentsMargins(0, 0, 0, 0);
     systemRows->setSpacing(0);
-    if (inputs.showNativeReaderOptions)
+    if (inputs.showNativeReaderOptions || inputs.systemGrayscale)
         section(systemPage, systemRows, "settingsSystemIntegrationHeading",
                 strings::get("settings.section_system_integration"));
     automaticOpeningOption =
@@ -255,6 +273,20 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
         systemRows->addWidget(showKobaltLibraryOption);
         QObject::connect(showKobaltLibraryOption, &QCheckBox::clicked, systemPage,
                          router.libraryVisibility);
+    }
+    if (inputs.systemGrayscale) {
+        grayscaleOption = settingsOption(systemPage, "settingsSystemGrayscale",
+                                         strings::get("settings.system_grayscale"),
+                                         strings::get("settings.system_grayscale_description"));
+        grayscaleOption->setLeadingIcon(ui::ControlIcon::Image);
+        systemRows->addWidget(grayscaleOption);
+        QObject::connect(grayscaleOption, &QCheckBox::clicked, systemPage,
+                         [this, confirm = router.confirmGrayscale](bool checked) {
+                             if (checked && !initial.grayscaleConfirmed) {
+                                 grayscaleOption->setChecked(false);
+                                 confirm();
+                             }
+                         });
     }
     section(systemPage, systemRows, "settingsSystemVisibilityHeading",
             strings::get("settings.section_feature_visibility"));

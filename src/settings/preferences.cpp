@@ -116,6 +116,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "chapter_starts_spread",
                              "page_animations",
                              systemGrayscaleKey,
+                             systemGrayscaleConfirmedKey,
                              "edge_light_gestures",
                              "show_light_gesture_feedback",
                              disableWarmthSwipesKey,

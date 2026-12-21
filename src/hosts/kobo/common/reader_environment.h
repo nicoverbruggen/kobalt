@@ -124,6 +124,15 @@ struct ReaderEnvironment
     AssetBundle assets;
     std::function<void()> assetsChanged;
     std::function<void(bool)> setSystemGrayscale;
+    bool grayscaleConfirmed = false;
+
+    // Both entry points call this only after the profile writer accepts the edit.
+    void applySavedGrayscale(bool on)
+    {
+        if (on)
+            grayscaleConfirmed = true;
+        setSystemGrayscale(on);
+    }
 
     // Manage Kobalt edits the same field as the reader. Merge on the profile
     // writer so changes to other preferences survive. USB can revoke access
@@ -140,18 +149,18 @@ struct ReaderEnvironment
         grayscaleWriter.post(
                 [path = paths.preferences(), current, on] {
                     std::lock_guard<std::mutex> lock(stockStorageWork());
-                    return current()
-                            && storage::updatePreferences(
-                                    path, {},
-                                    qt::object({ { appearance::systemGrayscaleKey, on } }));
+                    auto edit = qt::object({ { appearance::systemGrayscaleKey, on } });
+                    if (on)
+                        edit[appearance::systemGrayscaleConfirmedKey] = true;
+                    return current() && storage::updatePreferences(path, {}, edit);
                 },
-                [apply = setSystemGrayscale, current, on, done](bool saved) {
+                [this, current, on, done](bool saved) {
                     qt::invoke(
                             qApp,
-                            [apply, current, on, done, saved] {
+                            [this, current, on, done, saved] {
                                 const bool accepted = saved && current();
                                 if (accepted)
-                                    apply(on);
+                                    applySavedGrayscale(on);
                                 done(accepted);
                             },
                             Qt::QueuedConnection);
@@ -288,13 +297,17 @@ struct ReaderEnvironment
                     auto fonts = valid ? ui::readOpeningFonts(assets, current) : ui::OpeningFonts{};
                     // Home can be the first screen after boot or USB. Read the
                     // preference under the same storage permit as the assets.
-                    const bool grayscale = valid && setSystemGrayscale && current()
-                            && storage::readPreferencesOnly(paths.preferences())
-                                       .object.value(appearance::systemGrayscaleKey)
-                                       .toBool();
+                    const auto preferences = valid && setSystemGrayscale && current()
+                            ? storage::readPreferencesOnly(paths.preferences()).object
+                            : QJsonObject{};
+                    const bool grayscale =
+                            preferences.value(appearance::systemGrayscaleKey).toBool();
+                    const bool confirmed =
+                            preferences.value(appearance::systemGrayscaleConfirmedKey).toBool();
                     qt::invoke(
                             qApp,
                             [this, guard, generation, reason, valid, fonts, finished, grayscale,
+                             confirmed,
 #ifdef KOBALT_PACKAGE_READER
                              restartRequired,
 #endif
@@ -321,8 +334,10 @@ struct ReaderEnvironment
                                 if (restartRequired)
                                     NativeLifecycle::restartForPackageUpdate();
 #endif
-                                if (guard && setSystemGrayscale)
+                                if (guard && setSystemGrayscale) {
+                                    grayscaleConfirmed = confirmed;
                                     setSystemGrayscale(grayscale);
+                                }
                                 ui::setPreparedOpeningFonts(assets, fonts);
                                 preparingOpeningFonts = false;
                                 finishHomeFontWait(bool(fonts));

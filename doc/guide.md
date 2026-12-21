@@ -10,7 +10,7 @@ This guide explains how Kobalt works, what it does with your reading data, how i
 
 - To show the Kobalt tab, turn on **Settings > System > Show Kobalt Library**. Tap **Open Library** to browse your books. You can still choose the default reader for My Books independently. To show only a private collection, put at least one readable book in `.adds/kobalt/books`. Remove the last readable book from this folder to see the normal shelf again.
 
-- On supported Kobo Clara Colour and Libra Colour readers, turn on **More > Settings > Manage Kobalt > Display > Grayscale** to see books, Home, My Books and menus in shades of gray. In a book, you can change the same switch under **Settings > Display**. Close the reader's Settings to apply the change. Turn off Grayscale in either place to see the original colors again.
+- On supported Kobo Clara Colour and Libra Colour readers, select **Use grayscale across your Kobo** under **More > Settings > Manage Kobalt** or **Settings > System** in a book. Both menus list it under **System Integration**. The first time you turn it on, Kobalt asks you to confirm. Close the reader's Settings to apply changes you make in a book. Home, My Books, covers and menus also appear in black and white. You can turn the switch off in either menu to restore color. The physical color filter and its grain remain visible.
 
 - To find a setting, open **Settings** and tap the magnifying glass. Type a word from the name or description, such as `spacing`. Tap a result to go to its page. A line marks the setting so you can find it before you make a change.
 

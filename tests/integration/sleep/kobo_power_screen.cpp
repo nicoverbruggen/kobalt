@@ -222,9 +222,12 @@ private slots:
         };
         const auto settings = environment.paths.preferences();
         QVERIFY(kobalt::storage::writeJson(settings,
-                                           { { "schema", 1 }, { "system_grayscale", true } }));
+                                           { { "schema", 1 },
+                                             { "system_grayscale", true },
+                                             { "system_grayscale_confirmed", true } }));
         environment.verifyAssets(this, "boot");
         QTRY_COMPARE(changes, QList<bool>{ true });
+        QVERIFY(environment.grayscaleConfirmed);
         environment.verifyAssets(this, "usb");
         QSemaphore done;
         kobalt::qt::invoke(kobalt::engineWorker(), [&] { done.release(); }, Qt::QueuedConnection);
@@ -233,6 +236,7 @@ private slots:
                                            { { "schema", 1 }, { "system_grayscale", "true" } }));
         environment.verifyAssets(this, "usb");
         QTRY_COMPARE(changes, QList<bool>({ true, false }));
+        QVERIFY(!environment.grayscaleConfirmed);
     }
 
     void manageKobaltSavesOnlyGrayscale()
@@ -263,6 +267,8 @@ private slots:
         QCOMPARE(changes, QList<bool>({ false, true }));
         const auto saved = kobalt::storage::readPreferencesOnly(settings).object;
         QVERIFY(saved.value("system_grayscale").toBool());
+        QVERIFY(saved.value("system_grayscale_confirmed").toBool());
+        QVERIFY(environment.grayscaleConfirmed);
         QVERIFY(saved.value("dark_mode").toBool());
 
         QVERIFY(kobalt::storage::writeJson(settings, { { "schema", 99 } }));

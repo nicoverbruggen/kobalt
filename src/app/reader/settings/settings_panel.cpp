@@ -465,8 +465,7 @@ void SettingsPanel::ensurePage(SettingsPage page)
     QWidget *content = placeholder;
     switch (page) {
     case SettingsPage::Display:
-        displayPage.build(content, inputs.animationSupport, inputs.screenRefreshSupported,
-                          inputs.systemGrayscale);
+        displayPage.build(content, inputs.animationSupport, inputs.screenRefreshSupported);
         break;
     case SettingsPage::Controls:
         controlsPage.build(content, inputs.lightSupported, inputs.screenBrightness,
@@ -692,6 +691,22 @@ void SettingsPanel::buildSystem(QWidget *page)
     router.libraryVisibility = [this](bool on) {
         if (showKobaltLibraryChosen)
             showKobaltLibraryChosen(on);
+    };
+    router.confirmGrayscale = [this] {
+        auto *dialog = confirmation(
+                grayscaleDialog, "settingsGrayscaleConfirmation",
+                { strings::get("settings.system_grayscale_warning"),
+                  strings::get("settings.system_grayscale_title"),
+                  {} },
+                { strings::get("common.cancel"), "settingsKeepColors" },
+                { strings::get("settings.system_grayscale_confirm"), "settingsConfirmGrayscale" },
+                [this] { dismissGrayscaleConfirmation(); },
+                [this] {
+                    systemPage.confirmGrayscale();
+                    dismissGrayscaleConfirmation();
+                });
+        showConfirmation(dialog);
+        dialog->secondaryButton()->setFocus();
     };
     router.showDebug = [this]() { refreshDebugTab(); };
     systemPage.build(page, inputs, router);
@@ -1200,6 +1215,7 @@ SettingsPanel::~SettingsPanel()
     delete restorePresetsDialog;
     delete restoreBookDialog;
     delete standbyDialog;
+    delete grayscaleDialog;
     delete automaticOpeningDialog;
     // The host owns these siblings. Deleting the active sheet also clears
     // any cached QPointer to it.
@@ -1920,6 +1936,7 @@ void SettingsPanel::dismissConfirmations()
 {
     dismissRestore();
     dismissStandbyConfirmation();
+    dismissGrayscaleConfirmation();
     dismissAutomaticOpeningConfirmation();
 }
 
@@ -1945,6 +1962,14 @@ void SettingsPanel::dismissAutomaticOpeningConfirmation()
         return;
     automaticOpeningDialog->hide();
     systemPage.focusAutomaticOpening();
+}
+
+void SettingsPanel::dismissGrayscaleConfirmation()
+{
+    if (!grayscaleDialog || grayscaleDialog->isHidden())
+        return;
+    grayscaleDialog->hide();
+    systemPage.focusGrayscale();
 }
 
 void SettingsPanel::dismissStandbyConfirmation()

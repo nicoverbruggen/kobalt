@@ -91,6 +91,7 @@ void ReaderLifecycleTests::settingsTeardownReleasesConfirmation()
     QWidget window;
     reader::SettingsPanelInputs inputs;
     inputs.automaticBookOpeningSupported = true;
+    inputs.systemGrayscale = true;
     auto settings = std::make_unique<reader::SettingsPanel>(&window, inputs);
     settings->settingsTabButtons[int(reader::SettingsPage::System)]->click();
     auto *automatic = settings->findChild<QCheckBox *>("settingsAutomaticBookOpening");
@@ -100,7 +101,17 @@ void ReaderLifecycleTests::settingsTeardownReleasesConfirmation()
     const QPointer<QWidget> dialog =
             window.findChild<QWidget *>("settingsAutomaticBookOpeningConfirmation");
     QVERIFY(dialog && dialog->parentWidget() == &window);
+    settings->dismissConfirmations();
+    auto *gray = settings->findChild<QCheckBox *>("settingsSystemGrayscale");
+    QVERIFY(gray);
+    gray->click();
+    const QPointer<QWidget> prompt = window.findChild<QWidget *>("settingsGrayscaleConfirmation");
+    QVERIFY(prompt && !prompt->isHidden());
+    settings->dismissConfirmations();
+    QVERIFY(prompt->isHidden() && !settings->systemPage.draft().grayscale);
+    QVERIFY(!settings->systemPage.draft().grayscaleConfirmed);
     settings.reset();
+    QVERIFY(!prompt);
     QVERIFY2(!dialog, "The detached confirmation still refers to the deleted Settings panel");
 }
 
@@ -113,6 +124,7 @@ void ReaderLifecycleTests::settingsKobaltLibraryVisibility()
         settings.settingsTabButtons[int(reader::SettingsPage::System)]->click();
         QVERIFY2(!settings.findChild<QCheckBox *>("settingsShowKobaltLibrary"),
                  "A host without a Library switch still showed its row");
+        QVERIFY(!settings.findChild<QCheckBox *>("settingsSystemGrayscale"));
     }
     QWidget window;
     reader::SettingsPanelInputs inputs;
@@ -573,13 +585,12 @@ static void checkDisplayBinding(bool prepared)
 {
     using reader::SettingsPage;
     QWidget host;
-    reader::SettingsCheck dark, animations, zen, bold, grayscale;
+    reader::SettingsCheck dark, animations, zen, bold;
     dark.set(true);
     animations.set(true);
     reader::SettingsPanelInputs inputs;
     inputs.animationSupport = PageAnimationSupport::Supported;
     inputs.screenRefreshSupported = true;
-    inputs.systemGrayscale = prepared;
     reader::SettingsPanel panel(&host, inputs);
     const int narrow = ui::metrics::settings::modeCellsWidth;
     if (prepared) {
@@ -599,7 +610,7 @@ static void checkDisplayBinding(bool prepared)
         actions.columnsRequested = [&] { ++columns; };
         actions.darkChanged = [&](bool on) { darkChanges.append(on); };
         actions.boldChanged = [&](bool on) { boldChanges.append(on); };
-        page.bind(&host, { dark, animations, zen, bold, grayscale }, std::move(actions));
+        page.bind(&host, { dark, animations, zen, bold }, std::move(actions));
     };
     panel.bindReader(inputs, {});
     QCOMPARE(bindings, prepared ? 1 : 0);
@@ -608,13 +619,6 @@ static void checkDisplayBinding(bool prepared)
     QCOMPARE(bindings, 1);
     auto *animation = panel.findChild<QCheckBox *>("settingsPageAnimations");
     QVERIFY(animation && animation->isEnabled() && animation->isChecked());
-    auto *gray = panel.findChild<QCheckBox *>("settingsSystemGrayscale");
-    QCOMPARE(bool(gray), prepared);
-    if (gray) {
-        QVERIFY(!gray->isChecked());
-        gray->click();
-        QVERIFY(grayscale.checked());
-    }
     animation->click();
     QVERIFY(!animations.checked());
     for (const char *name :

@@ -72,7 +72,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 
 - Nickel's More > Settings shows Manage Kobalt in place of About <device>, which shows Kobo's regulatory eLabel. System Integration contains Open books in Kobalt and, on supported firmware, Show Kobalt Library. On supported color Kobo readers, it also contains [Use grayscale across your Kobo](display.md#grayscale-on-kobo). The same choices are available in Kobalt's [System settings](settings.md). About Kobalt shows the version, the build number with its commit, and the Qt version. Back returns to the Settings list.
   - Show Kobalt Library adds or removes the Kobalt tab without a restart. It leaves the default reader unchanged.
-  - Manage Kobalt uses Nickel's text size. Large Print also enlarges the checkboxes. If the settings fill more than one page, swipe or use the scrollbar to turn pages. Tap the page number to go to a specific page.
+  - Manage Kobalt uses Nickel's text size. Large Print also enlarges the checkboxes. The grayscale confirmation uses 125% text when Large Print is on and 100% when it is off. You don't need to restart your Kobo. If the settings fill more than one page, swipe or use the scrollbar to turn pages. Tap the page number to go to a specific page.
 - Open books in Kobalt is on after installation. Turning it off sends future openings from My Books to Nickel's reader. Long-press a supported book to open it once with the other reader. Both choices work whether the [Kobalt tab](library.md#kobo-and-tolino) is visible or hidden.
 - On firmware 6, Nickel prepares pages of its books in the background for its own reader. Kobalt stops this work while installed, even when Open books in Kobalt is off.
 

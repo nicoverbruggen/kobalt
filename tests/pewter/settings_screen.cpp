@@ -2,9 +2,11 @@
 #ifndef Q_MOC_RUN
 #  include "nickel.h"
 #  include "support/strings.h"
+#  include "ui/style/metrics.h"
 #  include "ui/style/scale.h"
 #endif
 #include "hosts/kobo/common/kobalt_settings.h"
+#include "hosts/kobo/common/library_tab.h"
 #include "hosts/kobo/common/nickel_controller.h"
 #include <QApplication>
 #include <QCheckBox>
@@ -470,13 +472,14 @@ int main(int argc, char **argv)
     // Leave room for Nickel's title and margins. Kobo's Qt applies Large Print
     // to the Settings row before Manage Kobalt copies its font.
     settings->setGeometry(0, 0, 944, 1120);
-    app.setStyleSheet("QCheckBox { font-size: 32px; min-width: 154px; }"
+    app.setStyleSheet("* { background-color: white; font-family: serif; }"
+                      "QCheckBox { font-size: 32px; min-width: 154px; }"
                       "QCheckBox::indicator { width: 36px; height: 36px; }"
                       "RegularLabelVPadded { padding: 14px 0; }");
-    for (float scale : { 1.0f, 1.25f, 1.5f, 2.0f }) {
-        kobalt::ui::setLargeText(scale);
-        if (scale > 1)
-            app.setProperty("fontScale", scale);
+    // Change Nickel's scale without reopening the reader or changing its own choice.
+    kobalt::ui::setInterfaceTextSize(110);
+    for (float scale : { 1.0f, 1.25f, 1.5f, 2.0f, 1.0f }) {
+        app.setProperty("fontScale", scale > 1 ? QVariant(scale) : QVariant());
         about->setStyleSheet("font-size: 36px;");
         check(about->font().pixelSize() == qRound(36 * scale), "Nickel scales the Settings row");
         createdDialog = nullptr;
@@ -511,6 +514,27 @@ int main(int argc, char **argv)
         auto *accept = dialog->findChild<QPushButton *>("kobaltConfirmGrayscale");
         if (!prompt || !cancel || !accept)
             return EXIT_FAILURE;
+        check(prompt->palette().color(QPalette::Window).alpha() == 0,
+              "the hatch leaves Manage Kobalt visible under the confirmation");
+        const auto sans = kobalt::libraryTab::systemFonts(list->font().family()).sans;
+        auto *heading = prompt->findChild<QLabel *>("modalTitle");
+        auto *description = prompt->findChild<QLabel *>("modalDescription");
+        check(heading && description && heading->font().family() == sans
+                      && description->font().family() == sans && cancel->font().family() == sans
+                      && accept->font().family() == sans,
+              "the confirmation uses the Settings sans face despite the host's serif font");
+        const auto scalePixels = [scale](kobalt::ui::TextPx size) {
+            return qRound(kobalt::ui::px(size.design()) * kobalt::ui::largeTextScale(scale));
+        };
+        namespace metrics = kobalt::ui::metrics;
+        check(heading && description
+                      && heading->font().pixelSize() == scalePixels(metrics::notice::titleText)
+                      && description->font().pixelSize()
+                              == scalePixels(metrics::notice::descriptionText)
+                      && accept->font().pixelSize() == scalePixels(metrics::chrome::labelText),
+              "the prompt follows the current Large Print setting without a restart");
+        check(kobalt::ui::interfaceTextSize() == 110 && kobalt::ui::textPx(100) == 110,
+              "the confirmation leaves the reader's text size alone");
         for (auto *button : { cancel, accept }) {
             const QRect bounds(button->mapTo(dialog, QPoint()), button->size());
             check(button->isVisible() && dialog->rect().contains(bounds),

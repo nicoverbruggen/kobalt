@@ -977,7 +977,7 @@
 "settings.system_grayscale" = "Use grayscale across your Kobo";
 "settings.system_grayscale_description" = "Display books, covers, highlights and menus in shades of gray.";
 "settings.system_grayscale_title" = "Use grayscale across your Kobo?";
-"settings.system_grayscale_warning" = "Grayscale also applies to Home, My Books and book covers. Your books and saved highlight colors remain unchanged.\n\nThe screen's physical color filter will still be visible. You can turn grayscale off at any time to restore color.";
+"settings.system_grayscale_warning" = "Grayscale applies inside and outside Kobalt until you turn it off. This includes Home, My Books and book covers.\n\nYour books and saved highlight colors remain unchanged. The screen's physical color filter will still be visible.";
 "settings.system_grayscale_confirm" = "Use grayscale";
 "settings.animations_uncertain_description" = "Animations may only work in light mode on this device. Turn this off if they don't look right.";
 "settings.animations_description" = "Animations are fully supported on this device in light and dark mode.";

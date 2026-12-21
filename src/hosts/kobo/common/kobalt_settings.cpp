@@ -8,6 +8,7 @@
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include "ui/dialogs/choice_modal.h"
+#include "ui/style/scale.h"
 #include <QApplication>
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -447,6 +448,10 @@ private:
         if (!screen)
             return;
         if (!grayscaleDialog) {
+            // Nickel can change Large Print after the reader was prepared.
+            // The modal takes its text sizes at construction.
+            const auto readerScale = ui::textScale();
+            ui::setTextScale(ui::largeTextScale(nativeFontScale()));
             auto *dialog =
                     new ui::ChoiceModal(screen,
                                         { strings::get("settings.system_grayscale_warning"),
@@ -455,8 +460,17 @@ private:
                                         { strings::get("common.cancel"), "kobaltKeepColors" },
                                         { strings::get("settings.system_grayscale_confirm"),
                                           "kobaltConfirmGrayscale" });
+            ui::setTextScale(readerScale);
             grayscaleDialog = dialog;
             dialog->setObjectName("kobaltGrayscaleConfirmation");
+            // This prompt sits directly on Nickel's Settings screen. Its host
+            // can paint white behind the hatch and supply a serif font.
+            ignoreNativeFontScale(dialog);
+            const auto sans = libraryTab::systemFonts(view->font().family()).sans;
+            dialog->setStyleSheet(
+                    QString("#kobaltGrayscaleConfirmation { background: transparent; }"
+                            "QLabel, QPushButton { font-family: \"%1\"; }")
+                            .arg(sans));
             dialog->setProperty("kobalt_touch_window", true);
             dialog->dismissed = [dialog] { dialog->hide(); };
             connect(dialog->secondaryButton(), &QPushButton::clicked, dialog, &QWidget::hide);

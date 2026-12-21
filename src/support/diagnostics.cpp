@@ -151,8 +151,10 @@ bool releaseDescriptorReserve()
     return true;
 }
 
-void append(const QString &name, const QByteArray &bytes, bool sync, qint64 fileLimit, int history)
+// True only if the entire batch reached the active file and was synced.
+bool append(const QString &name, const QByteArray &bytes, bool sync, qint64 fileLimit, int history)
 {
+    bool synced = false;
     const auto path = QFile::encodeName(name);
     const int flags = O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
     int fd = ::open(path.constData(), flags, 0600);
@@ -192,12 +194,13 @@ void append(const QString &name, const QByteArray &bytes, bool sync, qint64 file
                 written += count;
             }
             if (sync)
-                ::fdatasync(fd);
+                synced = ::fdatasync(fd) == 0 && written == bytes.size();
         }
     }
-    if (fd >= 0)
-        ::close(fd);
+    if (fd >= 0 && ::close(fd) != 0)
+        synced = false;
     takeDescriptorReserve();
+    return synced;
 }
 
 bool enqueue(Entry entry)
@@ -295,11 +298,16 @@ bool startWriter()
                     continue;
                 }
                 if (entry.event.isEmpty()) {
+                    // A successful batch sync also covers this lifecycle boundary.
+                    // An empty batch still needs to sync earlier writes.
+                    bool synced = false;
                     if (!bytes.isEmpty()) {
-                        append(path, bytes, sync, fileLimit, history);
+                        synced = append(path, bytes, sync, fileLimit, history);
                         bytes.clear();
                     }
-                    append(entry.path, {}, sync, entry.fileLimit, entry.history);
+                    if (!synced || path != entry.path || fileLimit != entry.fileLimit
+                        || history != entry.history)
+                        append(entry.path, {}, sync, entry.fileLimit, entry.history);
                     continue;
                 }
                 auto fields = record(entry);

@@ -26,10 +26,15 @@
 
 // Count actual sync requests, while still performing the filesystem sync.
 static std::atomic<int> syncCalls{ 0 };
+static std::atomic<bool> failNextSync{ false };
 
 extern "C" int fdatasync(int descriptor)
 {
     ++syncCalls;
+    if (failNextSync.exchange(false)) {
+        errno = EIO;
+        return -1;
+    }
     static const auto sync = reinterpret_cast<int (*)(int)>(dlsym(RTLD_NEXT, "fsync"));
     if (!sync)
         qFatal("Cannot resolve the filesystem sync for the log test");
@@ -467,7 +472,17 @@ static void checkDiagnostics(QCoreApplication &app)
     kobalt::flushDiagnostics();
     if (syncCalls.load() <= beforeBoundary)
         qFatal("Empty lifecycle flush did not sync prior batches");
+    // A boundary for the current batch needs another sync only if the first failed.
+    for (bool fail : { false, true }) {
+        const int before = syncCalls.load();
+        failNextSync = fail;
+        kobalt::diagnostic("boundary", {}, kobalt::DiagnosticSeverity::Activity);
+        if (!kobalt::flushDiagnostics() || syncCalls.load() - before != (fail ? 2 : 1))
+            qFatal("Lifecycle flush lost a retry or repeated a successful sync");
+    }
     const auto quietBytes = read(quietPath);
+    if (quietBytes.count("\"event\":\"boundary\"") != 2)
+        qFatal("Lifecycle flush lost or duplicated a pending event");
     if (quietBytes.count("\"event\":\"turn\"") != 20 || !quietBytes.contains("\"sequence\":19")
         || !QRegularExpression(
                     "\"event\":\"save\"[^\\n]*\"severity\":\"error\"|\"severity\":\"error\"[^\\n]*\"event\":\"save\"")

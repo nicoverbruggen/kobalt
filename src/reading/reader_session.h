@@ -162,6 +162,10 @@ public:
     void open(OpenRequest request, std::function<void(OpeningResult)> finished,
               OpeningProgress progress = {}, std::function<void(QImage)> coverReady = {},
               std::function<void()> reusing = {});
+
+    // Prepare the chapter after a single-page opening while the host paints.
+    void prepareFirstTurn() { openingPipeline.prepareFirstTurn(); }
+
     // Release idle work after the first page paint or immediate menu input.
     void readerPresented();
     // A fresh facade prevents callbacks from the closed reader reaching a reopen.
@@ -756,6 +760,7 @@ private:
                   OpeningProgress progress, std::function<void(QImage)> coverReady,
                   std::function<void()> reusing);
         void resumeIdleWork(int direction, quint64 job);
+        void prepareFirstTurn();
 
         bool preparingNeighbours() const { return *neighbourJobs > 0; }
 

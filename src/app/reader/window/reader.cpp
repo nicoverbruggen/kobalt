@@ -1189,6 +1189,8 @@ void Reader::showEvent(QShowEvent *event)
         shownOnce = true;
         // Clear the loading screen with the first page flush.
         requestFlash("book-open");
+        if (services.hardware.brand == ReaderBrand::PocketBook)
+            session->prepareFirstTurn();
         if (!showing.isValid())
             showing.start();
         kobalt::ui::afterNextPaint(page, [this] {

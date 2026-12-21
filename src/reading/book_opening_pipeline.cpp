@@ -463,6 +463,32 @@ void ReaderSession::BookOpeningPipeline::pauseHybridTurnPreparation(bool paused)
         resumeIdleWork(0, session.scheduler.revision());
 }
 
+void ReaderSession::BookOpeningPipeline::prepareFirstTurn()
+{
+    // On a cover, an immediate tap can interrupt the next chapter's layout
+    // and force the turn to start that same layout again. Give it the first
+    // paint interval. Only the normal post-paint job may start pagination.
+    if (!session.waitingForFirstPaint || pausedForExit_ || session.running || session.retiring
+        || session.preview_ || !session.openingResult_.ready() || preparingNeighbours()
+        || session.pages() != 1 || !session.continuesAfter()
+        || session.frame.state.value("continues_before").toBool())
+        return;
+    const auto job = session.scheduler.revision();
+    const auto lease = session.scheduler.lease();
+    if (!lease || lease->revoked())
+        return;
+    EngineScheduler::enqueue([engine = session.scheduler.engine(),
+                              latest = session.scheduler.frames(), job, lease,
+                              pending = std::make_shared<NeighbourJob>(neighbourJobs)] {
+        EngineJob activity;
+        const auto current = [latest, job, lease] {
+            return latest->load() == job && !lease->revoked();
+        };
+        if (current())
+            engine->prepareAhead(current);
+    });
+}
+
 void ReaderSession::readerPresented()
 {
     if (!waitingForFirstPaint)

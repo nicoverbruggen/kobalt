@@ -849,6 +849,53 @@ static void appearancePageEnds(const QString &path)
             "An invalid page preview failed to supersede the appearance preview");
 }
 
+// A cover-only chapter needs its neighbour before the first turn. Preparing
+// it must not change the displayed page or start whole-book pagination.
+static void prepareCoverTurn()
+{
+    const auto path = QStringLiteral(KOBALT_TEST_FIXTURES) + "/trevelyans-type-tester.kepub.epub";
+    renderingMode::setOverride(2);
+    ReaderSession reader(test::readerFonts(), test::readerPlaceholder());
+    auto lease = std::make_shared<SourceLease>();
+    OpenRequest request{
+        path, path, QSize(758, 1072), {}, {}, lease, localResourceFactory(path, lease)
+    };
+    request.waitForFirstPaint = true;
+    QEventLoop loop;
+    reader.open(std::move(request), [&](OpeningResult result) {
+        require(result.ready(), qPrintable(openingMessage(result)));
+        loop.quit();
+    });
+    loop.exec();
+    const auto cover = reader.image();
+    const auto position = reader.state().value("position");
+    std::atomic_int loads{ 0 };
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event") == "operation-start" && event.value("operation") == "chapter-load")
+            ++loads;
+    });
+    reader.prepareFirstTurn();
+    ReaderSession::drain([&] { loop.quit(); });
+    loop.exec();
+    require(loads == 1 && reader.image() == cover && reader.state().value("position") == position
+                    && !reader.state().contains("main_text_hints"),
+            "Cover preparation must load only the adjacent chapter and keep the opening frame");
+    reader.updated = [&] {
+        if (!reader.busy())
+            loop.quit();
+    };
+    require(reader.turn(1), "Cannot leave the prepared cover");
+    loop.exec();
+    reader.updated = {};
+    setDiagnosticObserver({});
+    require(loads == 1 && reader.image() != cover && reader.state().value("position") != position,
+            "First turn did not reuse the prepared chapter");
+    reader.cancelSource();
+    ReaderSession::drain([&] { loop.quit(); });
+    loop.exec();
+    renderingMode::setOverride(-1);
+}
+
 static void chapterNavigation(const QString &path)
 {
     const auto previous = qgetenv("KOBALT_CHAPTER_PAGES");
@@ -1722,6 +1769,7 @@ int run(int argc, char **argv)
             retainedWarning->cancelSource();
             ReaderSession::drain([&] { opened.quit(); });
             opened.exec();
+            prepareCoverTurn();
             servedPath = path;
         }
         mixedSpreadHandoff(QFileInfo(path).dir());

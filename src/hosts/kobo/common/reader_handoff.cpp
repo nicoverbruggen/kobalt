@@ -124,6 +124,7 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
                 kobalt::engineActivity().pause(true);
             // The reader and its savers are gone; leave one closed file.
             kobalt::storage::closeProfile();
+            profileForSwitch = false;
             // USB must not export storage with the history ownership file open.
             // Reacquire and recover on the next opening after this drain.
             historyProfile.reset();
@@ -163,5 +164,7 @@ void ReaderCoordinator::release(bool endAuthorization)
     run.sourceLease.reset();
     busy = false;
     QFile::remove(activePath);
+    if (std::exchange(profileForSwitch, false))
+        kobalt::storage::closeProfileAfterBook();
 }
 } // namespace kobalt::nickel

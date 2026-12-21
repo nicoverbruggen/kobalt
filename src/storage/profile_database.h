@@ -35,6 +35,9 @@ QString boundedText(QString text, int limit);
 void closeProfile(bool keepClosed = false);
 // Use only while retaining profile ownership across a book switch.
 void closeProfileAfterBook();
+// Drain writes and checkpoint before an immediate switch under the same
+// profile ownership. A false result means the connection is closed.
+bool prepareProfileSwitch();
 // Queues the same close and block on the writer, after the writes already
 // waiting there, without waiting for it. `closed` runs on the writer thread.
 // The caller decides how long to wait, for example at power-off.

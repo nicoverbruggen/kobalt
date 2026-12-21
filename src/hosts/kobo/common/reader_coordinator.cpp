@@ -852,6 +852,7 @@ void ReaderCoordinator::showReader()
     // createReader transfers the native progress monitor to the reading bridge.
     const QPointer<NativeProgress> progress(run.nativeProgress.get());
     run.reader = createReader(koboCloud);
+    profileForSwitch = false;
     enableRecentBooks(environment_.paths.directory, progress);
     lifecycle->beforeStandby = readerStandbyCheck(run.reader);
     const double created = creating.nsecsElapsed() / 1e6;
@@ -914,11 +915,16 @@ void ReaderCoordinator::showReader()
             kobalt::releaseResourceConnections([this, closing] {
                 lifecycle->draining = false;
                 QFile::remove(activePath);
-                // The book and its savers are gone. Leave one closed file
-                // while Nickel shows Home.
+                // Only an immediate switch between Kobalt books can keep the
+                // writer connection. Home and the native reader get a closed file.
                 QElapsedTimer profile;
                 profile.start();
-                if (historyProfile)
+                if (historyProfile && !recentTarget.isEmpty()
+                    && recentReader == RecentReader::Kobalt && !homeNavigation.pending()
+                    && cleanupCallbacks.isEmpty() && !lifecycle->blocked()
+                    && !NativeLifecycle::suspended() && !updating)
+                    profileForSwitch = kobalt::storage::prepareProfileSwitch();
+                else if (historyProfile)
                     kobalt::storage::closeProfileAfterBook();
                 else
                     kobalt::storage::closeProfile();
@@ -942,9 +948,13 @@ void ReaderCoordinator::showReader()
                 else if (!lifecycle->blocked()) {
                     authorization->setBlocked(false);
                     timer.start();
-                    if (!recentTarget.isEmpty())
+                    if (!recentTarget.isEmpty()) {
                         finishRecentOpening();
-                    else if (returnToLibrary) {
+                        // Nickel can refuse or defer authorization. Only an
+                        // accepted opening has taken over the connection.
+                        if (!run.opening && std::exchange(profileForSwitch, false))
+                            kobalt::storage::closeProfileAfterBook();
+                    } else if (returnToLibrary) {
                         openLibrary();
                         // The Library takes the page on success. A disabled tab
                         // or a failed opening must still uncover Nickel.

@@ -385,6 +385,16 @@ public:
 
     void forgetIntegrityCheck() { checkedPath.clear(); }
 
+    bool prepareSwitch()
+    {
+        // A failed operation invalidates the integrity check. Reopen through
+        // the normal checks in that case, and if the checkpoint fails.
+        if (!profileBlocked && wal && !checkedPath.isEmpty() && checkpoint(true))
+            return true;
+        close(true);
+        return false;
+    }
+
     void close(bool bookSwitch = false)
     {
         if (!bookSwitch)
@@ -439,8 +449,8 @@ private:
         QElapsedTimer timer;
         timer.start();
         const bool reuseCheck = std::exchange(checkedPath, QString()) == path
-                && !closedStamp.isEmpty()
-                && !QFileInfo::exists(path + "-wal") && !QFileInfo::exists(path + "-journal");
+                && !closedStamp.isEmpty() && !QFileInfo::exists(path + "-wal")
+                && !QFileInfo::exists(path + "-journal");
         const auto directory = QFileInfo(path).absolutePath();
         check(!root.isEmpty() && QDir().mkpath(directory), "create-directory");
         QLockFile initialization(directory + "/.kobalt-db-init.lock");
@@ -706,6 +716,14 @@ void closeProfileAfterBook()
 {
     if (drainWriterThread())
         runOnWriterThread([] { Profile::instance().close(true); });
+}
+
+bool prepareProfileSwitch()
+{
+    bool kept = false;
+    if (drainWriterThread())
+        runOnWriterThread([&] { kept = Profile::instance().prepareSwitch(); });
+    return kept;
 }
 
 void closeProfileLater(std::function<void()> closed)

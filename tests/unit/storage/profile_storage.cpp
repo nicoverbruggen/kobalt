@@ -124,6 +124,47 @@ QVariant rawValue(const QString &directory, const QString &sql)
     return result;
 }
 
+// A direct switch keeps the writer but still makes the previous book durable.
+void profileBookSwitch()
+{
+    QTemporaryDir root;
+    require(root.isValid(), "Temporary profile for book switches");
+    const storage::Paths paths{ root.path() };
+    const auto connection = [&] {
+        QString name;
+        require(storage::profileTransaction(paths.directory,
+                                            [&](QSqlDatabase &db) {
+                                                name = db.connectionName();
+                                                return true;
+                                            }),
+                "Read the writer connection name");
+        return name;
+    };
+    const auto first = connection();
+    storage::RecordWriter writer;
+    const QJsonObject book{ { "schema", 1 }, { "book", "switch" }, { "position", "saved" } };
+    writer.post(
+            [&] {
+                storage::RoutineWrites routine;
+                return storage::writeBookState(paths, "switch", book);
+            },
+            {});
+    require(storage::prepareProfileSwitch() && !storage::profileHasUnsyncedWrites()
+                    && connection() == first
+                    && storage::readBookState(paths, "switch").object == book,
+            "A switch drains and syncs queued writes on the same connection");
+    storage::closeProfileAfterBook();
+    require(connection() != first, "Ordinary close releases the connection");
+    require(storage::prepareProfileSwitch(), "Keep the profile for a second book");
+    storage::closeProfile(true);
+    require(!QFileInfo::exists(paths.database() + "-wal") && !storage::prepareProfileSwitch(),
+            "USB closes a retained profile and keeps it closed");
+    storage::reopenProfile();
+    require(storage::readBookState(paths, "switch").object == book,
+            "USB handoff retains the saved position");
+    storage::closeProfile();
+}
+
 void profileIntegrityChecks(const QString &logs)
 {
     QTemporaryDir root;
@@ -165,7 +206,7 @@ void profileIntegrityChecks(const QString &logs)
     require(open() && scans == 5, "A clean close after migration can reuse the new check");
     require(!storage::profileTransaction(paths.directory, [](QSqlDatabase &) { return false; }),
             "Fail a profile operation");
-    storage::closeProfileAfterBook();
+    require(!storage::prepareProfileSwitch(), "A failed operation prevents connection reuse");
     require(open() && scans == 6, "A failed operation must invalidate the saved check");
     storage::closeProfileAfterBook();
     storage::closeProfile();
@@ -223,6 +264,7 @@ int main(int argc, char **argv)
                 "First database use after USB disconnect failed");
         storage::closeProfile();
     }
+    profileBookSwitch();
     profileIntegrityChecks(root.path());
     {
         QTemporaryDir batchRoot;

@@ -2,6 +2,23 @@
 
 `tools/eval/devices/` keeps benchmark runs from real devices, one folder per model and one `scenarios.jsonl` per run, named after the date and the commit it ran. The files are the unchanged output of the device run. They show what each metric costs on a real device, so you can see how much faster or slower one device is than another. They are not baselines for a candidate: compare a candidate with a baseline run on the same device.
 
+## Check reference devices
+
+Run `cmake -P tools/eval/device-status.cmake` from the checkout you want to measure. This reads the archive and local Git history. It does not build or install anything.
+
+The command checks `libra-2`, `clara-bw`, `libra-colour`, `pocketbook-era-lite` and `kindle`. Keep the same Kindle model for each run. The report lists missing runs separately. The historical Clara Colour results do not cover Libra Colour.
+
+For each device, the command compares the latest usable run with committed `HEAD` once the run is more than 14 calendar days old (UTC). It recommends a rerun if either condition applies.
+
+- At least three C or C++ files differ in the engine, rendering, reading, publication, reader window, reader storage and record writer, shared host or device host code.
+- One or two of those files differ and a non-merge commit touching them mentions performance work. The check looks for a line starting with `perf:`, `perf(` or `perf `, or words such as `optimize`, `speed up`, `faster` or `reduce latency`.
+
+Use the recommendation to plan a run. A refactor can meet the threshold and a small change can escape it. Review the diff if needed. If Git cannot confirm that the recorded commit is an ancestor of `HEAD`, check the history before comparing results.
+
+Save each run as `tools/eval/devices/<device>/YYYY-MM-DD-<commit>.jsonl`. Use the measurement date and the measured commit. The check skips failed runs, builds marked as modified and runs without completed samples for `book.open`, `page.turn` and `reflow.font-size`. Use a full run for the archive. A filtered run that includes all three scenarios can also pass this check.
+
+## Recorded results
+
 The table shows, for each device, the median over its runs of each scenario's median. Times are in milliseconds and memory in MiB. Every Kobo run skips `panel.footnote` and `book.open.large`, because the Kobo player can only reopen the book that is already open.
 
 | Scenario | Clara BW, firmware 4.46.23852, Qt 5 | Clara Colour, firmware 6.0.279225, Qt 6 |

@@ -27,6 +27,12 @@ target_compile_options(kobalt-native-startup-wait-tests PRIVATE -Wall -Wextra -W
 add_dependencies(kobalt-tests kobalt-native-startup-wait-tests)
 add_test(NAME platform.native-startup-wait COMMAND kobalt-native-startup-wait-tests)
 set_tests_properties(platform.native-startup-wait PROPERTIES LABELS "platform" TIMEOUT 30)
+add_test(NAME build.device-status COMMAND "${CMAKE_COMMAND}"
+    "-DTEST_EXECUTABLE=${CMAKE_COMMAND}"
+    "-DTEST_ARGUMENTS=-P;${KOBALT_ROOT}/tests/build/device_status.cmake"
+    "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
+    -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
+set_tests_properties(build.device-status PROPERTIES LABELS "build;fast" TIMEOUT 35)
 add_test(NAME build.eval-device-outcomes COMMAND "${CMAKE_COMMAND}"
     "-DTEST_EXECUTABLE=${CMAKE_COMMAND}"
     "-DTEST_ARGUMENTS=-DCOMPARE=$<TARGET_FILE:kobalt-eval-compare>;-P;${KOBALT_ROOT}/tests/build/eval_device_outcomes.cmake"

@@ -2,6 +2,7 @@
 #include "assets/font_catalog.h"
 #include "assets/system_fonts.h"
 #include "engine/blaze/adapter/engine_document.h"
+#include "engine/blaze/extensions/shared_face.h"
 #include "engine/interface_fonts.h"
 #include "reader_inputs.h"
 #include "font_fixtures.h"
@@ -14,7 +15,10 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <lvfntman.h>
+#include <hb-ft.h>
+#include FT_MULTIPLE_MASTERS_H
 #include <algorithm>
+#include <vector>
 #ifdef Q_OS_MACOS
 #  include <libproc.h>
 #  include <unistd.h>
@@ -47,6 +51,63 @@ static bool isMapped(const QString &file)
     expect(maps.open(QIODevice::ReadOnly), "read the memory map");
     return maps.readAll().contains(path);
 #endif
+}
+
+// A font on a shared face must measure every glyph as FreeType does.
+static void checkSharedFace(const QString &file, bool variable)
+{
+    const auto path = QFile::encodeName(file);
+    FT_Library library = nullptr;
+    FT_Face face = nullptr;
+    expect(!FT_Init_FreeType(&library) && !FT_New_Face(library, path.constData(), 0, &face),
+           "open the font with FreeType");
+    auto *blob = hb_blob_create_from_file_or_fail(path.constData());
+    expect(blob, "map the font");
+    auto *shared = hb_face_create(blob, 0);
+    for (int pixels : { 19, 47 }) {
+        expect(!FT_Set_Pixel_Sizes(face, 0, pixels), "set the size");
+        if (variable) {
+            FT_MM_Var *axes = nullptr;
+            expect(!FT_Get_MM_Var(face, &axes), "read the axes");
+            std::vector<FT_Fixed> place;
+            for (unsigned i = 0; i < axes->num_axis; ++i)
+                place.push_back((axes->axis[i].def + axes->axis[i].maximum) / 2);
+            expect(!FT_Set_Var_Design_Coordinates(face, axes->num_axis, place.data()),
+                   "move away from the default instance");
+            FT_Done_MM_Var(library, axes);
+        }
+        const auto create = [&] {
+            auto *font = hb_ft_font_create(face, nullptr);
+            hb_ft_font_set_load_flags(font, FT_LOAD_NO_AUTOHINT | FT_LOAD_NO_HINTING);
+            return font;
+        };
+        auto *expected = create();
+        auto *font = blaze::onSharedFace(create(), shared);
+        expect(hb_font_get_face(font) == shared, "use the shared face");
+        const auto metrics = [](hb_font_t *font, hb_codepoint_t glyph) {
+            hb_position_t x = 0, y = 0;
+            hb_glyph_extents_t box{};
+            hb_font_get_glyph_v_origin(font, glyph, &x, &y);
+            hb_font_get_glyph_extents(font, glyph, &box);
+            return QVector<int>{ hb_font_get_glyph_h_advance(font, glyph),
+                                 hb_font_get_glyph_v_advance(font, glyph),
+                                 x,
+                                 y,
+                                 box.x_bearing,
+                                 box.y_bearing,
+                                 box.width,
+                                 box.height };
+        };
+        for (hb_codepoint_t glyph = 0; glyph < qMin<FT_Long>(face->num_glyphs, 3000); ++glyph)
+            expect(metrics(font, glyph) == metrics(expected, glyph),
+                   "a shared face changed the metrics of a glyph");
+        hb_font_destroy(font);
+        hb_font_destroy(expected);
+    }
+    hb_face_destroy(shared);
+    hb_blob_destroy(blob);
+    FT_Done_Face(face);
+    FT_Done_FreeType(library);
 }
 
 static void checkFontRegistration()
@@ -123,6 +184,11 @@ int main(int argc, char **argv)
     expect(table.open(QIODevice::ReadOnly) && table.readAll() == bundledFontTable(digests),
            "generated metadata matches the reader's verified fonts");
     checkFontRegistration();
+    for (const char *name :
+         { "NotoSerif-Regular.ttf", "NotoSerifCJK-Regular.ttc", "IBMPlexSans-Regular.ttf" })
+        checkSharedFace(test::readerAssets().file(QStringLiteral("fonts/") + name), false);
+    checkSharedFace(QString::fromLocal8Bit(argv[1]), true);
+    checkSharedFace(test::readerAssets().file("fonts/PlaypenSans.ttf"), true);
     const QVector<ReadingFont> unordered{ { "Zeta", {}, FontOrigin::Recommended, {}, {} },
                                           { "Personal", {}, FontOrigin::Sideloaded, {}, {} },
                                           { "Alpha", {}, FontOrigin::Recommended, {}, {} },

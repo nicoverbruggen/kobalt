@@ -360,11 +360,11 @@ Font selection compares ids many times while a document opens. A stored face doe
 
 **Summary:** each size of a font opened its file again and started with empty HarfBuzz caches. Blaze maps each font file once and gives every size the same `hb_face_t`.
 
-The HarfBuzz face holds the shaping plans and the lookup caches, which do not depend on the size. FreeType reads the same mapped bytes through `FT_New_Memory_Face`. If the file cannot be mapped, the font opens it as before. Each font holds its own references, and the font manager drops the list when it shuts down. Without that, the mapped files would keep the storage of a reader busy. Embedded fonts do not share anything yet.
+The HarfBuzz face holds the shaping plans and the lookup caches, which do not depend on the size. FreeType reads the same mapped bytes through `FT_New_Memory_Face`. The font on the shared face has the usual `hb_ft` font as its parent and takes every metric from it, so the glyphs keep the positions that FreeType gives them. `hb_font_set_face` cannot be used for this: since HarfBuzz 15 it replaces the FreeType metrics with HarfBuzz's own. If the file cannot be mapped, the font opens it as before. Each font holds its own references, and the font manager drops the list when it shuts down. Without that, the mapped files would keep the storage of a reader busy. Embedded fonts do not share anything yet.
 
-On a Mac, this made a font size change 16% faster when one chapter is laid out, and 5% for a whole book (median of five books).
+On a Mac, this made a font size change 16% faster when one chapter is laid out (median of five books). For a whole book, the change was too small to measure.
 
-**Code:** `SharedFontFile` and `LVFreeTypeFace::loadFromFile` in [lvfntman.cpp](crengine/src/lvfntman.cpp), with a test in [font_sources.cpp](../../../tests/unit/assets/font_sources.cpp).
+**Code:** `SharedFontFile` and `LVFreeTypeFace::loadFromFile` in [lvfntman.cpp](crengine/src/lvfntman.cpp), [shared_face.h](extensions/shared_face.h), with tests in [font_sources.cpp](../../../tests/unit/assets/font_sources.cpp).
 
 **Upstream:** we did not compare this entry with upstream.
 

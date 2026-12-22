@@ -81,6 +81,7 @@
 #include <hb.h>
 #include <hb-ft.h>
 #include "../../extensions/word_cache.h"
+#include "../../extensions/shared_face.h"
 #include "../../extensions/vertical/vertical_origins.h"
 #include <hb-ot.h>
 #include <unordered_map>
@@ -2423,8 +2424,6 @@ public:
         if (_hb_font)
             hb_font_destroy(_hb_font);
         _hb_font = hb_ft_font_create(_face, NULL);
-        if (_hb_font && _sharedFace)
-            hb_font_set_face(_hb_font, _sharedFace);
         if (_hb_font) {
             // Use the same load flags as we do when using FT directly, to avoid mismatching advances & raster
             int flags = FT_LOAD_DEFAULT;
@@ -2442,6 +2441,8 @@ public:
             if ( FT_HAS_COLOR(_face) && _hintingMode != HINTING_MODE_DISABLED )
                 flags |= FT_LOAD_COLOR;
             hb_ft_font_set_load_flags(_hb_font, flags);
+            if (_sharedFace)
+                _hb_font = blaze::onSharedFace(_hb_font, _sharedFace);
         }
         #endif
     }
@@ -2628,8 +2629,6 @@ public:
             if (_hb_font)
                 hb_font_destroy(_hb_font);
             _hb_font = hb_ft_font_create(_face, NULL);
-            if (_hb_font && _sharedFace)
-                hb_font_set_face(_hb_font, _sharedFace);
             if (!_hb_font) {
                 error = FT_Err_Invalid_Argument;
             }
@@ -2660,6 +2659,8 @@ public:
                     if (_variations.wdth_set) { hbvars[nvar].tag = LVFONT_TAG_WDTH; hbvars[nvar++].value = _variations.wdth; }
                     hb_font_set_variations(_hb_font, hbvars, nvar);
                 }
+                if (_sharedFace)
+                    _hb_font = blaze::onSharedFace(_hb_font, _sharedFace);
             }
         }
         #endif

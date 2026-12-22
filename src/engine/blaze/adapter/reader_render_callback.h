@@ -41,7 +41,15 @@ public:
 
     void OnNodeStylesUpdateProgress(int percent) override { report(OpeningStage::Styles, percent); }
 
-    void OnFormatStart() override { report(OpeningStage::Pages, 0); }
+    // Loading a cached DOM can still require pagination. Blaze calls this
+    // only when it actually formats the document, even without progress UI.
+    void OnFormatStart() override
+    {
+        paginated = true;
+        report(OpeningStage::Pages, 0);
+    }
+
+    bool didPaginate() const { return paginated; }
 
     void OnFormatProgress(int percent) override
     {
@@ -71,6 +79,7 @@ private:
     LVDocViewCallback *previous = nullptr;
     OpeningProgress progress;
     int lastPagePercent = -1;
+    bool paginated = false;
     std::function<bool()> interrupt;
     bool relativeFontSizes;
 

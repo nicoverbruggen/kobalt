@@ -385,14 +385,16 @@ void logOpeningPhases(const OpeningJob &job, const OpeningState &state)
                    { { "source", state.positionSource },
                      { "recovered", outcome.recoveredPosition },
                      { "saved_matches", state.savedMatches } });
+    const bool cached = !state.retainedHit && outcome.ready() && job.engine->openedFromCache();
+    const bool reused = cached && state.frame.resources.value("model_layout_reused").toBool();
     diagnostic("opening-phases",
                { { "directory_ms", double(state.directoryMs) },
                  { "hash_ms", double(state.hashMs) },
                  { "model_load_ms", double(state.modelMs) },
                  { "capture", state.captureTimes },
                  { "retained_book_hit", state.retainedHit },
-                 { "document_cache_hit",
-                   !state.retainedHit && outcome.ready() && job.engine->openedFromCache() } });
+                 { "document_cache_hit", cached },
+                 { "layout_reused", reused } });
     diagnostic("open-end",
                { { "elapsed_ms", state.timer.nsecsElapsed() / 1e6 },
                  { "failed", !outcome.ready() },

@@ -899,11 +899,15 @@ int main(int argc, char **argv)
         kobalt::EngineDocument parsed(kobalt::test::readerFonts());
         opened(parsed, fingerprint, policy, settings);
         require(!parsed.openedFromCache(), "An empty cache restored a book");
+        require(parsed.resourceStats()["model_layout_reused"] == false,
+                "A cold open reported cached pages");
         require(parsed.saveDocumentCache(), "Cannot save a parsed book to the document cache");
         prepare();
         kobalt::EngineDocument restored(kobalt::test::readerFonts());
         opened(restored, fingerprint, policy, settings);
         require(restored.openedFromCache(), "A saved book was parsed again");
+        require(restored.resourceStats()["model_layout_reused"] == true,
+                "An unchanged book was paginated again");
         const auto cacheFiles = QDir(cacheDirectory).entryList({ "*.cr3" }, QDir::Files);
         require(cacheFiles.size() == 1, "A cold save did not create exactly one document cache");
         const auto cachePath = cacheDirectory + "/" + cacheFiles.first();
@@ -964,6 +968,8 @@ int main(int argc, char **argv)
         opened(restoredLarger, fingerprint, policy, larger);
         require(restoredLarger.openedFromCache() && restoredLarger.pages() == parsedLarger.pages(),
                 "Cached book did not lay out new typography");
+        require(restoredLarger.resourceStats()["model_layout_reused"] == false,
+                "Changed typography reported cached pages");
         for (int i = 0; i < parsedLarger.pages(); i += 3)
             require(parsedLarger.go(i) && restoredLarger.go(i)
                             && hash(parsedLarger.image(i)) == hash(restoredLarger.image(i)),
@@ -974,6 +980,8 @@ int main(int argc, char **argv)
         opened(largerAgain, fingerprint, policy, larger);
         require(largerAgain.openedFromCache() && largerAgain.pages() == parsedLarger.pages(),
                 "Changed typography was not saved in the document cache");
+        require(largerAgain.resourceStats()["model_layout_reused"] == true,
+                "Reopening with the saved typography repeated pagination");
         for (int i = 0; i < parsedLarger.pages(); i += 3)
             require(largerAgain.go(i) && hash(largerAgain.image(i)) == hash(parsedLarger.image(i)),
                     "A saved typography change restored different pages");

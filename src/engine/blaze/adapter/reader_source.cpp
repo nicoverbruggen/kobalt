@@ -1250,6 +1250,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     engine_->Render();
     engine_->groupColumns(hideNonlinearFragments_, chapterStartsSpread_);
     openingTimes_["model_paginate_ms"] = double(phase.restart());
+    openingTimes_["model_layout_reused"] = openedFromCache_ && !callback.didPaginate();
     cutSlice();
 #if __has_include(<koblaze.h>)
     // The first slice also ends at a page that starts a block.
@@ -2617,6 +2618,8 @@ Engine::FullDocument EngineDocument::prepareFullDocumentWith(const std::function
         diagnostic("full-document-ready",
                    { { "pages", next->pages() },
                      { "from_cache", next->openedFromCache() },
+                     { "layout_reused",
+                       !resize && next->openingTimes_.value("model_layout_reused").toBool() },
                      { "parks", parks } },
                    false);
     if (externalChapters_)

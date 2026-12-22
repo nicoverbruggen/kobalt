@@ -279,6 +279,7 @@ The integrated Kobo reader skips the loading cover in Hybrid and Fast. In Accura
 
 - Hybrid reports when a whole-book layout is ready or refused.
   - `full-document-ready` reports that Hybrid has prepared the whole book, with its page count, cache status and number of pauses. It does not mean that the reader has adopted it.
+  - `opening-phases.document_cache_hit` and `full-document-ready.from_cache` describe the parsed document. In both events, `layout_reused` is true only when the opening used cached pages without formatting the text again. A change of typography can keep the parsed document and require new pages. A retained book or a resize does not count as a new disk layout hit. The opening resource counters call these fields `model_cache_hit` and `model_layout_reused`.
   - `full-document-refused` is a warning with the render ID when that document cannot restore the current position. The reader discards it, keeps chapter mode and continues the requested navigation. It does not retry the same build for the same appearance.
 
 Build `kobalt-desktop-tests` and run `ctest --preset mac -R '^desktop.engineMonitor'`. The focused checks cover event pairing, interruption labels, queue and paint timings, memory values, bounded history, pause/clear/close behavior, safe observer lifetime, timeline zoom, rendering slowdown, nested scopes and cancellation during the artificial wait. A Type Tester reading check verifies that real renderer and background events reach the window.

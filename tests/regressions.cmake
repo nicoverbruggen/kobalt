@@ -16,7 +16,7 @@ function(kobalt_regressions group)
             target_link_libraries(kobalt-${name}-tests PRIVATE Qt6::Core ${CMAKE_DL_LIBS})
             set_target_properties(kobalt-${name}-tests PROPERTIES ENABLE_EXPORTS ON)
         endif()
-        if(check STREQUAL "pocketbook_color_refresh")
+        if(check MATCHES "^pocketbook_(color_refresh|page_sweep)$")
             target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}")
             target_link_libraries(kobalt-${name}-tests PRIVATE Qt6::Gui)
         endif()
@@ -293,7 +293,8 @@ kobalt_regressions(platform
     hosts/kindle/kindle_network
     hosts/pocketbook/pocketbook_associations hosts/pocketbook/pocketbook_color_refresh
     hosts/pocketbook/pocketbook_frontlight hosts/pocketbook/pocketbook_home_progress
-    hosts/pocketbook/pocketbook_network hosts/pocketbook/pocketbook_sleep_art
+    hosts/pocketbook/pocketbook_network hosts/pocketbook/pocketbook_page_sweep
+    hosts/pocketbook/pocketbook_sleep_art
     platform/reader_orientation
     assets/font_sources assets/system_fonts
     hosts/kobo/nickel_dictionary_selection hosts/kobo/nickel_reading_pace_cache hosts/kobo/nickel_save_trace

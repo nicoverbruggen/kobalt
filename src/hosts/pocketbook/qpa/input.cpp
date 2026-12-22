@@ -60,13 +60,12 @@ Input::Input(QRect screen)
     lastFirmwareStep.start();
     QObject::connect(&pump, &QTimer::timeout, &pump, [this, processLoop] {
         // The SDK's Quick function can wait for input on the GUI thread. During
-        // interaction use the firmware's nonwaiting poll. Still service firmware
-        // timers, power management and task messages during a continuous drag.
+        // interaction and page turn sweeps use the firmware's nonwaiting poll.
         if (pollInput) {
             pollQueuedInput();
             if (exiting
-                || (lastInput.isValid() && lastInput.elapsed() < 200
-                    && lastFirmwareStep.elapsed() < 250))
+                || deferFirmwareStep(lastInput.isValid() && lastInput.elapsed() < 200,
+                                     sweeping && sweeping(), lastFirmwareStep.elapsed()))
                 return;
         }
         emit beforeFirmwarePoll();

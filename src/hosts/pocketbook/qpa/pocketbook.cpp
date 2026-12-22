@@ -89,7 +89,7 @@ public:
         mPhysicalSize = QSizeF(panel.size()) * (25.4 / dpi);
         initializeCompositor();
         // Pace the strips without blocking input. InkView has no per-band submission marker.
-        sweepTimer.setInterval(30);
+        sweepTimer.setInterval(20);
         sweepTimer.setTimerType(Qt::PreciseTimer);
         connect(&sweepTimer, &QTimer::timeout, this, &Screen::submitStrip);
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
@@ -142,6 +142,8 @@ public:
         }
     }
 
+    bool sweeping() const { return sweepTimer.isActive(); }
+
     void setDirty(const QRect &rect) override
     {
         if (pbtrace::tracing())
@@ -189,16 +191,16 @@ protected:
                 window->setProperty("kobalt.fullRefresh", false);
             }
         }
-        QRect logical = damage.boundingRect();
+        const QRect logical = damage.boundingRect();
+        QRect rect = toPanel.mapRect(logical);
         // Another paint supersedes a partly submitted turn. Include every strip
         // so rapid turns or opening the menu cannot strand old page pixels.
         if (sweepTimer.isActive()) {
             sweepTimer.stop();
-            logical = logical.united(sweep.area);
+            rect = rect.united(sweep.area);
             sweep = {};
             direction = 0;
         }
-        const QRect rect = toPanel.mapRect(logical);
         const QRect refreshArea = full ? panel.rect() : rect;
         const bool hq = pocketbook::paintForRefresh(panel, refreshArea, firstFrame, [&] {
             if (store) {
@@ -238,7 +240,7 @@ protected:
             firstFrame = false;
         } else if (!hq && direction && logical.width() >= 128 && logical.height() >= 128
                    && QGuiApplication::applicationState() == Qt::ApplicationActive) {
-            sweep = { logical, direction };
+            sweep = pocketbook::StripSweep::across(logical, direction, toPanel);
             sweepTimer.start();
             submitStrip();
         } else {
@@ -267,7 +269,7 @@ protected:
 private:
     void submitStrip()
     {
-        const QRect rect = toPanel.mapRect(sweep.next());
+        const QRect rect = sweep.next();
         if (color)
             PartialUpdate(rect.x(), rect.y(), rect.width(), rect.height());
         else
@@ -386,6 +388,7 @@ public:
                          &Screen::submitPendingFrame);
         QObject::connect(input.get(), &pocketbook::Input::panelCleared, screen,
                          &Screen::repaintPanel);
+        input->sweeping = [this] { return screen->sweeping(); };
         screen->remapInput = [this](QRect bounds, QTransform inverse) {
             input->setGeometry(bounds, inverse);
         };

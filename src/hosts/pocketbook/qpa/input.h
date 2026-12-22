@@ -6,6 +6,7 @@
 #include <QRect>
 #include <QTimer>
 #include <QTransform>
+#include <functional>
 
 namespace pocketbook {
 class Input final : public QObject
@@ -17,6 +18,9 @@ public:
     void setGeometry(QRect logical, QTransform toLogical);
     Input(const Input &) = delete;
     Input &operator=(const Input &) = delete;
+
+    // Reports whether the screen is still submitting the strips of a page turn.
+    std::function<bool()> sweeping;
 
 signals:
     void launchFrame(const QImage &frame, bool submit);

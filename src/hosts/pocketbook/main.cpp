@@ -1,4 +1,7 @@
 #include "frame_handoff.h"
+#ifdef KOBALT_DEVICE_EVAL
+#  include "tools/scenario/device.h"
+#endif
 #include "launch_frame.h"
 #include "tap_trace.h"
 #include <time.h>
@@ -116,12 +119,14 @@ public:
                           nextHomeBook.clear();
                           homeReturn.activate();
                       };
+#ifndef KOBALT_DEVICE_EVAL
                       host.lifecycle.publishProgress =
                               [this](int page, int pages, bool finished, const QString &position,
                                      ReaderLifecycle::Acknowledge acknowledge) {
                                   saveHomeProgress(page, pages, finished, position,
                                                    std::move(acknowledge));
                               };
+#endif
                       return host;
                   },
                   [this](Qt::ScreenOrientation value) {
@@ -215,6 +220,9 @@ public:
         start->setKeyboardFactory(host.integrations.keyboard);
         const auto preferences = controller.preferences();
         libraryEnabled = preferences.value("pocketbook_standalone_mode").toBool();
+#ifdef KOBALT_DEVICE_EVAL
+        libraryEnabled = true;
+#endif
         start->applyLibraryTheme(preferences, controller.fontInputs(), host.display.colorSchemes);
         canvas = new shell::WidgetCanvas(this, QGraphicsItem::NoCache);
         // Keep one proxy and one page. The controller can prepare and reuse
@@ -376,6 +384,17 @@ public:
         if (!external)
             showApplication();
     }
+
+#ifdef KOBALT_DEVICE_EVAL
+    void startBenchmark(scenario::DeviceRun &run, const QString &config)
+    {
+        run.header["target"] = "pocketbook";
+        run.header["model"] = QString::fromUtf8(GetDeviceModel());
+        run.header["firmware"] = QString::fromUtf8(GetSoftwareVersion());
+        run.start(*this, controller, *canvas, services(config),
+                  [this](const QString &path) { openBook(path); });
+    }
+#endif
 
     void showError(const QString &message)
     {
@@ -807,6 +826,10 @@ private:
 
     void markCurrentBook(const QString &path, bool open)
     {
+#ifdef KOBALT_DEVICE_EVAL
+        // Never set the firmware boot target to the benchmark fixture.
+        return;
+#endif
         if (!HomeProgress::supportsFileName(QFileInfo(path).fileName()))
             return;
         ++pendingWrites;
@@ -987,6 +1010,10 @@ private:
         start->showLibrary();
         setCurrentWidget(start);
         controller.prepareReaderControls(QGuiApplication::primaryScreen()->size());
+#ifdef KOBALT_DEVICE_EVAL
+        // The benchmark opens its fixture directly. Skip the SD card scan.
+        return;
+#endif
         QVector<library::Folder> missing;
         for (const auto &root : { bookFolder, QStringLiteral(SDCARDDIR) }) {
             if (!store.index().hasFolder(root))
@@ -1187,6 +1214,10 @@ int main(int argc, char **argv)
         }
     }
     const bool external = argc > 1 || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
+#ifdef KOBALT_DEVICE_EVAL
+    if (external)
+        return 2;
+#endif
     // Let a running reader use its fonts, assets and profile. A malformed
     // Home launch must never be treated as an Applications request.
     pocketbook::InstanceLock instance(KOBALT_VERSION);
@@ -1234,6 +1265,17 @@ int main(int argc, char **argv)
     setDiagnosticSystem(platform::processDiagnosticSystem());
     mark("claim");
     const bool owner = claim == pocketbook::ProfileClaim::Owner;
+#ifdef KOBALT_DEVICE_EVAL
+    app.setApplicationVersion(QStringLiteral(KOBALT_VERSION));
+    scenario::DeviceRun benchmark;
+    if (!owner || !benchmark.prepare(home.absolutePath())) {
+        qCritical("Cannot prepare the PocketBook benchmark");
+        return 2;
+    }
+    const auto profile = benchmark.directory + "/profile";
+#else
+    const auto profile = home.filePath("profile");
+#endif
     std::future<bool> verification;
     if (owner && ui::initializeOpeningFonts(assets)) {
         mark("opening_fonts");
@@ -1245,7 +1287,7 @@ int main(int argc, char **argv)
             mark("splash_submitted");
     }
     if (owner)
-        initializeDiagnostics(home.filePath("profile/diagnostics"));
+        initializeDiagnostics(profile + "/diagnostics");
     mark("diagnostics");
     mainthread::blocking("PocketBook startup asset verification");
     const bool verified = verification.valid() ? verification.get() : assets.available();
@@ -1278,21 +1320,25 @@ int main(int argc, char **argv)
         return launchError(strings::get("error.profile_already_in_use"));
     // History resolves the profile directory before taking its lock. Keep
     // the same database path across recovery, history and saved book state.
-    storage::Paths paths{ QDir::cleanPath(home.filePath("profile/config")) };
+    storage::Paths paths{ QDir::cleanPath(profile + "/config") };
     if (!QDir().mkpath(paths.directory)) {
         qCritical() << "Cannot create settings directory" << paths.directory;
         return 2;
     }
+#ifdef KOBALT_DEVICE_EVAL
+    const auto books = benchmark.directory + "/kobalt-eval";
+#else
     const QString books = QFileInfo(QStringLiteral("/mnt/ext1/books")).isDir()
             ? QStringLiteral("/mnt/ext1/books")
             : QStringLiteral("/mnt/ext1/Books");
+#endif
     mark("profile");
     if (qEnvironmentVariableIsSet("KOBALT_PB_TAP_TRACE")) {
         app.traceType = QEvent::registerEventType();
         app.setProperty("kobalt.tapTraceType", app.traceType);
         pbtrace::mark("start");
     }
-    auto fonts = engineFontInputs(assets, {}, home.filePath("profile/fonts"));
+    auto fonts = engineFontInputs(assets, {}, profile + "/fonts");
     fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/ext1/system/fonts"));
     const auto fontCount = int(fonts.sources.bundled.size());
     mark("engine_inputs");
@@ -1305,6 +1351,9 @@ int main(int argc, char **argv)
     if (!book.isEmpty())
         window.openBook(book);
     window.showFullScreen();
+#ifdef KOBALT_DEVICE_EVAL
+    window.startBenchmark(benchmark, paths.directory);
+#endif
     mark("show");
     bool known = false;
     const double launched = qgetenv("KOBALT_PB_LAUNCH_UPTIME").toDouble(&known) * 1000;

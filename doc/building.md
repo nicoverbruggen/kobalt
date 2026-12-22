@@ -251,6 +251,8 @@ The APK is `build/android-HOST/android-build/build/outputs/apk/debug/android-bui
 
 ## Kindle
 
+For a local evaluation package, see [Kindle and PocketBook benchmarks](release-evaluation.md#kindle-and-pocketbook-benchmarks).
+
 Kobalt for Kindle is a reader for recent jailbroken Kindles. Its display adapter supports MediaTek, Wario, Rex and Zelda controllers. It uses touch input and stock power and light services. Run it from the Kindle Library with its scriptlet or through an extension launcher such as KUALA. The launcher returns to the stock interface when Kobalt exits.
 
 The Kindle build pins both kobuild v0.7.0 SDKs by digest. Each provides Qt 6.8.3 and an ARM toolchain for its firmware ABI. Both images run as Linux amd64 and need emulation on ARM64 hosts. Run these commands from the Kobalt root:
@@ -283,6 +285,8 @@ ctest --preset kindle-native
 After changing the Kindle splash or its wording, run `bash cmake/kindle/capture.sh` from the repository root with the updated native build. Check the return and restart screens in `build/screenshots/kindle/`. Copy the generated `kobalt-splash.png` from that directory to `src/hosts/kindle/launcher/` so the scriptlet can show the startup frame before Qt loads.
 
 ## PocketBook
+
+For a local evaluation package, see [Kindle and PocketBook benchmarks](release-evaluation.md#kindle-and-pocketbook-benchmarks).
 
 Run `bash cmake/pocketbook/build.sh` to build both 32-bit ARM readers and package them in `build/pocketbook/Kobalt-pocketbook-universal.zip`. Extract it at the root of PocketBook USB storage. Applications and Open with select the reader for the firmware ABI. Both readers use the same assets and existing profile.
 

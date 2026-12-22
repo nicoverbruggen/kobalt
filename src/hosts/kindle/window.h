@@ -2,6 +2,9 @@
 #include "hosts/shared/reader_lifecycle_controller.h"
 #include "library/library_store.h"
 #include <QWidget>
+#ifdef KOBALT_DEVICE_EVAL
+#  include "tools/scenario/device.h"
+#endif
 
 class QStackedWidget;
 class QPushButton;
@@ -50,6 +53,9 @@ public:
     bool libraryContains(const QString &path) const;
     void setPreview(bool enabled);
     void startDeviceLifecycle();
+#ifdef KOBALT_DEVICE_EVAL
+    void startBenchmark(scenario::DeviceRun &run, const QString &config);
+#endif
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
     shell::WidgetCanvas *readerCanvas() const { return canvas; }
 

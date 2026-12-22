@@ -1,4 +1,8 @@
 #include "window.h"
+#ifdef KOBALT_DEVICE_EVAL
+#  include "platform/posix/diagnostics.h"
+#  include <QFile>
+#endif
 #include "dictionary.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
@@ -179,8 +183,38 @@ int main(int argc, char **argv)
     }
     const auto home =
             qEnvironmentVariable("KOBALT_KINDLE_HOME", QCoreApplication::applicationDirPath());
-    const auto profile = parser.isSet("profile") ? QDir(parser.value("profile")).absolutePath()
-                                                 : QDir(home).filePath("data");
+    auto profile = parser.isSet("profile") ? QDir(parser.value("profile")).absolutePath()
+                                           : QDir(home).filePath("data");
+    auto library = parser.value("library");
+    bool useTestViewport = smoke || captures;
+#ifdef KOBALT_DEVICE_EVAL
+    scenario::DeviceRun benchmark;
+    const bool evaluate = !smoke && !captures && !preview;
+    if (evaluate) {
+        useTestViewport = app.platformName() == QStringLiteral("minimal");
+        setDiagnosticSystem(platform::processDiagnosticSystem());
+        if (parser.isSet("book") || !benchmark.prepare(home)) {
+            qCritical("Cannot prepare the Kindle benchmark");
+            return 2;
+        }
+        profile = benchmark.directory + "/profile";
+        library = benchmark.directory + "/kobalt-eval";
+        if (app.platformName() == QStringLiteral("kindle")) {
+            // Record only the model code used by check-model.sh, never the serial.
+            QFile id("/proc/usid");
+            if (id.open(QIODevice::ReadOnly)) {
+                const auto serial = id.readLine(32).trimmed();
+                if (serial.size() == 16)
+                    benchmark.header["model"] = QString::fromLatin1(
+                            serial.startsWith('B') || serial.startsWith('9') ? serial.mid(2, 2)
+                                                                             : serial.mid(3, 3));
+            }
+            QFile version("/etc/version.txt");
+            if (version.open(QIODevice::ReadOnly))
+                benchmark.header["firmware"] = QString::fromLatin1(version.readLine(256).trimmed());
+        }
+    }
+#endif
     if (!QDir().mkpath(profile)) {
         qCritical() << "Cannot create profile" << profile;
         return 2;
@@ -219,7 +253,7 @@ int main(int argc, char **argv)
     auto placeholder = interfaceFont.family();
     if (placeholder.isEmpty())
         placeholder = placeholderFontFamily(assets, fallbackCopies.emplace());
-    kindle::Window window(paths, std::move(fonts), placeholder, parser.value("library"));
+    kindle::Window window(paths, std::move(fonts), placeholder, library);
     TerminationHandler termination;
     if (!termination.install(window)) {
         qCritical() << "Cannot install graceful termination handler";
@@ -233,7 +267,7 @@ int main(int argc, char **argv)
         const auto scale = qMin(1.0, qMin(bounds.width() / 618.0, bounds.height() / 824.0));
         window.resize(qRound(618 * scale), qRound(824 * scale));
         window.show();
-    } else if (smoke || captures) {
+    } else if (useTestViewport) {
         // The minimal plugin reports a small dummy screen. Keep the PW5
         // viewport so the smoke check exercises the device's book layout.
         window.show();
@@ -479,6 +513,10 @@ int main(int argc, char **argv)
     }
     if (parser.isSet("book") && !captures)
         QTimer::singleShot(0, &window, [&window, book] { window.openBook(book); });
+#ifdef KOBALT_DEVICE_EVAL
+    if (evaluate)
+        window.startBenchmark(benchmark, paths.directory);
+#endif
     const int result = app.exec();
     if (result)
         return result;

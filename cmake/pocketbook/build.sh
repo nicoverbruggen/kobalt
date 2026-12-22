@@ -7,6 +7,9 @@ read -r KOBALT_SOURCE_COMMIT KOBALT_SOURCE_MODIFIED KOBALT_RESOLVED_VERSION <<< 
 export KOBALT_SOURCE_COMMIT KOBALT_SOURCE_MODIFIED KOBALT_RESOLVED_VERSION
 KOBALT_BUILD_NUMBER=$(cmake -DPRINT_BUILD_NUMBER=ON -P "$root/cmake/source-info.cmake")
 export KOBALT_BUILD_NUMBER
+if [[ $# == 1 && $1 == eval ]]; then
+    exec cmake -DBUILD_RUNTIMES=ON -DEVAL=ON -P "$here/universal.cmake"
+fi
 if [[ $# == 1 ]]; then exec bash "$here/build-runtime.sh" "$1"; fi
 [[ $# == 0 ]] || exit 2
 exec cmake -DBUILD_RUNTIMES=ON -P "$here/universal.cmake"

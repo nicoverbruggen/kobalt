@@ -319,6 +319,24 @@ The runner installs the package, opens the test book in Kobalt, waits for the `s
 
 With `-DDEVICE_FILTER=check.`, `run.cmake` adds `--filter check.` to the runner command. The runner then prepares the device as `install-eval.cmake` does with `SCENARIO_FILTER`: it writes `filter` into `.adds/kobalt/scenarios/scenarios.json`, removes an earlier `scenarios.jsonl` and empties `.adds/kobalt/scenarios/profile`. A runner that can reach the device storage can call `install-eval.cmake` and `collect-eval.cmake` for this. The run records the filter in `meta.json`, and the comparison notes when two device runs used different filters. A runner cannot do the manual USB and power-off checks of [Device checks](#device-checks).
 
+### Kindle and PocketBook benchmarks
+
+Use the [Kindle](building.md#kindle) or [PocketBook](building.md#pocketbook) SDKs. Build the evaluation ZIP from the repository root.
+
+| Device | Command | Local ZIP | Result on USB storage |
+| --- | --- | --- | --- |
+| Kindle | `bash cmake/kindle/build.sh eval` | `build/eval-device/kindle/Kobalt-kindle-eval.zip` | `kobalt/eval/scenarios.jsonl` |
+| PocketBook | `bash cmake/pocketbook/build.sh eval` | `build/eval-device/pocketbook/Kobalt-pocketbook-eval.zip` | `applications/kobalt/eval/scenarios.jsonl` |
+
+Each ZIP includes both firmware ABIs. The reader embeds the same player, scenario catalog and benchmark EPUB as the Kobo evaluation package. It checks the book digest before the run. Only the benchmark book is available. The player skips scenarios that need another book or an unavailable dictionary.
+
+1. Close Kobalt. Save any previous results and move the device's `eval` folder to your computer for a fresh profile. Keep the normal ZIP available. Installing the evaluation ZIP replaces the normal reader.
+2. Follow [Kindle installation](kindle-install.md) or extract the PocketBook ZIP at the root of USB storage. Eject the device. Start Kobalt from the Kindle launcher or PocketBook Applications. Do not open a personal book.
+3. Leave the device awake and untouched. Kobalt uses `eval/profile`, runs the default scenarios and exits after it writes the report. Check the report for failed scenarios and confirm the commit. The diagnostic log is in `eval/profile/diagnostics`.
+4. Copy the report to the [device archive](device-benchmarks.md#check-reference-devices) and reinstall the normal package before reading. Keep the same device, firmware, profile conditions and dictionary setup for comparisons.
+
+For a headless check of the shared player adapter, add `-DKOBALT_DEVICE_EVAL=ON` to the [Kindle native configuration](building.md#kindle), build the reader and run `ctest --preset kindle-native -R '^kindle\.benchmark$'`. Configure with `-DKOBALT_DEVICE_EVAL=OFF` to return to the normal native reader.
+
 ### Compare two packages on the same Kobo
 
 Use `cmake/kobo/benchmark.cmake` from the checkout that will compare the runs. Both eval packages must include `scenarios/build.json` and support paired runs. Use the same SDK, diagnostic settings and scenario catalog for both builds. A later checkout can collect both sides. The source revisions must be available in its Git history. Configure the `mac` or `linux` preset there first.

@@ -43,4 +43,4 @@ The table shows, for each device, the median over its runs of each scenario's me
 
 Both devices had dictionaries installed and used the default settings, with nothing else open. The Clara BW has two runs and the Clara Colour one. Between the two Clara BW runs, most medians differed by less than 5%. `panel.dictionary.short` differed by 20%, `book.close` by 13%, `page.turn` by 10% and `memory.reading` by 6%, so read those as a range. A single run gives no such range.
 
-To add a device, run the evaluation package on it as described in [Release evaluation](release-evaluation.md#device-scenarios), collect the results with `collect-eval.cmake`, copy `scenarios.jsonl` into the device's folder and add its column to the table.
+To add a device, follow [Device scenarios](release-evaluation.md#device-scenarios) for Kobo or [Kindle and PocketBook benchmarks](release-evaluation.md#kindle-and-pocketbook-benchmarks). Copy the unchanged `scenarios.jsonl` into the device's folder and add its column to the table. Record the model and firmware with the measurements.

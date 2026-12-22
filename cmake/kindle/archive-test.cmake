@@ -29,7 +29,7 @@ file(WRITE "${input}/kobalt/bin/unexpected-tool" "must not ship\n")
 file(WRITE "${fixture}/build_info.h" "constexpr auto kobaltCommit = \"123abcd\";\nconstexpr auto kobaltBuildNumber = \"12345\";\n#define KOBALT_COMMIT_MODIFIED 1\n")
 
 function(archive succeeds)
-    execute_process(COMMAND "${CMAKE_COMMAND}" -E env CI=1 "${CMAKE_COMMAND}" "-DBUILD=${fixture}" -P "${CMAKE_CURRENT_LIST_DIR}/archive.cmake"
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env CI=1 "${CMAKE_COMMAND}" "-DBUILD=${fixture}" ${ARGN} -P "${CMAKE_CURRENT_LIST_DIR}/archive.cmake"
         RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
     if(succeeds AND NOT result EQUAL 0)
         message(FATAL_ERROR "Archive failed: ${output}")
@@ -41,6 +41,16 @@ endfunction()
 file(COPY "${input}" "${fixture}/build_info.h" DESTINATION "${fixture}-softfp")
 file(WRITE "${fixture}-softfp/package/kobalt/launcher/target" "kindle-softfp\n")
 file(WRITE "${fixture}-softfp/package/kobalt/bin/kobalt" "soft-float fixture\n")
+
+file(WRITE "${input}/device-eval" "")
+archive(FALSE)
+archive(FALSE -DEVAL=ON)
+file(WRITE "${fixture}-softfp/package/device-eval" "")
+archive(TRUE -DEVAL=ON)
+if(NOT EXISTS "${fixture}/Kobalt-kindle-eval.zip" OR EXISTS "${fixture}/Kobalt-kindle-universal.zip")
+    message(FATAL_ERROR "Evaluation runtimes must only produce the evaluation ZIP")
+endif()
+file(REMOVE "${input}/device-eval" "${fixture}-softfp/package/device-eval")
 
 # A dirty incremental install must not leak profiles, logs or extra binaries.
 archive(TRUE)

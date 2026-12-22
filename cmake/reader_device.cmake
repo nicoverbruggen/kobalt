@@ -38,6 +38,22 @@ list(TRANSFORM adapters PREPEND "${host_dir}/")
 list(TRANSFORM shell_sources PREPEND "${source}/hosts/shared/")
 list(APPEND adapters ${shell_sources} "${source}/hosts/shared/reader_lifecycle_controller.cpp" "${source}/hosts/shared/reader_lifecycle_controller.h")
 qt_add_executable(${reader_target} ${kobalt_widget_objects} ${shared} ${adapters})
+option(KOBALT_DEVICE_EVAL "Run the packaged device scenarios on startup" OFF)
+if(KOBALT_DEVICE_EVAL)
+    if(NOT TARGET Qt6::GuiPrivate)
+        find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+    endif()
+    target_link_libraries(${reader_target} PRIVATE Qt6::GuiPrivate)
+    target_compile_definitions(${reader_target} PRIVATE KOBALT_DEVICE_EVAL)
+    target_sources(${reader_target} PRIVATE
+        "${KOBALT_ROOT}/tools/scenario/player.cpp"
+        "${KOBALT_ROOT}/tools/scenario/resources.cpp"
+        "${KOBALT_ROOT}/tools/scenario/files.cpp"
+        "${KOBALT_ROOT}/tools/scenario/device.cpp")
+    qt_add_resources(${reader_target} benchmark PREFIX "/eval" BASE "${KOBALT_ROOT}" FILES
+        "${KOBALT_ROOT}/tools/eval/scenarios.json"
+        "${KOBALT_ROOT}/tests/fixtures/kobalt-benchmark.kepub.epub")
+endif()
 set_target_properties(${reader_target} PROPERTIES OUTPUT_NAME kobalt RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 target_include_directories(${reader_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(${reader_target} SYSTEM PRIVATE "${CRENGINE_SOURCE}/crengine/include" "${CRENGINE_BUILD}"

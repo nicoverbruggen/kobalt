@@ -48,6 +48,12 @@ else()
     target_compile_definitions(kobalt-device-info PRIVATE KOBALT_KINDLE_NATIVE_TESTING)
     include(CTest)
     if(BUILD_TESTING)
+        if(KOBALT_DEVICE_EVAL)
+            add_test(NAME kindle.benchmark COMMAND "${CMAKE_COMMAND}"
+                "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}"
+                -P "${kindle_build}/run-benchmark.cmake")
+            set_tests_properties(kindle.benchmark PROPERTIES TIMEOUT 240)
+        endif()
         add_test(NAME kindle.archive COMMAND "${CMAKE_COMMAND}" "-DBUILD=${CMAKE_BINARY_DIR}"
             -P "${kindle_build}/archive-test.cmake")
         set_tests_properties(kindle.archive PROPERTIES TIMEOUT 30)

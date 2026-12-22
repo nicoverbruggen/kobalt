@@ -413,6 +413,16 @@ void Window::resizeEvent(QResizeEvent *event)
     updateSleepView();
 }
 
+#ifdef KOBALT_DEVICE_EVAL
+void Window::startBenchmark(scenario::DeviceRun &run, const QString &config)
+{
+    run.header["target"] = "kindle";
+    run.header["display_profile"] = qEnvironmentVariable("KOBALT_KINDLE_DISPLAY_PROFILE");
+    run.start(*this, controller, *canvas, readerServices(device, config),
+              [this](const QString &path) { openBook(path); });
+}
+#endif
+
 void Window::openBook(const QString &path, const QString &position, const QString &fingerprint)
 {
     if (closing || !controller.idle())

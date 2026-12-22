@@ -68,8 +68,35 @@ private:
     std::vector<lUInt16> skipped;
 };
 
+// Most books have no page list. An element name cannot be escaped in XML, so a
+// search of the bytes is enough for every encoding that keeps ASCII as it is.
+inline bool mayHaveNcxPageList(LVStreamRef stream)
+{
+    static const char name[] = "pagelist";
+    const size_t length = sizeof(name) - 1;
+    size_t matched = 0;
+    lUInt8 bytes[4096];
+    lvsize_t count = 0;
+    while (stream->Read(bytes, sizeof(bytes), &count) == LVERR_OK && count > 0) {
+        for (lvsize_t i = 0; i < count; ++i) {
+            if (!bytes[i])
+                return true; // UTF-16 or UTF-32
+            const char byte = char(bytes[i] >= 'A' && bytes[i] <= 'Z' ? bytes[i] + 32 : bytes[i]);
+            // No start of the name occurs again inside it, except for its first letter.
+            matched = byte == name[matched] ? matched + 1 : byte == name[0] ? 1 : 0;
+            if (matched == length)
+                return true;
+        }
+    }
+    return false;
+}
+
 inline ldomDocument *parseNcxPageList(LVStreamRef stream)
 {
+    if (!mayHaveNcxPageList(stream))
+        return nullptr;
+    if (stream->SetPos(0) != 0)
+        return nullptr;
     if (ldomDocument::koblazeFreeDocumentSlots() <= 0)
         return nullptr;
     {

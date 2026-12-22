@@ -308,17 +308,18 @@ void ReaderLifecycleTests::readingTimeStatsVisibility()
         return;
 
     // Removing the first book's activity must also remove its 13 minutes from Today.
-    const auto visible = [&](const char *name) {
+    const auto ready = [&](const char *name) {
         auto *widget = host.window()->findChild<QWidget *>(name);
-        return widget && widget->isVisible();
+        // The activity tabs stay disabled until their data has loaded.
+        return widget && widget->isVisible() && widget->isEnabled();
     };
     for (const auto *name :
          { "navigationStats", "graphActivity", "activityWelcomeClose", "activityBooksTab",
            "activityBook2", "activityDeleteBook", "activityConfirmDelete" }) {
-        QTRY_VERIFY2(visible(name), name);
+        QTRY_VERIFY2(ready(name), name);
         QVERIFY2(click(reopened, host.window()->findChild<QWidget *>(name)), name);
     }
-    QTRY_VERIFY(visible("activityBooks"));
+    QTRY_VERIFY(ready("activityBooks"));
     QVERIFY(click(reopened, host.window()->findChild<QWidget *>("activityClose")));
     QVERIFY(click(reopened, host.window()->findChild<QWidget *>("navigationStats")));
     QTRY_COMPARE(message->text(), expected(12));

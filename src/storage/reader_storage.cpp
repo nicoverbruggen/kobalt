@@ -219,10 +219,13 @@ JsonRead parseJsonObject(QByteArray bytes)
 JsonRead readJsonFile(const QString &path, qint64 maxBytes)
 {
     QFile file(path);
-    if (!file.exists())
-        return { {}, ReadStatus::Missing };
+    // Open before asking whether the file exists. While another thread saves
+    // it, exists() can return false on macOS, but opening it still works.
     if (!file.open(QIODevice::ReadOnly)) {
-        reportDescriptorExhaustion("json-read");
+        const int error = errno;
+        if (!file.exists())
+            return { {}, ReadStatus::Missing };
+        reportDescriptorExhaustion("json-read", error);
         return { {}, ReadStatus::Unreadable };
     }
     maxBytes = qMax<qint64>(0, maxBytes);

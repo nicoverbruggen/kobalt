@@ -25,6 +25,8 @@
 #include <QVariant>
 #include <fcntl.h>
 #include <utime.h>
+#include <atomic>
+#include <thread>
 
 using namespace kobalt;
 
@@ -90,6 +92,27 @@ void documentCacheMigration()
             "Replace the initialized cache with a symlink");
     require(!prepare() && bytes(saved) == "saved-data",
             "Do not use a symlink as an initialized cache directory");
+}
+
+// A read during a save must find the old or the new file, never a missing one.
+void readWhileSaving(const QString &directory)
+{
+    const auto path = directory + "/saved.json";
+    require(storage::writeJson(path, { { "schema", 1 } }), "Write the first file");
+    std::atomic<bool> stop{ false };
+    std::atomic<bool> saved{ true };
+    std::thread writer([&] {
+        while (!stop)
+            if (!storage::writeJson(path, { { "schema", 1 } }))
+                saved = false;
+    });
+    bool found = true;
+    for (int i = 0; i < 3000 && found; ++i)
+        found = storage::readJsonFile(path).status == storage::ReadStatus::Ok;
+    stop = true;
+    writer.join();
+    require(saved, "A save failed while another thread read the file");
+    require(found, "A read during a save did not find the file");
 }
 
 // Stands in for a change made while Kobalt was closed: the profile closes
@@ -275,6 +298,7 @@ int main(int argc, char **argv)
                 "First database use after USB disconnect failed");
         storage::closeProfile();
     }
+    readWhileSaving(root.path());
     profileBookSwitch();
     profileIntegrityChecks(root.path());
     {

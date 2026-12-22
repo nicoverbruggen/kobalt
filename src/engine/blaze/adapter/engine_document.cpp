@@ -3205,6 +3205,9 @@ int EngineDocument::chapterEndPage(const QVector<ChapterLink> &links, int next) 
     auto position = chapterPosition(links, next);
     if (position.isNull())
         return link.page;
+    // The next chapter starts in a later slice, so this one fills the layout.
+    if (link.page < 0 && slices() && inWindow(position.getNode()))
+        return pages();
     const int column = engine_->getBookmarkPage(position, true);
     if (column < 0)
         return link.page;
@@ -3228,8 +3231,8 @@ ChapterSelection EngineDocument::chapterSelectionAt(const QVector<ChapterLink> &
     if (result.current >= 0) {
         // An entry before the window has no page. The chapter starts with the window.
         const int first = qMax(0, links[result.current].page);
-        const int last =
-                result.next < 0 ? pages() - 1 : qMax(first, chapterEndPage(links, result.next) - 1);
+        const int end = result.next < 0 ? pages() : chapterEndPage(links, result.next);
+        const int last = qMax(first, qMin(end, pages()) - 1);
         result.page = qBound(1, page - first + 1, last - first + 1);
         result.pages = last - first + 1;
         estimateChapterPages(links, result);
@@ -3250,11 +3253,23 @@ QString EngineDocument::chapterTitle(const QString &position) const
 
 bool EngineDocument::hasChapterPlace(const ChapterLink &link, const ldomXPointerEx &pointer) const
 {
-    // An entry outside the window has no page, but its position still
-    // orders it before or after the window.
-    if (link.page < 0)
-        return !inWindow(pointer.getNode());
-    return link.page < pages();
+    // An entry outside the window or the slice has no page, but its position
+    // still orders it before or after the text on screen.
+    if (link.page >= 0)
+        return slices() || link.page < pages();
+    if (!inWindow(pointer.getNode()))
+        return true;
+    if (!slices())
+        return false;
+    // Hidden text has no page in any slice.
+    for (auto *node = pointer.getNode(); node; node = node->getParentNode()) {
+        if (!node->isElement())
+            continue;
+        const auto style = node->getStyle();
+        if (!style.isNull() && style->display == css_d_none)
+            return false;
+    }
+    return true;
 }
 
 ChapterSelection EngineDocument::chapterAround(const QVector<ChapterLink> &links,

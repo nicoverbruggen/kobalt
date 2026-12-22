@@ -833,6 +833,76 @@ int main(int argc, char **argv)
         require(model.goTo(listed[2].position) && model.pageStart(model.page()) != landed,
                 "The fixture needs an id after the first page of its spine item");
     }
+    // The current contents entry must not depend on the loaded text. Entries
+    // before the slice, after it and in other spine items keep their order.
+    {
+        const auto part = [](const QByteArray &name, int first, int count) {
+            QByteArray body;
+            for (int i = first; i < first + count; ++i) {
+                body += "<h2 id=\"" + name + QByteArray::number(i) + "\">" + name
+                        + QByteArray::number(i) + "</h2>";
+                for (int paragraph = 0; paragraph < 40; ++paragraph)
+                    body += "<p>" + prose(i + paragraph, 2 + paragraph % 5) + "</p>";
+            }
+            return body;
+        };
+        QByteArray toc = "<nav epub:type=\"toc\"><ol>";
+        const auto entries = [&toc](const QByteArray &file, const QByteArray &name, int count) {
+            for (int i = 0; i < count; ++i)
+                toc += "<li><a href=\"" + file + "#" + name + QByteArray::number(i) + "\">" + name
+                        + QByteArray::number(i) + "</a></li>";
+        };
+        entries("text.xhtml", "one", 6);
+        toc += "<li><a href=\"text.xhtml#hidden\">Hidden</a></li>";
+        entries("two.xhtml", "two", 6);
+        entries("three.xhtml", "three", 3);
+        const auto hidden = "<div style=\"display:none\"><h2 id=\"hidden\">Hidden</h2></div>";
+        auto files = styledBook("p{margin:0}", part("one", 0, 3) + hidden + part("one", 3, 3),
+                                { { "two.xhtml", test::publisherHtml(part("two", 0, 6)) },
+                                  { "three.xhtml", test::publisherHtml(part("three", 0, 3)) },
+                                  { "nav.xhtml", test::publisherHtml(toc + "</ol></nav>") } },
+                                "<itemref idref=\"two.xhtml\"/><itemref idref=\"three.xhtml\"/>");
+        files["book.opf"].replace("href=\"nav.xhtml\"", "href=\"nav.xhtml\" properties=\"nav\"");
+        EngineDocument whole(test::readerFonts());
+        open(whole, files);
+        EngineDocument model(test::readerFonts());
+        open(model, files);
+        model.setChapterSlices(2);
+        QString error;
+        require(model.showSpineItems(0, 0, &error), qPrintable(error));
+        const auto exact = whole.chapters();
+        require(exact.size() == 16, "The fixture needs 16 contents entries");
+        int wrong = 0, laterSlices = 0, filled = 0;
+        for (int page = 0; page < whole.pages(); ++page) {
+            const auto position = whole.pageStart(page);
+            require(whole.go(page) && model.goTo(position), "Cannot reach a page in chapter mode");
+            const auto expected = whole.chapterSelection(exact);
+            const auto shown = model.chapterSelection(model.chapters());
+            laterSlices += model.pagesOf({ exact[expected.current].position }).value(0) < 0;
+            const auto title = whole.chapterProgress().title;
+            require(shown.page >= 1 && shown.page <= shown.pages,
+                    "Chapter mode placed the page outside its chapter");
+            // A chapter that starts before the slice and ends after it fills the layout.
+            const auto loaded = model.chapters();
+            if (shown.current >= 0 && shown.next >= 0 && loaded[shown.current].page < 0
+                && loaded[shown.next].page < 0) {
+                ++filled;
+                require(shown.pages == model.pages(),
+                        "A chapter that ends in a later slice lost its pages");
+            }
+            if (shown.current != expected.current || shown.next != expected.next
+                || model.chapterProgress().title != title) {
+                ++wrong;
+                std::printf("page %d: entry %d (next %d) instead of %d (next %d), title %s instead "
+                            "of %s\n",
+                            page, shown.current, shown.next, expected.current, expected.next,
+                            qPrintable(model.chapterProgress().title), qPrintable(title));
+            }
+        }
+        require(laterSlices > 0 && filled > 0,
+                "The fixture needs a chapter that starts before its slice");
+        require(wrong == 0, "Chapter mode marked another contents entry as current");
+    }
 
     std::printf(
             "PASS: slices of %d pages; %d pages whole, %d pages in slices, largest layout %d pages\n",

@@ -568,7 +568,7 @@ private:
     // rectangle at the end of the layout, which gives the last page.
     bool inWindow(ldomNode *node) const;
     // True when a contents entry can be ordered against a position: it has a
-    // page, or it is outside the window.
+    // page, or it is outside the window or the slice.
     bool hasChapterPlace(const ChapterLink &link, const ldomXPointerEx &pointer) const;
 
     // True when the one spine item of the window is laid out in slices.

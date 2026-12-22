@@ -14,11 +14,11 @@
 
 Optional fields survive account edits in both schemas.
 
-A detected CrossPoint Sync account uses `server_system` equal to `crosspoint`. Only `crosspoint_sync_v2` enables annotation sync. Ignore the old Mac prototype option and remove it on the next account write. Signing out or changing accounts clears the choice. See [annotation storage](annotations.md).
+A detected CrossPoint Sync account uses `server_system` equal to `crosspoint`. A missing `crosspoint_sync_v2` means Kobalt has yet to offer annotation sync. Showing the prompt stores `false`. Only confirmation sets it to `true`. Turning annotation sync off stores `false` so the prompt does not repeat. Ignore the old Mac prototype option and remove it on the next account write. Signing out or changing accounts clears the choice. See [annotation storage](annotations.md).
 
 | Field | Values | Default | Notes |
 | --- | --- | --- | --- |
-| `server_system` | Text | none | The product identified when signing in or opening Sync settings with a saved account. Unknown values use the generic KOSync label. |
+| `server_system` | Text | none | The product identified at sign-in, after progress sync or when opening Sync settings with a saved account. Unknown values use the generic KOSync label. |
 | `last_sync` | UTC ISO 8601 | none | See [Last sync time](#last-sync-time). |
 | `device_name` | text, at most 128 UTF-16 code units, no control characters | platform name | Renaming keeps the device ID and `last_sync`. |
 | `match_method` | `binary`, `filename` | `binary` | An unsupported value blocks writes. A change clears `last_sync` and keeps the account and device ID. |

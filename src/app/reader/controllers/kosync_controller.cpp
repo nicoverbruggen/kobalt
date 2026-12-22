@@ -227,22 +227,35 @@ void KosyncController::detachSettings()
     }
 }
 
-void KosyncController::detectServer()
+bool KosyncController::detectServer(bool afterSync, std::function<void()> finished)
 {
-    if (!settingsPage || book.nativeSyncPolicy().enabled || !coordinator->connected())
-        return;
-    client->detectSavedServer(
-            [this, target = settingsPage, server = client->server()](const QString &system) {
-                if (!target || target.data() != settingsPage.data() || target->server() != server)
-                    return;
-                target->setServerSystem(system);
+    if (book.usesNativeCloudSync() || !client->signedIn())
+        return false;
+    if (client->canSyncAnnotations()) {
+        if (client->needsAnnotationOffer()) {
+            pendingOffer = true;
+            if (!afterSync)
+                showChoice();
+        }
+        return false;
+    }
+    // Probe an unknown custom server once per book, never on every interval.
+    // An explicit visit to Sync can retry a failed discovery.
+    if ((afterSync && checkedAfterSync) || !coordinator->connected())
+        return false;
+    if (afterSync)
+        checkedAfterSync = true;
+    return client->detectSavedServer(
+            [this](const QString &system) {
+                if (settingsPage && settingsPage->syncReady())
+                    settingsPage->setServerSystem(system);
                 configureAnnotations();
-                if (callbacks.settingsVisible() && general->currentPage() == SettingsPage::Kosync
-                    && callbacks.lifecycle().canRefresh()) {
+                pendingOffer = client->needsAnnotationOffer();
+                if (callbacks.settingsVisible() && callbacks.lifecycle().canRefresh())
                     callbacks.fitSettings();
-                    callbacks.refresh();
-                }
-            });
+                showChoice();
+            },
+            std::move(finished));
 }
 
 void KosyncController::showSettings()
@@ -368,6 +381,9 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
             features::enabled(preferences, features::Kosync) && client->signedIn()
                     && !book.usesNativeCloudSync(),
             &surface);
+    coordinator->discoverServer = [this](Coordinator::Done finished) {
+        return detectServer(true, std::move(finished));
+    };
     coordinator->comparePositions = [this](const QString &position, Coordinator::Compared done) {
         session->describeSyncedPosition(position, [done](SyncedPositionDescription info) {
             using Order = Coordinator::Order;
@@ -478,26 +494,72 @@ void KosyncController::configureAnnotations()
         };
 }
 
+bool KosyncController::offerReady() const
+{
+    const auto life = callbacks.lifecycle();
+    if (!life.canRefresh() || life.exiting || callbacks.suspended() || !surface.isVisible()
+        || activeDialog || coordinator->busy() || book.deviceTransition()
+        || !features::enabled(preferences, features::Kosync))
+        return false;
+    if (callbacks.settingsVisible())
+        return settingsPage && settingsPage->isVisible() && settingsPage->syncReady()
+                && !settingsPage->editorDialog;
+    return !callbacks.menuVisible() && !callbacks.choiceBlocked() && !book.pendingProgress()
+            && !coordinator->pendingProgress() && !session->busy() && !session->hasPendingTurn()
+            && !session->temporaryTypography();
+}
+
+bool KosyncController::confirmAnnotations(int count, std::function<void()> accept)
+{
+    if (callbacks.settingsVisible())
+        return settingsPage->confirmAnnotations(count, std::move(accept));
+    auto *dialog = KosyncPage::annotationDialog(&surface, count);
+    activeDialog = dialog;
+    const auto current = promptIsCurrent(*this);
+    const auto dismiss = [this, dialog, current] {
+        if (!current())
+            return;
+        dialog->hide();
+        dialog->deleteLater();
+        activeDialog = nullptr;
+        callbacks.refresh();
+    };
+    dialog->dismissed = dismiss;
+    connect(dialog->secondaryButton(), &QPushButton::clicked, this, dismiss);
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [current, dismiss, accept] {
+        if (current()) {
+            dismiss();
+            accept();
+        }
+    });
+    dialog->setGeometry(surface.rect());
+    dialog->show();
+    dialog->raise();
+    dialog->secondaryButton()->setFocus();
+    return dialog->isVisible();
+}
+
 void KosyncController::offerAnnotations(int expected)
 {
-    if (!settingsPage || !marks || !client->canSyncAnnotations() || client->syncAnnotations())
+    if (!marks || !client->canSyncAnnotations() || client->syncAnnotations())
         return;
     auto store = marks->syncSnapshot();
     if (!store || !normalization.idle())
         return setStatus(strings::get("crosspoint.busy"));
     auto count = std::make_shared<int>(0);
     auto active = std::make_shared<AnnotationDatabaseState>();
-    settingsPage->setStatus(strings::get("crosspoint.working"), true);
+    if (settingsPage)
+        settingsPage->setStatus(strings::get("crosspoint.working"), true);
     normalization.post(
             [store, expected, count, active] {
                 return AnnotationDatabase::normalize(store->syncBook(), count.get(), expected,
                                                      active.get());
             },
-            [guard = QPointer<KosyncController>(this), target = settingsPage, expected, count,
-             active, account = client->deferredAccount()](bool ok) {
+            [guard = QPointer<KosyncController>(this), expected, count, active,
+             account = client->deferredAccount()](bool ok) {
                 qt::invoke(
                         QCoreApplication::instance(),
-                        [guard, target, expected, count, active, account, ok] {
+                        [guard, expected, count, active, account, ok] {
                             if (!guard)
                                 return;
                             if (ok && expected >= 0)
@@ -508,11 +570,16 @@ void KosyncController::offerAnnotations(int expected)
                                 return guard->setStatus(strings::get("kosync.storage_error"));
                             if (expected < 0) {
                                 guard->setStatus(guard->lastMessage);
-                                if (target && guard->settingsPage == target && target->isVisible())
-                                    target->confirmAnnotations(*count, [guard, count, account] {
-                                        if (guard && guard->client->deferredAccount() == account)
-                                            guard->offerAnnotations(*count);
-                                    });
+                                if (!guard->offerReady()) {
+                                    guard->pendingOffer = guard->client->needsAnnotationOffer();
+                                    return;
+                                }
+                                const auto accept = [guard, count, account] {
+                                    if (guard && guard->client->deferredAccount() == account)
+                                        guard->offerAnnotations(*count);
+                                };
+                                if (guard->confirmAnnotations(*count, accept))
+                                    guard->client->annotationOfferShown();
                                 return;
                             }
                             const bool saved = guard->client->setSyncAnnotations(true);
@@ -630,6 +697,7 @@ void KosyncController::attachPage(KosyncPage &panel)
     settingsPage->logoutRequested = [this] {
         cancel();
         if (client->logout()) {
+            pendingOffer = checkedAfterSync = false;
             settingsPage->clearPassword();
             coordinator->resetProgress();
             positionFailed = false;
@@ -968,6 +1036,11 @@ bool KosyncController::canAutoApply() const
 
 void KosyncController::showChoice()
 {
+    if (pendingOffer && offerReady() && normalization.idle()) {
+        pendingOffer = false;
+        if (client->needsAnnotationOffer())
+            return offerAnnotations();
+    }
     if (comparing || !choiceReady())
         return;
     const auto remote = coordinator->candidate();

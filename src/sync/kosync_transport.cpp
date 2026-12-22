@@ -485,15 +485,16 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
             });
 }
 
-void Transport::discoverSavedServer(const QUrl &server, std::function<void(const QString &)> done)
+bool Transport::discoverSavedServer(const QUrl &server, std::function<void(const QString &)> done)
 {
     if (probeReply_)
-        return;
+        return false;
     checkingSavedServer_ = true;
     discoverServer(server, [this, done](const QUrl &, const QString &system) {
         checkingSavedServer_ = false;
         done(system);
     });
+    return true;
 }
 
 void Transport::discoverServer(const QUrl &url, Discovery finish)

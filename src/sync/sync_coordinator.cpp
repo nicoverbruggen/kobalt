@@ -86,8 +86,8 @@ void SyncCoordinator::notify(EventKind kind, const QString &message, bool finalU
 
 bool SyncCoordinator::busy() const
 {
-    return annotationRun_ || client_.busy() || connecting_ || authenticating_ || comparing_
-            || bool(readerReady_);
+    return discovering_ || annotationRun_ || client_.busy() || connecting_ || authenticating_
+            || comparing_ || bool(readerReady_);
 }
 
 bool SyncCoordinator::connected() const
@@ -221,7 +221,7 @@ void SyncCoordinator::cancel(bool keepConnection)
         network_->cancel();
     if (!keepConnection)
         releaseConnection();
-    connecting_ = authenticating_ = uploading_ = comparing_ = false;
+    discovering_ = connecting_ = authenticating_ = uploading_ = comparing_ = false;
     client_.cancel();
     deadline_.stop();
     readerRetry_.stop();
@@ -279,8 +279,8 @@ void SyncCoordinator::flush(bool enabled, Done done)
     QPointer<SyncCoordinator> guard(this);
     // A progress read can wait for the reader to settle. Start a fresh read
     // for the final exchange, which can finish even while the reader hides.
-    if (annotationRun_ || connecting_ || authenticating_ || comparing_ || readerReady_
-        || (client_.busy() && !uploading_)) {
+    if (discovering_ || annotationRun_ || connecting_ || authenticating_ || comparing_
+        || readerReady_ || (client_.busy() && !uploading_)) {
         cancel(true);
         if (!guard)
             return;
@@ -499,10 +499,29 @@ void SyncCoordinator::synced()
 
 void SyncCoordinator::finishWithAnnotations(ProgressResult progress)
 {
-    if (!client_.syncAnnotations() || !annotations || finalPhase_ == FinalPhase::WaitingForUpload)
-        return complete(strings::get(progress == ProgressResult::PendingChoice
-                                             ? "kosync.pending"
-                                             : "kosync.up_to_date"));
+    if (!client_.syncAnnotations() || !annotations || finalPhase_ == FinalPhase::WaitingForUpload) {
+        const auto message = strings::get(
+                progress == ProgressResult::PendingChoice ? "kosync.pending" : "kosync.up_to_date");
+        if (discoverServer && finalPhase_ == FinalPhase::Idle && !client_.syncAnnotations()) {
+            Done finished;
+            if (releaseWifi_) {
+                finished = [guard = QPointer<SyncCoordinator>(this), epoch = epoch_, message] {
+                    if (guard && guard->epoch_ == epoch) {
+                        guard->discovering_ = false;
+                        guard->complete(message);
+                    }
+                };
+            }
+            if (discoverServer(finished) && releaseWifi_) {
+                // Each probe has its own timeout. A slow product page must
+                // not turn a successful progress exchange into a failure.
+                deadline_.stop();
+                discovering_ = true;
+                return;
+            }
+        }
+        return complete(message);
+    }
     if (finalPhase_ == FinalPhase::Idle)
         deadline_.start(60000);
     annotationRun_ = new QObject(this);

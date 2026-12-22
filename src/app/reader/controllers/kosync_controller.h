@@ -149,7 +149,11 @@ private:
     double percentage() const;
     void setStatus(const QString &message);
     void refreshAccount();
-    void detectServer();
+    bool checkedAfterSync = false;
+    bool pendingOffer = false;
+    bool detectServer(bool afterSync = false, std::function<void()> finished = {});
+    bool offerReady() const;
+    bool confirmAnnotations(int count, std::function<void()> accept);
     void finishPresentation();
     bool choiceReady() const;
     bool smartJumpPending() const;

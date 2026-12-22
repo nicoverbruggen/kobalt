@@ -11,6 +11,7 @@ class ReaderLifecycleTests final : public QObject
     Q_OBJECT
 private slots:
     void init();
+    void kosyncCrosspointUpgrade();
     void kosyncCrosspointClippings();
     void kosyncCrosspointBooks_data();
     void kosyncCrosspointBooks();

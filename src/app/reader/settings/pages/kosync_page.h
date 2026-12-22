@@ -34,7 +34,8 @@ public:
     void setSendMetadata(bool enabled);
     std::function<void(bool)> annotationsChanged;
     void setAnnotations(bool available, bool enabled);
-    void confirmAnnotations(int count, std::function<void()> accept);
+    static ui::ChoiceModal *annotationDialog(QWidget *parent, int count);
+    bool confirmAnnotations(int count, std::function<void()> accept);
     void setStatus(const QString &status, bool busy);
     void fitWidth(int width);
 
@@ -47,8 +48,7 @@ public:
     void clearPassword();
     void dismissEditor();
     QPointer<ui::ModalOverlay> editorDialog;
-    // Only an explicit tab visit starts server detection. Preparing the page
-    // and restoring a selection must not start a network request.
+    // Preparing the page or restoring a selection must not start a network request.
     std::function<void()> tabOpened;
     std::function<void()> loginRequested, logoutRequested, syncRequested;
 

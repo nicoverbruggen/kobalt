@@ -238,7 +238,9 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
     filenameMatching_ = object.value("match_method").toString() == "filename";
     // Optional, and off when missing or invalid. It does not block writes.
     sendMetadata_ = object.value("send_metadata").toBool(false);
-    syncAnnotations_ = signedIn() && object.value("crosspoint_sync_v2").toBool(false);
+    const auto choice = object.value("crosspoint_sync_v2");
+    if (canSyncAnnotations() && choice.isBool())
+        annotationChoice_ = choice.toBool() ? AnnotationChoice::On : AnnotationChoice::Off;
     // The schedule fields are optional. Invalid values use the defaults and
     // do not block writes, because they only tune background syncs.
     const auto minutes = object.value("sync_interval_minutes");
@@ -281,7 +283,7 @@ struct Account
     QDateTime lastSync;
     Schedule schedule;
     QString system;
-    bool syncAnnotations;
+    AnnotationChoice annotationChoice;
 };
 
 // Runs on the writer thread. Fields the client does not know are kept.
@@ -311,8 +313,8 @@ bool writeAccount(const QString &path, const Account &account)
             account.filenameMatching ? QStringLiteral("filename") : QStringLiteral("binary");
     object["send_metadata"] = account.sendMetadata;
     object.remove("crosspoint_annotations");
-    if (account.syncAnnotations)
-        object["crosspoint_sync_v2"] = true;
+    if (account.annotationChoice != AnnotationChoice::Unset)
+        object["crosspoint_sync_v2"] = account.annotationChoice == AnnotationChoice::On;
     else
         object.remove("crosspoint_sync_v2");
     if (account.deviceName.isEmpty())
@@ -355,8 +357,10 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
                            lastSync,
                            schedule,
                            system,
-                           syncAnnotations_ && system == "crosspoint" && !key.isEmpty()
-                                   && server == server_ && username == username_ };
+                           system == "crosspoint" && !key.isEmpty() && server == server_
+                                           && username == username_
+                                   ? annotationChoice_
+                                   : AnnotationChoice::Unset };
     if (!accountWriter().writeNow(
                 [path = accountPath_, account] { return writeAccount(path, account); })) {
         storageError_ = message("kosync.storage_error");
@@ -373,7 +377,7 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
     deviceName_ = deviceName;
     filenameMatching_ = filenameMatching;
     sendMetadata_ = sendMetadata;
-    syncAnnotations_ = account.syncAnnotations;
+    annotationChoice_ = account.annotationChoice;
     schedule_ = schedule;
     storageError_.clear();
     return true;
@@ -549,26 +553,29 @@ void Client::login(const QString &server, const QString &username, const QString
                               });
 }
 
-void Client::detectSavedServer(ServerDetected detected)
+bool Client::detectSavedServer(ServerDetected detected, std::function<void()> finished)
 {
     if (!signedIn() || !writable_ || officialServer(server_) || !serverSystem_.isEmpty())
-        return;
-    transport_.discoverSavedServer(server_, [this, detected](const QString &system) {
-        if (system.isEmpty())
-            return;
-        serverSystem_ = system;
-        queueServerSystem();
-        if (detected)
-            detected(serverSystemLabel());
-    });
+        return false;
+    return transport_.discoverSavedServer(server_,
+                                          [this, detected, finished](const QString &system) {
+                                              if (!system.isEmpty()) {
+                                                  serverSystem_ = system;
+                                                  queueServerSystem();
+                                                  if (detected)
+                                                      detected(serverSystemLabel());
+                                              }
+                                              if (finished)
+                                                  finished();
+                                          });
 }
 
 void Client::queueServerSystem()
 {
-    // The probe only adds a label. Keep concurrent preference saves and never
-    // change the saved endpoint or credential based on a public page.
+    // Preserve concurrent preference saves. Discovery must never change credentials.
     accountWriter().tryPost([path = accountPath_, server = server_, username = username_,
-                             key = key_, device = deviceId_, system = serverSystem_] {
+                             key = key_, device = deviceId_, system = serverSystem_,
+                             offered = annotationChoice_ == AnnotationChoice::Off] {
         const auto read = storage::readJsonFile(path);
         auto object = read.object;
         const auto savedServer = serverUrl(object.value("server").toString());
@@ -576,10 +583,14 @@ void Client::queueServerSystem()
             || !validAccount(object, savedServer, key)
             || object.value("username").toString() != username
             || object.value("key").toString().toLatin1() != key
-            || object.value("device_id").toString() != device
-            || !object.value("server_system").toString().isEmpty())
+            || object.value("device_id").toString() != device)
+            return true;
+        const auto saved = object.value("server_system").toString();
+        if (!saved.isEmpty() && (saved != system || !offered))
             return true;
         object["server_system"] = system;
+        if (offered && !object.value("crosspoint_sync_v2").isBool())
+            object["crosspoint_sync_v2"] = false;
         return writeAccountFile(path, object);
     });
 }
@@ -624,17 +635,28 @@ void Client::loginAt(const QUrl &url, const QString &system, const QString &user
             });
 }
 
+void Client::annotationOfferShown()
+{
+    if (!needsAnnotationOffer())
+        return;
+    annotationChoice_ = AnnotationChoice::Off;
+    if (writable_)
+        queueServerSystem();
+}
+
 bool Client::setSyncAnnotations(bool enabled)
 {
     if (!canSyncAnnotations())
         return false;
-    if (enabled == syncAnnotations_)
+    const auto choice = enabled ? AnnotationChoice::On : AnnotationChoice::Off;
+    if (choice == annotationChoice_)
         return true;
-    syncAnnotations_ = enabled;
+    const auto previous = annotationChoice_;
+    annotationChoice_ = choice;
     if (save(server_, username_, key_, mode_, lastSync_, deviceName_, filenameMatching_,
              sendMetadata_, manualExplanation_, schedule_, serverSystem_))
         return true;
-    syncAnnotations_ = !enabled;
+    annotationChoice_ = previous;
     return false;
 }
 

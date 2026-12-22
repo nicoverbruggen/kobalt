@@ -7,6 +7,7 @@
 #include <functional>
 
 namespace kobalt::kosync {
+enum class AnnotationChoice { Unset, Off, On };
 QUrl serverUrl(const QString &text);
 QString loginError(const QString &server, const QString &username, const QString &password);
 // Pauses automatic syncs for the whole process, so a performance run never
@@ -70,7 +71,9 @@ public:
     using ServerDetected = std::function<void(const QString &label)>;
     void login(const QString &server, const QString &username, const QString &password, Done done,
                ServerDetected detected = {});
-    void detectSavedServer(ServerDetected detected);
+    // Returns true if a probe started. A completed probe calls finished even
+    // when the server is unknown. Cancellation discards both callbacks.
+    bool detectSavedServer(ServerDetected detected, std::function<void()> finished = {});
     bool setMode(Mode mode);
 
     Schedule schedule() const { return schedule_; }
@@ -106,7 +109,17 @@ public:
         return signedIn() && serverSystem_ == "crosspoint" && !key_.startsWith("Basic ");
     }
 
-    bool syncAnnotations() const { return canSyncAnnotations() && syncAnnotations_; }
+    bool syncAnnotations() const
+    {
+        return canSyncAnnotations() && annotationChoice_ == AnnotationChoice::On;
+    }
+
+    bool needsAnnotationOffer() const
+    {
+        return canSyncAnnotations() && annotationChoice_ == AnnotationChoice::Unset;
+    }
+
+    void annotationOfferShown();
 
     bool setSyncAnnotations(bool enabled);
     // Independent transport so a clipping transfer cannot cancel a progress request.
@@ -137,7 +150,7 @@ private:
     bool writable_ = true;
     bool filenameMatching_ = false;
     bool sendMetadata_ = false;
-    bool syncAnnotations_ = false;
+    AnnotationChoice annotationChoice_ = AnnotationChoice::Unset;
     bool manualExplanation_ = true;
     Schedule schedule_;
     detail::Transport transport_;

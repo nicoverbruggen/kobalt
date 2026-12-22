@@ -72,6 +72,73 @@ void serve(QTcpServer &server, HandleRequest handle)
 }
 } // namespace
 
+// Beta 12 saved credentials without a product label or an annotation preference.
+void ReaderLifecycleTests::kosyncCrosspointUpgrade()
+{
+    auto paths = testPaths();
+    QVERIFY(storage::writeJson(paths.syncAccount(),
+                               { { "schema", 1 },
+                                 { "server", "https://books.example" },
+                                 { "username", "reader" },
+                                 { "key", QString(32, 'a') },
+                                 { "device_id", "existing" },
+                                 { "automatic", true } }));
+    QVERIFY(test::writeBook(profile, "sample.epub", test::lookupBook()));
+    auto http = std::make_shared<KosyncHttpState>();
+    http->discoveryPage = "<title>CrossPoint Sync: Test</title>";
+
+    // A background sync can borrow Wi-Fi just for the exchange.
+    struct TemporaryWifi final : SyncNetwork
+    {
+        bool online = false;
+
+        bool connected() const override { return online; }
+
+        void prepare(bool, std::function<void(bool)> done) override
+        {
+            online = true;
+            done(true);
+        }
+
+        void release() override { online = false; }
+
+        void cancel() override { }
+    };
+
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const int before = http->requests;
+        ReaderFixture host(paths, testFonts, testPlaceholder);
+        host.configureServices = [&](ReaderHostServices &services) {
+            services.integrations.syncNetwork = [] { return std::make_unique<TemporaryWifi>(); };
+            services.integrations.kosyncHttp = [http] {
+                return std::make_unique<KosyncHttp>(http);
+            };
+        };
+        CloseHost cleanup{ host };
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        host.open(profile + "/sample.epub", nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        Canvas canvas(host.window(), nativeSize);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        reader::ReaderTestAccess access(host.window());
+        QTRY_VERIFY(http->requests > before && !access.sync().busy());
+        const auto cancel = [&] {
+            return host.window()->findChild<QPushButton *>("kosyncAnnotationsCancel");
+        };
+        if (!attempt) {
+            QTRY_VERIFY(cancel() && cancel()->isVisible());
+            cancel()->click();
+        } else {
+            QVERIFY(!cancel());
+        }
+        kosync::Client saved(paths.syncAccount());
+        QVERIFY(saved.canSyncAnnotations());
+        QVERIFY(!saved.needsAnnotationOffer());
+        QVERIFY(!saved.syncAnnotations());
+    }
+}
+
 // A local v2 endpoint exchanges two passages and the second sync makes no changes.
 void ReaderLifecycleTests::kosyncCrosspointClippings()
 {
@@ -302,10 +369,6 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     auto *client = access.sync().syncClient();
     QVERIFY(client && !client->syncAnnotations());
-    auto *settings = openSettings(host, "settingsKosync");
-    QVERIFY(settings);
-    auto *sync = settings->findChild<QPushButton *>("kosyncNow");
-    QVERIFY(sync && sync->isEnabled());
     HighlightStore other(paths.annotations(), "file:///other.kepub.epub", QByteArray(64, '2'),
                          "Other", paths.database());
     HighlightStore excluded(paths.annotations(), "file:///other.txt", QByteArray(64, '3'), "Text",
@@ -319,17 +382,22 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         store->setHighlights({ dotted });
         QVERIFY(store->save());
     }
+    auto *settings = openSettings(host, "settingsKosync");
+    QVERIFY(settings);
+    auto *sync = settings->findChild<QPushButton *>("kosyncNow");
+    QVERIFY(sync);
     auto *option = settings->findChild<QCheckBox *>("kosyncAnnotations");
     QVERIFY(option && !option->isChecked());
     const auto confirmation = [&] {
         return dynamic_cast<ui::ChoiceModal *>(
                 host.window()->findChild<QWidget *>("kosyncAnnotationsDialog"));
     };
-    option->click();
     QTRY_VERIFY(confirmation());
+    QVERIFY(sync->isEnabled());
     QCOMPARE(confirmation()->descriptionLabel()->text(), strings::get("crosspoint.confirm").arg(2));
     host.window()->findChild<QPushButton *>("kosyncAnnotationsCancel")->click();
     QVERIFY(!client->syncAnnotations());
+    QVERIFY(!kosync::Client(paths.syncAccount()).needsAnnotationOffer());
     QCOMPARE(marks->highlights().first().style, QString("underline"));
     QTRY_VERIFY(!host.window()->findChild<QPushButton *>("kosyncAnnotationsCancel"));
     option->click();

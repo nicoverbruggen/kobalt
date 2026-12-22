@@ -607,18 +607,24 @@ void KosyncPage::setAnnotations(bool available, bool enabled)
     annotationsOption_->setChecked(enabled);
 }
 
-void KosyncPage::confirmAnnotations(int count, std::function<void()> accept)
+ui::ChoiceModal *KosyncPage::annotationDialog(QWidget *parent, int count)
 {
-    if (logoutDialog_)
-        return;
     const auto message = count == 0 ? strings::get("crosspoint.no_conversion")
                                     : strings::get("crosspoint.confirm").arg(count);
     auto *dialog =
-            new ui::ChoiceModal(overlayParent_, { message, strings::get("crosspoint.title"), {} },
+            new ui::ChoiceModal(parent, { message, strings::get("crosspoint.title"), {} },
                                 { strings::get("common.cancel"), "kosyncAnnotationsCancel" },
                                 { strings::get("crosspoint.enable"), "kosyncAnnotationsConfirm" });
-    logoutDialog_ = dialog;
     dialog->setObjectName("kosyncAnnotationsDialog");
+    return dialog;
+}
+
+bool KosyncPage::confirmAnnotations(int count, std::function<void()> accept)
+{
+    if (logoutDialog_ || editorDialog)
+        return false;
+    auto *dialog = annotationDialog(overlayParent_, count);
+    logoutDialog_ = dialog;
     const auto dismiss = [this] { dismissLogoutConfirmation(); };
     dialog->dismissed = dismiss;
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, dismiss);
@@ -631,6 +637,7 @@ void KosyncPage::confirmAnnotations(int count, std::function<void()> accept)
     dialog->show();
     dialog->raise();
     dialog->secondaryButton()->setFocus();
+    return dialog->isVisible();
 }
 
 void KosyncPage::confirmLogout()

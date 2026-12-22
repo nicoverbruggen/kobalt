@@ -46,6 +46,8 @@ public:
     ~SyncCoordinator() override;
 
     std::function<void(QObject *, Client::Done)> annotations;
+    // After progress sync, keep temporary Wi-Fi until a started probe finishes.
+    std::function<bool(Done)> discoverServer;
     bool busy() const;
     bool connected() const;
     bool finalPending() const;
@@ -120,7 +122,7 @@ private:
     quint64 epoch_ = 0;
     FinalPhase finalPhase_ = FinalPhase::Idle;
     bool connecting_ = false, authenticating_ = false, uploading_ = false;
-    bool releaseWifi_ = false, retryRead_ = false;
+    bool discovering_ = false, releaseWifi_ = false, retryRead_ = false;
     bool automaticCandidate_ = false, comparing_ = false;
     QString smartJumpFrom_;
     int backgroundFailures_ = 0;

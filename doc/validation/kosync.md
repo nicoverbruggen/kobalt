@@ -1,5 +1,7 @@
 # KOSync checks
 
+`lifecycle.kosyncCrosspointUpgrade` opens a book with a beta 12 account and checks that automatic progress sync offers annotation sync once even when the reader releases Wi-Fi after sync. To check a real upgrade, sign in to a test CrossPoint server in beta 12. Reopen the same profile and EPUB in the new build without visiting Settings. Cancel the offer, restart and verify that the offer stays dismissed. Repeat with a fresh copy of the beta 12 profile and accept. Only the opted-in profile should import a highlight from the server.
+
 `lifecycle.kosyncCrosspointClippings` uses a local HTTP server and a synthetic EPUB for the CrossPoint confirmation, passage checks and two-way changes. Set `KOBALT_CROSSPOINT_TEST_PORT` only for a disposable CrossPoint Sync server on 127.0.0.1 with the test account `reader` and an authentication key of 32 lowercase a characters. This variant edits and deletes annotations from two profiles. It runs both reconnect orders against the same document. The Android pause check uses the native reader with the progress job held in the test. It does not simulate Android scheduling.
 
 `desktop.settingsZenPage` opens Sync mode from Zen before the Sync settings page has been visited. A signed-in account can enable automatic sync and open Automatic sync settings to change its schedule. It forces a schedule save to fail, checks that the switch returns to its saved position, and retries. It reads back the stored choices and verifies that the account controls stay unbuilt.

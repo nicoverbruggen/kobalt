@@ -41,7 +41,7 @@ public:
     using Discovery = std::function<void(const QUrl &, const QString &system)>;
     void discoverServer(const QUrl &server, Discovery done);
     // A saved-account probe can run alongside a progress request.
-    void discoverSavedServer(const QUrl &server, std::function<void(const QString &)> done);
+    bool discoverSavedServer(const QUrl &server, std::function<void(const QString &)> done);
     void cancelProbe();
 
 private:

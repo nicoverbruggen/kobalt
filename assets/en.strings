@@ -164,7 +164,7 @@
 "crosspoint.title" = "Sync annotations?";
 "crosspoint.include" = "Sync annotations";
 "crosspoint.description" = "Sync highlights, notes and bookmarks with reading progress in all eligible EPUB and KEPUB books.";
-"crosspoint.no_conversion" = "Some annotation options will be unavailable because CrossPoint Sync doesn't support them.";
+"crosspoint.no_conversion" = "Some annotation options will be unavailable while CrossPoint Sync is on, because the server does not support them.";
 "crosspoint.confirm" = "Certain annotations will be normalized. Kobalt will convert %1 underlined passages to shaded highlights now and keep their colors. Edits and deletions sync both ways for highlights, notes and bookmarks in all eligible EPUBs and KEPUBs. Turning sync off restores only the style options.";
 "crosspoint.enable" = "Enable sync";
 "crosspoint.account" = "Sign in to CrossPoint Sync first.";

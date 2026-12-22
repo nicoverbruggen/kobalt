@@ -260,7 +260,7 @@ void createDatabase(const QString &path, const QString &directory)
     check(::rename(QFile::encodeName(stagingPath).constData(), QFile::encodeName(path).constData())
                   == 0,
           "database-publish");
-    const int parent = ::open(QFile::encodeName(directory).constData(), O_RDONLY);
+    const int parent = ::open(QFile::encodeName(directory).constData(), O_RDONLY | O_CLOEXEC);
     check(parent >= 0, "database-publish");
     const bool synced = ::fsync(parent) == 0;
     ::close(parent);
@@ -283,8 +283,7 @@ qint64 monotonicMilliseconds()
             .count();
 }
 
-// Keep only metadata while the profile is closed. USB export invalidates the
-// check even when the host preserves the file's timestamps.
+// USB export invalidates the check even if the host preserves timestamps.
 QVector<qint64> fileStamp(const QString &path)
 {
     struct stat info{};
@@ -383,7 +382,12 @@ public:
         return done;
     }
 
-    void forgetIntegrityCheck() { checkedPath.clear(); }
+    void forgetIntegrityCheck()
+    {
+        checkedPath.clear();
+        if (closedInode >= 0)
+            ::close(std::exchange(closedInode, -1));
+    }
 
     bool prepareSwitch()
     {
@@ -414,9 +418,14 @@ public:
             q.finish();
             journal = journal && folded;
         }
-        if (journal && !checkedPath.isEmpty())
+        if (journal && !checkedPath.isEmpty()) {
+#ifdef O_PATH
+            // Keep the FAT inode alive across a clean book switch. O_PATH
+            // holds no SQLite connection and cannot read or write the database.
+            closedInode = ::open(QFile::encodeName(path_).constData(), O_PATH | O_CLOEXEC);
+#endif
             closedStamp = fileStamp(path_);
-        else
+        } else
             forgetIntegrityCheck();
         db.close();
         release();
@@ -448,9 +457,8 @@ private:
     {
         QElapsedTimer timer;
         timer.start();
-        const bool reuseCheck = std::exchange(checkedPath, QString()) == path
-                && !closedStamp.isEmpty() && !QFileInfo::exists(path + "-wal")
-                && !QFileInfo::exists(path + "-journal");
+        const bool reuseCheck = checkedPath == path && !closedStamp.isEmpty()
+                && !QFileInfo::exists(path + "-wal") && !QFileInfo::exists(path + "-journal");
         const auto directory = QFileInfo(path).absolutePath();
         check(!root.isEmpty() && QDir().mkpath(directory), "create-directory");
         QLockFile initialization(directory + "/.kobalt-db-init.lock");
@@ -469,6 +477,7 @@ private:
         db.setDatabaseName(path);
         try {
             check(db.open(), "database-open");
+            forgetIntegrityCheck();
             // Take the exclusive lock before the first read. A log left by a
             // crash is then replayed with its index in memory, and no -shm
             // file is ever created.
@@ -579,6 +588,7 @@ private:
     QSqlDatabase db;
     QString name, path_, synchronous, checkedPath;
     QVector<qint64> closedStamp;
+    int closedInode = -1;
     bool wal = false;
 };
 

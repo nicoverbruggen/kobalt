@@ -1,3 +1,4 @@
+#include "open_descriptor.h"
 #include "storage/reader_storage.h"
 #include "storage/profile_database.h"
 #include "storage/record_writer.h"
@@ -22,6 +23,7 @@
 #include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QVariant>
+#include <fcntl.h>
 #include <utime.h>
 
 using namespace kobalt;
@@ -184,7 +186,16 @@ void profileIntegrityChecks(const QString &logs)
     storage::closeProfileAfterBook();
     require(open() && scans == 1, "Ordinary book switch must reuse the integrity check");
     storage::closeProfileAfterBook();
+#ifdef O_PATH
+    const int pin = test::openDescriptor(paths.database());
+    const int flags = ::fcntl(pin, F_GETFL);
+    require(flags >= 0 && (flags & O_PATH), "Keep only a path handle between books");
+    require(test::closeOnExec(pin), "Do not pass the profile pin to a child process");
+#endif
     storage::closeProfile(true);
+#ifdef O_PATH
+    require(::fcntl(pin, F_GETFD) == -1, "USB releases the profile inode before export");
+#endif
     storage::reopenProfile();
     require(open() && scans == 2, "USB handoff while closed must invalidate the check");
     storage::closeProfileAfterBook();

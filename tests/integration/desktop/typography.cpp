@@ -91,6 +91,9 @@ void DesktopTests::advancedText()
             std::atomic_bool entered{ false };
         };
 
+        // Opening the menu makes Hybrid prepare neighbouring pages again.
+        // Let that finish before blocking its worker.
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.window.readerWindow()->automation().busy(), 10000);
         auto gate = std::make_shared<Gate>();
         auto unblock = qScopeGuard([gate] { gate->release.release(); });
         qt::invoke(

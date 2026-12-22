@@ -961,6 +961,98 @@ int main(int argc, char **argv)
                 "Chapters without text left the book without word counts");
     }
 
+    {
+        // Every place that the whole book can open must open in slices too, on
+        // the same page. A slice can start exactly at the target, and a book
+        // can put its id on almost any element.
+        QByteArray toc = "<nav epub:type=\"toc\"><ol>";
+        const auto part = [&toc](const QByteArray &file, const QByteArray &name) {
+            static const QByteArray forms[] = {
+                "<h2 id=\"$\">$</h2>",
+                "<div id=\"$\">\n<h2>\n$</h2></div>",
+                "<a id=\"$\"></a><h2>$</h2>",
+                "<div id=\"$\"></div><h2>$</h2>",
+                "<p id=\"$\"></p><h2>$</h2>",
+                "<div><hr id=\"$\"/></div><h2>$</h2>",
+                "<div><a id=\"$\"></a></div><div><h2>$</h2></div>",
+                "<div id=\"$\"><div style=\"display:none\">Hidden</div><h2>$</h2></div>",
+                "<p>Text before.<span id=\"$\"></span></p><h2>$</h2>",
+                "<h2><span id=\"$\">$</span></h2>",
+                "<h2><a id=\"$\"></a>$</h2>",
+                "<div><div><section id=\"$\"><div><h2>$</h2></div></section></div></div>",
+                "<hr id=\"$\"/><h2>$</h2>",
+                "<div id=\"$\"><hr/><h2>$</h2></div>",
+                "<ul id=\"$\"><li>$</li><li>Second</li></ul>",
+                "<ul><li>First</li><li id=\"$\">$</li></ul>",
+                "<table><tr><td>First</td><td id=\"$\">$</td></tr></table>",
+                "<p class=\"float\" id=\"$\">$</p>",
+                "<p>Text before <span id=\"$\">$</span> and after.</p>",
+                "<div style=\"display:none\"><h2 id=\"$\">$</h2></div>",
+            };
+            QByteArray body;
+            int count = 0;
+            for (int round = 0; round < 2; ++round) {
+                for (auto form : forms) {
+                    const auto id = name + QByteArray::number(count);
+                    body += form.replace("$", id);
+                    toc += "<li><a href=\"" + file + "#" + id + "\">" + id + "</a></li>";
+                    for (int paragraph = 0; paragraph < 6 + count * 7 % 13; ++paragraph)
+                        body += "<p>" + prose(count + paragraph, 2 + paragraph % 5) + "</p>";
+                    ++count;
+                }
+            }
+            return body;
+        };
+        const auto one = part("text.xhtml", "one"), two = part("two.xhtml", "two");
+        // A float in a slice hides the pages after its end, so test both.
+        const QByteArray breaks = "h2{page-break-before:always}",
+                         floats = ".float{float:left;width:6em}";
+        for (const QByteArray &css : { breaks, breaks + floats, QByteArray(), floats }) {
+            auto files = styledBook("p{margin:0}" + css, one,
+                                    { { "two.xhtml", test::publisherHtml(two) },
+                                      { "nav.xhtml", test::publisherHtml(toc + "</ol></nav>") } },
+                                    "<itemref idref=\"two.xhtml\"/>");
+            files["two.xhtml"].replace("</head>",
+                                       "<link rel=\"stylesheet\" href=\"style.css\"/></head>");
+            files["book.opf"].replace("href=\"nav.xhtml\"",
+                                      "href=\"nav.xhtml\" properties=\"nav\"");
+            EngineDocument whole(test::readerFonts());
+            open(whole, files);
+            const auto exact = whole.chapters();
+            require(exact.size() == 80, "The fixture needs 80 contents entries");
+            QStringList expected;
+            for (const auto &entry : exact)
+                expected.append(whole.goTo(entry.position) ? pageRecord(whole) : QString());
+            int failed = 0, sliceStarts = 0;
+            for (const int pages : { 1, 3, 5 }) {
+                EngineDocument model(test::readerFonts());
+                open(model, files);
+                model.setChapterSlices(pages);
+                QString error;
+                require(model.showSpineItems(0, 0, &error) && model.go(0), qPrintable(error));
+                // Each jump goes to the other spine item.
+                for (int step = 0; step < exact.size(); ++step) {
+                    const int i = step / 2 + (step % 2 ? 0 : 40);
+                    const bool moved = model.goToChapter(i, model.chapters()[i].position);
+                    const auto shown = pageRecord(model);
+                    if (moved == expected[i].isEmpty() || (moved && shown != expected[i])) {
+                        ++failed;
+                        std::printf("slices of %d pages: the jump to %s %s\n", pages,
+                                    qPrintable(exact[i].title),
+                                    moved ? "opened another page" : "failed");
+                    }
+                    // Hidden text has no page. The position must still be the
+                    // page on screen, or the wrong chapter shows as current.
+                    require(moved || model.position() == model.pageStart(model.page()),
+                            "A failed jump left the position away from the page");
+                    sliceStarts += moved && model.page() == 0 && i % 40 > 0;
+                }
+            }
+            require(failed == 0, "A jump to another spine item missed its place");
+            require(sliceStarts > 0, "The fixture needs a target at the start of a slice");
+        }
+    }
+
     std::printf(
             "PASS: slices of %d pages; %d pages whole, %d pages in slices, largest layout %d pages\n",
             slicePages, int(whole.size()), int(forward.size()), largest);

@@ -374,19 +374,24 @@ void interruptedViewportChange()
     compare();
     const auto anchor = reference.position();
     const QSize narrow(460, 720), original(600, 800);
-    require(reference.applyAppearance({}, narrow), "Cannot resize the reference reader");
-    int checks = 0;
-    model.setLayoutInterrupt([&] { return ++checks == 3; });
-    require(!model.applyAppearance({}, narrow) && model.layoutInterrupted() && checks == 3,
-            "Resizing a later slice must stop when requested");
-    model.setLayoutInterrupt({});
-    require(model.resumeLayout() && !model.layoutInterrupted() && model.position() == anchor,
-            "Resuming the viewport change lost the saved position");
-    compare();
-    require(reference.applyAppearance({}, original) && model.applyAppearance({}, original)
-                    && model.position() == anchor,
-            "Returning to the original viewport lost the saved position");
-    compare();
+    // The later stop is after the first layout, while the reader looks for the
+    // slice of the saved position.
+    for (const int stopAfter : { 3, 9 }) {
+        require(reference.applyAppearance({}, narrow), "Cannot resize the reference reader");
+        int checks = 0;
+        model.setLayoutInterrupt([&] { return ++checks == stopAfter; });
+        require(!model.applyAppearance({}, narrow) && model.layoutInterrupted()
+                        && checks == stopAfter,
+                "Resizing a later slice must stop when requested");
+        model.setLayoutInterrupt({});
+        require(model.resumeLayout() && !model.layoutInterrupted() && model.position() == anchor,
+                "Resuming the viewport change lost the saved position");
+        compare();
+        require(reference.applyAppearance({}, original) && model.applyAppearance({}, original)
+                        && model.position() == anchor,
+                "Returning to the original viewport lost the saved position");
+        compare();
+    }
     for (const int direction : { 1, -1 }) {
         for (int i = 0; i < 8; ++i) {
             require(reference.turnInWindow(direction) && model.turnInWindow(direction),

@@ -1628,8 +1628,15 @@ bool EngineDocument::goTo(const QString &position)
             return false;
     }
 #endif
-    if (!showSliceOf(position) || pointer.toPoint().y < 0)
+    const int slice = sliceFirst_;
+    if (!showSliceOf(position) || pointer.toPoint().y < 0) {
+        // The search can end in another slice. Keep the position on its page.
+        // An interrupted layout has no pages, and resumeLayout() needs the
+        // position from before.
+        if (sliceFirst_ != slice && !layoutInterrupted_)
+            go(page());
         return false;
+    }
     engine_->goToBookmark(pointer);
     anchor_ = position;
     trim();
@@ -2795,7 +2802,13 @@ bool EngineDocument::goToChapter(int index, const QString &position)
     if (index < 0 || index >= list.size() || list[index].position.isEmpty()
         || list[index].position == position)
         return true;
-    return goTo(list[index].position);
+    if (goTo(list[index].position))
+        return true;
+    // The first jump left the start of the spine item on screen. Its position
+    // comes before the first chapter in it, so take that of the page instead.
+    if (partOfBook() && !layoutInterrupted_)
+        go(page());
+    return false;
 }
 
 quint64 EngineDocument::layoutSignature() const

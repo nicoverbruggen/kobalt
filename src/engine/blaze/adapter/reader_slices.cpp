@@ -1400,28 +1400,52 @@ bool EngineDocument::showSliceOf(const QString &position)
     const int before = textBefore(position);
     if (before < 0)
         return true;
-    const auto laidOut = [&] {
-        auto *document = engine_->getDocument();
-        const int page = pagesOf({ position }).value(0, -1);
-        if (pages() <= 0 || page < 0 || page >= pages())
-            return false;
-        ldomXPointerEx start(
-                document->createXPointer(Utf8ToUnicode(pageStart(page).toUtf8().constData())));
-        ldomXPointerEx target(
-                document->createXPointer(Utf8ToUnicode(position.toUtf8().constData())));
-        return start.isNull() || target.isNull() || start.compare(target) <= 0;
+    const auto pointer = [&](const QString &place) {
+        return ldomXPointerEx(
+                engine_->getDocument()->createXPointer(Utf8ToUnicode(place.toUtf8().constData())));
     };
-    if (before >= sliceFirst_ && before < sliceEnd_ && laidOut())
+    // The page of the position, or -1. Pages after the end of the slice can
+    // be incomplete, so a position there belongs to the next slice.
+    const auto placed = [&] {
+        const auto target = pointer(position);
+        return target.isNull() ? -1 : engine_->placedPage(target);
+    };
+    const auto shown = [&] { return visiblePages_ > 0 ? visiblePages_ : pages(); };
+    // The text before a slice has no layout in it, and neither has an empty
+    // element there. Both can seem to be on the first page.
+    const auto startsEarlier = [&] {
+        const int page = placed();
+        if (sliceFirst_ == 0 || page > 0)
+            return false;
+        const auto start = pointer(pageStart(0)), target = pointer(position);
+        if (page < 0 || start.isNull())
+            return true;
+        if (start.compare(target) <= 0)
+            return false;
+        // The page starts at the text of its first block. A position on that
+        // block itself, such as the id of a heading, is on the same page.
+        auto *block = start.getNode();
+        while (block && (block->isText() || block->getRendMethod() != erm_final))
+            block = block->getParentNode();
+        return block != target.getNode();
+    };
+    if (before >= sliceFirst_ && before < sliceEnd_ && placed() >= 0 && placed() < shown()
+        && !startsEarlier())
         return true;
     if (!showSliceAt(before))
         return false;
     // A block belongs to the slice in which it starts. A position late in
-    // a block that started earlier is in the slice before.
-    if (!laidOut() && !sliceHistory_.isEmpty()) {
+    // a block that started earlier is in the slice before. A place without
+    // text just before this slice, such as a rule, can be there or here. Only
+    // the layout of the slice before tells.
+    if (startsEarlier() && !sliceHistory_.isEmpty()) {
         const auto previous = sliceHistory_.takeLast();
         if (!layoutSlice(previous.first, previous.forcedEnd, previous.extra, previous.top))
             return false;
     }
+    const int page = placed();
+    if ((page < 0 || page >= shown()) && sliceEnd_ < spineItemText())
+        return showSliceAt(sliceEnd_);
     return true;
 }
 

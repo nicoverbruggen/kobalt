@@ -165,20 +165,27 @@ void ReaderLifecycleController::prepareReaderControls(QSize pixels, Preparation 
     if (mode == Preparation::ControlsAndFonts && idle() && !preparedFonts
         && state != Qt::ApplicationSuspended && state != Qt::ApplicationHidden)
         prepareFonts();
-    prepareControlParts(pixels, preferences());
+    controlPixels = pixels;
+    controlTheme = preferences();
+    prepareControlPart();
 }
 
-// Creates one part per pass of the event loop, so input can run in between.
-// An opening creates the missing parts at once.
-void ReaderLifecycleController::prepareControlParts(QSize pixels, const QJsonObject &theme)
+// Creates one part per pass of the event loop, so input can run in between. An
+// opening creates the missing parts at once and applies the book's theme.
+void ReaderLifecycleController::prepareControlPart()
 {
-    if (window_ || (phase != Phase::Idle && phase != Phase::Opening))
+    const auto host = windowServices(controlPixels);
+    if (reader::prepareControls(preparedControls, host.display, host.hardware, host.integrations,
+                                orientation.automaticAvailable(), &controlTheme,
+                                host.display.parent, true)
+        || controlPartQueued)
         return;
-    auto host = windowServices(pixels);
-    if (!reader::prepareControls(preparedControls, host.display, host.hardware, host.integrations,
-                                 orientation.automaticAvailable(), &theme, host.display.parent,
-                                 true))
-        QTimer::singleShot(0, this, [this, pixels, theme] { prepareControlParts(pixels, theme); });
+    controlPartQueued = true;
+    QTimer::singleShot(0, this, [this] {
+        controlPartQueued = false;
+        if (idle() && !window_)
+            prepareControlPart();
+    });
 }
 
 void ReaderLifecycleController::open(const QString &path, QSize pixels, QString sourceKey,

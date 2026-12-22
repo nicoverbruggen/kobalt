@@ -174,8 +174,12 @@ private:
     void begin(BookOpen request);
     struct InspectedBook;
     void openInspected(BookOpen book, InspectedBook input);
-    void prepareControlParts(QSize pixels, const QJsonObject &theme);
     std::shared_ptr<reader::PreparedControls> preparedControls;
+    // The latest size and settings that the controls are prepared for.
+    QSize controlPixels;
+    QJsonObject controlTheme;
+    bool controlPartQueued = false;
+    void prepareControlPart();
     ReaderHostServices windowServices(QSize pixels) const;
     // Moves unusable saved data aside. Until the storage works, books do not open.
     void prepareProfile();

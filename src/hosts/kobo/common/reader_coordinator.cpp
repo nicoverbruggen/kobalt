@@ -1116,7 +1116,11 @@ void ReaderCoordinator::prepareReaderControls()
     if (!reader::prepareControls(preparedControls, services.display, services.hardware,
                                  services.integrations, nativeOrientationSensor() != nullptr,
                                  &preferences, preparedPage->prepare(), true))
-        kobalt::qt::later(0, this, [this] { prepareReaderControls(); });
+        kobalt::qt::later(0, this, [this] {
+            // Without a session, Nickel opened a book itself and needs the memory.
+            if (preparedSession || run.session || preload.session)
+                prepareReaderControls();
+        });
 }
 
 void ReaderCoordinator::preloadLastBook()

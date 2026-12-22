@@ -45,6 +45,7 @@ public:
                     Observer observer, bool prepareNetwork, QObject *parent = nullptr);
     ~SyncCoordinator() override;
 
+    std::function<void(QObject *, Client::Done)> annotations;
     bool busy() const;
     bool connected() const;
     bool finalPending() const;
@@ -69,6 +70,13 @@ public:
     // Resume a response waiting for visible, settled reading state. Hidden
     // owners call this on return; there is no readiness polling while hidden.
     void resume();
+
+    // Android WorkManager owns progress while the reader still owns the book.
+    void syncPausedAnnotations()
+    {
+        if (client_.syncAnnotations() && annotations && !busy() && !finalPending())
+            finishWithAnnotations(ProgressResult::Deferred);
+    }
 
     bool pendingProgress() const { return progress_.pending(); }
 
@@ -107,6 +115,8 @@ private:
     std::unique_ptr<SyncNetwork> network_;
     ContextSource context_;
     Observer observer_;
+    QObject *annotationRun_ = nullptr;
+    void stopAnnotations();
     QTimer deadline_, readerRetry_;
     QElapsedTimer finishingElapsed_;
     Reconciler progress_;
@@ -128,6 +138,8 @@ private:
                  const Progress &remote);
     void upload(const QByteArray &document, const Metadata &metadata, const Progress &local);
     void synced();
+    enum class ProgressResult { Synced, PendingChoice, Deferred };
+    void finishWithAnnotations(ProgressResult progress);
     void whenReady(Done ready);
     void complete(const QString &message, Outcome outcome = Outcome::Normal);
     void cancel(bool keepConnection);

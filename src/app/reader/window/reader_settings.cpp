@@ -792,8 +792,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         }
     }
     const auto systemDraft = general ? general->systemPage.draft() : settingsEdit.detached.system;
-    if (!features::enabled(preferences, features::Kosync))
-        progressSync->disable();
+    progressSync->applyFeaturePreference();
     if (!features::enabled(preferences, features::Words))
         dictionaryWords->disableSaving();
     if (!features::enabled(preferences, features::Annotations) && annotation->mode())

@@ -189,6 +189,7 @@ public:
     QByteArray syncFilenameDigest() const { return syncFilenameDigest_; }
 
     // The file name that filename matching hashes, for KOSync document metadata.
+    QString syncPath() const { return syncPath_; }
     QString syncFilename() const { return syncFilename_; }
 
     // Whether the saved state passed to open belongs to this version of the book.
@@ -904,7 +905,7 @@ private:
     QByteArray fingerprint;
     QByteArray syncDigest_;
     QByteArray syncFilenameDigest_;
-    QString syncFilename_, sourceTitle_;
+    QString syncFilename_, syncPath_, sourceTitle_;
     bool savedMatched = false;
     bool reloadOpening = false;
     QString identity_;

@@ -140,6 +140,9 @@
 "kosync.wifi_wake_picture" = "Turn on Wi-Fi only long enough to sync.";
 "kosync.wifi_wake_outcome" = "Other devices stay up to date";
 "kosync.sync_now" = "Sync now";
+/* Arguments: %1 = server, %2 = username */
+/* Arguments: %1 = server, %2 = username */
+/* Arguments: %1 = sent, %2 = received, %3 = skipped */
 "kosync.manual_prompt" = "Would you like to sync progress with KOSync?";
 "kosync.manual_prompt_description" = "Syncs your reading progress only when you tap this button. Because automatic sync is off, Kobalt won't sync on open, close, sleep or wake. Future taps will sync immediately.";
 "kosync.show_password" = "Show";
@@ -157,6 +160,20 @@
 "kosync.skipped" = "Sync skipped. Your position is saved locally.";
 "kosync.saved_locally" = "Could not sync. Your position is saved locally.";
 "kosync.syncing" = "Syncing progress…";
+"crosspoint.system" = "CrossPoint Sync";
+"crosspoint.title" = "Sync annotations?";
+"crosspoint.include" = "Sync annotations";
+"crosspoint.description" = "Sync highlights, notes and bookmarks with reading progress in all eligible EPUB and KEPUB books.";
+"crosspoint.no_conversion" = "Some annotation options will be unavailable because CrossPoint Sync doesn't support them.";
+"crosspoint.confirm" = "Certain annotations will be normalized. Kobalt will convert %1 underlined passages to shaded highlights now and keep their colors. Edits and deletions sync both ways for highlights, notes and bookmarks in all eligible EPUBs and KEPUBs. Turning sync off restores only the style options.";
+"crosspoint.enable" = "Enable sync";
+"crosspoint.account" = "Sign in to CrossPoint Sync first.";
+"crosspoint.busy" = "Annotations changed or could not be read. Try syncing again.";
+"crosspoint.result" = "Skipped %1 annotations that were too large or could not be placed.";
+"crosspoint.success" = "Reading progress and annotations are up to date.";
+"crosspoint.partial" = "Reading progress synced. %1";
+"crosspoint.size" = "CrossPoint Sync allows up to 4,096 UTF-8 bytes per passage or note.";
+"crosspoint.working" = "Checking annotations…";
 "kosync.up_to_date" = "Reading progress is up to date.";
 "kosync.jump_pending" = "Return to your book to jump ahead.";
 "kosync.pending" = "Return to reading to choose which position to keep.";

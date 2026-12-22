@@ -179,6 +179,7 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
     resetPagination();
     session.fullDocumentPending_ = false;
     session.syncDigest_.clear();
+    session.syncPath_ = request.path;
     session.syncFilename_ =
             QFileInfo(request.syncFilename.isNull() ? request.path : request.syncFilename)
                     .fileName();

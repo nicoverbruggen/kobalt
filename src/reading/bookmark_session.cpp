@@ -201,6 +201,8 @@ bool BookmarkSession::sync()
 // at the page start with the oldest date.
 void BookmarkSession::merge()
 {
+    if (crosspointEnabled)
+        return;
     QMap<int, int> counts;
     for (int p : pages_)
         if (p >= 0)
@@ -343,9 +345,10 @@ bool BookmarkSession::save(QVector<Bookmark> bookmarks, QVector<int> pages, cons
     const QPointer<BookmarkSession> guard(this);
     auto error = std::make_shared<QString>();
     writer->post(
-            [copy, bookmarks, error] {
+            [copy, bookmarks, error, changes = pendingPairings] {
                 storage::RoutineWrites routine;
                 copy->setBookmarks(bookmarks);
+                copy->setPairings(changes);
                 return copy->save(error.get());
             },
             [guard, id, bookmarks, error, reason, before = errors](bool ok) {
@@ -377,6 +380,7 @@ void BookmarkSession::finishSave(quint64 id, bool ok, const QString &error, quin
     if (id != posted)
         return;
     if (ok) {
+        pendingPairings = {};
         // An error set after this save started stays.
         if (errors == before)
             error_.clear();
@@ -460,7 +464,8 @@ bool BookmarkSession::remove(const QString &position)
 
 bool BookmarkSession::setPin(const QString &position, const QString &name, const QString &icon)
 {
-    if (!writable() || name.size() > 128 || icon.size() > 64)
+    if ((crosspointEnabled && name.toUtf8().size() > 128) || !writable() || name.size() > 128
+        || icon.size() > 64)
         return false;
     auto list = store->bookmarks();
     int count = 0;
@@ -471,7 +476,7 @@ bool BookmarkSession::setPin(const QString &position, const QString &name, const
             continue;
         if (!icon.isEmpty() && !item.pinned() && count >= BookmarkStore::maxPins)
             return false;
-        item.name = icon.isEmpty() ? QString() : name.trimmed();
+        item.name = icon.isEmpty() && !crosspointEnabled ? QString() : name.trimmed();
         item.icon = icon;
         if (!save(list, pages_, "pin"))
             return false;

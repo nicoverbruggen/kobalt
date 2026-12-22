@@ -817,6 +817,10 @@ void AnnotationController::openNote(QWidget *parent, const KeyboardFactory &keyb
                            generation = highlights.generation()](const QString &text) {
         if (!guard || guard->editor != note)
             return;
+        if (guard->highlights.shadedOnly && text.toUtf8().size() > 4096) {
+            note->setError(strings::get("crosspoint.size"));
+            return;
+        }
         if (text.size() > HighlightStore::maxNoteUnits) {
             note->setError(strings::get("annotations.note_too_long"));
             return;

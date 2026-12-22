@@ -277,9 +277,10 @@ bool HighlightSession::persist(QVector<Highlight> highlights)
     const QPointer<HighlightSession> guard(this);
     auto error = std::make_shared<QString>();
     writer_->post(
-            [copy, highlights, error] {
+            [copy, highlights, error, changes = pendingPairings] {
                 storage::RoutineWrites routine;
                 copy->setHighlights(highlights);
+                copy->setPairings(changes);
                 return copy->save(error.get());
             },
             [guard, id, highlights, error, before = errors_](bool ok) {
@@ -308,6 +309,7 @@ void HighlightSession::finishSave(quint64 id, bool ok, const QString &error, qui
     if (id != posted_)
         return;
     if (ok) {
+        pendingPairings = {};
         // An error set after this save started, such as an overlap, stays.
         if (errors_ == before)
             error_.clear();
@@ -479,7 +481,8 @@ void HighlightSession::savePrepared(const TextRange &range, quint64 revision, qu
             done(savedId);
     };
     QPointer<HighlightSession> guard(this);
-    if (range.text.isEmpty() || generation_ != generation || !session_.canReadLayout(revision)) {
+    if ((shadedOnly && range.text.toUtf8().size() > 4096) || range.text.isEmpty()
+        || generation_ != generation || !session_.canReadLayout(revision)) {
         finished({});
         return;
     }
@@ -503,6 +506,8 @@ void HighlightSession::savePrepared(const TextRange &range, quint64 revision, qu
                  utcNow ? utcNow() : QDateTime::currentDateTimeUtc() };
     h.color = color.isEmpty() ? (index < 0 ? QStringLiteral("gray") : list[index].color) : color;
     h.style = style.isEmpty() ? (index < 0 ? QStringLiteral("shaded") : list[index].style) : style;
+    if (shadedOnly)
+        h.style = "shaded";
     h.note = index < 0 ? QString() : list[index].note;
     h.chosenEnd = range.sentenceEndPolicy ? range.chosenEnd : QString();
     h.sentenceEndPolicy = range.sentenceEndPolicy;
@@ -586,7 +591,9 @@ bool HighlightSession::updateAppearance(const QString &id, const QString &color,
         if (h.id != id)
             continue;
         const QString chosenColor = color.isEmpty() ? h.color : color;
-        const QString chosenStyle = style.isEmpty() ? h.style : style;
+        const QString chosenStyle = shadedOnly ? QStringLiteral("shaded")
+                : style.isEmpty()              ? h.style
+                                               : style;
         if (h.color == chosenColor && h.style == chosenStyle && writable()) {
             error_.clear();
             return true;
@@ -626,7 +633,8 @@ bool HighlightSession::setEditorNote(const Highlight &original, quint64 generati
 bool HighlightSession::updateNote(const Highlight &full, const QString &note, bool editorOwnsRetry)
 {
     const QString value = note.trimmed().isEmpty() ? QString() : note;
-    if (value.size() > HighlightStore::maxNoteUnits) {
+    if ((shadedOnly && value.toUtf8().size() > 4096)
+        || value.size() > HighlightStore::maxNoteUnits) {
         error_ = QStringLiteral("note-too-long");
         ++errors_;
         if (failed)

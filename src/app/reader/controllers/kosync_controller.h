@@ -1,5 +1,6 @@
 #pragma once
 #include "overlay_manager.h"
+#include "storage/record_writer.h"
 #include "platform/api/reader_brand.h"
 #include "reading/reading_timer.h"
 #include "sync/sync_coordinator.h"
@@ -12,6 +13,8 @@ class QWidget;
 
 namespace kobalt {
 struct ReaderIntegrations;
+class HighlightSession;
+class BookmarkSession;
 class ReadingBook;
 class ReadingPage;
 class ReaderSession;
@@ -73,6 +76,10 @@ public:
     bool completingNotice() const;
     bool manualAvailable() const;
     bool automaticAccount() const;
+
+    kosync::Client *syncClient() const { return client.get(); }
+
+    void bindAnnotations(HighlightSession &, BookmarkSession &);
     bool busy() const;
     bool finalPending() const;
 
@@ -85,7 +92,7 @@ public:
     void preparePresentation(std::function<void(bool)> finished);
     void resume();
     void cancel();
-    void disable();
+    void applyFeaturePreference();
     void deferOnPause(const std::function<void(const QJsonObject &)> &defer);
     void persistSyncTime();
     void queueSyncTime();
@@ -95,6 +102,14 @@ public:
     void flushForClose(std::function<void()> finished);
 
 private:
+    HighlightSession *marks = nullptr;
+    BookmarkSession *pins = nullptr;
+    quint64 syncedMarks = 0, syncedPins = 0;
+    QTimer annotationRetry;
+    storage::RecordWriter normalization;
+    void configureAnnotations();
+    void offerAnnotations(int expected = -1);
+    bool annotationsDirty() const;
     QWidget &surface;
     ReadingBook &book;
     ReaderSession *const session;

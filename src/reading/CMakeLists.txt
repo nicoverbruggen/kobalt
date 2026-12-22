@@ -5,6 +5,8 @@ add_library(kobalt_reading STATIC
     book_opening_pipeline.cpp
     book_persistence.cpp
     bookmark_session.cpp
+    clipping_ranges.cpp
+    crosspoint.cpp
     document_navigator.cpp
     document_search_service.cpp
     engine_scheduler.cpp

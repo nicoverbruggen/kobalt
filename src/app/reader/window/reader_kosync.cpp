@@ -38,6 +38,7 @@ void Reader::buildKosync()
     progressSync->initialize(*page, services.integrations, services.hardware.brand,
                              services.hardware.deviceName, services.lifecycle.monotonicMilliseconds,
                              std::move(callbacks));
+    progressSync->bindAnnotations(*highlights, *bookmarks);
 }
 
 void Reader::showZenSettings()

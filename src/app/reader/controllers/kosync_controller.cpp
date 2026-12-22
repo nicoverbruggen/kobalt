@@ -8,6 +8,10 @@
 #include "reading/reader_session.h"
 #include "settings/features.h"
 #include "support/qt_compat.h"
+#include "reading/crosspoint.h"
+#include "reading/highlight_session.h"
+#include "reading/bookmark_session.h"
+#include <QCoreApplication>
 #include "support/strings.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "ui/dialogs/modal_action.h"
@@ -109,11 +113,15 @@ void KosyncController::deferOnPause(const std::function<void(const QJsonObject &
                                            { "title", session->title().trimmed() },
                                            { "authors", session->author().trimmed() } });
         defer(job);
+        coordinator->syncPausedAnnotations();
     }
 }
 
-void KosyncController::disable()
+void KosyncController::applyFeaturePreference()
 {
+    configureAnnotations();
+    if (features::enabled(preferences, features::Kosync))
+        return;
     cancel();
     client->cancel();
     coordinator->resetProgress();
@@ -122,6 +130,7 @@ void KosyncController::disable()
 
 void KosyncController::dismissForSleep()
 {
+    annotationRetry.stop();
     hideOpening();
     dismissEditors();
     if (settingsPage) {
@@ -204,6 +213,7 @@ void KosyncController::detectServer()
                 if (!target || target.data() != settingsPage.data() || target->server() != server)
                     return;
                 target->setServerSystem(system);
+                configureAnnotations();
                 if (callbacks.settingsVisible() && general->currentPage() == SettingsPage::Kosync
                     && callbacks.lifecycle().canRefresh()) {
                     callbacks.fitSettings();
@@ -214,6 +224,7 @@ void KosyncController::detectServer()
 
 void KosyncController::showSettings()
 {
+    configureAnnotations();
     settingsPage->setAccount(client->server(), client->username(), client->signedIn(),
                              client->mode(), client->serverSystemLabel());
     settingsPage->setLastSync(client->lastSync());
@@ -357,7 +368,7 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
     openingGrace.setObjectName("kosyncOpeningGrace");
     openingGrace.setSingleShot(true);
     connect(&openingGrace, &QTimer::timeout, this, [this] {
-        if (openingNotice)
+        if (openingNotice && !coordinator->annotations)
             showOpening();
         finishPresentation();
     });
@@ -399,8 +410,99 @@ void KosyncController::attachSettings(SettingsPanel &settings)
     };
 }
 
+void KosyncController::bindAnnotations(HighlightSession &highlights, BookmarkSession &bookmarks)
+{
+    marks = &highlights;
+    pins = &bookmarks;
+    annotationRetry.setSingleShot(true);
+    connect(&annotationRetry, &QTimer::timeout, this, [this] {
+        if (annotationsDirty())
+            syncWhileReading();
+    });
+    configureAnnotations();
+}
+
+bool KosyncController::annotationsDirty() const
+{
+    return marks && marks->shadedOnly
+            && (marks->generation() != syncedMarks || pins->editGeneration() != syncedPins);
+}
+
+void KosyncController::configureAnnotations()
+{
+    if (settingsPage)
+        settingsPage->setAnnotations(client->canSyncAnnotations(), client->syncAnnotations());
+    if (!marks)
+        return;
+    const bool enabled = client->syncAnnotations()
+            && features::enabled(preferences, features::Kosync) && !book.usesNativeCloudSync()
+            && AnnotationDatabase::syncEligible(book.identity()) && !document().isEmpty();
+    marks->shadedOnly = enabled;
+    pins->crosspointEnabled = enabled;
+    coordinator->annotations = {};
+    if (enabled)
+        coordinator->annotations = [this](QObject *owner, kosync::Client::Done done) {
+            crosspoint::synchronize(owner, *client, *session, *marks, *pins,
+                                    [this, done](QString error) {
+                                        if (error.isEmpty()) {
+                                            annotationRetry.stop();
+                                            syncedMarks = marks->generation();
+                                            syncedPins = pins->editGeneration();
+                                        }
+                                        done(error);
+                                    });
+        };
+}
+
+void KosyncController::offerAnnotations(int expected)
+{
+    if (!settingsPage || !marks || !client->canSyncAnnotations() || client->syncAnnotations())
+        return;
+    auto store = marks->syncSnapshot();
+    if (!store || !normalization.idle())
+        return setStatus(strings::get("crosspoint.busy"));
+    auto count = std::make_shared<int>(0);
+    auto active = std::make_shared<AnnotationDatabaseState>();
+    settingsPage->setStatus(strings::get("crosspoint.working"), true);
+    normalization.post(
+            [store, expected, count, active] {
+                return AnnotationDatabase::normalize(store->syncBook(), count.get(), expected,
+                                                     active.get());
+            },
+            [guard = QPointer<KosyncController>(this), target = settingsPage, expected, count,
+             active, account = client->deferredAccount()](bool ok) {
+                qt::invoke(
+                        QCoreApplication::instance(),
+                        [guard, target, expected, count, active, account, ok] {
+                            if (!guard)
+                                return;
+                            if (ok && expected >= 0)
+                                guard->marks->normalized(*active);
+                            if (account != guard->client->deferredAccount())
+                                return;
+                            if (!ok)
+                                return guard->setStatus(strings::get("kosync.storage_error"));
+                            if (expected < 0) {
+                                guard->setStatus(guard->lastMessage);
+                                if (target && guard->settingsPage == target && target->isVisible())
+                                    target->confirmAnnotations(*count, [guard, count, account] {
+                                        if (guard && guard->client->deferredAccount() == account)
+                                            guard->offerAnnotations(*count);
+                                    });
+                                return;
+                            }
+                            const bool saved = guard->client->setSyncAnnotations(true);
+                            guard->configureAnnotations();
+                            guard->setStatus(saved ? QString()
+                                                   : strings::get("kosync.storage_error"));
+                        },
+                        Qt::QueuedConnection);
+            });
+}
+
 void KosyncController::refreshAccount()
 {
+    configureAnnotations();
     if (settingsPage) {
         settingsPage->setFilenameMatching(client->filenameMatching());
         settingsPage->setSendMetadata(client->sendMetadata());
@@ -461,6 +563,14 @@ void KosyncController::attachPage(KosyncPage &panel)
         settingsPage->setDeviceName(client->customDeviceName(), client->defaultDeviceName());
         setStatus(strings::get(saved ? "kosync.device_name_saved" : "kosync.storage_error"));
     };
+    settingsPage->annotationsChanged = [this](bool enabled) {
+        if (enabled)
+            return offerAnnotations();
+        if (!client->setSyncAnnotations(false))
+            return setStatus(strings::get("kosync.storage_error"));
+        configureAnnotations();
+        setStatus({});
+    };
     settingsPage->loginRequested = [this] {
         if (coordinator->busy())
             return;
@@ -485,6 +595,8 @@ void KosyncController::attachPage(KosyncPage &panel)
                         refreshAccount();
                     }
                     setStatus(error.isEmpty() ? strings::get("kosync.signed_in") : error);
+                    if (error.isEmpty())
+                        offerAnnotations();
                 },
                 [this](const QString &system) {
                     if (settingsPage)
@@ -512,9 +624,8 @@ void KosyncController::attachPage(KosyncPage &panel)
 }
 
 // While you read, a changed position syncs once the chosen interval has passed
-// since the last submission: 30 seconds for "every page". No timer runs, so a
-// reader left open wakes nothing; its last position goes up at the next page
-// or, if those syncs are on, at sleep or close.
+// since the last submission. Pending annotation edits can also schedule one
+// check at that interval without waiting for another turn.
 void KosyncController::syncWhileReading()
 {
     if (!features::enabled(preferences, features::Kosync))
@@ -522,13 +633,19 @@ void KosyncController::syncWhileReading()
     if (!syncStarted)
         return;
     const auto position = session->state().value("position").toString();
-    if (position.isEmpty() || position == seenPosition)
+    if (position.isEmpty() || (position == seenPosition && !annotationsDirty()))
         return;
     seenPosition = position;
     const auto schedule = client->schedule();
-    if (!kosync::syncsWhileReading(schedule)
-        || intervalClock.elapsed() - submitted < kosync::readingIntervalMilliseconds(schedule))
+    if (!kosync::syncsWhileReading(schedule) || !automatic())
         return;
+    const auto remaining =
+            kosync::readingIntervalMilliseconds(schedule) - (intervalClock.elapsed() - submitted);
+    if (remaining > 0) {
+        if (annotationsDirty() && !annotationRetry.isActive() && callbacks.lifecycle().active())
+            annotationRetry.start(int(remaining));
+        return;
+    }
     synchronize();
 }
 
@@ -678,12 +795,12 @@ void KosyncController::synchronize(bool interactive)
         submitted = intervalClock.elapsed();
         return;
     }
-    if (!interactive && !opening
+    if (!interactive && !opening && !annotationsDirty()
         && !coordinator->needsSync(session->state().value("position").toString()))
         return;
     syncStarted = true;
     submitted = intervalClock.elapsed();
-    if (opening && brand != ReaderBrand::PocketBook)
+    if (opening && brand != ReaderBrand::PocketBook && !coordinator->annotations)
         showOpening();
     using Connection = kosync::SyncCoordinator::Connection;
     const auto connection = interactive ? Connection::Interactive
@@ -765,9 +882,11 @@ void KosyncController::finish(const QString &message, bool finishing)
     const bool opening = openingNotice;
     auto *notice = dynamic_cast<KosyncNotice *>(activeDialog.data());
     const bool showSuccess = !finishing && callbacks.lifecycle().canRefresh() && notice
-            && notice->isVisible() && message == strings::get("kosync.up_to_date");
+            && notice->isVisible()
+            && (message == strings::get("kosync.up_to_date")
+                || message == strings::get("crosspoint.success"));
     if (showSuccess)
-        notice->complete();
+        notice->complete(message);
     else
         hideOpening();
     lastMessage = message == strings::get("kosync.pending") && smartJumpPending()
@@ -781,7 +900,8 @@ void KosyncController::finish(const QString &message, bool finishing)
         // A failure can need more lines than the preceding Syncing message.
         if (callbacks.settingsVisible())
             callbacks.fitSettings();
-        if (opening && message != strings::get("kosync.up_to_date")
+        if (opening && !coordinator->annotations && message != strings::get("crosspoint.success")
+            && message != strings::get("kosync.up_to_date")
             && message != strings::get("kosync.pending"))
             page->notice = message;
         callbacks.refresh();

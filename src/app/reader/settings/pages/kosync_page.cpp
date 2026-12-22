@@ -140,6 +140,16 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     presentation.minimumRowHeight = metrics::chrome::optionHeight;
     metadataOption_->setPresentation(presentation);
     rows->addWidget(metadataOption_);
+    annotationsOption_ = new ui::DescribedOption(strings::get("crosspoint.include"),
+                                                 strings::get("crosspoint.description"), this);
+    annotationsOption_->setPresentation(presentation);
+    annotationsOption_->setObjectName("kosyncAnnotations");
+    rows->addWidget(annotationsOption_);
+    connect(annotationsOption_, &QCheckBox::clicked, this, [this](bool checked) {
+        annotationsOption_->setChecked(!checked);
+        if (annotationsChanged)
+            annotationsChanged(checked);
+    });
     connect(metadataOption_, &QCheckBox::clicked, this, [this](bool checked) {
         if (sendMetadataChanged)
             sendMetadataChanged(checked);
@@ -235,6 +245,7 @@ void KosyncPage::detach()
     sendMetadataChanged = {};
     deviceNameChanged = {};
     loginRequested = {};
+    annotationsChanged = {};
     logoutRequested = {};
     syncRequested = {};
 }
@@ -415,6 +426,9 @@ void KosyncPage::setStatus(const QString &status, bool busy)
     matchingButton_->setVisible(!nativeCloudSync_);
     metadataOption_->setVisible(!nativeCloudSync_);
     metadataOption_->setEnabled(!busy);
+    annotationsOption_->setVisible(crosspoint_ && !nativeCloudSync_ && signedIn_
+                                   && !accountEdited_);
+    annotationsOption_->setEnabled(!busy);
     syncInformation_->setVisible(!nativeCloudSync_);
     const bool authenticating = !nativeCloudSync_ && (!signedIn_ || accountEdited_);
     passwordButton_->setVisible(authenticating);
@@ -584,6 +598,39 @@ void KosyncPage::edit(int field)
     editor->setFocus();
     keyboard_->show();
     placeEditor();
+}
+
+void KosyncPage::setAnnotations(bool available, bool enabled)
+{
+    crosspoint_ = available;
+    annotationsOption_->setVisible(available && !nativeCloudSync_ && signedIn_ && !accountEdited_);
+    annotationsOption_->setChecked(enabled);
+}
+
+void KosyncPage::confirmAnnotations(int count, std::function<void()> accept)
+{
+    if (logoutDialog_)
+        return;
+    const auto message = count == 0 ? strings::get("crosspoint.no_conversion")
+                                    : strings::get("crosspoint.confirm").arg(count);
+    auto *dialog =
+            new ui::ChoiceModal(overlayParent_, { message, strings::get("crosspoint.title"), {} },
+                                { strings::get("common.cancel"), "kosyncAnnotationsCancel" },
+                                { strings::get("crosspoint.enable"), "kosyncAnnotationsConfirm" });
+    logoutDialog_ = dialog;
+    dialog->setObjectName("kosyncAnnotationsDialog");
+    const auto dismiss = [this] { dismissLogoutConfirmation(); };
+    dialog->dismissed = dismiss;
+    connect(dialog->secondaryButton(), &QPushButton::clicked, this, dismiss);
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog, accept] {
+        if (logoutDialog_ != dialog)
+            return;
+        dismissLogoutConfirmation();
+        accept();
+    });
+    dialog->show();
+    dialog->raise();
+    dialog->secondaryButton()->setFocus();
 }
 
 void KosyncPage::confirmLogout()

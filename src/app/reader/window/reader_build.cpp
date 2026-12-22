@@ -181,7 +181,7 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
             *session, *highlights,
             AnnotationController::Callbacks{
                     [this] { return !lifecycleHidden && !services.lifecycle.suspended(); },
-                    [this] { return hasColorDisplay(); },
+                    [this] { return hasColorDisplay() || highlights->shadedOnly; },
                     [this] { return appearanceEdit->preview(); }, [this] { selectionResolved(); },
                     [this] { return annotationViewportKey(); },
                     [this] {

@@ -103,3 +103,7 @@ foreach(check teardownRemovesApplicationFilter settingsTeardownReleasesConfirmat
     kobalt_add_regression(lifecycle.${check} "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
         "${check}" 120 "lifecycle;integration")
 endforeach()
+
+target_sources(kobalt-reader-lifecycle-tests PRIVATE "${lifecycle}/crosspoint.cpp")
+kobalt_add_regression(lifecycle.kosyncCrosspointClippings "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
+    "kosyncCrosspointClippings" 60 "lifecycle;integration;kosync")

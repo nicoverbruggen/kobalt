@@ -559,6 +559,24 @@ void ScreenshotTests::kosyncManual()
         }
         return fixture.visible(control);
     };
+    syncPage->setServerSystem(strings::get("crosspoint.system"));
+    syncPage->setAnnotations(true, false);
+    settings->fitContent(settings->size());
+    QVERIFY(reveal("settingsOptions", "kosyncAnnotations"));
+    QVERIFY(capture(fixture, name + "-crosspoint-settings"));
+    syncPage->confirmAnnotations(12, [] { });
+    QTRY_VERIFY(fixture.visible("kosyncAnnotationsDialog"));
+    QVERIFY(capture(fixture, name + "-crosspoint-confirm"));
+    QVERIFY(fixture.press("kosyncAnnotationsCancel"));
+    QTRY_VERIFY(!fixture.visible("kosyncAnnotationsDialog"));
+    syncPage->confirmAnnotations(0, [] { });
+    QTRY_VERIFY(fixture.visible("kosyncAnnotationsDialog"));
+    QVERIFY(capture(fixture, name + "-crosspoint-no-conversion"));
+    QVERIFY(fixture.press("kosyncAnnotationsCancel"));
+    QTRY_VERIFY(!fixture.visible("kosyncAnnotationsDialog"));
+    syncPage->setAnnotations(false, false);
+    syncPage->setServerSystem(strings::get("kosync.system_compatible"));
+    settings->fitContent(settings->size());
     QVERIFY(reveal("settingsOptions", "kosyncLogout"));
     QVERIFY(fixture.press("kosyncLogout"));
     QTRY_VERIFY(fixture.visible("kosyncLogoutDialog"));

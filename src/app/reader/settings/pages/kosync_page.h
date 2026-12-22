@@ -32,6 +32,9 @@ public:
     void setDeviceName(const QString &name, const QString &defaultName);
     void setFilenameMatching(bool enabled);
     void setSendMetadata(bool enabled);
+    std::function<void(bool)> annotationsChanged;
+    void setAnnotations(bool available, bool enabled);
+    void confirmAnnotations(int count, std::function<void()> accept);
     void setStatus(const QString &status, bool busy);
     void fitWidth(int width);
 
@@ -98,7 +101,8 @@ private:
     bool sleepWake_ = false, wifi_ = false;
     ui::CaptionButton *serverButton_, *usernameButton_, *passwordButton_, *deviceNameButton_,
             *matchingButton_;
-    ui::DescribedOption *metadataOption_;
+    ui::DescribedOption *metadataOption_, *annotationsOption_;
+    bool crosspoint_ = false;
     QPushButton *login_, *logout_, *sync_;
     ui::CaptionButton *modeButton_;
     QLabel *description_, *status_, *lastSync_;

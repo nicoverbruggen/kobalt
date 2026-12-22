@@ -86,7 +86,8 @@ void SyncCoordinator::notify(EventKind kind, const QString &message, bool finalU
 
 bool SyncCoordinator::busy() const
 {
-    return client_.busy() || connecting_ || authenticating_ || comparing_ || bool(readerReady_);
+    return annotationRun_ || client_.busy() || connecting_ || authenticating_ || comparing_
+            || bool(readerReady_);
 }
 
 bool SyncCoordinator::connected() const
@@ -214,6 +215,7 @@ void SyncCoordinator::cancel()
 void SyncCoordinator::cancel(bool keepConnection)
 {
     ++epoch_;
+    stopAnnotations();
     // The pending position and the kind of sync that found it survive cancellation.
     if (network_)
         network_->cancel();
@@ -244,6 +246,7 @@ void SyncCoordinator::releaseConnection()
 
 void SyncCoordinator::complete(const QString &message, Outcome outcome)
 {
+    stopAnnotations();
     uploading_ = comparing_ = false;
     readerRetry_.stop();
     readerReady_ = {};
@@ -276,7 +279,7 @@ void SyncCoordinator::flush(bool enabled, Done done)
     QPointer<SyncCoordinator> guard(this);
     // A progress read can wait for the reader to settle. Start a fresh read
     // for the final exchange, which can finish even while the reader hides.
-    if (connecting_ || authenticating_ || comparing_ || readerReady_
+    if (annotationRun_ || connecting_ || authenticating_ || comparing_ || readerReady_
         || (client_.busy() && !uploading_)) {
         cancel(true);
         if (!guard)
@@ -381,7 +384,7 @@ void SyncCoordinator::exchange(bool interactive)
                     if (action == Reconciler::Action::Choose) {
                         requireProgressChoice();
                         automaticCandidate_ = !finalUpload && !interactive;
-                        complete(strings::get("kosync.pending"));
+                        finishWithAnnotations(ProgressResult::PendingChoice);
                         return;
                     }
                     const bool renamed = !smart && remote.deviceId == client_.deviceId()
@@ -433,7 +436,7 @@ void SyncCoordinator::compare(const QByteArray &document, const Metadata &metada
         requireProgressChoice();
         if (order == Order::RemoteAhead)
             smartJumpFrom_ = local.position;
-        complete(strings::get("kosync.pending"));
+        finishWithAnnotations(ProgressResult::PendingChoice);
     };
     if (comparePositions)
         comparePositions(remote.position, std::move(compared));
@@ -461,9 +464,50 @@ void SyncCoordinator::upload(const QByteArray &document, const Metadata &metadat
         notify(EventKind::Status, strings::get("kosync.syncing"));
 }
 
+void SyncCoordinator::stopAnnotations()
+{
+    if (!annotationRun_)
+        return;
+    annotationRun_->setProperty("cancelled", true);
+    annotationRun_->deleteLater();
+    annotationRun_ = nullptr;
+}
+
 void SyncCoordinator::synced()
 {
-    complete(strings::get(client_.recordSyncSuccess() ? "kosync.up_to_date"
-                                                      : "kosync.storage_error"));
+    uploading_ = false;
+    if (!client_.recordSyncSuccess())
+        return complete(strings::get("kosync.storage_error"));
+    finishWithAnnotations(ProgressResult::Synced);
+}
+
+void SyncCoordinator::finishWithAnnotations(ProgressResult progress)
+{
+    if (!client_.syncAnnotations() || !annotations || finalPhase_ == FinalPhase::WaitingForUpload)
+        return complete(strings::get(progress == ProgressResult::PendingChoice
+                                             ? "kosync.pending"
+                                             : "kosync.up_to_date"));
+    if (finalPhase_ == FinalPhase::Idle)
+        deadline_.start(60000);
+    annotationRun_ = new QObject(this);
+    annotations(annotationRun_,
+                [guard = QPointer<SyncCoordinator>(this), epoch = epoch_,
+                 progress](const QString &error) {
+                    if (!guard || epoch != guard->epoch_)
+                        return;
+                    // Android only queued progress. Report annotation failures alone.
+                    if (progress == ProgressResult::Deferred)
+                        return guard->complete(error);
+                    if (progress == ProgressResult::PendingChoice) {
+                        auto message = strings::get("kosync.pending");
+                        if (!error.isEmpty())
+                            message += " " + error;
+                        return guard->complete(message);
+                    }
+
+                    guard->complete(error.isEmpty()
+                                            ? strings::get("crosspoint.success")
+                                            : strings::get("crosspoint.partial").arg(error));
+                });
 }
 } // namespace kobalt::kosync

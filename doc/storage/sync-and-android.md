@@ -14,6 +14,8 @@
 
 Optional fields survive account edits in both schemas.
 
+A detected CrossPoint Sync account uses `server_system` equal to `crosspoint`. Only `crosspoint_sync_v2` enables annotation sync. Ignore the old Mac prototype option and remove it on the next account write. Signing out or changing accounts clears the choice. See [annotation storage](annotations.md).
+
 | Field | Values | Default | Notes |
 | --- | --- | --- | --- |
 | `server_system` | Text | none | The product identified when signing in or opening Sync settings with a saved account. Unknown values use the generic KOSync label. |

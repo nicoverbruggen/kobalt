@@ -98,6 +98,21 @@ public:
     static bool releaseAccountWrites();
     QJsonObject deferredAccount() const;
     void cancel();
+    void patchNote(detail::Transport &, const QByteArray &, const QString &, const QJsonObject &,
+                   detail::Transport::Response);
+
+    bool canSyncAnnotations() const
+    {
+        return signedIn() && serverSystem_ == "crosspoint" && !key_.startsWith("Basic ");
+    }
+
+    bool syncAnnotations() const { return canSyncAnnotations() && syncAnnotations_; }
+
+    bool setSyncAnnotations(bool enabled);
+    // Independent transport so a clipping transfer cannot cancel a progress request.
+    void clippings(detail::Transport &channel, const QByteArray &document, qint64 cursor,
+                   const QJsonArray &uploads, detail::Transport::Response done,
+                   bool bookmarks = false);
     void pull(const QByteArray &document, std::function<void(Progress, QString)> done,
               bool retryTransient = true);
     void push(const QByteArray &document, const Progress &progress, const Metadata &metadata,
@@ -122,6 +137,7 @@ private:
     bool writable_ = true;
     bool filenameMatching_ = false;
     bool sendMetadata_ = false;
+    bool syncAnnotations_ = false;
     bool manualExplanation_ = true;
     Schedule schedule_;
     detail::Transport transport_;

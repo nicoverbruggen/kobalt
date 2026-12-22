@@ -47,6 +47,7 @@ The Automatic sync settings button appears only when Automatic sync is selected.
 - When you open a book, When your device sleeps or wakes, and When you close the book each have a checkbox, on by default. Tapping anywhere on the row toggles it. The sheet shows only the moments the platform has.
 - Kobo, Kindle and PocketBook offer sleep and wake and the Wi-Fi choice. Desktop and Android leave both out: desktop has no device sleep, and Android syncs when the app pauses instead.
 - With automatic sync on, Android first saves progress locally, then schedules a short KOSync attempt through WorkManager.
+  - The reader starts the annotation exchange on pause. If Android stops the process, pending annotations retry on the next book sync. WorkManager only handles progress.
   - Failed connections retry when a network is available, including after process death or a device restart. A boot receiver initializes WorkManager without opening the reader. Android may delay the attempt because of battery restrictions.
   - Returning to the app cancels these pending attempts; the reader handles sync again. A queued attempt fetches server progress before uploading and stops if that progress differs from its saved comparison. It cannot ask which position to keep in the background.
 - The desktop e-reader previews show the Kobo moments, and the phone previews show the Android ones.
@@ -106,12 +107,22 @@ The Automatic sync settings button appears only when Automatic sync is selected.
 - Choose Filename to match the MD5 of the exact UTF-8 filename, including case and extension. Different files with the same filename then share progress. Choose the same method on every reader.
 - Changing the method clears the displayed last-sync timestamp and checks the selected identity on the next sync. It does not copy or merge progress between identities.
 - On Android, Kobalt retains the original source filename rather than using its internal cache name. Reimport older file imports to make their original filename available.
-- Sync transfers reading positions, percentages, the device name and a device identifier. It does not transfer books, bookmarks or annotations.
+- Progress sync transfers reading positions, percentages, the device name and a device identifier. It does not transfer books, bookmarks or annotations.
 - Kobalt uploads an EPUB position with `/body/DocFragment[N]/body/` at its start, as KOReader writes it, and not with the `/body[1]/DocFragment[N]/body[1]/` that Blaze writes. Both name the same place. CrossPoint finds the chapter only in the first form. With the second form it places the position by paragraph count or percentage, which can be several pages off. Kobalt reads both forms and treats a position with or without `[1]` on a step as the same place, so the same position in another form does not ask before moving. Its own saved positions keep the Blaze form.
 - Send document metadata, below Document matching, is a checkbox that is off by default.
   - When it is on, each upload also sends the book's file name, title and authors, the same as KOReader's Send document metadata setting. A book without a title sends its file name without the extension as the title, as KOReader does.
   - Other missing values are left out. The official KOReader server ignores these fields; other servers can use them to name the book behind a document hash. The KOSync protocol cannot tell whether a server uses them, so the checkbox is always available.
   - The choice is saved with the account and applies from the next upload. Kobo-managed books hide it with the other KOSync controls. Local reading data remains available after signing out.
+
+## CrossPoint annotations
+
+Kobalt recognizes the CrossPoint Sync title at the server URL. After sign-in it offers to sync annotations. For an existing account, open Settings → Sync and select Sync annotations. The checkbox applies to all sideloaded EPUB and KEPUB books that can use KOSync. Kobo-managed titles and other formats keep their own styles.
+
+The confirmation shows how many underlines will change. If none need conversion, it only explains that some annotation options will be unavailable because CrossPoint Sync doesn't support them. Cancel leaves the annotations alone. Enable sync immediately converts solid and dotted underlines to shaded highlights and keeps their colors. Turning it off restores the controls. It does not undo the conversion.
+
+Each book exchanges highlights, notes, bookmark positions and bookmark names with progress. Use the same file and document matching setting on each device. Pin icons stay on the device. Manual mode waits for Sync now. Automatic mode follows the progress schedule. Local edits remain in the book if the network is unavailable. Reopen the book or use Sync now to retry.
+
+Kobalt compares the last shared version with the local and server records. For conflicting edits the server wins. Deletion wins over an edit. Kobalt checks incoming passages against the book. It leaves ambiguous passages and existing oversized annotations in place. New passages and notes have a limit of 4,096 UTF-8 bytes each. Bookmark names have a limit of 128 UTF-8 bytes. Check Settings → Sync for skipped items or errors.
 
 ## Network connections and errors
 

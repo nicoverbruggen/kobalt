@@ -62,6 +62,8 @@ public:
     bool details(const QStringList &ids, QVector<Highlight> *rows, QString *error = nullptr) const;
     bool excerpts(const QStringList &ids, QVector<HighlightExcerpt> *rows,
                   QString *error = nullptr) const;
+
+    void setPairings(const AnnotationPairings &changes) { databaseState_.pairings = changes; }
     bool save(QString *error = nullptr);
     QString folder() const;
 
@@ -74,6 +76,20 @@ public:
 
     // A compact store keeps only rendering metadata for saved passages.
     void dropDetails();
+
+    AnnotationBook syncBook() const
+    {
+        return { root_, identity_, title_, key_, fingerprint_, database_ };
+    }
+
+    void normalized(const AnnotationDatabaseState &state)
+    {
+        databaseState_ = state;
+        for (auto *list : { &highlights_, &persistedHighlights_ })
+            for (auto &row : *list)
+                if (isHighlightStyle(row.style))
+                    row.style = "shaded";
+    }
 
     // Takes over what `saver`, a copy of this store, last wrote. Database reads
     // check the list revision, so they then match storage.

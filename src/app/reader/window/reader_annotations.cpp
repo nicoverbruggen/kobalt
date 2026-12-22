@@ -293,6 +293,9 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
     const bool selectionMenu = menu == AnnotationMenu::Selection;
     if (selectionMenu && std::exchange(annotationPageActionFailed, false))
         card->message(strings::get("annotations.page_action_failed"), "annotationPageActionFailed");
+    if (selectionMenu && highlights->shadedOnly
+        && annotation->draft.range().text.toUtf8().size() > 4096)
+        card->message(strings::get("crosspoint.size"), "crosspointSize");
     if (selectionMenu && highlights->error() == "overlap"
         && !annotation->draft.range().start.isEmpty())
         card->message(strings::get("annotations.overlap"), "annotationOverlap");
@@ -331,13 +334,14 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
         rows->addWidget(noteRow);
         desiredWidth = qMax(desiredWidth, ui::px(700));
     }
-    if (hasColorDisplay() && colorChanged) {
+    if ((hasColorDisplay() || highlights->shadedOnly) && colorChanged) {
         auto *palette = new ui::HighlightPalette(paletteColor, colorChanged, card);
+        palette->setProperty("grayscaleNames", !hasColorDisplay());
         rows->addWidget(palette);
         palette->show();
         desiredWidth = qMax(desiredWidth, ui::px(700));
     }
-    if (styleChanged) {
+    if (styleChanged && !highlights->shadedOnly) {
         rows->addWidget(new ui::HighlightStylePicker(selectedStyle, styleChanged, card));
         desiredWidth = qMax(desiredWidth, ui::px(700));
     }
@@ -356,8 +360,9 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
         menuActions.append({ "annotationCloseMode", ui::ControlIcon::Close,
                              strings::get("annotations.close"), [this] { leaveAnnotations(); } });
     }
-    const int paletteHeight =
-            hasColorDisplay() && colorChanged ? ui::HighlightPalette::compactHeight() : 0;
+    const int paletteHeight = (hasColorDisplay() || highlights->shadedOnly) && colorChanged
+            ? ui::HighlightPalette::compactHeight()
+            : 0;
     const int rowHeight =
             qBound(ui::px(56),
                    (height() - 2 * int(metrics::notice::sideClearance) - paletteHeight)
@@ -779,7 +784,9 @@ void Reader::syncAnnotationAppearance()
     if (auto *picker = dynamic_cast<ui::HighlightStylePicker *>(
                 annotationOverlays.popover->findChild<QWidget *>("annotationStyles"))) {
         picker->setSelectedStyle(annotation->appearance().style);
-        picker->setColor(hasColorDisplay() ? annotation->appearance().color : QString("gray"));
+        picker->setColor((hasColorDisplay() || highlights->shadedOnly)
+                                 ? annotation->appearance().color
+                                 : QString("gray"));
     }
 }
 
@@ -966,7 +973,8 @@ void Reader::syncAnnotations()
     }
     annotation->frameReady();
     const auto &annotationRequest = annotation->syncMarkup();
-    const QString tintFrame = frame + (hasColorDisplay() ? ":color" : ":mono");
+    const QString tintFrame =
+            frame + ((hasColorDisplay() || highlights->shadedOnly) ? ":color" : ":mono");
     const auto imageKey = page->image.cacheKey();
     // Decoding an image changes pixels, not text geometry. Keep a pending
     // selection and its actions; the viewport key above invalidates stale text.
@@ -1131,7 +1139,8 @@ void Reader::showSavedAnnotationAt(const QString &id, SavedLocation location, bo
             { { "annotationEditNote", ui::ControlIcon::Note, strings::get("annotations.edit_note"),
                 [this, id] { openNoteEditor(id); } },
               { "annotationAppearance", ui::ControlIcon::Styling,
-                strings::get(hasColorDisplay() ? "annotations.color" : "annotations.style"),
+                strings::get((hasColorDisplay() || highlights->shadedOnly) ? "annotations.color"
+                                                                           : "annotations.style"),
                 [this, id, location, navigate] {
                     showSavedAppearance(id, location, navigate, true);
                 } },
@@ -1228,8 +1237,9 @@ void Reader::openNoteEditor(const QString &id)
     }
     annotationOverlays.popover.hideIfBuilt();
     const NotePassage passage{ detail.text, detail.chapter, highlightDisplayStyle(detail.style),
-                               hasColorDisplay() ? highlightDisplayColor(detail.color)
-                                                 : QStringLiteral("gray"),
+                               (hasColorDisplay() || highlights->shadedOnly)
+                                       ? highlightDisplayColor(detail.color)
+                                       : QStringLiteral("gray"),
                                kobalt::BookmarkList::excerptFontFor(bookFace()) };
     annotation->openNote(this, services.integrations.keyboard, detail, passage, [this] {
         annotationFrame.clear();

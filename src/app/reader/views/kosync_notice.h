@@ -7,7 +7,7 @@ class KosyncNotice final : public ui::NoticeModal
 {
 public:
     explicit KosyncNotice(QWidget *parent);
-    void complete();
+    void complete(const QString &message = {});
 
     bool completing() const { return successTimer.isActive(); }
 

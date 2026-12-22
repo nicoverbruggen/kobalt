@@ -1,4 +1,5 @@
 #include "kosync_transport.h"
+#include <QBuffer>
 #include "kosync_progress.h"
 #include "storage/reader_storage.h"
 #include "support/diagnostics.h"
@@ -316,7 +317,9 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
         return;
     }
     QUrl url = server;
-    url.setPath(server.path() + path);
+    url.setPath(server.path() + path.section('?', 0, 0));
+    if (path.contains('?'))
+        url.setQuery(path.section('?', 1));
     QNetworkRequest request(url);
     request.setRawHeader("Accept", "application/vnd.koreader.v1+json");
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
@@ -331,9 +334,17 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::ManualRedirectPolicy);
 #endif
-    auto *reply = method == "GET"
-            ? network_->get(request)
-            : network_->put(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    QNetworkReply *reply;
+    if (method == "PATCH") {
+        auto *buffer = new QBuffer;
+        buffer->setData(QJsonDocument(body).toJson(QJsonDocument::Compact));
+        buffer->open(QIODevice::ReadOnly);
+        reply = network_->sendCustomRequest(request, method, buffer);
+        buffer->setParent(reply);
+    } else if (method == "GET")
+        reply = network_->get(request);
+    else
+        reply = network_->put(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
     reply_ = reply;
     diagnostic("kosync-request-started",
                qt::object({ { "phase", requestPhase(path, method) },
@@ -364,18 +375,20 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
         reply->abort();
     });
     timeout->start(qMax(1, 10000 - int(requestElapsed_.elapsed())));
-    reply->setReadBufferSize(storage::maxJsonBytes + 1);
+    // Full clipping pages include notes and color. Limit all other requests as before.
+    const qint64 limit = path.startsWith("/api/v1/") ? 512 * 1024 : storage::maxJsonBytes;
+    reply->setReadBufferSize(limit + 1);
     auto bytes = std::make_shared<QByteArray>();
-    auto drain = [reply, bytes] {
-        bytes->append(reply->read(storage::maxJsonBytes + 1 - bytes->size()));
-        if (bytes->size() > storage::maxJsonBytes)
+    auto drain = [reply, bytes, limit] {
+        bytes->append(reply->read(limit + 1 - bytes->size()));
+        if (bytes->size() > limit)
             reply->abort();
     };
     QObject::connect(reply, &QNetworkReply::readyRead, &context_, drain);
     QObject::connect(
             reply, &QNetworkReply::finished, &context_,
             [this, reply, bytes, drain, done, method, path, server, username, key, body, attempt,
-             timedOut, timeout] {
+             timedOut, timeout, limit] {
                 if (reply_ != reply)
                     return;
                 timeout->stop();
@@ -401,14 +414,14 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
                 }
                 // Retry only reads whose transport failed. A PUT may already have reached
                 // the server; authentication, TLS and HTTP failures need an explicit fix.
-                if (!*timedOut && bytes->size() <= storage::maxJsonBytes && status == 0
+                if (!*timedOut && bytes->size() <= limit && status == 0
                     && transientNetworkError(reply->error())
                     && retryRequest(method, path, server, username, key, body, done, attempt))
                     return;
                 // Only a known missing-progress response permits an upload.
                 // Qt reports an HTTP 404 as ContentNotFoundError.
                 if (method == "GET" && path.startsWith("/syncs/progress/") && status == 404
-                    && !*timedOut && bytes->size() <= storage::maxJsonBytes
+                    && !*timedOut && bytes->size() <= limit
                     && (reply->error() == QNetworkReply::NoError
                         || reply->error() == QNetworkReply::ContentNotFoundError)) {
                     QJsonParseError error;
@@ -420,7 +433,7 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
                     }
                 }
                 if (reply->error() != QNetworkReply::NoError || status != 200
-                    || bytes->size() > storage::maxJsonBytes) {
+                    || bytes->size() > limit) {
                     // Qt opens sockets on its own thread, so errno here says nothing.
                     // A transport failure checks whether descriptors ran out now.
                     if (status == 0) {
@@ -430,9 +443,9 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
                         else
                             reportDescriptorExhaustion("kosync-request");
                     }
-                    const auto code = status >= 300                 ? httpFailure(status)
-                            : bytes->size() > storage::maxJsonBytes ? "kosync.response_too_large"
-                            : *timedOut                             ? "kosync.timeout_error"
+                    const auto code = status >= 300 ? httpFailure(status)
+                            : bytes->size() > limit ? "kosync.response_too_large"
+                            : *timedOut             ? "kosync.timeout_error"
                             : reply->error() != QNetworkReply::NoError
                             ? transportFailure(reply->error())
                             : httpFailure(status);
@@ -498,10 +511,13 @@ void Transport::discoverServer(const QUrl &url, Discovery finish)
         auto page = base;
         page.setPath(base.path() + '/');
         probeServer(page, [url, base, bookorbitPath, grimmoryPath, finish](const QByteArray &html) {
-            static const QRegularExpression title("<title>\\s*(Grimmory|BookOrbit)\\s*</title>",
-                                                  QRegularExpression::CaseInsensitiveOption);
+            static const QRegularExpression title(
+                    "<title>\\s*(Grimmory|BookOrbit|CrossPoint Sync)(?:\\s*:[^<]*)?\\s*</title>",
+                    QRegularExpression::CaseInsensitiveOption);
             const auto brand = title.match(QString::fromUtf8(html)).captured(1).toLower();
-            if (brand.isEmpty()) {
+            if (brand == "crosspoint sync" && url == base)
+                return finish(url, "crosspoint");
+            if (brand.isEmpty() || brand == "crosspoint sync") {
                 finish(url, {});
                 return;
             }

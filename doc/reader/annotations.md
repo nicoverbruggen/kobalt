@@ -122,6 +122,7 @@
 
 - The menu has no section headings. It uses a fine grid, with a thin divider between rows.
 - Color swatches come first when available, as unlabeled circles centered in their row; their names are their accessible names.
+  - With [CrossPoint annotation sync](sync.md#crosspoint-annotations), eligible books use shaded highlights. Grayscale readers show the color names and a grayscale preview.
   - Shaded, Solid and Dotted samples follow in one row, without labels; their names are their accessible names. Each style stays on paper, and a small checkmark beside the sample marks the selected choice. The mark choices remain available on grayscale displays.
 - Actions stay below the choices: Mark text, Add note and Clear selection for a draft, Apply changes, Add note or Edit note, and Discard while a saved highlight is adjusted, or Apply changes, Add note, Adjust, Look up and Delete for a saved highlight without a note.
   - Every menu keeps one order and leaves out what does not apply: save, note, color, adjust, look up, follow link, then the action that discards. Add note or Edit note while adjusting applies the new range first, then opens the note.

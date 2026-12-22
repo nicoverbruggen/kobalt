@@ -115,6 +115,18 @@ public:
     // Waits for the running and pending save, for example before USB export.
     void flush();
 
+    bool crosspointEnabled = false;
+
+    quint64 editGeneration() const { return generation; }
+
+    bool applySync(QVector<Bookmark> rows, AnnotationPairings changes = {})
+    {
+        if (!writable() || saving() || retryPending)
+            return false;
+        pendingPairings = std::move(changes);
+        layout_.clear();
+        return save(std::move(rows), {}, "crosspoint");
+    }
     bool hasFailedSave() const { return retryPending; }
 
     bool retryFailedSave();
@@ -159,6 +171,8 @@ private:
     // is on storage. `saved` is the newest list known to be there. Pages of
     // lists replaced since then, in `restore`'s layout, let a failed save
     // return to `saved` without a new lookup.
+    // A newer edit can replace the queued save before it starts.
+    AnnotationPairings pendingPairings;
     std::unique_ptr<storage::RecordWriter> writer;
     std::shared_ptr<BookmarkStore> saver;
     QVector<Bookmark> saved;

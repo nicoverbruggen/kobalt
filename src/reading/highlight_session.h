@@ -75,6 +75,34 @@ public:
     bool setNote(const QString &id, const QString &note);
     bool setEditorNote(const Highlight &original, quint64 generation, const QString &note);
     bool remove(const QString &id);
+    bool shadedOnly = false;
+
+    void normalized(const AnnotationDatabaseState &state)
+    {
+        if (state.revision < 0)
+            return;
+        store_->normalized(state);
+        if (saver_)
+            saver_->normalized(state);
+        saved_ = store_->highlights();
+        apply(saved_);
+    }
+
+    // Copy the last committed revision without waiting for the writer.
+    std::shared_ptr<HighlightStore> syncSnapshot() const
+    {
+        if (!writable() || saving() || hasFailedSave() || (writer_ && !writer_->idle()))
+            return {};
+        return std::make_shared<HighlightStore>(saver_ ? *saver_ : *store_);
+    }
+
+    bool applySync(quint64 expected, QVector<Highlight> rows, AnnotationPairings changes = {})
+    {
+        if (generation_ != expected || saving() || hasFailedSave() || !writable())
+            return false;
+        pendingPairings = std::move(changes);
+        return persist(std::move(rows));
+    }
 
     // True until the newest save has reported back.
     bool discardQueuedWrites() { return !writer_ || writer_->discardQueued(); }
@@ -114,6 +142,8 @@ private:
     bool loadFailed_ = false;
     // The writer thread owns `saver_`, a copy of the store that tracks what
     // is on storage. `saved_` is the newest list known to be there.
+    // A newer edit can replace the queued save before it starts.
+    AnnotationPairings pendingPairings;
     std::unique_ptr<storage::RecordWriter> writer_;
     std::shared_ptr<HighlightStore> saver_;
     QVector<Highlight> saved_;

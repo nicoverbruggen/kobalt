@@ -24,10 +24,19 @@ void HighlightSwatch::paintEvent(QPaintEvent *)
     const auto ink = palette().color(QPalette::WindowText);
     const int pen = px(2), ring = px(5);
     const int inset = ring + (pen + 1) / 2 + px(2);
-    const int diameter = qMax(px(24), qMin(px(48), qMin(width(), height()) - 2 * inset));
-    const QRect chip((width() - diameter) / 2, (height() - diameter) / 2, diameter, diameter);
+    const bool names = parentWidget()->property("grayscaleNames").toBool();
+    const int diameter =
+            names ? px(34) : qMax(px(24), qMin(px(48), qMin(width(), height()) - 2 * inset));
+    const QRect chip((width() - diameter) / 2, (height() - diameter) / 2 - (names ? px(12) : 0),
+                     diameter, diameter);
     p.setPen(QPen(ink, pen));
-    p.setBrush(render::highlightTint(key));
+    if (names) {
+        const int gray = qGray(render::highlightTint(key).rgb());
+        p.setBrush(QColor(gray, gray, gray));
+        p.setFont(chromeFont(px(20)));
+        p.drawText(rect(), Qt::AlignBottom | Qt::AlignHCenter, text());
+    } else
+        p.setBrush(render::highlightTint(key));
     p.drawEllipse(chip);
     if (isChecked()) {
         p.setBrush(Qt::NoBrush);

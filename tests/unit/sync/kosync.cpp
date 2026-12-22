@@ -763,6 +763,8 @@ void detectServerAndAuthenticate()
           "<title>Grimmory</title>", "kosync.system_grimmory", false, 1 },
         { "https://books.example/prefix", "/prefix/api/v1/koreader", "/prefix/",
           "<title>BookOrbit</title>", "kosync.system_bookorbit", false, 2 },
+        { "https://books.example/prefix", "/prefix", "/prefix/",
+          "<title>CrossPoint Sync: KOReader progress</title>", "crosspoint.system", false, 2 },
         { "https://books.example/custom", "/custom", "/custom/kosync", "Generic setup page",
           "kosync.system_compatible", false, 2 },
         { "https://books.example/kosync", "/kosync", "/kosync", "Docs mention cwasync.koplugin",

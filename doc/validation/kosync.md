@@ -1,5 +1,7 @@
 # KOSync checks
 
+`lifecycle.kosyncCrosspointClippings` uses a local HTTP server and a synthetic EPUB for the CrossPoint confirmation, passage checks and two-way changes. Set `KOBALT_CROSSPOINT_TEST_PORT` only for a disposable CrossPoint Sync server on 127.0.0.1 with the test account `reader` and an authentication key of 32 lowercase a characters. This variant changes and deletes annotations and opens the book on a second profile.
+
 `desktop.settingsZenPage` opens Sync mode from Zen before the Sync settings page has been visited. A signed-in account can enable automatic sync and open Automatic sync settings to change its schedule. It forces a schedule save to fail, checks that the switch returns to its saved position, and retries. It reads back the stored choices and verifies that the account controls stay unbuilt.
 
 `desktop.fastKosyncChoice` opens a synced passage choice for another chapter while reading in Fast mode. It checks the direction, chapter name and whole-book page graph, and that the current position stays on screen.

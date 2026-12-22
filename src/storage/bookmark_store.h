@@ -46,6 +46,8 @@ public:
     // fingerprint; its bookmarks then come from the folder that last saw its
     // path, and the next save writes them to the new folder.
     bool load(QString *error = nullptr);
+
+    void setPairings(const AnnotationPairings &changes) { databaseState_.pairings = changes; }
     bool save(QString *error = nullptr);
 
     bool available() const { return !key_.isEmpty(); }

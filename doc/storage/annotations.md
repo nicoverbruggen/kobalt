@@ -32,13 +32,19 @@
 - A save changes only the rows that were added, changed, removed or moved.
 - A revision per list rejects stale writers. A failed transaction keeps the saved list, and the session restores its list in memory.
 
+## CrossPoint Sync
+
+The format-1 profile records named `crosspoint:<book>:<scope>:<kind><id>` track paired highlights and bookmarks. The scope hashes the server, username and document ID. A highlight record stores hashes of both ranges and the note, plus the color. A bookmark record stores its position and a hash of the name. A deletion keeps the remote ID and deletion flag. These records contain no account secrets. Kobalt imports clipping IDs with a `cp:` prefix and sends local UUIDs without hyphens.
+
+The confirmation counts underlines in file-backed EPUB and KEPUB lists. Conversion rechecks the count and updates styles, row sizes, list sizes and revisions in one transaction.
+
 ## Bookmarks and pins
 
 - Each bookmark stores `position`, `chapter`, `excerpt` and `created`. Positions are canonical CREngine XPointers, not page numbers. Dates are UTC ISO 8601.
 - Optional `name` and `icon` are limited to 128 and 64 UTF-16 code units. Without them, the bookmark is an ordinary bookmark.
-- A non-empty `icon` pins the bookmark. Each book allows eight pins.
+- A name can exist without an icon. A non-empty `icon` pins the bookmark. Each book allows eight pins.
 - An unknown icon keeps its stored value and shows a star.
-- Pinned bookmarks keep their exact anchors when reflow puts several bookmarks on one page. Ordinary bookmarks still merge.
+- Pinned bookmarks keep their exact anchors when reflow puts several bookmarks on one page. Ordinary bookmarks merge unless CrossPoint annotation sync is active for this book.
 - SQLite stores pin data in a format-1 `profile_state` record named `bookmark-pins:<book-key>`, keyed by bookmark row ID.
 - The bookmark transaction reads and writes that record with the list and checks the list revision. A failed pin write rolls back the whole bookmark edit.
 - Import and changed-file adoption keep pins.

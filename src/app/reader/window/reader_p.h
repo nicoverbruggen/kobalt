@@ -382,11 +382,13 @@ struct ReaderBookState
     QPointer<kobalt::ui::ChoiceModal> closeSaveError;
 };
 
+struct ReaderTestAccess;
 class Reader : public kobalt::ReaderWindow,
                private ReaderBookState,
                private BookLifecycleController::ExitView
 {
 public:
+    friend struct ReaderTestAccess;
     ~Reader() override;
     std::shared_ptr<PreparedControls> park(QWidget *parent) override;
     void releaseBook() override;

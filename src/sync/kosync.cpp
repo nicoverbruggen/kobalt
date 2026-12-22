@@ -1,4 +1,5 @@
 #include "kosync.h"
+#include <QJsonArray>
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
 #include "support/diagnostics.h"
@@ -104,6 +105,8 @@ bool officialServer(const QUrl &url)
 
 QString systemLabel(const QString &system)
 {
+    if (system == "crosspoint")
+        return strings::get("crosspoint.system");
     if (system == "koreader")
         return strings::get("kosync.system_koreader");
     if (system == "cwa")
@@ -235,6 +238,7 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
     filenameMatching_ = object.value("match_method").toString() == "filename";
     // Optional, and off when missing or invalid. It does not block writes.
     sendMetadata_ = object.value("send_metadata").toBool(false);
+    syncAnnotations_ = signedIn() && object.value("crosspoint_sync_v2").toBool(false);
     // The schedule fields are optional. Invalid values use the defaults and
     // do not block writes, because they only tune background syncs.
     const auto minutes = object.value("sync_interval_minutes");
@@ -277,6 +281,7 @@ struct Account
     QDateTime lastSync;
     Schedule schedule;
     QString system;
+    bool syncAnnotations;
 };
 
 // Runs on the writer thread. Fields the client does not know are kept.
@@ -305,6 +310,11 @@ bool writeAccount(const QString &path, const Account &account)
     object["match_method"] =
             account.filenameMatching ? QStringLiteral("filename") : QStringLiteral("binary");
     object["send_metadata"] = account.sendMetadata;
+    object.remove("crosspoint_annotations");
+    if (account.syncAnnotations)
+        object["crosspoint_sync_v2"] = true;
+    else
+        object.remove("crosspoint_sync_v2");
     if (account.deviceName.isEmpty())
         object.remove("device_name");
     else
@@ -333,10 +343,20 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
     // Known exception: sign-in and account settings wait for their write, so
     // the page can show a storage error and keep the previous values.
     mainthread::AllowBlocking allow("kosync account settings");
-    const Account account{ server,           username,     deviceId_,
-                           deviceName,       key,          mode,
-                           filenameMatching, sendMetadata, manualExplanation,
-                           lastSync,         schedule,     system };
+    const Account account{ server,
+                           username,
+                           deviceId_,
+                           deviceName,
+                           key,
+                           mode,
+                           filenameMatching,
+                           sendMetadata,
+                           manualExplanation,
+                           lastSync,
+                           schedule,
+                           system,
+                           syncAnnotations_ && system == "crosspoint" && !key.isEmpty()
+                                   && server == server_ && username == username_ };
     if (!accountWriter().writeNow(
                 [path = accountPath_, account] { return writeAccount(path, account); })) {
         storageError_ = message("kosync.storage_error");
@@ -353,6 +373,7 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
     deviceName_ = deviceName;
     filenameMatching_ = filenameMatching;
     sendMetadata_ = sendMetadata;
+    syncAnnotations_ = account.syncAnnotations;
     schedule_ = schedule;
     storageError_.clear();
     return true;
@@ -601,6 +622,46 @@ void Client::loginAt(const QUrl &url, const QString &system, const QString &user
                     error = message("kosync.storage_error");
                 done(error);
             });
+}
+
+bool Client::setSyncAnnotations(bool enabled)
+{
+    if (!canSyncAnnotations())
+        return false;
+    if (enabled == syncAnnotations_)
+        return true;
+    syncAnnotations_ = enabled;
+    if (save(server_, username_, key_, mode_, lastSync_, deviceName_, filenameMatching_,
+             sendMetadata_, manualExplanation_, schedule_, serverSystem_))
+        return true;
+    syncAnnotations_ = !enabled;
+    return false;
+}
+
+void Client::patchNote(detail::Transport &channel, const QByteArray &doc, const QString &id,
+                       const QJsonObject &body, detail::Transport::Response done)
+{
+    if (!syncAnnotations() || !detail::hexDigest(doc) || id == "." || id == ".." || id.isEmpty()
+        || QUrl::toPercentEncoding(id) != id.toLatin1())
+        return done(0, {}, strings::get("kosync.invalid_response"));
+    channel.request("PATCH", "/api/v1/clippings/" + QString::fromLatin1(doc) + "/" + id, server_,
+                    username_, key_, body, std::move(done), false);
+}
+
+void Client::clippings(detail::Transport &channel, const QByteArray &document, qint64 cursor,
+                       const QJsonArray &uploads, detail::Transport::Response done, bool bookmarks)
+{
+    if (!syncAnnotations() || !detail::hexDigest(document)) {
+        done(0, {}, strings::get("crosspoint.account"));
+        return;
+    }
+    auto path = (bookmarks ? "/api/v1/bookmarks/" : "/api/v1/clippings/")
+            + QString::fromLatin1(document);
+    if (uploads.isEmpty())
+        path += QString("?cursor=%1&limit=8").arg(cursor);
+    channel.request(uploads.isEmpty() ? "GET" : "PUT", path, server_, username_, key_,
+                    uploads.isEmpty() ? QJsonObject() : qt::object({ { "items", uploads } }),
+                    std::move(done), false);
 }
 
 void Client::pull(const QByteArray &document, std::function<void(Progress, QString)> done,

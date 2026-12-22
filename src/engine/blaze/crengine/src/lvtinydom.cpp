@@ -19119,8 +19119,6 @@ void ldomDocument::clear()
     _urlImageMap.clear();
     _fontList.clear();
     fontMan->UnregisterDocumentFonts(_docIndex);
-    if ( _ua_stylesheet.getFontFaceDecls().length() > 0 )
-        _ua_stylesheet_key.clear(); // its fonts are gone
 #endif
     //TODO: implement clear
     //_elemStorage.
@@ -20682,7 +20680,8 @@ bool ldomDocument::checkRenderContext()
 
 // Blaze: conditions in the sheet are resolved while it is parsed, so the key has
 // every value that they can read, not only the text. A sheet with a condition on
-// the size of the page or screen gets no key and is always parsed again.
+// the size of the page or screen, or with a font that parsing registers, gets no
+// key and is always parsed again.
 lString8 lxmlDocBase::stylesheetKey( const char * css )
 {
     const int values[] = { gRenderDPI, (int)getDOMVersionRequested(),
@@ -20717,7 +20716,7 @@ void lxmlDocBase::setStyleSheet( const char * css, bool replace )
         // This will allow any !important to not be overridden
         // by !important from authors stylesheets.
     }
-    if ( _media_size_checked )
+    if ( _media_size_checked || _ua_stylesheet.getFontFaceDecls().length() > 0 )
         key.clear();
     _ua_stylesheet_key = key;
     lUInt32 newHash = _ua_stylesheet.getHash();

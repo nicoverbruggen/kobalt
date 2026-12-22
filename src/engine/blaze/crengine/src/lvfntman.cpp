@@ -6985,7 +6985,11 @@ struct LVFontFace {
     /// second @font-face family name is not mistaken for a duplicate.
     /// docFragmentIdx is NOT included: the registry holds one entry per physical
     /// face per document and tracks allowed DocFragments via docFragmentIdxSet.
+    // Blaze: set when the registry stores the face, which no longer changes then.
+    lUInt32 storedId = 0;
     lUInt32 id() const {
+        if (storedId)
+            return storedId;
         lUInt32 h = file_path.getHash();
         h = h * 31 + (lUInt32)face_index;
         h = h * 31 + (lUInt32)(documentId == -1 ? 0 : documentId);
@@ -7036,7 +7040,12 @@ class LVFontFamily {
 public:
     LVFontFamily() {}
     explicit LVFontFamily(lString8 name) : _name(name) {}
-    void addFace(const LVFontFace& face) { _faces.add(new LVFontFace(face)); }
+    void addFace(const LVFontFace& face) {
+        auto *stored = new LVFontFace(face);
+        stored->storedId = 0;
+        stored->storedId = stored->id();
+        _faces.add(stored);
+    }
     void removeFacesForDocument(int documentId) {
         for (int i = _faces.length() - 1; i >= 0; i--)
             if (_faces[i]->documentId == documentId)

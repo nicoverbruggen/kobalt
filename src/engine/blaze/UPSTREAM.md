@@ -346,6 +346,16 @@ Upstream's `TextLangCfg` constructor resolves the hyphenation method, which load
 
 **Upstream:** present upstream.
 
+### Font faces keep their registry id
+
+**Summary:** `LVFontFace::id()` hashes the file path and the family name on every call. Blaze calculates the id once, when the registry stores the face.
+
+Font selection compares ids many times while a document opens. A stored face does not change the values that the id depends on. On a Mac, this made opening one chapter of a novel 12% faster (median of five books). With this change, the next three entries and a faster search for printed pages, a Clara BW opened one chapter of a novel in about 640 ms instead of 710 ms.
+
+**Code:** `LVFontFace::id` and `LVFontFamily::addFace` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
+
+**Upstream:** we did not compare this entry with upstream.
+
 ### Reuse an open font when building the font catalog
 
 **Summary:** a host that discovers fonts with FreeType can use the same open face to collect the engine's registration metadata.

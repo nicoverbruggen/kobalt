@@ -15,6 +15,10 @@
 #include <QTemporaryDir>
 #include <lvfntman.h>
 #include <algorithm>
+#ifdef Q_OS_MACOS
+#  include <libproc.h>
+#  include <unistd.h>
+#endif
 
 using namespace kobalt;
 
@@ -22,6 +26,27 @@ static void expect(bool value, const char *message)
 {
     if (!value)
         qFatal("%s", message);
+}
+
+// Kobo storage cannot unmount for USB while this process maps a file on it.
+static bool isMapped(const QString &file)
+{
+    const auto path = QFileInfo(file).canonicalFilePath().toUtf8();
+    expect(!path.isEmpty(), "find the font file");
+#ifdef Q_OS_MACOS
+    proc_regionwithpathinfo region;
+    uint64_t address = 0;
+    while (proc_pidinfo(getpid(), PROC_PIDREGIONPATHINFO, address, &region, sizeof(region)) > 0) {
+        if (path == region.prp_vip.vip_path)
+            return true;
+        address = region.prp_prinfo.pri_address + region.prp_prinfo.pri_size;
+    }
+    return false;
+#else
+    QFile maps("/proc/self/maps");
+    expect(maps.open(QIODevice::ReadOnly), "read the memory map");
+    return maps.readAll().contains(path);
+#endif
 }
 
 static void checkFontRegistration()
@@ -161,7 +186,15 @@ int main(int argc, char **argv)
     expect(InitFontManager(lString8()) && fontMan->RegisterFont(fontPath),
            "register variable font directly");
     const auto eagerHash = fontMan->GetFontListHash(-1);
+    {
+        const auto small = fontMan->GetFont(20, 400, false, css_ff_serif, lString8());
+        const auto large = fontMan->GetFont(40, 400, false, css_ff_serif, lString8());
+        expect(!small.isNull() && !large.isNull() && small->getSize() != large->getSize(),
+               "load two sizes of one font file");
+        expect(isMapped(file), "a loaded font maps its file");
+    }
     ShutdownFontManager();
+    expect(!isMapped(file), "the font manager releases every font file when it shuts down");
     expect(InitFontManager(lString8()), "initialize registration from catalog metadata");
     std::shared_ptr<const LVFontFace> metadata;
     QStringList inspectedFiles;

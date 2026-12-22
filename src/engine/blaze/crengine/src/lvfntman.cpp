@@ -1725,6 +1725,38 @@ public:
 } // namespace
 #endif
 
+#if USE_HARFBUZZ==1
+// Blaze: every size of a font file shares its mapped bytes and its HarfBuzz face,
+// which holds the shaping plans and the lookup caches. Each font holds its own
+// references. The font manager drops the list when it shuts down, so that no
+// font file stays mapped after the last book closes.
+struct SharedFontFile {
+    lString8 path;
+    int index;
+    hb_blob_t *blob;
+    hb_face_t *face;
+    SharedFontFile(const lString8 &file, int faceIndex, hb_blob_t *bytes)
+        : path(file), index(faceIndex), blob(bytes), face(hb_face_create(bytes, faceIndex)) {}
+    ~SharedFontFile() {
+        hb_face_destroy(face);
+        hb_blob_destroy(blob);
+    }
+};
+static LVPtrVector<SharedFontFile> sharedFontFiles;
+static const SharedFontFile *sharedFontFile(const lString8 &path, int index)
+{
+    for (int i = 0; i < sharedFontFiles.length(); i++)
+        if (sharedFontFiles[i]->index == index && sharedFontFiles[i]->path == path)
+            return sharedFontFiles[i];
+    hb_blob_t *blob = hb_blob_create_from_file_or_fail(path.c_str());
+    if (!blob)
+        return nullptr;
+    auto *file = new SharedFontFile(path, index, blob);
+    sharedFontFiles.add(file);
+    return file;
+}
+#endif
+
 // Blaze: keep font implementations checked against their virtual interfaces.
 class LVFreeTypeFace : public LVFont
 {
@@ -1770,6 +1802,8 @@ protected:
     LVFontVariations _variations; // variable font axis values applied to this instance
 #if USE_HARFBUZZ==1
     hb_font_t* _hb_font;
+    hb_blob_t *_sharedBlob = nullptr;
+    hb_face_t *_sharedFace = nullptr;
     blaze::VerticalOrigins _verticalOrigins;
     // Blaze: a face without kana, basic Han or their presentation forms can
     // pass a whole run to the next fallback. Never share the check across maps.
@@ -2389,6 +2423,8 @@ public:
         if (_hb_font)
             hb_font_destroy(_hb_font);
         _hb_font = hb_ft_font_create(_face, NULL);
+        if (_hb_font && _sharedFace)
+            hb_font_set_face(_hb_font, _sharedFace);
         if (_hb_font) {
             // Use the same load flags as we do when using FT directly, to avoid mismatching advances & raster
             int flags = FT_LOAD_DEFAULT;
@@ -2501,7 +2537,14 @@ public:
         FONT_GUARD;
         Clear();
         _fileName = fname;
-        FT_Error error = FT_New_Face( _library, _fileName.c_str(), index, &_face ); /* create face object */
+        if (const auto *shared = sharedFontFile(_fileName, index)) {
+            _sharedBlob = hb_blob_reference(shared->blob);
+            _sharedFace = hb_face_reference(shared->face);
+        }
+        unsigned length = 0;
+        const char *data = _sharedBlob ? hb_blob_get_data(_sharedBlob, &length) : nullptr;
+        FT_Error error = data ? FT_New_Memory_Face( _library, reinterpret_cast<const FT_Byte *>(data), length, index, &_face )
+                              : FT_New_Face( _library, _fileName.c_str(), index, &_face ); /* create face object */
         if (error != FT_Err_Ok) {
             ft_error_trace(__func__, "FT_New_Face", error);
             return false;
@@ -2585,6 +2628,8 @@ public:
             if (_hb_font)
                 hb_font_destroy(_hb_font);
             _hb_font = hb_ft_font_create(_face, NULL);
+            if (_hb_font && _sharedFace)
+                hb_font_set_face(_hb_font, _sharedFace);
             if (!_hb_font) {
                 error = FT_Err_Invalid_Argument;
             }
@@ -6073,6 +6118,13 @@ public:
             FT_Done_Face(_face);
             _face = NULL;
         }
+        #if USE_HARFBUZZ==1
+        // FreeType reads these bytes until its face is gone.
+        hb_face_destroy(_sharedFace);
+        _sharedFace = nullptr;
+        hb_blob_destroy(_sharedBlob);
+        _sharedBlob = nullptr;
+        #endif
         if ( _extra_metric ) {
             free(_extra_metric);
             _extra_metric = NULL;
@@ -8353,6 +8405,9 @@ public:
 
     virtual ~LVFreeTypeFontManager()
     {
+        #if USE_HARFBUZZ==1
+        sharedFontFiles.clear();
+        #endif
         FONT_MAN_GUARD
         // Release all cached font instances before touching the glyph cache or
         // library: LVFreeTypeFace destructors call FT_Done_Face and flush their

@@ -132,9 +132,11 @@ bool prepareDocumentCache(const Paths &paths, const std::function<bool()> &cance
                                O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (profile < 0)
         return false;
+
     struct Close
     {
         int fd;
+
         ~Close() { ::close(fd); }
     } close{ profile };
 
@@ -156,9 +158,8 @@ bool prepareDocumentCache(const Paths &paths, const std::function<bool()> &cance
         || ::fsync(profile) != 0 || cancelled())
         return false;
 
-    const int initializedFile = ::openat(profile, marker,
-                                         O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
-                                         0600);
+    const int initializedFile =
+            ::openat(profile, marker, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (initializedFile < 0)
         return false;
     const bool committed = ::fsync(initializedFile) == 0;
@@ -425,13 +426,16 @@ bool recordTransaction(const QString &directory, const QString &name, const QStr
         }
         if (replacement) {
             auto reset = object;
-            const bool keepExisting = exists && edit != BookStateEdit::Replace
-                    && !resetNativeUnread(reset, ReadingProgress::fromJson(
-                                                       replacement->value("nickel_progress").toObject()));
+            const bool keepExisting =
+                    exists && edit != BookStateEdit::Replace
+                    && !resetNativeUnread(
+                            reset,
+                            ReadingProgress::fromJson(
+                                    replacement->value("nickel_progress").toObject()));
             // An explicit unread reset replaces the old record. A dictionary
             // selection after that reset can establish the first new checkpoint.
-            auto next = edit == BookStateEdit::DictionaryChoice && keepExisting ? object
-                                                                                 : *replacement;
+            auto next =
+                    edit == BookStateEdit::DictionaryChoice && keepExisting ? object : *replacement;
             if (keepExisting) {
                 const auto &source = edit == BookStateEdit::KeepDictionary ? object : *replacement;
                 const auto choice = source.value("dictionary_id");
@@ -712,7 +716,7 @@ Damage jsonDamage(const QString &path, bool schemaRequired, int newestSchema = 1
 
 bool syncDirectory(const QString &path)
 {
-    const int descriptor = ::open(QFile::encodeName(path).constData(), O_RDONLY);
+    const int descriptor = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_CLOEXEC);
     if (descriptor < 0)
         return false;
     const bool synced = ::fsync(descriptor) == 0;

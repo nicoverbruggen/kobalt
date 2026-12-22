@@ -209,7 +209,8 @@ CustomPins readCustomPins(const QString &directory)
     CustomPins result;
     if (directory.isEmpty())
         return result;
-    const int fd = ::open(directory.toUtf8().constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    const int fd =
+            ::open(directory.toUtf8().constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) {
         result.skipped = errno == ENOENT ? 0 : 1;
         return result;
@@ -251,8 +252,8 @@ CustomPins readCustomPins(const QString &directory)
         }
         // Never follow symlinks or block opening a FIFO. Read through the same
         // directory descriptor even if its pathname changes during discovery.
-        const int file =
-                ::openat(fd, name.toLatin1().constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+        const int file = ::openat(fd, name.toLatin1().constData(),
+                                  O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
         struct stat info{};
         QByteArray bytes;
         if (file >= 0) {

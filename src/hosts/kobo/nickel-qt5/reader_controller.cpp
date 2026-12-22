@@ -209,7 +209,7 @@ void setAlternativeFromNickel(bool on, std::function<void(bool)> done)
 #  ifdef KOBALT_READER_TEMPORARY
 bool armFlag(const char *path, const QByteArray &message)
 {
-    const int fd = ::open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+    const int fd = ::open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
     if (fd < 0)
         return false;
     bool ok = ::write(fd, message.constData(), message.size()) == message.size();
@@ -217,7 +217,7 @@ bool armFlag(const char *path, const QByteArray &message)
         ok = false;
     if (::close(fd) != 0)
         ok = false;
-    const int directory = ::open(KOBALT_CONFIG_DIR, O_RDONLY | O_DIRECTORY);
+    const int directory = ::open(KOBALT_CONFIG_DIR, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0)
         return false;
     if (::fsync(directory) != 0)

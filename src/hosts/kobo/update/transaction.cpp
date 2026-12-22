@@ -559,7 +559,8 @@ bool Transaction::startReader()
             return false;
         const auto token = QUuid::createUuid().toString().toLatin1();
         // Even a partial marker means startup must recover on the next attempt.
-        const int fd = open(attempt.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+        const int fd = open(attempt.constData(),
+                            O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
         if (fd < 0)
             return failure(attempt);
         const bool written =

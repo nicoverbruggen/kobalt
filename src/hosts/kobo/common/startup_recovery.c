@@ -1,3 +1,6 @@
+#ifndef _GNU_SOURCE
+#  define _GNU_SOURCE
+#endif
 #include "startup_recovery.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -11,7 +14,7 @@
 // recovery: noticing a hang and forcing a reboot can take several minutes.
 static int interrupted(const char *path)
 {
-    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
         return errno == ENOENT ? 0 : -1;
     struct stat status;
@@ -64,7 +67,7 @@ static bool sync_parent(const char *path)
         return false;
     }
     *slash = '\0';
-    int fd = open(*parent ? parent : "/", O_RDONLY | O_DIRECTORY);
+    int fd = open(*parent ? parent : "/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     free(parent);
     if (fd < 0)
         return false;
@@ -91,7 +94,7 @@ static bool write_record(const char *path, const char *text)
     if (!temporary)
         return false;
     snprintf(temporary, capacity, "%s.XXXXXX", path);
-    int fd = mkstemp(temporary);
+    int fd = mkostemp(temporary, O_CLOEXEC);
     if (fd < 0) {
         free(temporary);
         return false;

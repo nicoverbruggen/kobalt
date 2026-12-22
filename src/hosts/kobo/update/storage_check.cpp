@@ -40,7 +40,7 @@ bool onboardMounted(dev_t device)
 
 bool syncPath(const QByteArray &path)
 {
-    int fd = open(path.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    int fd = open(path.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0)
         return false;
     const bool ok = storageIO::fsync(fd) == 0;

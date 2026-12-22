@@ -246,7 +246,7 @@ public:
 
     bool pngFiles(QList<QByteArray> *files) const
     {
-        const int duplicate = ::dup(descriptor);
+        const int duplicate = ::fcntl(descriptor, F_DUPFD_CLOEXEC, 3);
         if (duplicate < 0)
             return false;
         DIR *directory = ::fdopendir(duplicate);

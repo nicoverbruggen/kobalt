@@ -29,7 +29,7 @@ constexpr char failsafe[] = KOBALT_FIRMWARE "/libkobalt.so.failsafe";
 void syncPluginDirectories()
 {
     for (const char *path : { KOBALT_FIRMWARE "/imageformats", KOBALT_FIRMWARE }) {
-        const int fd = ::open(path, O_RDONLY | O_DIRECTORY);
+        const int fd = ::open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (fd >= 0) {
             ::fsync(fd);
             ::close(fd);

@@ -2885,16 +2885,20 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &c
     index.source = source;
     // Word counting adds lengths to the same TOC. Reuse its positions and
     // ordering instead of resolving every XPath again for the Stats graph.
+    // In chapter mode the count can predate the text of this window. Its
+    // positions then name the start of the spine item, not the chapter.
+    const bool sameContents = windowFirst_ >= 0 && !externalChapters_;
     if (!toc && &cached != &contentsIndex_ && contentsIndex_.layout == layout
         && contentsIndex_.positions && source.size() == contentsIndex_.links.size()
         && std::equal(source.cbegin(), source.cend(), contentsIndex_.links.cbegin(),
-                      [](const ChapterLink &a, const ChapterLink &b) {
+                      [sameContents](const ChapterLink &a, const ChapterLink &b) {
                           stopPoint();
-                          return a.position == b.position && a.title == b.title;
+                          return (sameContents || a.position == b.position) && a.title == b.title;
                       })) {
         index.links = source;
         for (int i = 0; i < index.links.size(); ++i) {
             stopPoint();
+            index.links[i].position = contentsIndex_.links[i].position;
             index.links[i].page = contentsIndex_.links[i].page;
         }
         index.positions = contentsIndex_.positions;
@@ -3173,6 +3177,9 @@ QVector<ChapterLink> EngineDocument::chapterGraph() const
 {
     if (!engine_)
         return {};
+    // The graph takes its positions in this window from the contents.
+    if (windowFirst_ >= 0 && !externalChapters_ && !graph_.isEmpty())
+        chapters();
     return chapterIndex(graphIndex_, graph_, false).links;
 }
 

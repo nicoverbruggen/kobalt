@@ -876,6 +876,9 @@ private:
     // redoes by itself.
     quint64 layoutSignature() const;
     void prepareChapterIndexes(const EngineDocument &shown, const std::function<bool()> &current);
+    // The place of each contents entry in the source, or nothing when stopped.
+    QStringList chapterSourcePositions(const QVector<ChapterLink> &chapters,
+                                       const std::function<bool()> &current) const;
     const ChapterIndex &chapterIndex(ChapterIndex &index, const QVector<ChapterLink> &source,
                                      bool toc) const;
     const ChapterIndex *chapterIndexFor(const QVector<ChapterLink> &links) const;

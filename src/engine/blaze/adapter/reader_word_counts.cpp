@@ -1,6 +1,7 @@
 #include "column_view.h"
 #include "engine_document.h"
 #include "reader_source.h"
+#include "stop_point.h"
 
 #include "engine/engine_activity.h"
 #include "model/logical_word_counter.h"
@@ -354,6 +355,53 @@ WordRange EngineDocument::mainWordRange(const QString &first, const QString &aft
     return rangeWords_;
 }
 
+QStringList EngineDocument::chapterSourcePositions(const QVector<ChapterLink> &chapters,
+                                                   const std::function<bool()> &current) const
+{
+    QStringList positions;
+    QVector<int> entries(spineItemCount_, 0);
+    for (const auto &chapter : chapters) {
+        positions.append(chapter.position);
+        const int item = spineItemIndex(chapter.position);
+        if (item >= 0 && item < entries.size())
+            ++entries[item];
+    }
+    // Entries of a spine item without its text all point to its start. Only
+    // entries that share one need a read of its XHTML to tell them apart.
+    const auto resolve = [&] {
+        auto &boundaries = source_->boundaries;
+        if (boundaries.status == ReaderSource::Boundaries::Unchecked
+            && boundaries.tocAnchors.isEmpty())
+            boundaries.tocPending = true;
+        for (int i = 0; i < chapters.size(); ++i) {
+            const int item = spineItemIndex(positions[i]);
+            if ((item >= windowFirst_ && item <= windowLast_) || entries.value(item) < 2)
+                continue;
+            bool deferred = false;
+            const auto position = chapterBoundaryPosition(chapters, i, &deferred);
+            // Without the source's contents, the start of the item stays.
+            if (deferred) {
+                if (boundaries.status == ReaderSource::Boundaries::Unchecked)
+                    boundaries.tocPending = false;
+                return;
+            }
+            if (!position.isEmpty())
+                positions[i] = position;
+        }
+    };
+#ifdef KOBLAZE_CANCEL_CHECK
+    try {
+        const StopCheck check(current);
+        resolve();
+    } catch (const KoblazeRenderCancelled &) {
+        return {};
+    }
+#else
+    resolve();
+#endif
+    return current && !current() ? QStringList() : positions;
+}
+
 DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
 {
     if (!engine_ || (current && !current())) {
@@ -383,26 +431,31 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
             starts[item + 1] = starts[item] + words;
         }
         const auto chapters = this->chapters();
+        const auto positions = chapterSourcePositions(chapters, current);
+        if (positions.size() != chapters.size())
+            return {};
         QVector<qint64> prefixes;
         int prefetchedEnd = 0;
         for (int i = 0; i < chapters.size(); ++i) {
-            const auto &chapter = chapters.at(i);
+            const auto &position = positions.at(i);
             engineActivity().checkpoint();
             if (current && !current())
                 return {};
-            const int item = spineItemIndex(chapter.position);
+            const int item = spineItemIndex(position);
             if (item < 0 || item >= map.items())
                 return {};
             // Even in the loaded window, word offsets come from the source XHTML.
-            if (i >= prefetchedEnd && !source_->textFractions.contains(chapter.position)) {
+            if (i >= prefetchedEnd && !source_->textFractions.contains(position)) {
                 prefetchedEnd = cacheChapterTextFractions(
                         item, i, chapters.size(),
-                        [&](int n) -> const QString & { return chapters.at(n).position; }, current);
+                        [&](int n) -> const QString & { return positions.at(n); }, current);
                 if (prefetchedEnd == i)
                     return {};
             }
-            textFraction(item, chapter.position, false, current);
-            const auto prefix = source_->textWordPrefixes.value(chapter.position, -1);
+            textFraction(item, position, false, current);
+            // A spine item without words has no place in it to look up.
+            const auto prefix =
+                    source_->textWordPrefixes.value(position, map.itemWords(item) > 0 ? -1 : 0);
             if (prefix < 0)
                 return {};
             prefixes.append(starts[item] + qMin(prefix, map.itemWords(item)));

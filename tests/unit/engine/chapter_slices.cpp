@@ -902,6 +902,63 @@ int main(int argc, char **argv)
         require(laterSlices > 0 && filled > 0,
                 "The fixture needs a chapter that starts before its slice");
         require(wrong == 0, "Chapter mode marked another contents entry as current");
+
+        // Words are counted while the later spine items have no text. Chapters
+        // that share one keep their own lengths and their place in the graph.
+        EngineDocument counted(test::readerFonts());
+        open(counted, files);
+        counted.setChapterSlices(2);
+        require(counted.showSpineItems(0, 0, &error), qPrintable(error));
+        while (counted.refinePageEstimate()) { }
+        const auto words = counted.wordCounts().chapters, wholeWords = whole.wordCounts().chapters;
+        require(words.size() == exact.size() && wholeWords.size() == exact.size(),
+                "Chapter mode did not count the words of every chapter");
+        for (int i = 0; i < words.size(); ++i) {
+            // Source counts include hidden text.
+            if (exact[i].title == "Hidden")
+                continue;
+            if (words[i].words != wholeWords[i].words)
+                std::printf("entry %d: %d words instead of %d\n", i, int(words[i].words),
+                            int(wholeWords[i].words));
+            require(words[i].words == wholeWords[i].words,
+                    "Chapter mode counted the words of another chapter");
+        }
+        for (int page = 0; page < whole.pages(); page += 5) {
+            require(whole.go(page) && counted.goTo(whole.pageStart(page)),
+                    "Cannot reach a page after counting words");
+            const auto graph = counted.chapterGraph();
+            const auto expected = whole.chapterSelection(exact);
+            const auto shown = counted.chapterSelection(graph);
+            require(shown.current == expected.current && shown.next == expected.next,
+                    "The chapter graph marked another chapter as current");
+            require(graph[shown.current].words == words[shown.current].words,
+                    "The chapter graph lost its word counts");
+        }
+    }
+    {
+        // Several chapters can share a spine item that has no text to count.
+        auto files = styledBook(
+                {}, "<p>" + prose(1, 30) + "</p>",
+                { { "plates.xhtml",
+                    test::publisherHtml("<div id=\"a\"><hr/></div><div id=\"b\"><hr/></div>") },
+                  { "nav.xhtml",
+                    test::publisherHtml("<nav epub:type=\"toc\"><ol>"
+                                        "<li><a href=\"text.xhtml\">Text</a></li>"
+                                        "<li><a href=\"plates.xhtml#a\">A</a></li>"
+                                        "<li><a href=\"plates.xhtml#b\">B</a></li>"
+                                        "</ol></nav>") } },
+                "<itemref idref=\"plates.xhtml\"/>");
+        files["book.opf"].replace("href=\"nav.xhtml\"", "href=\"nav.xhtml\" properties=\"nav\"");
+        EngineDocument model(test::readerFonts());
+        open(model, files);
+        model.setChapterSlices(2);
+        QString error;
+        require(model.showSpineItems(0, 0, &error), qPrintable(error));
+        while (model.refinePageEstimate()) { }
+        const auto counts = model.wordCounts();
+        require(counts.chapters.size() == 3 && counts.chapters[0].words == counts.total
+                        && counts.total > 0,
+                "Chapters without text left the book without word counts");
     }
 
     std::printf(

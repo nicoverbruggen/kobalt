@@ -229,6 +229,40 @@ void directoryIndexReplacement()
             "A failed rename left a temporary index or reported success");
 }
 
+class ShortRead : public StreamProxy
+{
+public:
+    using StreamProxy::StreamProxy;
+    bool fail = true;
+
+    lvopen_mode_t GetMode() override { return _base->GetMode(); }
+
+    lverror_t Read(void *data, lvsize_t size, lvsize_t *read) override
+    {
+        if (fail && GetPos() == 0) {
+            fail = false;
+            *read = 0;
+            return LVERR_OK;
+        }
+        return StreamProxy::Read(data, size, read);
+    }
+};
+
+void bufferedReadRetries()
+{
+    char source[] = "retry";
+    LVStreamRef base(new ShortRead(LVCreateMemoryStream(source, sizeof(source))));
+    auto stream = LVCreateBufferedStream(base, 4096);
+    char result[sizeof(source)] = {};
+    lvsize_t count = 1;
+    require(stream->Read(result, sizeof(result), &count) == LVERR_FAIL && count == 0
+                    && stream->GetPos() == 0,
+            "A short buffered read consumed data");
+    require(stream->Read(result, sizeof(result), &count) == LVERR_OK && count == sizeof(source)
+                    && std::memcmp(result, source, count) == 0,
+            "A retry reused the incomplete block");
+}
+
 class BufferedWriteFault : public StreamProxy
 {
 public:
@@ -773,6 +807,7 @@ int main(int argc, char **argv)
     terminalStyleInvalidatesLayout();
     newContentsRootHasNoPageNumbers();
     bufferedCacheWriteRetries();
+    bufferedReadRetries();
     directoryIndexReplacement();
     if (const char *cacheError = ldomDocCache::koblazeCacheWriteFailureChecks())
         require(false, cacheError);

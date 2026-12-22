@@ -808,7 +808,8 @@ public:
                     if (stat64.st_size >= INT_MIN && stat64.st_size <= INT_MAX) {
                         m_size = (lvsize_t) stat64.st_size;
                     } else {
-                        CRLog::error( "File is too big to open %s");
+                        // Blaze: supply the path to the large-file diagnostic.
+                        CRLog::error( "File is too big to open %s", fn8.c_str() );
                         return error();
                     }
                 }
@@ -1356,7 +1357,8 @@ public:
                         m_mode = (lvopen_mode_t)mode;
                         m_size = (lvsize_t) stat64.st_size;
                     } else {
-                        CRLog::error( "File is too big to open %s");
+                        // Blaze: supply the path to the large-file diagnostic.
+                        CRLog::error( "File is too big to open %s", fn8.c_str() );
                         return LVERR_FAIL;
                     }
                 }
@@ -1693,8 +1695,16 @@ public:
             struct dirent * pde;
             while ( (pde = readdir(d))!=NULL ) {
                 lString8 fpath = p8 + "/" + pde->d_name;
+                // Blaze: a name can disappear after readdir. On 32-bit
+                // systems even a small file can have a large inode number.
+#if defined(HAVE_STAT64) && defined(_LINUX)
+                struct stat64 st;
+                if ( stat64(fpath.c_str(), &st) != 0 )
+#else
                 struct stat st;
-                stat( fpath.c_str(), &st );
+                if ( stat(fpath.c_str(), &st) != 0 )
+#endif
+                    continue;
                 if ( S_ISDIR(st.st_mode) ) {
                     // dir
                     if ( strcmp(pde->d_name, ".") && strcmp(pde->d_name, "..") ) {
@@ -1872,8 +1882,19 @@ private:
             if ( !m_buf[i] )
             {
                 BufItem * item = addOrReuseItem( i << CACHE_BUF_BLOCK_SHIFT );
-                if ( !fillItem ( item ) )
+                if ( !fillItem ( item ) ) {
+                    // Blaze: addOrReuseItem installed this block at the head.
+                    // A retry must fetch it again, including after a short read.
+                    m_buf[i] = NULL;
+                    m_head = item->next;
+                    if ( m_head )
+                        m_head->prev = NULL;
+                    else
+                        m_tail = NULL;
+                    --m_bufLen;
+                    delete item;
                     return false;
+                }
             }
             else
             {
@@ -2016,8 +2037,11 @@ public:
                     bool res = fillFragment( fillStart, fillEnd - fillStart + 1 );
                     if ( !res )
                     {
-                        fprintf( stderr, "cannot fill fragment %d .. %d\n", fillStart, fillEnd );
-                        exit(-1);
+                        // Blaze: leave the stream at the start of this read.
+                        delete[] flags;
+                        if ( pBytesRead )
+                            *pBytesRead = 0;
+                        return LVERR_FAIL;
                     }
                     flgFirstNE = false;
                 }

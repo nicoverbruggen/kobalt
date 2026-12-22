@@ -1196,6 +1196,26 @@ Reproduced with lines given straight to the page splitter. A vertical line of 25
 
 **Upstream:** not upstream. The per-page writing mode is a Blaze feature.
 
+### A failed buffered read terminates the host
+
+**Summary:** A failed seek or a short read while filling a block calls `exit(-1)` in `LVCachedStream::Read`.
+
+The stream links each block into its cache before it reads the bytes. On failure Blaze removes the incomplete block, reports zero bytes read and leaves the position unchanged. A retry reads the missing bytes again. Found by reading the code.
+
+**Code:** `LVCachedStream::fillFragment` and `Read` in [lvstream.cpp](crengine/src/lvstream.cpp).
+
+**Upstream:** Present upstream at `a459d926` by source inspection.
+
+### Directory entries and large files
+
+**Summary:** A directory scan reads uninitialized file information if `stat` fails. Two large-file diagnostics omit the path required by their format string.
+
+A file can disappear between `readdir` and `stat`. On 32-bit Linux a large inode number can also make `stat` fail. Blaze uses `stat64` where available on Linux, skips entries it cannot inspect and supplies the file name to both diagnostics. Found by reading the code.
+
+**Code:** [lvstream.cpp](crengine/src/lvstream.cpp).
+
+**Upstream:** Present upstream at `a459d926` by source inspection.
+
 ## Hardening
 
 ### A GIF can make the decoder write and read outside its buffers

@@ -185,6 +185,50 @@ void nameTableCacheRestoresAndCopiesEntries()
             "Growing the live table must not wrap its capacity at a large name ID");
 }
 
+void directoryIndexReplacement()
+{
+    QTemporaryDir directory;
+    require(directory.isValid(), "Cannot create a document cache directory");
+    const auto path = Utf8ToUnicode(directory.path().toUtf8().constData());
+    const auto open = [&] { return ldomDocCache::init(path, 1024 * 1024); };
+    const auto index = directory.filePath("cr3cache.inx");
+    const auto temporary = index + ".tmp";
+    lString32 file;
+    require(open() && ldomDocCache::createNew(U"alpha", 1, 0, 10, file).get()
+                    && ldomDocCache::createNew(U"beta", 2, 0, 10, file).get(),
+            "Cannot populate the document index");
+    ldomDocCache::close();
+    const auto contents = [&] {
+        QFile input(index);
+        require(input.open(QIODevice::ReadOnly), "Missing document index");
+        return input.readAll();
+    };
+    const auto original = contents();
+    // An interrupted save leaves a partial sibling. Block the next write
+    // as well, then retry the same reorder without reopening the cache.
+    QFile interrupted(temporary);
+    require(interrupted.open(QIODevice::WriteOnly) && interrupted.write("partial") == 7,
+            "Cannot simulate an interrupted index write");
+    interrupted.close();
+    require(open() && ldomDocCache::koblazeIndexed(U"alpha", 1, 0)
+                    && ldomDocCache::koblazeIndexed(U"beta", 2, 0),
+            "An interrupted index replacement lost a book");
+    require(QFile::remove(temporary) && QDir().mkdir(temporary),
+            "Cannot block the temporary index");
+    require(ldomDocCache::openExisting(U"alpha", 1, 0, file).get() && contents() == original,
+            "A failed replacement changed the live index");
+    require(QDir().rmdir(temporary) && ldomDocCache::openExisting(U"alpha", 1, 0, file).get()
+                    && contents() != original && !QFile::exists(temporary),
+            "A failed replacement prevented retry");
+    ldomDocCache::close();
+    require(open() && ldomDocCache::koblazeIndexed(U"alpha", 1, 0)
+                    && ldomDocCache::koblazeIndexed(U"beta", 2, 0),
+            "Reopening the replaced index lost a book");
+    ldomDocCache::close();
+    require(QFile::remove(index) && QDir().mkdir(index) && !open() && !QFile::exists(temporary),
+            "A failed rename left a temporary index or reported success");
+}
+
 class BufferedWriteFault : public StreamProxy
 {
 public:
@@ -729,6 +773,7 @@ int main(int argc, char **argv)
     terminalStyleInvalidatesLayout();
     newContentsRootHasNoPageNumbers();
     bufferedCacheWriteRetries();
+    directoryIndexReplacement();
     if (const char *cacheError = ldomDocCache::koblazeCacheWriteFailureChecks())
         require(false, cacheError);
     temporaryFontCopies(bytes);

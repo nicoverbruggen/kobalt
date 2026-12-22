@@ -1386,9 +1386,19 @@ bool CacheFile::create( LVStreamRef stream )
 }
 
 namespace {
+// Blaze: LVFileStream can return LVERR_OK for a short POSIX write.
+// Only a complete, flushed directory index can replace the previous one.
+bool writeDirectoryIndex(LVStream &stream, const void *data, lvsize_t size)
+{
+    lvsize_t written = 0;
+    return stream.Write(data, size, &written) == LVERR_OK && written == size
+        && stream.Flush(true) == LVERR_OK;
+}
+
 class CacheWriteFaultStream : public StreamProxy {
 public:
-    enum class Fault { None, IndexHeader, DirtyHeader, Block, ShortCleanHeader, CleanSync, Padding };
+    enum class Fault { None, IndexHeader, DirtyHeader, Block, ShortCleanHeader, CleanSync, Padding,
+                       ShortDirectoryIndex, DirectorySync };
     Fault fault = Fault::None;
     int advertisedSize = 0;
     bool syncingCleanHeader = false;
@@ -1399,6 +1409,8 @@ public:
 
     lverror_t Write(const void *buf, lvsize_t count, lvsize_t *written) override
     {
+        if ( fault == Fault::ShortDirectoryIndex )
+            return StreamProxy::Write(buf, count - 1, written);
         if ( GetPos() == 0 && count == sizeof(SimpleCacheFileHeader) ) {
             const auto &header = *static_cast<const SimpleCacheFileHeader *>(buf);
             if ( !header._dirty && fault == Fault::ShortCleanHeader ) {
@@ -1429,7 +1441,7 @@ public:
 
     lverror_t Flush(bool) override
     {
-        if ( syncingCleanHeader ) {
+        if ( syncingCleanHeader || fault == Fault::DirectorySync ) {
             syncingCleanHeader = false;
             fault = Fault::None;
             return LVERR_FAIL;
@@ -1589,6 +1601,14 @@ const char *checkCacheIndexGrowth()
 
 const char *ldomDocCache::koblazeCacheWriteFailureChecks()
 {
+    CacheWriteFaultStream index;
+    const char data[] = "directory";
+    index.fault = CacheWriteFaultStream::Fault::ShortDirectoryIndex;
+    if ( writeDirectoryIndex(index, data, sizeof(data)) )
+        return "Accepted a short directory index write";
+    index.fault = CacheWriteFaultStream::Fault::DirectorySync;
+    if ( writeDirectoryIndex(index, data, sizeof(data)) )
+        return "Accepted a failed directory index sync";
     if ( const char *error = checkCacheWriteFailures() )
         return error;
     if ( const char *error = checkCacheIndexGrowth() )
@@ -20037,11 +20057,20 @@ public:
         if (force || newCRC != _oldStreamCRC || newSize != _oldStreamSize) {
             // changed: need to write
             CRLog::trace("Writing cache index");
-            LVStreamRef stream = LVOpenFileStream(filename.c_str(), LVOM_WRITE);
-            if ( !stream )
+            // Blaze: a truncated index loses every book on the next cache
+            // initialization. Stage it beside the original for atomic rename.
+            const lString32 temporary = filename + U".tmp";
+            bool complete;
+            {
+                LVStreamRef stream = LVOpenFileStream(temporary.c_str(), LVOM_WRITE);
+                if ( !stream )
+                    return false;
+                complete = writeDirectoryIndex(*stream, buf.buf(), newSize);
+            }
+            if ( !complete || !LVRenameFile(temporary, filename) ) {
+                LVDeleteFile(temporary);
                 return false;
-            if ( stream->Write( buf.buf(), buf.pos(), NULL )!=LVERR_OK )
-                return false;
+            }
             _oldStreamCRC = newCRC;
             _oldStreamSize = newSize;
         }

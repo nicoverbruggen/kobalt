@@ -928,6 +928,16 @@ Reproduced with a live element in slot 4096. Changing that element from `display
 
 **Upstream:** the same part-count calculation is present in the five passes at `a459d926` by source inspection.
 
+### An interrupted directory index write loses cached books
+
+**Summary:** Opening `cr3cache.inx` for writing truncates the previous index before the replacement is ready. A short write can also return success.
+
+On a Mac, limiting file writes to 12 bytes during a reorder left a 12-byte index. The next initialization discarded both entries and the following one deleted both unlisted files. Blaze writes a sibling file, checks the byte count and syncs it before renaming it over the index. Only a successful rename updates the remembered size and checksum, so a failed update can be retried.
+
+**Code:** `ldomDocCacheImpl::writeIndex` and `writeDirectoryIndex` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** Present upstream at `a459d926` by source inspection.
+
 ### The cache index is rewritten only when its length changes
 
 **Summary:** `cr3cache.inx` keeps an old file order and old sizes when the new index has the same length.

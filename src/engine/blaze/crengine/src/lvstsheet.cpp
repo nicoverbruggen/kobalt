@@ -2437,6 +2437,8 @@ protected:
             return;
         }
         // Property known, parse value and check
+        if ( doc && name <= css_atmedia_max_device_aspect_ratio )
+            doc->_media_size_checked = true; // Blaze: see lxmlDocBase::setStyleSheet()
         switch ( name ) {
             case css_atmedia_width:
             case css_atmedia_min_width:

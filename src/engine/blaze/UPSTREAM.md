@@ -368,6 +368,20 @@ On a Mac, this made a font size change 16% faster when one chapter is laid out, 
 
 **Upstream:** we did not compare this entry with upstream.
 
+### An unchanged style sheet is parsed once
+
+**Summary:** opening a document sets the same user agent style sheet several times. Blaze keeps the parsed sheet when nothing that the parser reads has changed.
+
+`LVDocView::updateDocStyleSheet` runs after most steps of loading. For one chapter of an EPUB, the same text was parsed four times. `lxmlDocBase::setStyleSheet` now remembers the text together with the values that a condition in the sheet can read: the DPI, the DOM version, the rendering flags and the file format. A sheet with a condition on the page or screen size is always parsed again. The document forgets the text when it loads other name tables, and when it drops fonts that the sheet declares.
+
+There are two smaller changes. The EPUB loader sets the file format before it sets the first style sheet, because the first parse was always thrown away. `substituteCssMacros` copies the text up to the next macro at once.
+
+On a Mac, this made opening one chapter of a novel 6% faster (median of five books).
+
+**Code:** `setStyleSheet` and `stylesheetKey` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), the media conditions in [lvstsheet.cpp](crengine/src/lvstsheet.cpp), `substituteCssMacros` and `LoadDocument` in [lvdocview.cpp](crengine/src/lvdocview.cpp), with a test in [css_class_index.cpp](../../../tests/unit/engine/css_class_index.cpp).
+
+**Upstream:** we did not compare this entry with upstream.
+
 ### Reuse an open font when building the font catalog
 
 **Summary:** a host that discovers fonts with FreeType can use the same open face to collect the engine's registration metadata.

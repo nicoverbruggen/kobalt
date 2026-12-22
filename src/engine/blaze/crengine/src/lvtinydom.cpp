@@ -6390,6 +6390,7 @@ void lxmlDocBase::setAllTypesFrom( lxmlDocBase * d )
     d->_nsNameTable.serialize( buf );
     buf << d->_nextUnknownNsId;
 
+    _ua_stylesheet_key.clear(); // its selectors use the ids of the old maps
     buf.setPos(0);
     _elementNameTable.deserialize( buf );
     buf >> _nextUnknownElementId;
@@ -6499,6 +6500,7 @@ bool lxmlDocBase::deserializeMaps( SerialBuf & buf )
 {
     if ( buf.error() )
         return false;
+    _ua_stylesheet_key.clear(); // its selectors use the ids of the old maps
     int pos = buf.pos();
     buf.checkMagic( id_map_list_magic );
     buf.checkMagic( elem_id_map_magic );
@@ -19117,6 +19119,8 @@ void ldomDocument::clear()
     _urlImageMap.clear();
     _fontList.clear();
     fontMan->UnregisterDocumentFonts(_docIndex);
+    if ( _ua_stylesheet.getFontFaceDecls().length() > 0 )
+        _ua_stylesheet_key.clear(); // its fonts are gone
 #endif
     //TODO: implement clear
     //_elemStorage.
@@ -20676,8 +20680,30 @@ bool ldomDocument::checkRenderContext()
 
 #endif
 
+// Blaze: conditions in the sheet are resolved while it is parsed, so the key has
+// every value that they can read, not only the text. A sheet with a condition on
+// the size of the page or screen gets no key and is always parsed again.
+lString8 lxmlDocBase::stylesheetKey( const char * css )
+{
+    const int values[] = { gRenderDPI, (int)getDOMVersionRequested(),
+                           (int)getRenderBlockRenderingFlags(),
+                           getProps()->getIntDef(DOC_PROP_FILE_FORMAT_ID, doc_format_none) };
+    lString8 key;
+    for ( int value : values )
+        key << lString8::itoa(value) << " ";
+    return key << css;
+}
+
 void lxmlDocBase::setStyleSheet( const char * css, bool replace )
 {
+    // Blaze: opening a document sets the same sheet several times.
+    lString8 key;
+    if ( replace && css && *css ) {
+        key = stylesheetKey( css );
+        if ( key == _ua_stylesheet_key )
+            return;
+    }
+    _media_size_checked = false;
     lUInt32 oldHash = _ua_stylesheet.getHash();
     if ( replace ) {
         //CRLog::debug("cleaning stylesheet contents");
@@ -20691,6 +20717,9 @@ void lxmlDocBase::setStyleSheet( const char * css, bool replace )
         // This will allow any !important to not be overridden
         // by !important from authors stylesheets.
     }
+    if ( _media_size_checked )
+        key.clear();
+    _ua_stylesheet_key = key;
     lUInt32 newHash = _ua_stylesheet.getHash();
     if (oldHash != newHash) {
         CRLog::debug("New stylesheet hash: %08x", newHash);

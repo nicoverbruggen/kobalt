@@ -147,6 +147,34 @@ void checkCornerRadiusDeclarations()
     }
 }
 
+// The document keeps a parsed style sheet while its text stays the same. A page
+// or screen size in a condition, or an added sheet, needs a new parse.
+void checkRepeatedStyleSheets()
+{
+    struct Document : ldomDocument
+    {
+        lUInt32 styles(const char *css, bool replace = true)
+        {
+            setStyleSheet(css, replace);
+            return _ua_stylesheet.getHash();
+        }
+    } document;
+
+    const char *plain = "p { color: red }";
+    const auto first = document.styles(plain);
+    require(document.styles(plain) == first, "The same style sheet gave other rules");
+    require(document.styles("em { color: blue }", false) != first, "An added sheet had no effect");
+    require(document.styles(plain) == first, "A repeated style sheet kept rules added after it");
+
+    const char *sized = "p { color: red } @media (max-device-width: 700px) { p { color: blue } }";
+    document.setScreenSize(600, 800);
+    const auto narrow = document.styles(sized);
+    document.setScreenSize(9000, 12000);
+    require(document.styles(sized) != narrow, "A condition kept the result for the old screen");
+    document.setScreenSize(600, 800);
+    require(document.styles(sized) == narrow, "A condition missed a return to the first screen");
+}
+
 void checkClassSelectorIndex()
 {
     ldomDocument document;
@@ -321,6 +349,7 @@ int main(int argc, char **argv)
         require(model.openResources(resources, sizes, QSize(550, 800), {}, &error),
                 qPrintable(error));
         if (indexed) {
+            checkRepeatedStyleSheets();
             checkClassSelectorIndex();
             checkLegacyFontSize();
             require(model.pages() == pages.size(), "Class index changed the publisher page count");

@@ -610,6 +610,12 @@ protected:
     int _styleIndex;
 
     LVStyleSheet  _ua_stylesheet; // user-agent stylesheet (set by frontend)
+    // Blaze: the text of _ua_stylesheet and all that its parsing depends on.
+    // Empty when the next setStyleSheet() has to parse.
+    lString8 _ua_stylesheet_key;
+public:
+    bool _media_size_checked = false; // set when a media condition reads a size
+protected:
     LVStyleSheet  _stylesheet;    // authors stylesheet, filled with document's stylesheet(s)
 
     LVHashTable<lUInt16, lUInt16> _fontMap; // style index to font index
@@ -1551,6 +1557,7 @@ public:
 
     /// sets user-agent style sheet, clears old content of css if arg replace is true
     void setStyleSheet( const char * css, bool replace );
+    lString8 stylesheetKey( const char * css );
 
 #if BUILD_LITE!=1
     /// apply document's stylesheet to element node

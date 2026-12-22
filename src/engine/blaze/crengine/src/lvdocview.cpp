@@ -500,7 +500,12 @@ lString8 substituteCssMacros(lString8 src, CRPropRef props) {
             }
             s = s2;
         } else {
-            res.append(1, *s);
+            // Blaze: copy all text up to the next macro at once.
+            const char * end = s + 1;
+            while (*end && *end != '$')
+                end++;
+            res.append(s, (lvsize_t)(end - s));
+            s = end - 1;
         }
     }
     return res;
@@ -4713,8 +4718,9 @@ bool LVDocView::LoadDocument(LVStreamRef stream, bool metadataOnly, LVContainerR
 			CRLog::info("EPUB format detected");
 			createEmptyDocument();
             m_doc->setProps( m_doc_props );
-			setRenderProps( 0, 0 ); // to allow apply styles and rend method while loading
+			// Blaze: the format first, or the style sheet is parsed for no format too.
 			setDocFormat( doc_format_epub );
+			setRenderProps( 0, 0 ); // to allow apply styles and rend method while loading
 			if ( m_callback )
                 m_callback->OnLoadFileFormatDetected(doc_format_epub);
             updateDocStyleSheet();

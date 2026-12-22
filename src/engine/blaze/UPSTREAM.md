@@ -350,7 +350,9 @@ Upstream's `TextLangCfg` constructor resolves the hyphenation method, which load
 
 **Summary:** `LVFontFace::id()` hashes the file path and the family name on every call. Blaze calculates the id once, when the registry stores the face.
 
-Font selection compares ids many times while a document opens. A stored face does not change the values that the id depends on. On a Mac, this made opening one chapter of a novel 12% faster (median of five books). With this change, the next three entries and a faster search for printed pages, a Clara BW opened one chapter of a novel in about 640 ms instead of 710 ms.
+Font selection compares ids many times while a document opens. A stored face does not change the values that the id depends on. On a Mac, this made opening one chapter of a novel 12% faster (median of five books).
+
+On a Clara BW, the median time to open a chapter of *The House of the Arrow* fell from 699 ms to 650 ms (three openings per build). The test combined stored face ids, shared font files and HarfBuzz faces, style sheet reuse, a faster NCX page list search, direct text painting and reader controls prepared in parts. The test build also used a 2 MiB glyph cache. Blaze has since returned to 256 KiB. This test did not measure the effect of stored ids alone.
 
 **Code:** `LVFontFace::id` and `LVFontFamily::addFace` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
 

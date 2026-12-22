@@ -180,7 +180,7 @@ GitHub Actions uses repository variables of the same names. The workflow identif
 
 The Kobo target includes the [Kobalt Library](reader/library.md#kobo-and-tolino) model and interface. Shared controls and the Library use the C++ library APIs available in the prepared firmware SDK, including the older Qt5 target headers. Qt 5.2's moc cannot read `namespace a::b`, so a header with `Q_OBJECT` that the Kobo build compiles opens each namespace separately.
 
-Page animations require a working display hook and a recognized hwtcon or mxcfb backend. hwtcon has normal setting text; mxcfb has a compatibility warning. The `-DKOBALT_PAGE_ANIMATIONS=OFF` build option keeps the setting unavailable on either backend. See [reader refresh behavior](reader/display.md) and the focused animation checks in [Display refresh checks](validation/display.md).
+Page animations require a working display hook and a recognized hwtcon, mxcfb or Allwinner disp backend. The setting shows a compatibility warning for mxcfb and disp. The `-DKOBALT_PAGE_ANIMATIONS=OFF` build option keeps the setting unavailable on all backends. See [reader refresh behavior](reader/display.md) and the focused animation checks in [Display refresh checks](validation/display.md).
 
 The Kobo target selects the suspend-inclusive boot clock for reading duration only. Android and desktop keep the Qt elapsed clock. This selection adds no timer or scheduled wakeup.
 

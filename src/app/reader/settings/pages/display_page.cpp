@@ -15,10 +15,11 @@ using ui::listAction;
 void DisplayPage::setAnimationSupport(PageAnimationSupport support)
 {
     const bool available = pageAnimationsAvailable(support);
-    animationOption->setDescription(strings::get(
-            support == PageAnimationSupport::Uncertain ? "settings.animations_uncertain_description"
-                    : available                        ? "settings.animations_description"
-                                                       : "settings.unsupported_description"));
+    animationOption->setDescription(
+            strings::get(!available ? "settings.unsupported_description"
+                                 : support == PageAnimationSupport::Supported
+                                 ? "settings.animations_description"
+                                 : "settings.animations_uncertain_description"));
     animationOption->setEnabled(available);
 }
 

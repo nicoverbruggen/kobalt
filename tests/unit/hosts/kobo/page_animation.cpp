@@ -1,4 +1,5 @@
 #include "hosts/kobo/display/page_animation.h"
+#include "support/reading_density.h"
 #include "check.h"
 #include <QCoreApplication>
 #include <QRegion>
@@ -20,6 +21,118 @@ struct Call
 
 std::vector<Call> calls;
 int failAt = -1;
+
+using DispWords = std::array<uintptr_t, 7>;
+using DispArea = std::array<int32_t, 4>;
+std::vector<DispArea> areas;
+std::vector<uintptr_t> frames;
+DispWords *originalDisp = nullptr;
+int failSend = 0, failWait = 0, ordinary = 0;
+
+int submitDisp(int fd, unsigned long request, void *argument)
+{
+    using kobalt::PageAnimation;
+    require(fd == 9, "Disp changed the display descriptor");
+    const auto *words = static_cast<uintptr_t *>(argument);
+    if (request == PageAnimation::waitDisp) {
+        require(areas.size() == frames.size() + 1 && words[0] == 100 + areas.size(),
+                "Disp did not synchronize the last submitted frame");
+        for (int i = 1; i < 7; ++i)
+            require(!words[i], "Unexpected frame-sync argument");
+        frames.push_back(words[0]);
+        return int(frames.size()) == failWait ? -1 : 0;
+    }
+    require(request == PageAnimation::sendDisp, "Unexpected Disp request");
+    if (argument == originalDisp) {
+        ++ordinary;
+        return 42;
+    }
+    require(areas.size() == frames.size() && words[2] == 0x420 && words[0] != (*originalDisp)[0],
+            "Disp reused the original area, changed mode or missed a wait");
+    for (int i : { 1, 3, 4, 5, 6 })
+        require(words[i] == (*originalDisp)[i], "Disp changed an unrelated argument");
+    DispArea area{};
+    std::memcpy(area.data(), reinterpret_cast<void *>(words[0]), sizeof(area));
+    areas.push_back(area);
+    return int(areas.size()) == failSend ? -1 : 100 + int(areas.size());
+}
+
+void checkDisp()
+{
+    using namespace kobalt;
+    driver = "disp";
+    panelProduct = "europa";
+    enabled = true;
+    nextAnimationIoctl = submitDisp;
+    require(pageAnimationSupport() == PageAnimationSupport::UncertainBothThemes
+                    && pageAnimationPanel() == AnimationPanel::Allwinner
+                    && !strongPageTurnRefreshSupported()
+                    && animationSupport(driver, false, true) == PageAnimationSupport::Unavailable
+                    && animationSupport(driver, true, false) == PageAnimationSupport::Unavailable,
+            "Disp needs its own animation policy and a working hook");
+    const int savedPpi = readingPpi.exchange(227);
+    QRect page(3, 5, 1404, 1872);
+    const DispArea original{ page.left(), page.top(), page.right(), page.bottom() };
+    auto area = original;
+    DispWords update{ uintptr_t(area.data()), 1, 0x80440, 3, 4, 5, 6 };
+    originalDisp = &update;
+    const auto turn = [&](int direction, bool dark) {
+        areas.clear();
+        frames.clear();
+        ordinary = 0;
+        armPageAnimation(direction, page, dark);
+        const auto before = update;
+        const int frame = kobalt_animation_ioctl(9, PageAnimation::sendDisp, update.data());
+        require(update == before, "Disp overwrote the original arguments");
+        return frame;
+    };
+    for (bool dark : { false, true })
+        for (int direction : { 1, -1 }) {
+            update[2] = dark ? 0x494 : 0x80440;
+            require(turn(direction, dark) == 109 && pageAnimationSucceeded() && !ordinary
+                            && frames.size() == 9 && area == original,
+                    "Elipsa lost its final frame, rectangle or band count");
+            int edge = direction > 0 ? page.right() + 1 : page.left();
+            for (const auto &band : areas) {
+                require(band[1] == page.top() && band[3] == page.bottom() && band[0] <= band[2]
+                                && (band[0] - page.left()) % 8 == 0
+                                && (direction > 0 ? band[2] + 1 : band[0]) == edge,
+                        "Elipsa sweep has a gap, overlap or misaligned edge");
+                edge = direction > 0 ? band[0] : band[2] + 1;
+            }
+            require(edge == (direction > 0 ? page.left() : page.right() + 1),
+                    "Elipsa sweep missed the final edge");
+            require(kobalt_animation_ioctl(9, PageAnimation::sendDisp, update.data()) == 42,
+                    "A later update reused an armed sweep");
+        }
+    for (auto mode : { 0x4u, 0x80000004u, 0x80000090u, 0x80441u, 0x494u }) {
+        update[2] = mode;
+        require(turn(1, false) == 42 && areas.empty(), "Disp swept a flash or unknown mode");
+    }
+    update[2] = 0x80440;
+    --area[2];
+    require(turn(1, false) == 42 && areas.empty(), "Disp swept a different rectangle");
+    area = original;
+    page.setSize(QSize(1872, 1404));
+    area = { page.left(), page.top(), page.right(), page.bottom() };
+    require(turn(1, false) == 112 && frames.size() == 12,
+            "Elipsa landscape sweep did not follow the wider page");
+    readingPpi = 300;
+    page.setSize(QSize(1440, 1920));
+    area = { page.left(), page.top(), page.right(), page.bottom() };
+    require(turn(1, false) == 107 && frames.size() == 7,
+            "Sage sweep did not account for its higher panel density");
+    readingPpi = savedPpi;
+    for (bool wait : { false, true }) {
+        failSend = wait ? 0 : 4;
+        failWait = wait ? 4 : 0;
+        require(turn(-1, false) == 42 && ordinary == 1 && areas.size() == 4
+                        && pageAnimationResult() == PageAnimationResult::Fallback,
+                "Disp left an incomplete page after a failed band");
+    }
+    cancelPageAnimation();
+    originalDisp = nullptr;
+}
 
 int submit(int, unsigned long request, void *argument)
 {
@@ -55,6 +168,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     using namespace kobalt;
+    checkDisp();
     for (const auto &backend :
          { QByteArray("hwtcon"), QByteArray("mxc_epdc_fb"), QByteArray("sunxi"), QByteArray() }) {
         driver = backend;
@@ -111,7 +225,7 @@ int main(int argc, char **argv)
     for (const auto *product : { "spaBW", "spaBWTolino", "goldfinch", "io", "cadmus", "unknown" }) {
         require(animationPanel(product, "hwtcon") == AnimationPanel::Mono,
                 "MTK runtime policy depends on model list");
-        require(animationPanel(product, "mxc_epdc_fb") == AnimationPanel::Mono,
+        require(animationPanel(product, "mxc_epdc_fb") == AnimationPanel::Imx,
                 "i.MX mono panel misclassified");
         require(animationPanel(product, "sunxi") == AnimationPanel::None,
                 "Unsupported backend accepted by model name");
@@ -135,7 +249,8 @@ int main(int argc, char **argv)
                     original[i] = uint32_t(100 + i);
                 calls.clear();
                 failAt = -1;
-                animation.arm(direction, rect, dark, false, imx, imx);
+                animation.arm(direction, rect, dark, false,
+                              imx ? AnimationPanel::Imx : AnimationPanel::Color);
                 require(animation.submit(submit, 1,
                                          imx ? PageAnimation::sendImx : PageAnimation::send,
                                          original.data())
@@ -226,7 +341,7 @@ int main(int argc, char **argv)
         PageAnimation animation;
         std::array<uint32_t, 18> update{ 0, 0, 1264, 1680, 6, 0, 456 };
         calls.clear();
-        animation.arm(direction, QRect(0, 0, 1264, 1680), false, false, true, true);
+        animation.arm(direction, QRect(0, 0, 1264, 1680), false, false, AnimationPanel::Imx);
         require(animation.submit(submit, 1, PageAnimation::sendImx, update.data()) == 0
                         && animation.result() == PageAnimationResult::Swept,
                 "Libra 2 sweep failed");
@@ -250,7 +365,8 @@ int main(int argc, char **argv)
                 0, 0, 1072, 1448, imx ? 6u : 4u, imx ? uint32_t(mode) : 1u, 456
             };
             calls.clear();
-            animation.arm(1, QRect(0, 0, 1072, 1448), false, false, true, imx, mode);
+            animation.arm(1, QRect(0, 0, 1072, 1448), false, false,
+                          imx ? AnimationPanel::Imx : AnimationPanel::Mono, mode);
             require(animation.submit(submit, 1, request, update.data()) == 0
                             && animation.result() == PageAnimationResult::Swept,
                     "An eligible text turn did not sweep");
@@ -271,7 +387,7 @@ int main(int argc, char **argv)
         for (unsigned mode : { 0u, 1u }) {
             PageAnimation animation;
             std::array<uint32_t, 18> update{ 0, 0, 1072, 1448, waveform, mode, 123 };
-            animation.arm(1, QRect(0, 0, 1072, 1448), false, false, true, true);
+            animation.arm(1, QRect(0, 0, 1072, 1448), false, false, AnimationPanel::Imx);
             calls.clear();
             animation.submit(submit, 1, PageAnimation::sendImx, update.data());
             const bool reading = mode == 0
@@ -290,7 +406,8 @@ int main(int argc, char **argv)
             std::array<uint32_t, 18> update{
                 0, 0, 1072, 1448, imx ? 6u : 4u, imx ? uint32_t(mode) : 1u, 123
             };
-            animation.arm(1, QRect(0, 0, 1072, 1448), false, false, true, imx, mode);
+            animation.arm(1, QRect(0, 0, 1072, 1448), false, false,
+                          imx ? AnimationPanel::Imx : AnimationPanel::Mono, mode);
             calls.clear();
             failAt = failure;
             require(animation.submit(submit, 1, request, update.data()) < 0,

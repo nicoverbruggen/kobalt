@@ -564,6 +564,11 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
                         strong ? fullReading() : ordinaryPolicy(dark, wide),
                         repairPolicy(dark, wide),
                         [&](const QRegion &parts, quint64 policy) {
+                            // Disp needs an explicit regional reading waveform for the sweep.
+                            // Keep automatic selection for ordinary turns and image updates.
+                            if ((policy & canCollide)
+                                && pageAnimationPanel() == AnimationPanel::Allwinner)
+                                policy = (dark ? glkw16 : glr16) | partialMode | canCollide;
                             FlushFlags selected;
                             // Submit now so the animation hook runs before the sweep is cancelled.
                             for (const auto &part : parts.rects())

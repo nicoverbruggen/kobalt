@@ -4,6 +4,7 @@
 #  include <linux/fb.h>
 #  include <fcntl.h>
 #  include <sys/ioctl.h>
+#  include <sys/stat.h>
 #  include <unistd.h>
 #  include <cstring>
 #endif
@@ -29,7 +30,8 @@ inline bool imxFramebuffer(const QByteArray &driver)
 }
 
 #ifdef __linux__
-// The driver id of /dev/fb0, read once. Empty when the device has none.
+// The original Elipsa exposes a blank fb0 id. Its e-ink updates go to
+// Allwinner's separate display controller, not the framebuffer.
 inline const QByteArray &framebufferDriver()
 {
     static const QByteArray driver = [] {
@@ -37,8 +39,13 @@ inline const QByteArray &framebufferDriver()
         const int fd = ::open("/dev/fb0", O_RDONLY | O_CLOEXEC);
         if (fd >= 0) {
             fb_fix_screeninfo info{};
-            if (::ioctl(fd, FBIOGET_FSCREENINFO, &info) == 0)
+            if (::ioctl(fd, FBIOGET_FSCREENINFO, &info) == 0) {
                 result = QByteArray(info.id, int(strnlen(info.id, sizeof(info.id))));
+                struct stat display{};
+                if (result.isEmpty() && ::stat("/dev/disp", &display) == 0
+                    && S_ISCHR(display.st_mode) && ::access("/sys/class/disp/disp", F_OK) == 0)
+                    result = "disp";
+            }
             ::close(fd);
         }
         return result;

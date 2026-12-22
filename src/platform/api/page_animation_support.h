@@ -1,7 +1,7 @@
 #pragma once
 
 namespace kobalt {
-enum class PageAnimationSupport { Unavailable, Supported, Uncertain };
+enum class PageAnimationSupport { Unavailable, Supported, Uncertain, UncertainBothThemes };
 
 inline bool pageAnimationsAvailable(PageAnimationSupport support)
 {

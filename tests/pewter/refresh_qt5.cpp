@@ -31,10 +31,17 @@ std::vector<quint64> policies;
 int expectImmediate = -1;
 bool available = true;
 bool mtkIoctl = false;
-kobalt::AnimationPanel panel = kobalt::AnimationPanel::Mono;
+kobalt::AnimationPanel panel = kobalt::AnimationPanel::Imx;
 
 int ioctl(int, unsigned long request, void *argument)
 {
+    if (request == kobalt::PageAnimation::sendDisp) {
+        const auto *words = static_cast<uintptr_t *>(argument);
+        const auto *rect = reinterpret_cast<const int32_t *>(words[0]);
+        updates.push_back({ uint32_t(rect[1]), uint32_t(rect[0]), uint32_t(rect[2] - rect[0] + 1),
+                            uint32_t(rect[3] - rect[1] + 1), uint32_t(words[2]) });
+        return int(updates.size());
+    }
     if (request == kobalt::PageAnimation::sendImx || request == kobalt::PageAnimation::send) {
         Update update{};
         std::memcpy(update.data(), argument,
@@ -56,6 +63,15 @@ void flush(QBackingStore *, const QRegion &region, QWindow *, const QPoint &, co
                     "Navigation submission lost its immediate flush flag or changed an unsplit call");
         const auto rect = entry.first;
         require(region.contains(rect), "Native flush policy lies outside submitted damage");
+        if (panel == kobalt::AnimationPanel::Allwinner) {
+            std::array<int32_t, 4> area{ rect.left(), rect.top(), rect.right(), rect.bottom() };
+            const uintptr_t mode = (entry.second & (1U << 10)) ? 0x80440
+                    : (entry.second & (1U << 13))              ? 0x494
+                                                               : 0x4;
+            std::array<uintptr_t, 7> words{ uintptr_t(area.data()), 1, mode };
+            kobalt_animation_ioctl(1, kobalt::PageAnimation::sendDisp, words.data());
+            continue;
+        }
         Update update{ uint32_t(rect.top()),
                        uint32_t(rect.left()),
                        uint32_t(rect.width()),
@@ -81,6 +97,8 @@ void flush(QBackingStore *, const QRegion &region, QWindow *, const QPoint &, co
 namespace kobalt {
 PageAnimationSupport pageAnimationSupport()
 {
+    if (panel == AnimationPanel::Allwinner)
+        return PageAnimationSupport::UncertainBothThemes;
     if (mtkIoctl)
         return PageAnimationSupport::Supported;
     return available ? PageAnimationSupport::Uncertain : PageAnimationSupport::Unavailable;
@@ -435,6 +453,42 @@ int main(int argc, char **argv)
             content.monoRepairs = {};
             setPageRefreshContent(&reader, content);
         }
+
+    // Disp requests a regional text waveform only for an armed page sweep.
+    reader.driver = "disp";
+    panel = AnimationPanel::Allwinner;
+    for (bool legacy : { true, false })
+        for (bool dark : { false, true }) {
+            setReaderRefreshWindow(&reader);
+            ui::WidgetTheme::setDark(&reader, dark);
+            const quint32 automatic = (1U << 4) | (1U << 1);
+            const auto paint = [&] {
+                updates.clear();
+                policies.clear();
+                if (legacy)
+                    flushReader32(&store, damage, reader.windowHandle(), {},
+                                  { { damage, automatic } });
+                else
+                    flushReader(&store, damage, reader.windowHandle(), {},
+                                { { damage, automatic } });
+            };
+            paint();
+            paint();
+            require(updates.size() == 1 && policies.front() == automatic,
+                    "Disp changed an ordinary paint");
+            setRefreshAnimation(&reader, 1);
+            paint();
+            const auto sweep = (dark ? 1U << 13 : 1U << 10) | (1U << 2) | (1U << 23) | 1U;
+            require(policies.size() == 1 && policies.front() == sweep && updates.size() == 10
+                            && updates.front()[4] == 0x420,
+                    "Disp did not sweep a regional reading update");
+            setRefreshAnimation(&reader, -1);
+            requestScreenCleanup(&reader);
+            paint();
+            require(updates.size() == 1 && !(policies.front() & (1U << 23)),
+                    "Disp replaced a scheduled flash");
+        }
+    panel = AnimationPanel::Mono;
 
     struct Navigation final : QWidget, ui::WidgetTraits
     {

@@ -225,8 +225,9 @@ void DesktopTests::pageAnimationDarkMode()
     QFETCH(bool, dark);
     QFETCH(QJsonValue, preference);
     const bool initiallyEnabled = preference.toBool(false);
-    for (auto support : { PageAnimationSupport::Uncertain, PageAnimationSupport::Supported,
-                          PageAnimationSupport::Unavailable }) {
+    for (auto support :
+         { PageAnimationSupport::Uncertain, PageAnimationSupport::UncertainBothThemes,
+           PageAnimationSupport::Supported, PageAnimationSupport::Unavailable }) {
         auto light = std::make_shared<GestureLightState>();
         Fixture fixture(dark, false, false, true, false, false,
                         [support, light](ReaderHostServices &services) {

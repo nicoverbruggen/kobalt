@@ -86,7 +86,8 @@ On MediaTek Kindles, Settings > Display offers Page turn animations when Kobalt 
 - Page animations use NickelDissolve's runtime compatibility policy.
   - Devices with MediaTek's `hwtcon` display driver show “Animations are fully supported on this device in light and dark mode.” These include Clara Colour, Libra Colour, Clara BW and their Tolino counterparts: shine color, vision color and shine.
   - Devices with the i.MX `mxcfb` interface can also enable animations, with a warning: “Animations are only potentially working in light mode on this device. Turn this off if they do not work correctly.” This includes Libra 2 and Clara 2E, but compatibility depends on the hardware revision.
-  - The driver decides availability, not a model allowlist. Unknown drivers and Allwinner/sunxi remain unavailable.
+  - Allwinner devices such as the original Elipsa and Sage use the separate `disp` controller. Kobalt offers the compatibility warning and attempts sweeps in both themes. A blank framebuffer name alone does not enable them.
+  - The driver decides availability. Unknown drivers remain unavailable.
 - Animations follow NickelDissolve's sweep. On i.MX, dark mode suppresses animations without changing the saved preference. Returning to light mode restores the chosen behavior. MediaTek animations remain available in both themes.
 - Text and images below 10% of the reading image can use the sweep. Turns with a large image, colour or coloured highlights skip the sweep at either strength. Colour alone does not trigger this policy on monochrome devices.
 - Both the outgoing and incoming pages are checked. Kobalt keeps the final page pixels throughout the turn and does not flash image regions separately after a sweep. These are Kobalt's conservative thresholds, not a claim about Nickel's internal thresholds.
@@ -98,7 +99,8 @@ On MediaTek Kindles, Settings > Display offers Page turn animations when Kobalt 
   - Kobalt keeps its own firmware and package requirements. Both Qt5 refresh-policy ABIs can submit page animations.
   - On mxcfb, Kobalt recognizes the 72-byte send request and keeps the original GL16, REAGL, REAGLD or GLKW16 reading waveform. Standard accepts partial updates and Strong accepts full updates. Cleaning flashes, automatic and unknown waveforms pass through.
   - On i.MX, Kobalt places any remaining pixels in the rightmost band and waits 30 ms between sends. On MediaTek, it waits for the driver to accept each band.
-  - Both strengths keep Kobo's original marker on the last band. Kobalt asks Nickel to skip marker tracking for text sweeps and returns after submission. The reader can accept input while the panel finishes the turn. Pictures, scheduled flashes and repairs keep their usual synchronization.
+  - On i.MX and MediaTek, both strengths keep Kobo's original marker on the last band. Kobalt asks Nickel to skip marker tracking for text sweeps and returns after submission. The reader can accept input while the panel finishes the turn. Pictures, scheduled flashes and repairs keep their usual synchronization.
+  - On Allwinner, Kobalt uses NickelDissolve's target of 0.687 inches per GL16 band, with a maximum of 12 bands. Kobalt uses the page width and panel density. This gives the original Elipsa 9 bands in portrait and 12 in landscape. Each band waits for its own frame ID with no added delay. Unknown modes and other rectangles pass through unchanged. Page turn refresh strength is unavailable on this controller.
 
 - Kobalt installs its animation hook when its reader first opens, after startup mods have loaded.
   - It preserves the existing display hook so older NickelDissolve installations keep controlling the built-in reader's animations. The two animation settings are independent. An `animation-hook` event records whether installation succeeded; if it fails, Kobalt leaves its animation setting unavailable.

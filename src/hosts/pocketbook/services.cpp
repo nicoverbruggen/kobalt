@@ -1,5 +1,6 @@
 #include "network.h"
 #include "services.h"
+#include "page_keys.h"
 #include "frame_handoff.h"
 #include "tap_trace.h"
 #include "platform/api/display_refresh.h"
@@ -39,8 +40,6 @@ public:
 } // namespace
 
 namespace {
-enum class PageKeys { Unknown, None, Side, Bottom };
-
 PageKeys pageKeys()
 {
     static const auto layout = [] {
@@ -66,7 +65,7 @@ PageKeys pageKeys()
 
 int physicalPageKey(int direction)
 {
-    return (direction > 0) == (pageKeys() == PageKeys::Side) ? Qt::Key_F23 : Qt::Key_F24;
+    return physicalPageKey(pageKeys(), direction);
 }
 
 QString userDictionaries(const QString &profile)
@@ -165,17 +164,7 @@ ReaderHostServices services(const QString &profile)
         return angle == 180 || (pageKeys() == PageKeys::Side ? angle == 270 : angle == 90);
     };
     host.hardware.pageButtonDirection = [](QKeyEvent *key) {
-        switch (key->key()) {
-        case Qt::Key_PageDown:
-            return 1;
-        case Qt::Key_PageUp:
-            return -1;
-        case Qt::Key_F23:
-        case Qt::Key_F24:
-            return key->key() == physicalPageKey(1) ? 1 : -1;
-        default:
-            return 0;
-        }
+        return readerPageDirection(pageKeys(), key->key());
     };
     host.display.fontFamilies = [] { return QStringList{}; };
     host.display.uiFont = [] { return ui::interfaceFont(); };

@@ -187,6 +187,7 @@ private slots:
     void readingTimeStatus();
     void cursorArrowsReachReaderEditors();
     void remoteKeyActivityRequiresActiveReading();
+    void pocketBookPageButtons();
     void finishChoiceSurvivesSleepAndRequiresActiveReader_data();
     void finishChoiceSurvivesSleepAndRequiresActiveReader();
     void finishPromptPersistence();

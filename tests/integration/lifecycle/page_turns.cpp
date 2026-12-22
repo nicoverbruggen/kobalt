@@ -1,3 +1,4 @@
+#include "hosts/pocketbook/page_keys.h"
 #include "app/reader/navigation/bottom_navigation.h"
 #include "app/reader/navigation/menu_progress_strip.h"
 #include "app/reader/navigation/zen_stats_panel.h"
@@ -1077,4 +1078,49 @@ void ReaderLifecycleTests::closeGuardUsesTapTime()
     QTest::lastMouseTimestamp = secondCloseTime;
     QVERIFY(click(canvas, open));
     QTRY_VERIFY(settingsVisible());
+}
+
+void ReaderLifecycleTests::pocketBookPageButtons()
+{
+    using namespace kobalt::pocketbook;
+
+    struct Window : QWidget
+    {
+        ReaderWindow *reader = nullptr;
+
+        void keyPressEvent(QKeyEvent *event) override
+        {
+            const int direction = event->key() == Qt::Key_PageDown ? 1 : -1;
+            reader->physicalPageButton(physicalPageKey(PageKeys::Side, direction), direction);
+        }
+    } window;
+
+    const auto paths = testPaths();
+    const QJsonObject actions{ { "page_upper", "previous" }, { "page_lower", "next" } };
+    QVERIFY(storage::writeJson(paths.preferences(), { { pageButtons::preferenceKey, actions } }));
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    host.configureServices = [&](ReaderHostServices &services) {
+        services.display.parent = &window;
+        services.hardware.pageButtons = [] { return true; };
+        services.hardware.buttonControls = [] { return pageButtons::paging(); };
+        services.hardware.pageButtonDirection = [](QKeyEvent *key) {
+            return readerPageDirection(PageKeys::Side, key->key());
+        };
+    };
+    host.open(fixture(), nativeSize);
+    QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
+    window.reader = host.window();
+    window.resize(nativeSize);
+    window.show();
+    QTRY_VERIFY(window.reader->isVisible() && !host.session()->busy());
+    const auto position = [&] { return host.session()->state().value("position").toString(); };
+    const auto start = position();
+    // With swapped actions the lower button advances and the upper button returns.
+    test::skipPageTurnWindow();
+    QTest::keyClick(&window, Qt::Key_PageUp);
+    QTRY_VERIFY(!host.session()->busy() && position() != start);
+    test::skipPageTurnWindow();
+    QTest::keyClick(&window, Qt::Key_PageDown);
+    QTRY_VERIFY(!host.session()->busy() && position() == start);
 }

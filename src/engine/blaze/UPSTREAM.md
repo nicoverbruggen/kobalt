@@ -382,16 +382,6 @@ On a Mac, this made opening one chapter of a novel 6% faster (median of five boo
 
 **Upstream:** we did not compare this entry with upstream.
 
-### A larger glyph cache for Japanese and Chinese
-
-**Summary:** the glyph cache is 2 MiB instead of 256 KiB.
-
-A few Japanese or Chinese pages use more different characters than the small cache can hold, so the same glyphs were drawn again on each page. On a Mac, drawing pages took 17% less time for a Japanese book and 30% less for a Chinese one. English novels did not change. The cache can use up to 1.75 MiB more memory.
-
-**Code:** `GLYPH_CACHE_SIZE` in [crsetup.h.cmake](crengine/include/crsetup.h.cmake).
-
-**Upstream:** we did not compare this entry with upstream.
-
 ### Reuse an open font when building the font catalog
 
 **Summary:** a host that discovers fonts with FreeType can use the same open face to collect the engine's registration metadata.

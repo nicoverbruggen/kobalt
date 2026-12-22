@@ -287,6 +287,8 @@ public:
     // Only a single, full-width page can draw directly in Qt's format.
     // Other surfaces include clipped columns and previews used by the engine.
     bool tryTextPage = false;
+    mutable bool untouched = false;
+    lUInt32 clearedTo = 0;
 
     bool textPageReady() const { return opaqueGray; }
 
@@ -300,6 +302,16 @@ public:
         } else {
             LVColorDrawBuf::Clear(color);
         }
+        clearedTo = color;
+        untouched = true;
+    }
+
+    // Painting the paper color on an untouched page changes nothing.
+    void FillRect(int x0, int y0, int x1, int y1, lUInt32 color) override
+    {
+        if (untouched && color == clearedTo)
+            return;
+        LVColorDrawBuf::FillRect(x0, y0, x1, y1, color);
     }
 
     // Every other drawing operation gets its pixels through GetScanLine.
@@ -307,6 +319,7 @@ public:
     // row. Image blending treats Qt's opaque alpha as transparent.
     lUInt8 *GetScanLine(int y) const override
     {
+        untouched = false;
         if (opaqueGray) {
             opaqueGray = false;
             const quint32 mask = dark ? 0xffffffffU : 0xff000000U;
@@ -364,6 +377,7 @@ public:
         // Let CREngine handle clipping and its partial glyph policy.
         if (opaqueGray && ink == 0 && width > 0 && height > 0 && x >= clip.left && y >= clip.top
             && qint64(x) + width <= clip.right && qint64(y) + height <= clip.bottom) {
+            untouched = false;
             for (int row = 0; row < height; ++row) {
                 auto *pixels = reinterpret_cast<QRgb *>(_data + size_t(y + row) * _rowsize);
                 pagePixels::drawBlack(pixels + x, bitmap + size_t(row) * width, width, dark);

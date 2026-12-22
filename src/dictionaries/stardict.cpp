@@ -395,9 +395,16 @@ bool StarDict::open(const QString &directory, const QString &id, QString *error)
             || !next->syn.open(QIODevice::ReadOnly))
             return fail(error, strings::get("dictionaries.installed_inflection_index_is_damaged"));
     }
-    QFile credits(QDir(directory).filePath("ATTRIBUTION"));
-    if (credits.open(QIODevice::ReadOnly))
-        next->source = sourceSummary(QString::fromUtf8(credits.read(65536))).toHtmlEscaped();
+    // Two 1 MiB notices can expand to six bytes per character when JSON escapes them.
+    const auto notices = storage::readJsonFile(QDir(directory).filePath("notices.json"),
+                                               12 * 1024 * 1024 + 1024);
+    auto attribution = notices.object.value("attribution").toString().left(65536);
+    if (notices.status == storage::ReadStatus::Missing) {
+        QFile credits(QDir(directory).filePath("ATTRIBUTION"));
+        if (credits.open(QIODevice::ReadOnly))
+            attribution = QString::fromUtf8(credits.read(65536));
+    }
+    next->source = sourceSummary(attribution).toHtmlEscaped();
     data = std::move(next);
     return true;
 }

@@ -634,14 +634,30 @@ bool installVerified(const QString &directory, const DownloadDictionary &entry, 
     QTemporaryDir stage(folder(directory, ".install-XXXXXX"));
     if (!stage.isValid())
         return fail(error, strings::get("dictionaries.cannot_create_dictionary_storage"));
-    const auto files = QStringList{ entry.id + ".ifo", entry.id + ".idx", entry.id + ".dict.dz",
-                                    entry.id + ".syn", "LICENSE",         "ATTRIBUTION",
-                                    "README.txt" };
     ZipResourceIndex index;
+    // Firmware can index loose text files as books. Keep the notices in metadata.
+    QJsonObject notices;
+    for (const auto &name : QStringList{ "LICENSE", "ATTRIBUTION" }) {
+        ZipResource resource;
+        if (!resource.open(archive, entry.id + "/" + name, index, 1024 * 1024))
+            return fail(error,
+                        strings::get("dictionaries.dictionary_archive_is_missing_required_files"));
+        QByteArray text;
+        while (resource.valid() && !resource.finished()) {
+            if (cancelled && cancelled())
+                return fail(error, strings::get("dictionaries.installation_cancelled"));
+            text += resource.next();
+        }
+        if (!resource.valid())
+            return fail(error, strings::get("dictionaries.dictionary_archive_is_damaged"));
+        notices.insert(name.toLower(), QString::fromUtf8(text));
+    }
+    if (!storage::writeJson(folder(stage.path(), "notices.json"), notices))
+        return fail(error, strings::get("dictionaries.cannot_save_dictionary_metadata"));
+    const auto files = QStringList{ entry.id + ".ifo", entry.id + ".idx", entry.id + ".dict.dz",
+                                    entry.id + ".syn" };
     const auto open = [&](ZipResource &resource, const QString &name) {
-        const qint64 limit = name.endsWith(".ifo")           ? 65536
-                : name.contains('.') && name != "README.txt" ? 256LL * 1024 * 1024
-                                                             : 1024 * 1024;
+        const qint64 limit = name.endsWith(".ifo") ? 65536 : 256LL * 1024 * 1024;
         return resource.open(archive, entry.id + "/" + name, index, limit);
     };
     // Count only the members we install. Both passes share the ZIP directory.
@@ -650,7 +666,7 @@ bool installVerified(const QString &directory, const DownloadDictionary &entry, 
     for (const auto &name : files) {
         ZipResource resource;
         if (!open(resource, name)) {
-            if (name.endsWith(".syn") || name == "README.txt")
+            if (name.endsWith(".syn"))
                 continue;
             return fail(error,
                         strings::get("dictionaries.dictionary_archive_is_missing_required_files"));

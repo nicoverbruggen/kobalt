@@ -9,6 +9,8 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QThread>
 #include <atomic>
 #include <cstring>
@@ -691,7 +693,9 @@ int main(int argc, char **argv)
     files["en-en.idx"] = idx;
     files["en-en.syn"] = syn;
     files["en-en.dict.dz"] = dictzip(first + second);
-    files["LICENSE"] = "Fixture license";
+    files["README.txt"] = "Installation instructions";
+    files["notes.txt"] = "Extra notes";
+    files["LICENSE"] = QByteArray(20000, 'L');
     files["ATTRIBUTION"] =
             "This dictionary is distributed under CC-BY-SA-4.0.\nhttps://license.example\n\n"
             "It is built from the following sources:\n\n"
@@ -746,10 +750,17 @@ int main(int argc, char **argv)
             "Lookup source summary must name projects once and omit license and import details");
     require(dictionary.lookup("absent").source == dictionary.lookup("cat").source,
             "Missing definitions retain their dictionary source summary");
-    QFile attribution(root + "/en-en/ATTRIBUTION");
-    require(attribution.open(QIODevice::ReadOnly) && attribution.readAll() == files["ATTRIBUTION"],
-            "Compact source display must preserve the full attribution file");
-    attribution.close();
+    const QDir installed(root + "/en-en");
+    for (const auto *name : { "README.txt", "notes.txt", "LICENSE", "ATTRIBUTION" })
+        require(!installed.exists(name), "Dictionary notices must not appear as documents");
+    QFile notices(installed.filePath("notices.json"));
+    require(notices.open(QIODevice::ReadOnly), "Open dictionary notices");
+    const auto metadata = QJsonDocument::fromJson(notices.readAll()).object();
+    notices.close();
+    require(metadata.value("license").toString().toUtf8() == files["LICENSE"]
+                    && metadata.value("attribution").toString().toUtf8() == files["ATTRIBUTION"],
+            "Preserve the complete license and attribution in dictionary metadata");
+    require(notices.remove(), "Simulate an older installation with separate credits");
     save(root + "/en-en/ATTRIBUTION",
          "It is built from the following sources:\n  * custom: A <credit> & partner\n");
     StarDict escaped;

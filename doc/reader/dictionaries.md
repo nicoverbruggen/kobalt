@@ -38,7 +38,7 @@
   - The footer shows space used and available. The catalogue contains the dictionaries from DanielGregorini's [koreader-dicts](https://github.com/DanielGregorini/koreader-dicts) release v1.2.0. Downloading requires an internet connection.
 
 - Downloads run in the background and can be cancelled.
-  - Kobalt checks the release's SHA-256 digest before installing. Failed or cancelled installs do not become available for lookup. Licenses and attribution stay with the downloaded files on user storage.
+  - Kobalt checks the release's SHA-256 digest before installing. Failed or cancelled installs do not become available for lookup. Kobalt extracts only StarDict data files. It stores the full license and attribution in `notices.json` to keep text documents out of the device library. Older installations can still use a separate `ATTRIBUTION` file.
   - Lookup shows the source project names from the archive metadata in one line below the definition. The line shortens with an ellipsis if it does not fit.
 
 - Definitions can open in an anchored card on e-readers six inches and larger. Cards use the available width on readers under eight inches when they fit above or below the selection. Phones and smaller devices use the full-width panel. Use Expand panel or Collapse panel to switch sizes where both are available. Kobalt remembers the last size for both dictionary lookups and footnotes. Use the page arrows to read a longer entry. Both sizes offer editing, dictionary choices, search and My Words.

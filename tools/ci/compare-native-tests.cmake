@@ -31,7 +31,8 @@ foreach(host IN ITEMS mac linux)
 endforeach()
 
 list(REMOVE_DUPLICATES names)
-set(linux_only platform.screensaver-loader platform.pocketbook-instance-lock)
+set(linux_only platform.screensaver-loader platform.pocketbook-instance-lock
+    lifecycle.usbStorageLifetime)
 foreach(name IN LISTS linux_only)
     if(NOT DEFINED linux_${name} OR DEFINED mac_${name})
         message(FATAL_ERROR "Expected the Linux-only test ${name}")

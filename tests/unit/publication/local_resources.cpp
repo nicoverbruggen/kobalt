@@ -11,7 +11,9 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 
+#include <sys/stat.h>
 #include <thread>
+#include <unistd.h>
 
 using namespace kobalt;
 
@@ -122,6 +124,26 @@ int main(int argc, char **argv)
                     && stream.finished() && stream.valid(),
             "first resource reread the archive trailer");
     auto rejected = std::make_shared<std::atomic_bool>(false);
+    // Linux FAT can assign a new inode after the last descriptor closes.
+    write();
+    {
+        auto source = epub->open(request, nullptr, nullptr);
+        require(bool(source), "open publication for descriptor check");
+        auto cache = source->resources(std::make_shared<SourceLease>())(sizes(), {}, rejected);
+        source.reset();
+        struct stat book{}, current{};
+        require(::stat(QFile::encodeName(path).constData(), &book) == 0, "stat inspected book");
+        const auto limit = ::sysconf(_SC_OPEN_MAX);
+        int fd = 0;
+        for (; fd < limit; ++fd) {
+            if (::fstat(fd, &current) == 0 && current.st_dev == book.st_dev
+                && current.st_ino == book.st_ino)
+                break;
+        }
+        require(fd < limit, "resource cache lost the inspected inode between reads");
+        cache.reset();
+        require(::fstat(fd, &current) == -1, "closed publication retained its descriptor");
+    }
     for (bool compressed : { false, true }) {
         write(compressed);
         BookInspection inspection;

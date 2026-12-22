@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <array>
+#include <fcntl.h>
+#include <unistd.h>
 #include <vector>
 
 #include <zlib.h>
@@ -40,6 +42,13 @@ struct ZipResourceIndex::Data
     zip::FileIdentity file{};
     bool hasIdentity = false;
     bool inspected = false;
+    int inodePin = -1;
+
+    ~Data()
+    {
+        if (inodePin >= 0)
+            ::close(inodePin);
+    }
 };
 
 bool ZipResourceIndex::matches(QIODevice &source) const
@@ -98,6 +107,13 @@ bool ZipResourceIndex::assign(QIODevice &source, const zip::Directory &contents,
         return memberName(directory, a) < memberName(directory, b);
     });
     auto parsed = std::make_shared<Data>();
+    if (inspected && contents.hasIdentity) {
+        // Linux FAT can assign a new inode after the last close. Keep the
+        // inspected file alive, but still reopen and check the path on reads.
+        parsed->inodePin = ::fcntl(static_cast<QFile &>(source).handle(), F_DUPFD_CLOEXEC, 3);
+        if (parsed->inodePin < 0)
+            return false;
+    }
     parsed->offsets = std::move(offsets);
     parsed->directory = directory;
     parsed->directoryOffset = contents.offset;

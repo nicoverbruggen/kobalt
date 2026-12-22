@@ -12,8 +12,8 @@ namespace zip {
 struct Directory;
 }
 
-// One archive directory, bounded to 4 MiB and 4096 entries. It retains no
-// resource bytes or open files and is released with its publication owner.
+// One archive directory, bounded to 4 MiB and 4096 entries. Copies share
+// the directory and, for inspected files, one descriptor that pins the inode.
 class ZipResourceIndex
 {
 public:

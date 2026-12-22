@@ -38,8 +38,8 @@ ResourceFactory localResourceFactory(QString path, std::shared_ptr<SourceLease> 
 
 namespace native {
 // Inspect the unencrypted archive before accepting the opening. The endpoint
-// owns no socket or open file. An inspection from this opening is reused only
-// for the same file. An empty inspection receives the checked directory.
+// shares the index's file descriptor and uses no socket. Reuse an inspection
+// only for the same file. An empty inspection receives the checked directory.
 std::unique_ptr<PublicationEndpoint> openLocalPublication(const QString &path,
                                                           QString *error = nullptr,
                                                           BookInspection *inspection = nullptr);

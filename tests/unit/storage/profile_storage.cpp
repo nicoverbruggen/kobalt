@@ -95,9 +95,17 @@ void documentCacheMigration()
 }
 
 // A read during a save must find the old or the new file, never a missing one.
-void readWhileSaving(const QString &directory)
+void readWhileSaving()
 {
-    const auto path = directory + "/saved.json";
+#ifdef Q_OS_LINUX
+    // The build folder can be a Mac folder that a container shares. A file there
+    // can be missing for a moment while another thread replaces it.
+    QTemporaryDir directory("/dev/shm/kobalt-XXXXXX");
+#else
+    QTemporaryDir directory;
+#endif
+    require(directory.isValid(), "Create the folder for repeated saves");
+    const auto path = directory.filePath("saved.json");
     require(storage::writeJson(path, { { "schema", 1 } }), "Write the first file");
     std::atomic<bool> stop{ false };
     std::atomic<bool> saved{ true };
@@ -298,7 +306,7 @@ int main(int argc, char **argv)
                 "First database use after USB disconnect failed");
         storage::closeProfile();
     }
-    readWhileSaving(root.path());
+    readWhileSaving();
     profileBookSwitch();
     profileIntegrityChecks(root.path());
     {

@@ -72,11 +72,7 @@ public:
     void resume();
 
     // Android WorkManager owns progress while the reader still owns the book.
-    void syncPausedAnnotations()
-    {
-        if (client_.syncAnnotations() && annotations && !busy() && !finalPending())
-            finishWithAnnotations(ProgressResult::Deferred);
-    }
+    void syncPausedAnnotations();
 
     bool pendingProgress() const { return progress_.pending(); }
 

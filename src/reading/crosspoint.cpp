@@ -23,7 +23,7 @@ class Exchange final : public QObject
 {
 public:
     Exchange(QObject *owner, kosync::Client &account, ReaderSession &reader,
-             HighlightSession &marks, BookmarkSession &pins, std::function<void(QString)> callback)
+             HighlightSession &marks, BookmarkSession &pins, Done callback)
         : QObject(owner),
           client(&account),
           session(&reader),
@@ -60,7 +60,7 @@ private:
     QPointer<ReaderSession> session;
     QPointer<HighlightSession> highlights;
     QPointer<BookmarkSession> bookmarks;
-    std::function<void(QString)> done;
+    Done done;
     kosync::detail::Transport channel;
 
     QByteArray document;
@@ -73,11 +73,11 @@ private:
     ClippingPlan plan;
     int checked = 0, patched = 0, sent = 0, sentBookmarks = 0;
 
-    void finish(const QString &error)
+    void finish(const QString &error, bool committed = false)
     {
         auto callback = std::move(done);
         if (callback)
-            callback(error);
+            callback(error, committed);
     }
 
     bool current() const
@@ -161,23 +161,15 @@ private:
                         return false;
                     *result = planClippings(path, digest, local, items, *state);
                     planBookmarks(*result, marks, pins, percent);
-                    // Remember newly exported local IDs before the first PUT. A
-                    // disconnect after the server commits must not turn a later
-                    // local deletion into a fresh import on the next pull.
-                    QJsonObject pending;
-                    const auto remember = [&](const QJsonArray &batch, const QString &prefix) {
-                        for (const auto &value : batch) {
-                            const auto item = value.toObject();
-                            const auto key = prefix + item["id"].toString();
-                            if (!item["deleted"].toInt() && !state->contains(key))
-                                pending.insert(key, result->state.value(key));
-                        }
-                    };
-                    remember(result->uploads, "h");
-                    remember(result->bookmarkUploads, "b");
-                    return pending.isEmpty()
-                            || AnnotationDatabase::exchangeState(store->syncBook(), scope, &pending,
-                                                                 true);
+                    // Keep the sent values before the network can lose an acknowledgement.
+                    auto &pending = result->pending;
+                    if (!pending.isEmpty()
+                        && !AnnotationDatabase::exchangeState(store->syncBook(), scope, &pending,
+                                                              true))
+                        return false;
+                    for (auto it = pending.constBegin(); it != pending.constEnd(); ++it)
+                        state->insert(it.key(), it.value());
+                    return true;
                 },
                 [guard = QPointer<Exchange>(this), result, state](bool ok) {
                     qt::invoke(
@@ -348,7 +340,8 @@ private:
                                         !ok ? get("kosync.storage_error")
                                                 : guard->plan.skipped
                                                 ? get("crosspoint.result").arg(guard->plan.skipped)
-                                                : QString());
+                                                : QString(),
+                                        ok);
                             },
                             Qt::QueuedConnection);
                 });
@@ -357,7 +350,7 @@ private:
 } // namespace
 
 void synchronize(QObject *owner, kosync::Client &client, ReaderSession &reader,
-                 HighlightSession &marks, BookmarkSession &pins, std::function<void(QString)> done)
+                 HighlightSession &marks, BookmarkSession &pins, Done done)
 {
     (new Exchange(owner, client, reader, marks, pins, std::move(done)))->prepare();
 }

@@ -153,7 +153,7 @@ public final class KosyncWork extends Worker {
                 return Result.success();
             }
             // Account edits, foreground resume and cancellation invalidate the
-            // snapshot. Foreground HTTP cannot run until this exchange ends.
+            // snapshot. Foreground progress requests report busy until this exchange ends.
             if (!current() || !accountMatches(job, new JSONObject(new String(
                     read(new FileInputStream(accountFile)), StandardCharsets.UTF_8))))
                 return Result.success();

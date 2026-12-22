@@ -483,6 +483,8 @@ void Reader::startDeviceObservers()
         observeReading();
         if (services.lifecycle.suspended())
             book->checkpointReadingHistory();
+        else if (services.integrations.deferKosync)
+            progressSync->returnFromPause();
     });
 }
 

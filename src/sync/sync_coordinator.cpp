@@ -464,6 +464,22 @@ void SyncCoordinator::upload(const QByteArray &document, const Metadata &metadat
         notify(EventKind::Status, strings::get("kosync.syncing"));
 }
 
+void SyncCoordinator::syncPausedAnnotations()
+{
+    if (!client_.syncAnnotations() || !annotations || finalPending())
+        return;
+    if (annotationRun_) {
+        // Replace only the annotation request. Cancelling progress would also
+        // invalidate the open position dialog's comparison callback.
+        ++epoch_;
+        stopAnnotations();
+        deadline_.stop();
+    }
+    if (!busy())
+        finishWithAnnotations(pendingProgress() ? ProgressResult::PendingChoice
+                                                : ProgressResult::Deferred);
+}
+
 void SyncCoordinator::stopAnnotations()
 {
     if (!annotationRun_)
@@ -495,8 +511,10 @@ void SyncCoordinator::finishWithAnnotations(ProgressResult progress)
                  progress](const QString &error) {
                     if (!guard || epoch != guard->epoch_)
                         return;
-                    // Android only queued progress. Report annotation failures alone.
-                    if (progress == ProgressResult::Deferred)
+                    // The reader can resolve the choice during an Android retry.
+                    // Neither a resolved choice nor deferred progress confirms an upload.
+                    if (progress == ProgressResult::Deferred
+                        || (progress == ProgressResult::PendingChoice && !guard->pendingProgress()))
                         return guard->complete(error);
                     if (progress == ProgressResult::PendingChoice) {
                         auto message = strings::get("kosync.pending");

@@ -34,7 +34,7 @@
 
 ## CrossPoint Sync
 
-The format-1 profile records named `crosspoint:<book>:<scope>:<kind><id>` track paired highlights and bookmarks. The scope hashes the server, username and document ID. A highlight record stores hashes of both ranges and the note, plus the color. A bookmark record stores its position and a hash of the name. A deletion keeps the remote ID and deletion flag. These records contain no account secrets. Kobalt imports clipping IDs with a `cp:` prefix and sends local UUIDs without hyphens.
+The format-1 profile records named `crosspoint:<book>:<scope>:<kind><id>` track paired highlights and bookmarks. The scope hashes the server, username and document ID. A highlight record stores hashes of both ranges and the note, plus the color. A bookmark record stores its position and a hash of the name. Before each upload, Kobalt records the values it is sending. For edits it keeps the last pull alongside pending range hashes (`pendingLocal` and `pendingRemote`), note or name hashes (`pendingNote` or `pendingName`), and color (`pendingColor`). If the reply is lost, the next pull can recognize either outcome without overwriting a later local edit. A deletion keeps the remote ID and deletion flag. These records contain no account secrets. Kobalt imports clipping IDs with a `cp:` prefix and sends local UUIDs without hyphens.
 
 The confirmation counts underlines in file-backed EPUB and KEPUB lists. Conversion rechecks the count and updates styles, row sizes, list sizes and revisions in one transaction.
 

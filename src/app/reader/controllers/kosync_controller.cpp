@@ -96,12 +96,35 @@ void KosyncController::queueSyncTime()
         client->queueSyncTime();
 }
 
+void KosyncController::returnFromPause()
+{
+    pauseHandled = false;
+    showChoice();
+    if (!std::exchange(retryOnReturn, false) || !automaticAccount() || !coordinator->annotations
+        || !callbacks.lifecycle().active() || book.deviceTransition())
+        return;
+    // Qt may have suspended an in-flight reply. Pull again before sending
+    // pending edits, even when the reading position has not changed.
+    coordinator->syncPausedAnnotations();
+}
+
 void KosyncController::deferOnPause(const std::function<void(const QJsonObject &)> &defer)
 {
+    // Android can report inactive, hidden and suspended for the same pause.
+    if (pauseHandled)
+        return;
     if (!book.usesNativeCloudSync() && automatic() && client->signedIn() && !book.pendingProgress()
         && !book.deviceTransition() && !session->busy() && !session->temporaryTypography()
-        && !coordinator->pendingProgress() && session->pages() > 0) {
-        cancel();
+        && session->pages() > 0) {
+        const bool pending = coordinator->pendingProgress();
+        if (pending && !coordinator->annotations)
+            return;
+        if (!pending)
+            cancel();
+        pauseHandled = true;
+        retryOnReturn = bool(coordinator->annotations);
+        if (pending)
+            return coordinator->syncPausedAnnotations();
         auto job = client->deferredAccount();
         job["document"] = QString::fromLatin1(document());
         job["progress"] = kosync::uploadPosition(session->state().value("position").toString());
@@ -443,8 +466,9 @@ void KosyncController::configureAnnotations()
     if (enabled)
         coordinator->annotations = [this](QObject *owner, kosync::Client::Done done) {
             crosspoint::synchronize(owner, *client, *session, *marks, *pins,
-                                    [this, done](QString error) {
-                                        if (error.isEmpty()) {
+                                    [this, done](QString error, bool committed) {
+                                        if (committed) {
+                                            retryOnReturn = false;
                                             annotationRetry.stop();
                                             syncedMarks = marks->generation();
                                             syncedPins = pins->editGeneration();

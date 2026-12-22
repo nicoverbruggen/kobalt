@@ -237,12 +237,10 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
     QHash<int, QList<int>> outgoing;
     QHash<int, QList<QJsonObject>> incoming;
     QHash<QString, QString> original;
-    QSet<QString> newIds;
+    QHash<QString, QJsonObject> rangeEdits;
     for (auto h : local) {
         const auto id = wireId(h.id), key = "h" + id;
         const auto match = existing.take(id);
-        if (match.isEmpty())
-            newIds.insert(id);
         const auto old = state.value(key).toObject();
         if (match["deleted"].toInt() || old["deleted"].toInt()) {
             plan.changed = true;
@@ -266,8 +264,11 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
         if (!match.isEmpty()) {
             const auto serverColor = highlightDisplayColor(match["color"].toString());
             const auto serverNote = match["note"].toString();
+            const auto remoteRange = wireRange(match);
+            const bool echoed = old["pendingRemote"].toString() == remoteRange;
+            const auto priorRange = old[echoed ? "pendingLocal" : "local"].toString();
             const bool moved = old.isEmpty() ? match["text"].toString() != h.text
-                                             : old["remote"].toString() != wireRange(match);
+                                             : !echoed && old["remote"].toString() != remoteRange;
             if (moved) {
                 const int spine = match["spine"].toInt(-1);
                 if (names.value(spine).isEmpty())
@@ -276,8 +277,17 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
                     incoming[spine].append(match);
                 continue;
             }
+            // The PATCH and PUT are independent. Compare each field against
+            // both the last pull and the value sent before a lost reply.
+            auto pending = qt::object({ { "local", priorRange },
+                                        { "remote", remoteRange },
+                                        { "note", hash(serverNote) },
+                                        { "color", serverColor } });
             if (serverNote != h.note) {
-                if (old["note"].toString() == hash(serverNote)) {
+                const auto received = hash(serverNote);
+                if (old["note"].toString() == received
+                    || old["pendingNote"].toString() == received) {
+                    pending["pendingNote"] = hash(h.note);
                     plan.patches.append(
                             qt::object({ { "id", id },
                                          { "revision", match["revision"] },
@@ -285,18 +295,37 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
                                            h.note.isEmpty() ? QJsonValue(QJsonValue::Null)
                                                             : QJsonValue(h.note) } }));
                 } else {
+                    // An incoming edit is not confirmed until the local save.
+                    pending["note"] = old["note"];
                     h.note = serverNote;
                     plan.changed = true;
                 }
             }
-            const bool recolor = serverColor != h.color && old["color"].toString() == serverColor;
+            const bool recolor = serverColor != h.color
+                    && (old["color"].toString() == serverColor
+                        || old["pendingColor"].toString() == serverColor);
             if (!recolor && serverColor != h.color) {
+                pending["color"] = old["color"];
                 h.color = serverColor;
                 plan.changed = true;
             }
             plan.local[i] = h;
-            if (old.isEmpty() || old["local"].toString() == localRange(h)) {
+            const bool sameRange = old.isEmpty() || priorRange == localRange(h);
+            if (pending.contains("pendingNote"))
+                plan.pending[key] = pending;
+            if (recolor)
+                pending["pendingColor"] = h.color;
+            if (!sameRange) {
+                // Even if the range cannot be sent, a note PATCH and incoming
+                // fields can still commit. Keep the last paired range in that case.
+                plan.state[key] = qt::object({ { "local", priorRange },
+                                               { "remote", remoteRange },
+                                               { "note", hash(h.note) },
+                                               { "color", serverColor } });
+                rangeEdits.insert(id, pending);
+            } else {
                 if (recolor) {
+                    plan.pending[key] = pending;
                     auto update = match;
                     update.remove("note");
                     update["color"] = h.color;
@@ -342,14 +371,25 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
                                      { "chapter", h.chapter.left(64) },
                                      { "created_at", double(h.created.toMSecsSinceEpoch() / 1000) },
                                      { "color", h.color } });
-            if (newIds.contains(id))
+            auto pending = rangeEdits.take(id);
+            if (pending.isEmpty())
                 item["note"] = h.note;
             if (chapter.locate(plan.local[i], -1, -1, false, &item) < 0) {
                 ++plan.skipped;
                 continue;
             }
             plan.uploads.append(item);
-            plan.state["h" + id] = baseline(h, item);
+            const auto key = "h" + id;
+            const auto sent = baseline(h, item);
+            if (pending.isEmpty()) {
+                // A previous attempt may not have reached the server.
+                plan.pending[key] = sent;
+            } else {
+                pending["pendingRemote"] = sent.value("remote");
+                pending["pendingLocal"] = sent.value("local");
+                plan.pending[key] = pending;
+            }
+            plan.state[key] = sent;
         }
         for (auto item : incoming.value(spine)) {
             Highlight h;
@@ -421,7 +461,10 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
             continue;
         }
         const auto name = row["name"].toString();
-        if (row.isEmpty() || (mark.name != name && old["name"].toString() == hash(name))) {
+        const bool rename = mark.name != name
+                && (old["name"].toString() == hash(name)
+                    || old["pendingName"].toString() == hash(name));
+        if (row.isEmpty() || rename) {
             auto item = row.isEmpty() ? qt::object({ { "id", id },
                                                      { "xpath", position },
                                                      { "percentage", percent.value(mark.position) },
@@ -432,13 +475,26 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
         } else
             mark.name = name;
         remember(mark, id);
+        if (row.isEmpty() || rename) {
+            auto pending = plan.state.value(key).toObject();
+            if (row.isEmpty()) {
+                if (old["deleted"].toInt())
+                    pending["deleted"] = 1;
+            } else {
+                pending["name"] = hash(name);
+                pending["pendingName"] = hash(mark.name);
+            }
+            plan.pending[key] = pending;
+        }
     }
     for (auto it = rows.cbegin(); it != rows.cend(); ++it) {
         const auto &row = it.value();
         const auto key = "b" + it.key();
         // A live row after an acknowledged tombstone is a new bookmark at the same position.
         const auto previous = plan.state.value(key).toObject();
-        if (row["deleted"].toInt() || (!previous.isEmpty() && !previous["deleted"].toInt())) {
+        if (row["deleted"].toInt()
+            || (!previous.isEmpty()
+                && (!previous["deleted"].toInt() || previous.contains("position")))) {
             if (!row["deleted"].toInt())
                 plan.bookmarkUploads.append(deletion(it.key()));
             plan.state[key] = deletion(it.key());

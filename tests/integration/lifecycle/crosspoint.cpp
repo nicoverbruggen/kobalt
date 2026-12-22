@@ -5,6 +5,7 @@
 #include "reading/highlight_session.h"
 #include "reading/bookmark_session.h"
 #include "ui/dialogs/choice_modal.h"
+#include "ui/controls/panel.h"
 #include <QCheckBox>
 #include <QLabel>
 #include <QTcpServer>
@@ -19,6 +20,8 @@ struct ReaderTestAccess
 
     Reader &reader;
 
+    void hideMenu() { reader.topControls->hide(); }
+
     void hideSync(bool hidden)
     {
         reader.preferences[features::keys[features::Kosync]] = hidden;
@@ -32,6 +35,42 @@ struct ReaderTestAccess
     KosyncController &sync() const { return *reader.progressSync; }
 };
 } // namespace kobalt::reader
+
+namespace {
+using HandleRequest =
+        std::function<void(const QByteArray &, const QByteArray &, QTcpSocket *, QJsonObject &)>;
+
+void serve(QTcpServer &server, HandleRequest handle)
+{
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&server, handle] {
+        auto *socket = server.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [handle, socket] {
+            const auto buffer = socket->peek(socket->bytesAvailable());
+            const int pos = buffer.indexOf("\r\n\r\n");
+            if (pos < 0)
+                return;
+            const auto header = buffer.left(pos).toLower();
+            const auto body = buffer.mid(pos + 4);
+            const auto length = QRegularExpression("content-length: (\\d+)")
+                                        .match(QString::fromLatin1(header))
+                                        .captured(1)
+                                        .toInt();
+            if (body.size() < length)
+                return;
+            socket->readAll();
+            QJsonObject answer;
+            handle(header, body, socket, answer);
+            if (answer.isEmpty())
+                return;
+            const auto bytes = QJsonDocument(answer).toJson();
+            socket->write(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                    + QByteArray::number(bytes.size()) + "\r\n\r\n" + bytes);
+            socket->disconnectFromHost();
+        });
+    });
+}
+} // namespace
 
 // A local v2 endpoint exchanges two passages and the second sync makes no changes.
 void ReaderLifecycleTests::kosyncCrosspointClippings()
@@ -104,6 +143,81 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     auto row = local.incoming.first();
     QCOMPARE(row.start, QString("/body[1]/DocFragment[1]/body[1]/p[1]/text()[1].7"));
     row.id = "05a9ed7d-15fc-435c-b966-b0fb394b3392";
+    {
+        // The first create never arrived. The retry committed but lost its reply.
+        auto mark = row;
+        const auto first = crosspoint::planClippings(path, digest, { mark }, {});
+        mark.note = "Retry";
+        const auto retry = crosspoint::planClippings(path, digest, { mark }, {}, first.pending);
+        QCOMPARE(retry.uploads.size(), 1);
+        auto echo = retry.uploads.first().toObject();
+        mark.note = "Later";
+        const auto later =
+                crosspoint::planClippings(path, digest, { mark }, { echo }, retry.pending);
+        QCOMPARE(later.patches.size(), 1);
+        QCOMPARE(later.patches.first().toObject().value("note").toString(), mark.note);
+
+        // A lost reply must not acknowledge an incoming edit before local save.
+        auto remoteNote = echo;
+        remoteNote["note"] = "Another reader";
+        auto recolored = mark;
+        recolored.note = echo.value("note").toString();
+        recolored.color = "pink";
+        const auto colorPut =
+                crosspoint::planClippings(path, digest, { recolored }, { remoteNote }, retry.state);
+        QCOMPARE(colorPut.uploads.size(), 1);
+        remoteNote["color"] = recolored.color;
+        const auto resumed = crosspoint::planClippings(path, digest, { recolored }, { remoteNote },
+                                                       colorPut.pending);
+        QVERIFY(resumed.patches.isEmpty());
+        QCOMPARE(resumed.local.first().note, QString("Another reader"));
+
+        auto remoteColor = echo;
+        remoteColor["color"] = "blue";
+        const auto notePatch =
+                crosspoint::planClippings(path, digest, { mark }, { remoteColor }, retry.state);
+        QCOMPARE(notePatch.patches.size(), 1);
+        remoteColor["note"] = mark.note;
+        const auto pulled = crosspoint::planClippings(path, digest, { mark }, { remoteColor },
+                                                      notePatch.pending);
+        QVERIFY(pulled.uploads.isEmpty());
+        QCOMPARE(pulled.local.first().color, QString("blue"));
+
+        auto unplaced = recolored;
+        unplaced.start = "invalid";
+        const auto skippedRange =
+                crosspoint::planClippings(path, digest, { unplaced }, { remoteNote }, retry.state);
+        QCOMPARE(skippedRange.skipped, 1);
+        QVERIFY(skippedRange.uploads.isEmpty());
+        unplaced = skippedRange.local.first();
+        QCOMPARE(unplaced.note, QString("Another reader"));
+        unplaced.note = "After import";
+        const auto edit = crosspoint::planClippings(path, digest, { unplaced }, { remoteNote },
+                                                    skippedRange.state);
+        QCOMPARE(edit.patches.size(), 1);
+        QCOMPARE(edit.patches.first().toObject().value("note").toString(), unplaced.note);
+
+        // A range PUT and a note PATCH both committed before suspension.
+        auto moved = sample.incoming.first();
+        moved.id = mark.id;
+        moved.note = "Adjusted";
+        moved.color = "pink";
+        const auto adjusted =
+                crosspoint::planClippings(path, digest, { moved }, { echo }, retry.state);
+        QCOMPARE(adjusted.uploads.size(), 1);
+        QCOMPARE(adjusted.patches.size(), 1);
+        echo = adjusted.uploads.first().toObject();
+        echo["note"] = moved.note;
+        moved.note = "Newer";
+        moved.color = "yellow";
+        const auto next =
+                crosspoint::planClippings(path, digest, { moved }, { echo }, adjusted.pending);
+        QVERIFY(next.incoming.isEmpty());
+        QCOMPARE(next.patches.size(), 1);
+        QCOMPARE(next.patches.first().toObject().value("note").toString(), moved.note);
+        QCOMPARE(next.uploads.size(), 1);
+        QCOMPARE(next.uploads.first().toObject().value("color").toString(), moved.color);
+    }
     row.style = "underline";
     QVERIFY(marks->applySync(marks->generation(), { row }));
     QTRY_VERIFY(!marks->saving() && marks->sync());
@@ -113,70 +227,76 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     clipping["end_offset"] = QJsonValue::Null;
     QJsonArray rows{ clipping };
     int writes = 0, reads = 0;
-    connect(&server, &QTcpServer::newConnection, this, [&] {
-        auto *socket = server.nextPendingConnection();
-        connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
-            const auto buffer = socket->peek(socket->bytesAvailable());
-            const int pos = buffer.indexOf("\r\n\r\n");
-            if (pos < 0)
-                return;
-            const auto header = buffer.left(pos).toLower();
-            const auto body = buffer.mid(pos + 4);
-            const auto length = QRegularExpression("content-length: (\\d+)")
-                                        .match(QString::fromLatin1(header))
-                                        .captured(1)
-                                        .toInt();
-            if (body.size() < length)
-                return;
-            socket->readAll();
-            QVERIFY(header.contains("x-auth-user: reader"));
-            QVERIFY(header.contains("x-auth-key: " + QByteArray(32, 'a')));
-            const bool pins = header.contains("/prefix/api/v1/bookmarks/" + digest);
-            QVERIFY(pins || header.contains("/prefix/api/v1/clippings/" + digest));
-            QJsonObject answer;
-            if (pins)
-                answer = { { "sync_version", 2 },
-                           { "document", QString::fromLatin1(digest) },
-                           { "cursor", 0 },
-                           { "more", false },
-                           { "items", QJsonArray() } };
-            else if (header.startsWith("get ")) {
-                const bool first = header.contains("?cursor=0&limit=8");
-                QVERIFY(first || header.contains("?cursor=1&limit=8"));
-                ++reads;
-                const QJsonArray tombstone{ QJsonObject{ { "id", "deleted" }, { "deleted", 1 } } };
-                answer = { { "sync_version", 2 },
-                           { "document", QString::fromLatin1(digest) },
-                           { "cursor", first ? 1 : rows.size() + 1 },
-                           { "more", first },
-                           { "items", first ? tombstone : rows } };
-            } else {
-                QVERIFY(header.startsWith("put "));
-                ++writes;
-                auto batch = QJsonDocument::fromJson(body).object()["items"].toArray();
-                QCOMPARE(batch.size(), 1);
-                auto item = batch.first().toObject();
-                const bool instant = item["id"].toString() == "instant";
-                if (!instant)
-                    QCOMPARE(item["id"].toString(), QString("05a9ed7d15fc435cb966b0fb394b3392"));
-                if (item["deleted"].toInt()) {
-                    rows[instant ? 2 : 1] = item;
-                } else {
-                    QCOMPARE(item["note"].toString(), QString("My note"));
-                    QCOMPARE(item["start_offset"].toInt(), 7);
-                    QCOMPARE(item["end_offset"].toInt(), 12);
-                    item["deleted"] = 0;
-                    rows.append(item);
-                }
-                answer = { { "accepted", 1 } };
-            }
-            const auto bytes = QJsonDocument(answer).toJson();
-            socket->write(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
-                    + QByteArray::number(bytes.size()) + "\r\n\r\n" + bytes);
-            socket->disconnectFromHost();
-        });
-    });
+    bool loseReply = false, offline = false, holdPatch = false;
+    int failedPulls = 0, heldPulls = 0;
+    bool holdPull = false;
+    serve(server,
+          [&](const QByteArray &header, const QByteArray &body, QTcpSocket *socket,
+              QJsonObject &answer) {
+              QVERIFY(header.contains("x-auth-user: reader"));
+              QVERIFY(header.contains("x-auth-key: " + QByteArray(32, 'a')));
+              const bool pins = header.contains("/prefix/api/v1/bookmarks/" + digest);
+              QVERIFY(pins || header.contains("/prefix/api/v1/clippings/" + digest));
+              if (offline) {
+                  ++failedPulls;
+                  socket->abort();
+                  return;
+              }
+              if (header.startsWith("patch ")) {
+                  QVERIFY(header.contains("/second "));
+                  auto item = rows.first().toObject();
+                  item["note"] = QJsonDocument::fromJson(body).object().value("note");
+                  rows[0] = item;
+                  if (!holdPatch)
+                      answer = { { "updated", true } };
+                  return;
+              }
+              if (pins)
+                  answer = { { "sync_version", 2 },
+                             { "document", QString::fromLatin1(digest) },
+                             { "cursor", 0 },
+                             { "more", false },
+                             { "items", QJsonArray() } };
+              else if (header.startsWith("get ")) {
+                  const bool first = header.contains("?cursor=0&limit=8");
+                  QVERIFY(first || header.contains("?cursor=1&limit=8"));
+                  if (holdPull) {
+                      ++heldPulls;
+                      return;
+                  }
+                  ++reads;
+                  const QJsonArray tombstone{ QJsonObject{ { "id", "deleted" },
+                                                           { "deleted", 1 } } };
+                  answer = { { "sync_version", 2 },
+                             { "document", QString::fromLatin1(digest) },
+                             { "cursor", first ? 1 : rows.size() + 1 },
+                             { "more", first },
+                             { "items", first ? tombstone : rows } };
+              } else {
+                  QVERIFY(header.startsWith("put "));
+                  ++writes;
+                  auto batch = QJsonDocument::fromJson(body).object()["items"].toArray();
+                  QCOMPARE(batch.size(), 1);
+                  auto item = batch.first().toObject();
+                  const bool instant = item["id"].toString() == "instant";
+                  if (!instant)
+                      QCOMPARE(item["id"].toString(), QString("05a9ed7d15fc435cb966b0fb394b3392"));
+                  if (item["deleted"].toInt()) {
+                      rows[instant ? 2 : 1] = item;
+                  } else {
+                      QCOMPARE(item["note"].toString(), QString("My note"));
+                      QCOMPARE(item["start_offset"].toInt(), 7);
+                      QCOMPARE(item["end_offset"].toInt(), 12);
+                      item["deleted"] = 0;
+                      rows.append(item);
+                  }
+                  if (loseReply) {
+                      socket->abort();
+                      return;
+                  }
+                  answer = { { "accepted", 1 } };
+              }
+          });
     Canvas canvas(host.window(), nativeSize);
     canvas.show();
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
@@ -263,6 +383,20 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     crosspoint::planBookmarks(outgoing, { pin }, {}, {});
     QCOMPARE(outgoing.bookmarkUploads.size(), 1);
     auto live = outgoing.bookmarkUploads.first().toObject();
+    {
+        auto edited = pin;
+        edited.name = "Second";
+        crosspoint::ClippingPlan rename;
+        rename.state = outgoing.pending;
+        crosspoint::planBookmarks(rename, { edited }, { live }, {});
+        QCOMPARE(rename.bookmarkUploads.size(), 1);
+        edited.name = "Third";
+        crosspoint::ClippingPlan later;
+        later.state = rename.pending;
+        crosspoint::planBookmarks(later, { edited }, rename.bookmarkUploads, {});
+        QCOMPARE(later.bookmarkUploads.size(), 1);
+        QCOMPARE(later.bookmarkUploads.first().toObject().value("name").toString(), edited.name);
+    }
     auto removed = live;
     removed["deleted"] = 1;
     crosspoint::ClippingPlan observed;
@@ -287,6 +421,9 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         bool deferred = false;
         access.sync().deferOnPause([&](const QJsonObject &) { deferred = true; });
         QVERIFY(deferred);
+        access.sync().deferOnPause([](const QJsonObject &) { QFAIL("duplicate pause"); });
+        QVERIFY(access.sync().busy());
+        access.sync().returnFromPause();
         QTRY_VERIFY(!access.sync().busy());
         QVERIFY(status->text().isEmpty());
         readServer(false);
@@ -337,6 +474,23 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QVERIFY(marks->detail("cp:second", &received));
         QCOMPARE(received.note, QString("Changed elsewhere"));
         QCOMPARE(received.color, QString("pink"));
+        // Suspend after the server commits the PATCH. The return pull
+        // fails offline, then a later local edit must supersede our own PATCH.
+        QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
+        QVERIFY(client->setMode(kosync::Mode::Automatic));
+        QVERIFY(marks->setNote("cp:second", "Sent before pause"));
+        holdPatch = true;
+        access.sync().deferOnPause([](const QJsonObject &) { });
+        QTRY_COMPARE(rows.first().toObject().value("note").toString(),
+                     QString("Sent before pause"));
+        offline = true;
+        access.sync().returnFromPause();
+        QTRY_VERIFY(failedPulls > 0 && !access.sync().busy());
+        QVERIFY(marks->setNote("cp:second", "Newer offline edit"));
+        offline = holdPatch = false;
+        QVERIFY(client->setMode(kosync::Mode::Manual));
+        run();
+        QCOMPARE(rows.first().toObject().value("note").toString(), QString("Newer offline edit"));
         changed["deleted"] = 1;
         rows[0] = changed;
         run();
@@ -345,7 +499,20 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     if (port)
         QVERIFY(pins->remove(pin.position));
     QVERIFY(marks->remove(row.id));
-    run();
+    if (!port) {
+        // Lose the response after the server accepts the deletion.
+        loseReply = true;
+        QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening") && !marks->saving());
+        sync->click();
+        QTRY_VERIFY(writes >= 2 && !access.sync().busy() && sync->isEnabled());
+        loseReply = false;
+        QVERIFY(status->text() != strings::get("crosspoint.success"));
+        host.window()->sleepReader();
+        host.window()->wakeReader();
+        QTRY_VERIFY(!host.session()->busy());
+    } else {
+        run();
+    }
     run();
     QCOMPARE(marks->highlights().size(), 0);
     QVERIFY(pins->bookmarks().isEmpty());
@@ -355,8 +522,8 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         readServer(true);
         QCOMPARE(remoteItem.value("deleted").toInt(), 1);
     } else {
-        QCOMPARE(reads, 10);
-        QCOMPARE(writes, 2);
+        QCOMPARE(reads, 14);
+        QCOMPARE(rows.at(1).toObject().value("deleted").toInt(), 1);
         // Delete during the import callback, before the first save can report success.
         clipping["id"] = "instant";
         rows.append(clipping);
@@ -378,6 +545,49 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         run();
         QCOMPARE(rows.last().toObject().value("deleted").toInt(), 1);
         QVERIFY(marks->highlights().isEmpty());
+
+        // A pending reading choice must not block an independent pause pull.
+        QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
+        http->readBody =
+                R"({"progress":"/body/DocFragment[1]/body/p[1]/text()[1].7","percentage":0.7,"device":"Other","device_id":"remote","timestamp":1})";
+        QVERIFY(client->setMode(kosync::Mode::Automatic));
+        holdPull = true;
+        sync->click();
+        QTRY_COMPARE(heldPulls, 1);
+        access.sync().deferOnPause([](const QJsonObject &) { QFAIL("pending progress queued"); });
+        QTRY_COMPARE(heldPulls, 2);
+        holdPull = false;
+        access.sync().returnFromPause();
+        QTRY_COMPARE(status->text(), strings::get("kosync.pending"));
+        auto skipped = clipping;
+        skipped["id"] = "unplaced";
+        skipped["text"] = "Absent from this book";
+        rows.append(skipped);
+        const auto before = reads;
+        access.sync().deferOnPause([](const QJsonObject &) { QFAIL("pending progress queued"); });
+        QTRY_VERIFY(reads == before + 2 && !access.sync().busy());
+        settings->hide();
+        access.hideMenu();
+        access.sync().returnFromPause();
+        QVERIFY(!access.sync().busy());
+        auto *choice = dynamic_cast<ui::ChoiceModal *>(
+                host.window()->findChild<QWidget *>("kosyncChoice"));
+        QVERIFY(choice);
+        QVERIFY(choice->isVisible());
+        QVERIFY(!choice->primaryButton()->isEnabled());
+        access.sync().deferOnPause([](const QJsonObject &) { QFAIL("pending progress queued"); });
+        QVERIFY(access.sync().busy());
+        access.sync().returnFromPause();
+        QTRY_VERIFY(choice->primaryButton()->isEnabled());
+        QTRY_VERIFY(!access.sync().busy());
+        // Resolve the choice before a subsequent foreground retry finishes.
+        access.sync().deferOnPause([](const QJsonObject &) { QFAIL("pending progress queued"); });
+        access.sync().returnFromPause();
+        QVERIFY(access.sync().busy());
+        choice->secondaryButton()->click();
+        QTRY_VERIFY(!access.sync().busy());
+        QCOMPARE(status->text(), strings::get("crosspoint.result").arg(1));
+        settings->show();
     }
     QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
     option->click();
@@ -422,6 +632,14 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     bool shown = false;
     second.window()->preparePresentation([&](bool ok) { shown = ok; });
     QTRY_VERIFY(shown);
+    // Open both fixtures before either canvas takes input.
+    ReaderFixture first(paths, testFonts, testPlaceholder);
+    CloseHost closeFirst{ first };
+    QSignalSpy reopened(&first, &ReaderFixture::opened);
+    first.open(path, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(reopened.count(), 1, 15000);
+    reader::ReaderTestAccess original(first.window());
+    QVERIFY(original.sync().syncClient()->setMode(kosync::Mode::Manual));
     Canvas secondCanvas(second.window(), nativeSize);
     secondCanvas.show();
     reader::ReaderTestAccess otherReader(second.window());
@@ -434,4 +652,231 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     Highlight freshRow;
     QVERIFY(imported->detail("cp:sample", &freshRow));
     QCOMPARE(freshRow.text, QString("Bonjour"));
+
+    // Reconnect each profile explicitly after its offline edits.
+    QVERIFY(otherReader.sync().syncClient()->setMode(kosync::Mode::Manual));
+    const auto exchange = [&](ReaderFixture &device) {
+        reader::ReaderTestAccess access(device.window());
+        bool finished = false;
+        QString result;
+        QObject owner;
+        crosspoint::synchronize(&owner, *access.sync().syncClient(), *device.session(),
+                                *access.marks(), *access.pins(),
+                                [&](QString error, bool committed) {
+                                    QVERIFY(committed);
+                                    result = error;
+                                    finished = true;
+                                });
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 10000);
+        QCOMPARE(result, QString());
+    };
+    exchange(first);
+    QVERIFY(original.marks()->detail("cp:sample", &freshRow));
+    QCOMPARE(original.pins()->bookmarks().size(), 1);
+    const auto position = importedPins->bookmarks().first().position;
+    for (bool reverse : { false, true }) {
+        const auto winner = reverse ? QString("Second wins") : QString("First wins");
+        QVERIFY(original.marks()->setNote("cp:sample", reverse ? "First loses" : winner));
+        QVERIFY(imported->setNote("cp:sample", reverse ? winner : "Second loses"));
+        QVERIFY(original.pins()->setPin(position, reverse ? "First loses" : winner, "star"));
+        QVERIFY(importedPins->setPin(position, reverse ? winner : "Second loses", "star"));
+        exchange(reverse ? second : first);
+        exchange(reverse ? first : second);
+        for (auto *reader : { &original, &otherReader }) {
+            QVERIFY(reader->marks()->detail("cp:sample", &freshRow));
+            QCOMPARE(freshRow.note, winner);
+            QCOMPARE(reader->pins()->bookmarks().first().name, winner);
+        }
+    }
+    // A deletion on each reader competes with an edit on the other.
+    QVERIFY(original.marks()->remove("cp:sample"));
+    QVERIFY(imported->setNote("cp:sample", "Late note"));
+    QVERIFY(original.pins()->setPin(position, "Late rename", "star"));
+    QVERIFY(importedPins->remove(position));
+    for (auto *device : { &first, &second, &first, &second })
+        exchange(*device);
+    for (auto *reader : { &original, &otherReader }) {
+        QVERIFY(reader->marks()->highlights().isEmpty());
+        QVERIFY(reader->pins()->bookmarks().isEmpty());
+    }
+}
+
+// Verify published EPUB anchors with the reader engine, then export them back to the same offsets.
+void ReaderLifecycleTests::kosyncCrosspointBooks_data()
+{
+    QTest::addColumn<QString>("book");
+    QTest::addColumn<int>("spine");
+    QTest::addColumn<QString>("quote");
+    // Code points in the XHTML body, including whitespace between elements.
+    QTest::addColumn<int>("start");
+    QTest::addColumn<int>("end");
+    const auto folder = QFileInfo(fixture()).absolutePath();
+    QTest::newRow("caption") << folder + "/figure-caption.epub" << 0
+                             << QString("A footbridge crosses the river between the wooded banks.")
+                             << 611 << 667;
+    QTest::newRow("kepub-spans") << folder + "/cross-reader-progress-test.kepub.epub" << 2
+                                 << QString("Marker 01.01.") << 22 << 35;
+    QTest::newRow("kepub-drop-cap")
+            << fixture() << 3 << QString("opinions about kerning") << 92 << 114;
+}
+
+void ReaderLifecycleTests::kosyncCrosspointBooks()
+{
+    QFETCH(QString, book);
+    QFETCH(int, spine);
+    QFETCH(QString, quote);
+    QFETCH(int, start);
+    QFETCH(int, end);
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost close{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(book, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 15000);
+    const auto digest = host.session()->syncDigest();
+    QJsonObject item{ { "id", "passage" },  { "spine", spine },           { "text", quote },
+                      { "color", "green" }, { "created_at", 1700000000 }, { "deleted", 0 } };
+    auto incoming = crosspoint::planClippings(book, digest, {}, { item }).incoming;
+    QCOMPARE(incoming.size(), 1);
+    const auto mark = incoming.first();
+    bool finished = false;
+    QString text;
+    host.session()->textRange(mark.start, mark.end, [&](TextRange range) {
+        text = range.text;
+        finished = true;
+    });
+    QTRY_VERIFY(finished);
+    QCOMPARE(text.simplified(), quote);
+    auto uploads = crosspoint::planClippings(book, digest, incoming, {}).uploads;
+    QCOMPARE(uploads.size(), 1);
+    const auto wire = uploads.first().toObject();
+    QCOMPARE(wire.value("spine").toInt(-1), spine);
+    QCOMPARE(wire.value("start_offset").toInt(-1), start);
+    QCOMPARE(wire.value("end_offset").toInt(-1), end);
+}
+
+// Kill a reader after its first upload reaches the server but before the reply.
+// Delete offline after restart, close, reopen and check that deletion reaches the same ID.
+void ReaderLifecycleTests::kosyncCrosspointRestart()
+{
+    const auto inherited = qEnvironmentVariable("KOBALT_TEST_CROSSPOINT_RESTART");
+    auto paths = testPaths();
+    if (!inherited.isEmpty())
+        paths.directory = inherited;
+    const auto path = paths.directory + "/restart.epub";
+    QTcpServer server;
+    QJsonObject remote;
+    bool hold = false, waiting = false;
+    if (inherited.isEmpty()) {
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QVERIFY(test::writeBook(paths.directory, "restart.epub", test::lookupBook()));
+        QVERIFY(storage::writeJson(
+                paths.syncAccount(),
+                { { "schema", 1 },
+                  { "server", QString("http://127.0.0.1:%1").arg(server.serverPort()) },
+                  { "username", "reader" },
+                  { "key", QString(32, 'a') },
+                  { "device_id", "restart" },
+                  { "server_system", "crosspoint" },
+                  { "crosspoint_sync_v2", true },
+                  { "automatic", false } }));
+        serve(server,
+              [&](const QByteArray &header, const QByteArray &body, QTcpSocket *,
+                  QJsonObject &answer) {
+                  if (hold) {
+                      waiting = true;
+                      return;
+                  }
+                  const auto doc = header.split(' ').at(1).split('?').first().split('/').last();
+                  QJsonArray rows;
+                  if (header.contains("/clippings/") && !remote.isEmpty())
+                      rows.append(remote);
+                  QJsonObject page{ { "sync_version", 2 },
+                                    { "document", QString::fromLatin1(doc) },
+                                    { "cursor", int(rows.size()) },
+                                    { "more", false },
+                                    { "items", rows } };
+                  if (header.startsWith("put ")) {
+                      auto items = QJsonDocument::fromJson(body).object().value("items").toArray();
+                      QCOMPARE(items.size(), 1);
+                      auto item = items.first().toObject();
+                      QCOMPARE(item.value("id").toString(), QString("restart"));
+                      if (remote.isEmpty()) {
+                          remote = item;
+                          remote["deleted"] = 0;
+                          return;
+                      }
+                      QCOMPARE(item.value("deleted").toInt(), 1);
+                      remote = item;
+                      page = { { "accepted", 1 } };
+                  }
+                  answer = page;
+              });
+        QProcess child;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("KOBALT_TEST_CROSSPOINT_RESTART", paths.directory);
+        env.insert("TMPDIR", paths.directory);
+        child.setProcessEnvironment(env);
+        child.setProcessChannelMode(QProcess::ForwardedChannels);
+        child.start(QCoreApplication::applicationFilePath(), { "kosyncCrosspointRestart" });
+        QTRY_VERIFY_WITH_TIMEOUT(!remote.isEmpty() || child.state() == QProcess::NotRunning, 15000);
+        QVERIFY(!remote.isEmpty());
+        child.kill();
+        QVERIFY(child.waitForFinished(5000));
+        QCOMPARE(child.exitStatus(), QProcess::CrashExit);
+    }
+    for (int opening = 0; opening < 2; ++opening) {
+        ReaderFixture host(paths, testFonts, testPlaceholder);
+        CloseHost close{ host };
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        host.open(path, nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 15000);
+        reader::ReaderTestAccess access(host.window());
+        auto *marks = access.marks();
+        if (!inherited.isEmpty()) {
+            QJsonObject row{ { "id", "restart" },   { "spine", 0 },
+                             { "text", "world" },   { "created_at", 1700000000 },
+                             { "color", "green" },  { "deleted", 0 },
+                             { "start_offset", 7 }, { "end_offset", 12 } };
+            auto rows = crosspoint::planClippings(path, host.session()->syncDigest(), {}, { row })
+                                .incoming;
+            QCOMPARE(rows.size(), 1);
+            QVERIFY(marks->applySync(marks->generation(), rows));
+        } else if (opening == 0) {
+            QVERIFY(marks->remove("cp:restart"));
+            QTRY_VERIFY(!marks->saving() && !marks->hasFailedSave());
+            auto &sync = access.sync();
+            auto *client = sync.syncClient();
+            auto schedule = client->schedule();
+            schedule.onSleepWake = schedule.onClose = schedule.onOpen = false;
+            QVERIFY(client->setSchedule(schedule));
+            QVERIFY(client->setMode(kosync::Mode::Automatic));
+            hold = true;
+            sync.deferOnPause([](const QJsonObject &) { });
+            QTRY_VERIFY(waiting && sync.busy());
+            host.window()->sleepReader();
+            host.window()->wakeReader();
+            QTRY_VERIFY(!sync.busy() && !host.session()->busy());
+            waiting = false;
+            sync.returnFromPause();
+            QTRY_VERIFY(waiting && sync.busy());
+            host.shutdown();
+            QTRY_VERIFY(host.idle());
+            hold = false;
+            QCOMPARE(remote.value("deleted").toInt(), 0);
+            continue;
+        }
+        bool done = false;
+        QString result;
+        QObject owner;
+        crosspoint::synchronize(&owner, *access.sync().syncClient(), *host.session(), *marks,
+                                *access.pins(), [&](QString error, bool committed) {
+                                    QVERIFY(committed);
+                                    result = error;
+                                    done = true;
+                                });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 15000);
+        QCOMPARE(result, QString());
+        QVERIFY(marks->highlights().isEmpty());
+        QCOMPARE(remote.value("deleted").toInt(), 1);
+    }
 }

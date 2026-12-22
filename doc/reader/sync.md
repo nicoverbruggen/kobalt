@@ -47,7 +47,7 @@ The Automatic sync settings button appears only when Automatic sync is selected.
 - When you open a book, When your device sleeps or wakes, and When you close the book each have a checkbox, on by default. Tapping anywhere on the row toggles it. The sheet shows only the moments the platform has.
 - Kobo, Kindle and PocketBook offer sleep and wake and the Wi-Fi choice. Desktop and Android leave both out: desktop has no device sleep, and Android syncs when the app pauses instead.
 - With automatic sync on, Android first saves progress locally, then schedules a short KOSync attempt through WorkManager.
-  - The reader starts the annotation exchange on pause. If Android stops the process, pending annotations retry on the next book sync. WorkManager only handles progress.
+  - The reader starts one annotation exchange per pause. It can run while WorkManager syncs progress. If Android suspends the exchange or the network fails, Kobalt retries once when the app returns to the foreground. If Android stops the process, pending annotations retry on the next book sync.
   - Failed connections retry when a network is available, including after process death or a device restart. A boot receiver initializes WorkManager without opening the reader. Android may delay the attempt because of battery restrictions.
   - Returning to the app cancels these pending attempts; the reader handles sync again. A queued attempt fetches server progress before uploading and stops if that progress differs from its saved comparison. It cannot ask which position to keep in the background.
 - The desktop e-reader previews show the Kobo moments, and the phone previews show the Android ones.

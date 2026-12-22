@@ -15,12 +15,14 @@ class Client;
 }
 
 namespace crosspoint {
+// The message may report skipped rows even when the exchange committed.
+using Done = std::function<void(QString, bool)>;
 struct ClippingPlan
 {
     QVector<Highlight> local, incoming;
     QVector<Bookmark> bookmarks;
     QJsonArray uploads, patches, bookmarkUploads;
-    QJsonObject state;
+    QJsonObject state, pending;
     int skipped = 0;
     bool changed = false;
 };
@@ -30,6 +32,6 @@ ClippingPlan planClippings(const QString &, const QByteArray &, QVector<Highligh
 void planBookmarks(ClippingPlan &, QVector<Bookmark>, const QJsonArray &,
                    const QHash<QString, double> &);
 void synchronize(QObject *, kosync::Client &, ReaderSession &, HighlightSession &,
-                 BookmarkSession &, std::function<void(QString)>);
+                 BookmarkSession &, Done);
 } // namespace crosspoint
 } // namespace kobalt

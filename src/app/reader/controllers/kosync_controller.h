@@ -93,6 +93,7 @@ public:
     void resume();
     void cancel();
     void applyFeaturePreference();
+    void returnFromPause();
     void deferOnPause(const std::function<void(const QJsonObject &)> &defer);
     void persistSyncTime();
     void queueSyncTime();
@@ -106,6 +107,7 @@ private:
     BookmarkSession *pins = nullptr;
     quint64 syncedMarks = 0, syncedPins = 0;
     QTimer annotationRetry;
+    bool pauseHandled = false, retryOnReturn = false;
     storage::RecordWriter normalization;
     void configureAnnotations();
     void offerAnnotations(int expected = -1);

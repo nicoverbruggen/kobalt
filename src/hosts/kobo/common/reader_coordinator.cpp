@@ -492,6 +492,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         // The files can change while the computer has the storage.
         interfaceFontsLoaded = false;
         dictionariesPrepared = false;
+        ++controlRequest;
         preparedControls.reset();
         preparedPage.reset();
     };
@@ -1095,13 +1096,23 @@ std::unique_ptr<ReaderSession> ReaderCoordinator::takePreparedSession()
 
 void ReaderCoordinator::prepareReaderControls()
 {
+    prepareControlPart(nullptr);
+}
+
+void ReaderCoordinator::prepareControlPart(const QJsonObject *snapshot)
+{
     if (library || updating || busy || run.reader || lifecycle->blocked() || lifecycle->draining
         || NativeLifecycle::suspended() || !environment_.assetsAvailable() || !loadInterfaceFonts())
         return;
     NativeFontScaleScope building;
     ui::setDensity(currentScreenDensity());
     ui::setLargeText(nativeFontScale());
-    auto preferences = storage::readPreferencesOnly(environment_.paths.preferences()).object;
+    // Read once per preparation. Nickel's text scale can change between parts.
+    const auto request = ++controlRequest;
+    const auto saved = snapshot
+            ? *snapshot
+            : storage::readPreferencesOnly(environment_.paths.preferences()).object;
+    auto preferences = saved;
     appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
     auto services = readerHostServices();
@@ -1116,10 +1127,10 @@ void ReaderCoordinator::prepareReaderControls()
     if (!reader::prepareControls(preparedControls, services.display, services.hardware,
                                  services.integrations, nativeOrientationSensor() != nullptr,
                                  &preferences, preparedPage->prepare(), true))
-        kobalt::qt::later(0, this, [this] {
+        kobalt::qt::later(0, this, [this, request, saved] {
             // Without a session, Nickel opened a book itself and needs the memory.
-            if (preparedSession || run.session || preload.session)
-                prepareReaderControls();
+            if (request == controlRequest && (preparedSession || run.session || preload.session))
+                prepareControlPart(&saved);
         });
 }
 
@@ -1365,6 +1376,7 @@ void ReaderCoordinator::openingInNickel()
 
 void ReaderCoordinator::releaseIdleBook()
 {
+    ++controlRequest;
     preparedSession.reset();
     cancelPreload();
     authorization->end();

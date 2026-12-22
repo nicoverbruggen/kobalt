@@ -239,6 +239,9 @@ private:
     bool dictionariesPrepared = false;
     QString dictionariesToPrepare() const;
     std::shared_ptr<kobalt::reader::PreparedControls> preparedControls;
+    // A new preparation or storage handoff invalidates the queued part's preferences.
+    unsigned controlRequest = 0;
+    void prepareControlPart(const QJsonObject *snapshot);
     std::unique_ptr<ReaderSession> preparedSession;
     std::unique_ptr<ReaderSession> takePreparedSession();
     // Shown by the next reader: a saved-data reset, or a benchmark result that

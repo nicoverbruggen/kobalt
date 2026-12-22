@@ -71,6 +71,32 @@ void ReaderUiTests::preparedReaderSurvivesAnimationChange()
     QVERIFY(next.findChild<QWidget *>("readingMenuSettings"));
 }
 
+// A book can open before all controls exist. The hook starts in between.
+void ReaderUiTests::partlyPreparedReaderSeesAnimationChange()
+{
+    ReaderDisplay display;
+    ReaderHardware hardware;
+    ReaderIntegrations integrations;
+    hardware.pageButtons = hardware.reverseLandscapeButtons = [] { return false; };
+    auto support = PageAnimationSupport::Unavailable;
+    display.animationSupport = [&] { return support; };
+    std::shared_ptr<reader::PreparedControls> controls;
+    QJsonObject preferences;
+    QWidget host;
+    const auto prepare = [&](bool onePart) {
+        return reader::prepareControls(controls, display, hardware, integrations, false,
+                                       &preferences, &host, onePart);
+    };
+    QVERIFY(!prepare(true));
+    QVERIFY(!prepare(true));
+    QVERIFY(!host.findChild<QWidget *>("settingsPageAnimations"));
+    support = PageAnimationSupport::Supported;
+    QVERIFY(prepare(false));
+    auto *option = dynamic_cast<ui::DescribedOption *>(
+            host.findChild<QWidget *>("settingsPageAnimations"));
+    QVERIFY(option && option->isEnabled());
+}
+
 void ReaderUiTests::openingProgressPaintsAfterTheEventLoop()
 {
     QWidget owner;

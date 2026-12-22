@@ -115,6 +115,7 @@ private slots:
     void progressPaintsOnlyChangedPixels();
     void openingProgressPaintsAfterTheEventLoop();
     void preparedReaderSurvivesAnimationChange();
+    void partlyPreparedReaderSeesAnimationChange();
     void openingProgressStepsPaintAtOnce();
     void openingLogoLayout();
     void openingHandoffLayout_data();

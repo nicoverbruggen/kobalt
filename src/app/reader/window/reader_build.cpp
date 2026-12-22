@@ -1182,13 +1182,15 @@ bool prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
         if (c.toolbar.exitAction)
             c.toolbar.exitAction->setCaption(returnLabel);
     }
+    // The display hook becomes available on the first opening, which can come
+    // before the settings exist.
+    if (c.animations != animations) {
+        c.animations = animations;
+        if (c.settings)
+            c.settings->displayPage.setAnimationSupport(animations);
+    }
     if (c.toolbar.panel && c.menu && c.scrubber && c.pins && c.dictionary && c.link && c.search
         && c.image && c.stats && c.choices && c.marks && c.selection && c.settings) {
-        // The display hook becomes available on the first opening.
-        if (c.animations != animations) {
-            c.animations = animations;
-            c.settings->displayPage.setAnimationSupport(animations);
-        }
         if (preparedPage && c.staged && themePreferences) {
             DiagnosticOperation timing("reader-controls-prepare");
             c.theme(display, hardware.brand, *themePreferences);

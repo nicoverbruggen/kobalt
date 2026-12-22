@@ -135,6 +135,8 @@ Both forms:
 - Bump `kobalt-preview-1` when the file contents change incompatibly. Old files then never match, and the size limit removes them.
 - Eviction only deletes regular files with a 64-character lowercase hex name and the `.preview` extension.
 
+On PocketBook, Recent books stores thumbnails from EPUBs in `cache/previews/recent-covers/`. This folder uses the preview file format and has its own 4 MiB limit. The key includes the book’s path, file size and modification time. The background worker checks PocketBook’s thumbnail first, then the cached thumbnail. It opens the EPUB only if both checks fail.
+
 Kobo cleanup of older `.png` previews:
 
 - At Kobo startup, Kobalt deletes regular `.png` files directly in `cache/previews/`, including hidden ones. Other files, folders and symbolic links stay.

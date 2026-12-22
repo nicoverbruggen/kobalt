@@ -1,9 +1,11 @@
 #include "home_progress.h"
 #include "library/book_metadata.h"
+#include "storage/preview_store.h"
 #include "storage/reader_storage.h"
 #include "support/main_thread.h"
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -12,6 +14,28 @@
 
 namespace kobalt::pocketbook {
 namespace {
+QImage recentCover(const library::Book &book, const QString &cache)
+{
+    auto cover = library::readShelfCover(book.cover);
+    if (!cover.isNull())
+        return cover;
+
+    // Match the Library's file checks so a cache hit never needs to open the EPUB.
+    const auto key = QByteArray::number(book.size) + ':' + QByteArray::number(book.modified) + ':'
+            + book.key.toUtf8();
+    cover = storage::readPreview(cache, key);
+    if (!cover.isNull())
+        return cover;
+
+    QFile file(book.key);
+    if (file.open(QIODevice::ReadOnly)) {
+        cover = library::readBookMetadata(file).cover;
+        if (!cover.isNull())
+            storage::writePreview(cache, key, cover, storage::PreviewStore::storageLimit);
+    }
+    return cover;
+}
+
 class Connection
 {
 public:
@@ -226,7 +250,7 @@ library::Store::RecentSource HomeProgress::recentSource(const QString &directory
         QSqlQuery query(connection.db);
         query.setForwardOnly(true);
         QString sql = QStringLiteral(
-                "SELECT d.name,f.filename,s.opentime,b.title,d.id,s.bookid FROM books_settings s "
+                "SELECT d.name,f.filename,s.opentime,b.title,f.storageid,s.bookid FROM books_settings s "
                 "JOIN profiles p ON p.id=s.profileid JOIN books_impl b ON b.id=s.bookid "
                 "JOIN files f ON f.book_id=s.bookid "
                 "JOIN folders d ON d.id=f.folder_id AND d.storageid=f.storageid "
@@ -265,11 +289,14 @@ library::Store::RecentSource HomeProgress::recentSource(const QString &directory
             library::Book entry;
             entry.key = key;
             entry.name = file;
+            entry.size = info.size();
+            entry.modified = info.lastModified().toMSecsSinceEpoch();
             entry.title = query.value(3).toString().trimmed();
             entry.opened = stamp;
-            // The firmware spells this directory "cover_chache".
+            // The firmware mirrors each storage volume under "cover_chache/<storageid>".
+            const auto &root = key.startsWith(card + '/') ? card : internal;
             entry.cover = internal + "/system/cover_chache/"
-                    + QString::number(query.value(4).toLongLong()) + '/' + file + ".png";
+                    + QString::number(query.value(4).toLongLong()) + key.mid(root.size()) + ".png";
             index.books.insert(key, entry);
             books.append(qMakePair(key, QImage()));
             seen.insert(id);
@@ -279,10 +306,11 @@ library::Store::RecentSource HomeProgress::recentSource(const QString &directory
             saveState(state, hidden);
         // Keep image decoding outside the firmware database read transaction.
         if (target.isEmpty()) {
+            const auto cache = storage::Paths{ directory }.previews() + "/recent-covers";
             for (auto &row : books) {
                 if (cancelled)
                     break;
-                row.second = library::readShelfCover(index.books.constFind(row.first)->cover);
+                row.second = recentCover(*index.books.constFind(row.first), cache);
             }
         }
         return books;

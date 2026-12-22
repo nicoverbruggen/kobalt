@@ -16,7 +16,9 @@ When you open a book from My Books on Kobo or Tolino, Recent books uses Nickel�
 
 On Kobo, a lock marks a downloaded Kobo-protected book that needs the built-in reader. Tap its cover to open it in Nickel for this reading session. Your default reader stays the same. Kobalt checks the selection before it closes your book. If the check fails or you cancel the save, you keep reading the current page. Nickel can still ask you to confirm access.
 
-On PocketBook, open a book in Kobalt from Home or the PocketBook Library. Recent books uses the active PocketBook profile. It lists available EPUB and EPUB3 files in reading order, newest first. It skips the current book and hidden books. Kobalt uses PocketBook’s thumbnail when available. Otherwise, it shows the title on a plain cover without opening the EPUB. Removing a book from the panel leaves PocketBook’s history unchanged.
+On PocketBook, open a book in Kobalt from Home or the PocketBook Library. Recent books uses the active PocketBook profile. It lists available EPUB and EPUB3 files in reading order, newest first. It skips the current book and hidden books. Removing a book from the panel leaves PocketBook’s history unchanged.
+
+Kobalt uses PocketBook’s thumbnail whenever it can read it. Otherwise, Kobalt reads the cover from the EPUB in the background and saves a thumbnail for later use. If neither source provides a cover, Kobalt shows the title on a plain cover.
 
 When you use Kobalt’s Library, the panel lists the most recently opened books in that Library, newest first. It skips the current book, hidden books, books marked unread and books you have never opened. Hide finished books applies here too. On Kobo, the panel can also include locked books from My Books within the current Library folder. These books do not appear on the Kobalt shelf.
 

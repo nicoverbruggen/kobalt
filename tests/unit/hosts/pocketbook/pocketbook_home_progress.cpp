@@ -76,26 +76,28 @@ static void checkHistory(QSqlDatabase db, const QString &path, const QString &ro
     run("CREATE TABLE books_impl(id INTEGER PRIMARY KEY,title TEXT,hidden INTEGER)");
     run("INSERT INTO books_impl VALUES(21,'First',0),(22,'Second',0),(23,'Missing',0),"
         "(24,'Hidden',1),(25,'Current',0),(26,'Guest',0),(27,'PDF',0),(28,'Notes',0)");
-    run("INSERT INTO folders VALUES(9,1,'" + root + "'),(10,2,'" + root + "/card')");
+    run("INSERT INTO folders VALUES(9,1,'" + root + "/Books/Series'),(10,2,'" + root + "/card')");
     run("INSERT INTO files VALUES(21,9,1,'first.epub',1),(22,10,2,'second.epub3',2),"
         "(23,9,1,'gone.epub',3),(24,9,1,'hidden.epub',4),(25,9,1,'current.epub',5),"
         "(26,9,1,'guest.epub',6),(27,9,1,'wrong.pdf',7),(28,9,1,'notes.md',8)");
     run("INSERT INTO books_settings(bookid,profileid,opentime) VALUES"
         "(21,1,1),(22,1,2),(22,2,2),(23,1,3),(24,1,4),(25,1,5),(26,2,6),(27,1,7),(28,1,8)");
-    const auto first = root + "/first.epub", second = root + "/card/second.epub3";
-    const auto current = root + "/current.epub";
+    const auto folder = root + "/Books/Series";
+    const auto first = folder + "/first.epub", second = root + "/card/second.epub3";
+    const auto current = folder + "/current.epub";
     const auto profile = root + "/kobalt";
-    const auto thumbs = root + "/system/cover_chache/10";
-    check(QDir().mkpath(thumbs) && QDir().mkpath(profile) && QDir().mkpath(root + "/card"),
+    const auto thumbs = root + "/system/cover_chache/2";
+    check(QDir().mkpath(thumbs) && QDir().mkpath(profile) && QDir().mkpath(root + "/card")
+                  && QDir().mkpath(folder),
           "Create storage and firmware cache");
     // The EPUB has an embedded cover, but PocketBook has no thumbnail for it.
     check(QFile::copy(fixture, first), "Copy Type Tester");
-    for (const auto &file : { second, current, root + "/hidden.epub", root + "/guest.epub",
-                              root + "/wrong.pdf", root + "/notes.md" }) {
+    for (const auto &file : { second, current, folder + "/hidden.epub", folder + "/guest.epub",
+                              folder + "/wrong.pdf", folder + "/notes.md" }) {
         QFile book(file);
         check(book.open(QIODevice::WriteOnly), "Create book");
     }
-    HomeProgress notes(path, root + "/notes.md", "default");
+    HomeProgress notes(path, folder + "/notes.md", "default");
     check(!notes.capture() && !notes.observed().valid && !notes.save(1, 2, false),
           "A Library-only book never shares PocketBook progress");
     QImage cover(24, 36, QImage::Format_RGB32);
@@ -115,8 +117,32 @@ static void checkHistory(QSqlDatabase db, const QString &path, const QString &ro
                   && row.front().second.size() == cover.size()
                   && index.books[second].title == "Second",
           "Use firmware order and thumbnails, excluding other profiles and unavailable books");
-    check(row.last().second.isNull() && index.books[first].displayTitle() == "First",
-          "Show a plain title cover when the firmware thumbnail is missing");
+    check(!row.last().second.isNull() && index.books[first].displayTitle() == "First",
+          "Use embedded artwork and keep the firmware title when the thumbnail is missing");
+    const QDir cache(profile + "/cache/previews/recent-covers");
+    const auto previews = cache.entryList({ "*.preview" }, QDir::Files);
+    check(previews.size() == 1, "Cache only the embedded cover");
+    const auto preview = cache.filePath(previews.first());
+    check(QImage(preview).size() == row.last().second.size(), "Store the extracted thumbnail");
+    // Give the cached image a distinct size so a fresh extraction cannot pass this check.
+    check(cover.save(preview, "PNG") && list(5).last().second.size() == cover.size(),
+          "Reuse the on-disk thumbnail across requests");
+    const auto native = root + "/system/cover_chache/1/Books/Series/first.epub.png";
+    check(QDir().mkpath(QFileInfo(native).absolutePath()) && cover.scaled(16, 24).save(native)
+                  && list(5).last().second.size() == QSize(16, 24),
+          "Prefer a new firmware thumbnail over the cached EPUB cover");
+    check(QFile::resize(native, 0) && QFile::resize(preview, 0)
+                  && list(5).last().second.size() == row.last().second.size()
+                  && QFileInfo(preview).size() > 0,
+          "Rebuild a damaged cover when the firmware thumbnail is also unreadable");
+    const auto selection = list(1, first);
+    check(selection.size() == 1 && selection.first().second.isNull(),
+          "Skip cover decoding when checking a tap");
+    check(QFile::remove(thumbs + "/second.epub3.png"), "Remove the card thumbnail");
+    const auto plain = list(1);
+    check(plain.size() == 1 && plain.first().second.isNull()
+                  && index.books[second].displayTitle() == "Second",
+          "Keep the title when neither source provides artwork");
     check(list(1).size() == 1 && list(1, second).size() == 1, "Limit the row and recheck a tap");
     source("default").dismiss(index.books.value(second));
     check(list(5).size() == 1 && list(1, second).isEmpty(), "Removal survives a new request");
@@ -128,6 +154,8 @@ static void checkHistory(QSqlDatabase db, const QString &path, const QString &ro
     check(list(5).size() == 2, "Opening the book again restores it");
     check(QFile::remove(second) && list(1, second).isEmpty() && list(1).first().first == first,
           "A missing card book cannot be selected and a previous book fills the slot");
+    check(QFile::resize(first, 0) && list(1).first().second.isNull(),
+          "A replaced book cannot reuse the previous cover");
     cancelled = true;
     check(list(5).isEmpty(), "Cancel the background lookup");
 }

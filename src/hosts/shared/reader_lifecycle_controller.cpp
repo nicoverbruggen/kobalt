@@ -161,14 +161,24 @@ void ReaderLifecycleController::prepareReaderControls(QSize pixels, Preparation 
 {
     if (window_ || (phase != Phase::Idle && phase != Phase::Opening))
         return;
-    auto host = windowServices(pixels);
     const auto state = QGuiApplication::applicationState();
     if (mode == Preparation::ControlsAndFonts && idle() && !preparedFonts
         && state != Qt::ApplicationSuspended && state != Qt::ApplicationHidden)
         prepareFonts();
-    const auto theme = preferences();
-    reader::prepareControls(preparedControls, host.display, host.hardware, host.integrations,
-                            orientation.automaticAvailable(), &theme, host.display.parent);
+    prepareControlParts(pixels, preferences());
+}
+
+// Creates one part per pass of the event loop, so input can run in between.
+// An opening creates the missing parts at once.
+void ReaderLifecycleController::prepareControlParts(QSize pixels, const QJsonObject &theme)
+{
+    if (window_ || (phase != Phase::Idle && phase != Phase::Opening))
+        return;
+    auto host = windowServices(pixels);
+    if (!reader::prepareControls(preparedControls, host.display, host.hardware, host.integrations,
+                                 orientation.automaticAvailable(), &theme, host.display.parent,
+                                 true))
+        QTimer::singleShot(0, this, [this, pixels, theme] { prepareControlParts(pixels, theme); });
 }
 
 void ReaderLifecycleController::open(const QString &path, QSize pixels, QString sourceKey,

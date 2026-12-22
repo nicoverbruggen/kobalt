@@ -51,6 +51,8 @@ void DesktopTests::preparedReaderPanels()
         if (window->objectName() == QLatin1String("preparedReaderControls"))
             holder = window;
     QVERIFY(holder && !holder->isVisible());
+    // The settings are the last part, and the navigation comes with them.
+    QTRY_VERIFY(holder->findChild<QWidget *>("bottomNavigation"));
     const QPointer<QWidget> search = holder->findChild<QWidget *>("search");
     const QPointer<QWidget> toolbar = holder->findChild<QWidget *>("readingMenuControlsTop");
     const QPointer<QWidget> choices = holder->findChild<QWidget *>("choices");

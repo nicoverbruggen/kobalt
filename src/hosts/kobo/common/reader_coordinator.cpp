@@ -1112,9 +1112,11 @@ void ReaderCoordinator::prepareReaderControls()
     }
     if (!preparedPage)
         preparedPage = std::make_unique<NickelPage>();
-    reader::prepareControls(preparedControls, services.display, services.hardware,
-                            services.integrations, nativeOrientationSensor() != nullptr,
-                            &preferences, preparedPage->prepare());
+    // One part per pass of the event loop, so Nickel can handle input in between.
+    if (!reader::prepareControls(preparedControls, services.display, services.hardware,
+                                 services.integrations, nativeOrientationSensor() != nullptr,
+                                 &preferences, preparedPage->prepare(), true))
+        kobalt::qt::later(0, this, [this] { prepareReaderControls(); });
 }
 
 void ReaderCoordinator::preloadLastBook()

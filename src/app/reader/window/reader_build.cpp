@@ -1021,17 +1021,24 @@ static void prepareNotices(PreparedWidgets &controls, QWidget *parent)
     }
 }
 
-static void preparePanels(PreparedControls &c, const KeyboardFactory &keyboard,
-                          const ReaderPanelEvents &panelEvents, bool downloadableDictionaries)
+// Creates the next missing part. Returns true once all parts exist.
+static bool prepareNextPanel(PreparedControls &c, const KeyboardFactory &keyboard,
+                             const ReaderPanelEvents &panelEvents, bool downloadableDictionaries)
 {
     auto *parent = c.root();
     parent->setFont(ui::interfaceFont());
-    if (!c.toolbar.panel)
+    if (!c.toolbar.panel) {
         prepareToolbar(c);
-    if (!c.scrubber)
+        return false;
+    }
+    if (!c.scrubber) {
         c.scrubber = new ui::PageScrubber(parent);
-    if (!c.pins)
+        return false;
+    }
+    if (!c.pins) {
         c.pins = new BookmarkTray(parent);
+        return false;
+    }
     if (!c.menu) {
         c.menu = new AppearanceSheet(parent);
         c.headerFooter = new HeaderFooterView(parent);
@@ -1039,25 +1046,41 @@ static void preparePanels(PreparedControls &c, const KeyboardFactory &keyboard,
         layout.headerFooter = c.headerFooter->body();
         layout.headerFooterRows = c.headerFooter->rows();
         c.appearance = makeAppearance(c.menu, layout, c.appearanceInputs);
+        return false;
     }
-    if (!c.dictionary)
+    if (!c.dictionary) {
         c.dictionary = new DictionaryPanel(parent, keyboard);
-    if (!c.link)
+        return false;
+    }
+    if (!c.link) {
         c.link = new LinkPanel(parent);
-    if (!c.search)
+        return false;
+    }
+    if (!c.search) {
         c.search = new SearchPanel(parent, keyboard);
-    if (!c.image)
+        return false;
+    }
+    if (!c.image) {
         c.image = new ImageViewer(parent);
-    if (!c.stats)
+        return false;
+    }
+    if (!c.stats) {
         c.stats = new ChapterGraph(parent, c.appearanceInputs.phone);
-    if (!c.choices)
+        return false;
+    }
+    if (!c.choices) {
         c.choices = new ChoiceScreen(parent, panelEvents);
+        return false;
+    }
     if (!c.marks) {
         c.marks = new BookmarkList(parent, keyboard);
         prepareBookmarkWords(c, c.marks);
+        return false;
     }
-    if (!c.selection)
+    if (!c.selection) {
         c.selection = new ui::ModalOverlay(parent);
+        return false;
+    }
     if (!c.settings) {
         SettingsPanelInputs inputs;
         inputs.downloadableDictionaries = downloadableDictionaries;
@@ -1072,8 +1095,7 @@ static void preparePanels(PreparedControls &c, const KeyboardFactory &keyboard,
         c.staged->stagedNavigation = std::make_unique<Navigation>(c.staged, c.toolbar);
     if (c.holder && !c.holder->navigation)
         c.holder->navigation = std::make_unique<Navigation>(parent, c.toolbar);
-    for (auto *child : parent->findChildren<QWidget *>())
-        child->ensurePolished();
+    return true;
 }
 
 QWidget *PreparedControls::root() const
@@ -1097,10 +1119,10 @@ void Reader::updateReturnButton()
     toolbarComposition.exitAction->setCaption(controls.returnLabel);
 }
 
-void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDisplay &display,
+bool prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDisplay &display,
                      const ReaderHardware &hardware, const ReaderIntegrations &integrations,
                      bool automaticRotation, const QJsonObject *themePreferences,
-                     QWidget *preparedPage)
+                     QWidget *preparedPage, bool onePart)
 {
     const auto returnLabel = backButtonLabel(display, integrations);
     const AppearancePanelInputs appearance{ display.phoneLayout, hardware.pageButtons(),
@@ -1171,21 +1193,29 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
             DiagnosticOperation timing("reader-controls-prepare");
             c.theme(display, hardware.brand, *themePreferences);
         }
-        return;
+        return true;
     }
     DiagnosticOperation timing("reader-controls-prepare");
     // Recent Books can replace a discarded panel after the new reading page
     // exists. Only widgets created during preparation can outlive the book.
     const auto existing = c.staged ? c.staged->children() : QObjectList{};
-    preparePanels(c, integrations.keyboard, display.panelEvents,
-                  integrations.downloadableDictionaries);
+    bool complete = false;
+    do {
+        complete = prepareNextPanel(c, integrations.keyboard, display.panelEvents,
+                                    integrations.downloadableDictionaries);
+    } while (!complete && !onePart);
+    // Style the new widgets now. On Kobo the caller holds Nickel's font scale off
+    // only until this function returns.
+    for (auto *child : c.root()->findChildren<QWidget *>())
+        child->ensurePolished();
     if (c.staged) {
         if (themePreferences)
             ui::prepareReaderText();
-        prepareNotices(c, c.staged);
+        if (complete)
+            prepareNotices(c, c.staged);
         // The panel needs only the capabilities at construction. Each book
         // supplies a fresh controller for reading levels and handling gestures.
-        if (!c.lightPanel && hardware.light) {
+        if (complete && !c.lightPanel && hardware.light) {
             auto controller = hardware.light(c.staged);
             c.lightPanel = new LightPanel(*controller, c.staged);
             c.lightPanel->detach();
@@ -1197,6 +1227,7 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
     }
     if (themePreferences)
         c.theme(display, hardware.brand, *themePreferences);
+    return complete;
 }
 
 void Reader::buildToolbar()

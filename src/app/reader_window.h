@@ -24,11 +24,12 @@ namespace reader {
 struct PreparedControls;
 // Builds hidden reader widgets on the GUI thread. Unclaimed panels can serve
 // the next book. Hosts supply their theme. A window that needs to build its
-// own controls themes them on first show.
-void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDisplay &display,
+// own controls themes them on first show. With onePart, one call creates one
+// part, and the result is false while parts are missing.
+bool prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDisplay &display,
                      const ReaderHardware &hardware, const ReaderIntegrations &integrations,
                      bool automaticRotation, const QJsonObject *themePreferences = nullptr,
-                     QWidget *preparedPage = nullptr);
+                     QWidget *preparedPage = nullptr, bool onePart = false);
 } // namespace reader
 enum class OpeningSaveState { Inactive, Sleeping, Awake, Required, LowBatteryShutdown };
 

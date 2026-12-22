@@ -68,6 +68,11 @@ function(kobalt_add_regression name executable arguments timeout labels)
         endif()
     endforeach()
 endfunction()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(kobalt-reader-lifecycle-tests PRIVATE "${lifecycle}/usb_storage.cpp")
+    kobalt_add_regression(lifecycle.usbStorageLifetime "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
+        "usbStorageLifetime" 120 "lifecycle;integration")
+endif()
 foreach(check teardownRemovesApplicationFilter settingsTeardownReleasesConfirmation settingsKobaltLibraryVisibility settingsChoiceSheetReusesRows settingsFontSheetReusesRows interfaceFontSections settingsChoiceFitsAfterResize appearancePreviewInterruptsEstimate appearanceTeardownStopsPanelCallbacks shutdownFinalSaveTimesOut
         backgroundWriteFailureRetriesWithoutCountingPause backgroundCheckpointStopsBeforeOtherCallbacks chargingCableReadingTime readerReadingHistory menuOverIllustration popupAfterRefresh navigationDismissalWaitsForPanel uneditedPanelTransitions lightReplacesDefaultMenu appearanceApplyOnNavigation appearanceRelayoutPreservesPassage
         overflowClosesCurrentPanel appearanceSettingsRetainsDraft appearanceWriteFailureRetainsDraft

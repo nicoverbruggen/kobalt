@@ -107,6 +107,9 @@ private slots:
     void rotationOwnership();
     void closedReaderDoesNotSaveSleepScreen_data();
     void closedReaderDoesNotSaveSleepScreen();
+#ifdef Q_OS_LINUX
+    void usbStorageLifetime();
+#endif
     void usbDoesNotSaveSleepScreen();
     void sleepScreenFollowsDecimalPercentages_data();
     void sleepScreenFollowsDecimalPercentages();

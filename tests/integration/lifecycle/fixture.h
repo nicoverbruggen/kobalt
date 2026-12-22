@@ -447,7 +447,7 @@ public:
         retire();
     }
 
-    void shutdown()
+    void shutdown(bool usb = false)
     {
         if (!active || closing)
             return;
@@ -459,7 +459,9 @@ public:
                     progress->failFinish = false;
             progress->completeFinish(true);
         }
-        if (window_)
+        if (window_ && usb)
+            window_->prepareUsb([this] { retire(); }, true);
+        else if (window_)
             window_->prepareShutdown([this] { retire(); });
         else
             retire();

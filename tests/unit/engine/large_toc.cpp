@@ -1,6 +1,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include "engine/blaze/adapter/engine_document.h"
+#include "engine/blaze/adapter/stop_point.h"
 #include "platform/api/position_codec.h"
 #include "reading/opening_job.h"
 #include "book_fixtures.h"
@@ -70,7 +71,54 @@ static void checkChapterPaths()
     require(frame.chapterGraph.last().page == frame.chapters.first().page
                     && frame.chapterGraph.last().page != frame.chapters.last().page,
             "The graph reused a page for a different destination");
+
+    require(model.prepareFullDocument({}) == Engine::FullDocument::Ready
+                    && model.setChapterMode(false, {}, {}),
+            "Cannot adopt a songbook with native destinations");
+#ifdef KOBLAZE_CANCEL_CHECK
+    // Adopt immediately, without an idle turn to finish the native indexes.
+    try {
+        const StopCheck check([] { return false; });
+        const auto whole = model.chapters();
+        const auto wholeGraph = model.chapterGraph();
+        require(whole.size() == links.size() && wholeGraph.size() == graph.size()
+                        && wholeGraph.last().page == whole.first().page
+                        && wholeGraph.last().words == 37,
+                "The whole book lost native destinations or word counts");
+    } catch (const KoblazeRenderCancelled &) {
+        require(false, "Adoption left native indexing on the first turn");
+    }
+#endif
 }
+
+#ifdef KOBLAZE_CANCEL_CHECK
+static void checkInterruptedIndex(EngineDocument &model, const QVector<ChapterLink> &links)
+{
+    const auto interrupt = [&] {
+        int checks = 0;
+        try {
+            const StopCheck check([&] { return ++checks < 8; });
+            model.chapters();
+        } catch (const KoblazeRenderCancelled &) {
+            return;
+        }
+        require(false, "A long contents pass did not check for waiting work");
+    };
+
+    auto native = links;
+    native.last().title = "Native title";
+    model.setChapters(native, {});
+    interrupt();
+    model.setChapters({}, {});
+    require(model.chapters().constData() == links.constData(),
+            "An interrupted native index displaced the complete EPUB index");
+    model.setChapters(native, {});
+    require(model.chapters() == native, "Retry lost native destinations");
+    model.setChapters({}, {});
+    interrupt();
+    require(model.chapters() == links, "Retry accepted a partial EPUB index");
+}
+#endif
 
 // Checks total TOC boundaries, hierarchy, exact titles and layout/cache refresh.
 int main(int argc, char **argv)
@@ -137,6 +185,10 @@ int main(int argc, char **argv)
                     "Cannot adopt the whole songbook for page and cache checks");
         }
         const auto links = model.chapters();
+#ifdef KOBLAZE_CANCEL_CHECK
+        if (count == 10000)
+            checkInterruptedIndex(model, links);
+#endif
         {
             // The contents index places every entry itself. The engine's own
             // pass over the same entries would place each of them again.

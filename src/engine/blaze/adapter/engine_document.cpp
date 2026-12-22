@@ -11,6 +11,7 @@
 #include "engine/engine_worker.h"
 #include "engine/interface_fonts.h"
 #include "reader_source.h"
+#include "stop_point.h"
 #include "publication/font_limits.h"
 #include "publication/image_policy.h"
 #include "publication/resource_cache.h"
@@ -2856,7 +2857,7 @@ ldomXPointerEx EngineDocument::chapterOpeningHeading(const ChapterLink &link,
     return {};
 }
 
-const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &index,
+const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &cached,
                                                                  const QVector<ChapterLink> &source,
                                                                  bool toc) const
 {
@@ -2866,44 +2867,51 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
     // after a unit was opened ahead with the old list: equal entries keep
     // the index as well.
     // A window prepared ahead can predate the image probes on the shared source.
-    if (index.layout == layout && index.toc == toc
-        && (index.pendingImages.isEmpty() || source_->deferChapterImages)) {
-        if (index.source.constData() == source.constData())
-            return index;
-        if (index.source == source) {
+    if (cached.layout == layout && cached.toc == toc
+        && (cached.pendingImages.isEmpty() || source_->deferChapterImages)) {
+        if (cached.source.constData() == source.constData())
+            return cached;
+        if (cached.source == source) {
             // Share the new list, so that the next call compares one pointer.
-            index.source = source;
-            return index;
+            cached.source = source;
+            return cached;
         }
     }
-    index = {};
+    // A stop point can cancel an idle pass. Only publish a complete index,
+    // or a retry for the same layout would accept unfinished work.
+    ChapterIndex index;
     index.layout = layout;
     index.toc = toc;
     index.source = source;
     // Word counting adds lengths to the same TOC. Reuse its positions and
     // ordering instead of resolving every XPath again for the Stats graph.
-    if (!toc && &index != &contentsIndex_ && contentsIndex_.layout == layout
+    if (!toc && &cached != &contentsIndex_ && contentsIndex_.layout == layout
         && contentsIndex_.positions && source.size() == contentsIndex_.links.size()
         && std::equal(source.cbegin(), source.cend(), contentsIndex_.links.cbegin(),
                       [](const ChapterLink &a, const ChapterLink &b) {
+                          stopPoint();
                           return a.position == b.position && a.title == b.title;
                       })) {
         index.links = source;
-        for (int i = 0; i < index.links.size(); ++i)
+        for (int i = 0; i < index.links.size(); ++i) {
+            stopPoint();
             index.links[i].page = contentsIndex_.links[i].page;
+        }
         index.positions = contentsIndex_.positions;
         index.openingPositions = contentsIndex_.openingPositions;
         index.order = contentsIndex_.order;
         index.sorted = contentsIndex_.sorted;
-        return index;
+        cached = std::move(index);
+        return cached;
     }
     index.positions = std::make_shared<ChapterPositions>();
     index.links = toc ? tocChapters(index.positions.get(), &index.pendingImages)
                       : chapterPages(source, index.positions.get());
-    if (&index == &contentsIndex_ && windowFirst_ >= 0 && !index.links.isEmpty()) {
+    if (&cached == &contentsIndex_ && windowFirst_ >= 0 && !index.links.isEmpty()) {
         constexpr int noEntry = -1, several = -2;
         index.spineChapters.fill(noEntry, spineItemCount_);
         for (int i = 0; i < index.links.size(); ++i) {
+            stopPoint();
             const int item = spineItemIndex(index.links[i].position);
             if (item < 0 || item >= spineItemCount_) {
                 index.spineChapters.clear();
@@ -2917,6 +2925,7 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
     QHash<ldomNode *, ldomXPointerEx> headings;
     index.sorted = true;
     for (int i = 0; i < index.links.size(); ++i) {
+        stopPoint();
         if (pointers[i].isNull() || !hasChapterPlace(index.links[i], pointers[i]))
             continue;
         const auto heading = chapterOpeningHeading(index.links[i], pointers[i]);
@@ -2931,6 +2940,7 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
     if (!headings.isEmpty()) {
         QSet<ldomNode *> linkedNodes;
         for (const int i : index.order) {
+            stopPoint();
             for (auto *node = pointers[i].getNode(); node && !linkedNodes.contains(node);
                  node = node->getParentNode())
                 linkedNodes.insert(node);
@@ -2940,6 +2950,7 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
         // Move every entry with that target together so the child still wins.
         // Keep a heading with its own destination separate from the paragraph.
         for (const int i : index.order) {
+            stopPoint();
             if (pointers[i].getOffset() != 0)
                 continue;
             const auto heading = headings.constFind(pointers[i].getNode());
@@ -2950,11 +2961,13 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
     const auto &progress = index.progressPositions();
     if (index.sorted)
         std::stable_sort(index.order.begin(), index.order.end(), [&progress](int a, int b) {
+            stopPoint();
             return progress[a].compare(progress[b]) < 0;
         });
     else
         index.order.clear();
-    return index;
+    cached = std::move(index);
+    return cached;
 }
 
 namespace {
@@ -3093,6 +3106,7 @@ QVector<ChapterLink> EngineDocument::tocChapters(ChapterPositions *positions,
         if (!item || depth > 32 || result.size() >= maximumChapterEntries)
             return;
         for (int i = 0; i < item->getChildCount() && result.size() < maximumChapterEntries; ++i) {
+            stopPoint();
             auto *child = item->getChild(i);
             auto pointer = child->getXPointer();
             const int start = !pointer.isNull() && inWindow(pointer.getNode())
@@ -3146,6 +3160,7 @@ QVector<ChapterLink> EngineDocument::chapterPages(QVector<ChapterLink> links,
     if (!engine_)
         return {};
     for (auto &link : links) {
+        stopPoint();
         auto pointer = engine_->getDocument()->createXPointer(cre(link.position));
         link.page = !pointer.isNull() && inWindow(pointer.getNode()) ? engine_->placedPage(pointer)
                                                                      : -1;

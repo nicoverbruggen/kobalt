@@ -1620,8 +1620,8 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
     QString error;
     // Keep the displayed document usable until the replacement is complete.
 #  ifdef KOBLAZE_CANCEL_CHECK
-    const StopCheck check(current);
     try {
+        const StopCheck check(current);
 #  endif
         const auto viewport = size.isValid() ? size : size_;
         const bool opened = source_->resources
@@ -1630,26 +1630,26 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
                 : next.open(source_->bytes, viewport, saved, &error, std::move(progress));
         if (!opened || (current && !current()))
             return false;
+        next.openInterrupt_ = nullptr;
+        next.bypassDocumentCache_ = false;
+        carryTextKnowledge(next);
+        if (fast) {
+            next.setChapters(contents_, graph_);
+            next.externalChapters_ = externalChapters_;
+            next.totalWords_ = totalWords_;
+        } else {
+            next.wordCounts(current);
+            if (externalChapters_) {
+                next.setChapters(contents_, graph_);
+                next.externalChapters_ = true;
+            }
+        }
 #  ifdef KOBLAZE_CANCEL_CHECK
     } catch (const KoblazeRenderCancelled &) {
         koblazeSetSpineWindow(-1, -1);
         return false;
     }
 #  endif
-    next.openInterrupt_ = nullptr;
-    next.bypassDocumentCache_ = false;
-    carryTextKnowledge(next);
-    if (fast) {
-        next.setChapters(contents_, graph_);
-        next.externalChapters_ = externalChapters_;
-        next.totalWords_ = totalWords_;
-    } else {
-        next.wordCounts(current);
-        if (externalChapters_) {
-            next.setChapters(contents_, graph_);
-            next.externalChapters_ = true;
-        }
-    }
     if (!adoptLayout(next, current))
         return false;
     if (resizeOnly && !retired_.empty()) {
@@ -2073,6 +2073,7 @@ struct EngineDocument::FullBuild
     std::unique_ptr<EngineDocument> document;
     QString key;
     QSize size;
+    QVector<ChapterLink> contents, graph;
     // The build lays out a whole book that was shown before, for another
     // page size.
     bool resize = false;
@@ -2317,10 +2318,20 @@ void EngineDocument::prepareFullDocumentTurn(const std::function<bool()> &curren
     }
     if (stopped())
         return;
-    whole.chapters();
-    if (stopped())
-        return;
-    whole.chapterGraph();
+#ifdef KOBLAZE_CANCEL_CHECK
+    // The chapter lists may have changed while the build was parked.
+    const StopCheck check(current);
+    try {
+#endif
+        whole.chapters();
+        if (stopped())
+            return;
+        whole.chapterGraph();
+#ifdef KOBLAZE_CANCEL_CHECK
+    } catch (const KoblazeRenderCancelled &) {
+        // A later turn can use any index that finished.
+    }
+#endif
 }
 
 bool EngineDocument::fullDocumentStarted() const
@@ -2452,6 +2463,10 @@ Engine::FullDocument EngineDocument::prepareFullDocumentWith(const std::function
         fullMemoryLimited_ = false;
         progress->setBuildProgress(0);
         build->size = size_;
+        if (externalChapters_) {
+            build->contents = contents_;
+            build->graph = graph_;
+        }
         // What the build reads is copied here: this document goes on with
         // other work between the runs of the build.
         // The whole book of another page size is laid out again. It is
@@ -2514,6 +2529,14 @@ Engine::FullDocument EngineDocument::prepareFullDocumentWith(const std::function
                     if (opened && document->pages() > 0) {
                         bookProgress->setBuildProgress(99);
                         document->wordCounts(wanted);
+                        // Word counts use the EPUB contents. Resolve native destinations
+                        // here too, where a turn can park the build and resume it in place.
+                        // The caller supplies the latest lists when the build finishes.
+                        if (!state->contents.isEmpty())
+                            document->chapterIndex(document->contentsIndex_, state->contents,
+                                                   false);
+                        if (!state->graph.isEmpty())
+                            document->chapterIndex(document->graphIndex_, state->graph, false);
                         // The record for the next opening needs them. The
                         // page turn that shows this document must not.
                         document->findWholeBookStarts(wanted);

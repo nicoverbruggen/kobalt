@@ -1,3 +1,4 @@
+#include "open_descriptor.h"
 #include "hosts/pocketbook/home_progress.h"
 #include "hosts/pocketbook/home_return.h"
 #include <QCoreApplication>
@@ -177,9 +178,11 @@ int main(int argc, char **argv)
                   && !HomeProgress::supportsFileName("notes.md")
                   && !HomeProgress::supportsFileName("path/book.epub"),
           "PocketBook launches use only the firmware EPUB associations");
-    HomeProgress missing(path, book, "default");
-    check(!missing.capture() && !QFileInfo::exists(path),
-          "Never create a missing firmware database");
+    {
+        HomeProgress missing(path, book, "default");
+        check(!missing.capture() && !QFileInfo::exists(path),
+              "Never create a missing firmware database");
+    }
     auto db = QSqlDatabase::addDatabase("QSQLITE");
     db.setDatabaseName(path);
     check(db.open(), "Create fixture");
@@ -190,11 +193,29 @@ int main(int argc, char **argv)
            "CREATE TABLE books_settings(bookid,profileid,position,position_ts,cpage,npage,completed,completed_ts,opentime,favorite,PRIMARY KEY(bookid,profileid))",
            "INSERT INTO profiles VALUES(1,'default'),(2,'guest')",
            "INSERT INTO files VALUES(4,8,1,'Test.epub')",
-           "INSERT INTO books_settings VALUES(4,1,'stock passage',12,9,20,0,3,6,1)" })
+           "INSERT INTO books_settings VALUES(4,1,'previous passage',12,9,20,0,3,6,1)" })
         check(q.exec(sql), sql);
     check(q.prepare("INSERT INTO folders VALUES(8,1,?)"), "Prepare the book folder");
     q.addBindValue(directory.filePath("books"));
     check(q.exec(), "Add the book folder");
+    // Home captures the book before the reader opens its own descriptor.
+    int descriptor = -1;
+    HomeProgress::Resume resume;
+    {
+        HomeProgress snapshot(path, book, "default");
+        check(snapshot.capture(), "Capture the Home row");
+        descriptor = kobalt::test::openDescriptor(book);
+        check(descriptor >= 0, "Keep the book inode alive before the reader opens");
+        check(kobalt::test::closeOnExec(descriptor),
+              "Do not pass the Home snapshot to a child process");
+        check(q.exec("UPDATE books_settings SET position='stock passage'"), "Move in PBReader");
+        resume = snapshot.checkResume("default");
+    }
+    check(resume.valid && resume.moved && kobalt::test::openDescriptor(book) == descriptor,
+          "The proposed resume keeps the inode alive after the original snapshot closes");
+    resume.moved.reset();
+    struct stat current{};
+    check(::fstat(descriptor, &current) == -1, "Release the book with its last snapshot");
     HomeProgress home(path, book, "default");
     check(home.capture() && home.save(4, 17, true),
           "Save an explicit finish without a mapped passage");

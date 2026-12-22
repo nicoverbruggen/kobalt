@@ -1,4 +1,5 @@
 #include "check.h"
+#include "open_descriptor.h"
 #include "zip_fixture.h"
 #include "publication/book_provider.h"
 #include "publication/local_resources.h"
@@ -11,9 +12,7 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 
-#include <sys/stat.h>
 #include <thread>
-#include <unistd.h>
 
 using namespace kobalt;
 
@@ -131,17 +130,11 @@ int main(int argc, char **argv)
         require(bool(source), "open publication for descriptor check");
         auto cache = source->resources(std::make_shared<SourceLease>())(sizes(), {}, rejected);
         source.reset();
-        struct stat book{}, current{};
-        require(::stat(QFile::encodeName(path).constData(), &book) == 0, "stat inspected book");
-        const auto limit = ::sysconf(_SC_OPEN_MAX);
-        int fd = 0;
-        for (; fd < limit; ++fd) {
-            if (::fstat(fd, &current) == 0 && current.st_dev == book.st_dev
-                && current.st_ino == book.st_ino)
-                break;
-        }
-        require(fd < limit, "resource cache lost the inspected inode between reads");
+        const int fd = test::openDescriptor(path);
+        require(fd >= 0, "resource cache lost the inspected inode between reads");
+        require(test::closeOnExec(fd), "Do not pass the publication to a child process");
         cache.reset();
+        struct stat current{};
         require(::fstat(fd, &current) == -1, "closed publication retained its descriptor");
     }
     for (bool compressed : { false, true }) {

@@ -2,7 +2,6 @@
 
 #include "reading/reading_progress.h"
 #include "library/library_store.h"
-#include "publication/zip_directory.h"
 #include <memory>
 #include <QString>
 #include <QVariantList>
@@ -34,7 +33,8 @@ public:
 private:
     bool sameFile() const;
     QString database, book, profile;
-    zip::FileIdentity file{};
+    struct Source;
+    std::shared_ptr<Source> file;
     QVariantList baseline;
 };
 } // namespace kobalt::pocketbook

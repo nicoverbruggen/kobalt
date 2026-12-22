@@ -1,5 +1,6 @@
 #include "home_progress.h"
 #include "library/book_metadata.h"
+#include "publication/zip_directory.h"
 #include "storage/preview_store.h"
 #include "storage/reader_storage.h"
 #include "support/main_thread.h"
@@ -11,6 +12,8 @@
 #include <QSqlQuery>
 #include <QUrl>
 #include <QUuid>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace kobalt::pocketbook {
 namespace {
@@ -95,13 +98,34 @@ HomeProgress::HomeProgress(QString database, QString book, QString profile)
 {
 }
 
+// Home reads the progress row before the reader opens the book. Keep the FAT
+// inode alive across that gap and while a proposed resume shares the snapshot.
+struct HomeProgress::Source
+{
+    explicit Source(QFile &source) : descriptor(::fcntl(source.handle(), F_DUPFD_CLOEXEC, 3)) { }
+
+    ~Source()
+    {
+        if (descriptor >= 0)
+            ::close(descriptor);
+    }
+    Q_DISABLE_COPY(Source)
+    const int descriptor;
+    zip::FileIdentity identity{};
+};
+
 bool HomeProgress::capture()
 {
     baseline.clear();
+    file.reset();
     mainthread::blocking("PocketBook library progress read");
     QFile source(book);
-    if (!source.open(QIODevice::ReadOnly) || !zip::identity(source, file))
+    if (!source.open(QIODevice::ReadOnly))
         return false;
+    auto captured = std::make_shared<Source>(source);
+    if (captured->descriptor < 0 || !zip::identity(source, captured->identity))
+        return false;
+    file = std::move(captured);
     if (!supportsFileName(QFileInfo(book).fileName()))
         return false;
     Connection connection(database, false);
@@ -113,7 +137,8 @@ bool HomeProgress::sameFile() const
 {
     QFile source(book);
     zip::FileIdentity current{};
-    return source.open(QIODevice::ReadOnly) && zip::identity(source, current) && current == file;
+    return file && source.open(QIODevice::ReadOnly) && zip::identity(source, current)
+            && current == file->identity;
 }
 
 HomeProgress::Resume HomeProgress::checkResume(const QString &currentProfile)

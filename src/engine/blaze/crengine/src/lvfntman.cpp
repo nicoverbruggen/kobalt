@@ -1749,7 +1749,13 @@ static const SharedFontFile *sharedFontFile(const lString8 &path, int index)
     for (int i = 0; i < sharedFontFiles.length(); i++)
         if (sharedFontFiles[i]->index == index && sharedFontFiles[i]->path == path)
             return sharedFontFiles[i];
-    hb_blob_t *blob = hb_blob_create_from_file_or_fail(path.c_str());
+    // The faces of a collection are in one file, so they share its bytes too.
+    hb_blob_t *blob = nullptr;
+    for (int i = 0; i < sharedFontFiles.length() && !blob; i++)
+        if (sharedFontFiles[i]->path == path)
+            blob = hb_blob_reference(sharedFontFiles[i]->blob);
+    if (!blob)
+        blob = hb_blob_create_from_file_or_fail(path.c_str());
     if (!blob)
         return nullptr;
     auto *file = new SharedFontFile(path, index, blob);

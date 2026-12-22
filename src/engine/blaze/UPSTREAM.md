@@ -358,9 +358,9 @@ Font selection compares ids many times while a document opens. A stored face doe
 
 ### All sizes of a font share one file and one HarfBuzz face
 
-**Summary:** each size of a font opened its file again and started with empty HarfBuzz caches. Blaze maps each font file once and gives every size the same `hb_face_t`.
+**Summary:** each size of a font opened its file again and started with empty HarfBuzz caches. Blaze maps each font file once and gives every size the same `hb_face_t`. The faces of a collection share the mapped file, and each has its own `hb_face_t`.
 
-The HarfBuzz face holds the shaping plans and the lookup caches, which do not depend on the size. FreeType reads the same mapped bytes through `FT_New_Memory_Face`. The font on the shared face has the usual `hb_ft` font as its parent and takes every metric from it, so the glyphs keep the positions that FreeType gives them. `hb_font_set_face` cannot be used for this: since HarfBuzz 15 it replaces the FreeType metrics with HarfBuzz's own. If the file cannot be mapped, the font opens it as before. Each font holds its own references, and the font manager drops the list when it shuts down. Without that, the mapped files would keep the storage of a reader busy. Embedded fonts do not share anything yet.
+The HarfBuzz face holds the shaping plans and the lookup caches, which do not depend on the size. FreeType reads the same mapped bytes through `FT_New_Memory_Face`. The font on the shared face has the usual `hb_ft` font as its parent and takes every metric from it, so the glyphs keep the positions that FreeType gives them. `hb_font_set_face` cannot be used for this: since HarfBuzz 15 it replaces the FreeType metrics with HarfBuzz's own. If the file cannot be mapped, HarfBuzz reads it into memory once. FreeType did that for each size. Each font holds its own references, and the font manager drops the list when it shuts down. Without that, the mapped files would keep the storage of a reader busy. Embedded fonts do not share anything yet.
 
 On a Mac, this made a font size change 16% faster when one chapter is laid out (median of five books). For a whole book, the change was too small to measure.
 

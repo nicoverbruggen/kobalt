@@ -1,8 +1,8 @@
 #pragma once
 #include "overlay_manager.h"
-#include "storage/record_writer.h"
 #include "platform/api/reader_brand.h"
 #include "reading/reading_timer.h"
+#include "reading/crosspoint.h"
 #include "sync/sync_coordinator.h"
 #include <QPointer>
 #include <QTimer>
@@ -13,6 +13,7 @@ class QWidget;
 
 namespace kobalt {
 struct ReaderIntegrations;
+
 class HighlightSession;
 class BookmarkSession;
 class ReadingBook;
@@ -88,7 +89,7 @@ public:
     bool started() const { return syncStarted; }
 
     void requestManual();
-    void synchronize(bool interactive = false);
+    void synchronize(bool interactive = false, crosspoint::Review decision = {});
 
     void syncOnResume();
     void syncWhileReading();
@@ -112,9 +113,13 @@ private:
     quint64 syncedMarks = 0, syncedPins = 0;
     QTimer annotationRetry;
     bool pauseHandled = false, retryOnReturn = false;
-    storage::RecordWriter normalization;
+    crosspoint::Review annotationDecision;
+    QVector<crosspoint::Review> reviews;
+    void reviewAnnotations();
+    void compareAnnotation(crosspoint::Review review);
+    void setReviews(QVector<crosspoint::Review> items);
     void configureAnnotations();
-    void offerAnnotations(int expected = -1);
+    void offerAnnotations();
     void finishSetup(bool annotations);
     bool annotationsDirty() const;
     QWidget &surface;
@@ -160,7 +165,7 @@ private:
     bool pendingOffer = false;
     bool detectServer(bool afterSync = false, std::function<void()> finished = {});
     bool offerReady() const;
-    bool confirmAnnotations(int count, std::function<void()> accept);
+    bool confirmAnnotations(std::function<void()> accept);
     void finishPresentation();
     bool choiceReady() const;
     bool smartJumpPending() const;

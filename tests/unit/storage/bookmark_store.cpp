@@ -410,6 +410,21 @@ int main()
         require(list[1].position == "p40" && list[2].position == "gone",
                 "A single or unresolved bookmark changed");
         require(!store.merge(page, atPage), "Merging again changed something");
+
+        // A bookmark from another reader can have a name without a pin icon.
+        auto first = mark("start5", "2026-09-20T10:00:00Z");
+        first.name = "Index";
+        auto second = mark("p12", "2026-09-21T10:00:00Z");
+        second.name = "Glossary";
+        const auto shared = [](const QString &) { return 5; };
+        const QVector<Bookmark> named{ first, second };
+        store.setBookmarks(named);
+        require(!store.merge(shared, atPage) && store.bookmarks() == named,
+                "Reflow merged two named bookmarks without shortcuts");
+        store.setBookmarks({ first, second, mark("p10", "2026-09-22T10:00:00Z"),
+                             mark("p11", "2026-09-20T10:00:00Z") });
+        require(store.merge(shared, atPage) && store.bookmarks() == named,
+                "A page-start merge replaced or duplicated a named bookmark");
     }
     // A page that opens a chapter starts with its heading; the excerpt leaves it out.
     {

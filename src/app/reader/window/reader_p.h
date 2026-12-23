@@ -384,6 +384,7 @@ struct ReaderBookState
 };
 
 struct ReaderTestAccess;
+
 class Reader : public kobalt::ReaderWindow,
                private ReaderBookState,
                private BookLifecycleController::ExitView
@@ -1020,7 +1021,7 @@ private:
     std::unique_ptr<AnnotationExporter> annotationExporter;
     QVector<kobalt::BookmarkRow> bookmarkRows() const;
     void openBookmarks();
-    void askRemoveBookmark(const QString &position);
+    void askRemoveBookmark(const QString &localId);
     void toggleBookmark();
     void showBookmarkError();
     void showHighlightError();

@@ -252,7 +252,7 @@ bool HighlightSession::sync()
     return false;
 }
 
-bool HighlightSession::persist(QVector<Highlight> highlights)
+bool HighlightSession::persist(QVector<Highlight> highlights, const AnnotationPairings *pairings)
 {
     if (!writable()) {
         if (failed) {
@@ -268,6 +268,8 @@ bool HighlightSession::persist(QVector<Highlight> highlights)
             failed();
         return false;
     }
+    if (pairings)
+        pendingPairings = *pairings;
     if (!writer_) {
         writer_ = std::make_unique<storage::RecordWriter>();
         saver_ = std::make_shared<HighlightStore>(*store_);
@@ -315,15 +317,17 @@ void HighlightSession::finishSave(quint64 id, bool ok, const QString &error, qui
             error_.clear();
         store_->dropDetails();
         retryPending_ = false;
-        retryHighlights_.clear();
-        beforeEditorWrite_.clear();
+        retry_ = {};
+        beforeEditorWrite_ = {};
         if (saved)
             saved();
         return;
     }
-    retryHighlights_ = id == editorWrite_ ? beforeEditorWrite_ : highlights;
-    retryPending_ = id != editorWrite_ || !beforeEditorWrite_.isEmpty();
-    beforeEditorWrite_.clear();
+    // A later edit to the restored list must not acknowledge the failed import.
+    retry_ = id == editorWrite_ ? beforeEditorWrite_ : Retry{ highlights, pendingPairings };
+    retryPending_ = id != editorWrite_ || !retry_.highlights.isEmpty();
+    pendingPairings = {};
+    beforeEditorWrite_ = {};
     error_ = error;
     ++errors_;
     visible_.clear();
@@ -352,7 +356,7 @@ void HighlightSession::flush()
 
 bool HighlightSession::retryFailedSave()
 {
-    return !retryPending_ || persist(retryHighlights_);
+    return !retryPending_ || persist(retry_.highlights, &retry_.pairings);
 }
 
 void HighlightSession::indexHighlights()
@@ -481,8 +485,7 @@ void HighlightSession::savePrepared(const TextRange &range, quint64 revision, qu
             done(savedId);
     };
     QPointer<HighlightSession> guard(this);
-    if ((shadedOnly && range.text.toUtf8().size() > 4096) || range.text.isEmpty()
-        || generation_ != generation || !session_.canReadLayout(revision)) {
+    if (range.text.isEmpty() || generation_ != generation || !session_.canReadLayout(revision)) {
         finished({});
         return;
     }
@@ -506,8 +509,6 @@ void HighlightSession::savePrepared(const TextRange &range, quint64 revision, qu
                  utcNow ? utcNow() : QDateTime::currentDateTimeUtc() };
     h.color = color.isEmpty() ? (index < 0 ? QStringLiteral("gray") : list[index].color) : color;
     h.style = style.isEmpty() ? (index < 0 ? QStringLiteral("shaded") : list[index].style) : style;
-    if (shadedOnly)
-        h.style = "shaded";
     h.note = index < 0 ? QString() : list[index].note;
     h.chosenEnd = range.sentenceEndPolicy ? range.chosenEnd : QString();
     h.sentenceEndPolicy = range.sentenceEndPolicy;
@@ -591,9 +592,7 @@ bool HighlightSession::updateAppearance(const QString &id, const QString &color,
         if (h.id != id)
             continue;
         const QString chosenColor = color.isEmpty() ? h.color : color;
-        const QString chosenStyle = shadedOnly ? QStringLiteral("shaded")
-                : style.isEmpty()              ? h.style
-                                               : style;
+        const QString chosenStyle = style.isEmpty() ? h.style : style;
         if (h.color == chosenColor && h.style == chosenStyle && writable()) {
             error_.clear();
             return true;
@@ -633,8 +632,7 @@ bool HighlightSession::setEditorNote(const Highlight &original, quint64 generati
 bool HighlightSession::updateNote(const Highlight &full, const QString &note, bool editorOwnsRetry)
 {
     const QString value = note.trimmed().isEmpty() ? QString() : note;
-    if ((shadedOnly && value.toUtf8().size() > 4096)
-        || value.size() > HighlightStore::maxNoteUnits) {
+    if (value.size() > HighlightStore::maxNoteUnits) {
         error_ = QStringLiteral("note-too-long");
         ++errors_;
         if (failed)
@@ -655,9 +653,9 @@ bool HighlightSession::updateNote(const Highlight &full, const QString &note, bo
     h.chapter = full.chapter;
     h.note = value;
     h.detailsLoaded = true;
-    QVector<Highlight> preceding;
+    Retry preceding;
     if (editorOwnsRetry)
-        preceding = saving() ? highlights() : retryHighlights_;
+        preceding = saving() ? Retry{ highlights(), pendingPairings } : retry_;
     if (!persist(std::move(list)))
         return false;
     if (editorOwnsRetry) {

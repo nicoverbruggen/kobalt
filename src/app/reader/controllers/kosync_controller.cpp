@@ -11,10 +11,10 @@
 #include "reading/crosspoint.h"
 #include "reading/highlight_session.h"
 #include "reading/bookmark_session.h"
-#include <QCoreApplication>
 #include "support/strings.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "ui/dialogs/modal_action.h"
+#include "ui/dialogs/action_menu.h"
 #include "ui/dialogs/choice_modal.h"
 #include <QLabel>
 #include <QPushButton>
@@ -365,6 +365,7 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                         showOpening();
                     break;
                 case Coordinator::EventKind::Cancelled:
+                    annotationDecision = {};
                     inlineSync = false;
                     openingSync = false;
                     ++choiceEpoch;
@@ -373,11 +374,13 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     hideOpening();
                     break;
                 case Coordinator::EventKind::FinalStarted:
+                    annotationDecision = {};
                     inlineSync = false;
                     openingSync = false;
                     hideOpening();
                     break;
                 case Coordinator::EventKind::Completed: {
+                    annotationDecision = {};
                     inlineSync = false;
                     openingSync = false;
                     const bool fallback = client->fallbackPending() && coordinator->annotations;
@@ -487,7 +490,7 @@ void KosyncController::bindAnnotations(HighlightSession &highlights, BookmarkSes
 
 bool KosyncController::annotationsDirty() const
 {
-    return marks && marks->shadedOnly
+    return marks && coordinator->annotations
             && (marks->generation() != syncedMarks || pins->editGeneration() != syncedPins);
 }
 
@@ -500,24 +503,93 @@ void KosyncController::configureAnnotations()
         return;
     const bool enabled = client->syncAnnotations()
             && features::enabled(preferences, features::Kosync) && !book.usesNativeCloudSync()
-            && AnnotationDatabase::syncEligible(book.identity()) && !document().isEmpty();
-    marks->shadedOnly = enabled;
-    pins->crosspointEnabled = enabled;
+            && crosspoint::supportsBook(book.identity()) && !document().isEmpty();
+    marks->syncPolicy = pins->syncPolicy = enabled ? crosspoint::policy : AnnotationSyncPolicy{};
+    if (!enabled)
+        setReviews({});
     coordinator->annotations = {};
     if (enabled)
         coordinator->annotations = [this](QObject *owner,
                                           kosync::SyncCoordinator::AnnotationDone done) {
-            crosspoint::synchronize(owner, *client, *session, *marks, *pins,
-                                    [this, done](QString error, kosync::AnnotationResult result) {
-                                        if (result == kosync::AnnotationResult::Committed) {
-                                            retryOnReturn = false;
-                                            annotationRetry.stop();
-                                            syncedMarks = marks->generation();
-                                            syncedPins = pins->editGeneration();
-                                        }
-                                        done(error, result);
-                                    });
+            crosspoint::synchronize(
+                    owner, *client, *session, *marks, *pins,
+                    [this, done](QString error, kosync::AnnotationResult result,
+                                 QVector<crosspoint::Review> items) {
+                        setReviews(std::move(items));
+                        if (result == kosync::AnnotationResult::Committed) {
+                            retryOnReturn = false;
+                            annotationRetry.stop();
+                            syncedMarks = marks->generation();
+                            syncedPins = pins->editGeneration();
+                        }
+                        done(error, result);
+                    },
+                    std::exchange(annotationDecision, crosspoint::Review{}));
         };
+}
+
+void KosyncController::setReviews(QVector<crosspoint::Review> items)
+{
+    reviews = std::move(items);
+    if (settingsPage)
+        settingsPage->setReviewCount(reviews.size());
+}
+
+void KosyncController::reviewAnnotations()
+{
+    if (!settingsPage || !settingsPage->dashboard() || !offerReady() || reviews.isEmpty()
+        || coordinator->pendingProgress() || !client->syncAnnotations())
+        return;
+    if (reviews.size() == 1)
+        return compareAnnotation(reviews.first());
+    auto *menu = KosyncPage::reviewMenu(
+            &surface, reviews, [guard = QPointer<KosyncController>(this)](crosspoint::Review item) {
+                if (guard)
+                    guard->compareAnnotation(std::move(item));
+            });
+    activeDialog = menu;
+    menu->dismissed = [this, menu, current = promptIsCurrent(*this)] {
+        if (!current())
+            return;
+        activeDialog = nullptr;
+        menu->hide();
+        menu->deleteLater();
+        callbacks.refresh();
+    };
+    menu->show();
+    menu->raise();
+    callbacks.refresh();
+}
+
+void KosyncController::compareAnnotation(crosspoint::Review review)
+{
+    if (!settingsPage || !settingsPage->dashboard() || !offerReady() || !client->syncAnnotations())
+        return;
+    const auto comparison = KosyncPage::reviewDialog(&surface, review);
+    auto *dialog = comparison.overlay;
+    activeDialog = dialog;
+    const auto choose = [this, dialog, review,
+                         current = promptIsCurrent(*this)](crosspoint::Review::Choice choice) {
+        if (!current())
+            return;
+        activeDialog = nullptr;
+        dialog->hide();
+        dialog->deleteLater();
+        if (choice != crosspoint::Review::Undecided && client->syncAnnotations()) {
+            auto decision = review;
+            decision.choice = choice;
+            synchronize(true, std::move(decision));
+        }
+        callbacks.refresh();
+    };
+    dialog->dismissed = [choose] { choose(crosspoint::Review::Undecided); };
+    connect(comparison.server, &QPushButton::clicked, this,
+            [choose] { choose(crosspoint::Review::Server); });
+    connect(comparison.local, &QPushButton::clicked, this,
+            [choose] { choose(crosspoint::Review::Local); });
+    dialog->show();
+    dialog->raise();
+    callbacks.refresh();
 }
 
 bool KosyncController::offerReady() const
@@ -536,11 +608,11 @@ bool KosyncController::offerReady() const
             && !session->temporaryTypography();
 }
 
-bool KosyncController::confirmAnnotations(int count, std::function<void()> accept)
+bool KosyncController::confirmAnnotations(std::function<void()> accept)
 {
     if (callbacks.settingsVisible())
-        return settingsPage->confirmAnnotations(count, std::move(accept));
-    auto *dialog = KosyncPage::annotationDialog(&surface, count);
+        return settingsPage->confirmAnnotations(std::move(accept));
+    auto *dialog = KosyncPage::annotationDialog(&surface);
     activeDialog = dialog;
     const auto current = promptIsCurrent(*this);
     const auto dismiss = [this, dialog, current] {
@@ -577,62 +649,32 @@ void KosyncController::finishSetup(bool annotations)
         synchronize(true);
 }
 
-void KosyncController::offerAnnotations(int expected)
+void KosyncController::offerAnnotations()
 {
     if (!marks || !client->canSyncAnnotations() || client->syncAnnotations())
         return;
-    auto store = marks->syncSnapshot();
-    if (!store || !normalization.idle())
-        return setStatus(strings::get("crosspoint.busy"));
-    auto count = std::make_shared<int>(0);
-    auto active = std::make_shared<AnnotationDatabaseState>();
-    if (settingsPage)
-        settingsPage->setStatus(strings::get("crosspoint.working"), true);
-    normalization.post(
-            [store, expected, count, active] {
-                return AnnotationDatabase::normalize(store->syncBook(), count.get(), expected,
-                                                     active.get());
-            },
-            [guard = QPointer<KosyncController>(this), expected, count, active,
-             account = client->deferredAccount()](bool ok) {
-                qt::invoke(
-                        QCoreApplication::instance(),
-                        [guard, expected, count, active, account, ok] {
-                            if (!guard)
-                                return;
-                            if (ok && expected >= 0)
-                                guard->marks->normalized(*active);
-                            if (account != guard->client->deferredAccount())
-                                return;
-                            if (!ok)
-                                return guard->setStatus(strings::get("kosync.storage_error"));
-                            if (expected < 0) {
-                                guard->setStatus(guard->lastMessage);
-                                if (!guard->offerReady()) {
-                                    guard->pendingOffer = guard->client->needsAnnotationOffer();
-                                    return;
-                                }
-                                const auto accept = [guard, count, account] {
-                                    if (guard && guard->client->deferredAccount() == account)
-                                        guard->offerAnnotations(*count);
-                                };
-                                if (guard->confirmAnnotations(*count, accept))
-                                    guard->client->annotationOfferShown();
-                                return;
-                            }
-                            if (guard->client->setupPending())
-                                return guard->finishSetup(true);
-                            const bool saved = guard->client->setSyncAnnotations(true);
-                            guard->configureAnnotations();
-                            guard->setStatus(saved ? QString()
-                                                   : strings::get("kosync.storage_error"));
-                        },
-                        Qt::QueuedConnection);
-            });
+    if (!offerReady()) {
+        pendingOffer = client->needsAnnotationOffer();
+        return;
+    }
+    const auto accept = [guard = QPointer<KosyncController>(this),
+                         account = client->deferredAccount()] {
+        if (!guard || guard->client->deferredAccount() != account
+            || !guard->client->canSyncAnnotations())
+            return;
+        if (guard->client->setupPending())
+            return guard->finishSetup(true);
+        const bool saved = guard->client->setSyncAnnotations(true);
+        guard->configureAnnotations();
+        guard->setStatus(saved ? QString() : strings::get("kosync.storage_error"));
+    };
+    if (confirmAnnotations(accept))
+        client->annotationOfferShown();
 }
 
 void KosyncController::refreshAccount()
 {
+    setReviews({});
     configureAnnotations();
     if (settingsPage) {
         settingsPage->setFilenameMatching(client->filenameMatching());
@@ -673,6 +715,7 @@ void KosyncController::attachPage(KosyncPage &panel)
             return;
         const bool saved = client->setFilenameMatching(enabled);
         if (saved) {
+            setReviews({});
             cancel();
             coordinator->resetProgress();
             positionFailed = false;
@@ -770,6 +813,8 @@ void KosyncController::attachPage(KosyncPage &panel)
         } else
             setStatus(strings::get("kosync.storage_error"));
     };
+    settingsPage->reviewRequested = [this] { reviewAnnotations(); };
+    settingsPage->setReviewCount(reviews.size());
     settingsPage->syncRequested = [this] { synchronize(true); };
     settingsPage->cancelRequested = [this] {
         if (!inlineSync)
@@ -944,7 +989,7 @@ void KosyncController::syncOnResume()
     synchronize();
 }
 
-void KosyncController::synchronize(bool interactive)
+void KosyncController::synchronize(bool interactive, crosspoint::Review decision)
 {
     if (client && client->setupPending())
         return;
@@ -1009,7 +1054,10 @@ void KosyncController::synchronize(bool interactive)
     // the bounded network request is keeping the foreground reader awake.
     openingSync = opening;
     inlineSync = interactive && settingsPage && settingsPage->dashboard();
+    if (interactive && coordinator->annotations)
+        annotationDecision = std::move(decision);
     if (!coordinator->start(connection, opening || interactive)) {
+        annotationDecision = {};
         openingSync = false;
         inlineSync = false;
     }
@@ -1102,11 +1150,15 @@ void KosyncController::finish(const QString &message, bool finishing)
         // A failure can need more lines than the preceding Syncing message.
         if (callbacks.settingsVisible())
             callbacks.fitSettings();
-        if (opening && !coordinator->annotations && message != strings::get("crosspoint.success")
-            && message != strings::get("kosync.up_to_date")
-            && message != strings::get("kosync.pending"))
-            page->notice = message;
         callbacks.refresh();
+        if (opening && (manualAvailable() || !coordinator->annotations)
+            && message != strings::get("crosspoint.success")
+            && message != strings::get("kosync.up_to_date")
+            && message != strings::get("kosync.pending")) {
+            // Refresh restores the book's footer. Show this result afterwards.
+            page->notice = reviews.isEmpty() ? message : strings::get("crosspoint.review_notice");
+            page->update();
+        }
         showChoice();
     }
     finishPresentation();
@@ -1168,7 +1220,7 @@ void KosyncController::showChoice()
         dialog->primaryButton()->setFocus();
         return;
     }
-    if (pendingOffer && offerReady() && normalization.idle()) {
+    if (pendingOffer && offerReady()) {
         pendingOffer = false;
         if (client->needsAnnotationOffer())
             return offerAnnotations();

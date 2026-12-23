@@ -2,6 +2,11 @@
 #include "ui/controls/buttons/action_button.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/dialogs/choice_modal.h"
+#include "ui/dialogs/action_menu.h"
+#include "ui/controls/paged_text.h"
+#include "ui/controls/labels/private_text_label.h"
+#include <QKeyEvent>
+#include "ui/controls/paging.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "ui/dialogs/notice_modal.h"
 #include "ui/controls/options/radio_list.h"
@@ -308,6 +313,11 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
             },
             true);
     sync_->setIconSize({ ui::px(46), ui::px(46) });
+    review_ = field("crosspointReviewChanges", "crosspoint.review", ControlIcon::Annotate, [this] {
+        if (reviewRequested)
+            reviewRequested();
+    });
+    review_->setRule(ui::Edges(Qt::TopEdge) | Qt::BottomEdge);
     configuration_ = settingsRows::section(this, rows, "kosyncConfiguration",
                                            strings::get("kosync.configuration"));
     auto *accountHeader = new ui::Panel(this);
@@ -472,6 +482,7 @@ void KosyncPage::detach()
     annotationsChanged = {};
     logoutRequested = {};
     syncRequested = {};
+    reviewRequested = {};
 }
 
 void KosyncPage::setNativeCloudSync(const NativeSyncPolicy &policy, ReaderBrand brand)
@@ -858,6 +869,8 @@ void KosyncPage::present()
         button->parentWidget()->setVisible(visible);
         button->setEnabled(visible && !busy_);
     };
+    review_->setVisible(main && reviewCount_ > 0 && !pending);
+    review_->setEnabled(!busy_);
     sync_->parentWidget()->setVisible(main);
     sync_->setEnabled(main && (!busy_ || cancel));
     const auto action = strings::get(cancel ? "kosync.cancel_sync" : "kosync.sync_now");
@@ -1099,10 +1112,278 @@ ui::NoticeModal *KosyncPage::fallbackDialog(QWidget *parent)
     return dialog;
 }
 
-ui::ChoiceModal *KosyncPage::annotationDialog(QWidget *parent, int count)
+void KosyncPage::setReviewCount(int count)
 {
-    const auto message = count == 0 ? strings::get("crosspoint.no_conversion")
-                                    : strings::get("crosspoint.confirm").arg(count);
+    if (count == reviewCount_)
+        return;
+    reviewCount_ = count;
+    review_->setCaption(count == 1 ? strings::get("annotations.summary_one")
+                                   : strings::get("annotations.summary").arg(count));
+    present();
+}
+
+ui::ModalOverlay *KosyncPage::reviewMenu(QWidget *parent,
+                                         const QVector<crosspoint::Review> &reviews,
+                                         std::function<void(crosspoint::Review)> selected)
+{
+    QVector<ui::ActionMenuItem> rows;
+    for (const auto &review : reviews) {
+        const bool bookmark = review.key.startsWith("b");
+        auto item = ui::actionItem(
+                strings::get(bookmark ? "bookmarks.icon_bookmark" : "annotations.note"),
+                "crosspointChange" + QString::number(rows.size()),
+                bookmark ? ui::ControlIcon::Bookmark : ui::ControlIcon::Note,
+                [selected, review] { selected(review); }, true);
+        item.description = review.excerpt.simplified();
+        rows.append(item);
+    }
+    auto *menu =
+            new ui::ActionMenu(parent, { {}, strings::get("crosspoint.review"), {}, {} }, rows);
+    menu->setObjectName("crosspointChanges");
+    menu->setDimmed(true);
+    menu->setGeometry(parent->rect());
+    menu->fitCard();
+    return menu;
+}
+
+// Reading a copy never resolves it. Both tabs remember their own page.
+class ReviewReader final : public ui::Panel
+{
+public:
+    ReviewReader(ui::ModalOverlay *dialog, const crosspoint::Review &review, bool startOnServer)
+        : ui::Panel(dialog), dialog(dialog), current(startOnServer ? 1 : 0)
+    {
+        namespace chrome = metrics::chrome;
+        setObjectName("crosspointReader");
+        setAttribute(Qt::WA_NoMousePropagation);
+        auto *header = new ui::Panel(this, Qt::BottomEdge);
+        header->setFixedHeight(chrome::actionHeight + metrics::control::border);
+        auto *bar = new QHBoxLayout(header);
+        bar->setContentsMargins(0, 0, 0, metrics::control::border);
+        bar->setSpacing(0);
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(0);
+        layout->addWidget(header);
+        layout->addStretch();
+        for (int i = 0; i < 2; ++i) {
+            auto *tab = new ui::ActionButton(
+                    strings::get(i ? "crosspoint.server" : "crosspoint.local"), header);
+            tabs[i] = tab;
+            tab->setObjectName(i ? "crosspointServerTab" : "crosspointLocalTab");
+            tab->setCheckable(true);
+            tab->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
+            ui::setLook(
+                    tab,
+                    ui::looks::font(chrome::labelText).bare().fixedHeight(chrome::actionHeight));
+            bar->addWidget(tab, 1);
+            connect(tab, &QPushButton::clicked, this, [this, i] { select(i); });
+            auto *text = new ui::PagedText(this);
+            copies[i] = text;
+            text->setTextFont(ui::interfaceFont(chrome::labelText));
+            text->setMargins({ chrome::inset, chrome::blockTop, chrome::inset, chrome::blockTop });
+            const auto &value = i ? review.remote : review.local;
+            text->setPlainText(value.isEmpty() ? strings::get("crosspoint.empty") : value);
+        }
+        auto *close = new ui::CellButton(ui::ControlIcon::Close, header);
+        close->setObjectName("crosspointReaderClose");
+        close->setAccessibleName(strings::get("kosync.close_short"));
+        close->setRule(Qt::LeftEdge);
+        close->setFixedSize(chrome::cellWidth, chrome::actionHeight);
+        bar->addWidget(close);
+        connect(close, &QPushButton::clicked, this, [this] { leave(); });
+        pager = new ui::PagerBar(this, "crosspointReader");
+        pager->onTurn(this, [this](int direction) {
+            auto *text = copies[current];
+            text->setPage(pager->turnTarget(direction));
+            pager->setPage(text->page(), text->pages());
+        });
+        hide();
+    }
+
+    void open()
+    {
+        dialog->card()->hide();
+        show();
+        raise();
+        select(current);
+        tabs[current]->setFocus();
+    }
+
+    void leave()
+    {
+        hide();
+        dialog->card()->show();
+        dialog->fitCard();
+        dialog->setFocus();
+    }
+
+private:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        if (event->key() == Qt::Key_Escape)
+            leave();
+        else
+            ui::Panel::keyPressEvent(event);
+    }
+
+    void resizeEvent(QResizeEvent *) override { select(current); }
+
+    void select(int index)
+    {
+        const int row = metrics::chrome::actionHeight;
+        current = index;
+        for (int i = 0; i < 2; ++i) {
+            tabs[i]->setChecked(i == index);
+            copies[i]->setVisible(i == index);
+        }
+        auto *text = copies[index];
+        const int top = row + metrics::control::border;
+        text->fitWithPager({ 0, top, width(), qMax(1, height() - top) }, row);
+        pager->setGeometry(0, height() - row, width(), row);
+        pager->setPage(text->page(), text->pages());
+    }
+
+    ui::ModalOverlay *dialog;
+    ui::ActionButton *tabs[2];
+    ui::PagedText *copies[2];
+    ui::PagerBar *pager;
+    int current;
+};
+
+KosyncPage::ReviewDialog KosyncPage::reviewDialog(QWidget *parent, const crosspoint::Review &review)
+{
+    const bool bookmark = review.key.startsWith("b");
+    const auto context = ui::elideInterfaceText(review.excerpt.simplified(),
+                                                ui::interfaceFont(metrics::notice::descriptionText),
+                                                qMin(parent->width() - ui::px(100), ui::px(630)));
+    auto *dialog = new ui::ModalOverlay(parent);
+    dialog->setObjectName("crosspointReview");
+    dialog->setDimmed(true);
+    dialog->setStandardModal(true);
+    auto *card = dialog->card();
+    const auto heading = ui::modalContent(
+            card,
+            { context,
+              strings::get(bookmark ? "crosspoint.choose_name" : "crosspoint.choose_note"),
+              {} });
+    heading.title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    if (heading.description)
+        heading.description->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+    namespace chrome = metrics::chrome;
+
+    struct Version
+    {
+        ui::Panel *panel;
+        ui::PagedText *text;
+        QPushButton *keep;
+        QVBoxLayout *rows;
+        int overhead;
+    };
+
+    const auto section = [card](const QString &source, const QString &value, bool mine) {
+        auto *panel = new ui::Panel(card);
+        panel->setDividers(Qt::TopEdge);
+        auto *line = new QHBoxLayout(panel);
+        line->setContentsMargins(chrome::inset, ui::px(20), chrome::inset, ui::px(20));
+        line->setSpacing(chrome::selectorGap);
+        auto *rows = new QVBoxLayout;
+        rows->setSpacing(ui::px(6));
+        line->addLayout(rows, 1);
+        auto *label = new QLabel(source, panel);
+        ui::setTreeLook(label, ui::looks::font(chrome::descriptionText, true));
+        rows->addWidget(label);
+        auto *text = new ui::PagedText(panel);
+        text->setMargins({});
+        text->setTextFont(ui::interfaceFont(chrome::labelText));
+        text->setPlainText(value.isEmpty() ? strings::get("crosspoint.empty")
+                                           : strings::get("crosspoint.quoted").arg(value));
+        rows->addWidget(text, 1);
+        auto *keep = new ui::ActionButton(strings::get("crosspoint.keep"), panel);
+        keep->setObjectName(mine ? "crosspointKeepLocal" : "crosspointKeepServer");
+        keep->setAccessibleName(
+                strings::get(mine ? "crosspoint.keep_local" : "crosspoint.keep_server"));
+        ui::setLook(keep, ui::looks::outlined().size(chrome::labelText));
+        line->addWidget(keep, 0, Qt::AlignVCenter);
+        card->rows()->addWidget(panel);
+        panel->hide();
+        return Version{ panel, text, keep, rows, label->sizeHint().height() + rows->spacing() };
+    };
+    const auto local = section(strings::get("crosspoint.local"), review.local, true);
+    const auto remote = section(strings::get("crosspoint.server"), review.remote, false);
+    auto *later = ui::makeModalButton(card, { strings::get("crosspoint.later"), "crosspointLater" },
+                                      false);
+    card->rows()->addWidget(later);
+    connect(later, &QPushButton::clicked, dialog, [dialog] {
+        if (dialog->dismissed)
+            dialog->dismissed();
+    });
+    dialog->setGeometry(parent->rect());
+    const int clearance = 2 * metrics::notice::sideClearance;
+    card->fitToWidth(qMin<int>(metrics::notice::cardWidth, parent->width() - clearance));
+    const int available = parent->height() - clearance - card->height();
+    const int width = card->rect().marginsRemoved(card->rows()->contentsMargins()).width();
+    const auto fit = [width](const Version &version, int height) {
+        auto *line = version.panel->layout();
+        const auto margins = line->contentsMargins();
+        const int padding = margins.top() + margins.bottom();
+        const auto button = version.keep->sizeHint();
+        const int textWidth =
+                width - margins.left() - margins.right() - line->spacing() - button.width();
+        version.text->fitToContent(
+                { 0, 0, textWidth, qMax(1, height - padding - version.overhead) });
+        return padding + qMax(button.height(), version.overhead + version.text->height());
+    };
+    const int mine = fit(local, available);
+    const int theirs = fit(remote, available);
+    const bool overflow = mine + theirs > available;
+    int rowBudget = available / 2;
+    if (overflow) {
+        auto *compare = ui::makeModalButton(
+                card, { strings::get("crosspoint.compare"), "crosspointCompare" }, true);
+        card->rows()->removeWidget(later);
+        card->adaptiveActions({ later, compare });
+        // Narrow screens may stack the actions. Measure before allocating the previews.
+        card->fitToWidth(card->width());
+        rowBudget = (parent->height() - clearance - card->height()) / 2;
+        auto *reader = new ReviewReader(dialog, review, mine <= rowBudget);
+        auto *fill = new QVBoxLayout(dialog);
+        fill->setContentsMargins(0, 0, 0, 0);
+        fill->addWidget(reader);
+        connect(compare, &QPushButton::clicked, reader, &ReviewReader::open);
+    }
+    const auto present = [&](const Version &version, int natural, const QString &value) {
+        if (overflow && natural > rowBudget) {
+            version.text->hide();
+            auto *preview = new ui::PrivateTextLabel(value.simplified(), version.panel);
+            preview->setTextFormat(Qt::PlainText);
+            preview->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+            preview->setWordWrap(true);
+            preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+            preview->setFont(version.text->textFont());
+            const int inset = ui::px(12);
+            version.panel->layout()->setContentsMargins(chrome::inset, inset, chrome::inset, inset);
+            const int padding = 2 * inset;
+            const int line = ui::interfaceLineHeight(preview->font());
+            const int lines = qBound(1, (rowBudget - padding - version.overhead) / line, 4);
+            preview->setMaximumLines(lines);
+            version.rows->addWidget(preview, 1);
+            natural = padding
+                    + qMax(version.keep->sizeHint().height(), version.overhead + lines * line);
+        }
+        version.panel->setFixedHeight(natural);
+        version.panel->show();
+    };
+    present(local, mine, review.local);
+    present(remote, theirs, review.remote);
+    dialog->fitCard();
+    return { dialog, local.keep, remote.keep };
+}
+
+ui::ChoiceModal *KosyncPage::annotationDialog(QWidget *parent)
+{
+    const auto message = strings::get("crosspoint.confirm");
     auto *dialog =
             new ui::ChoiceModal(parent, { message, strings::get("crosspoint.title"), {} },
                                 { strings::get("common.cancel"), "kosyncAnnotationsCancel" },
@@ -1111,11 +1392,11 @@ ui::ChoiceModal *KosyncPage::annotationDialog(QWidget *parent, int count)
     return dialog;
 }
 
-bool KosyncPage::confirmAnnotations(int count, std::function<void()> accept)
+bool KosyncPage::confirmAnnotations(std::function<void()> accept)
 {
     if (logoutDialog_ || editorDialog)
         return false;
-    auto *dialog = annotationDialog(overlayParent_, count);
+    auto *dialog = annotationDialog(overlayParent_);
     logoutDialog_ = dialog;
     const auto dismiss = [this] { dismissLogoutConfirmation(); };
     dialog->dismissed = dismiss;

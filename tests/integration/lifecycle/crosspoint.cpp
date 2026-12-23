@@ -149,9 +149,16 @@ void ReaderLifecycleTests::kosyncCrosspointFallback()
     const auto url = QString("http://127.0.0.1:%1").arg(server.serverPort());
     int calls = 0;
     serve(server,
-          [&](const QByteArray &header, const QByteArray &, QTcpSocket *, QJsonObject &answer) {
+          [&](const QByteArray &header, const QByteArray &, QTcpSocket *socket,
+              QJsonObject &answer) {
               QVERIFY(header.startsWith("get /api/v1/clippings/"));
               ++calls;
+              if (calls == 3) {
+                  socket->write(
+                          "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                  socket->disconnectFromHost();
+                  return;
+              }
               answer = { { "sync_version", 1 } };
           });
     QVERIFY(storage::writeJson(paths.syncAccount(),
@@ -201,13 +208,18 @@ void ReaderLifecycleTests::kosyncCrosspointFallback()
     auto *option = settings->findChild<QCheckBox *>("kosyncAnnotations");
     QVERIFY(sync && type && option && option->isChecked());
     sync->click();
+    QTRY_VERIFY(!access.sync().busy());
+    QCOMPARE(calls, 3);
+    QVERIFY(client->syncAnnotations() && !client->fallbackPending());
+    sync->click();
     QTRY_VERIFY(host.window()->findChild<QPushButton *>("kosyncFallbackOk"));
     auto *warning = host.window()->findChild<QPushButton *>("kosyncFallbackOk");
     QVERIFY(warning->isVisible());
-    QCOMPARE(calls, 3);
-    QCOMPARE(http->uploads, 1);
+    QCOMPARE(calls, 4);
+    QCOMPARE(http->uploads, 2);
     QVERIFY(client->lastSync().isValid());
-    QVERIFY(!client->syncAnnotations() && option->isHidden() && !access.marks()->shadedOnly);
+    QVERIFY(!client->syncAnnotations() && option->isHidden()
+            && !access.marks()->syncPolicy.syncColors);
     QVERIFY(kosync::Client(paths.syncAccount()).fallbackPending());
     warning->click();
     kosync::Client restored(paths.syncAccount());
@@ -217,7 +229,7 @@ void ReaderLifecycleTests::kosyncCrosspointFallback()
     sync->click();
     QTRY_VERIFY(!access.sync().busy());
     QVERIFY(http->requests > requests);
-    QCOMPARE(calls, 3);
+    QCOMPARE(calls, 4);
     const auto select = [&](const char *name) {
         type->click();
         auto *choice = host.window()->findChild<QAbstractButton *>(name);
@@ -373,6 +385,11 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QCOMPARE(adjusted.patches.size(), 1);
         echo = adjusted.uploads.first().toObject();
         echo["note"] = moved.note;
+        // A lost response to our own move must not block a later deletion.
+        const auto erase = crosspoint::planClippings(path, digest, {}, { echo }, adjusted.pending);
+        QCOMPARE(erase.conflicts, 0);
+        QCOMPARE(erase.uploads.size(), 1);
+        QCOMPARE(erase.uploads.first().toObject()["deleted"].toInt(), 1);
         moved.note = "Newer";
         moved.color = "yellow";
         const auto next =
@@ -383,6 +400,153 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QCOMPARE(next.uploads.size(), 1);
         QCOMPARE(next.uploads.first().toObject().value("color").toString(), moved.color);
     }
+    {
+        // The note upload succeeded but its reply was lost. Clearing the note
+        // restores its original value while a web edit creates a third version.
+        auto mark = row;
+        mark.note.clear();
+        const auto initial = crosspoint::planClippings(path, digest, { mark }, {});
+        mark.note = "Sent";
+        const auto sent =
+                crosspoint::planClippings(path, digest, { mark }, initial.uploads, initial.state);
+        QCOMPARE(sent.patches.size(), 1);
+        mark.note.clear();
+        auto remote = initial.uploads.first().toObject();
+        remote["note"] = "Web edit";
+        const auto conflict =
+                crosspoint::planClippings(path, digest, { mark }, { remote }, sent.pending);
+        QCOMPARE(conflict.conflicts, 1);
+        QVERIFY(conflict.local.first().note.isEmpty());
+        QCOMPARE(conflict.reviews.first().remote, QString("Web edit"));
+        QVERIFY(conflict.patches.isEmpty() && conflict.uploads.isEmpty());
+        QCOMPARE(conflict.state, sent.pending);
+        remote["note"] = "Sent";
+        const auto echoed =
+                crosspoint::planClippings(path, digest, { mark }, { remote }, sent.pending);
+        QCOMPARE(echoed.conflicts, 0);
+        QCOMPARE(echoed.patches.size(), 1);
+        QVERIFY(echoed.patches.first().toObject()["note"].isNull());
+    }
+    {
+        QVERIFY(crosspoint::supportsBook("file:///books/Title.KEPUB.EPUB"));
+        QVERIFY(!crosspoint::supportsBook("managed-id"));
+        QVERIFY(!crosspoint::supportsBook("file:///books/title.txt"));
+        auto styled = row;
+        styled.style = "dotted";
+        styled.note = QString(2048, QChar(0xe9));
+        auto imported = styled;
+        imported.id = "cp:" + QString(64, 'b');
+        const auto maximumId = crosspoint::planClippings(path, digest, { imported }, {});
+        QCOMPARE(maximumId.uploads.size(), 1);
+        QCOMPARE(maximumId.uploads.first().toObject()["id"].toString(), imported.id.mid(3));
+        imported.id += 'b';
+        QCOMPARE(crosspoint::planClippings(path, digest, { imported }, {}).skipped, 1);
+        const auto initial = crosspoint::planClippings(path, digest, { styled }, {});
+        QCOMPARE(initial.uploads.size(), 1);
+        QCOMPARE(initial.local.first().style, styled.style);
+        auto server = initial.uploads.first().toObject();
+        QVERIFY(!server.contains("style"));
+        auto moved = mapped.first().toObject();
+        moved["id"] = server.value("id");
+        moved["note"] = styled.note;
+        const auto adjusted =
+                crosspoint::planClippings(path, digest, { styled }, { moved }, initial.state);
+        QCOMPARE(adjusted.incoming.size(), 1);
+        QCOMPARE(adjusted.incoming.first().id, styled.id);
+        QCOMPARE(adjusted.incoming.first().style, styled.style);
+        auto other = styled;
+        other.text = "world!";
+        other.end = "/body[1]/DocFragment[1]/body[1]/p[1]/text()[1].13";
+        const auto competing =
+                crosspoint::planClippings(path, digest, { other }, { moved }, initial.state);
+        QCOMPARE(competing.conflicts, 1);
+        QVERIFY(competing.incoming.isEmpty() && competing.uploads.isEmpty());
+        QCOMPARE(competing.local.first().text, other.text);
+        QCOMPARE(competing.state, initial.state);
+        const auto same = crosspoint::planClippings(path, digest, adjusted.incoming, { moved },
+                                                    initial.state);
+        QCOMPARE(same.conflicts, 0);
+        QCOMPARE(same.state, adjusted.state);
+        const auto erase = crosspoint::planClippings(path, digest, {}, { moved }, initial.state);
+        QCOMPARE(erase.conflicts, 1);
+        QVERIFY(erase.uploads.isEmpty());
+        QCOMPARE(erase.state, initial.state);
+        styled.note = "Local";
+        server["note"] = "Remote";
+        auto firstContact = crosspoint::planClippings(path, digest, { styled }, { server });
+        QCOMPARE(firstContact.conflicts, 1);
+        firstContact.reviews.first().choice = crosspoint::Review::Local;
+        const auto attempt = crosspoint::planClippings(path, digest, { styled }, { server }, {},
+                                                       firstContact.reviews.first());
+        QCOMPARE(attempt.patches.size(), 1);
+        auto acceptedRow = server;
+        acceptedRow["note"] = styled.note;
+        const auto retried = crosspoint::planClippings(path, digest, { styled }, { acceptedRow },
+                                                       attempt.pending);
+        QVERIFY(retried.patches.isEmpty() && retried.uploads.isEmpty());
+        const auto afterFailure =
+                crosspoint::planClippings(path, digest, {}, { server }, attempt.pending);
+        QCOMPARE(afterFailure.conflicts, 1);
+        QVERIFY(afterFailure.uploads.isEmpty());
+        const auto conflict =
+                crosspoint::planClippings(path, digest, { styled }, { server }, initial.state);
+        QCOMPARE(conflict.conflicts, 1);
+        QCOMPARE(conflict.local.first().note, styled.note);
+        QVERIFY(conflict.patches.isEmpty() && conflict.uploads.isEmpty());
+        const auto repeated =
+                crosspoint::planClippings(path, digest, { styled }, { server }, conflict.state);
+        QCOMPARE(repeated.conflicts, 1);
+        auto choice = repeated.reviews.first();
+        choice.choice = crosspoint::Review::Server;
+        const auto accepted = crosspoint::planClippings(path, digest, { styled }, { server },
+                                                        repeated.state, choice);
+        QCOMPARE(accepted.local.first().note, QString("Remote"));
+        QVERIFY(accepted.patches.isEmpty());
+        choice.choice = crosspoint::Review::Local;
+        const auto resolution = crosspoint::planClippings(path, digest, { styled }, { server },
+                                                          repeated.state, choice);
+        QCOMPARE(resolution.patches.size(), 1);
+        QCOMPARE(resolution.patches.first().toObject()["note"].toString(), styled.note);
+        const auto localDelete =
+                crosspoint::planClippings(path, digest, {}, { server }, initial.state);
+        QCOMPARE(localDelete.conflicts, 1);
+        QVERIFY(localDelete.uploads.isEmpty());
+        server["revision"] = 2;
+        const auto staleRetry =
+                crosspoint::planClippings(path, digest, { styled }, { server }, resolution.pending);
+        QCOMPARE(staleRetry.conflicts, 1);
+        QVERIFY(staleRetry.patches.isEmpty());
+        QCOMPARE(crosspoint::planClippings(path, digest, { styled }, { server }, repeated.state,
+                                           choice)
+                         .conflicts,
+                 1);
+        server.remove("revision");
+        const auto reverted = initial.uploads.first().toObject();
+        auto outdated = crosspoint::planClippings(path, digest, { styled }, { reverted },
+                                                  repeated.state, choice);
+        QCOMPARE(outdated.conflicts, 1);
+        QVERIFY(outdated.patches.isEmpty());
+        outdated.reviews.first().choice = crosspoint::Review::Server;
+        const auto kept = crosspoint::planClippings(path, digest, { styled }, { reverted },
+                                                    repeated.state, outdated.reviews.first());
+        QCOMPARE(kept.local.first().note, reverted["note"].toString());
+        QVERIFY(kept.patches.isEmpty());
+        server["note"] = "Another remote edit";
+        QCOMPARE(crosspoint::planClippings(path, digest, { styled }, { server }, repeated.state,
+                                           choice)
+                         .conflicts,
+                 1);
+        server["deleted"] = 1;
+        const auto removed =
+                crosspoint::planClippings(path, digest, { styled }, { server }, initial.state);
+        QCOMPARE(removed.conflicts, 1);
+        QCOMPARE(removed.local.first().note, styled.note);
+        styled.note = QString(2049, QChar(0xe9));
+        const auto large =
+                crosspoint::planClippings(path, digest, { styled }, { server }, initial.state);
+        QCOMPARE(large.skipped, 1);
+        QCOMPARE(large.local.first().note, styled.note);
+    }
     row.style = "underline";
     QVERIFY(marks->applySync(marks->generation(), { row }));
     QTRY_VERIFY(!marks->saving() && marks->sync());
@@ -392,7 +556,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     clipping["end_offset"] = QJsonValue::Null;
     QJsonArray rows{ clipping };
     int writes = 0, reads = 0;
-    bool loseReply = false, offline = false, holdPatch = false;
+    bool loseReply = false, offline = false, holdPatch = false, stale = false;
     int failedPulls = 0, heldPulls = 0;
     bool holdPull = false;
     serve(server,
@@ -410,6 +574,17 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
               if (header.startsWith("patch ")) {
                   QVERIFY(header.contains("/second "));
                   auto item = rows.first().toObject();
+                  if (stale) {
+                      QCOMPARE(QJsonDocument::fromJson(body).object().value("revision").toInt(), 2);
+                      stale = false;
+                      item["note"] = "Changed during upload";
+                      item["revision"] = 3;
+                      rows[0] = item;
+                      socket->write(
+                              "HTTP/1.1 409 Conflict\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                      socket->disconnectFromHost();
+                      return;
+                  }
                   item["note"] = QJsonDocument::fromJson(body).object().value("note");
                   rows[0] = item;
                   if (!holdPatch)
@@ -492,7 +667,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     };
     QTRY_VERIFY(confirmation());
     QVERIFY(sync->isEnabled());
-    QCOMPARE(confirmation()->descriptionLabel()->text(), strings::get("crosspoint.confirm").arg(2));
+    QCOMPARE(confirmation()->descriptionLabel()->text(), strings::get("crosspoint.confirm"));
     host.window()->findChild<QPushButton *>("kosyncAnnotationsCancel")->click();
     QVERIFY(!client->syncAnnotations());
     QVERIFY(!kosync::Client(paths.syncAccount()).needsAnnotationOffer());
@@ -505,23 +680,29 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     QTRY_VERIFY(client->syncAnnotations());
     settings->findChild<QPushButton *>("kosyncBack")->click();
     QVERIFY(kosync::Client(paths.syncAccount()).syncAnnotations());
-    QCOMPARE(marks->highlights().first().style, QString("shaded"));
+    QCOMPARE(marks->highlights().first().style, QString("underline"));
     for (auto *store : { &other, &excluded, &managed }) {
         QVERIFY(store->load());
         QCOMPARE(store->highlights().size(), 1);
-        QCOMPARE(store->highlights().first().style,
-                 store == &other ? QString("shaded") : QString("dotted"));
+        QCOMPARE(store->highlights().first().style, QString("dotted"));
         QCOMPARE(store->highlights().first().color, row.color);
     }
-    QVERIFY(!marks->setNote(row.id, QString(2049, QChar(0xe9))));
+    const auto longNote = QString(2049, QChar(0xe9));
+    QVERIFY(marks->setNote(row.id, longNote));
+    QTRY_VERIFY(!marks->saving());
+    Highlight savedNote;
+    QVERIFY(marks->detail(row.id, &savedNote));
+    QCOMPARE(savedNote.note, longNote);
+    QVERIFY(marks->setNote(row.id, row.note));
+    QTRY_VERIFY(!marks->saving());
     auto *status = settings->findChild<QLabel *>("kosyncStatus");
     QVERIFY(status);
-    auto run = [&] {
+    auto run = [&](const QString &expected = strings::get("crosspoint.success")) {
         QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening") && sync->isEnabled()
                     && !marks->saving());
         sync->click();
         QTRY_VERIFY_WITH_TIMEOUT(!access.sync().busy() && sync->isEnabled(), 15000);
-        QCOMPARE(status->text(), strings::get("crosspoint.success"));
+        QCOMPARE(status->text(), expected);
     };
     kosync::detail::Transport web(*this, nullptr, nullptr);
     QJsonObject remoteItem;
@@ -543,21 +724,109 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     auto *pins = access.pins();
     QVERIFY(pins);
     access.hideSync(true);
-    QVERIFY(!marks->shadedOnly && !pins->crosspointEnabled);
+    QVERIFY(!marks->syncPolicy.syncColors && !pins->syncPolicy.syncBookmarks);
     access.hideSync(false);
-    QVERIFY(marks->shadedOnly && pins->crosspointEnabled);
+    QVERIFY(marks->syncPolicy.syncColors && pins->syncPolicy.syncBookmarks);
     Bookmark pin{ row.start, "Intro", "world", QDateTime::currentDateTimeUtc(), "First", "star" };
     crosspoint::ClippingPlan outgoing;
     crosspoint::planBookmarks(outgoing, { pin }, {}, {});
     QCOMPARE(outgoing.bookmarkUploads.size(), 1);
     auto live = outgoing.bookmarkUploads.first().toObject();
     {
+        auto longPin = pin;
+        longPin.name = QString(65, QChar(0xe9));
+        crosspoint::ClippingPlan oversized;
+        crosspoint::planBookmarks(oversized, { longPin }, { live }, {});
+        QCOMPARE(oversized.skipped, 1);
+        QCOMPARE(oversized.bookmarks.first().name, longPin.name);
+        QVERIFY(oversized.bookmarkUploads.isEmpty());
+    }
+    {
         auto edited = pin;
         edited.name = "Second";
+        auto renamed = live;
+        renamed["name"] = "Server";
+        auto duplicate = pin;
+        duplicate.position = live.value("xpath").toString();
+        crosspoint::ClippingPlan ambiguous;
+        ambiguous.state = outgoing.state;
+        crosspoint::planBookmarks(ambiguous, { edited, duplicate }, { renamed }, {});
+        QCOMPARE(ambiguous.skipped, 2);
+        QCOMPARE(ambiguous.bookmarks.size(), 2);
+        QCOMPARE(ambiguous.bookmarks.first().name, edited.name);
+        QCOMPARE(ambiguous.bookmarks.last().name, duplicate.name);
+        QCOMPARE(ambiguous.state, outgoing.state);
+        QVERIFY(ambiguous.bookmarkUploads.isEmpty() && ambiguous.reviews.isEmpty());
+        crosspoint::ClippingPlan localDelete;
+        localDelete.state = outgoing.state;
+        crosspoint::planBookmarks(localDelete, {}, { renamed }, {});
+        QCOMPARE(localDelete.conflicts, 1);
+        QVERIFY(localDelete.bookmarkUploads.isEmpty());
+        for (const auto &state : { QJsonObject{}, outgoing.state }) {
+            crosspoint::ClippingPlan conflict;
+            conflict.state = state;
+            crosspoint::planBookmarks(conflict, { edited }, { renamed }, {});
+            QCOMPARE(conflict.conflicts, 1);
+            QVERIFY(conflict.bookmarkUploads.isEmpty());
+            QCOMPARE(conflict.bookmarks.first().name, edited.name);
+            auto choice = conflict.reviews.first();
+            choice.choice = crosspoint::Review::Server;
+            crosspoint::ClippingPlan resolved;
+            resolved.state = state;
+            crosspoint::planBookmarks(resolved, { edited }, { renamed }, {}, choice);
+            QCOMPARE(resolved.bookmarks.first().name, QString("Server"));
+            QCOMPARE(resolved.bookmarks.first().icon, edited.icon);
+            QVERIFY(resolved.bookmarkUploads.isEmpty());
+            if (!state.isEmpty()) {
+                crosspoint::ClippingPlan reverted;
+                reverted.state = state;
+                crosspoint::planBookmarks(reverted, { edited }, { live }, {}, choice);
+                QCOMPARE(reverted.conflicts, 1);
+                QVERIFY(reverted.bookmarkUploads.isEmpty());
+            }
+            choice.choice = crosspoint::Review::Local;
+            crosspoint::ClippingPlan mine;
+            mine.state = state;
+            crosspoint::planBookmarks(mine, { edited }, { renamed }, {}, choice);
+            QCOMPARE(mine.bookmarkUploads.size(), 1);
+            crosspoint::ClippingPlan retry;
+            retry.state = mine.pending;
+            crosspoint::planBookmarks(retry, { edited }, { renamed }, {});
+            QCOMPARE(retry.conflicts, 1);
+            QVERIFY(retry.bookmarkUploads.isEmpty());
+            crosspoint::ClippingPlan afterFailure;
+            afterFailure.state = mine.pending;
+            crosspoint::planBookmarks(afterFailure, {}, { renamed }, {});
+            QCOMPARE(afterFailure.conflicts, 1);
+            QVERIFY(afterFailure.bookmarkUploads.isEmpty());
+
+            auto deleted = renamed;
+            deleted["deleted"] = 1;
+            auto newer = edited;
+            newer.name = "Renamed offline";
+            crosspoint::ClippingPlan remoteDelete;
+            remoteDelete.state = mine.pending;
+            crosspoint::planBookmarks(remoteDelete, { newer }, { deleted }, {});
+            QCOMPARE(remoteDelete.conflicts, 1);
+            QCOMPARE(remoteDelete.bookmarks.size(), 1);
+            QCOMPARE(remoteDelete.bookmarks.first().name, newer.name);
+            QCOMPARE(remoteDelete.bookmarks.first().icon, newer.icon);
+            QCOMPARE(remoteDelete.state, mine.pending);
+            QVERIFY(remoteDelete.bookmarkUploads.isEmpty());
+        }
         crosspoint::ClippingPlan rename;
         rename.state = outgoing.pending;
         crosspoint::planBookmarks(rename, { edited }, { live }, {});
         QCOMPARE(rename.bookmarkUploads.size(), 1);
+        // A local revert after a lost reply must survive an unrelated server rename.
+        crosspoint::ClippingPlan reverted;
+        reverted.state = rename.pending;
+        crosspoint::planBookmarks(reverted, { pin }, { renamed }, {});
+        QCOMPARE(reverted.conflicts, 1);
+        QCOMPARE(reverted.bookmarks.first().name, pin.name);
+        QCOMPARE(reverted.reviews.first().remote, QString("Server"));
+        QCOMPARE(reverted.state, rename.pending);
+        QVERIFY(reverted.bookmarkUploads.isEmpty());
         edited.name = "Third";
         crosspoint::ClippingPlan later;
         later.state = rename.pending;
@@ -582,8 +851,16 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     if (QTest::currentTestFailed())
         return;
     QCOMPARE(marks->highlights().size(), port ? 1 : 2);
+    auto *reviewChanges = settings->findChild<QPushButton *>("crosspointReviewChanges");
+    QVERIFY(reviewChanges && !reviewChanges->isVisible());
+    const auto openReview = [&] {
+        QVERIFY(!host.window()->findChild<QWidget *>("crosspointReview"));
+        QVERIFY(reviewChanges->isVisible() && reviewChanges->isEnabled());
+        reviewChanges->click();
+        QTRY_VERIFY(host.window()->findChild<QWidget *>("crosspointReview"));
+    };
     if (port) {
-        QVERIFY(pins->setPin(pin.position, "Edited", "star"));
+        QVERIFY(pins->setPin(pins->bookmarks().first().localId, "Edited", "star"));
         QVERIFY(marks->setNote(row.id, "Revised"));
         QVERIFY(client->setMode(kosync::Mode::Automatic));
         bool deferred = false;
@@ -610,15 +887,90 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         run();
         readServer(false);
         QVERIFY(remoteItem.value("note").toString().isEmpty());
+        const auto staleRevision = remoteItem.value("revision");
         bool updated = false;
         client->patchNote(web, digest, remoteItem.value("id").toString(),
                           { { "note", "Web edit" }, { "revision", remoteItem.value("revision") } },
                           [&](int code, QJsonObject, QString) { updated = code == 200; });
         QTRY_VERIFY(updated);
+        int rejected = 0;
+        client->patchNote(web, digest, remoteItem.value("id").toString(),
+                          { { "note", "Stale edit" }, { "revision", staleRevision } },
+                          [&](int code, QJsonObject, QString) { rejected = code; });
+        QTRY_COMPARE(rejected, 409);
         run();
         Highlight received;
         QVERIFY(marks->detail(row.id, &received));
         QCOMPARE(received.note, QString("Web edit"));
+        // Dismiss a live conflict and check both copies before choosing the local draft.
+        readServer(false);
+        QVERIFY(marks->setNote(row.id, "Offline draft"));
+        updated = false;
+        client->patchNote(
+                web, digest, remoteItem.value("id").toString(),
+                { { "note", "Later web edit" }, { "revision", remoteItem.value("revision") } },
+                [&](int code, QJsonObject, QString) { updated = code == 200; });
+        QTRY_VERIFY(updated);
+        const auto warning =
+                strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict").arg(1));
+        QVERIFY(client->setMode(kosync::Mode::Manual));
+        run(warning);
+        openReview();
+        auto *dialog = host.window()->findChild<QWidget *>("crosspointReview");
+        QVERIFY(dialog && dialog->isVisible());
+        auto *later = dialog->findChild<QPushButton *>("crosspointLater");
+        QVERIFY(later && later->isVisible());
+        later->click();
+        QTRY_VERIFY(!host.window()->findChild<QWidget *>("crosspointReview"));
+        readServer(false);
+        QCOMPARE(remoteItem.value("note").toString(), QString("Later web edit"));
+        QVERIFY(marks->detail(row.id, &received));
+        QCOMPARE(received.note, QString("Offline draft"));
+        // Add a second conflict. Pick it first without resolving the note.
+        readServer(true);
+        QVERIFY(pins->setPin(pins->bookmarks().first().localId, "Offline name", "star"));
+        remoteItem["name"] = "Web name";
+        updated = false;
+        client->clippings(
+                web, digest, 0, { remoteItem },
+                [&](int code, QJsonObject, QString) { updated = code == 200; }, true);
+        QTRY_VERIFY(updated && !pins->saving());
+        // The toolbar reports the conflict without interrupting the reader.
+        settings->hide();
+        auto *manual = host.window()->findChild<QPushButton *>("readingMenuKosyncManual");
+        QVERIFY(manual && !manual->isHidden() && manual->isEnabled());
+        manual->click();
+        auto *confirm = host.window()->findChild<QPushButton *>("kosyncManualConfirm");
+        QVERIFY(confirm && confirm->isVisible());
+        confirm->click();
+        QTRY_VERIFY(!access.sync().busy());
+        auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+        QCOMPARE(page->notice, strings::get("crosspoint.review_notice"));
+        settings->show();
+        QVERIFY(!host.window()->findChild<QWidget *>("crosspointReview"));
+        QVERIFY(reviewChanges->isVisible());
+        reviewChanges->click();
+        auto *secondChange = host.window()->findChild<QPushButton *>("crosspointChange1");
+        QVERIFY(secondChange && secondChange->isVisible());
+        secondChange->click();
+        auto *webName = host.window()->findChild<QPushButton *>("crosspointKeepServer");
+        QVERIFY(webName && webName->isVisible());
+        webName->click();
+        QTRY_VERIFY(!access.sync().busy());
+        QCOMPARE(pins->bookmarks().first().name, QString("Web name"));
+        QCOMPARE(pins->bookmarks().first().icon, QString("star"));
+        QVERIFY(marks->detail(row.id, &received));
+        QCOMPARE(received.note, QString("Offline draft"));
+        readServer(false);
+        QCOMPARE(remoteItem.value("note").toString(), QString("Later web edit"));
+        openReview();
+        auto *mine = host.window()->findChild<QPushButton *>("crosspointKeepLocal");
+        QVERIFY(mine && mine->isVisible());
+        mine->click();
+        QTRY_VERIFY(!access.sync().busy());
+        readServer(false);
+        QCOMPARE(remoteItem.value("note").toString(), received.note);
+        QVERIFY(!reviewChanges->isVisible());
         // Move the highlight without changing its ID. The server must see
         // the new range and keep the note set through the web endpoint.
         auto adjusted = crosspoint::planClippings(path, digest, {}, { clipping }).incoming;
@@ -630,17 +982,69 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         run();
         readServer(false);
         QCOMPARE(remoteItem.value("text").toString(), QString("rainbow"));
-        QCOMPARE(remoteItem.value("note").toString(), QString("Web edit"));
+        QCOMPARE(remoteItem.value("note").toString(), QString("Offline draft"));
     } else {
+        // A missing or malformed field must not clear a paired note.
+        const auto originalRow = rows.first().toObject();
+        for (auto value : { QJsonValue(QJsonValue::Undefined), QJsonValue(42) }) {
+            auto broken = originalRow;
+            broken.insert("note", value);
+            rows[0] = broken;
+            run(strings::get("crosspoint.partial").arg(strings::get("kosync.invalid_response")));
+            Highlight retained;
+            QVERIFY(marks->detail("cp:second", &retained));
+            QCOMPARE(retained.note, originalRow["note"].toString());
+            QVERIFY(client->syncAnnotations());
+        }
+        rows[0] = originalRow;
         QVERIFY(marks->setNote("cp:second", "Offline edit"));
         auto changed = rows.first().toObject();
-        changed["note"] = "Changed elsewhere";
+        changed["note"] = QStringLiteral("Changed elsewhere\n").repeated(55);
+        changed["revision"] = 2;
         changed["color"] = "pink";
         rows[0] = changed;
-        run();
+        run(strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict").arg(1)));
         Highlight received;
         QVERIFY(marks->detail("cp:second", &received));
-        QCOMPARE(received.note, QString("Changed elsewhere"));
+        QCOMPARE(received.note, QString("Offline edit"));
+        QCOMPARE(rows.first().toObject().value("note"), changed.value("note"));
+        openReview();
+        auto *compare = host.window()->findChild<QPushButton *>("crosspointCompare");
+        auto *mine = host.window()->findChild<QPushButton *>("crosspointKeepLocal");
+        auto *serverCopy = host.window()->findChild<QPushButton *>("crosspointKeepServer");
+        QVERIFY(compare && compare->isVisible() && mine && mine->isVisible() && serverCopy
+                && serverCopy->isVisible());
+        compare->click();
+        auto *serverTab = host.window()->findChild<QPushButton *>("crosspointServerTab");
+        QVERIFY(serverTab && serverTab->isChecked());
+        auto *next = host.window()->findChild<QPushButton *>("crosspointReaderNext");
+        auto *previous = host.window()->findChild<QPushButton *>("crosspointReaderPrevious");
+        QVERIFY(next && next->isVisible() && next->isEnabled());
+        QVERIFY(previous && !previous->isEnabled());
+        next->click();
+        QVERIFY(previous->isEnabled());
+        QVERIFY(!mine->isVisible() && !serverCopy->isVisible());
+        auto *closeReader = host.window()->findChild<QPushButton *>("crosspointReaderClose");
+        QVERIFY(closeReader && closeReader->isVisible());
+        closeReader->click();
+        QVERIFY(mine->isVisible() && serverCopy->isVisible());
+        // The server can change again between the confirmation pull and PATCH.
+        stale = true;
+        mine->click();
+        QTRY_VERIFY(!access.sync().busy());
+        QVERIFY(!stale && client->syncAnnotations());
+        QCOMPARE(status->text(),
+                 strings::get("crosspoint.partial").arg(strings::get("crosspoint.stale")));
+        QVERIFY(marks->detail("cp:second", &received));
+        QCOMPARE(received.note, QString("Offline edit"));
+        run(strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict").arg(1)));
+        openReview();
+        auto *keep = host.window()->findChild<QPushButton *>("crosspointKeepServer");
+        QVERIFY(keep && keep->isVisible());
+        keep->click();
+        QTRY_VERIFY(!access.sync().busy());
+        QVERIFY(marks->detail("cp:second", &received));
+        QCOMPARE(received.note, QString("Changed during upload"));
         QCOMPARE(received.color, QString("pink"));
         // Suspend after the server commits the PATCH. The return pull
         // fails offline, then a later local edit must supersede our own PATCH.
@@ -665,7 +1069,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QCOMPARE(marks->highlights().size(), 1);
     }
     if (port)
-        QVERIFY(pins->remove(pin.position));
+        QVERIFY(pins->remove(pins->bookmarks().first().localId));
     QVERIFY(marks->remove(row.id));
     if (!port) {
         // Lose the response after the server accepts the deletion.
@@ -690,7 +1094,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         readServer(true);
         QCOMPARE(remoteItem.value("deleted").toInt(), 1);
     } else {
-        QCOMPARE(reads, 14);
+        QCOMPARE(reads, 24);
         QCOMPARE(rows.at(1).toObject().value("deleted").toInt(), 1);
         // Delete during the import callback, before the first save can report success.
         clipping["id"] = "instant";
@@ -762,10 +1166,10 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
     option->click();
     QVERIFY(!client->syncAnnotations());
-    QVERIFY(!marks->shadedOnly);
+    QVERIFY(!marks->syncPolicy.syncColors);
     option->click();
     QTRY_VERIFY(confirmation());
-    QCOMPARE(confirmation()->descriptionLabel()->text(), strings::get("crosspoint.no_conversion"));
+    QCOMPARE(confirmation()->descriptionLabel()->text(), strings::get("crosspoint.confirm"));
     confirmation()->secondaryButton()->click();
     QVERIFY(!client->syncAnnotations());
     if (!port)
@@ -774,7 +1178,18 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     // A second device should pull only the new rows when it opens this book.
     QVERIFY(client->setSyncAnnotations(true));
     bool seeded = false;
-    client->clippings(web, digest, 0, { mapped.first() },
+    // The v2 API and the reader allow a 64-byte clipping ID.
+    auto sampleRow = mapped.first().toObject();
+    const QString remoteId(64, 'b');
+    const auto sampleId = "cp:" + remoteId;
+    sampleRow["id"] = remoteId;
+    const QJsonObject layout{ { "start_page", 2 }, { "end_page", 3 },
+                              { "pages", 20 },     { "start_word", 4 },
+                              { "end_word", 6 },   { "words", 320 },
+                              { "para", 7 },       { "layout_signature", 123456 } };
+    for (auto it = layout.begin(); it != layout.end(); ++it)
+        sampleRow[it.key()] = it.value();
+    client->clippings(web, digest, 0, { sampleRow },
                       [&](int code, QJsonObject, QString) { seeded = code == 200; });
     QTRY_VERIFY(seeded);
     seeded = false;
@@ -820,55 +1235,162 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     QCOMPARE(importedPins->bookmarks().first().name, QString("Web name"));
     QVERIFY(importedPins->bookmarks().first().icon.isEmpty());
     Highlight freshRow;
-    QVERIFY(imported->detail("cp:sample", &freshRow));
+    QVERIFY(imported->detail(sampleId, &freshRow));
     QCOMPARE(freshRow.text, QString("Bonjour"));
 
     // Reconnect each profile explicitly after its offline edits.
     QVERIFY(otherReader.sync().syncClient()->setMode(kosync::Mode::Manual));
-    const auto exchange = [&](ReaderFixture &device) {
+    using Review = crosspoint::Review;
+    QVector<Review> reviews;
+    const auto exchange = [&](ReaderFixture &device, const QString &expected = {},
+                              Review decision = {}) {
         reader::ReaderTestAccess access(device.window());
         bool finished = false;
         QString result;
         QObject owner;
-        crosspoint::synchronize(&owner, *access.sync().syncClient(), *device.session(),
-                                *access.marks(), *access.pins(),
-                                [&](QString error, kosync::AnnotationResult outcome) {
-                                    QCOMPARE(outcome, kosync::AnnotationResult::Committed);
-                                    result = error;
-                                    finished = true;
-                                });
+        crosspoint::synchronize(
+                &owner, *access.sync().syncClient(), *device.session(), *access.marks(),
+                *access.pins(),
+                [&](QString error, kosync::AnnotationResult outcome, QVector<Review> items) {
+                    reviews = std::move(items);
+                    QCOMPARE(outcome, kosync::AnnotationResult::Committed);
+                    result = error;
+                    finished = true;
+                },
+                decision);
         QTRY_VERIFY_WITH_TIMEOUT(finished, 10000);
-        QCOMPARE(result, QString());
+        QCOMPARE(result, expected);
     };
     exchange(first);
-    QVERIFY(original.marks()->detail("cp:sample", &freshRow));
+    QVERIFY(original.marks()->detail(sampleId, &freshRow));
     QCOMPARE(original.pins()->bookmarks().size(), 1);
-    const auto position = importedPins->bookmarks().first().position;
+    // Changing only the color must leave the reader's page and word anchors intact.
+    QVERIFY(original.marks()->recolor(sampleId, "pink"));
+    exchange(first);
+    QJsonObject recolored;
+    otherReader.sync().syncClient()->clippings(
+            web, digest, 0, {}, [&](int code, QJsonObject page, QString) {
+                QCOMPARE(code, 200);
+                for (const auto &item : page["items"].toArray())
+                    if (item.toObject()["id"].toString() == remoteId)
+                        recolored = item.toObject();
+            });
+    QTRY_VERIFY(!recolored.isEmpty());
+    QCOMPARE(recolored["color"].toString(), QString("pink"));
+    for (auto it = layout.begin(); it != layout.end(); ++it)
+        QCOMPARE(recolored.value(it.key()), it.value());
+    // Server limits count bytes. Reject neither the local edit nor its existing server copy.
+    const auto limit = QString::fromUtf8("😀").repeated(1024);
+    QVERIFY(original.marks()->setNote(sampleId, limit));
+    exchange(first);
+    exchange(second);
+    QVERIFY(imported->detail(sampleId, &freshRow));
+    QCOMPARE(freshRow.note, limit);
+    QVERIFY(original.marks()->setNote(sampleId, limit + "x"));
+    exchange(first, strings::get("crosspoint.result").arg(1));
+    exchange(second);
+    QVERIFY(imported->detail(sampleId, &freshRow));
+    QCOMPARE(freshRow.note, limit);
+    QVERIFY(original.marks()->detail(sampleId, &freshRow));
+    QCOMPARE(freshRow.note, limit + "x");
+    const auto conflict = [](int count) { return strings::get("crosspoint.conflict").arg(count); };
     for (bool reverse : { false, true }) {
-        const auto winner = reverse ? QString("Second wins") : QString("First wins");
-        QVERIFY(original.marks()->setNote("cp:sample", reverse ? "First loses" : winner));
-        QVERIFY(imported->setNote("cp:sample", reverse ? winner : "Second loses"));
-        QVERIFY(original.pins()->setPin(position, reverse ? "First loses" : winner, "star"));
-        QVERIFY(importedPins->setPin(position, reverse ? winner : "Second loses", "star"));
-        exchange(reverse ? second : first);
-        exchange(reverse ? first : second);
+        auto &online = reverse ? second : first;
+        auto &offline = reverse ? first : second;
+        reader::ReaderTestAccess writer(online.window()), editor(offline.window());
+        const QString saved = reverse ? "Second online" : "First online";
+        const QString draft = reverse ? "First offline" : "Second offline";
+        QVERIFY(writer.marks()->setNote(sampleId, saved));
+        QVERIFY(editor.marks()->setNote(sampleId, draft));
+        QVERIFY(writer.pins()->setPin(writer.pins()->bookmarks().first().localId, saved, "star"));
+        QVERIFY(editor.pins()->setPin(editor.pins()->bookmarks().first().localId, draft, "star"));
+        exchange(online);
+        if (QTest::currentTestFailed())
+            return;
+        // Background retries must preserve both versions, including a cleared note.
+        exchange(offline, conflict(2));
+        QCOMPARE(reviews.size(), 2);
+        QVERIFY(reviews.last().key.startsWith("b"));
+        QCOMPARE(reviews.first().excerpt, QString("Bonjour"));
+        auto review = reviews.first();
+        QCOMPARE(review.local, draft);
+        QCOMPARE(review.remote, saved);
+        QVERIFY(editor.marks()->detail(sampleId, &freshRow));
+        QCOMPARE(freshRow.note, draft);
+        QCOMPARE(editor.pins()->bookmarks().first().name, draft);
+
+        // Even a revert to the last common text invalidates the choice.
+        const auto revised = reverse ? QString() : limit;
+        QVERIFY(writer.marks()->setNote(sampleId, revised));
+        exchange(online);
+        review.choice = Review::Server;
+        exchange(offline, conflict(2), review);
+        QCOMPARE(reviews.size(), 2);
+        review = reviews.first();
+        QCOMPARE(review.choice, Review::Undecided);
+        QCOMPARE(review.local, draft);
+        QCOMPARE(review.remote, revised);
+        review.choice = reverse ? Review::Server : Review::Local;
+        exchange(offline, conflict(1), review);
+        QCOMPARE(reviews.size(), 1);
+        review = reviews.first();
+        QVERIFY(review.key.startsWith("b"));
+        QCOMPARE(review.local, draft);
+        QCOMPARE(review.remote, saved);
+        review.choice = reverse ? Review::Local : Review::Server;
+        exchange(offline, {}, review);
+        QVERIFY(reviews.isEmpty());
+        exchange(online);
+        exchange(offline);
         for (auto *reader : { &original, &otherReader }) {
-            QVERIFY(reader->marks()->detail("cp:sample", &freshRow));
-            QCOMPARE(freshRow.note, winner);
-            QCOMPARE(reader->pins()->bookmarks().first().name, winner);
+            QVERIFY(reader->marks()->detail(sampleId, &freshRow));
+            QCOMPARE(freshRow.note, reverse ? QString() : draft);
+            QCOMPARE(reader->pins()->bookmarks().first().name, reverse ? draft : saved);
+            QCOMPARE(reader->pins()->bookmarks().first().icon, QString("star"));
         }
     }
+    const auto sharedName = importedPins->bookmarks().first().name;
+    QVERIFY(importedPins->setPin(importedPins->bookmarks().first().localId, {}, {}));
+    exchange(second);
+    exchange(first);
+    QVERIFY(importedPins->bookmarks().first().icon.isEmpty());
+    QCOMPARE(importedPins->bookmarks().first().name, sharedName);
+    QCOMPARE(original.pins()->bookmarks().first().name, sharedName);
+    // An offline deletion must not erase a passage moved on the other reader.
+    QVERIFY(original.marks()->remove(sampleId));
+    auto moved = crosspoint::planClippings(path, digest, {}, { clipping }).incoming;
+    QCOMPARE(moved.size(), 1);
+    moved[0].id = sampleId;
+    moved[0].note = freshRow.note;
+    moved[0].color = freshRow.color;
+    QVERIFY(imported->applySync(imported->generation(), moved));
+    exchange(second);
+    exchange(first, strings::get("crosspoint.diverged").arg(1));
+    if (QTest::currentTestFailed())
+        return;
+    exchange(second);
+    Highlight retained;
+    QVERIFY(imported->detail(sampleId, &retained));
+    QCOMPARE(retained.text, QString("rainbow"));
+    QVERIFY(original.marks()->highlights().isEmpty());
+    QVERIFY(imported->applySync(imported->generation(), { freshRow }));
+    exchange(second);
+
     // A deletion on each reader competes with an edit on the other.
-    QVERIFY(original.marks()->remove("cp:sample"));
-    QVERIFY(imported->setNote("cp:sample", "Late note"));
-    QVERIFY(original.pins()->setPin(position, "Late rename", "star"));
-    QVERIFY(importedPins->remove(position));
-    for (auto *device : { &first, &second, &first, &second })
-        exchange(*device);
-    for (auto *reader : { &original, &otherReader }) {
-        QVERIFY(reader->marks()->highlights().isEmpty());
-        QVERIFY(reader->pins()->bookmarks().isEmpty());
-    }
+    QVERIFY(imported->setNote(sampleId, "Late note"));
+    QVERIFY(original.pins()->setPin(original.pins()->bookmarks().first().localId, "Late rename",
+                                    "star"));
+    QVERIFY(importedPins->remove(importedPins->bookmarks().first().localId));
+    exchange(first);
+    const auto diverged = strings::get("crosspoint.diverged").arg(2);
+    exchange(second, diverged);
+    exchange(first);
+    exchange(second, diverged);
+    QVERIFY(original.marks()->highlights().isEmpty());
+    QCOMPARE(original.pins()->bookmarks().first().name, QString("Late rename"));
+    QVERIFY(imported->detail(sampleId, &freshRow));
+    QCOMPARE(freshRow.note, QString("Late note"));
+    QVERIFY(importedPins->bookmarks().isEmpty());
 }
 
 // Verify published EPUB anchors with the reader engine, then export them back to the same offsets.
@@ -1038,13 +1560,13 @@ void ReaderLifecycleTests::kosyncCrosspointRestart()
         bool done = false;
         QString result;
         QObject owner;
-        crosspoint::synchronize(&owner, *access.sync().syncClient(), *host.session(), *marks,
-                                *access.pins(),
-                                [&](QString error, kosync::AnnotationResult outcome) {
-                                    QCOMPARE(outcome, kosync::AnnotationResult::Committed);
-                                    result = error;
-                                    done = true;
-                                });
+        crosspoint::synchronize(
+                &owner, *access.sync().syncClient(), *host.session(), *marks, *access.pins(),
+                [&](QString error, kosync::AnnotationResult outcome, QVector<crosspoint::Review>) {
+                    QCOMPARE(outcome, kosync::AnnotationResult::Committed);
+                    result = error;
+                    done = true;
+                });
         QTRY_VERIFY_WITH_TIMEOUT(done, 15000);
         QCOMPARE(result, QString());
         QVERIFY(marks->highlights().isEmpty());

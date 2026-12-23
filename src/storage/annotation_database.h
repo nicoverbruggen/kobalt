@@ -21,9 +21,15 @@ struct AnnotationBook
     QString database = {};
 };
 
+struct AnnotationScope
+{
+    QString provider;
+    QString accountDocumentHash;
+};
+
 struct AnnotationPairings
 {
-    QString scope;
+    AnnotationScope scope;
     QJsonObject rows;
 };
 
@@ -57,11 +63,8 @@ public:
                      const QVector<Highlight> &previous, AnnotationDatabaseState *, QString *error);
     static bool save(const AnnotationBook &, const QVector<Bookmark> &,
                      const QVector<Bookmark> &previous, AnnotationDatabaseState *, QString *error);
-    static bool syncEligible(const QString &identity);
-    static bool normalize(const AnnotationBook &, int *count, int expected,
-                          AnnotationDatabaseState *active);
-    static bool exchangeState(const AnnotationBook &, const QString &scope, QJsonObject *records,
-                              bool write);
+    static bool exchangeState(const AnnotationBook &, const AnnotationScope &scope,
+                              QJsonObject *records, bool write);
     static QString path(const QString &root);
 
 private:

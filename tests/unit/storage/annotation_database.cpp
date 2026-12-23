@@ -190,6 +190,71 @@ void verifyHighlight(const Highlight &a, const Highlight &b)
     require(highlightJson(a) == highlightJson(b), "Highlight field, Unicode or provenance changed");
 }
 
+// The beta 12 schema already stores the IDs. Exercise the first sync and a
+// second open, including a moved bookmark and an unrelated managed book.
+void annotationUpgrade()
+{
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create upgrade profile");
+    const auto root = directory.path();
+    auto pin = bookmark();
+    pin.icon = "star";
+    pin.name = QString::fromUtf8("日本語");
+    auto row = highlight();
+    row.style = "dotted";
+    const AnnotationScope scope{ "crosspoint", QString(64, '1') };
+    const QJsonObject state = qt::object({ { "hstable-id", qt::object({ { "color", "blue" } }) } });
+    for (const QString &book : { identity, QString("managed-id") }) {
+        BookmarkStore marks(root, book, fingerprint, "Book");
+        HighlightStore highlights(root, book, fingerprint, "Book");
+        require(marks.load() && highlights.load(), "Open upgrade profile");
+        marks.setBookmarks({ pin });
+        highlights.setHighlights({ row });
+        require(marks.save() && highlights.save(), "Seed unpaired rows");
+    }
+    storage::closeProfile();
+    // ID written for this bookmark by the v1.0-beta.12 store.
+    const QString bookmarkId = "6096027610999572eb6eecabe35c5372c8909d4eea019befc2d593196af1ea06-0";
+    for (int pass = 0; pass < 2; ++pass) {
+        for (const QString &book : { identity, QString("managed-id") }) {
+            BookmarkStore marks(root, book, fingerprint, "Book");
+            HighlightStore highlights(root, book, fingerprint, "Book");
+            require(marks.load() && highlights.load(), "Reopen upgrade profile");
+            const bool paired = pass && book == identity;
+            auto expected = pin;
+            if (paired)
+                expected.position = "moved";
+            require(marks.bookmarks() == QVector<Bookmark>{ expected }, "Upgrade changed pin");
+            require(highlights.highlights().size() == 1, "Upgrade lost highlight");
+            verifyHighlight(highlights.highlights().first(), row);
+            QJsonObject records;
+            require(AnnotationDatabase::exchangeState(highlights.syncBook(), scope, &records, false)
+                            && records == (paired ? state : QJsonObject{}),
+                    "Unexpected pairing");
+            for (const AnnotationScope &other :
+                 { AnnotationScope{ "second", scope.accountDocumentHash },
+                   AnnotationScope{ scope.provider, QString(64, '2') } }) {
+                records = {};
+                require(AnnotationDatabase::exchangeState(highlights.syncBook(), other, &records,
+                                                          false)
+                                && records.isEmpty(),
+                        "Pairing crossed service or account");
+            }
+            if (book != identity)
+                continue;
+            auto moved = marks.bookmarks().first();
+            require(moved.localId == bookmarkId, "Upgrade or move changed the bookmark ID");
+            if (pass)
+                continue;
+            moved.position = "moved";
+            marks.setBookmarks({ moved });
+            highlights.setPairings({ scope, state });
+            require(marks.save() && highlights.save(), "Commit first pairing");
+        }
+        storage::closeProfile();
+    }
+}
+
 void verifyQuota(const QString &root, int kind, const QJsonArray &rows)
 {
     const QString name = kind ? "highlights" : "bookmarks";
@@ -1477,6 +1542,7 @@ int main(int argc, char **argv)
     defaultBackend();
     profileDatabaseLocation();
     pinnedBookmarks();
+    annotationUpgrade();
     beta3();
     atomicMigration();
     malformedProfile();

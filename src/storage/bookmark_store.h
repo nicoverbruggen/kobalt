@@ -16,6 +16,9 @@ struct Bookmark
     QDateTime created; // UTC.
     QString name = {}, icon = {};
 
+    // SQLite identity survives a position edit. It is not part of bookmark content.
+    QString localId = {};
+
     bool pinned() const { return !icon.isEmpty(); }
 
     bool operator==(const Bookmark &other) const
@@ -48,6 +51,7 @@ public:
     bool load(QString *error = nullptr);
 
     void setPairings(const AnnotationPairings &changes) { databaseState_.pairings = changes; }
+
     bool save(QString *error = nullptr);
 
     bool available() const { return !key_.isEmpty(); }
@@ -64,9 +68,8 @@ public:
 
     void setBookmarks(QVector<Bookmark> bookmarks);
 
-    // One bookmark per page: bookmarks whose `page` is the same become one,
-    // made by `atPage` from that page and the oldest creation date. Bookmarks
-    // whose position no longer resolves (page < 0) are kept unchanged.
+    // Merge unnamed, unpinned bookmarks on the same page at the page start
+    // with the oldest creation date. Keep named, pinned and unresolved positions.
     // Returns whether anything changed.
     bool merge(const std::function<int(const QString &)> &page,
                const std::function<Bookmark(int page, const QDateTime &created)> &atPage);

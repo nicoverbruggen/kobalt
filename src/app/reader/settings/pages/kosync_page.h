@@ -8,6 +8,7 @@
 #include "platform/api/reader_brand.h"
 #include "sync/kosync_schedule.h"
 #include "reading/native_sync_policy.h"
+#include "reading/crosspoint.h"
 #include <QPointer>
 #include <QDateTime>
 
@@ -46,9 +47,21 @@ public:
     void setSendMetadata(bool enabled);
     std::function<void(bool)> annotationsChanged;
     void setAnnotations(bool available, bool enabled);
-    static ui::ChoiceModal *annotationDialog(QWidget *parent, int count);
+    std::function<void()> reviewRequested;
+    void setReviewCount(int count);
+    static ui::ModalOverlay *reviewMenu(QWidget *parent, const QVector<crosspoint::Review> &reviews,
+                                        std::function<void(crosspoint::Review)> selected);
+
+    struct ReviewDialog
+    {
+        ui::ModalOverlay *overlay;
+        QPushButton *local, *server;
+    };
+
+    static ReviewDialog reviewDialog(QWidget *parent, const crosspoint::Review &review);
+    static ui::ChoiceModal *annotationDialog(QWidget *parent);
     static ui::NoticeModal *fallbackDialog(QWidget *parent);
-    bool confirmAnnotations(int count, std::function<void()> accept);
+    bool confirmAnnotations(std::function<void()> accept);
     void setStatus(const QString &status, bool busy);
     void fitWidth(int width);
     void addSearchEntries(SettingsSearch &search, const QString &path);
@@ -152,7 +165,8 @@ private:
     ui::DescribedOption *metadataOption_, *annotationsOption_;
     bool crosspoint_ = false;
     QPushButton *login_, *logout_, *sync_;
-    ui::CaptionButton *modeButton_;
+    ui::CaptionButton *modeButton_, *review_;
+    int reviewCount_ = 0;
     QLabel *description_, *status_, *lastSync_;
     ui::Panel *syncInformation_;
     QWidget *nativeSyncNotice_;

@@ -36,7 +36,7 @@
 
 The format-1 profile records named `crosspoint:<book>:<scope>:<kind><id>` track paired highlights and bookmarks. The scope hashes the server, username and document ID. A highlight record stores hashes of both ranges and the note, plus the color. A bookmark record stores its position and a hash of the name. Before each upload, Kobalt records the values it is sending. For edits it keeps the last pull alongside pending range hashes (`pendingLocal` and `pendingRemote`), note or name hashes (`pendingNote` or `pendingName`), and color (`pendingColor`). If the reply is lost, the next pull can recognize either outcome without overwriting a later local edit. A deletion keeps the remote ID and deletion flag. These records contain no account secrets. Kobalt imports clipping IDs with a `cp:` prefix and sends local UUIDs without hyphens.
 
-The confirmation counts underlines in file-backed EPUB and KEPUB lists. Conversion rechecks the count and updates styles, row sizes, list sizes and revisions in one transaction.
+The reader keeps the list of conflicting values in memory for the open book. A choice applies to one sync attempt. When a local import fails, only a retry of the failed list can save its new pairings. An unrelated edit uses the last saved list without those pairings. Kobalt checks the scope, item, anchor, texts and remote revision before it applies a choice. The profile stores no extra copy of a conflicting note.
 
 ## Bookmarks and pins
 
@@ -44,7 +44,8 @@ The confirmation counts underlines in file-backed EPUB and KEPUB lists. Conversi
 - Optional `name` and `icon` are limited to 128 and 64 UTF-16 code units. Without them, the bookmark is an ordinary bookmark.
 - A name can exist without an icon. A non-empty `icon` pins the bookmark. Each book allows eight pins.
 - An unknown icon keeps its stored value and shows a star.
-- Pinned bookmarks keep their exact anchors when reflow puts several bookmarks on one page. Ordinary bookmarks merge unless CrossPoint annotation sync is active for this book.
+- Named and pinned bookmarks keep their exact anchors when reflow puts several bookmarks on one page. Only unnamed, unpinned bookmarks merge. CrossPoint annotation sync disables merging for the book.
+- Kobalt loads existing SQLite bookmark IDs with the bookmark, including the IDs derived from position, creation time and occurrence in beta 12. New reader bookmarks get a UUID before the first save. Moving an existing bookmark keeps its ID.
 - SQLite stores pin data in a format-1 `profile_state` record named `bookmark-pins:<book-key>`, keyed by bookmark row ID.
 - The bookmark transaction reads and writes that record with the list and checks the list revision. A failed pin write rolls back the whole bookmark edit.
 - Import and changed-file adoption keep pins.

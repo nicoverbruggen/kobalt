@@ -503,13 +503,12 @@ bool BookmarkStore::merge(const std::function<int(const QString &)> &page,
                           const std::function<Bookmark(int, const QDateTime &)> &atPage)
 {
     QMap<int, QVector<Bookmark>> pages;
-    QVector<Bookmark> unresolved;
+    QVector<Bookmark> retained;
     for (const auto &bookmark : bookmarks_) {
         const int number = page(bookmark.position);
-        // Named shortcuts retain their exact anchors across reflow, even when
-        // several shortcuts now resolve to the same page.
-        if (number < 0 || bookmark.pinned())
-            unresolved.append(bookmark);
+        // A synced name can belong to a bookmark without a local shortcut.
+        if (number < 0 || bookmark.pinned() || !bookmark.name.isEmpty())
+            retained.append(bookmark);
         else
             pages[number].append(bookmark);
     }
@@ -525,20 +524,19 @@ bool BookmarkStore::merge(const std::function<int(const QString &)> &page,
             if (bookmark.created.isValid() && (!oldest.isValid() || bookmark.created < oldest))
                 oldest = bookmark.created;
         const auto replacement = atPage(it.key(), oldest);
-        const bool pinnedAnchor =
-                std::any_of(unresolved.begin(), unresolved.end(), [&](const Bookmark &bookmark) {
-                    return bookmark.pinned() && bookmark.position == replacement.position;
+        // Position identifies rows in the session and editor.
+        const bool occupied =
+                std::any_of(retained.cbegin(), retained.cend(), [&](const Bookmark &bookmark) {
+                    return bookmark.position == replacement.position;
                 });
-        // Position identifies rows in the session and editor. A retained pin
-        // already represents this anchor; do not create a second identity.
-        if (!pinnedAnchor)
+        if (!occupied)
             result.append(replacement);
         changed = true;
     }
     // Keep the stored order when nothing merged.
     if (!changed)
         return false;
-    bookmarks_ = result + unresolved;
+    bookmarks_ = result + retained;
     return true;
 }
 } // namespace kobalt

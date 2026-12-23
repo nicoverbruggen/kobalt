@@ -1,4 +1,5 @@
 #pragma once
+#include "annotation_sync_policy.h"
 #include "storage/highlight_store.h"
 #include "storage/record_writer.h"
 
@@ -75,18 +76,7 @@ public:
     bool setNote(const QString &id, const QString &note);
     bool setEditorNote(const Highlight &original, quint64 generation, const QString &note);
     bool remove(const QString &id);
-    bool shadedOnly = false;
-
-    void normalized(const AnnotationDatabaseState &state)
-    {
-        if (state.revision < 0)
-            return;
-        store_->normalized(state);
-        if (saver_)
-            saver_->normalized(state);
-        saved_ = store_->highlights();
-        apply(saved_);
-    }
+    AnnotationSyncPolicy syncPolicy;
 
     // Copy the last committed revision without waiting for the writer.
     std::shared_ptr<HighlightStore> syncSnapshot() const
@@ -100,12 +90,12 @@ public:
     {
         if (generation_ != expected || saving() || hasFailedSave() || !writable())
             return false;
-        pendingPairings = std::move(changes);
-        return persist(std::move(rows));
+        return persist(std::move(rows), &changes);
     }
 
     // True until the newest save has reported back.
     bool discardQueuedWrites() { return !writer_ || writer_->discardQueued(); }
+
     bool saving() const { return reported_ < posted_; }
 
     // Waits for the running and pending save, for example before USB export.
@@ -121,7 +111,7 @@ public:
     std::function<QDateTime()> utcNow;
 
 private:
-    bool persist(QVector<Highlight> highlights);
+    bool persist(QVector<Highlight> highlights, const AnnotationPairings *pairings = nullptr);
     void apply(QVector<Highlight> highlights);
     // `before` is the error count when the save was posted.
     void finishSave(quint64 id, bool ok, const QString &error, quint64 before,
@@ -147,12 +137,19 @@ private:
     std::unique_ptr<storage::RecordWriter> writer_;
     std::shared_ptr<HighlightStore> saver_;
     QVector<Highlight> saved_;
-    QVector<Highlight> retryHighlights_;
+
+    struct Retry
+    {
+        QVector<Highlight> highlights;
+        AnnotationPairings pairings;
+    };
+
+    Retry retry_;
     bool retryPending_ = false;
     // A failed editor write leaves its draft in the editor. Keep any earlier
     // edits which shared the same writer snapshot available for retry.
     quint64 editorWrite_ = 0;
-    QVector<Highlight> beforeEditorWrite_;
+    Retry beforeEditorWrite_;
     quint64 posted_ = 0, reported_ = 0, adopted_ = 0;
     // Counts errors, so a save clears only errors set before it was posted.
     quint64 errors_ = 0;

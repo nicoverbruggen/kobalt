@@ -747,19 +747,20 @@ bool Reader::closeGuardElapsed() const
     return elapsed < 0x80000000u && elapsed >= quint32(metrics::contents::closeGuardMilliseconds);
 }
 
-void Reader::askRemoveBookmark(const QString &position)
+void Reader::askRemoveBookmark(const QString &localId)
 {
     if (annotationOverlays.removeDialog || !bookmarks->available())
         return;
     const auto &list = bookmarks->bookmarks();
     int index = -1;
     for (int i = 0; i < list.size(); ++i)
-        if (list[i].position == position) {
+        if (list[i].localId == localId) {
             index = i;
             break;
         }
     if (index < 0)
         return;
+    const auto &position = list[index].position;
     const int number = bookmarks->bookPage(index);
     // One line of the page's first words, cut at a word. The row's excerpt
     // leaves out the chapter title, as in the list.
@@ -793,11 +794,11 @@ void Reader::askRemoveBookmark(const QString &position)
     annotationOverlays.removeDialog->setObjectName("removeBookmark");
     auto *text = choice->descriptionLabel();
     text->setObjectName("removeBookmarkDetail");
-    auto finish = [this, position, dialog = annotationOverlays.removeDialog](bool remove) {
+    auto finish = [this, localId, dialog = annotationOverlays.removeDialog](bool remove) {
         if (!annotationOverlays.closeRemoval(dialog.data()))
             return;
         if (remove) {
-            bookmarks->remove(position);
+            bookmarks->remove(localId);
             page->bookmarked = bookmarks->marked(session->page());
             if (bookmarkList.shown() && bookmarkList->bookmarksShown())
                 bookmarkList->showBookmarks(bookmarkRows());
@@ -976,6 +977,7 @@ QVector<kobalt::BookmarkRow> Reader::bookmarkRows() const
         row.pagePending = pagePending;
         row.pinName = list[i].name;
         row.pinIcon = list[i].icon;
+        row.localId = list[i].localId;
         rows.append(row);
     }
     std::stable_sort(rows.begin(), rows.end(),

@@ -210,6 +210,19 @@ QJsonObject baseline(const Highlight &h, const QJsonObject &item)
                         { "color", h.color } });
 }
 
+Review::Choice reviewChoice(ClippingPlan &plan, const Review &decision, const QString &key,
+                            const QString &local, const QString &remote, const QString &anchor,
+                            const QJsonValue &revision, const QString &excerpt)
+{
+    if (decision.key == key && decision.local == local && decision.remote == remote
+        && decision.anchor == anchor && decision.revision == revision
+        && decision.choice != Review::Undecided)
+        return decision.choice;
+    plan.reviews.append(Review{ {}, key, local, remote, anchor, revision, excerpt });
+    ++plan.conflicts;
+    return Review::Undecided;
+}
+
 QJsonObject deletion(const QString &id)
 {
     return qt::object({ { "id", id }, { "deleted", 1 } });
@@ -217,7 +230,7 @@ QJsonObject deletion(const QString &id)
 } // namespace
 
 ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVector<Highlight> local,
-                           const QJsonArray &remote, QJsonObject state)
+                           const QJsonArray &remote, QJsonObject state, const Review &decision)
 {
     ClippingPlan plan;
     plan.state = state;
@@ -236,39 +249,73 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
         existing.insert(item.toObject().value("id").toString(), item.toObject());
     QHash<int, QList<int>> outgoing;
     QHash<int, QList<QJsonObject>> incoming;
-    QHash<QString, QString> original;
+    QHash<QString, int> original;
     QHash<QString, QJsonObject> rangeEdits;
     for (auto h : local) {
         const auto id = wireId(h.id), key = "h" + id;
         const auto match = existing.take(id);
         const auto old = state.value(key).toObject();
+        // A server limit must never truncate or delete a local-only annotation.
+        if (id.isEmpty() || id.size() > maxItemIdLength || !policy.acceptsPassage(h.text)
+            || !policy.acceptsPassage(h.note)) {
+            plan.local.append(h);
+            ++plan.skipped;
+            continue;
+        }
+        // After a lost reply even the last confirmed text can be a local revert.
+        // Only the confirmed and pending values are safe to overwrite on the server.
+        const bool changedNote = old.contains("pendingNote")
+                || (old.contains("note") ? old["note"].toString() != hash(h.note)
+                                         : !h.note.isEmpty());
         if (match["deleted"].toInt() || old["deleted"].toInt()) {
+            if (old.isEmpty() || changedNote
+                || (old.contains("local") && old["local"].toString() != localRange(h))) {
+                plan.local.append(h);
+                ++plan.conflicts;
+                continue;
+            }
             plan.changed = true;
             plan.state[key] = deletion(id);
             if (!match.isEmpty() && !match["deleted"].toInt())
                 plan.uploads.append(deletion(id));
             continue;
         }
-        if (h.style != "shaded" && isHighlightStyle(h.style)) {
-            h.style = "shaded";
-            plan.changed = true;
-        }
         const int i = plan.local.size();
         plan.local.append(h);
-        original.insert(id, h.id);
-        if (id.isEmpty() || id.size() > 32 || h.text.toUtf8().size() > 4096
-            || h.note.toUtf8().size() > 4096) {
-            ++plan.skipped;
-            continue;
-        }
+        original.insert(id, i);
         if (!match.isEmpty()) {
             const auto serverColor = highlightDisplayColor(match["color"].toString());
             const auto serverNote = match["note"].toString();
+            if (!policy.acceptsPassage(serverNote)
+                || !policy.acceptsPassage(match["text"].toString())) {
+                ++plan.skipped;
+                continue;
+            }
             const auto remoteRange = wireRange(match);
             const bool echoed = old["pendingRemote"].toString() == remoteRange;
-            const auto priorRange = old[echoed ? "pendingLocal" : "local"].toString();
+            const auto priorRange = old.isEmpty()
+                    ? localRange(h)
+                    : old[echoed ? "pendingLocal" : "local"].toString();
             const bool moved = old.isEmpty() ? match["text"].toString() != h.text
                                              : !echoed && old["remote"].toString() != remoteRange;
+            const auto received = hash(serverNote);
+            bool sendNote =
+                    old["note"].toString() == received || old["pendingNote"].toString() == received;
+            // A revert during review looks like an unchanged server copy.
+            // Revalidate the choice before applying the ordinary one-sided rule.
+            const bool reviewNote = serverNote != h.note
+                    && (decision.key == key || (changedNote && (moved || !sendNote)));
+            if (reviewNote) {
+                if (moved) {
+                    ++plan.conflicts;
+                    continue;
+                }
+                const auto choice = reviewChoice(plan, decision, key, h.note, serverNote,
+                                                 localRange(h), match["revision"], h.text);
+                if (choice == Review::Undecided)
+                    continue;
+                sendNote = choice == Review::Local;
+            }
             if (moved) {
                 const int spine = match["spine"].toInt(-1);
                 if (names.value(spine).isEmpty())
@@ -281,12 +328,14 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
             // both the last pull and the value sent before a lost reply.
             auto pending = qt::object({ { "local", priorRange },
                                         { "remote", remoteRange },
-                                        { "note", hash(serverNote) },
+                                        { "note", received },
                                         { "color", serverColor } });
             if (serverNote != h.note) {
-                const auto received = hash(serverNote);
-                if (old["note"].toString() == received
-                    || old["pendingNote"].toString() == received) {
+                if (sendNote) {
+                    // A rejected or lost PATCH must not turn a one-time choice
+                    // into permission for a later background overwrite.
+                    if (reviewNote)
+                        pending["note"] = old["note"];
                     pending["pendingNote"] = hash(h.note);
                     plan.patches.append(
                             qt::object({ { "id", id },
@@ -310,7 +359,7 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
                 plan.changed = true;
             }
             plan.local[i] = h;
-            const bool sameRange = old.isEmpty() || priorRange == localRange(h);
+            const bool sameRange = priorRange == localRange(h);
             if (pending.contains("pendingNote"))
                 plan.pending[key] = pending;
             if (recolor)
@@ -345,6 +394,20 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
     for (auto it = existing.cbegin(); it != existing.cend(); ++it) {
         const auto item = it.value();
         const auto key = "h" + it.key();
+        // A lost reply can leave either our last pull or our own upload on the server.
+        const auto old = state.value(key).toObject();
+        if (!item["deleted"].toInt() && (old.contains("note") || old.contains("pendingNote"))) {
+            const auto note = hash(item["note"].toString());
+            const auto range = wireRange(item);
+            const bool edited =
+                    note != old["note"].toString() && note != old["pendingNote"].toString();
+            const bool moved =
+                    range != old["remote"].toString() && range != old["pendingRemote"].toString();
+            if (edited || moved) {
+                ++plan.conflicts;
+                continue;
+            }
+        }
         // Only a previously paired row can represent a local deletion.
         if (item["deleted"].toInt() || state.contains(key)) {
             if (!item["deleted"].toInt())
@@ -394,7 +457,12 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
         for (auto item : incoming.value(spine)) {
             Highlight h;
             const auto id = item.value("id").toString();
-            h.id = original.value(id, "cp:" + id);
+            const int index = original.value(id, -1);
+            // CrossPoint can move a passage but cannot describe its local style.
+            // Sentence choices refer to the old endpoints and no longer apply.
+            h.id = index < 0 ? "cp:" + id : plan.local.at(index).id;
+            if (index >= 0)
+                h.style = plan.local.at(index).style;
             h.text = item.value("text").toString();
             h.chapter = item.value("chapter").toString();
             h.note = item.value("note").toString();
@@ -406,13 +474,23 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
             }
             h.created = QDateTime::fromMSecsSinceEpoch(qint64(created) * 1000).toUTC();
             const auto source = item;
-            if (h.text.toUtf8().size() > 4096 || h.note.toUtf8().size() > 4096
+            if (!policy.acceptsPassage(h.text) || !policy.acceptsPassage(h.note)
                 || chapter.locate(h, item.value("start_offset").toInt(-1),
                                   item.value("end_offset").toInt(-1), true, &item)
                         < 0
                 || !validHighlight(h)) {
                 ++plan.skipped;
                 continue;
+            }
+            if (index >= 0) {
+                // Compare positions only after mapping the server offsets into the book.
+                const auto prior = state.value("h" + id).toObject();
+                const auto current = localRange(plan.local.at(index));
+                if (prior.contains("local") && prior["local"].toString() != current
+                    && current != localRange(h)) {
+                    ++plan.conflicts;
+                    continue;
+                }
             }
             plan.incoming.append(h);
             plan.state["h" + id] = baseline(h, source);
@@ -422,7 +500,7 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
 }
 
 void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray &remote,
-                   const QHash<QString, double> &percent)
+                   const QHash<QString, double> &percent, const Review &decision)
 {
     QHash<QString, QJsonObject> rows;
     QHash<QString, QString> ids;
@@ -441,6 +519,11 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
                                             { "name", hash(mark.name) } });
         plan.bookmarks.append(mark);
     };
+    // Legacy profiles can contain several bookmarks with the same wire position.
+    // None can safely claim the shared server ID until the reader removes the duplicates.
+    QHash<QString, int> counts;
+    for (const auto &mark : local)
+        ++counts[kosync::uploadPosition(mark.position)];
     for (auto mark : local) {
         const auto position = kosync::uploadPosition(mark.position),
                    id = ids.value(position, hash(position).left(16)), key = "b" + id;
@@ -451,19 +534,46 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
         const auto remoteRow = rows.take(id);
         const auto row =
                 old["deleted"].toInt() && remoteRow["deleted"].toInt() ? QJsonObject() : remoteRow;
+        if (counts.value(position) > 1 || !policy.acceptsName(mark.name)
+            || !policy.acceptsName(row["name"].toString())) {
+            plan.bookmarks.append(mark);
+            ++plan.skipped;
+            continue;
+        }
+        // A first-contact rename can be pending without a confirmed name.
+        const bool changedName = old.contains("pendingName")
+                || (old.contains("name") ? old["name"].toString() != hash(mark.name)
+                                         : !mark.name.isEmpty());
         if (row["deleted"].toInt()) {
+            if (old.isEmpty() || changedName) {
+                plan.bookmarks.append(mark);
+                ++plan.conflicts;
+                continue;
+            }
             plan.state[key] = deletion(id);
             continue;
         }
-        if (position.size() > 512 || mark.name.toUtf8().size() > 128) {
+        if (position.size() > 512) {
             plan.bookmarks.append(mark);
             ++plan.skipped;
             continue;
         }
         const auto name = row["name"].toString();
-        const bool rename = mark.name != name
+        bool rename = mark.name != name
                 && (old["name"].toString() == hash(name)
                     || old["pendingName"].toString() == hash(name));
+        const bool conflict = !row.isEmpty() && name != mark.name
+                && (decision.key == key || (!rename && changedName));
+        if (conflict) {
+            const auto choice =
+                    reviewChoice(plan, decision, key, mark.name, name, position, row["revision"],
+                                 mark.excerpt.isEmpty() ? mark.chapter : mark.excerpt);
+            if (choice == Review::Undecided) {
+                plan.bookmarks.append(mark);
+                continue;
+            }
+            rename = choice == Review::Local;
+        }
         if (row.isEmpty() || rename) {
             auto item = row.isEmpty() ? qt::object({ { "id", id },
                                                      { "xpath", position },
@@ -481,7 +591,7 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
                 if (old["deleted"].toInt())
                     pending["deleted"] = 1;
             } else {
-                pending["name"] = hash(name);
+                pending["name"] = conflict ? old["name"] : QJsonValue(hash(name));
                 pending["pendingName"] = hash(mark.name);
             }
             plan.pending[key] = pending;
@@ -490,8 +600,18 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
     for (auto it = rows.cbegin(); it != rows.cend(); ++it) {
         const auto &row = it.value();
         const auto key = "b" + it.key();
+        if (counts.value(kosync::uploadPosition(row["xpath"].toString())) > 1)
+            continue;
         // A live row after an acknowledged tombstone is a new bookmark at the same position.
         const auto previous = plan.state.value(key).toObject();
+        if (!row["deleted"].toInt()
+            && (previous.contains("name") || previous.contains("pendingName"))) {
+            const auto name = hash(row["name"].toString());
+            if (name != previous["name"].toString() && name != previous["pendingName"].toString()) {
+                ++plan.conflicts;
+                continue;
+            }
+        }
         if (row["deleted"].toInt()
             || (!previous.isEmpty()
                 && (!previous["deleted"].toInt() || previous.contains("position")))) {
@@ -502,7 +622,7 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
         }
         const auto position = row["xpath"].toString();
         if (!position.startsWith("/body") || position.size() > 512
-            || row["name"].toString().toUtf8().size() > 128
+            || !policy.acceptsName(row["name"].toString())
             || plan.bookmarks.size() >= BookmarkStore::maxBookmarks) {
             ++plan.skipped;
             continue;

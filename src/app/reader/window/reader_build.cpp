@@ -181,7 +181,7 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
             *session, *highlights,
             AnnotationController::Callbacks{
                     [this] { return !lifecycleHidden && !services.lifecycle.suspended(); },
-                    [this] { return hasColorDisplay() || highlights->shadedOnly; },
+                    [this] { return hasColorDisplay() || highlights->syncPolicy.syncColors; },
                     [this] { return appearanceEdit->preview(); }, [this] { selectionResolved(); },
                     [this] { return annotationViewportKey(); },
                     [this] {
@@ -1431,9 +1431,12 @@ QWidget *Reader::buildBookmarkList()
     installEventFilter(bookmarkList.built());
     bookmarkList->setCustomPins(session->customPins());
     bookmarkList->setCustomPinDirectory(book->paths().customPins());
-    bookmarkList->pinRequested = [this](const QString &position, const QString &name,
+    bookmarkList->canSyncPinName = [this](const QString &name) {
+        return bookmarks->syncPolicy.acceptsName(name);
+    };
+    bookmarkList->pinRequested = [this](const QString &localId, const QString &name,
                                         const QString &icon) {
-        return bookmarks->setPin(position, name, icon);
+        return bookmarks->setPin(localId, name, icon);
     };
     bookmarkList->actionsRequested = [this] { openMarksActions(); };
     bookmarkList->annotationDetails = [this](const QStringList &ids, QVector<BookmarkRow> &rows) {
@@ -1471,11 +1474,11 @@ QWidget *Reader::buildBookmarkList()
         showControls();
         refresh();
     };
-    bookmarkList->removeRequested = [this](const QString &position) {
+    bookmarkList->removeRequested = [this](const QString &id) {
         if (bookmarkList->annotationsShown()) {
-            removeAnnotation(position);
+            removeAnnotation(id);
         } else {
-            askRemoveBookmark(position);
+            askRemoveBookmark(id);
         }
     };
     if (dictionaryWords->hasStore()) {

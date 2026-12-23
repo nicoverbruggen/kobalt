@@ -267,6 +267,7 @@ void twoColumnAnnotationPages()
     // Second 6 and 7 share a chapter spread but sit on separate whole-book spreads.
     auto together = marks.bookmarks();
     auto right = together.last();
+    right.localId.clear(); // A second bookmark, not a move of the original.
     right.position = chapter + "p[8]/text().0";
     together.append(right);
     const auto mergeRoot = directory.filePath("merge");
@@ -553,6 +554,81 @@ int main(int argc, char **argv)
         QTemporaryDir diagnostics;
         require(diagnostics.isValid(), "Cannot create bookmark diagnostics folder");
         initializeDiagnostics(diagnostics.path());
+        {
+            QTemporaryDir root;
+            const QString identity = "duplicate-bookmarks";
+            const auto position = model.state().value("position").toString();
+            BookmarkStore seed(root.path(), identity, model.sourceHash(), model.title());
+            const Bookmark first{ position, "Chapter", "First", QDateTime::currentDateTimeUtc() };
+            const Bookmark second{ position, "Chapter", "Second", first.created };
+            seed.setBookmarks({ first, second });
+            require(seed.save(), "Cannot seed duplicate bookmarks");
+            BookmarkSession marks(
+                    model, [&] { return originalKey; }, root.path(), identity, model.sourceHash(),
+                    model.title());
+            marks.syncPolicy.syncBookmarks = true;
+            waitUntil([&] { return marks.sync(); });
+            require(marks.bookmarks().size() == 2, "Duplicate bookmarks were merged");
+            const auto kept = marks.bookmarks().first();
+            const auto id = marks.bookmarks().last().localId;
+            require(!id.isEmpty() && !kept.localId.isEmpty() && id != kept.localId,
+                    "Duplicate bookmarks have no distinct edit targets");
+            require(marks.setPin(id, "Glossary", "star") && marks.bookmarks().first() == kept
+                            && marks.bookmarks().last().pinned(),
+                    "Pin edited the wrong duplicate");
+            require(marks.setPin(id, {}, {}) && !marks.bookmarks().last().pinned()
+                            && marks.bookmarks().last().name == "Glossary",
+                    "Unpin lost the selected bookmark name");
+            require(marks.remove(id) && marks.bookmarks().size() == 1
+                            && marks.bookmarks().first().localId == kept.localId
+                            && !marks.remove(id) && !marks.setPin(id, "Stale", "star"),
+                    "Removal or a stale action changed another bookmark at the same position");
+            waitUntil([&] { return !marks.saving(); });
+            require(seed.load() && seed.bookmarks() == QVector<Bookmark>{ kept },
+                    "Wrong duplicate survived on disk");
+        }
+        if (sqlite) {
+            QTemporaryDir root;
+            const QString identity = "sqlite-bookmark-import";
+            const auto position = model.state().value("position").toString();
+            BookmarkStore seed(root.path(), identity, model.sourceHash(), model.title());
+            const Bookmark local{ position, "Chapter", "Local", QDateTime::currentDateTimeUtc() };
+            const Bookmark remote{ "/body/p[2]/text().0", "Chapter", "Remote", local.created };
+            seed.setBookmarks({ local });
+            require(seed.save(), "Cannot seed bookmark import fixture");
+            BookmarkSession marks(
+                    model, [] { return QStringLiteral("import"); }, root.path(), identity,
+                    model.sourceHash(), model.title());
+            const AnnotationBook book{ root.path(), identity, model.title(),
+                                       BookmarkStore::bookKey(identity, model.sourceHash()),
+                                       model.sourceHash() };
+            const AnnotationPairings changes{
+                { "crosspoint", QString(64, '1') },
+                { { "bremote", QJsonObject{ { "position", remote.position } } } }
+            };
+            for (bool retry : { false, true }) {
+                {
+                    SqliteSessionWriteFailure blocked(root.path(), 0);
+                    require(marks.applySync({ marks.bookmarks().first(), remote }, changes),
+                            "Cannot start bookmark import");
+                    waitUntil([&] { return !marks.saving(); });
+                    require(marks.hasFailedSave() && marks.bookmarks().size() == 1,
+                            "Failed bookmark import did not roll back");
+                }
+                if (retry)
+                    require(marks.retryFailedSave(), "Cannot retry bookmark import");
+                else
+                    require(marks.setPin(marks.bookmarks().first().localId, "Local", "star"),
+                            "Cannot edit after failed bookmark import");
+                waitUntil([&] { return !marks.saving(); });
+                QJsonObject state;
+                require(!marks.hasFailedSave() && marks.bookmarks().contains(remote) == retry
+                                && AnnotationDatabase::exchangeState(book, changes.scope, &state,
+                                                                     false)
+                                && state == (retry ? changes.rows : QJsonObject{}),
+                        "Bookmark pairing committed without its imported row or was lost on retry");
+            }
+        }
         if (sqlite) {
             QTemporaryDir damagedRoot;
             const QString identity = "sqlite-damaged-book";
@@ -675,7 +751,8 @@ int main(int argc, char **argv)
             failedSave.failed = [&] { ++failed; };
             failedSave.added = [&] { ++added; };
             // Edits show at once. A failed save returns to the saved list.
-            require(failedSave.remove(position) && failedSave.bookmarks().isEmpty(),
+            require(failedSave.remove(failedSave.bookmarks().first().localId)
+                            && failedSave.bookmarks().isEmpty(),
                     "A removal did not show at once");
             waitUntil([&] { return failed == 1; });
             require(failedSave.bookmarks() == original && failedSave.pages() == originalPages,
@@ -821,21 +898,21 @@ int main(int argc, char **argv)
         auto changedState = originalState;
         changedState["top_margin_pixels"] = model.topMargin() + 1;
         layout = bookmarkLayoutKey(model.pages(), changedState, pageArea);
-        const auto removed = session->bookmarks().first().position;
+        const auto removed = session->bookmarks().first();
         require(!session->sync(), "A new layout reused old pages");
-        require(session->remove(removed), "The bookmark was not removed");
+        require(session->remove(removed.localId), "The bookmark was not removed");
         drain(model);
         resolve();
         require(session->bookmarks().size() == 1 && session->pages().size() == 1,
                 "Pages and bookmarks lost their pairing");
         require(!session->marked(1) && session->marked(3),
                 "An old reply marked the removed bookmark's page");
-        require(session->pageOf(removed) == -1 && session->page(0) == 3,
+        require(session->pageOf(removed.position) == -1 && session->page(0) == 3,
                 "The remaining bookmark lost its page");
 
         // Bookmarks that come to share a page merge. Removing one of them while
         // the merge waits for the engine must not stop the others merging.
-        require(session->remove(session->bookmarks().first().position),
+        require(session->remove(session->bookmarks().first().localId),
                 "Cannot clear the earlier bookmark");
         const int first = model.pages() / 2;
         for (int page = first; page < first + 5; ++page) {
@@ -941,7 +1018,7 @@ int main(int argc, char **argv)
             for (int i = 0; i < session->pages().size(); ++i) {
                 if (counts.value(session->pages()[i]) < 3)
                     continue;
-                require(session->remove(session->bookmarks()[i].position),
+                require(session->remove(session->bookmarks()[i].localId),
                         "Cannot remove a bookmark during the merge");
                 removedDuringMerge = true;
                 break;
@@ -989,7 +1066,7 @@ int main(int argc, char **argv)
                         "Reopening SQLite changed a bookmark");
             waitUntil([&] { return reopened->sync(); });
             require(!reopened->bookmarks().isEmpty()
-                            && reopened->remove(reopened->bookmarks().first().position),
+                            && reopened->remove(reopened->bookmarks().first().localId),
                     "Cannot edit before closing SQLite bookmark session");
             const auto expected = reopened->bookmarks();
             reopened.reset(); // Do not wait for the async save's GUI reply.

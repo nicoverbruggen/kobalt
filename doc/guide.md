@@ -56,7 +56,7 @@ Kobalt can sync in two ways:
 - KOSync is a free sync system that KOReader and other readers also use. Kobalt can use it for any book that does not come from your Kobo account.
 
 - Open **Settings → Sync** and sign in with your server address, username and password. Create the account on your server first.
-- Review your choices. Kobalt always syncs your reading position. CrossPoint Sync also supports highlights, notes and bookmarks. You can turn off annotation sync or sending the file name, title and authors before you confirm.
+- Review your choices. Kobalt always syncs your reading position. CrossPoint Sync also supports highlights, notes and bookmarks. You can turn off annotation sync or sending the file name, title and authors before you confirm. Underlines sync as highlights. Pin icons and your choice of underline stay on this device. Kobalt warns you when a passage, note or bookmark name is too long to sync. You can still save it here. If you edit a note or bookmark name on two devices, Kobalt keeps both versions. Open **Settings → Sync → Review changes** to choose which one to keep.
 - Tap **Start syncing** to sync now, or **Finish later** to stay signed in with sync paused. In a manual mode, **Finish setup** saves your choices and waits for you to tap **Sync now**.
 - To change your choices later, open **Device and sync options**. To change servers or sign out, open **Account**.
 

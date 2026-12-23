@@ -64,6 +64,7 @@ public:
                   QString *error = nullptr) const;
 
     void setPairings(const AnnotationPairings &changes) { databaseState_.pairings = changes; }
+
     bool save(QString *error = nullptr);
     QString folder() const;
 
@@ -80,15 +81,6 @@ public:
     AnnotationBook syncBook() const
     {
         return { root_, identity_, title_, key_, fingerprint_, database_ };
-    }
-
-    void normalized(const AnnotationDatabaseState &state)
-    {
-        databaseState_ = state;
-        for (auto *list : { &highlights_, &persistedHighlights_ })
-            for (auto &row : *list)
-                if (isHighlightStyle(row.style))
-                    row.style = "shaded";
     }
 
     // Takes over what `saver`, a copy of this store, last wrote. Database reads

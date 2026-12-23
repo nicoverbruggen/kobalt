@@ -39,6 +39,7 @@ struct BookmarkRow
     bool hasNote = false;
     QString note = {};
     QString printedPage = {}, printedEnd = {};
+    QString localId = {}; // Bookmark actions only. Navigation uses position.
 };
 
 // The Bookmarks list covers the header's action row with its own bar, like
@@ -54,8 +55,10 @@ public:
 
     QWidget *pinHelpDialog() const { return pinHelp.data(); }
 
+    std::function<bool(const QString &)> canSyncPinName;
     std::function<bool(const QString &, const QString &, const QString &)> pinRequested;
     void showBookmarks(QVector<BookmarkRow> rows);
+    void revealCurrentBookmark();
     void showAnnotations(QVector<BookmarkRow> rows, bool loading = false);
     void setSortOrder(const QString &order);
     void setFeatures(bool bookmarks, bool annotations, bool words = false);

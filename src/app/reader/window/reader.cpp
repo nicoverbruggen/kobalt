@@ -3065,13 +3065,27 @@ void Reader::toggleBookmark()
         return;
     if (session->busy())
         return;
-    const auto &list = bookmarks->bookmarks();
-    for (int i = 0; i < list.size(); ++i)
-        if (list[i].pinned() && bookmarks->page(i) == session->page()) {
-            askRemoveBookmark(list[i].position);
+    const auto pages = bookmarks->resolvedPages();
+    const int current = session->page();
+    if (current < 0)
+        return;
+    const int first = pages.indexOf(current);
+    if (first >= 0) {
+        // A page is not a unique deletion target after reflow or sync.
+        if (pages.indexOf(current, first + 1) >= 0) {
+            if (!bookmarkList.shown())
+                openBookmarks();
+            if (bookmarkList.shown() && bookmarkList->bookmarksShown())
+                bookmarkList->revealCurrentBookmark();
             return;
         }
-    if (bookmarks->toggle(session->page()) != kobalt::BookmarkSession::Toggle::Removed)
+        const auto &mark = bookmarks->bookmarks().at(first);
+        if (mark.pinned() || !mark.name.isEmpty()) {
+            askRemoveBookmark(mark.localId);
+            return;
+        }
+    }
+    if (bookmarks->toggle(current) != kobalt::BookmarkSession::Toggle::Removed)
         return;
     syncBookmarks();
     if (bookmarkList.shown() && bookmarkList->bookmarksShown())

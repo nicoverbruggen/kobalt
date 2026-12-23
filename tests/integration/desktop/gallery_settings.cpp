@@ -3,6 +3,9 @@
 #include "ui/dialogs/choice_modal.h"
 #include "ui/controls/options/described_option.h"
 #include "suite.h"
+#include "app/reader/annotations/note_editor.h"
+#include "reading/crosspoint.h"
+#include "ui/style/fonts.h"
 #include "app/reader/settings/settings_panel.h"
 
 #include "fixture.h"
@@ -512,6 +515,17 @@ void ScreenshotTests::kosyncManual()
     const auto *search = fixture.widget("readingMenuSearchOpen");
     QVERIFY(!sync->geometry().intersects(search->geometry()));
     QVERIFY(capture(fixture, name + "-kosync-manual-toolbar"));
+    {
+        NoteEditor editor(fixture.window.readerWindow(), {},
+                          strings::get("annotations.edit_note_title"),
+                          { "A note on the opening chapter", "Prologue", "underline", "blue",
+                            ui::interfaceFont(ui::px(32)) },
+                          QStringLiteral("An observation about the first chapter. ").repeated(110),
+                          crosspoint::policy);
+        QTRY_VERIFY(fixture.visible("noteError"));
+        QVERIFY(capture(fixture, name + "-crosspoint-long-note"));
+        QVERIFY(fixture.press("noteCancel"));
+    }
     QVERIFY(fixture.press("readingMenuKosyncManual"));
     QTRY_VERIFY(fixture.visible("kosyncManualPrompt"));
     QVERIFY(capture(fixture, name + "-kosync-manual-prompt"));
@@ -529,6 +543,130 @@ void ScreenshotTests::kosyncManual()
     QVERIFY(status);
     QVERIFY(status->height() >= status->heightForWidth(status->width()));
     capturePages(fixture, name + "-kosync-failure", "settingsOptions");
+    syncPage->setServerSystem(strings::get("crosspoint.system"));
+    syncPage->setReviewCount(2);
+    syncPage->setStatus(
+            strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict").arg(2)),
+            false);
+    settings->fitContent(settings->size());
+    QCoreApplication::processEvents();
+    QVERIFY(status->height() >= status->heightForWidth(status->width()));
+    while (auto *previous =
+                   qobject_cast<QPushButton *>(fixture.widget("settingsOptionsPrevious"))) {
+        if (!previous->isVisible() || !previous->isEnabled())
+            break;
+        QVERIFY(fixture.click(previous));
+    }
+    QVERIFY(capture(fixture, name + "-crosspoint-conflict"));
+    crosspoint::Review note;
+    note.key = "h1";
+    note.local = "Check this passage against the first edition.";
+    note.remote = "Compare this with the author's note in chapter three.";
+    note.excerpt = "The art of printing, in its earliest days";
+    crosspoint::Review bookmark;
+    bookmark.key = "b1";
+    bookmark.excerpt = "Chapter III. The early printers";
+    int selected = -1;
+    auto *menu = reader::KosyncPage::reviewMenu(
+            settings->parentWidget(), { note, bookmark },
+            [&](const crosspoint::Review &item) { selected = item.key == bookmark.key ? 1 : 0; });
+    menu->show();
+    menu->raise();
+    QVERIFY(capture(fixture, name + "-crosspoint-changes"));
+    auto *second = menu->findChild<QPushButton *>("crosspointChange1");
+    QVERIFY(second);
+    second->click();
+    QCOMPARE(selected, 1);
+    delete menu;
+    QVector<crosspoint::Review> many;
+    for (int i = 0; i < 24; ++i) {
+        note.key = QStringLiteral("h%1").arg(i);
+        many.append(note);
+    }
+    QString selectedKey;
+    menu = reader::KosyncPage::reviewMenu(
+            settings->parentWidget(), many,
+            [&](const crosspoint::Review &item) { selectedKey = item.key; });
+    menu->show();
+    menu->raise();
+    QCoreApplication::processEvents();
+    auto *last = menu->findChild<QPushButton *>("crosspointChange23");
+    auto *next = menu->findChildren<QPushButton *>(QRegularExpression("Next$")).value(0);
+    QVERIFY(last && !last->isVisible());
+    QVERIFY(next && next->isVisible());
+    for (int i = 0; i < many.size() && next->isEnabled(); ++i)
+        next->click();
+    QVERIFY(last->isVisible());
+    last->click();
+    QCOMPARE(selectedKey, many.last().key);
+    delete menu;
+    auto *review = reader::KosyncPage::reviewDialog(settings->parentWidget(), note).overlay;
+    review->show();
+    review->raise();
+    QVERIFY(capture(fixture, name + "-crosspoint-review"));
+    delete review;
+
+    // The full copies are independently paged. Reading either one must leave both choices intact.
+    note.local.clear();
+    note.remote.clear();
+    for (int i = 1; i <= 16; ++i) {
+        note.local += QStringLiteral("Sheet %1. The letters near the gutter are darker than the "
+                                     "ones at the edge. Compare the broken tail of the lowercase "
+                                     "g with the proof in the archive. Was this impression made "
+                                     "before the type was replaced?\n\n")
+                              .arg(i);
+        note.remote += QStringLiteral("Sheet %1. The second edition uses a different typeface. "
+                                      "Check the date on the title page and the watermark before "
+                                      "attributing the change to a new printer. The library copy "
+                                      "has a handwritten correction in the margin.\n\n")
+                               .arg(i);
+    }
+    note.local = note.local.trimmed();
+    note.remote = note.remote.trimmed();
+    QVERIFY(crosspoint::policy.acceptsPassage(note.local));
+    QVERIFY(crosspoint::policy.acceptsPassage(note.remote));
+    const auto comparison = reader::KosyncPage::reviewDialog(settings->parentWidget(), note);
+    review = comparison.overlay;
+    review->show();
+    review->raise();
+    auto *compare = review->findChild<QPushButton *>("crosspointCompare");
+    QVERIFY(compare && compare->isVisible());
+    QVERIFY(comparison.local->isVisible() && comparison.server->isVisible());
+    QVERIFY(capture(fixture, name + "-crosspoint-preview"));
+    compare->click();
+    QCoreApplication::processEvents();
+    auto *forward = review->findChild<QPushButton *>("crosspointReaderNext");
+    auto *previous = review->findChild<QPushButton *>("crosspointReaderPrevious");
+    auto *localTab = review->findChild<QPushButton *>("crosspointLocalTab");
+    auto *serverTab = review->findChild<QPushButton *>("crosspointServerTab");
+    auto *closeReader = review->findChild<QPushButton *>("crosspointReaderClose");
+    QVERIFY(forward && forward->isVisible() && forward->isEnabled());
+    QVERIFY(previous && !previous->isEnabled());
+    QVERIFY(localTab && localTab->isChecked() && serverTab && !serverTab->isChecked());
+    QVERIFY(closeReader && closeReader->isVisible());
+    QVERIFY(!comparison.local->isVisible() && !comparison.server->isVisible());
+    QVERIFY(capture(fixture, name + "-crosspoint-reader"));
+    forward->click();
+    QVERIFY(previous->isEnabled());
+    serverTab->click();
+    QVERIFY(!previous->isEnabled());
+    QVERIFY(capture(fixture, name + "-crosspoint-reader-2"));
+    for (int page = 0; page < 256 && forward->isEnabled(); ++page)
+        forward->click();
+    QVERIFY(!forward->isEnabled());
+    localTab->click();
+    QVERIFY(previous->isEnabled());
+    closeReader->click();
+    QVERIFY(comparison.local->isVisible() && comparison.server->isVisible());
+    compare->click();
+    QVERIFY(localTab->isChecked() && previous->isEnabled());
+    serverTab->click();
+    QVERIFY(serverTab->isChecked() && !forward->isEnabled());
+    closeReader->click();
+    QVERIFY(comparison.local->isVisible() && comparison.server->isVisible());
+    delete review;
+    syncPage->setReviewCount(0);
+    syncPage->setServerSystem(strings::get("kosync.system_compatible"));
     syncPage->setStatus(strings::get("kosync.no_connection"), false);
     settings->fitContent(settings->size());
     // Capture the same settings page with the explicit offline explanation.
@@ -580,14 +718,9 @@ void ScreenshotTests::kosyncManual()
     settings->fitContent(settings->size());
     QVERIFY(reveal("settingsOptions", "kosyncAnnotations"));
     QVERIFY(capture(fixture, name + "-crosspoint-settings"));
-    syncPage->confirmAnnotations(12, [] { });
+    syncPage->confirmAnnotations([] { });
     QTRY_VERIFY(fixture.visible("kosyncAnnotationsDialog"));
     QVERIFY(capture(fixture, name + "-crosspoint-confirm"));
-    QVERIFY(fixture.press("kosyncAnnotationsCancel"));
-    QTRY_VERIFY(!fixture.visible("kosyncAnnotationsDialog"));
-    syncPage->confirmAnnotations(0, [] { });
-    QTRY_VERIFY(fixture.visible("kosyncAnnotationsDialog"));
-    QVERIFY(capture(fixture, name + "-crosspoint-no-conversion"));
     QVERIFY(fixture.press("kosyncAnnotationsCancel"));
     QTRY_VERIFY(!fixture.visible("kosyncAnnotationsDialog"));
     visit("kosyncBack");

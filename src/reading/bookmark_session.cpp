@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QMap>
 #include <QPointer>
+#include <QUuid>
 
 namespace kobalt {
 QString bookmarkLayoutKey(int pages, const QJsonObject &state, const QSize &pageArea)
@@ -59,6 +60,15 @@ QString BookmarkLayoutKeyCache::key(int pages, const QJsonObject &state, const Q
     return lastKey;
 }
 
+// Legacy JSON records and newly created bookmarks have no database ID yet.
+// Assign one before the UI and background writer take their copies.
+static void ensureBookmarkIds(QVector<Bookmark> &marks)
+{
+    for (int i = 0; i < marks.size(); ++i)
+        if (marks.at(i).localId.isEmpty())
+            marks[i].localId = QUuid::createUuid().toString().mid(1, 36);
+}
+
 BookmarkSession::BookmarkSession(ReaderSession &session, std::function<QString()> layout,
                                  const QString &annotations, const QString &identity,
                                  const QByteArray &fingerprint, const QString &title,
@@ -78,6 +88,8 @@ BookmarkSession::BookmarkSession(ReaderSession &session, std::function<QString()
         diagnostic("bookmarks-load", { { "error", error } }, DiagnosticSeverity::Error);
     }
     saved = store->bookmarks();
+    ensureBookmarkIds(saved);
+    store->setBookmarks(saved);
 }
 
 const QVector<Bookmark> &BookmarkSession::bookmarks() const
@@ -201,7 +213,7 @@ bool BookmarkSession::sync()
 // at the page start with the oldest date.
 void BookmarkSession::merge()
 {
-    if (crosspointEnabled)
+    if (syncPolicy.syncBookmarks)
         return;
     QMap<int, int> counts;
     for (int p : pages_)
@@ -228,8 +240,8 @@ void BookmarkSession::merge()
                     // A layout change drops the merge; the next lookup merges again.
                     // A list edit does not: the merge below reads the current list and
                     // its pages, and the summaries still describe this layout.
-                    if (--*remaining > 0 || guard->layout_ != key || guard->layout() != key
-                        || guard->session.layoutRevision() != revision)
+                    if (--*remaining > 0 || guard->syncPolicy.syncBookmarks || guard->layout_ != key
+                        || guard->layout() != key || guard->session.layoutRevision() != revision)
                         return;
                     // An unavailable source cannot supply a replacement bookmark.
                     for (auto it = summaries->begin(); it != summaries->end(); ++it) {
@@ -299,7 +311,8 @@ void BookmarkSession::merge()
     }
 }
 
-bool BookmarkSession::save(QVector<Bookmark> bookmarks, QVector<int> pages, const char *reason)
+bool BookmarkSession::save(QVector<Bookmark> bookmarks, QVector<int> pages, const char *reason,
+                           const AnnotationPairings *pairings)
 {
     if (bookmarks.size() > BookmarkStore::maxBookmarks) {
         diagnostic("bookmarks-saved",
@@ -314,6 +327,8 @@ bool BookmarkSession::save(QVector<Bookmark> bookmarks, QVector<int> pages, cons
             failed();
         return false;
     }
+    if (pairings)
+        pendingPairings = *pairings;
     // Remember the pages of the list being replaced, so a failed save can
     // return to the saved list in this layout.
     if (restoreLayout != layout_ || restoreRevision != layoutRevision_) {
@@ -325,6 +340,7 @@ bool BookmarkSession::save(QVector<Bookmark> bookmarks, QVector<int> pages, cons
     if (!layout_.isEmpty() && pages_.size() == previous.size())
         for (int i = 0; i < previous.size(); ++i)
             restore.insert(previous[i].position, pages_[i]);
+    ensureBookmarkIds(bookmarks);
     store->setBookmarks(bookmarks);
     preferBookmarkedImages();
     ++generation;
@@ -387,9 +403,13 @@ void BookmarkSession::finishSave(quint64 id, bool ok, const QString &error, quin
         restore.clear();
         retryPending = false;
         retryBookmarks.clear();
+        retryPairings = {};
         return;
     }
     retryBookmarks = bookmarks;
+    // Only the failed list can confirm the imported bookmarks on retry.
+    retryPairings = pendingPairings;
+    pendingPairings = {};
     retryPending = true;
     // Return to the saved list. Its pages are known when every saved
     // bookmark was on screen in this layout; otherwise look them up again.
@@ -437,10 +457,10 @@ bool BookmarkSession::retryFailedSave()
         return true;
     // Resolve the retried list against the current layout after persistence.
     layout_.clear();
-    return save(retryBookmarks, {}, "retry");
+    return save(retryBookmarks, {}, "retry", &retryPairings);
 }
 
-bool BookmarkSession::remove(const QString &position)
+bool BookmarkSession::remove(const QString &localId)
 {
     if (!store)
         return false;
@@ -453,7 +473,7 @@ bool BookmarkSession::remove(const QString &position)
     QVector<int> keptPages;
     const auto &current = store->bookmarks();
     for (int i = 0; i < current.size(); ++i)
-        if (current[i].position != position) {
+        if (current[i].localId != localId) {
             kept.append(current[i]);
             keptPages.append(pages_.value(i, -1));
         }
@@ -462,21 +482,24 @@ bool BookmarkSession::remove(const QString &position)
     return save(kept, keptPages, "removed");
 }
 
-bool BookmarkSession::setPin(const QString &position, const QString &name, const QString &icon)
+bool BookmarkSession::setPin(const QString &localId, const QString &name, const QString &icon)
 {
-    if ((crosspointEnabled && name.toUtf8().size() > 128) || !writable() || name.size() > 128
-        || icon.size() > 64)
+    if (!writable() || name.size() > 128 || icon.size() > 64)
         return false;
     auto list = store->bookmarks();
     int count = 0;
     for (const auto &item : list)
         count += item.pinned();
     for (auto &item : list) {
-        if (item.position != position)
+        if (item.localId != localId)
             continue;
         if (!icon.isEmpty() && !item.pinned() && count >= BookmarkStore::maxPins)
             return false;
-        item.name = icon.isEmpty() && !crosspointEnabled ? QString() : name.trimmed();
+        // Unpin removes a local shortcut. A synced name belongs to the bookmark.
+        if (!icon.isEmpty())
+            item.name = name.trimmed();
+        else if (!syncPolicy.syncBookmarks)
+            item.name.clear();
         item.icon = icon;
         if (!save(list, pages_, "pin"))
             return false;

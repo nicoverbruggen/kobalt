@@ -372,12 +372,12 @@ void BookmarkList::openRowActions(const BookmarkRow &row)
         actions.append(ui::actionItem(strings::get("bookmarks.unpin"), "bookmarkUnpin",
                                       ui::ControlIcon::PinOff, [this, row] {
                                           if (pinRequested)
-                                              pinRequested(row.position, {}, {});
+                                              pinRequested(row.localId, {}, {});
                                       }));
     actions.append(ui::actionItem(strings::get("bookmarks.remove_this"), "bookmarkDelete",
                                   ui::ControlIcon::Trash, [this, row] {
                                       if (removeRequested)
-                                          removeRequested(row.position);
+                                          removeRequested(row.localId);
                                   }));
     auto *menu = new ui::ActionMenu(parentWidget(), {}, actions);
     pinPopup = menu;
@@ -458,11 +458,26 @@ void BookmarkList::openPin(const BookmarkRow &row)
                         .filled(ui::Tone::Paper)
                         .inked(ui::Tone::Ink));
     auto *inputRow = new QWidget(card);
-    auto *inputLayout = new QHBoxLayout(inputRow);
+    auto *inputLayout = new QVBoxLayout(inputRow);
     inputLayout->setContentsMargins(
             ui::metrics::notice::cardMargins.left(), ui::metrics::notice::cardMargins.top(),
             ui::metrics::notice::cardMargins.right(), ui::metrics::notice::cardGap);
     inputLayout->addWidget(input);
+    auto *warning = new ui::InterfaceLabel(strings::get("crosspoint.name_size"), inputRow);
+    warning->setObjectName("pinSyncWarning");
+    warning->setWordWrap(true);
+    warning->setFont(ui::interfaceFont(chrome::captionText));
+    ui::setTreeLook(warning, ui::looks::font(chrome::captionText));
+    inputLayout->addWidget(warning);
+    const auto updateWarning = [this, warning](const QString &name) {
+        const bool localOnly = canSyncPinName && !canSyncPinName(name.trimmed());
+        if (localOnly == warning->isHidden()) {
+            warning->setVisible(localOnly);
+            placePin();
+        }
+    };
+    warning->setVisible(canSyncPinName && !canSyncPinName(input->text().trimmed()));
+    connect(input, &QLineEdit::textChanged, this, updateWarning);
     card->rows()->insertWidget(1, inputRow);
     auto selected = std::make_shared<QString>(
             row.pinIcon.isEmpty() ? (customPins.icons.isEmpty() ? ui::bookmarkIconNames().first()
@@ -580,7 +595,7 @@ void BookmarkList::openPin(const BookmarkRow &row)
     const auto finish = [this, dialog, row, input, selected] {
         if (!pinPopup || pinPopup != dialog || !dialog->isVisible())
             return;
-        if (!pinRequested || !pinRequested(row.position, input->text(), *selected))
+        if (!pinRequested || !pinRequested(row.localId, input->text(), *selected))
             return;
         dialog->hide();
         // Submission may be inside the keyboard controller's own callback.
@@ -742,6 +757,18 @@ void BookmarkList::showAnnotations(QVector<BookmarkRow> list, bool pending)
 void BookmarkList::showBookmarks(QVector<BookmarkRow> list)
 {
     showItems(std::move(list), false);
+}
+
+void BookmarkList::revealCurrentBookmark()
+{
+    const auto first = std::find_if(items.cbegin(), items.cend(),
+                                    [](const BookmarkRow &row) { return row.current; });
+    if (first == items.cend())
+        return;
+    const auto next =
+            std::upper_bound(pageStarts.cbegin(), pageStarts.cend(), first - items.cbegin());
+    page = int(next - pageStarts.cbegin()) - 1;
+    redraw();
 }
 
 void BookmarkList::showItems(QVector<BookmarkRow> list, bool annotationTab, bool pending)
@@ -1019,13 +1046,15 @@ void BookmarkList::redraw()
                                                 : order == "oldest" ? "marks.sort_oldest"
                                                                     : "marks.sort_position"),
                            words || !loading);
-    const bool currentBookmarked = !words && !annotations
-            && std::any_of(items.cbegin(), items.cend(),
-                           [](const BookmarkRow &row) { return row.current; });
-    moreButton->setGlyph(words                       ? ui::ControlIcon::Books
-                                 : annotations       ? ui::ControlIcon::ExportAction
-                                 : currentBookmarked ? ui::ControlIcon::BookmarkRemove
-                                                     : ui::ControlIcon::BookmarkAdd);
+    const int currentBookmarks = words || annotations
+            ? 0
+            : std::count_if(items.cbegin(), items.cend(),
+                            [](const BookmarkRow &row) { return row.current; });
+    moreButton->setGlyph(words                           ? ui::ControlIcon::Books
+                                 : annotations           ? ui::ControlIcon::ExportAction
+                                 : currentBookmarks > 1  ? ui::ControlIcon::Bookmark
+                                 : currentBookmarks == 1 ? ui::ControlIcon::BookmarkRemove
+                                                         : ui::ControlIcon::BookmarkAdd);
     moreButton->setAccessibleName(strings::get(words                 ? "words.all_books"
                                                        : annotations ? "annotations.export"
                                                                      : "bookmarks.actions"));

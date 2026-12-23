@@ -29,15 +29,16 @@
 
 - Tap the top-right area of the page, covering the rightmost 33% of its width and 120 pixels in height at 300 ppi, to bookmark the page or to remove its bookmark. A link in that corner still opens.
 - A bookmarked page shows a ribbon at the top: with a header it hangs just left of the top-right slot and runs a little past the strip, and without a header it is shorter and stays in the top margin.
-  - A page keeps at most one ordinary bookmark. Pinned bookmarks retain separate destinations after reflow. With no saved bookmarks, the first tap is available as soon as the reading page is ready after opening or reflow.
-  - When a layout change puts several ordinary bookmarks on one page, they become one at the page start with the oldest date.
+  - Named and pinned bookmarks keep their positions after reflow. With no saved bookmarks, the first tap is available as soon as the reading page is ready after opening or reflow.
+  - When a layout change puts several unnamed, unpinned bookmarks on one page, they become one at the page start with the oldest date. Kobalt skips this merge while CrossPoint bookmark sync is active.
 - The bookmark icon next to the menu button opens Bookmarks, sorted by page: each row shows the chapter, the page, the page's first words and the date.
   - Screen readers announce the page, the chapter or pin name, and a short excerpt for each bookmark or annotation. The row's action button also announces the passage.
   - Opening Bookmarks while a bookmark is saving keeps the list open and shows the new row when saving finishes. Saving a bookmark does not change the selected Annotations tab. An open Bookmarks list updates its page numbers when a layout change finishes.
 - A row goes to its page and saves the passage you left, as an internal link does.
   - Open the reading menu to return to that passage. Bookmark and link jumps share the same return history, so repeated returns retrace multiple jumps. Completed jumps refresh the reading text, header, footer and bookmark ribbon together without a page-turn animation.
   - Page turns and layout changes keep the saved passages. A failed jump or a jump to the current position adds no return entry.
-- The bookmark button at the top right of the Bookmarks tab offers Bookmark current page or Remove bookmarked page. Each row's … menu offers removal with confirmation. Removing a pinned bookmark also removes its shortcut. Removing it from the page corner or the current-page action asks for the same confirmation. Cancel keeps the bookmark and shortcut.
+- The bookmark button at the top right of the Bookmarks tab offers Bookmark current page or Remove bookmarked page. Each row's … menu offers removal with confirmation. The page corner and the current-page action also ask before removing a named or pinned bookmark. Removing a pinned bookmark removes its shortcut.
+  - If several bookmarks share the current page, tap the page corner or the bookmark button in the Bookmarks tab to see the first match in the list. Use the … menu on the row you want to remove.
   - If Kobalt is still finding the pages of saved bookmarks, the menu shows Finding pages… until the current page action is ready. You can dismiss the menu while you wait.
 - Opening a bottom navigation tab closes Bookmarks and opens that tab. Annotations comes before Bookmarks in the shared menu. When both tabs are enabled, the menu opens Bookmarks unless the book has highlights and no bookmarks. In that case it opens Annotations. Both headings use the same Kobalt typeface as Chapters.
 - The Text tab shows Aa in the selected reading font, including pending font changes. Opening Bookmarks from Settings, Text or Layout applies the pending changes first. If saving settings fails, the current panel stays open and shows the error.
@@ -122,7 +123,7 @@
 
 - The menu has no section headings. It uses a fine grid, with a thin divider between rows.
 - Color swatches come first when available, as unlabeled circles centered in their row; their names are their accessible names.
-  - With [CrossPoint annotation sync](sync.md#crosspoint-annotations), eligible books use shaded highlights. Grayscale readers show the color names and a grayscale preview.
+  - With [CrossPoint annotation sync](sync.md#crosspoint-annotations), underlines sync as highlights. Kobalt keeps the local style. Grayscale readers show color names and a grayscale preview.
   - Shaded, Solid and Dotted samples follow in one row, without labels; their names are their accessible names. Each style stays on paper, and a small checkmark beside the sample marks the selected choice. The mark choices remain available on grayscale displays.
 - Actions stay below the choices: Mark text, Add note and Clear selection for a draft, Apply changes, Add note or Edit note, and Discard while a saved highlight is adjusted, or Apply changes, Add note, Adjust, Look up and Delete for a saved highlight without a note.
   - Every menu keeps one order and leaves out what does not apply: save, note, color, adjust, look up, follow link, then the action that discards. Add note or Edit note while adjusting applies the new range first, then opens the note.

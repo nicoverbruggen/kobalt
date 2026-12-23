@@ -7,8 +7,16 @@
 #include "sync/kosync.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QUrl>
 
 namespace kobalt::crosspoint {
+bool supportsBook(const QString &identity)
+{
+    const auto path = QUrl(identity).toLocalFile().toLower();
+    return identity.startsWith("file://")
+            && (path.endsWith(".epub") || path.endsWith(".epub3") || path.endsWith(".kepub"));
+}
+
 namespace {
 using kosync::AnnotationResult;
 using strings::get;
@@ -24,18 +32,21 @@ class Exchange final : public QObject
 {
 public:
     Exchange(QObject *owner, kosync::Client &account, ReaderSession &reader,
-             HighlightSession &marks, BookmarkSession &pins, Done callback)
+             HighlightSession &marks, BookmarkSession &pins, Done callback, Review choice)
         : QObject(owner),
           client(&account),
+          accountIdentity(account.deferredAccount()),
           session(&reader),
           highlights(&marks),
           bookmarks(&pins),
           done(std::move(callback)),
+          decision(std::move(choice)),
           channel(*this, nullptr, nullptr)
     {
         setObjectName("crosspointExchange");
         document = account.filenameMatching() ? reader.syncFilenameDigest() : reader.syncDigest();
-        scope = QString::fromLatin1(
+        scope.provider = "crosspoint";
+        scope.accountDocumentHash = QString::fromLatin1(
                 QCryptographicHash::hash((account.server() + QChar(0) + account.username()).toUtf8()
                                                  + QByteArray(1, 0) + document,
                                          QCryptographicHash::Sha256)
@@ -44,7 +55,7 @@ public:
 
     void prepare()
     {
-        if (parent()->property("cancelled").toBool() || !client || !session || !highlights
+        if (parent()->property("cancelled").toBool() || !sameAccount() || !session || !highlights
             || !bookmarks || !highlights->writable() || !bookmarks->writable()
             || highlights->hasFailedSave() || bookmarks->hasFailedSave())
             return finish(get("crosspoint.busy"));
@@ -58,14 +69,16 @@ public:
 
 private:
     QPointer<kosync::Client> client;
+    const QJsonObject accountIdentity;
     QPointer<ReaderSession> session;
     QPointer<HighlightSession> highlights;
     QPointer<BookmarkSession> bookmarks;
     Done done;
+    Review decision;
     kosync::detail::Transport channel;
 
     QByteArray document;
-    QString scope;
+    AnnotationScope scope;
     std::shared_ptr<HighlightStore> snapshot;
     quint64 generation = 0, bookmarkGeneration = 0;
     QJsonArray remote, remoteBookmarks;
@@ -78,14 +91,20 @@ private:
     {
         auto callback = std::move(done);
         if (callback)
-            callback(error, result);
+            callback(error, result,
+                     result == AnnotationResult::Committed ? std::move(plan.reviews)
+                                                           : QVector<Review>{});
+    }
+
+    bool sameAccount() const
+    {
+        return client && client->syncAnnotations() && client->deferredAccount() == accountIdentity;
     }
 
     bool current() const
     {
-        return parent() && !parent()->property("cancelled").toBool() && client
-                && client->syncAnnotations() && session && highlights && bookmarks
-                && highlights->generation() == generation
+        return parent() && !parent()->property("cancelled").toBool() && sameAccount() && session
+                && highlights && bookmarks && highlights->generation() == generation
                 && bookmarks->editGeneration() == bookmarkGeneration;
     }
 
@@ -101,8 +120,11 @@ private:
                 [this, cursor, pins](int status, const QJsonObject &page, QString error) {
                     if (!current())
                         return finish(get("crosspoint.busy"));
-                    if (!error.isEmpty())
-                        return requestFailed(error);
+                    if (!error.isEmpty()) {
+                        if (status == 404 || status == 405 || status == 501)
+                            return requestFailed(error);
+                        return finish(error);
+                    }
                     const double cursorValue = page["cursor"].toDouble(-1);
                     if (cursorValue < 0 || cursorValue > 9007199254740991.0
                         || cursorValue != qint64(cursorValue))
@@ -118,15 +140,28 @@ private:
                     for (const auto &entry : items) {
                         const auto row = entry.toObject();
                         const auto id = row["id"].toString();
-                        if (id.isEmpty() || id.size() > 64 || ids.contains(id) || ids.size() >= 4000
+                        if (id.isEmpty() || id.size() > maxItemIdLength || ids.contains(id)
+                            || ids.size() >= 4000
                             || (row["deleted"].toInt(-1) != 0 && row["deleted"].toInt(-1) != 1))
                             return finish(get("kosync.invalid_response"));
+                        // Only an explicit empty name or cleared note can erase saved text.
+                        const auto value = row[pins ? "name" : "note"];
+                        if (!row["deleted"].toInt() && !value.isString()
+                            && (pins || !value.isNull()))
+                            return finish(get("kosync.invalid_response"));
                         ids.insert(id);
+                        // A color change sends the whole clipping. Keep the reader's
+                        // layout fields or the server resets them to defaults.
                         QJsonObject selected;
-                        for (auto key :
-                             { "id", "deleted", "revision", "text", "spine", "start_offset",
-                               "end_offset", "note", "color", "chapter", "created_at", "xpath",
-                               "percentage", "summary", "name", "si", "pp", "pc", "vo" }) {
+                        for (auto key : { "id",         "deleted",    "revision",
+                                          "text",       "spine",      "start_offset",
+                                          "end_offset", "note",       "color",
+                                          "chapter",    "created_at", "xpath",
+                                          "percentage", "summary",    "name",
+                                          "si",         "pp",         "pc",
+                                          "vo",         "start_page", "end_page",
+                                          "pages",      "start_word", "end_word",
+                                          "words",      "para",       "layout_signature" }) {
                             if (row[key].isArray() || row[key].isObject()
                                 || row[key].toString().size() > 4096)
                                 return finish(get("kosync.invalid_response"));
@@ -153,10 +188,12 @@ private:
                            qBound(0., double(bookmarks->page(i)) / qMax(1, session->pages()), 1.));
         auto result = std::make_shared<ClippingPlan>();
         auto state = std::make_shared<QJsonObject>();
+        if (decision.scope != scope.accountDocumentHash)
+            decision = {};
         exchangeWriter().post(
                 [path = session->syncPath(), digest = session->syncDigest(), store = snapshot,
                  items = remote, pins = remoteBookmarks, marks, percent, result, state,
-                 scope = scope] {
+                 decision = decision, scope = scope] {
                     QVector<Highlight> local;
                     QStringList ids;
                     for (const auto &h : store->highlights())
@@ -165,8 +202,8 @@ private:
                         || !AnnotationDatabase::exchangeState(store->syncBook(), scope, state.get(),
                                                               false))
                         return false;
-                    *result = planClippings(path, digest, local, items, *state);
-                    planBookmarks(*result, marks, pins, percent);
+                    *result = planClippings(path, digest, local, items, *state, decision);
+                    planBookmarks(*result, marks, pins, percent, decision);
                     // Keep the sent values before the network can lose an acknowledgement.
                     auto &pending = result->pending;
                     if (!pending.isEmpty()
@@ -278,9 +315,12 @@ private:
             const auto id = body.take("id").toString();
             return client->patchNote(
                     channel, document, id, body, [this](int status, QJsonObject, QString error) {
+                        // A concurrent edit invalidated this revision. Preserve
+                        // the draft and pull both copies again on the next sync.
+                        if (status == 409)
+                            return finish(get("crosspoint.stale"));
                         if (status != 200 || !error.isEmpty())
-                            return requestFailed(error.isEmpty() ? get("kosync.invalid_response")
-                                                                 : error);
+                            return finish(error.isEmpty() ? get("kosync.invalid_response") : error);
                         push();
                     });
         }
@@ -296,9 +336,9 @@ private:
                     [this, pins, count = batch.size()](int status, const QJsonObject &answer,
                                                        QString error) {
                         if (!error.isEmpty())
-                            return requestFailed(error);
+                            return finish(error);
                         if (status != 200 || answer["accepted"].toInt(-1) != count)
-                            return requestFailed(get("kosync.invalid_response"));
+                            return finish(get("kosync.invalid_response"));
                         (pins ? sentBookmarks : sent) += count;
                         push();
                     },
@@ -343,13 +383,19 @@ private:
                                     return;
                                 if (!guard->current())
                                     return guard->finish(get("crosspoint.busy"));
-                                guard->finish(
-                                        !ok ? get("kosync.storage_error")
-                                                : guard->plan.skipped
-                                                ? get("crosspoint.result").arg(guard->plan.skipped)
-                                                : QString(),
-                                        ok ? AnnotationResult::Committed
-                                           : AnnotationResult::Failed);
+                                if (!ok)
+                                    return guard->finish(get("kosync.storage_error"));
+                                auto &plan = guard->plan;
+                                for (auto &review : plan.reviews)
+                                    review.scope = guard->scope.accountDocumentHash;
+                                const int count = plan.conflicts + plan.skipped;
+                                QString message;
+                                if (count)
+                                    message = get(!plan.reviews.isEmpty()  ? "crosspoint.conflict"
+                                                          : plan.conflicts ? "crosspoint.diverged"
+                                                                           : "crosspoint.result")
+                                                      .arg(count);
+                                guard->finish(message, AnnotationResult::Committed);
                             },
                             Qt::QueuedConnection);
                 });
@@ -358,8 +404,9 @@ private:
 } // namespace
 
 void synchronize(QObject *owner, kosync::Client &client, ReaderSession &reader,
-                 HighlightSession &marks, BookmarkSession &pins, Done done)
+                 HighlightSession &marks, BookmarkSession &pins, Done done, Review decision)
 {
-    (new Exchange(owner, client, reader, marks, pins, std::move(done)))->prepare();
+    (new Exchange(owner, client, reader, marks, pins, std::move(done), std::move(decision)))
+            ->prepare();
 }
 } // namespace kobalt::crosspoint

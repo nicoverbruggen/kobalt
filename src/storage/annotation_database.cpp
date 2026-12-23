@@ -7,7 +7,6 @@
 #include "support/qt_compat.h"
 #include <QCryptographicHash>
 #include <QDir>
-#include <QUrl>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -124,15 +123,27 @@ void validate(const QVector<Highlight> &rows, int kind, bool allowCompact = fals
 QVector<Highlight> normalized(const QVector<Bookmark> &marks)
 {
     QVector<Highlight> rows;
+    QSet<QString> assigned;
+    for (const auto &b : marks)
+        if (!b.localId.isEmpty())
+            assigned.insert(b.localId);
     QHash<QString, int> occurrences;
     for (const auto &b : marks) {
-        const auto key = QString::fromLatin1(
-                QCryptographicHash::hash(b.position.toUtf8() + QByteArray(1, '\0')
-                                                 + b.created.toUTC().toString(Qt::ISODate).toUtf8(),
-                                         QCryptographicHash::Sha256)
-                        .toHex());
         Highlight h;
-        h.id = key + '-' + QString::number(occurrences[key]++);
+        h.id = b.localId;
+        if (h.id.isEmpty()) {
+            // New and legacy JSON bookmarks have no row ID. Keep the existing
+            // derivation, skipping IDs already held by a surviving duplicate.
+            const auto key = QString::fromLatin1(
+                    QCryptographicHash::hash(
+                            b.position.toUtf8() + QByteArray(1, '\0')
+                                    + b.created.toUTC().toString(Qt::ISODate).toUtf8(),
+                            QCryptographicHash::Sha256)
+                            .toHex());
+            do {
+                h.id = key + '-' + QString::number(occurrences[key]++);
+            } while (assigned.contains(h.id));
+        }
         h.start = b.position;
         h.chapter = b.chapter;
         h.text = b.excerpt;
@@ -607,6 +618,20 @@ void ensureBook(Connection &c, const AnnotationBook &book, const LegacyReader &r
     c.commit();
 }
 
+QString pairingPrefix(const AnnotationBook &book, const AnnotationScope &scope)
+{
+    // These parts become a GLOB prefix. Neither can contain separators or wildcards.
+    check(!scope.provider.isEmpty() && scope.provider.size() <= 32
+                  && std::all_of(scope.provider.cbegin(), scope.provider.cend(),
+                                 [](QChar c) { return c >= 'a' && c <= 'z'; })
+                  && scope.accountDocumentHash.size() == 64
+                  && std::all_of(
+                          scope.accountDocumentHash.cbegin(), scope.accountDocumentHash.cend(),
+                          [](QChar c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }),
+          "invalid-scope");
+    return scope.provider + ":" + book.key + ":" + scope.accountDocumentHash + ":";
+}
+
 void writePairings(Connection &c, const QString &prefix, const QJsonObject &records)
 {
     QSqlQuery q(c.db);
@@ -747,8 +772,7 @@ void saveRows(const AnnotationBook &book, int kind, const QVector<Highlight> &ro
     if (kind == bookmarkKind)
         writePins(c, book.key, rows);
     if (!next.pairings.rows.isEmpty()) {
-        writePairings(c, "crosspoint:" + book.key + ":" + next.pairings.scope + ":",
-                      next.pairings.rows);
+        writePairings(c, pairingPrefix(book, next.pairings.scope), next.pairings.rows);
         next.pairings = {};
     }
     c.commit();
@@ -758,74 +782,9 @@ void saveRows(const AnnotationBook &book, int kind, const QVector<Highlight> &ro
 }
 } // namespace
 
-bool AnnotationDatabase::syncEligible(const QString &identity)
-{
-    const auto path = QUrl(identity).toLocalFile().toLower();
-    return identity.startsWith("file://")
-            && (path.endsWith(".epub") || path.endsWith(".epub3") || path.endsWith(".kepub"));
-}
-
-// Count and convert under the same profile lock. The confirm pass rechecks the
-// count before committing. Reading one list at a time bounds memory on e-readers.
-bool AnnotationDatabase::normalize(const AnnotationBook &book, int *count, int expected,
-                                   AnnotationDatabaseState *active)
-{
-    QString error;
-    return guarded(&error, [&] {
-        Connection c;
-        c.open(book.root, book.database);
-        c.begin();
-        QSqlQuery q(c.db);
-        check(q.exec("SELECT b.book,CAST(b.identity AS BLOB),count(*) FROM books b JOIN entries e ON b.book=e.book WHERE e.kind=1 AND e.style IN ('underline','dotted') AND b.book GLOB 'file-*' GROUP BY b.book"),
-              "invalid-database");
-        QStringList keys;
-        *count = 0;
-        while (q.next()) {
-            if (!syncEligible(storage::profileText(q.value(1))))
-                continue;
-            *count += q.value(2).toInt();
-            keys.append(q.value(0).toString());
-        }
-        check(!q.lastError().isValid(), "invalid-database");
-        q.finish();
-        if (expected >= 0) {
-            check(expected == *count, "stale-annotations");
-            for (const auto &key : keys) {
-                AnnotationDatabaseState state;
-                auto rows = readRows(c, key, highlightKind, &state);
-                QSqlQuery change(c.db);
-                check(change.prepare(
-                              "UPDATE entries SET style='shaded',bytes=? WHERE book=? AND kind=1 AND id=CAST(? AS TEXT)"),
-                      "database-write");
-                for (auto &h : rows) {
-                    if (h.style == "shaded" || !isHighlightStyle(h.style))
-                        continue;
-                    h.style = "shaded";
-                    state.rowBytes[h.id] = rowBytes(h, highlightKind);
-                    change.bindValue(0, state.rowBytes[h.id]);
-                    change.bindValue(1, key);
-                    change.bindValue(2, profileBytes(h.id));
-                    execute(change);
-                }
-                check(change.prepare(
-                              "UPDATE lists SET revision=revision+1,bytes=?,updated=? WHERE book=? AND kind=1"),
-                      "database-write");
-                change.addBindValue(totalBytes(state.rowBytes, highlightKind));
-                change.addBindValue(QDateTime::currentMSecsSinceEpoch());
-                change.addBindValue(key);
-                execute(change);
-                ++state.revision;
-                if (key == book.key)
-                    *active = state;
-            }
-        }
-        c.commit();
-    });
-}
-
 // Each record identifies a row present on both sides at the last successful
 // exchange. No credentials, quotations or notes go into the comparison data.
-bool AnnotationDatabase::exchangeState(const AnnotationBook &book, const QString &scope,
+bool AnnotationDatabase::exchangeState(const AnnotationBook &book, const AnnotationScope &scope,
                                        QJsonObject *records, bool write)
 {
     QString error;
@@ -833,7 +792,7 @@ bool AnnotationDatabase::exchangeState(const AnnotationBook &book, const QString
         Connection c;
         c.open(book.root, book.database);
         c.begin();
-        const auto prefix = "crosspoint:" + book.key + ":" + scope + ":";
+        const auto prefix = pairingPrefix(book, scope);
         QSqlQuery q(c.db);
         if (!write) {
             check(q.prepare(
@@ -1063,8 +1022,8 @@ bool AnnotationDatabase::load(const AnnotationBook &book, QVector<Bookmark> *row
             throw Failure{ problem };
         QVector<Bookmark> bookmarks;
         for (const auto &h : result)
-            bookmarks.append(
-                    { h.start, h.chapter, h.text, h.created, h.bookmarkName, h.bookmarkIcon });
+            bookmarks.append({ h.start, h.chapter, h.text, h.created, h.bookmarkName,
+                               h.bookmarkIcon, h.id });
         *rows = std::move(bookmarks);
         *state = loaded;
     });

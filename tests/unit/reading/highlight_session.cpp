@@ -136,6 +136,47 @@ int main(int argc, char **argv)
         require(!first.start.isEmpty(), "No source text fixture for highlight");
         model.cancelSearch();
         if (sqlite) {
+            QTemporaryDir root;
+            const QString identity = "sqlite-highlight-import";
+            HighlightStore seed(root.path(), identity, model.sourceHash(), "Book");
+            require(seed.load(), "Cannot initialize highlight import fixture");
+            Highlight local{ "local",    first.start, first.end,
+                             first.text, "Chapter",   QDateTime::currentDateTimeUtc() };
+            const Highlight remote{ "remote",  last.start, last.end,
+                                    last.text, "Chapter",  local.created };
+            seed.setHighlights({ local });
+            require(seed.save(), "Cannot seed highlight import fixture");
+            HighlightSession marks(model, layout, root.path(), identity, model.sourceHash(),
+                                   "Book");
+            const AnnotationPairings changes{ { "crosspoint", QString(64, '1') },
+                                              { { "hremote",
+                                                  QJsonObject{ { "color", remote.color } } } } };
+            for (bool retry : { false, true }) {
+                {
+                    SqliteSessionWriteFailure blocked(root.path(), 1);
+                    require(marks.applySync(marks.generation(), { local, remote }, changes),
+                            "Cannot start highlight import");
+                    waitUntil([&] { return !marks.saving(); });
+                    require(marks.hasFailedSave() && !marks.find(remote.id),
+                            "Failed highlight import did not roll back");
+                }
+                if (retry)
+                    require(marks.retryFailedSave(), "Cannot retry highlight import");
+                else {
+                    local.color = "pink";
+                    require(marks.recolor(local.id, local.color),
+                            "Cannot edit after failed highlight import");
+                }
+                waitUntil([&] { return !marks.saving(); });
+                QJsonObject state;
+                require(!marks.hasFailedSave() && bool(marks.find(remote.id)) == retry
+                                && AnnotationDatabase::exchangeState(seed.syncBook(), changes.scope,
+                                                                     &state, false)
+                                && state == (retry ? changes.rows : QJsonObject{}),
+                        "Highlight pairing committed without its imported row or was lost on retry");
+            }
+        }
+        if (sqlite) {
             QTemporaryDir damagedRoot;
             const QString identity = "sqlite-damaged-highlight";
             HighlightStore seed(damagedRoot.path(), identity, model.sourceHash(), "Book");

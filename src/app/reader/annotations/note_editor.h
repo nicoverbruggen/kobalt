@@ -1,4 +1,5 @@
 #pragma once
+#include "reading/annotation_sync_policy.h"
 #include "platform/api/keyboard_controller.h"
 #include <QFont>
 #include <QObject>
@@ -29,7 +30,7 @@ class NoteEditor final : public QObject
 {
 public:
     NoteEditor(QWidget *parent, const KeyboardFactory &keyboard, const QString &title,
-               const NotePassage &passage, const QString &note);
+               const NotePassage &passage, const QString &note, AnnotationSyncPolicy policy = {});
     ~NoteEditor() override;
 
     QString text() const;

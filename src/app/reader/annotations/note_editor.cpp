@@ -55,7 +55,7 @@ int boxHeight(const QTextEdit *editor, int lines)
 } // namespace
 
 NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, const QString &title,
-                       const NotePassage &passage, const QString &note)
+                       const NotePassage &passage, const QString &note, AnnotationSyncPolicy policy)
     : QObject(parent)
 {
     dialog = new ui::ChoiceModal(parent, { {}, title, {} },
@@ -149,6 +149,25 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     textLayout->addWidget(errorLabel);
     card->rows()->insertWidget(2, textRow);
 
+    if (policy.passageBytes) {
+        const bool longPassage = !policy.acceptsPassage(passage.text);
+        const auto updateWarning = [this, policy, longPassage] {
+            if (saving_ || !error)
+                return;
+            const bool checkNote = editor->document()->characterCount() > policy.passageBytes / 3;
+            const auto value = checkNote ? text() : QString();
+            const bool localOnly =
+                    longPassage || (!policy.acceptsPassage(value) && !value.trimmed().isEmpty());
+            if (localOnly)
+                error->setText(strings::get("crosspoint.size"));
+            if (localOnly == error->isHidden()) {
+                error->setVisible(localOnly);
+                place();
+            }
+        };
+        connect(editor, &QTextEdit::textChanged, this, updateWarning);
+        updateWarning();
+    }
     connect(dialog->primaryButton(), &QPushButton::clicked, this, &NoteEditor::save);
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, [this] { close(); });
     dialog->dismissed = [this] { close(); };

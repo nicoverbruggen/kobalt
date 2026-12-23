@@ -66,8 +66,9 @@ kobalt::EngineFontInputs kobalt::engineFontInputs(const AssetBundle &assets,
     for (const auto *name : serifFallbackFontFiles) {
         inputs.fallbackFiles.append(assets.file(QString("fonts/") + name));
     }
-    for (const auto *name : { "IBMPlexMono-Regular.ttf", "IBMPlexMono-Bold.ttf",
-                              "NotoSansMath-Regular.ttf", "NotoSerifCJK-Regular.ttc" }) {
+    for (const auto *name :
+         { "IBMPlexMono-Regular.ttf", "IBMPlexMono-Bold.ttf", "NotoSansMath-Regular.ttf",
+           "NotoSerifCJK-Regular.ttc", emojiFontFile }) {
         const auto path = usableFile(assets, QString("fonts/") + name);
         if (!path.isEmpty())
             inputs.fallbackFiles.append(path);

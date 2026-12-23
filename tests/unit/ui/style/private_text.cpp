@@ -647,6 +647,7 @@ void checkPrivateInterfaceText(const kobalt::AssetBundle &assets)
            QStringLiteral("第四章 한국어 목차"), QStringLiteral("Chapter 4 العربية الكتاب 123"),
            QStringLiteral("中文 English 한국어 हिन्दी"), QStringLiteral("Ελληνικά Русские ∑∫√"),
            QStringLiteral("עברית Հայերեն ქართული"),
+           QStringLiteral("Party 🎉 👨‍👩‍👧 ❤️ 🇧🇪 今日"),
            QStringLiteral("हिन्दी अध्याय বাংলা অধ্যায় தமிழ் அத்தியாயம் ไทย สารบัญ") }) {
         const auto rendered = renderPrivateText(sample, font);
         require(rendered.missingGlyphs == 0, "Private interface renderer produced a missing glyph");
@@ -693,6 +694,19 @@ void checkPrivateInterfaceText(const kobalt::AssetBundle &assets)
                 require(next == ends.end() || advance(start, *next) > width,
                         "Line fitting stopped before the last grapheme that fits");
             }
+    }
+    {
+        const QString alias("Emoji reference");
+        require(registerPrivateInterfaceFont(assets.file("fonts/NotoEmoji-Regular.ttf"), alias),
+                "Cannot register the emoji reference");
+        QFont reference(alias);
+        reference.setPixelSize(32);
+        const auto family = QStringLiteral("👨‍👩‍👧");
+        require(renderPrivateText(family, font).image == renderPrivateText(family, reference).image,
+                "Joined emoji did not use the emoji font");
+        const auto phone = QStringLiteral("☎");
+        require(renderPrivateText(phone, font).image != renderPrivateText(phone, reference).image,
+                "The emoji font replaced a symbol of another font");
     }
     {
         // On text whose advance grows with its length, the search finds the

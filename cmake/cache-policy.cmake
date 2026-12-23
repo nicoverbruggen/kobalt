@@ -52,7 +52,8 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # emphasis marks, ruby, superscript, list markers, or Latin text next to punctuation. Repaginate books that mix
 # vertical and horizontal chapters, text with Bopomofo tones or Hangul letters, and horizontal text with variation selectors.
 # Repaginate vertical text with the default margins of paragraphs, headings, quotes or lists. Balance full vertical pages.
-set(rendering_version 44)
+# Version 45: repaginate text with emoji.
+set(rendering_version 45)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

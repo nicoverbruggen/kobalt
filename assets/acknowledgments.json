@@ -313,6 +313,17 @@
   },
   {
     "group": "fonts",
+    "name": "Noto Emoji",
+    "version": "3.006",
+    "description": "Fallback glyphs for emoji in one color. Copyright 2013-2026 Google LLC.",
+    "license": "SIL Open Font License 1.1",
+    "url": "https://github.com/googlefonts/noto-emoji",
+    "notices": [
+      "Noto-OFL"
+    ]
+  },
+  {
+    "group": "fonts",
     "name": "Noto script fallback fonts",
     "version": "3ec599d8ea84",
     "description": "Arabic, Hebrew, Armenian, Georgian, Devanagari, Bengali, Tamil and Thai fallback glyphs. Copyright 2022–2025 The Noto Project Authors.",

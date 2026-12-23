@@ -240,8 +240,9 @@ New books start with the text style of the last book read.
 - Dark mode inverts gray and faintly tinted text on gray backgrounds. Text on colored backgrounds keeps its publisher colors and contrast. More saturated text and ordinary illustrations keep their colors.
 
 - Code (`pre`, `code`, `kbd`, `samp` and `tt`) uses IBM Plex Mono, also when you choose a reading font.
-  - If the reading font has no glyph for a character, Noto Serif supplies it, then Noto Naskh Arabic and Noto Serif fonts for Hebrew, Armenian, Georgian, Devanagari, Bengali, Tamil and Thai, followed by Noto Sans Math and Noto Serif CJK.
+  - If the reading font has no glyph for a character, Noto Serif supplies it, then Noto Naskh Arabic and Noto Serif fonts for Hebrew, Armenian, Georgian, Devanagari, Bengali, Tamil and Thai, followed by Noto Sans Math, Noto Serif CJK and Noto Emoji.
   - Script fonts precede Math so letter shaping uses the text font. Math precedes CJK so shared mathematical symbols use the math font. These fonts cover Greek, Cyrillic, phonetic symbols, mathematics, Chinese, Japanese, Korean, Arabic, Hebrew, Armenian, Georgian, Hindi, Bengali, Tamil and Thai.
+  - Noto Emoji draws emoji in one color, including joined emoji and flags. It comes after CJK, so a symbol that another bundled font has, such as `♥` or `☎`, keeps that form. The font picker does not list it.
   - Non-CJK text uses bundled bold faces where available. Noto Serif and Noto Serif Tamil also include italic and bold italic faces. CJK and math keep their regular faces. Automatic fallback applies these families for all reading-font choices.
 
 - Noto Serif CJK uses the book's language and inline `lang` attributes to select regional glyph forms. Text without a recognized CJK language uses Japanese forms. The bundled Regular collection includes Japanese, Korean, Simplified Chinese, Traditional Chinese and Hong Kong Chinese faces. Font coverage does not enable vertical layout.

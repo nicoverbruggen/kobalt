@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/google/fonts/tree/main/ofl/notoemoji",
+  "revision": "3.006",
+  "license": "SIL OFL 1.1",
+  "files": [
+    {
+      "file": "NotoEmoji-Regular.ttf",
+      "url": "https://fonts.gstatic.com/s/notoemoji/v65/bMrnmSyK7YY-MEu6aWjPDs-ar6uWaGWuob-r0jwv.ttf",
+      "sha256": "988621dc5c9a75eb6144f28faae30317a8e3421b68b28740747b3d739e2326b8"
+    }
+  ]
+}

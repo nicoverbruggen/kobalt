@@ -46,6 +46,11 @@
       "size": 427360
     },
     {
+      "path": "fonts/NotoEmoji-Regular.ttf",
+      "sha256": "988621dc5c9a75eb6144f28faae30317a8e3421b68b28740747b3d739e2326b8",
+      "size": 885544
+    },
+    {
       "path": "fonts/NotoNaskhArabic-Bold.ttf",
       "sha256": "04017b0ccdd1156dcde3bc386734c1b03165261762f16a025c8afc9088ae76e9",
       "size": 279468

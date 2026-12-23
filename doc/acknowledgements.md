@@ -52,6 +52,7 @@ Kobalt's independent footnote matcher follows the popup detection rules develope
 | --- | --- | --- | --- |
 | [IBM Plex](https://github.com/IBM/plex) | IBM and the Plex contributors. | Plex Sans and Plex Mono for the interface and reading bar. | [IBM Plex](../assets/notices/IBM-Plex-OFL) |
 | [Noto](https://github.com/notofonts) | The Noto Project Authors. | Noto Serif, Noto Sans Math, Noto Naskh Arabic and Noto Serif fallback fonts for Hebrew, Armenian, Georgian, Devanagari, Bengali, Tamil and Thai, including their available bold and italic faces. | [Noto](../assets/notices/Noto-OFL) |
+| [Noto Emoji](https://github.com/googlefonts/noto-emoji) | Google LLC. | Emoji fallback glyphs in one color. | [Noto](../assets/notices/Noto-OFL) |
 | [Noto Serif CJK](https://github.com/notofonts/noto-cjk) | Adobe and the Noto Project Authors. | Chinese, Japanese and Korean fallback glyphs. | [Noto Serif CJK](../assets/notices/Noto-Serif-CJK-OFL) |
 | [Playpen Sans](https://github.com/TypeTogether/Playpen-Sans) | Playpen Sans Project Authors. | Notebook interface theme. | [Playpen Sans](../assets/notices/PlaypenSans-OFL) |
 | [Kalam](https://github.com/google/fonts/tree/main/ofl/kalam) | Indian Type Foundry. | Playful theme handwriting. | [Kalam](../assets/notices/Kalam-OFL) |

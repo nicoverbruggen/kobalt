@@ -262,8 +262,20 @@ int main(int argc, char **argv)
             "Mathematical symbols fell through to a text or CJK font");
     require(shapedPixels(primary, lString32(U"漢")) == shapedPixels(cjk, lString32(U"漢")),
             "CJK text lost its covering fallback font");
+    const auto emoji = fontMan->GetFont(64, 400, false, css_ff_serif, lString8("Noto Emoji"));
+    for (const lString32 &text :
+         { lString32(U"\U0001F600"), lString32(U"\U0001F468\u200D\U0001F469\u200D\U0001F467"),
+           lString32(U"\U0001F1E7\U0001F1EA"), lString32(U"\u2764\uFE0F") })
+        require(shapedPixels(primary, text) == shapedPixels(emoji, text),
+                "Emoji did not use the emoji font");
+    require(shapedPixels(primary, lString32(U"\u260E")) == shapedPixels(cjk, lString32(U"\u260E"))
+                    && shapedPixels(primary, lString32(U"\u260E"))
+                            != shapedPixels(emoji, lString32(U"\u260E")),
+            "The emoji font replaced a symbol of the CJK font");
+    require(shapedPixels(primary, lString32(U"\uF7A1")) == shapedPixels(cjk, lString32(U"?")),
+            "An unknown character is not a question mark");
     uncasedSmallCaps("Noto Serif Hebrew", lString32(U"ש"));
     uncasedSmallCaps("Noto Serif Devanagari", lString32(U"ह"));
     embeddedSmallCaps();
-    puts("PASS: production fallback styles, Arabic joining, mathematical symbols and CJK text");
+    puts("PASS: production fallback styles, Arabic joining, mathematical symbols, CJK text and emoji");
 }

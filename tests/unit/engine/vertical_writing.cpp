@@ -555,9 +555,15 @@ static void checkVerticalSpacing()
             columnInk(page("ja", "口<span style='text-orientation:sideways'>三</span>口"));
     require(turned.size() == 3, "A sideways ideograph was not turned");
 
-    // Nothing is drawn for the joiner between two emoji, also without an emoji font.
-    require(columnInk(page("ja", "口&#x1F468;&#x200D;&#x1F469;口"))
-                    == columnInk(page("ja", "口&#x1F468;&#x1F469;口")),
+    // A joiner makes one emoji of two, where the font has it. The font has no picture of
+    // a person joined to books, so the joiner is not drawn there.
+    require(columnInk(page("ja", "口&#x1F468;&#x200D;&#x1F469;&#x200D;&#x1F467;口")).size()
+                            < columnInk(page("ja", "口&#x1F468;&#x1F469;&#x1F467;口")).size()
+                    && length("ja", "口&#x1F468;&#x200D;&#x1F469;&#x200D;&#x1F467;口")
+                            == length("ja", "口&#x1F600;口"),
+            "Joined emoji did not become one emoji");
+    require(columnInk(page("ja", "口&#x1F600;&#x200D;&#x1F4DA;口"))
+                    == columnInk(page("ja", "口&#x1F600;&#x1F4DA;口")),
             "An emoji joiner took space or drew a glyph");
 
     // A variation selector takes no space in horizontal text either.

@@ -683,7 +683,7 @@ bool initializePrivateInterfaceText(const AssetBundle &assets, bool opening,
     for (const auto *file : interfaceFontFiles)
         files.append(QLatin1String(file));
     files << "NotoSansMath-Regular.ttf"
-          << "NotoSerifCJK-Regular.ttc";
+          << "NotoSerifCJK-Regular.ttc" << emojiFontFile;
     for (const auto *file : serifFallbackFontFiles) {
         files.append(QLatin1String(file));
     }
@@ -1187,6 +1187,9 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
                 for (const auto &file : fonts().sources.keys() + fonts().paths.keys())
                     if (!files.contains(file))
                         files.append(file);
+                // Another face can have a text form of the same symbol.
+                if (files.removeOne(emojiFontFile))
+                    files.append(emojiFontFile);
                 for (const auto &file : files) {
                     if (file.endsWith("-Bold.ttf") || file.endsWith("-Italic.ttf")
                         || file.endsWith("-BoldItalic.ttf")) {

@@ -25,6 +25,8 @@ inline constexpr std::array<const char *, 18> scriptFallbackFontFiles{
     "NotoSerifThai-Regular.ttf",       "NotoSerifThai-Bold.ttf"
 };
 
+inline constexpr auto emojiFontFile = "NotoEmoji-Regular.ttf";
+
 inline QString supplementalFontFamily(QString language)
 {
     language = language.toLower().replace('_', '-');

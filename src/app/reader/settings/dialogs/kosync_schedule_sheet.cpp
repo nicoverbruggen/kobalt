@@ -274,7 +274,7 @@ QLabel *sheetLabel(QWidget *parent, const QString &text, const char *name, int s
     label->setObjectName(name);
     label->setTextFormat(Qt::PlainText);
     label->setWordWrap(true);
-    auto look = ui::looks::font(size).inked(secondary ? ui::Tone::Caption : ui::Tone::Ink);
+    auto look = ui::looks::font(size).inked(secondary ? ui::Tone::Note : ui::Tone::Ink);
     look.disabled.ink = ui::Tone::DisabledLabel;
     ui::setLook(label, look);
     return label;
@@ -340,7 +340,8 @@ QString KosyncScheduleSheet::intervalLabel(int minutes)
 }
 
 KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, kosync::Mode mode,
-                                         const kosync::Schedule &schedule, Features features)
+                                         const kosync::Schedule &schedule, Features features,
+                                         Entry entry)
     : ui::ModalOverlay(parent), mode_(mode), schedule_(schedule)
 {
     setObjectName("kosyncAutomaticPopup");
@@ -350,6 +351,10 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, kosync::Mode mode,
         if (closed)
             closed();
     };
+    if (entry == Entry::Schedule) {
+        openSchedule(features, true);
+        return;
+    }
     auto *card = this->card();
     sheetHeader(this, strings::get("kosync.mode"), "kosyncAutomatic");
     modes_ = new ui::RadioList(card);
@@ -362,8 +367,14 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, kosync::Mode mode,
                 strings::get("kosync.manual_description"));
     modes_->add("kosyncManualSmartSync", strings::get("kosync.manual_smart_sync"),
                 strings::get("kosync.manual_smart_sync_description"));
-    modes_->chosen = [this](int index) {
+    modes_->chosen = [this, entry](int index) {
         const auto choice = static_cast<kosync::Mode>(index);
+        if (entry == Entry::Mode) {
+            if (mode_ != choice && modeChanged)
+                modeChanged(choice);
+            dismissed();
+            return;
+        }
         if (mode_ == choice)
             return;
         mode_ = choice;
@@ -372,19 +383,29 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, kosync::Mode mode,
             modeChanged(mode_);
     };
     card->rows()->addWidget(modes_);
+    if (entry == Entry::Mode) {
+        present();
+        return;
+    }
     settings_ = ui::makeModalButton(card, { strings::get("kosync.when_heading"), "kosyncSchedule" },
                                     false);
     card->adaptiveActions({ settings_ });
-    connect(settings_, &QPushButton::clicked, this, [this, features] {
-        if (mode_ != kosync::Mode::Automatic)
-            return;
-        if (!scheduleSheet_)
-            buildSchedule(features);
-        this->card()->hide();
-        scheduleSheet_->show();
-        scheduleSheet_->raise();
-        present();
-    });
+    connect(settings_, &QPushButton::clicked, this,
+            [this, features] { openSchedule(features, false); });
+    present();
+}
+
+void KosyncScheduleSheet::openSchedule(Features features, bool direct)
+{
+    if (mode_ != kosync::Mode::Automatic)
+        return;
+    if (!scheduleSheet_)
+        buildSchedule(features);
+    if (direct)
+        scheduleSheet_->dismissed = dismissed;
+    card()->hide();
+    scheduleSheet_->show();
+    scheduleSheet_->raise();
     present();
 }
 
@@ -557,9 +578,11 @@ void KosyncScheduleSheet::setChoices(kosync::Mode mode, const kosync::Schedule &
 
 void KosyncScheduleSheet::present()
 {
-    modes_->setCurrent(static_cast<int>(mode_));
+    if (modes_)
+        modes_->setCurrent(static_cast<int>(mode_));
     const bool automatic = mode_ == kosync::Mode::Automatic;
-    settings_->setVisible(automatic);
+    if (settings_)
+        settings_->setVisible(automatic);
     if (scheduleSheet_ && !scheduleSheet_->isHidden()) {
         if (!automatic) {
             dismissIntervals();

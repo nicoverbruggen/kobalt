@@ -55,7 +55,10 @@ Kobalt can sync in two ways:
 
 - KOSync is a free sync system that KOReader and other readers also use. Kobalt can use it for any book that does not come from your Kobo account.
 
-- To set it up, open **Settings → Sync** and sign in with your KOSync server, user name and password. Create the account on your server first; Kobalt does not create accounts. Kobalt does not store your password, only a key made from it.
+- Open **Settings → Sync** and sign in with your server address, username and password. Create the account on your server first.
+- Review your choices. Kobalt always syncs your reading position. CrossPoint Sync also supports highlights, notes and bookmarks. You can turn off annotation sync or sending the file name, title and authors before you confirm.
+- Tap **Start syncing** to sync now, or **Finish later** to stay signed in with sync paused. In a manual mode, **Finish setup** saves your choices and waits for you to tap **Sync now**.
+- To change your choices later, open **Device and sync options**. To change servers or sign out, open **Account**.
 
 Open **Settings → Sync → Sync mode** to choose how to sync.
 
@@ -86,7 +89,7 @@ On a Kobo you also choose what happens while you read and Wi-Fi is off:
 
 - If Kobalt cannot connect three times in a row, it stops trying until you wake the device or tap **Sync now**.
 
-- KOSync receives only what it needs to find your place: an identifier for the book, your position, the percentage, and your device's name and identifier. It does not receive highlights, notes or reading time.
+- A progress update sends the book identifier, your position and percentage, and your device's name and identifier. **Send document metadata** adds the file name, title and authors. If you enable **Sync highlights, notes and bookmarks**, CrossPoint Sync also receives those items and their deletions. Kobalt does not send reading time.
 
 ## Battery and Wi-Fi
 

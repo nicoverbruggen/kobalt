@@ -442,13 +442,11 @@ void ReaderLifecycleTests::kosyncBackgroundWifi()
     QTRY_COMPARE(network->releases, 2 + kosync::backgroundConnectionLimit);
     network->connected = false;
     // Without permission to turn on Wi-Fi, a periodic sync stays local.
-    host.window()->findChild<QPushButton *>("kosyncAutomatic")->click();
+    host.window()->findChild<QPushButton *>("kosyncScheduleRow")->click();
     auto *sheet = host.window()->findChild<QWidget *>("kosyncAutomaticPopup");
     QVERIFY(sheet);
-    sheet->findChild<QPushButton *>("kosyncSchedule")->click();
     sheet->findChild<QPushButton *>("kosyncWifiWait")->click();
     sheet->findChild<QPushButton *>("kosyncScheduleClose")->click();
-    sheet->findChild<QPushButton *>("kosyncAutomaticClose")->click();
     QCOMPARE(kosync::Client(paths.syncAccount()).schedule().wakeWifi, false);
     const auto requests = network->requests;
     auto *status = host.window()->findChild<QLabel *>("kosyncStatus");
@@ -465,16 +463,14 @@ void ReaderLifecycleTests::kosyncBackgroundWifi()
     QCoreApplication::processEvents();
     QCOMPARE(status->text(), QString("unchanged"));
     // Every page: a turn syncs only when 30 seconds have passed since the last sync.
-    host.window()->findChild<QPushButton *>("kosyncAutomatic")->click();
+    host.window()->findChild<QPushButton *>("kosyncScheduleRow")->click();
     sheet = host.window()->findChild<QWidget *>("kosyncAutomaticPopup");
     QVERIFY(sheet);
-    sheet->findChild<QPushButton *>("kosyncSchedule")->click();
     sheet->findChild<QPushButton *>("kosyncInterval")->click();
     auto *intervals = host.window()->findChild<QWidget *>("kosyncIntervalPopup");
     QVERIFY(intervals);
     intervals->findChild<QAbstractButton *>("kosyncInterval_0")->click();
     sheet->findChild<QPushButton *>("kosyncScheduleClose")->click();
-    sheet->findChild<QPushButton *>("kosyncAutomaticClose")->click();
     QCOMPARE(kosync::Client(paths.syncAccount()).schedule().minutes, 0);
     readOn(1);
     QCOMPARE(status->text(), strings::get("kosync.no_connection"));

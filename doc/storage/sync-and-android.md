@@ -18,13 +18,16 @@ A detected CrossPoint Sync account uses `server_system` equal to `crosspoint`. A
 
 | Field | Values | Default | Notes |
 | --- | --- | --- | --- |
+| `setup_pending` | Boolean | absent | The reader saved credentials but has not received confirmation. It writes `automatic` as false so Android jobs also stay paused. Confirmation or sign-out removes the setup fields. |
+| `setup_annotations` | Boolean | `true` | Proposed annotation choice during setup. This does not grant consent. |
+| `setup_automatic` | Boolean | absent | The proposed automatic mode while setup is pending. Otherwise the two manual modes use `manual_smart_sync`. |
 | `server_type` | `crosspoint`, `kosync` | absent | A manual choice skips detection. Standard KOSync clears the annotation choice. Auto-detect removes this field. |
 | `crosspoint_fallback` | Boolean | absent | A failed manual CrossPoint exchange switched the account to standard KOSync. Remove this flag when the reader dismisses the warning. |
 | `server_system` | Text | none | The product selected manually or identified at sign-in, after progress sync or when opening Sync settings with a saved account. Unknown values use the generic KOSync label. |
 | `last_sync` | UTC ISO 8601 | none | See [Last sync time](#last-sync-time). |
 | `device_name` | text, at most 128 UTF-16 code units, no control characters | platform name | Renaming keeps the device ID and `last_sync`. |
 | `match_method` | `binary`, `filename` | `binary` | An unsupported value blocks writes. A change clears `last_sync` and keeps the account and device ID. |
-| `send_metadata` | Boolean | `false` | Adds the file name, title and authors to progress uploads. |
+| `send_metadata` | Boolean | `false` | Adds the file name, title and authors to progress uploads. During setup an absent field follows the detected server. CrossPoint selects it by default. An explicit choice takes precedence. |
 | `manual_smart_sync` | Boolean | `false` | With `automatic` off, a manual sync keeps the furthest position and asks if the order is unknown. Missing or invalid values select Fully manual. |
 | `manual_explanation` | Boolean | `true` | Set to false after the user confirms the toolbar explanation. |
 | `sync_interval_minutes` | `0`, `1`, `5`, `15`, `30`, `60`, `-1` | `15` | How often an open book syncs a changed position. `0` is every page. `-1` is never. |

@@ -16,7 +16,7 @@ These checks cover KOSync accounts, automatic and manual sync, sync moments and 
 
 | Test | Checks |
 | --- | --- |
-| `model.kosync` | The sync client: document identity, accounts, schedule, the opt-in document metadata, responses, retries and hostname lookups |
+| `model.kosync` | The sync client: document identity, accounts, schedule, setup confirmation, document metadata, responses, retries and hostname lookups |
 | `model.sync-coordinator` | Book-scoped attempts, cancelled and stale smart sync comparisons, equivalent positions, late connection answers, hidden readiness, final-upload handoffs and the reader's document metadata in uploads, without a reader window |
 | `desktop.syncChoiceView` | The choice's scales and their thresholds, the jump label, chapter starts and parents in nested contents, and the sync time text, with a long synthetic book |
 | `desktop.kosyncChoice` | The real asynchronous forward, backward and longer forward choice: titles, actions and focus, the scale, view height, visible bounds and card fit across gallery viewports and text scales |
@@ -24,7 +24,7 @@ These checks cover KOSync accounts, automatic and manual sync, sync moments and 
 | `platform.native-sync-network` | The Kobo connection controller, Wi-Fi release, the Kobo side of the Wi-Fi power saver and the hold on Nickel's background connections |
 | `lifecycle.kosyncAccountGating` | No sync work without a usable account, and the toolbar sync button |
 | `lifecycle.kosyncAutoApplyForward` | Automatic jumps, fully manual choices and smart sync from the toolbar and Sync now. Checks repeated taps while Settings is open, upload contents, missing and matching positions, the same device, misleading percentages and unknown order. |
-| `lifecycle.kosyncSignInValidation` | Missing password, retries with retained drafts after a failed sign-in, unchanged account edits, and clearing the draft on sign-in and sign-out |
+| `lifecycle.kosyncSignInValidation` | Missing password, retries with retained drafts after a failed sign-in, paused setup, manual confirmation, account edits and clearing the password draft |
 | `lifecycle.kosyncPasswordSleep` | Sleep dismisses the editor and clears its draft before wake |
 | `lifecycle.kosyncBackgroundWifi` | Periodic syncs and their silent Wi-Fi connection |
 | `lifecycle.kosyncWifiRelease` | Which syncs release their Wi-Fi request when they end |

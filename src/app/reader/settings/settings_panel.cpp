@@ -503,6 +503,11 @@ void SettingsPanel::ensurePage(SettingsPage page)
         content = kosync =
                 new KosyncPage(settingsPages, inputs.window ? inputs.window : parentWidget(),
                                inputs.keyboard, kosyncSchedule);
+        kosync->pageChanged = [this] {
+            optionPage = 0;
+            if (isVisible())
+                fitContent(size());
+        };
         break;
     case SettingsPage::Debug: {
         auto *rows = new QVBoxLayout(content);
@@ -1096,7 +1101,10 @@ void SettingsPanel::openSearch()
             continue;
         }
         ensurePage(page);
-        search->addPage(page, tab->label, settingsPages->widget(i));
+        if (page == SettingsPage::Kosync)
+            kosync->addSearchEntries(*search, tab->label);
+        else
+            search->addPage(page, tab->label, settingsPages->widget(i));
     }
     for (const auto &subpage : subpages) {
         // Only the Battery information button is searchable. The graph and activity rows are live data.
@@ -1128,8 +1136,11 @@ void SettingsPanel::revealSetting(SettingsPage page, const QString &name)
     selectPage(page);
     if (same && refitRequested)
         refitRequested();
-    if (page == SettingsPage::Kosync && kosync && kosync->tabOpened)
-        kosync->tabOpened();
+    if (page == SettingsPage::Kosync && kosync) {
+        kosync->reveal(name);
+        if (kosync->tabOpened)
+            kosync->tabOpened();
+    }
     // Display can swap cells for full-width rows during the fit. The visible
     // control keeps its name, so resolve it only after the new page is laid out.
     if (name.isEmpty())

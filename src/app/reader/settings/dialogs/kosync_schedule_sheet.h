@@ -17,8 +17,7 @@ namespace kobalt::reader {
 class KosyncWifiTile;
 class MomentCheck;
 
-// The mode picker opens the schedule only for automatic sync.
-// Both sheets apply choices immediately.
+// Zen enters through the mode picker. Sync has separate mode and schedule rows.
 class KosyncScheduleSheet final : public ui::ModalOverlay
 {
 public:
@@ -29,13 +28,15 @@ public:
         bool wifi = false;
     };
 
+    enum class Entry { Zen, Mode, Schedule };
     KosyncScheduleSheet(QWidget *parent, kosync::Mode mode, const kosync::Schedule &schedule,
-                        Features features);
+                        Features features, Entry entry = Entry::Zen);
     ~KosyncScheduleSheet() override;
     void setChoices(kosync::Mode mode, const kosync::Schedule &schedule);
     // Sizes the card for the parent. A short screen pages the rows.
     void fit();
     void dismissIntervals();
+
     std::function<void(kosync::Mode)> modeChanged;
     std::function<void(const kosync::Schedule &)> scheduleChanged;
     std::function<void()> closed;
@@ -46,11 +47,12 @@ public:
 private:
     void showIntervals();
     void present();
+    void openSchedule(Features features, bool direct);
     void buildSchedule(Features features);
     kosync::Mode mode_;
     kosync::Schedule schedule_;
-    ui::RadioList *modes_;
-    ui::ActionButton *settings_;
+    ui::RadioList *modes_ = nullptr;
+    ui::ActionButton *settings_ = nullptr;
     ui::ModalOverlay *scheduleSheet_ = nullptr;
     ui::DropdownButton *interval_ = nullptr;
     QVector<QPair<MomentCheck *, bool kosync::Schedule::*>> checks_;

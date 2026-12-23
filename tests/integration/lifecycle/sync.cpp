@@ -164,30 +164,34 @@ void ReaderLifecycleTests::kosyncAccountGating()
         network->connected = false;
         auto *automatic = host.window()->findChild<QPushButton *>("kosyncAutomatic");
         QVERIFY(automatic && automatic->isEnabled());
-        automatic->click();
-        auto *sheet = host.window()->findChild<QWidget *>("kosyncAutomaticPopup");
-        QVERIFY(sheet);
-        auto *fullyManual = sheet->findChild<QAbstractButton *>("kosyncManual");
-        auto *smart = sheet->findChild<QAbstractButton *>("kosyncManualSmartSync");
-        auto *on = sheet->findChild<QAbstractButton *>("kosyncAutomaticOn");
-        QVERIFY(fullyManual && smart && on && on->isChecked());
-        smart->click();
+        const auto choose = [&](const char *key) {
+            automatic->click();
+            auto *sheet = host.window()->findChildren<QWidget *>("kosyncAutomaticPopup").last();
+            QVERIFY(!sheet->isHidden());
+            auto *choice = sheet->findChild<QAbstractButton *>(key);
+            QVERIFY(choice);
+            choice->click();
+            QVERIFY(sheet->isHidden());
+        };
+        choose("kosyncManualSmartSync");
         QVERIFY(!manual->isHidden());
         QCOMPARE(kosync::Client(paths.syncAccount()).mode(), kosync::Mode::ManualSmartSync);
-        fullyManual->click();
+        choose("kosyncManual");
         QVERIFY(!manual->isHidden());
         QCOMPARE(kosync::Client(paths.syncAccount()).mode(), kosync::Mode::Manual);
-        on->click();
+        choose("kosyncAutomaticOn");
         QVERIFY(manual->isHidden());
-        // The interval list saves the new period for the next check.
-        sheet->findChild<QPushButton *>("kosyncSchedule")->click();
-        sheet->findChild<QPushButton *>("kosyncInterval")->click();
+        host.window()->findChild<QPushButton *>("kosyncScheduleRow")->click();
+        auto *sheet = host.window()->findChildren<QWidget *>("kosyncAutomaticPopup").last();
+        auto *interval = sheet->findChild<QPushButton *>("kosyncInterval");
+        QVERIFY(interval);
+        interval->click();
         auto *intervals = host.window()->findChild<QWidget *>("kosyncIntervalPopup");
         QVERIFY(intervals);
         intervals->findChild<QAbstractButton *>("kosyncInterval_30")->click();
         sheet->findChild<QPushButton *>("kosyncScheduleClose")->click();
         QCOMPARE(kosync::Client(paths.syncAccount()).schedule().minutes, 30);
-        sheet->findChild<QPushButton *>("kosyncAutomaticClose")->click();
+        host.window()->findChild<QPushButton *>("kosyncAccount")->click();
         auto *logout = host.window()->findChild<QPushButton *>("kosyncLogout");
         QVERIFY(logout && logout->isEnabled());
         const auto beforeLogout = accountBytes();
@@ -261,6 +265,9 @@ void ReaderLifecycleTests::kosyncSignInValidation()
     QSignalSpy opened(&host, &ReaderFixture::opened);
     host.open(textBook, nativeSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     auto *window = host.window();
     QVERIFY(openSettings(host));
     window->findChild<QPushButton *>("settingsKosync")->click();
@@ -316,15 +323,61 @@ void ReaderLifecycleTests::kosyncSignInValidation()
     QCOMPARE(saved.value("key").toString().toLatin1(),
              http->lastAuthentication.rawHeader("x-auth-key"));
     QCOMPARE(password->caption(), strings::get("kosync.not_set"));
-    QVERIFY(login->isHidden());
+    QVERIFY(!login->isVisible());
+    auto *start = window->findChild<QPushButton *>("kosyncStart");
+    auto *later = window->findChild<QPushButton *>("kosyncLater");
+    auto *annotations = window->findChild<QCheckBox *>("kosyncAnnotations");
+    QVERIFY(start && later && annotations && annotations->isVisible() && !annotations->isEnabled());
+    QVERIFY(!saved.value("automatic").toBool());
+    QVERIFY(kosync::Client(paths.syncAccount()).setupPending());
+    later->click();
+    QVERIFY(!later->isVisible() && !annotations->isVisible());
+    QCOMPARE(start->text(), strings::get("kosync.finish"));
+    start->click();
+    QVERIFY(later->isVisible());
+    QCOMPARE(http->requests, 2);
+    window->findChild<QPushButton *>("kosyncAutomatic")->click();
+    window->findChild<QAbstractButton *>("kosyncManual")->click();
+    if (editedField.isEmpty()) {
+        window->findChild<QPushButton *>("kosyncServerType")->click();
+        window->findChild<QAbstractButton *>("kosyncTypeCrosspoint")->click();
+        QTRY_VERIFY(!window->findChild<QWidget *>("kosyncServerTypeDialog"));
+        QVERIFY(annotations->isChecked() && annotations->isEnabled());
+        auto *metadata = window->findChild<QCheckBox *>("kosyncMetadata");
+        QVERIFY(metadata && metadata->isChecked());
+        annotations->click();
+        QVERIFY(!kosync::Client(paths.syncAccount()).setupAnnotations());
+        later->click();
+        start->click();
+        QVERIFY(!annotations->isChecked());
+        annotations->click();
+        metadata->click();
+        start->click();
+        QTRY_VERIFY(window->findChild<QPushButton *>("kosyncAnnotationsCancel"));
+        window->findChild<QPushButton *>("kosyncAnnotationsCancel")->click();
+        QTRY_VERIFY(!window->findChild<QWidget *>("kosyncAnnotationsDialog"));
+        QVERIFY(kosync::Client(paths.syncAccount()).setupPending());
+        start->click();
+        QTRY_VERIFY(window->findChild<QPushButton *>("kosyncAnnotationsConfirm"));
+        window->findChild<QPushButton *>("kosyncAnnotationsConfirm")->click();
+        QTRY_VERIFY(kosync::Client(paths.syncAccount()).syncAnnotations());
+        QVERIFY(!kosync::Client(paths.syncAccount()).sendMetadata());
+    } else
+        start->click();
+    QVERIFY(!kosync::Client(paths.syncAccount()).setupPending());
+    QCOMPARE(http->requests, 2);
+    window->findChild<QPushButton *>("kosyncAccount")->click();
     edit("kosyncServer", server);
-    QVERIFY(login->isHidden());
+    QVERIFY(!login->isVisible());
     edit("kosyncUsername", username);
-    QVERIFY(login->isHidden());
+    QVERIFY(!login->isVisible());
 
     edit("kosyncServer", "https://pending.invalid");
     edit("kosyncPassword", "pending-test-password");
     QCOMPARE(password->caption(), masked);
+    window->findChild<QPushButton *>("kosyncUndo")->click();
+    QCOMPARE(password->caption(), strings::get("kosync.not_set"));
+    window->findChild<QPushButton *>("kosyncAccount")->click();
     auto *logout = window->findChild<QPushButton *>("kosyncLogout");
     QVERIFY(logout && logout->isEnabled() && !logout->isHidden());
     logout->click();
@@ -980,6 +1033,9 @@ void ReaderLifecycleTests::kosyncMetadata()
     QVERIFY(settings);
     auto *sync = settings->findChild<QPushButton *>("kosyncNow");
     QVERIFY(sync && sync->isEnabled());
+    auto *options = settings->findChild<QPushButton *>("kosyncDeviceOptions");
+    auto *back = settings->findChild<QPushButton *>("kosyncBack");
+    options->click();
     auto *checkbox = settings->findChild<QCheckBox *>("kosyncMetadata");
     QVERIFY(checkbox && checkbox->isChecked());
     auto *device =
@@ -1002,6 +1058,7 @@ void ReaderLifecycleTests::kosyncMetadata()
     rename(customName);
     if (QTest::currentTestFailed())
         return;
+    back->click();
     sync->click();
     QTRY_COMPARE(http->uploads, 1);
     QCOMPARE(http->lastUpload.value("device").toString(), customName);
@@ -1013,15 +1070,16 @@ void ReaderLifecycleTests::kosyncMetadata()
     QCOMPARE(metadata.value("filename").toString(), QFileInfo(textBook).fileName());
     QVERIFY(!host.session()->title().isEmpty());
     QCOMPARE(metadata.value("title").toString(), host.session()->title().trimmed());
-    // The completed sync notice still blocks a new request until it closes.
-    QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
+    QVERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
     QTRY_VERIFY(checkbox->isEnabled());
+    options->click();
     checkbox->click();
     QVERIFY(!checkbox->isChecked());
     QCOMPARE(storage::readJson(paths.syncAccount()).value("send_metadata").toBool(true), false);
     rename({});
     if (QTest::currentTestFailed())
         return;
+    back->click();
     QTRY_VERIFY(sync->isEnabled());
     sync->click();
     QTRY_COMPARE(http->uploads, 2);
@@ -1030,6 +1088,8 @@ void ReaderLifecycleTests::kosyncMetadata()
     QCOMPARE(http->lastUpload.value("device_id").toString(), QString("fixture"));
     QVERIFY(!http->lastUpload.contains("metadata"));
     QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
+    QTRY_VERIFY(checkbox->isEnabled());
+    options->click();
     auto *matching = settings->findChild<QPushButton *>("kosyncMatching");
     QVERIFY(matching && matching->isEnabled());
     matching->click();
@@ -1039,6 +1099,7 @@ void ReaderLifecycleTests::kosyncMetadata()
     QVERIFY(kosync::Client(paths.syncAccount()).filenameMatching());
     const auto digest = QString::fromLatin1(host.session()->syncFilenameDigest());
     QVERIFY(!digest.isEmpty() && digest != document);
+    back->click();
     QTRY_VERIFY(sync->isEnabled());
     sync->click();
     QTRY_COMPARE(http->uploads, 3);
@@ -1503,8 +1564,9 @@ void ReaderLifecycleTests::kosyncManualConnection()
                      strings::get("kosync.no_connection"));
     }
     if (connection != "permission") {
-        QPointer<QWidget> popup = host.window()->findChild<QWidget *>("kosyncOpening");
-        QVERIFY(popup && popup->isVisible());
+        QVERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
+        auto *cancel = settings->findChild<QPushButton *>("kosyncNow");
+        QCOMPARE(cancel->text(), strings::get("kosync.cancel_sync"));
         QTRY_VERIFY(attempts.count() > 0);
         QVERIFY(kosync::networkInUse(0));
         const auto capture = qEnvironmentVariable("KOBALT_KOSYNC_MANUAL_CAPTURE");
@@ -1513,9 +1575,8 @@ void ReaderLifecycleTests::kosyncManualConnection()
         const auto page = host.session()->page();
         host.window()->pageButton(1);
         QCOMPARE(host.session()->page(), page);
-        auto *cancel = popup->findChild<QPushButton *>("kosyncCancel");
-        QVERIFY(cancel && click(canvas, cancel));
-        QTRY_VERIFY(!popup || !popup->isVisible());
+        QVERIFY(click(canvas, cancel));
+        QCOMPARE(cancel->text(), strings::get("kosync.sync_now"));
         // Includes an outstanding reply, lookup, or scheduled HTTP retry.
         QVERIFY(!kosync::networkInUse(0));
         auto *deadline = host.window()->findChild<QTimer *>("kosyncDeadline");
@@ -1614,7 +1675,6 @@ void ReaderLifecycleTests::kosyncMoments()
         auto *sheet = host.window()->findChild<QWidget *>("kosyncAutomaticPopup");
         QVERIFY(sheet);
         sheet->findChild<QAbstractButton *>("kosyncAutomaticOn")->click();
-        sheet->findChild<QPushButton *>("kosyncAutomaticClose")->click();
         QVERIFY(kosync::Client(paths.syncAccount()).automatic());
         // The next page starts an opening sync, which follows the opening
         // switch, not the wake switch.

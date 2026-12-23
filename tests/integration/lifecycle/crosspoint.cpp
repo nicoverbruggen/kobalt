@@ -228,10 +228,11 @@ void ReaderLifecycleTests::kosyncCrosspointFallback()
     select("kosyncTypeCrosspoint");
     QTRY_VERIFY(host.window()->findChild<QPushButton *>("kosyncAnnotationsCancel"));
     host.window()->findChild<QPushButton *>("kosyncAnnotationsCancel")->click();
-    QVERIFY(!option->isHidden() && !option->isChecked());
+    settings->findChild<QPushButton *>("kosyncDeviceOptions")->click();
+    QVERIFY(!option->isHidden() && option->isEnabled() && !option->isChecked());
     QCOMPARE(kosync::Client(paths.syncAccount()).serverType(), kosync::ServerType::CrossPoint);
     select("kosyncTypeStandard");
-    QVERIFY(option->isHidden());
+    QVERIFY(!option->isHidden() && !option->isEnabled());
     select("kosyncTypeAuto");
     QCOMPARE(kosync::Client(paths.syncAccount()).serverType(), kosync::ServerType::Automatic);
 }
@@ -497,10 +498,12 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     QVERIFY(!kosync::Client(paths.syncAccount()).needsAnnotationOffer());
     QCOMPARE(marks->highlights().first().style, QString("underline"));
     QTRY_VERIFY(!host.window()->findChild<QPushButton *>("kosyncAnnotationsCancel"));
+    settings->findChild<QPushButton *>("kosyncDeviceOptions")->click();
     option->click();
     QTRY_VERIFY(host.window()->findChild<QPushButton *>("kosyncAnnotationsConfirm"));
     host.window()->findChild<QPushButton *>("kosyncAnnotationsConfirm")->click();
     QTRY_VERIFY(client->syncAnnotations());
+    settings->findChild<QPushButton *>("kosyncBack")->click();
     QVERIFY(kosync::Client(paths.syncAccount()).syncAnnotations());
     QCOMPARE(marks->highlights().first().style, QString("shaded"));
     for (auto *store : { &other, &excluded, &managed }) {
@@ -517,7 +520,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening") && sync->isEnabled()
                     && !marks->saving());
         sync->click();
-        QTRY_VERIFY_WITH_TIMEOUT(sync->isEnabled(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(!access.sync().busy() && sync->isEnabled(), 15000);
         QCOMPARE(status->text(), strings::get("crosspoint.success"));
     };
     kosync::detail::Transport web(*this, nullptr, nullptr);
@@ -705,7 +708,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
         sync->click();
         QTRY_VERIFY(deleted);
-        QTRY_VERIFY(sync->isEnabled() && !marks->saving());
+        QTRY_VERIFY(!access.sync().busy() && sync->isEnabled() && !marks->saving());
         marks->changed = original;
         run();
         QCOMPARE(rows.last().toObject().value("deleted").toInt(), 1);
@@ -719,6 +722,8 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         holdPull = true;
         sync->click();
         QTRY_COMPARE(heldPulls, 1);
+        // Keep the choice deferred until the reader returns to the foreground.
+        settings->findChild<QPushButton *>("kosyncDeviceOptions")->click();
         access.sync().deferOnPause([](const QJsonObject &) { QFAIL("pending progress queued"); });
         QTRY_COMPARE(heldPulls, 2);
         holdPull = false;

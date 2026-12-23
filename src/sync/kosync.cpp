@@ -246,12 +246,17 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
     if (!object.value("automatic").toBool())
         mode_ = object.value("manual_smart_sync").toBool(false) ? Mode::ManualSmartSync
                                                                 : Mode::Manual;
+    setup_.pending = signedIn() && object.value("setup_pending").toBool();
+    if (setup_.pending && object.value("setup_automatic").toBool())
+        mode_ = Mode::Automatic;
     manualExplanation_ = object.value("manual_explanation").toBool(true);
     lastSync_ = QDateTime::fromString(object.value("last_sync").toString(), Qt::ISODate);
     deviceName_ = object.value("device_name").toString().trimmed();
     filenameMatching_ = object.value("match_method").toString() == "filename";
     // Optional, and off when missing or invalid. It does not block writes.
-    sendMetadata_ = object.value("send_metadata").toBool(false);
+    setup_.annotations = object.value("setup_annotations").toBool(true);
+    setup_.metadataChosen = object.value("send_metadata").isBool();
+    sendMetadata_ = object.value("send_metadata").toBool(setup_.pending && canSyncAnnotations());
     const auto choice = object.value("crosspoint_sync_v2");
     if (canSyncAnnotations() && choice.isBool())
         annotationChoice_ = choice.toBool() ? AnnotationChoice::On : AnnotationChoice::Off;
@@ -299,6 +304,7 @@ struct Account
     QString system;
     AnnotationChoice annotationChoice;
     ServerType type;
+    bool setupPending, setupAnnotations, metadataChosen;
 };
 
 // Runs on the writer thread. Fields the client does not know are kept.
@@ -330,12 +336,25 @@ bool writeAccount(const QString &path, const Account &account)
     else
         object["server_system"] = account.system;
     object["device_id"] = account.deviceId;
-    object["automatic"] = account.mode == Mode::Automatic;
+    // Older readers and Android background jobs also see an inactive account.
+    object["automatic"] = !account.setupPending && account.mode == Mode::Automatic;
+    if (account.setupPending) {
+        object["setup_pending"] = true;
+        object["setup_automatic"] = account.mode == Mode::Automatic;
+        object["setup_annotations"] = account.setupAnnotations;
+    } else {
+        object.remove("setup_pending");
+        object.remove("setup_automatic");
+        object.remove("setup_annotations");
+    }
     object["manual_smart_sync"] = account.mode == Mode::ManualSmartSync;
     object["manual_explanation"] = account.manualExplanation;
     object["match_method"] =
             account.filenameMatching ? QStringLiteral("filename") : QStringLiteral("binary");
-    object["send_metadata"] = account.sendMetadata;
+    if (account.setupPending && !account.metadataChosen)
+        object.remove("send_metadata");
+    else
+        object["send_metadata"] = account.sendMetadata;
     object.remove("crosspoint_annotations");
     if (account.annotationChoice != AnnotationChoice::Unset)
         object["crosspoint_sync_v2"] = account.annotationChoice == AnnotationChoice::On;
@@ -381,11 +400,14 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
                            lastSync,
                            schedule,
                            system,
-                           system == "crosspoint" && !key.isEmpty() && server == server_
-                                           && username == username_
+                           !setup_.pending && system == "crosspoint" && !key.isEmpty()
+                                           && server == server_ && username == username_
                                    ? annotationChoice_
                                    : AnnotationChoice::Unset,
-                           type };
+                           type,
+                           setup_.pending && !key.isEmpty(),
+                           setup_.annotations,
+                           setup_.metadataChosen };
     if (!accountWriter().writeNow(
                 [path = accountPath_, account] { return writeAccount(path, account); })) {
         storageError_ = message("kosync.storage_error");
@@ -405,6 +427,8 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
     deviceName_ = deviceName;
     filenameMatching_ = filenameMatching;
     sendMetadata_ = sendMetadata;
+    setup_.pending = account.setupPending;
+    setup_.metadataChosen = !account.setupPending || account.metadataChosen;
     annotationChoice_ = account.annotationChoice;
     schedule_ = schedule;
     storageError_.clear();
@@ -434,7 +458,9 @@ bool Client::setServerType(ServerType type)
         return false;
     transport_.cancelProbe();
     return save(server_, username_, key_, mode_, lastSync_, deviceName_, filenameMatching_,
-                sendMetadata_, manualExplanation_, schedule_,
+                setup_.pending && !setup_.metadataChosen ? type == ServerType::CrossPoint
+                                                         : sendMetadata_,
+                manualExplanation_, schedule_,
                 type == ServerType::CrossPoint ? QStringLiteral("crosspoint") : QString(), type);
 }
 
@@ -452,8 +478,13 @@ bool Client::setSendMetadata(bool enabled)
 {
     if (enabled == sendMetadata_)
         return true;
-    return save(server_, username_, key_, mode_, lastSync_, deviceName_, filenameMatching_, enabled,
-                manualExplanation_, schedule_, serverSystem_, serverType_);
+    const bool previous = setup_.metadataChosen;
+    setup_.metadataChosen = true;
+    if (save(server_, username_, key_, mode_, lastSync_, deviceName_, filenameMatching_, enabled,
+             manualExplanation_, schedule_, serverSystem_, serverType_))
+        return true;
+    setup_.metadataChosen = previous;
+    return false;
 }
 
 bool Client::setMode(Mode mode)
@@ -564,7 +595,7 @@ QString loginError(const QString &server, const QString &username, const QString
 }
 
 void Client::login(const QString &server, const QString &username, const QString &password,
-                   Done done, ServerDetected detected, ServerType type)
+                   Done done, ServerDetected detected, ServerType type, Login login)
 {
     const auto error = loginError(server, username, password);
     if (!error.isEmpty()) {
@@ -583,16 +614,16 @@ void Client::login(const QString &server, const QString &username, const QString
                                                                        : QString();
         if (detected)
             detected(systemLabel(system));
-        loginAt(url, system, username, password, std::move(done), type, false);
+        loginAt(url, system, username, password, std::move(done), type, false, login);
         return;
     }
 
     transport_.discoverServer(url,
-                              [this, username, password, done, detected](const QUrl &resolved,
-                                                                         const QString &system) {
+                              [this, username, password, done, detected,
+                               login](const QUrl &resolved, const QString &system) {
                                   detected(systemLabel(system));
                                   loginAt(resolved, system, username, password, done,
-                                          ServerType::Automatic, system.isEmpty());
+                                          ServerType::Automatic, system.isEmpty(), login);
                               });
 }
 
@@ -605,6 +636,8 @@ bool Client::detectSavedServer(ServerDetected detected, std::function<void()> fi
                                           [this, detected, finished](const QString &system) {
                                               if (!system.isEmpty()) {
                                                   serverSystem_ = system;
+                                                  if (setup_.pending && !setup_.metadataChosen)
+                                                      sendMetadata_ = canSyncAnnotations();
                                                   queueServerSystem();
                                                   if (detected)
                                                       detected(serverSystemLabel());
@@ -680,7 +713,7 @@ void Client::queueServerSystem()
 }
 
 void Client::loginAt(const QUrl &url, const QString &system, const QString &username,
-                     const QString &password, Done done, ServerType type, bool probe)
+                     const QString &password, Done done, ServerType type, bool probe, Login login)
 {
     QByteArray key;
     if (basicSystem(system)) {
@@ -696,34 +729,77 @@ void Client::loginAt(const QUrl &url, const QString &system, const QString &user
     } else {
         key = QCryptographicHash::hash(password.toUtf8(), QCryptographicHash::Md5).toHex();
     }
-    transport_.request(
-            "GET", "/users/auth", url, username, key, {},
-            [this, url, system, username, key, done, type, probe](int status, QJsonObject object,
-                                                                  QString error) {
-                // KOReader accepts HTTP 200 here. Grimmory names the user
-                // instead of returning the reference server's authorized field.
-                const bool authorized = object.value("authorized").toString() == "OK"
-                        || (object.size() == 1 && object.value("username").isString()
-                            && object.value("username").toString() == username);
-                if (error.isEmpty() && (status != 200 || !authorized))
-                    error = detail::failure("kosync.invalid_response", "sign-in",
-                                            qt::object({ { "stage", "authorization" },
-                                                         { "http_status", status } }));
-                if (!error.isEmpty())
-                    return done(error);
-                const auto finish = [this, url, username, key, type, done](const QString &product) {
-                    const bool saved =
-                            save(url, username, key, Mode::Automatic,
-                                 url == server_ && username == username_ ? lastSync_ : QDateTime{},
-                                 deviceName_, filenameMatching_, sendMetadata_, manualExplanation_,
-                                 schedule_, product, type);
-                    done(saved ? QString() : message("kosync.storage_error"));
-                };
-                if (probe)
-                    transport_.probeCrosspoint(url, username, key, finish);
-                else
-                    finish(system);
-            });
+    transport_.request("GET", "/users/auth", url, username, key, {},
+                       [this, url, system, username, key, done, type, probe,
+                        login](int status, QJsonObject object, QString error) {
+                           // KOReader accepts HTTP 200 here. Grimmory names the user
+                           // instead of returning the reference server's authorized field.
+                           const bool authorized = object.value("authorized").toString() == "OK"
+                                   || (object.size() == 1 && object.value("username").isString()
+                                       && object.value("username").toString() == username);
+                           if (error.isEmpty() && (status != 200 || !authorized))
+                               error = detail::failure("kosync.invalid_response", "sign-in",
+                                                       qt::object({ { "stage", "authorization" },
+                                                                    { "http_status", status } }));
+                           if (!error.isEmpty())
+                               return done(error);
+                           const auto finish = [this, url, username, key, type, done,
+                                                login](const QString &product) {
+                               const auto previous = setup_;
+                               const bool same = url == server_ && username == username_;
+                               setup_ = {};
+                               setup_.pending = login == Login::ReviewSettings;
+                               if (same) {
+                                   setup_.metadataChosen = previous.metadataChosen;
+                                   setup_.annotations = previous.pending
+                                           ? previous.annotations
+                                           : annotationChoice_ != AnnotationChoice::Off;
+                               }
+                               const bool metadata = setup_.pending && !setup_.metadataChosen
+                                       ? product == "crosspoint"
+                                       : sendMetadata_;
+                               const bool saved =
+                                       save(url, username, key, Mode::Automatic,
+                                            same ? lastSync_ : QDateTime{}, deviceName_,
+                                            filenameMatching_, metadata, manualExplanation_,
+                                            schedule_, product, type);
+                               if (!saved)
+                                   setup_ = previous;
+                               done(saved ? QString() : message("kosync.storage_error"));
+                           };
+                           if (probe)
+                               transport_.probeCrosspoint(url, username, key, finish);
+                           else
+                               finish(system);
+                       });
+}
+
+bool Client::setSetupAnnotations(bool enabled)
+{
+    if (!setup_.pending || !canSyncAnnotations())
+        return false;
+    const bool previous = setup_.annotations;
+    setup_.annotations = enabled;
+    if (save(server_, username_, key_, mode_, lastSync_, deviceName_, filenameMatching_,
+             sendMetadata_, manualExplanation_, schedule_, serverSystem_, serverType_))
+        return true;
+    setup_.annotations = previous;
+    return false;
+}
+
+bool Client::finishSetup(bool annotations)
+{
+    if (!setup_.pending || (annotations && !canSyncAnnotations()))
+        return false;
+    const auto previous = annotationChoice_;
+    setup_.pending = false;
+    annotationChoice_ = annotations ? AnnotationChoice::On : AnnotationChoice::Off;
+    if (save(server_, username_, key_, mode_, lastSync_, deviceName_, filenameMatching_,
+             sendMetadata_, manualExplanation_, schedule_, serverSystem_, serverType_))
+        return true;
+    annotationChoice_ = previous;
+    setup_.pending = true;
+    return false;
 }
 
 void Client::annotationOfferShown()

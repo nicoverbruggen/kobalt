@@ -115,6 +115,7 @@ private:
     storage::RecordWriter normalization;
     void configureAnnotations();
     void offerAnnotations(int expected = -1);
+    void finishSetup(bool annotations);
     bool annotationsDirty() const;
     QWidget &surface;
     ReadingBook &book;
@@ -136,6 +137,7 @@ private:
     std::function<void(bool)> presentationReady;
     bool openingNotice = false;
     bool openingSync = false;
+    bool inlineSync = false;
     // The next opening-style sync follows a wake, not a book opening.
     bool waking = false;
     QPointer<ui::ModalOverlay> activeDialog;

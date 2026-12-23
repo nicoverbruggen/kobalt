@@ -1,5 +1,5 @@
 #include "ui/controls/options/described_option.h"
-#include "ui/controls/buttons/button.h"
+#include "ui/controls/buttons/action_button.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/dialogs/choice_modal.h"
 #include "ui/dialogs/modal_overlay.h"
@@ -9,6 +9,11 @@
 #include "platform/api/keyboard_state.h"
 #include "platform/api/reader_root.h"
 #include "kosync_page.h"
+#include "app/reader/settings/settings_rows.h"
+#include "app/reader/settings/settings_panel.h"
+#include "app/reader/settings/settings_search.h"
+#include "ui/controls/rows/list_header.h"
+#include "ui/style/private_text.h"
 #include "app/reader/settings/dialogs/kosync_schedule_editor.h"
 #include "app/reader/settings/dialogs/kosync_schedule_sheet.h"
 #include "ui/controls/labels/interface_label.h"
@@ -30,25 +35,135 @@
 namespace kobalt::reader {
 namespace metrics = ui::metrics;
 
-namespace {
-class NativeSyncIcon final : public QWidget
+class SyncIcon final : public QWidget
 {
 public:
-    explicit NativeSyncIcon(QWidget *parent) : QWidget(parent)
+    explicit SyncIcon(QWidget *parent, const char *name, int size) : QWidget(parent)
     {
-        setObjectName("kosyncNativeIcon");
-        setFixedSize(ui::px(64), ui::px(64));
+        setObjectName(name);
+        setFixedSize(size, size);
+    }
+
+    void setIcon(ui::ControlIcon icon)
+    {
+        if (icon_ == icon)
+            return;
+        icon_ = icon;
+        update();
     }
 
 protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
-        ui::paintOpeningIcon(painter, ui::ControlIcon::Sync, rect(),
-                             palette().color(QPalette::WindowText));
+        ui::paintOpeningIcon(painter, icon_, rect(), palette().color(QPalette::WindowText));
     }
+
+private:
+    ui::ControlIcon icon_ = ui::ControlIcon::Sync;
 };
-} // namespace
+
+// The preview and its caption share one focus target and one pressed state.
+class ScheduleRow final : public ui::Button
+{
+public:
+    explicit ScheduleRow(QWidget *parent) : ui::Button(parent)
+    {
+        setObjectName("kosyncScheduleRow");
+        setText(strings::get("kosync.when_heading"));
+        setFocusPolicy(Qt::NoFocus);
+        const int height = metrics::chrome::actionHeight + ui::px(138);
+        ui::setLook(this,
+                    ui::looks::font(metrics::chrome::labelText)
+                            .padded(0)
+                            .unedged()
+                            .fixedHeight(height));
+        setFixedHeight(height);
+    }
+
+    void present(const kosync::Schedule &schedule, bool sleepWake, const QString &caption)
+    {
+        if (schedule == schedule_ && sleepWake == sleepWake_ && caption == caption_)
+            return;
+        schedule_ = schedule;
+        sleepWake_ = sleepWake;
+        caption_ = caption;
+        setAccessibleDescription(caption);
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        namespace chrome = metrics::chrome;
+        using ui::ControlIcon;
+        using ui::px;
+        QPainter p(this);
+        const auto colors = ui::themeColors(this);
+        const auto ink = colors.ink;
+        const int inset = chrome::inset, row = chrome::actionHeight;
+        p.fillRect(rect(), isDown() ? colors.pressedPaper : colors.paper);
+        const int size = chrome::cellIcon;
+        ui::controlIcon(ControlIcon::Clock, ink)
+                .paint(&p, QRect(inset - px(7), (row - size) / 2, size, size));
+        ui::controlIcon(ControlIcon::Next, ink)
+                .paint(&p,
+                       QRect(width() - chrome::chevronRight - px(14), row / 2 - px(14), px(28),
+                             px(28)));
+        const int left = inset + size + px(20);
+        const int available = qMax(1, width() - left - chrome::actionRight);
+        const auto line = [&](const QString &text, int y, int pixels, QColor color) {
+            p.setFont(ui::interfaceFont(pixels));
+            p.setPen(color);
+            ui::drawInterfaceText(p, QRect(left, y - px(24), available, px(48)),
+                                  ui::elideInterfaceText(text, p.font(), available),
+                                  Qt::AlignVCenter | Qt::AlignLeft);
+        };
+        line(text(), row / 2 - chrome::noteLinePitch / 2, chrome::labelText, ink);
+        line(caption_, row / 2 + chrome::noteLinePitch / 2, chrome::descriptionText,
+             colors.secondaryInk);
+        const int count = sleepWake_ ? 4 : 3;
+        int index = 0;
+        const auto moment = [&](ControlIcon icon, QString label, bool active) {
+            const int span = width() - 2 * inset;
+            const int start = inset + span * index / count;
+            const int end = inset + span * (++index) / count;
+            const QRect cell(start, row, end - start, px(110));
+            if (!active) {
+                label = strings::get("kosync.off_short").arg(label);
+                if (!isDown())
+                    p.fillRect(cell, colors.pressedPaper);
+            }
+            p.setPen(colors.divider);
+            p.drawRect(cell.adjusted(0, 0, -1, -1));
+            const auto color = active ? ink : colors.secondaryInk;
+            ui::controlIcon(icon, color)
+                    .paint(&p, QRect(cell.center().x() - px(20), row + px(14), px(40), px(40)));
+            p.setFont(ui::interfaceFont(chrome::captionText));
+            p.setPen(color);
+            ui::drawInterfaceText(
+                    p, QRect(start, row + px(55), cell.width(), px(46)),
+                    ui::elideInterfaceText(label, p.font(), qMax(1, cell.width() - px(4))),
+                    Qt::AlignCenter);
+        };
+        moment(ControlIcon::Dictionary, strings::get("kosync.open_short"), schedule_.onOpen);
+        moment(ControlIcon::Clock,
+               schedule_.minutes < 0 ? strings::get("kosync.read_short")
+                       : schedule_.minutes == 0
+                       ? strings::get("kosync.page_short")
+                       : strings::get("kosync.minutes_short").arg(schedule_.minutes),
+               kosync::syncsWhileReading(schedule_));
+        if (sleepWake_)
+            moment(ControlIcon::Moon, strings::get("kosync.sleep_short"), schedule_.onSleepWake);
+        moment(ControlIcon::Door, strings::get("kosync.close_short"), schedule_.onClose);
+        p.fillRect(0, height() - 1, width(), 1, colors.divider);
+    }
+
+private:
+    kosync::Schedule schedule_;
+    QString caption_;
+    bool sleepWake_ = false;
+};
 
 KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory keyboard,
                        KosyncScheduleEditor &scheduleEditor)
@@ -61,16 +176,6 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     auto *rows = new QVBoxLayout(this);
     rows->setContentsMargins(0, 0, 0, 0);
     rows->setSpacing(0);
-    description_ = new ui::InterfaceLabel(strings::get("kosync.description"), this);
-    description_->setObjectName("kosyncDescription");
-    description_->setTextFormat(Qt::PlainText);
-    description_->setWordWrap(true);
-    ui::setLook(description_,
-                ui::looks::font(metrics::chrome::descriptionText)
-                        .filled(ui::Tone::Pressed)
-                        .edged(QMargins(0, 0, 0, 1), ui::Tone::Divider)
-                        .padded(metrics::spacing::row, metrics::chrome::inset));
-    rows->addWidget(description_);
 
     nativeSyncNotice_ = new QWidget(this);
     auto *noticeRows = new QVBoxLayout(nativeSyncNotice_);
@@ -89,7 +194,8 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     noticeLine->addStretch(1);
     noticeLine->addWidget(noticeText, 100);
     noticeLine->addStretch(1);
-    noticeTextRows->addWidget(new NativeSyncIcon(noticeText), 0, Qt::AlignHCenter);
+    noticeTextRows->addWidget(new SyncIcon(noticeText, "kosyncNativeIcon", ui::px(64)), 0,
+                              Qt::AlignHCenter);
     nativeSyncTitle_ = new ui::InterfaceLabel(noticeText);
     nativeSyncTitle_->setObjectName("kosyncNativeTitle");
     nativeSyncStatus_ =
@@ -111,46 +217,125 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     ui::setTreeLook(nativeSyncDetail_, ui::looks::font(metrics::chrome::descriptionText).slanted());
     rows->addWidget(nativeSyncNotice_, 1);
 
-    serverButton_ = ui::makeCaptionButton(this, rows, "kosyncServer", strings::get("kosync.server"),
-                                          [this] { edit(0); });
-    typeButton_ = ui::makeCaptionButton(this, rows, "kosyncServerType",
-                                        strings::get("kosync.server_type"),
-                                        [this] { showChoices(true); });
-    setServerType(kosync::ServerType::Automatic, false);
-    usernameButton_ = ui::makeCaptionButton(this, rows, "kosyncUsername",
-                                            strings::get("kosync.username"), [this] { edit(1); });
-    passwordButton_ = ui::makeCaptionButton(this, rows, "kosyncPassword",
-                                            strings::get("kosync.password"), [this] { edit(2); });
-    deviceNameButton_ =
-            ui::makeCaptionButton(this, rows, "kosyncDeviceName",
-                                  strings::get("kosync.device_name"), [this] { edit(3); });
-    matchingButton_ =
-            ui::makeCaptionButton(this, rows, "kosyncMatching", strings::get("kosync.matching"),
-                                  [this] { showChoices(false); });
-    // KOReader's opt-in "Send document metadata", as a checkbox like the
-    // General settings options. It is off until the user turns it on.
-    metadataOption_ =
-            new ui::DescribedOption(strings::get("kosync.send_metadata"),
-                                    strings::get("kosync.send_metadata_description"), this);
-    metadataOption_->setObjectName("kosyncMetadata");
-    auto presentation = metadataOption_->presentation();
-    presentation.indicator = ui::DescribedOption::Indicator::Square;
-    presentation.pressedFill = true;
-    presentation.dividers = Qt::BottomEdge;
-    presentation.horizontalInset = metrics::chrome::inset;
-    presentation.labelPixels = metrics::chrome::labelText;
-    presentation.descriptionPixels = metrics::chrome::descriptionText;
-    presentation.indicatorSize = { metrics::chrome::checkSize, metrics::chrome::checkSize };
-    presentation.minimumRowHeight = metrics::chrome::optionHeight;
-    metadataOption_->setPresentation(presentation);
-    rows->addWidget(metadataOption_);
-    annotationsOption_ = new ui::DescribedOption(strings::get("crosspoint.include"),
-                                                 strings::get("crosspoint.description"), this);
-    annotationsOption_->setPresentation(presentation);
-    annotationsOption_->setObjectName("kosyncAnnotations");
-    rows->addWidget(annotationsOption_);
+    namespace chrome = metrics::chrome;
+    using ui::ControlIcon;
+    const auto field = [&](const char *name, const char *label, ControlIcon icon,
+                           std::function<void()> action) {
+        auto *button = ui::listAction(this, rows, name, strings::get(label), std::move(action),
+                                      false, chrome::actionHeight);
+        ui::buttonIcon(button, icon);
+        button->setIconVisible(true);
+        button->setChevron(true);
+        button->setValueCaption(true);
+        return button;
+    };
+    const auto primary = [&](const char *name, const char *label, std::function<void()> action) {
+        auto *box = new QWidget(this);
+        auto *line = new QHBoxLayout(box);
+        line->setContentsMargins(chrome::inset, ui::px(16), chrome::inset, ui::px(38));
+        auto *actionButton = new ui::ActionButton(strings::get(label), box);
+        actionButton->setObjectName(name);
+        actionButton->setFocusPolicy(Qt::NoFocus);
+        actionButton->setPrimaryAction(true);
+        line->addWidget(actionButton);
+        connect(actionButton, &QPushButton::clicked, this, std::move(action));
+        auto look = ui::looks::font(chrome::labelText)
+                            .filled(ui::Tone::Ink)
+                            .inked(ui::Tone::Paper)
+                            .unedged()
+                            .padded(0)
+                            .fixedHeight(chrome::actionHeight);
+        look.pressed.fill = ui::Tone::Pressed;
+        look.pressed.ink = ui::Tone::Ink;
+        ui::setLook(actionButton, look);
+        actionButton->setFixedHeight(chrome::actionHeight);
+        rows->addWidget(box);
+        return actionButton;
+    };
+    back_ = field("kosyncBack", "kosync.back", ControlIcon::Back, [this] { navigate(View::Main); });
+    back_->setChevron(false);
+    syncInformation_ = new QWidget(this);
+    auto *info = new QHBoxLayout(syncInformation_);
+    info->setContentsMargins(chrome::inset, ui::px(36), chrome::inset, ui::px(16));
+    info->setSpacing(ui::px(22));
+    symbol_ = new SyncIcon(syncInformation_, "kosyncStatusIcon", ui::px(68));
+    info->addWidget(symbol_);
+    auto *words = new QVBoxLayout;
+    words->setSpacing(ui::px(6));
+    info->addLayout(words, 1);
+    headline_ = new QLabel(syncInformation_);
+    headline_->setObjectName("kosyncHeadline");
+    ui::setTreeLook(headline_, ui::looks::brand(ui::px(54)));
+    words->addWidget(headline_);
+    description_ = new ui::InterfaceLabel(syncInformation_);
+    description_->setObjectName("kosyncDescription");
+    status_ = new ui::InterfaceLabel(syncInformation_);
+    status_->setObjectName("kosyncStatus");
+    lastSync_ = new ui::InterfaceLabel(syncInformation_);
+    lastSync_->setObjectName("kosyncLastSync");
+    for (auto *label : { description_, status_, lastSync_ }) {
+        label->setWordWrap(true);
+        label->setTextFormat(Qt::PlainText);
+        ui::setTreeLook(label, ui::looks::font(chrome::descriptionText).inked(ui::Tone::Note));
+        words->addWidget(label);
+    }
+    rows->addWidget(syncInformation_);
+    sync_ = primary("kosyncNow", "kosync.sync_now", [this] {
+        if (busy_ && cancellable_ && cancelRequested)
+            cancelRequested();
+        else
+            syncNow();
+    });
+    sync_->setIconSize({ chrome::cellIcon, chrome::cellIcon });
+    configuration_ = settingsRows::section(this, rows, "kosyncConfiguration",
+                                           strings::get("kosync.configuration"));
+    identity_ = field("kosyncIdentity", "kosync.connected", ControlIcon::CheckCircle, [this] {
+        accountEdited_ = true;
+        navigate(View::Main);
+    });
+    progress_ = field("kosyncProgress", "kosync.progress", ControlIcon::Dictionary, [] { });
+    progress_->setCaption(strings::get("kosync.included"));
+    progress_->setChevron(false);
+    progress_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    serverButton_ = field("kosyncServer", "kosync.server", ControlIcon::Globe, [this] { edit(0); });
+    usernameButton_ =
+            field("kosyncUsername", "kosync.username", ControlIcon::Person, [this] { edit(1); });
+    passwordButton_ =
+            field("kosyncPassword", "kosync.password", ControlIcon::Lock, [this] { edit(2); });
+    login_ = primary("kosyncLogin", "kosync.login", [this] {
+        if (loginRequested)
+            loginRequested();
+    });
+    typeButton_ = field("kosyncServerType", "kosync.server_type", ControlIcon::Settings,
+                        [this] { showChoices(true); });
+    undo_ = ui::makeButton(this, rows, "kosyncUndo", strings::get("kosync.undo_edit"), [this] {
+        if (revertRequested)
+            revertRequested();
+    });
+    deviceNameButton_ = field("kosyncDeviceName", "kosync.device_name", ControlIcon::Bookmark,
+                              [this] { edit(3); });
+    advanced_ =
+            settingsRows::section(this, rows, "kosyncAdvanced", strings::get("kosync.advanced"));
+    matchingButton_ = field("kosyncMatching", "kosync.matching", ControlIcon::Books,
+                            [this] { showChoices(false); });
+    const auto option = [&](const char *name, const char *label, const char *detail,
+                            ControlIcon icon) {
+        auto *check =
+                settingsRows::settingsOption(this, name, strings::get(label), strings::get(detail));
+        auto look = check->presentation();
+        look.wrapLabel = true;
+        check->setPresentation(look);
+        check->setLeadingIcon(icon);
+        rows->addWidget(check);
+        return check;
+    };
+    metadataOption_ = option("kosyncMetadata", "kosync.send_metadata",
+                             "kosync.send_metadata_description", ControlIcon::Note);
+    annotationsOption_ = option("kosyncAnnotations", "crosspoint.include", "crosspoint.description",
+                                ControlIcon::SaveHighlight);
     connect(annotationsOption_, &QCheckBox::clicked, this, [this](bool checked) {
-        annotationsOption_->setChecked(!checked);
+        if (!reviewingSetup())
+            annotationsOption_->setChecked(!checked);
         if (annotationsChanged)
             annotationsChanged(checked);
     });
@@ -158,72 +343,51 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         if (sendMetadataChanged)
             sendMetadataChanged(checked);
     });
-    login_ = ui::makeButton(this, rows, "kosyncLogin", strings::get("kosync.login"), [this] {
-        if (loginRequested)
-            loginRequested();
+    modeButton_ =
+            field("kosyncAutomatic", "kosync.mode", ControlIcon::Sync, [this] { showSchedule(); });
+    scheduleRow_ = new ScheduleRow(this);
+    rows->addWidget(scheduleRow_);
+    connect(scheduleRow_, &QPushButton::clicked, this, [this] {
+        if (!busy_)
+            scheduleEditor_->open(overlayParent_, mode_, schedule_, { sleepWake_, wifi_ },
+                                  KosyncScheduleSheet::Entry::Schedule);
     });
-    modeButton_ = ui::makeCaptionButton(this, rows, "kosyncAutomatic", strings::get("kosync.mode"),
-                                        [this] { showSchedule(); });
-    sync_ = ui::makeButton(this, rows, "kosyncNow", strings::get("kosync.sync_now"),
-                           [this] { syncNow(); });
+    tip_ = new ui::InterfaceLabel(this);
+    tip_->setWordWrap(true);
+    ui::setTreeLook(tip_,
+                    ui::looks::font(chrome::descriptionText)
+                            .inked(ui::Tone::Note)
+                            .padded(ui::px(16), chrome::inset));
+    rows->addWidget(tip_);
+    start_ = primary("kosyncStart", "kosync.start", [this] {
+        if (view_ == View::Later)
+            navigate(View::Setup);
+        else if (startRequested)
+            startRequested(crosspoint_ && annotationsOption_->isChecked());
+    });
+    later_ = ui::makeButton(this, rows, "kosyncLater", strings::get("kosync.later"),
+                            [this] { navigate(View::Later); });
     logout_ = ui::makeButton(this, rows, "kosyncLogout", strings::get("kosync.logout"),
                              [this] { confirmLogout(); });
-    ui::buttonIcon(sync_, ui::ControlIcon::Sync);
-    ui::buttonIcon(logout_, ui::ControlIcon::Door);
-    const int iconInsetAdjustment = ui::px(7);
-    for (auto *action : { sync_, logout_ }) {
-        action->setIconSize({ metrics::chrome::cellIcon, metrics::chrome::cellIcon });
-        static_cast<ui::Button *>(action)->setIconLabelGap(ui::px(12) + iconInsetAdjustment);
+    ui::buttonIcon(logout_, ControlIcon::Door);
+    logout_->setIconSize({ chrome::cellIcon, chrome::cellIcon });
+    for (auto *button : { logout_, later_, undo_ }) {
+        auto look = ui::looks::font(chrome::labelText)
+                            .filled(ui::Tone::Paper)
+                            .inked(ui::Tone::Ink)
+                            .unedged()
+                            .padded(0)
+                            .fixedHeight(chrome::actionHeight);
+        look.pressed.fill = ui::Tone::Pressed;
+        ui::setLook(button, look);
     }
-    auto rowLook = ui::looks::font(metrics::chrome::labelText)
-                           .unedged()
-                           .leftAligned()
-                           .padded(0, metrics::chrome::inset)
-                           .filled(ui::Tone::Paper)
-                           .inked(ui::Tone::Ink);
-    rowLook.pressed.fill = ui::Tone::Pressed;
-    for (auto *field : { serverButton_, typeButton_, usernameButton_, passwordButton_,
-                         deviceNameButton_, matchingButton_, modeButton_ }) {
-        // Override Nickel's button limits and let the server row fit its description.
-        const int height = metrics::chrome::actionHeight;
-        const int maximumHeight = field == serverButton_ ? QWIDGETSIZE_MAX : height;
-        ui::setLook(field, ui::Look(rowLook).minimumHeight(height).maximumHeight(maximumHeight));
-        field->setRule(Qt::BottomEdge);
-        field->setIconVisible(false);
-        field->setChevron(true);
-        field->setValueCaption(true);
-        field->setFixedHeight(metrics::chrome::actionHeight);
-    }
-    for (auto *action : { login_, sync_, logout_ }) {
-        static_cast<ui::Button *>(action)->setContentAlignment(Qt::AlignLeft);
-        // Match the visible leading edge of the icon to the other settings rows.
-        const int inset =
-                metrics::chrome::inset - (action->icon().isNull() ? 0 : iconInsetAdjustment);
-        auto look = ui::Look(rowLook)
-                            .fixedHeight(int(metrics::chrome::actionHeight) - 1)
-                            .edged(QMargins(0, 0, 0, 1), ui::Tone::Divider);
-        look.padding.setLeft(inset);
-        ui::setLook(action, look);
-        action->setFixedHeight(metrics::chrome::actionHeight);
-    }
-    syncInformation_ = new QWidget(this);
-    auto *informationRows = new QVBoxLayout(syncInformation_);
-    informationRows->setContentsMargins(metrics::chrome::inset, metrics::spacing::row,
-                                        metrics::chrome::inset, metrics::spacing::row);
-    informationRows->setSpacing(ui::px(12));
-    status_ = new ui::InterfaceLabel(syncInformation_);
-    status_->setObjectName("kosyncStatus");
-    status_->setTextFormat(Qt::PlainText);
-    status_->setWordWrap(true);
-    ui::setTreeLook(status_, ui::looks::font(metrics::chrome::descriptionText).captionInk());
-    informationRows->addWidget(status_);
-    lastSync_ = new ui::InterfaceLabel(syncInformation_);
-    lastSync_->setObjectName("kosyncLastSync");
-    lastSync_->setTextFormat(Qt::PlainText);
-    lastSync_->setWordWrap(true);
-    ui::setTreeLook(lastSync_, ui::looks::font(metrics::chrome::descriptionText).captionInk());
-    informationRows->addWidget(lastSync_);
-    rows->addWidget(syncInformation_);
+    accountSection_ = settingsRows::section(this, rows, "kosyncAccountSection",
+                                            strings::get("kosync.account_device"));
+    account_ = field("kosyncAccount", "kosync.account", ControlIcon::Person,
+                     [this] { navigate(View::Account); });
+    device_ = field("kosyncDeviceOptions", "kosync.options", ControlIcon::Settings,
+                    [this] { navigate(View::Device); });
+    setServerType(kosync::ServerType::Automatic, false);
     setLastSync({});
     setFilenameMatching(false);
     rows->addStretch();
@@ -250,6 +414,9 @@ void KosyncPage::detach()
     sendMetadataChanged = {};
     deviceNameChanged = {};
     loginRequested = {};
+    cancelRequested = {};
+    revertRequested = {};
+    startRequested = {};
     annotationsChanged = {};
     logoutRequested = {};
     syncRequested = {};
@@ -273,8 +440,13 @@ void KosyncPage::setNativeCloudSync(const NativeSyncPolicy &policy, ReaderBrand 
 }
 
 void KosyncPage::setAccount(const QString &server, const QString &username, bool signedIn,
-                            kosync::Mode mode, const QString &system)
+                            kosync::Mode mode, const QString &system, bool setupPending)
 {
+    const bool changed = accountEdited_ || signedIn_ != signedIn || setupPending_ != setupPending;
+    if (!signedIn || changed) {
+        view_ = setupPending ? (isVisible() ? View::Setup : View::Later) : View::Main;
+    }
+    setupPending_ = setupPending;
     server_ = server;
     setServerSystem(system);
     username_ = username;
@@ -291,6 +463,8 @@ void KosyncPage::setAccount(const QString &server, const QString &username, bool
     logout_->setEnabled(signedIn);
     setStatus({}, false);
     updateCaptions();
+    if (changed && isVisible() && pageChanged)
+        pageChanged();
 }
 
 void KosyncPage::setSchedule(const kosync::Schedule &schedule)
@@ -330,7 +504,14 @@ QString KosyncPage::modeCaption(kosync::Mode mode, const kosync::Schedule &sched
 
 void KosyncPage::updateModeCaption()
 {
-    modeButton_->setCaption(modeCaption(mode_, schedule_, wifi_));
+    const auto summary = modeCaption(mode_, schedule_, wifi_);
+    modeButton_->setCaption(
+            mode_ == kosync::Mode::Automatic ? strings::get("kosync.automatic_short") : summary);
+    const bool nothing = !kosync::syncsWhileReading(schedule_) && !schedule_.onOpen
+            && !schedule_.onClose && (!sleepWake_ || !schedule_.onSleepWake);
+    scheduleRow_->present(schedule_, sleepWake_,
+                          nothing ? strings::get("kosync.no_times")
+                                  : modeCaption(kosync::Mode::Automatic, schedule_, wifi_));
     if (stateChanged)
         stateChanged();
 }
@@ -347,20 +528,30 @@ void KosyncPage::setServerType(kosync::ServerType type, bool basic)
 
 void KosyncPage::setServerSystem(const QString &system)
 {
+    system_ = system;
+    updateCaptions();
     const auto detail = serverType_ == kosync::ServerType::Automatic ? system : QString();
-    serverButton_->setMaximumHeight(detail.isEmpty() ? int(metrics::chrome::actionHeight)
-                                                     : QWIDGETSIZE_MAX);
+    const auto maximum = detail.isEmpty() ? int(metrics::chrome::actionHeight) : QWIDGETSIZE_MAX;
+    auto look = ui::ownLook(serverButton_);
+    if (look.maxHeight != maximum)
+        ui::setLook(serverButton_, look.maximumHeight(maximum));
     serverButton_->setDescription(detail, ui::CaptionButton::DescriptionStyle::Information);
 }
 
 void KosyncPage::showSchedule()
 {
-    if (signedIn_)
-        scheduleEditor_->open(overlayParent_, mode_, schedule_, { sleepWake_, wifi_ });
+    if (signedIn_ && !busy_)
+        scheduleEditor_->open(overlayParent_, mode_, schedule_, { sleepWake_, wifi_ },
+                              KosyncScheduleSheet::Entry::Mode);
 }
 
 void KosyncPage::updateCaptions()
 {
+    const auto identity =
+            username_ + (system_.isEmpty() ? QString() : QStringLiteral(" · ") + system_);
+    identity_->setCaption(identity);
+    account_->setCaption(identity);
+    device_->setCaption(deviceName_.isEmpty() ? defaultDeviceName_ : deviceName_);
     serverButton_->setCaption(server_.isEmpty() ? strings::get("kosync.not_set") : server_);
     usernameButton_->setCaption(username_.isEmpty() ? strings::get("kosync.not_set") : username_);
     passwordButton_->setCaption(password_.isEmpty() ? strings::get("kosync.not_set")
@@ -404,14 +595,18 @@ QString KosyncPage::lastSyncText(const QDateTime &time)
 
 void KosyncPage::setLastSync(const QDateTime &time)
 {
+    if (lastTime_ == time && !lastSync_->text().isEmpty())
+        return;
+    lastTime_ = time;
     lastSync_->setText(lastSyncText(time));
+    present();
     if (stateChanged)
         stateChanged();
 }
 
 bool KosyncPage::syncEnabled() const
 {
-    return sync_->isEnabled();
+    return syncReady() && !busy_;
 }
 
 QString KosyncPage::lastSyncText() const
@@ -421,7 +616,7 @@ QString KosyncPage::lastSyncText() const
 
 QString KosyncPage::modeCaption() const
 {
-    return modeButton_->caption();
+    return modeCaption(mode_, schedule_, wifi_);
 }
 
 void KosyncPage::syncNow()
@@ -430,55 +625,195 @@ void KosyncPage::syncNow()
         syncRequested();
 }
 
+void KosyncPage::addSearchEntries(SettingsSearch &search, const QString &path)
+{
+    // Hidden subpages still participate in Settings search. Never index account values.
+    const auto add = [&](QAbstractButton *row, const QString &section = QString()) {
+        search.addEntry(SettingsPage::Kosync,
+                        section.isEmpty() ? path : path + QStringLiteral(" › ") + section,
+                        row->objectName(), row->text());
+    };
+    if (!syncReady()) {
+        search.addPage(SettingsPage::Kosync, path, this);
+        if (!login_->isHidden() && !nativeCloudSync_)
+            add(login_);
+        if (!start_->isHidden() && !nativeCloudSync_)
+            add(start_);
+        return;
+    }
+    add(sync_);
+    add(modeButton_);
+    if (mode_ == kosync::Mode::Automatic)
+        add(scheduleRow_);
+    add(account_);
+    add(device_);
+    add(serverButton_, account_->text());
+    if (!basicAuth_)
+        add(typeButton_, account_->text());
+    add(usernameButton_, account_->text());
+    add(logout_, account_->text());
+    add(deviceNameButton_, device_->text());
+    add(matchingButton_, device_->text());
+    add(metadataOption_, device_->text());
+    add(annotationsOption_, device_->text());
+}
+
+void KosyncPage::reveal(const QString &name)
+{
+    if (!syncReady())
+        return;
+    const auto *widget = findChild<QWidget *>(name);
+    if (widget == serverButton_ || widget == typeButton_ || widget == usernameButton_
+        || widget == logout_)
+        navigate(View::Account);
+    else if (widget == deviceNameButton_ || widget == matchingButton_ || widget == metadataOption_
+             || widget == annotationsOption_)
+        navigate(View::Device);
+    else
+        navigate(View::Main);
+}
+
+void KosyncPage::navigate(View view)
+{
+    view_ = view;
+    present();
+    if (pageChanged)
+        pageChanged();
+}
+
 void KosyncPage::setStatus(const QString &status, bool busy)
 {
-    description_->setVisible(!nativeCloudSync_);
-    nativeSyncNotice_->setVisible(nativeCloudSync_);
+    busy_ = busy;
     status_->setText(status);
-    status_->setVisible(!status.isEmpty());
-    serverButton_->setVisible(!nativeCloudSync_);
-    typeButton_->setVisible(!nativeCloudSync_ && (!basicAuth_ || accountEdited_));
-    typeButton_->setEnabled(!busy);
-    usernameButton_->setVisible(!nativeCloudSync_);
-    deviceNameButton_->setVisible(!nativeCloudSync_);
-    matchingButton_->setVisible(!nativeCloudSync_);
-    metadataOption_->setVisible(!nativeCloudSync_);
-    metadataOption_->setEnabled(!busy);
-    annotationsOption_->setVisible(crosspoint_ && !nativeCloudSync_ && signedIn_
-                                   && !accountEdited_);
-    annotationsOption_->setEnabled(!busy);
-    syncInformation_->setVisible(!nativeCloudSync_);
-    const bool authenticating = !nativeCloudSync_ && (!signedIn_ || accountEdited_);
-    passwordButton_->setVisible(authenticating);
-    login_->setVisible(authenticating);
-    modeButton_->setVisible(!nativeCloudSync_ && signedIn_ && !accountEdited_);
-    sync_->setVisible(!nativeCloudSync_ && signedIn_ && !accountEdited_);
-    logout_->setVisible(!nativeCloudSync_ && signedIn_);
-    lastSync_->setVisible(signedIn_ && !accountEdited_);
-    for (auto *button :
-         { static_cast<QPushButton *>(serverButton_), static_cast<QPushButton *>(usernameButton_),
-           static_cast<QPushButton *>(passwordButton_),
-           static_cast<QPushButton *>(deviceNameButton_),
-           static_cast<QPushButton *>(matchingButton_), login_ })
-        button->setEnabled(!busy);
-    modeButton_->setEnabled(!busy && signedIn_ && !accountEdited_);
-    sync_->setEnabled(!busy && signedIn_ && !accountEdited_);
-    logout_->setEnabled(!busy && signedIn_);
-    if (!logout_->isEnabled() || nativeCloudSync_)
-        dismissLogoutConfirmation();
+    present();
     if (stateChanged)
         stateChanged();
+}
+
+void KosyncPage::present()
+{
+    using ui::ControlIcon;
+    const bool active = !nativeCloudSync_;
+    const bool login = active && (!signedIn_ || accountEdited_);
+    const bool setup = active && reviewingSetup();
+    const bool paused = active && setupPending_ && !accountEdited_ && view_ == View::Later;
+    const bool main = syncReady() && view_ == View::Main;
+    const bool account = syncReady() && view_ == View::Account;
+    const bool device = syncReady() && view_ == View::Device;
+    const bool cancel = main && busy_ && cancellable_;
+    const auto status = status_->text();
+    const bool saved = status == strings::get("kosync.device_name_saved")
+            || status == strings::get("kosync.matching_changed");
+    const bool success = (saved && main) || status == strings::get("kosync.up_to_date")
+            || status == strings::get("crosspoint.success")
+            || status == strings::get("kosync.resumed");
+    const bool pending = status == strings::get("kosync.pending");
+    const bool neutral = status == strings::get("kosync.skipped")
+            || status == strings::get("kosync.kept_local")
+            || status == strings::get("kosync.jump_pending")
+            || status == strings::get("kosync.retry_later");
+    const bool detail = !status.isEmpty() && !success && status != strings::get("kosync.signed_in")
+            && status != strings::get("kosync.signed_out");
+    nativeSyncNotice_->setVisible(!active);
+    back_->setVisible(account || device);
+    syncInformation_->setVisible(main || login || paused
+                                 || ((setup || account || device) && detail));
+    const auto title = login      ? "kosync.welcome"
+            : paused              ? "kosync.unfinished"
+            : busy_               ? "kosync.running"
+            : neutral             ? "kosync.title"
+            : pending             ? "kosync.choose"
+            : detail              ? "kosync.attention"
+            : lastTime_.isValid() ? "kosync.success"
+                                  : "kosync.ready";
+    headline_->setText(strings::get(title));
+    headline_->setVisible(main || login || paused);
+    symbol_->setVisible(main || login || paused);
+    const auto icon = busy_ || login || paused || neutral ? ControlIcon::Sync
+            : pending                                     ? ControlIcon::Dictionary
+            : detail                                      ? ControlIcon::Warning
+            : lastTime_.isValid()                         ? ControlIcon::CheckCircle
+                                                          : ControlIcon::Sync;
+    symbol_->setIcon(icon);
+    description_->setVisible((login && !detail) || paused || pending);
+    description_->setText(strings::get(paused            ? "kosync.paused"
+                                               : pending ? "kosync.compare_again"
+                                                         : "kosync.description"));
+    status_->setVisible(detail && !pending);
+    lastSync_->setVisible(main && !detail);
+    const auto primary = [&](QPushButton *button, bool visible) {
+        button->setVisible(visible);
+        button->parentWidget()->setVisible(visible);
+        button->setEnabled(visible && !busy_);
+    };
+    sync_->parentWidget()->setVisible(main);
+    sync_->setEnabled(main && (!busy_ || cancel));
+    const auto action = strings::get(cancel ? "kosync.cancel_sync" : "kosync.sync_now");
+    if (sync_->text() != action || sync_->icon().isNull()) {
+        sync_->setText(action);
+        ui::buttonIcon(sync_, cancel ? ControlIcon::Close : ControlIcon::Sync);
+    }
+    configuration_->setVisible(main);
+    accountSection_->setVisible(main);
+    account_->setVisible(main);
+    device_->setVisible(main);
+    identity_->setVisible(setup || paused);
+    progress_->setVisible(setup);
+    serverButton_->setVisible(account || login);
+    usernameButton_->setVisible(account || login);
+    passwordButton_->setVisible(login);
+    primary(login_, login);
+    typeButton_->setVisible(
+            (account && !basicAuth_) || (setup && !basicAuth_ && !crosspoint_)
+            || (login && (serverType_ != kosync::ServerType::Automatic || !server_.isEmpty())));
+    undo_->setVisible(login && signedIn_);
+    deviceNameButton_->setVisible(device);
+    advanced_->setVisible(device);
+    matchingButton_->setVisible(device);
+    metadataOption_->setVisible(device || setup);
+    annotationsOption_->setVisible(device || setup);
+    annotationsOption_->setEnabled(crosspoint_ && !busy_);
+    annotationsOption_->setDescription(
+            strings::get(crosspoint_ ? "crosspoint.description" : "crosspoint.unsupported"));
+    modeButton_->setVisible(main || setup);
+    scheduleRow_->setVisible(main && mode_ == kosync::Mode::Automatic);
+    tip_->setVisible(setup);
+    tip_->setText(strings::get(mode_ == kosync::Mode::Automatic ? "kosync.first_auto"
+                                                                : "kosync.first_manual"));
+    primary(start_, setup || paused);
+    start_->setText(strings::get(setup && mode_ == kosync::Mode::Automatic ? "kosync.start"
+                                                                           : "kosync.finish"));
+    later_->setVisible(setup);
+    logout_->setVisible(account || paused);
+    for (auto *button : { serverButton_, usernameButton_, typeButton_, passwordButton_,
+                          deviceNameButton_, matchingButton_, identity_ })
+        button->setEnabled(!busy_);
+    for (auto *button : { undo_, later_ })
+        button->setEnabled(!busy_);
+    metadataOption_->setEnabled(!busy_);
+    modeButton_->setEnabled(signedIn_ && !accountEdited_ && (!busy_ || cancel));
+    logout_->setEnabled(signedIn_ && !busy_);
+    if (!logout_->isEnabled() || nativeCloudSync_)
+        dismissLogoutConfirmation();
 }
 
 void KosyncPage::fitWidth(int width)
 {
     // Measure the wrapped message before the pager uses the row's size hint.
     auto *rows = syncInformation_->layout();
-    rows->invalidate();
-    syncInformation_->setFixedHeight(qMax(rows->minimumSize().height(),
-                                          rows->hasHeightForWidth()
-                                                  ? rows->totalHeightForWidth(width)
-                                                  : rows->sizeHint().height()));
+    const auto inset = rows->contentsMargins();
+    const int icon = symbol_->isHidden() ? 0 : symbol_->width();
+    const int available =
+            qMax(1, width - inset.left() - inset.right() - (icon ? icon + rows->spacing() : 0));
+    int height = headline_->isHidden() ? 0 : headline_->sizeHint().height();
+    for (auto *label : { description_, status_, lastSync_ }) {
+        if (!label->isHidden()) {
+            if (height)
+                height += rows->itemAt(1)->layout()->spacing();
+            height += label->heightForWidth(available);
+        }
+    }
+    syncInformation_->setFixedHeight(qMax(icon, height) + inset.top() + inset.bottom());
     layout()->invalidate();
 }
 
@@ -596,8 +931,10 @@ void KosyncPage::edit(int field)
         } else if (field != 2 && changed) {
             if (field == 0)
                 setServerSystem({});
-            accountEdited_ = true;
-            setStatus(strings::get("kosync.account_changed"), false);
+            accountEdited_ = signedIn_;
+            setStatus(signedIn_ ? strings::get("kosync.account_changed") : QString(), false);
+            if (pageChanged)
+                pageChanged();
         }
         // Native submission runs inside the controller. Destroy it only after
         // its callback and any duplicate Return signal have returned.
@@ -625,8 +962,8 @@ void KosyncPage::edit(int field)
 void KosyncPage::setAnnotations(bool available, bool enabled)
 {
     crosspoint_ = available;
-    annotationsOption_->setVisible(available && !nativeCloudSync_ && signedIn_ && !accountEdited_);
-    annotationsOption_->setChecked(enabled);
+    annotationsOption_->setChecked(available && enabled);
+    present();
 }
 
 ui::NoticeModal *KosyncPage::fallbackDialog(QWidget *parent)
@@ -757,7 +1094,7 @@ void KosyncPage::showChoices(bool serverType)
         choices->chosen = [this](int index) {
             dismissChoices();
             const auto type = static_cast<kosync::ServerType>(index);
-            if (syncReady() && serverTypeChanged)
+            if ((syncReady() || reviewingSetup()) && serverTypeChanged)
                 serverTypeChanged(type);
             else {
                 setServerType(type, false);
@@ -799,6 +1136,8 @@ void KosyncPage::hideEvent(QHideEvent *event)
 {
     dismissEditor();
     clearPassword();
+    view_ = setupPending_ ? View::Later : View::Main;
+    present();
     QWidget::hideEvent(event);
 }
 

@@ -13,6 +13,9 @@
 
 namespace kobalt::reader {
 class KosyncScheduleEditor;
+class SyncIcon;
+class ScheduleRow;
+class SettingsSearch;
 
 class KosyncPage final : public QWidget
 {
@@ -22,7 +25,7 @@ public:
     ~KosyncPage() override;
     void detach();
     void setAccount(const QString &server, const QString &username, bool signedIn,
-                    kosync::Mode mode, const QString &system = {});
+                    kosync::Mode mode, const QString &system = {}, bool setupPending = false);
     void setServerSystem(const QString &system);
     void setServerType(kosync::ServerType type, bool basic);
 
@@ -44,6 +47,8 @@ public:
     bool confirmAnnotations(int count, std::function<void()> accept);
     void setStatus(const QString &status, bool busy);
     void fitWidth(int width);
+    void addSearchEntries(SettingsSearch &search, const QString &path);
+    void reveal(const QString &name);
 
     QString server() const { return server_; }
 
@@ -56,11 +61,22 @@ public:
     QPointer<ui::ModalOverlay> editorDialog;
     // Preparing the page or restoring a selection must not start a network request.
     std::function<void()> tabOpened;
-    std::function<void()> loginRequested, logoutRequested, syncRequested;
+    std::function<void()> loginRequested, logoutRequested, syncRequested, cancelRequested,
+            revertRequested, pageChanged;
+    std::function<void(bool)> startRequested;
+
+    bool dashboard() const { return syncReady() && view_ == View::Main && isVisible(); }
+
+    bool reviewingSetup() const { return setupPending_ && !accountEdited_ && view_ == View::Setup; }
+
+    void setCancellable(bool enabled) { cancellable_ = enabled; }
 
     // Zen mode's settings page offers Sync now and Sync mode on their
     // own, only while this page could offer them.
-    bool syncReady() const { return signedIn_ && !nativeCloudSync_ && !accountEdited_; }
+    bool syncReady() const
+    {
+        return signedIn_ && !nativeCloudSync_ && !accountEdited_ && !setupPending_;
+    }
 
     bool editing() const { return editorDialog || choicesDialog_ || logoutDialog_; }
 
@@ -82,6 +98,19 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
+    enum class View { Main, Account, Device, Setup, Later };
+    void navigate(View view);
+    void present();
+    View view_ = View::Main;
+    bool setupPending_ = false, busy_ = false, cancellable_ = false;
+    QString system_;
+    QDateTime lastTime_;
+    ui::CaptionButton *account_, *device_, *back_, *identity_, *progress_;
+    ScheduleRow *scheduleRow_;
+    QWidget *configuration_, *accountSection_, *advanced_;
+    QLabel *headline_, *tip_;
+    SyncIcon *symbol_;
+    QPushButton *start_, *later_, *undo_;
     void edit(int field);
     void placeEditor();
     void maskPassword();

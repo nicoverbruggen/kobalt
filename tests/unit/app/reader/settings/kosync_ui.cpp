@@ -86,6 +86,9 @@ void checkKeyboardInputStaysInEditor()
             for (const char *name : { "kosyncLogin", "kosyncNow", "kosyncLogout" }) {
                 page.setAccount("https://sync.example", "reader", QString(name) != "kosyncLogin",
                                 kosync::Mode::Automatic);
+                if (QString(name) == "kosyncLogout")
+                    page.findChild<QPushButton *>("kosyncAccount")->click();
+                QApplication::processEvents();
                 auto *action = page.findChild<QPushButton *>(name);
                 require(action && action->isVisible() && action->isEnabled(),
                         "Sync action is available for contrast check");
@@ -312,13 +315,16 @@ void checkPhoneSettings()
                     const auto system = strings::get("kosync.system_cwng");
                     page->setAccount("https://books.example.com/kosync", "reader", true,
                                      kosync::Mode::Automatic, system);
+                    page->findChild<QPushButton *>("kosyncAccount")->click();
                     panel.fitContent(host.size());
                     require(serverField->accessibleDescription() == system
                                     && serverField->height() > initialHeight
                                     && serverField->height()
                                             >= serverField->heightForWidth(serverField->width())
                                     && serverField->geometry().bottom() + 1
-                                            == type->geometry().top(),
+                                            == page->findChild<QPushButton *>("kosyncUsername")
+                                                       ->geometry()
+                                                       .top(),
                             "the server URL row fits the detected system above its divider");
                     require(serverField->heightForWidth(serverField->width() / 2)
                                     > serverField->heightForWidth(serverField->width()),
@@ -426,41 +432,33 @@ int main(int argc, char **argv)
                 for (const auto *name : { "kosyncLogin", "kosyncNow", "kosyncLogout" }) {
                     auto *action = page.findChild<QPushButton *>(name);
                     require(action, "Sync action is missing");
-                    action->setEnabled(true);
-                    action->show();
+                    page.setAccount("https://sync.example", "reader",
+                                    QString(name) != "kosyncLogin", kosync::Mode::Automatic);
+                    if (QString(name) == "kosyncLogout")
+                        page.findChild<QPushButton *>("kosyncAccount")->click();
+                    require(action->isVisible() && action->isEnabled(), "Sync button is visible");
                     QApplication::processEvents();
                     action->ensurePolished();
-                    action->resize(ui::px(700), ui::metrics::chrome::actionHeight);
                     QImage image(action->size(), QImage::Format_RGB32);
                     image.fill(dark ? Qt::black : Qt::white);
                     action->render(&image);
-                    const bool hasLeadingIcon =
-                            QString(name) == "kosyncNow" || QString(name) == "kosyncLogout";
-                    const int inset = ui::metrics::chrome::inset;
-                    const int labelLeft = inset
-                            + (hasLeadingIcon ? int(ui::metrics::chrome::cellIcon) + ui::px(12)
-                                              : 0);
+                    const bool primary = QString(name) != "kosyncLogout";
+                    const auto colors = ui::themeColors(dark);
+                    const auto fill = primary ? colors.ink : colors.paper;
+                    const auto label = primary ? colors.paper : colors.ink;
+                    require(image.pixelColor(ui::px(5), ui::px(5)) == fill,
+                            "Sync button has the expected fill");
                     QRect ink;
-                    QRect iconInk;
-                    const auto area =
-                            image.rect().adjusted(ui::px(8), ui::px(8), -ui::px(8), -ui::px(8));
-                    for (int y = area.top(); y <= area.bottom(); ++y)
-                        for (int x = area.left(); x <= area.right(); ++x)
-                            if (dark ? qGray(image.pixel(x, y)) > 192
-                                     : qGray(image.pixel(x, y)) < 64) {
-                                if (hasLeadingIcon && x < labelLeft - ui::px(4))
-                                    iconInk |= QRect(x, y, 1, 1);
-                                else
-                                    ink |= QRect(x, y, 1, 1);
-                            }
-                    require(!hasLeadingIcon
-                                    || (!iconInk.isEmpty()
-                                        && qAbs(iconInk.left() - inset) <= ui::px(5)),
-                            "Sync action icon is not aligned with the settings inset");
-                    require(!ink.isEmpty() && qAbs(ink.left() - labelLeft) <= ui::px(4),
-                            "Sync action label does not follow the row inset and icon");
-                    require(qAbs(ink.center().y() - image.rect().center().y()) <= 2,
-                            "Sync action label is not vertically centered");
+                    for (int y = ui::px(4); y < image.height() - ui::px(4); ++y)
+                        for (int x = ui::px(4); x < image.width() - ui::px(4); ++x)
+                            if (image.pixelColor(x, y) == label)
+                                ink |= QRect(x, y, 1, 1);
+                    require(!ink.isEmpty()
+                                    && qAbs(ink.center().x() - image.rect().center().x())
+                                            <= ui::px(10)
+                                    && qAbs(ink.center().y() - image.rect().center().y())
+                                            <= ui::px(10),
+                            "Sync actions are centered and legible");
                     const auto output = qEnvironmentVariable("KOBALT_TEST_CAPTURE_DIR");
                     if (!output.isEmpty()) {
                         require(QDir().mkpath(output), "Cannot create Sync capture directory");
@@ -472,6 +470,7 @@ int main(int argc, char **argv)
                                 "Cannot save Sync action capture");
                     }
                 }
+                page.setAccount({}, {}, false, kosync::Mode::Automatic);
                 page.findChild<QPushButton *>("kosyncPassword")->click();
                 auto *reveal = page.editorDialog->findChild<QPushButton *>("kosyncPasswordReveal");
                 auto *input = page.editorDialog->findChild<QLineEdit *>("kosyncInput");
@@ -723,6 +722,25 @@ int main(int argc, char **argv)
                                .arg(QLocale().toString(syncTime.toLocalTime(),
                                                        QLocale::ShortFormat)),
             "successful sync has a local date and time");
+    auto *headline = page->findChild<QLabel *>("kosyncHeadline");
+    require(headline, "Sync dashboard has a headline");
+    for (auto *key :
+         { "kosync.skipped", "kosync.kept_local", "kosync.jump_pending", "kosync.retry_later" }) {
+        page->setStatus(strings::get(key), false);
+        require(headline->text() == strings::get("kosync.title"),
+                "Normal outcomes do not show a warning");
+    }
+    page->setStatus(strings::get("kosync.syncing"), true);
+    require(headline->text() == strings::get("kosync.running"), "Background sync shows progress");
+    page->setStatus(strings::get("kosync.auth_error"), false);
+    require(headline->text() == strings::get("kosync.attention"), "A failed sync needs attention");
+    page->setStatus({}, false);
+    auto *deviceOptions = page->findChild<QPushButton *>("kosyncDeviceOptions");
+    auto *account = page->findChild<QPushButton *>("kosyncAccount");
+    auto *up = page->findChild<QPushButton *>("kosyncBack");
+    require(deviceOptions && account && up && !server->isVisible(),
+            "Sync dashboard separates account and device");
+    deviceOptions->click();
     auto *deviceName = page->findChild<QPushButton *>("kosyncDeviceName");
     require(deviceName && deviceName->isVisible(), "sync device name is editable");
     QString renamed;
@@ -742,6 +760,8 @@ int main(int argc, char **argv)
     keyboard->submitted();
     QApplication::processEvents();
     require(renamed.isEmpty(), "empty device name requests the automatic default");
+    up->click();
+    account->click();
     auto *type = page->findChild<QPushButton *>("kosyncServerType");
     require(type && page->serverType() == kosync::ServerType::Automatic,
             "server discovery is the default");
@@ -754,6 +774,8 @@ int main(int argc, char **argv)
         require(window.grab().save(QString::fromLocal8Bit(argv[1]) + "-server-type.png"),
                 "save server type selector");
     picker->primaryButton()->click();
+    up->click();
+    deviceOptions->click();
     auto *matching =
             dynamic_cast<ui::CaptionButton *>(page->findChild<QPushButton *>("kosyncMatching"));
     require(matching && matching->caption() == strings::get("kosync.match_binary"),
@@ -804,7 +826,7 @@ int main(int argc, char **argv)
         }
         return false;
     };
-    require(reachable(lastSync), "last sync can be reached after a matching change");
+    require(reachable(matching), "matching remains visible after a matching change");
     firstPage();
     matching->click();
     matchingDialog = dynamic_cast<ui::NoticeModal *>(
@@ -847,19 +869,16 @@ int main(int argc, char **argv)
     page->setStatus("Reading progress is up to date.", false);
     panel.fitContent(window.size());
     QApplication::processEvents();
-    QElapsedTimer settled;
-    settled.start();
-    while (logout->visibleRegion().boundingRect() != logout->rect() && settled.elapsed() < 1000)
-        QApplication::processEvents(QEventLoop::AllEvents, 10);
+    up->click();
+    account->click();
+    require(reachable(logout), "sign out is reachable from Account");
+    up->click();
     require(!password->isVisible() && !login->isVisible(), "signed-in page hides sign-in controls");
-    require(reachable(sync) && reachable(logout), "signed-in controls can be reached");
+    require(reachable(sync) && reachable(account), "signed-in controls can be reached");
     require(reachable(lastSync), "last sync can be reached on the signed-in page");
     firstPage();
     auto *status = page->findChild<QLabel *>("kosyncStatus");
-    // Notes use plain ink in light and the secondary ink in dark.
-    const auto noteInk = [](QWidget *label) {
-        return ui::darkTheme(label) ? ui::noteColor(label) : ui::themeColors(label).ink;
-    };
+    const auto noteInk = [](QWidget *label) { return ui::noteColor(label); };
     require(status->palette().color(QPalette::WindowText) == noteInk(status)
                     && lastSync->palette().color(QPalette::WindowText) == noteInk(lastSync),
             "sync status and last sync use the theme's note ink");
@@ -940,8 +959,8 @@ int main(int argc, char **argv)
             "Tolino uses the device's sync description and explains which data stays local");
     page->setNativeCloudSync({}, ReaderBrand::Kobo);
     page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::Automatic);
-    require(server->isVisible() && sync->isVisible() && automatic->isVisible()
-                    && description->isVisible() && !nativeTitle->isVisible(),
+    require(account->isVisible() && sync->isVisible() && automatic->isVisible()
+                    && !description->isVisible() && !nativeTitle->isVisible(),
             "sideloaded books retain normal KOsync controls");
     auto chosenMode = kosync::Mode::Automatic;
     kosync::Schedule chosenSchedule;
@@ -953,13 +972,22 @@ int main(int argc, char **argv)
     };
     page->setScheduleFeatures(true, true);
     page->setSchedule({});
-    require(automatic->caption()
+    require(page->modeCaption()
                     == strings::get("kosync.automatic_caption_wait")
                                .arg(strings::get("kosync.interval_15")),
             "the Sync mode row names the interval and the Wi-Fi choice");
     automatic->click();
     QApplication::processEvents();
-    auto *sheet = window.findChild<QWidget *>("kosyncAutomaticPopup");
+    auto *pickerOnly = window.findChild<QWidget *>("kosyncAutomaticPopup");
+    require(pickerOnly && !pickerOnly->findChild<QWidget *>("kosyncSchedule"),
+            "Sync mode contains just the three choices");
+    pickerOnly->findChild<QAbstractButton *>("kosyncManual")->click();
+    require(chosenMode == kosync::Mode::Manual && !pickerOnly->isVisible(),
+            "choosing a mode closes the picker");
+    // Zen retains the combined mode and schedule sheet.
+    panel.kosyncSchedule.open(&window, kosync::Mode::Automatic, {}, { true, true });
+    QApplication::processEvents();
+    auto *sheet = window.findChildren<QWidget *>("kosyncAutomaticPopup").last();
     require(sheet && sheet->isVisible(), "the Sync mode row opens the Sync mode sheet");
     auto *settings = sheet->findChild<QPushButton *>("kosyncSchedule");
     require(settings && settings->isVisible() && !sheet->findChild<QWidget *>("kosyncWhenReading"),
@@ -1047,7 +1075,7 @@ int main(int argc, char **argv)
                     && interval->text() == strings::get("kosync.interval_never"),
             "Never turns off periodic syncs and grays the Wi-Fi choice");
     page->setSchedule(chosenSchedule);
-    require(automatic->caption() == strings::get("kosync.automatic_caption_never"),
+    require(page->modeCaption() == strings::get("kosync.automatic_caption_never"),
             "the Sync mode row names Never");
     chosenSchedule.minutes = 30;
     page->setSchedule(chosenSchedule);
@@ -1084,29 +1112,35 @@ int main(int argc, char **argv)
                     || !window.findChild<QWidget *>("kosyncAutomaticPopup")->isVisible(),
             "Close dismisses the sheet");
     page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::Automatic);
-    require(automatic->caption()
+    require(page->modeCaption()
                     == strings::get("kosync.automatic_caption_wake")
                                .arg(strings::get("kosync.interval_30")),
             "the Sync mode row follows the saved schedule");
     // Desktop and Android have no device sleep and cannot turn on Wi-Fi.
     page->setScheduleFeatures(false, false);
-    require(automatic->caption() == strings::get("kosync.interval_30"),
+    require(page->modeCaption() == strings::get("kosync.interval_30"),
             "without Wi-Fi control the row names only the interval");
-    automatic->click();
+    auto *scheduleRow = page->findChild<QPushButton *>("kosyncScheduleRow");
+    require(scheduleRow && scheduleRow->isVisible(), "Automatic mode offers a single schedule row");
+    require(scheduleRow->height() >= 2 * ui::metrics::chrome::actionHeight,
+            "The schedule preview fits below the label even under Nickel's button limits");
+    QTest::mouseClick(scheduleRow, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(scheduleRow->width() / 2, scheduleRow->height() - ui::px(24)));
     QApplication::processEvents();
     QWidget *plain = nullptr;
     for (auto *candidate : window.findChildren<QWidget *>("kosyncAutomaticPopup"))
         if (candidate->isVisible())
             plain = candidate;
     require(plain && plain->isVisible(), "the desktop picker opens");
-    plain->findChild<QPushButton *>("kosyncSchedule")->click();
+    require(plain->findChild<QWidget *>("kosyncSchedulePopup")->isVisible(),
+            "Tapping the preview opens the schedule directly");
     require(plain->findChild<QWidget *>("kosyncOnOpenRow")
                     && plain->findChild<QWidget *>("kosyncOnCloseRow")
                     && !plain->findChild<QWidget *>("kosyncOnSleepWakeRow")
                     && !plain->findChild<QWidget *>("kosyncWifiRow"),
             "a host without sleep or Wi-Fi control leaves those choices out");
     plain->findChild<QPushButton *>("kosyncScheduleClose")->click();
-    plain->findChild<QPushButton *>("kosyncAutomaticClose")->click();
+    require(!plain->isVisible(), "Closing the schedule returns to Sync");
     QApplication::processEvents();
     page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::Manual);
     page->setStatus({}, true);

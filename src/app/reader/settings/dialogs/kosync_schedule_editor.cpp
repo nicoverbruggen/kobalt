@@ -33,11 +33,12 @@ KosyncScheduleEditor::~KosyncScheduleEditor()
 
 void KosyncScheduleEditor::open(QWidget *parent, kosync::Mode mode,
                                 const kosync::Schedule &schedule,
-                                KosyncScheduleSheet::Features features)
+                                KosyncScheduleSheet::Features features,
+                                KosyncScheduleSheet::Entry entry)
 {
     if (sheet_)
         return;
-    auto *sheet = new KosyncScheduleSheet(parent, mode, schedule, features);
+    auto *sheet = new KosyncScheduleSheet(parent, mode, schedule, features, entry);
     sheet_ = sheet;
     features_ = features;
     sheet->closed = [this] { dismiss(); };

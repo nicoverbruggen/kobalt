@@ -22,7 +22,8 @@ class KosyncScheduleEditor final : public QObject
 public:
     ~KosyncScheduleEditor() override;
     void open(QWidget *parent, kosync::Mode mode, const kosync::Schedule &schedule,
-              KosyncScheduleSheet::Features features);
+              KosyncScheduleSheet::Features features,
+              KosyncScheduleSheet::Entry entry = KosyncScheduleSheet::Entry::Zen);
     void setChoices(kosync::Mode mode, const kosync::Schedule &schedule);
     void setFeatures(KosyncScheduleSheet::Features features);
     void dismiss();

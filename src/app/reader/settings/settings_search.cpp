@@ -145,6 +145,8 @@ void SettingsSearch::addPage(SettingsPage page, const QString &path, QWidget *co
     for (int i = 0; i < layout->count(); ++i) {
         auto *item = layout->itemAt(i);
         auto *widget = item->widget();
+        if (widget && widget->isHidden())
+            continue;
         if (auto *header = dynamic_cast<ui::ListHeader *>(widget)) {
             location = path + QStringLiteral(" › ") + header->leftLabel()->text();
         } else if (auto *modes = dynamic_cast<ModeRow *>(widget)) {

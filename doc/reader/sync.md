@@ -7,13 +7,15 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 ## KOSync accounts
 
 - Open Settings → Sync to sign in with an existing KOSync account.
-  - Sign in, Sync now and Sign out use left-aligned, vertically centered labels, with the same inset as the account rows. Enter your server URL. Until a server is set, the field starts with `https://`.
+  - Enter your server URL, username and password. Until a server is set, the field starts with `https://`.
   - Saving only that prefix leaves the server unset. The server can use HTTP or HTTPS. HTTPS is the default. HTTP sends authentication and progress without encryption; use it only on a trusted network.
   - Include a path prefix if the server is hosted under one. Do not include credentials, a query or a fragment in the URL. Kobalt does not register new accounts. Device name defaults to the detected model followed by “(Kobalt)”.
   - **Server type** defaults to **Auto-detect**. Kobalt shows the detected system below the server address. It recognizes the official KOReader endpoint, Calibre-Web Automated, Calibre-Web NextGen, Grimmory, BookOrbit and CrossPoint Sync. After successful sign-in, an unidentified server is shown as KOSync compatible. For a saved account, Kobalt checks for a missing product label after a successful progress sync or when you open Sync settings while connected. It keeps the saved URL and credentials.
   - Choose **CrossPoint Sync** to use a CrossPoint server that Kobalt could not identify. Choose **Standard KOSync** to sync progress only. Both choices use the exact URL you enter. You can change this setting while signed in with a standard account. A signed-in Calibre-Web account uses its own authentication and hides the picker.
   - A recognized server can use its website URL or its full sync endpoint. If a reverse proxy hides the product page, use the full sync endpoint for a standard KOSync server. Calibre-Web sign-in requires a recognized setup page and HTTPS. Use a Calibre-Web app password if the server offers one.
-  - Edit it to choose a custom name, or clear the field to restore the default. Mac uses its hardware model identifier; unrecognized Kobo models use “Kobo (Kobalt)”. The device ID stays the same when the name changes.
+  - Review what to sync. Reading progress is always included. On CrossPoint Sync, metadata and annotation sync are selected initially. You can turn either off. Other servers show a disabled annotation option.
+  - Start syncing confirms automatic sync and requests the first sync. If you select a manual mode, Finish setup saves your choices without a request. Finish later keeps the account signed in with sync paused, even after a restart. Accounts set up in an earlier version keep their existing choices.
+  - Open Account to change the server or username or to sign out. Open Device and sync options to change document matching, metadata, annotations and the device name. Edit the device name or clear the field to restore the default. Mac uses its hardware model identifier; unrecognized Kobo models use “Kobo (Kobalt)”. The device ID stays the same when the name changes.
   - The Sync page shows the last successful progress sync for this account on this device in local time. This timestamp survives restarts. On a direct USB connection, the timestamp shares the book's save deadline. A queued write can be dropped if the deadline expires. Failed or cancelled attempts do not change it.
 
 - Sign in checks the server URL, username and password before connecting. It identifies the first field that needs attention. After a failed attempt, correct the fields and tap Sign in again. Kobalt keeps the password in memory for this retry. Successful sign-in, sign-out, sleep and leaving Sync clear the password field.
@@ -34,13 +36,13 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 
 ## Automatic and manual sync
 
-The Sync mode row on the Sync page shows the current schedule or manual mode. It opens a sheet with three choices.
+The Sync mode row under Configuration shows the current mode. It opens a sheet with three choices.
 
-- Automatic sync is selected after a successful sign-in. It uses the schedule below.
+- Automatic sync is selected during setup. It uses the schedule below.
 - Fully manual syncs only when you tap the toolbar button or Sync now. Kobalt asks before moving to a different position.
 - Manual with smart sync uses the same buttons. It follows [CrossPoint's Smart sync rule](https://github.com/crosspoint-reader/crosspoint-reader/blob/develop/USER_GUIDE.md). Kobalt jumps to a later server position or uploads a later local position in the same sync. It uploads if the server has no position. Matching positions need no change. If the engine cannot compare the positions, Kobalt asks you to choose.
 
-The Automatic sync settings button appears only when Automatic sync is selected. It opens a separate sheet. Closing it returns to the mode choices. Both manual modes keep the saved schedule.
+The Automatic sync settings row appears only when Automatic sync is selected. Tap the caption or any part of the preview to open the schedule. Closing it returns to Sync. Zen also offers this sheet from the mode picker. Both manual modes keep the saved schedule.
 
 - While you read comes first.
   - It syncs a changed position at the chosen interval: every page (at most every 30 seconds), every minute, every 5, 15 or 30 minutes, every hour, or never. The default is every 15 minutes.
@@ -61,7 +63,7 @@ The Automatic sync settings button appears only when Automatic sync is selected.
   - This count lives in memory only. Opening and waking connect silently as before, whatever the Wi-Fi choice. With Never, the Wi-Fi choice is gray.
 - The time of a successful sync is saved in the background; a failed save is logged and shows no message. Failed attempts remain eligible for retry.
 - Opening keeps the loading screen for up to 0.5 seconds while sync runs. If sync is still pending, Kobalt presents the reader with a cancellable Syncing popover while the same request continues. Cancel sync cancels that attempt.
-- Sync now shows the same popover after connection preparation finishes.
+- On the Sync page, Sync now updates the status at the top and changes to Cancel sync. A position choice or a server fallback still opens a dialog. Outside this page, Sync now shows the progress popover after connection preparation finishes.
 - After a successful sync, any visible Syncing popover changes to Sync complete and confirms that reading progress is up to date.
   - It has no button and closes automatically after 1.5 seconds. On Kobo, this visible confirmation briefly prevents CPU standby so its dismissal timer can finish. Sleeping or closing the reader dismisses it immediately.
   - Background checks and fast opening checks that show no popover stay quiet.
@@ -100,7 +102,7 @@ The Automatic sync settings button appears only when Automatic sync is selected.
 
 - Forward, Jump ahead is the bold action. Backward, Stay here is bold and focused, and Go back is the other action. Unresolvable positions show no graph, an unavailable chapter and the title Resume synced reading?, with Stay here and Use synced position. Missing device names or timestamps are stated as unavailable.
 
-- Stay here keeps your place. The next sync sends your local position if the server still has the same update. A new update from another device is checked again. Jump ahead, Go back and Use synced position open the received CREngine position and save it locally. The choice waits while Settings or another reading tool is open.
+- Stay here keeps your place. The next sync sends your local position if the server still has the same update. A new update from another device is checked again. Jump ahead, Go back and Use synced position open the received CREngine position and save it locally. A choice from Sync now can appear over the Sync page. Other settings pages and reading tools defer the choice.
 
 - An invalid position leaves the book readable and blocks automatic uploads for that position. In Automatic sync mode, Kobalt switches to Fully manual. If it cannot save the setting, it shows an account storage error and keeps the previous setting. Use Sync now to revisit the choice. Exact position compatibility with KOReader depends on both readers producing compatible document structures.
 
@@ -112,18 +114,18 @@ The Automatic sync settings button appears only when Automatic sync is selected.
 - On Android, Kobalt retains the original source filename rather than using its internal cache name. Reimport older file imports to make their original filename available.
 - Progress sync transfers reading positions, percentages, the device name and a device identifier. It does not transfer books, bookmarks or annotations.
 - Kobalt uploads an EPUB position with `/body/DocFragment[N]/body/` at its start, as KOReader writes it, and not with the `/body[1]/DocFragment[N]/body[1]/` that Blaze writes. Both name the same place. CrossPoint finds the chapter only in the first form. With the second form it places the position by paragraph count or percentage, which can be several pages off. Kobalt reads both forms and treats a position with or without `[1]` on a step as the same place, so the same position in another form does not ask before moving. Its own saved positions keep the Blaze form.
-- Send document metadata, below Document matching, is a checkbox that is off by default.
+- Send document metadata is selected during CrossPoint setup. It starts off on other servers.
   - When it is on, each upload also sends the book's file name, title and authors, the same as KOReader's Send document metadata setting. A book without a title sends its file name without the extension as the title, as KOReader does.
   - Other missing values are left out. The official KOReader server ignores these fields; other servers can use them to name the book behind a document hash. The KOSync protocol cannot tell whether a server uses them, so the checkbox is always available.
   - The choice is saved with the account and applies from the next upload. Kobo-managed books hide it with the other KOSync controls. Local reading data remains available after signing out.
 
 ## CrossPoint annotations
 
-Kobalt checks the server's bookmark API for version 2 after authentication. A redirect on the website does not prevent detection. When Kobalt recognizes CrossPoint Sync or you select it manually, it offers to sync annotations. For an existing account, Kobalt offers annotation sync once when it recognizes CrossPoint during a regular progress sync or when you open Settings → Sync. If you cancel, you can still select Sync annotations in Settings → Sync. The checkbox applies to all sideloaded EPUB and KEPUB books that can use KOSync. Kobo-managed titles and other formats keep their own styles.
+Kobalt checks the server's bookmark API for version 2 after authentication. A redirect on the website does not prevent detection. When Kobalt recognizes CrossPoint Sync or you select it manually, it offers to sync annotations. For an existing account, Kobalt offers annotation sync once when it recognizes CrossPoint during a regular progress sync or when you open Settings → Sync. If you cancel, you can still select Sync highlights, notes and bookmarks in Settings → Sync → Device and sync options. The checkbox applies to all sideloaded EPUB and KEPUB books that can use KOSync. Kobo-managed titles and other formats keep their own styles.
 
 The confirmation shows how many underlines will change. If none need conversion, it only explains that some annotation options will be unavailable because CrossPoint Sync doesn't support them. Cancel leaves the annotations alone. Enable sync immediately converts solid and dotted underlines to shaded highlights and keeps their colors. Turning it off restores the controls. It does not undo the conversion.
 
-If you selected **CrossPoint Sync** manually, Kobalt switches to **Standard KOSync** and shows a warning when progress sync succeeds but the annotation request fails. Local annotations remain available. To try again, open Settings → Sync → Server type, choose CrossPoint Sync and enable annotation sync. An offline pause, a cancelled request, a skipped passage or a local save error does not change the server type.
+If you selected **CrossPoint Sync** manually, Kobalt switches to **Standard KOSync** and shows a warning when progress sync succeeds but the annotation request fails. Local annotations remain available. To try again, open Settings → Sync → Account → Server type, choose CrossPoint Sync and enable annotation sync. An offline pause, a cancelled request, a skipped passage or a local save error does not change the server type.
 
 Each book exchanges highlights, notes, bookmark positions and bookmark names with progress. Use the same file and document matching setting on each device. Pin icons stay on the device. Manual mode waits for Sync now. Automatic mode follows the progress schedule. Local edits remain in the book if the network is unavailable. Reopen the book or use Sync now to retry.
 

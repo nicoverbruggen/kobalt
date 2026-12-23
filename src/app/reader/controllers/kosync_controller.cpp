@@ -65,7 +65,7 @@ bool KosyncController::automaticAccount() const
 bool KosyncController::manualAvailable() const
 {
     return client && features::enabled(preferences, features::Kosync) && client->signedIn()
-            && !client->automatic() && !book.usesNativeCloudSync();
+            && !client->setupPending() && !client->automatic() && !book.usesNativeCloudSync();
 }
 
 bool KosyncController::busy() const
@@ -247,8 +247,11 @@ bool KosyncController::detectServer(bool afterSync, std::function<void()> finish
         checkedAfterSync = true;
     return client->detectSavedServer(
             [this](const QString &system) {
-                if (settingsPage && settingsPage->syncReady())
+                if (settingsPage && (settingsPage->syncReady() || client->setupPending())
+                    && settingsPage->server() == client->server()) {
                     settingsPage->setServerSystem(system);
+                    settingsPage->setSendMetadata(client->sendMetadata());
+                }
                 configureAnnotations();
                 pendingOffer = client->needsAnnotationOffer();
                 if (callbacks.settingsVisible() && callbacks.lifecycle().canRefresh())
@@ -263,7 +266,7 @@ void KosyncController::showSettings()
     configureAnnotations();
     settingsPage->setServerType(client->serverType(), client->basicAuth());
     settingsPage->setAccount(client->server(), client->username(), client->signedIn(),
-                             client->mode(), client->serverSystemLabel());
+                             client->mode(), client->serverSystemLabel(), client->setupPending());
     settingsPage->setLastSync(client->lastSync());
     settingsPage->setFilenameMatching(client->filenameMatching());
     settingsPage->setSendMetadata(client->sendMetadata());
@@ -287,6 +290,7 @@ void KosyncController::setStatus(const QString &message)
 {
     lastMessage = message;
     if (settingsPage) {
+        settingsPage->setCancellable(inlineSync);
         settingsPage->setLastSync(client->lastSync());
         settingsPage->setStatus(message, coordinator->busy());
     }
@@ -294,7 +298,8 @@ void KosyncController::setStatus(const QString &message)
     callbacks.updateToolbar();
     if (callbacks.settingsVisible() && callbacks.lifecycle().canRefresh()) {
         callbacks.fitSettings();
-        callbacks.refresh();
+        if (!inlineSync)
+            callbacks.refresh();
     }
 }
 
@@ -356,9 +361,11 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     setStatus(event.message);
                     break;
                 case Coordinator::EventKind::InteractiveReady:
-                    showOpening();
+                    if (!inlineSync)
+                        showOpening();
                     break;
                 case Coordinator::EventKind::Cancelled:
+                    inlineSync = false;
                     openingSync = false;
                     ++choiceEpoch;
                     openingGrace.stop();
@@ -366,10 +373,12 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     hideOpening();
                     break;
                 case Coordinator::EventKind::FinalStarted:
+                    inlineSync = false;
                     openingSync = false;
                     hideOpening();
                     break;
                 case Coordinator::EventKind::Completed: {
+                    inlineSync = false;
                     openingSync = false;
                     const bool fallback = client->fallbackPending() && coordinator->annotations;
                     if (fallback) {
@@ -485,7 +494,8 @@ bool KosyncController::annotationsDirty() const
 void KosyncController::configureAnnotations()
 {
     if (settingsPage)
-        settingsPage->setAnnotations(client->canSyncAnnotations(), client->syncAnnotations());
+        settingsPage->setAnnotations(client->canSyncAnnotations(),
+                                     client->setupAnnotations() || client->syncAnnotations());
     if (!marks)
         return;
     const bool enabled = client->syncAnnotations()
@@ -518,7 +528,8 @@ bool KosyncController::offerReady() const
         || !features::enabled(preferences, features::Kosync))
         return false;
     if (callbacks.settingsVisible())
-        return settingsPage && settingsPage->isVisible() && settingsPage->syncReady()
+        return settingsPage && settingsPage->isVisible()
+                && (settingsPage->syncReady() || settingsPage->reviewingSetup())
                 && !settingsPage->editing();
     return !callbacks.menuVisible() && !callbacks.choiceBlocked() && !book.pendingProgress()
             && !coordinator->pendingProgress() && !session->busy() && !session->hasPendingTurn()
@@ -553,6 +564,17 @@ bool KosyncController::confirmAnnotations(int count, std::function<void()> accep
     dialog->raise();
     dialog->secondaryButton()->setFocus();
     return dialog->isVisible();
+}
+
+void KosyncController::finishSetup(bool annotations)
+{
+    if (!client->finishSetup(annotations))
+        return setStatus(strings::get("kosync.storage_error"));
+    pendingOffer = false;
+    refreshAccount();
+    setStatus({});
+    if (client->automatic())
+        synchronize(true);
 }
 
 void KosyncController::offerAnnotations(int expected)
@@ -598,6 +620,8 @@ void KosyncController::offerAnnotations(int expected)
                                     guard->client->annotationOfferShown();
                                 return;
                             }
+                            if (guard->client->setupPending())
+                                return guard->finishSetup(true);
                             const bool saved = guard->client->setSyncAnnotations(true);
                             guard->configureAnnotations();
                             guard->setStatus(saved ? QString()
@@ -616,7 +640,8 @@ void KosyncController::refreshAccount()
         settingsPage->setDeviceName(client->customDeviceName(), client->defaultDeviceName());
         settingsPage->setServerType(client->serverType(), client->basicAuth());
         settingsPage->setAccount(client->server(), client->username(), client->signedIn(),
-                                 client->mode(), client->serverSystemLabel());
+                                 client->mode(), client->serverSystemLabel(),
+                                 client->setupPending());
         settingsPage->setSchedule(client->schedule());
     } else if (general) {
         auto &schedule = general->kosyncSchedule;
@@ -678,12 +703,20 @@ void KosyncController::attachPage(KosyncPage &panel)
             return setStatus(strings::get("kosync.storage_error"));
         pendingOffer = checkedAfterSync = false;
         configureAnnotations();
+        settingsPage->setSendMetadata(client->sendMetadata());
         settingsPage->setServerType(type, false);
         settingsPage->setServerSystem(client->serverSystemLabel());
         setStatus({});
         detectServer();
     };
     settingsPage->annotationsChanged = [this](bool enabled) {
+        if (client->setupPending()) {
+            if (!client->setSetupAnnotations(enabled)) {
+                configureAnnotations();
+                setStatus(strings::get("kosync.storage_error"));
+            }
+            return;
+        }
         if (enabled)
             return offerAnnotations();
         if (!client->setSyncAnnotations(false))
@@ -716,8 +749,6 @@ void KosyncController::attachPage(KosyncPage &panel)
                         refreshAccount();
                     }
                     setStatus(error.isEmpty() ? strings::get("kosync.signed_in") : error);
-                    if (error.isEmpty())
-                        offerAnnotations();
                 },
                 [this](const QString &system) {
                     if (settingsPage)
@@ -740,6 +771,25 @@ void KosyncController::attachPage(KosyncPage &panel)
             setStatus(strings::get("kosync.storage_error"));
     };
     settingsPage->syncRequested = [this] { synchronize(true); };
+    settingsPage->cancelRequested = [this] {
+        if (!inlineSync)
+            return;
+        cancel();
+        setStatus(strings::get("kosync.skipped"));
+    };
+    settingsPage->revertRequested = [this] {
+        settingsPage->clearPassword();
+        refreshAccount();
+        setStatus({});
+    };
+    settingsPage->startRequested = [this](bool annotations) {
+        if (!client->setupPending() || coordinator->busy())
+            return;
+        if (annotations)
+            offerAnnotations();
+        else
+            finishSetup(false);
+    };
     updateFeatures();
     // The status that arrived before Settings was built.
     settingsPage->setLastSync(client->lastSync());
@@ -793,7 +843,8 @@ void KosyncController::showZenSync(SettingsPanel &settings)
         settings.setZenSync(settingsPage->syncReady(), settingsPage->syncEnabled(),
                             settingsPage->lastSyncText(), settingsPage->modeCaption());
     } else {
-        const bool ready = client->signedIn() && !book.nativeSyncPolicy().enabled;
+        const bool ready =
+                client->signedIn() && !client->setupPending() && !book.nativeSyncPolicy().enabled;
         settings.setZenSync(
                 ready, ready && !coordinator->busy(), KosyncPage::lastSyncText(client->lastSync()),
                 KosyncPage::modeCaption(client->mode(), client->schedule(),
@@ -895,6 +946,8 @@ void KosyncController::syncOnResume()
 
 void KosyncController::synchronize(bool interactive)
 {
+    if (client && client->setupPending())
+        return;
     if (!features::enabled(preferences, features::Kosync)) {
         syncStarted = true;
         return;
@@ -955,8 +1008,11 @@ void KosyncController::synchronize(bool interactive)
     // PocketBook has no opening popover. Its host still needs to know when
     // the bounded network request is keeping the foreground reader awake.
     openingSync = opening;
-    if (!coordinator->start(connection, opening || interactive))
+    inlineSync = interactive && settingsPage && settingsPage->dashboard();
+    if (!coordinator->start(connection, opening || interactive)) {
         openingSync = false;
+        inlineSync = false;
+    }
 }
 
 void KosyncController::hideOpening()
@@ -1073,7 +1129,9 @@ bool KosyncController::choiceReady() const
             && !positionFailed && !promptDeferred && callbacks.lifecycle().active()
             && surface.isVisible() && !session->busy() && !session->hasPendingTurn()
             && !callbacks.suspended() && !book.deviceTransition() && !book.pendingProgress()
-            && !callbacks.menuVisible() && !callbacks.settingsVisible()
+            && ((!callbacks.menuVisible() && !callbacks.settingsVisible())
+                || (settingsPage && settingsPage->dashboard() && !settingsPage->editing()
+                    && !coordinator->automaticCandidate() && !activeDialog))
             && !callbacks.choiceBlocked();
 }
 
@@ -1324,7 +1382,8 @@ bool KosyncController::applyPosition(const QString &position)
                     if (settingsPage) {
                         settingsPage->setServerType(client->serverType(), client->basicAuth());
                         settingsPage->setAccount(client->server(), client->username(), true,
-                                                 client->mode(), client->serverSystemLabel());
+                                                 client->mode(), client->serverSystemLabel(),
+                                                 client->setupPending());
                     }
                 }
                 page->notice = notice;

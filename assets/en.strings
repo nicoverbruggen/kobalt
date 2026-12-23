@@ -86,7 +86,43 @@
 
 /* kosync */
 "kosync.title" = "Sync";
-"kosync.description" = "Sync your reading progress with KOSync. CrossPoint Sync can also sync highlights, notes and bookmarks.";
+"kosync.welcome" = "Sync your reading";
+"kosync.description" = "Pick up where you left off on another device. Sign in with your sync account.";
+"kosync.configuration" = "Configuration";
+"kosync.account_device" = "Account and device";
+"kosync.account" = "Account";
+"kosync.options" = "Device and sync options";
+"kosync.advanced" = "Advanced";
+"kosync.back" = "Back to Sync";
+"kosync.undo_edit" = "Cancel changes";
+"kosync.connected" = "You're signed in";
+"kosync.progress" = "Reading progress";
+"kosync.included" = "Always included";
+"kosync.start" = "Start syncing";
+"kosync.finish" = "Finish setup";
+"kosync.later" = "Finish later";
+"kosync.unfinished" = "Finish setting up sync";
+"kosync.paused" = "Nothing will sync until you confirm.";
+"kosync.first_auto" = "Your first sync starts when you confirm. You can change the schedule later.";
+"kosync.first_manual" = "Kobalt will only sync when you tap Sync now.";
+"kosync.success" = "Last sync successful";
+"kosync.ready" = "Ready to sync";
+"kosync.attention" = "Sync needs attention";
+"kosync.running" = "Syncing…";
+"kosync.choose" = "Choose a position";
+"kosync.compare_again" = "Tap Sync now to compare positions.";
+"kosync.automatic_short" = "Automatic";
+"kosync.no_times" = "No automatic sync times selected";
+"kosync.open_short" = "Open";
+"kosync.close_short" = "Close";
+"kosync.sleep_short" = "Sleep / wake";
+"kosync.read_short" = "Reading";
+"kosync.page_short" = "Each page";
+/* Arguments: %1 is the number of minutes. */
+"kosync.minutes_short" = "%1 min";
+/* Arguments: %1 is a sync moment. */
+"kosync.off_short" = "%1 off";
+"crosspoint.unsupported" = "Only available with a CrossPoint Sync server.";
 "kosync.not_set" = "Tap to enter";
 "kosync.server" = "Server URL";
 "kosync.server_type" = "Server type";
@@ -168,10 +204,10 @@
 "kosync.syncing" = "Syncing progress…";
 "crosspoint.system" = "CrossPoint Sync";
 "crosspoint.fallback_title" = "Switched to standard KOSync";
-"crosspoint.fallback" = "Kobalt couldn't sync annotations. Only reading progress will sync now. To try again, choose CrossPoint Sync in Settings > Sync > Server type.";
+"crosspoint.fallback" = "Kobalt couldn't sync annotations. Only reading progress will sync now. To try again, choose CrossPoint Sync in Settings > Sync > Account > Server type.";
 "crosspoint.title" = "Sync annotations?";
-"crosspoint.include" = "Sync annotations";
-"crosspoint.description" = "Sync highlights, notes and bookmarks with reading progress in all eligible EPUB and KEPUB books.";
+"crosspoint.include" = "Sync highlights, notes and bookmarks";
+"crosspoint.description" = "Edits and deletions sync both ways.";
 "crosspoint.no_conversion" = "Your highlights, notes and bookmarks will sync both ways, including deletions. You won't be able to underline text while annotation sync is on.";
 "crosspoint.confirm" = "Your highlights, notes and bookmarks will sync both ways, including deletions. Kobalt will convert %1 underlined passages to shaded highlights in the same colors. Turning sync off won't undo this change.";
 "crosspoint.enable" = "Enable sync";
@@ -2239,7 +2275,7 @@
 "kosync.same_chapter" = "Same chapter";
 "kosync.today_at" = "Today at %1";
 "kosync.send_metadata" = "Send document metadata";
-"kosync.send_metadata_description" = "Adds the file name, title and authors to each sync. Only some servers use them.";
+"kosync.send_metadata_description" = "Send the file name, title and authors to the server.";
 "kosync.yesterday_at" = "Yesterday at %1";
 
 /* widget keyboard */

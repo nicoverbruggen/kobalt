@@ -944,6 +944,39 @@ void detectServerAndAuthenticate()
     require(!generic.detectSavedServer({}) && !generic.canSyncAnnotations()
                     && network.probes.size() + network.bookmarkProbes.size() == probes,
             "neither override sends discovery requests");
+    const auto pendingPath = dir.filePath("new-account");
+    kosync::Client pending(pendingPath, nullptr, &network);
+    network.bookmarkPage.replace("\"sync_version\":1", "\"sync_version\":2");
+    pending.login(
+            "https://books.example", "reader", "fixture",
+            [&](const QString &result) { redirectError = result; }, [](const QString &) {},
+            kosync::ServerType::Automatic, kosync::Client::Login::ReviewSettings);
+    wait(pending);
+    require(redirectError.isEmpty() && pending.setupPending() && pending.sendMetadata()
+                    && pending.canSyncAnnotations() && !pending.automatic()
+                    && !pending.syncAnnotations() && !pending.needsAnnotationOffer(),
+            "CrossPoint setup waits for explicit confirmation");
+    require(pending.setSetupAnnotations(false), "Save a draft opt-out");
+    kosync::Client resumed(pendingPath);
+    require(resumed.setupPending() && !resumed.automatic() && !resumed.setupAnnotations()
+                    && resumed.mode() == kosync::Mode::Automatic,
+            "an unfinished account stays paused after restart");
+    require(resumed.setSendMetadata(false) && resumed.setSetupAnnotations(true)
+                    && !kosync::Client(pendingPath).syncAnnotations() && resumed.finishSetup(true),
+            "confirm with metadata off");
+    kosync::Client confirmed(pendingPath, nullptr, &network);
+    require(!confirmed.setupPending() && confirmed.automatic() && confirmed.syncAnnotations()
+                    && !confirmed.sendMetadata(),
+            "only confirmed choices become active");
+    require(confirmed.logout(), "Sign out before reconnecting the same account");
+    confirmed.login(
+            "https://books.example", "reader", "fixture",
+            [&](const QString &result) { redirectError = result; }, [](const QString &) {},
+            kosync::ServerType::Automatic, kosync::Client::Login::ReviewSettings);
+    wait(confirmed);
+    require(redirectError.isEmpty() && confirmed.setupPending() && !confirmed.sendMetadata()
+                    && confirmed.setupAnnotations() && !confirmed.syncAnnotations(),
+            "Signing into the same account keeps the metadata opt-out and waits for consent");
     network.calls = 0;
     network.pages.insert("/kosync", qMakePair(200, QByteArray("<code>cwasync.koplugin</code>")));
     kosync::Client client(dir.filePath("cleartext"), nullptr, &network);

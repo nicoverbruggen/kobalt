@@ -173,7 +173,7 @@ bool SyncCoordinator::login(const QString &server, const QString &username, cons
                     if (done)
                         done(error);
                 },
-                std::move(discoveryFinished), type);
+                std::move(discoveryFinished), type, Client::Login::ReviewSettings);
         if (guard && epoch == epoch_ && client_.busy())
             notify(EventKind::Status, strings::get("kosync.signing_in"));
     });
@@ -529,31 +529,30 @@ void SyncCoordinator::finishWithAnnotations(ProgressResult progress)
     if (finalPhase_ == FinalPhase::Idle)
         deadline_.start(60000);
     annotationRun_ = new QObject(this);
-    annotations(annotationRun_,
-                [guard = QPointer<SyncCoordinator>(this), epoch = epoch_,
-                 progress](const QString &error, AnnotationResult result) {
-                    if (!guard || epoch != guard->epoch_)
-                        return;
-                    // A pause can run annotations offline. Only switch protocols
-                    // after this exchange confirmed that progress sync works.
-                    if (progress == ProgressResult::Synced
-                        && result == AnnotationResult::RequestFailed)
-                        guard->client_.annotationRequestFailed();
-                    // The reader can resolve the choice during an Android retry.
-                    // Neither a resolved choice nor deferred progress confirms an upload.
-                    if (progress == ProgressResult::Deferred
-                        || (progress == ProgressResult::PendingChoice && !guard->pendingProgress()))
-                        return guard->complete(error);
-                    if (progress == ProgressResult::PendingChoice) {
-                        auto message = strings::get("kosync.pending");
-                        if (!error.isEmpty())
-                            message += " " + error;
-                        return guard->complete(message);
-                    }
+    annotations(
+            annotationRun_,
+            [guard = QPointer<SyncCoordinator>(this), epoch = epoch_,
+             progress](const QString &error, AnnotationResult result) {
+                if (!guard || epoch != guard->epoch_)
+                    return;
+                // A pause can run annotations offline. Only switch protocols
+                // after this exchange confirmed that progress sync works.
+                if (progress == ProgressResult::Synced && result == AnnotationResult::RequestFailed)
+                    guard->client_.annotationRequestFailed();
+                // The reader can resolve the choice during an Android retry.
+                // Neither a resolved choice nor deferred progress confirms an upload.
+                if (progress == ProgressResult::Deferred
+                    || (progress == ProgressResult::PendingChoice && !guard->pendingProgress()))
+                    return guard->complete(error);
+                if (progress == ProgressResult::PendingChoice) {
+                    auto message = strings::get("kosync.pending");
+                    if (!error.isEmpty())
+                        message += " " + error;
+                    return guard->complete(message);
+                }
 
-                    guard->complete(error.isEmpty()
-                                            ? strings::get("crosspoint.success")
-                                            : strings::get("crosspoint.partial").arg(error));
-                });
+                guard->complete(error.isEmpty() ? strings::get("crosspoint.success")
+                                                : strings::get("crosspoint.partial").arg(error));
+            });
 }
 } // namespace kobalt::kosync

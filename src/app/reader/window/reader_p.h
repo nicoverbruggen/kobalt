@@ -373,6 +373,7 @@ struct ReaderBookState
     // Record the local opening after the first page paints. Native status is
     // attempted once during preparePresentation, before this window takes input.
     bool recordedOpening = false;
+    bool homeSyncDue = false;
     // Stages of the opening for "reader-shown".
     QJsonObject openingStages;
     QElapsedTimer openingStarted, building, showing;
@@ -415,6 +416,20 @@ public:
     void preparePresentation(std::function<void(bool)> finished) override;
     void checkpoint() override;
     void checkpointForBackground(std::function<void(bool)> done) override;
+
+    void syncOnResume() override
+    {
+        homePositionPending = false;
+        // Activation and a forwarded launch can each check the firmware
+        // position. Only the first check after Home starts an opening sync.
+        if (!homeSyncDue) {
+            progressSync->resume();
+            return;
+        }
+        homeSyncDue = false;
+        progressSync->syncOnResume();
+    }
+
     void resumeHostProgress(const ReadingProgress &, std::function<bool()> current,
                             std::function<void(bool)> done) override;
     const char *prepareForStandby() override;
@@ -441,6 +456,8 @@ public:
     bool asleep() const override { return lifecycleHidden; }
 
     bool pendingNetworkSync() const override { return progressSync->finalPending(); }
+
+    bool pendingOpeningSync() const override { return progressSync->openingPending(); }
 
     void prepareWake() override;
     void cancelWake() override;

@@ -18,7 +18,9 @@ With Show Kobalt Library off, choose Back from a book opened by PocketBook. Repe
 
 On InkPad Color 3 firmware 6.10.2854, tapping a cover can advance `books_settings.opentime` before the reader regains focus. That change alone should keep the book open. Check the next save against the row linked by `files.book_id`. The firmware can assign a new ID when it scans a test book.
 
-Home must skip the finish prompt. Check both Home actions with close sync on and off. Only the enabled setting should start a KOSync exchange on an existing connection.
+Home must skip the finish prompt. Check both Home actions with close sync on and off. On an existing connection, delay the upload reply. Let the reader go idle before tapping Back. Home should appear at the reply or the two-second deadline without another tap. Physical Home should show the shelf immediately. Check the server position and verify on hardware that the device can enter idle sleep afterward. Repeat offline and with close sync off. Both should skip the request.
+
+Change the server position while on Home and return to the same book. Check the opening sync setting independently of sleep and wake. Return twice during an upload and try a return after PBReader changed the passage. Check both a cover tap and task switcher activation. Only one opening check should run after the local position is settled. On hardware, delay the opening reply beyond two seconds and check that the choice appears without another tap.
 
 Change the passage in PBReader, including a backward move. Check the displayed text without a new opening event, then publish another Home checkpoint. Repeat with an invalid passage, a replaced file and a different profile. Each needs a fresh opening. Check that the old session cannot overwrite an external edit.
 

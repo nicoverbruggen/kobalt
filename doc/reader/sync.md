@@ -69,7 +69,9 @@ The Automatic sync settings button appears only when Automatic sync is selected.
   - Cancellation stops scheduled retries. Periodic reading checks and final close/sleep reads keep one attempt. Uploads, HTTP failures and TLS failures are not retried automatically. Sign-in reads use the same bounded retry behavior.
 - KOSync fetches the server position before sending a changed local position. A failed request leaves the local position saved and retries on a later check.
 - Closing or sleeping saves the local position first and allows up to two seconds for a final sync.
-  - On PocketBook, the Back button in the toolbar and the physical Home button also use the **When you close the book** setting. Kobalt starts the sync after saving locally. Home does not wait for the network. The book stays open.
+  - On PocketBook, toolbar Back and physical Home use **When you close the book** and keep the book open. Back waits for the final sync before showing Home. Physical Home shows Home immediately. Both actions use an existing connection and keep the CPU awake for the remaining sync time.
+  - Returning to the same book checks PocketBook's saved position first, then uses **When you open a book**. Kobalt asks the firmware to stay awake during the opening sync. An upload still in progress finishes or times out before the opening check starts.
+  - If a position choice is pending, Kobalt shows that choice first. It can show an older position if you kept reading on another device. Resolve the choice before checking for a newer position.
   - An in-flight upload finishes before the final attempt starts, within the same deadline. Unresolved remote conflicts are never overwritten during a final attempt. On Kobo, the sleep view can appear immediately while this bounded attempt briefly prevents CPU suspension.
   - If no connection is available, the saved position is retried when the book reopens or wakes. Closed books do not upload in the background.
 - Sync now also works with automatic sync disabled.

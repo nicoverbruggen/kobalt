@@ -190,7 +190,7 @@ private:
     void releaseUsbWrites(std::function<void()> finished);
     void finishUsbSave(std::function<void()> finished);
     void releaseForUsb(std::function<void()> finished);
-    void publishBackgroundCheckpoint();
+    void publishBackgroundCheckpoint(std::function<void(bool)> back = {});
     void publishProgress(bool final);
     void postReport(QJsonObject state);
     bool localStorageSavePending() const;
@@ -248,6 +248,7 @@ private:
     CloseOwner closeOwner = CloseOwner::None;
     ExitAttempt attempt;
     quint64 closeRequest = 0, finishRequest = 0;
+    std::function<void(bool)> pendingBack;
 };
 } // namespace reader
 } // namespace kobalt

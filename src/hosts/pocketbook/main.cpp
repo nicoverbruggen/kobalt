@@ -115,6 +115,17 @@ public:
                                   setLibraryVisible(on, std::move(done));
                               };
                       host.lifecycle.exitCancelled = [this] {
+                          // Keep Reading after a failed switch returns to the original
+                          // book. Do not retry a rejected reload of that same book.
+                          if (!closing && controller.reading()) {
+                              auto *reader = controller.window();
+                              if (nextHomeBook != opened
+                                  && (reader->homePositionPending || !nextHomeBook.isEmpty())) {
+                                  resumeBook();
+                                  return;
+                              }
+                              reader->homePositionPending = false;
+                          }
                           delete replacementSplash.data();
                           nextHomeBook.clear();
                           homeReturn.activate();
@@ -178,7 +189,6 @@ public:
                         if (auto *handle = windowHandle())
                             handle->setProperty(kobalt::pocketbook::handoff::requested, {});
                     }
-                    updateSleepMode();
                     if (auto *reader = controller.window()) {
                         if (state == Qt::ApplicationHidden) {
                             if (get_keylock() > 0 && !reader->asleep())
@@ -196,6 +206,7 @@ public:
                             reader->wakeReader();
                         }
                     }
+                    updateSleepMode();
                     if (state == Qt::ApplicationActive) {
                         // The task switcher can foreground Kobalt without a launcher request.
                         if (!closing && controller.reading() && !nextHomeBook.isEmpty())
@@ -329,6 +340,7 @@ public:
                     else
                         opened.clear();
                     homeProgress.reset();
+                    backPending = false;
                     if (closing) {
                         close();
                         return;
@@ -499,10 +511,19 @@ public:
         delete replacementSplash.data();
         nextHomeBook.clear();
         homeReturn.activate();
-        backgrounded = false;
         const auto request = ++launch;
+        // A forwarded launch can arrive before InkView activates the task.
+        // Start the resume check once, when its opening sync can run.
+        backgrounded = qApp->applicationState() != Qt::ApplicationActive;
+        if (backgrounded)
+            return;
         if (!homeProgress)
             return;
+        controller.window()->homePositionPending = true;
+        // The tap went to the launcher. Give the firmware read the same
+        // idle grace as an interaction inside Kobalt.
+        interactionTimer.start();
+        updateSleepMode();
         // Check behind all earlier Home writes. A later launch, Home, or
         // retirement invalidates this decision even for the same path.
         ++pendingWrites;
@@ -549,6 +570,7 @@ public:
     void finishResume()
     {
         diagnostic("pocketbook-resumed");
+        controller.window()->syncOnResume();
         platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
     }
 
@@ -799,12 +821,16 @@ private:
             return;
         const auto request = ++launch;
         auto *reader = controller.window();
+        backPending = true;
         reader->setEnabled(false);
         reader->checkpointForBackground([this, reader, request](bool saved) {
-            if (controller.reading() && controller.window() == reader)
+            if (controller.reading() && controller.window() == reader) {
+                backPending = false;
                 reader->setEnabled(true);
+            }
             if (closing || request != launch || !saved)
                 return;
+            reader->homePositionPending = true;
             homeReturn.request(true);
             finishHomeReturn();
         });
@@ -930,26 +956,42 @@ private:
         // so the worker can hand one search or pagination batch to the next.
         const bool busy = store.scanning() || !engineActivity().quiescent()
                 || engineWorkQuietMilliseconds() < interactionTimer.interval();
-        if (std::exchange(workActive, busy) == busy)
+        const bool changed = std::exchange(workActive, busy) != busy;
+        if (!changed && syncHold == syncNeedsCpu())
             return;
         const auto state = qApp->applicationState();
-        if (!busy && !closing && state != Qt::ApplicationHidden
+        if (changed && !busy && !closing && state != Qt::ApplicationHidden
             && state != Qt::ApplicationSuspended)
             interactionTimer.start();
         updateSleepMode();
     }
 
+    bool syncNeedsCpu() const
+    {
+        if (closing || !controller.reading())
+            return false;
+        const auto *reader = controller.window();
+        // Back must reach its callback even if Qt delivers the timeout late.
+        // Hidden readers release the CPU at the elapsed deadline instead.
+        return !reader->asleep()
+                && (reader->pendingNetworkSync()
+                    || (qApp->applicationState() == Qt::ApplicationActive
+                        && (backPending || reader->pendingOpeningSync())));
+    }
+
     void updateSleepMode()
     {
+        syncHold = syncNeedsCpu();
         // A chapter frame can stay queued in Qt after input has settled.
         const auto state = qApp->applicationState();
         const bool pendingFrame = windowHandle()
                 && windowHandle()->property(kobalt::pocketbook::handoff::requested).isValid();
         const bool holdMenu = menuTrialActive && menuTrial % 2 == 0;
-        const bool keepAwake = !homeReturn.parked()
-                && (openingBook || workActive || pendingFrame || holdMenu
-                    || interactionTimer.isActive())
-                && state != Qt::ApplicationHidden && state != Qt::ApplicationSuspended;
+        const bool keepAwake = syncHold
+                || (!homeReturn.parked()
+                    && (openingBook || workActive || pendingFrame || holdMenu
+                        || interactionTimer.isActive())
+                    && state != Qt::ApplicationHidden && state != Qt::ApplicationSuspended);
         if (keepAwake && !restoreSleep && GetSleepmode() == 1) {
             iv_sleepmode(0);
             restoreSleep = true;
@@ -1076,7 +1118,7 @@ private:
     bool external;
     HomeReturn homeReturn;
     quint64 launch = 0;
-    bool backgrounded = false;
+    bool backgrounded = false, syncHold = false, backPending = false;
     bool holdingFrame = false;
     QPointer<QWidget> replacementSplash;
     QString nextHomeBook;

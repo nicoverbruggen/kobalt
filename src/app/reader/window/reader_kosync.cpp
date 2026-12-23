@@ -13,7 +13,7 @@ void Reader::buildKosync()
         return KosyncController::Lifecycle{ lifecycleHidden, closing(), savingExit(),
                                             exitPending() };
     };
-    callbacks.suspended = services.lifecycle.suspended;
+    callbacks.suspended = [this] { return homePositionPending || services.lifecycle.suspended(); };
     callbacks.ereaderPreview = [this] {
         return services.display.devicePreview && services.display.devicePreview()
                 && !services.display.phoneLayout;

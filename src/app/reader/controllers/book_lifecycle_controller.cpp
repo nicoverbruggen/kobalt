@@ -106,10 +106,14 @@ bool BookLifecycleController::checkpoint()
 void BookLifecycleController::checkpointForBackground(std::function<void(bool)> done)
 {
     if (host.lifecycle.suspended()) {
-        // Physical Home has already withdrawn input. Freeze the clock and
-        // finish the same durable checkpoint as other background events.
+        window.homePositionPending = true;
+        // Back has already published this page and disabled input. Physical
+        // Home takes over its sync without restarting the two-second budget.
+        auto back = std::exchange(pendingBack, {});
         const bool saved = checkpoint();
-        if (saved)
+        if (back)
+            back(false);
+        else if (saved)
             publishBackgroundCheckpoint();
         done(saved);
         return;
@@ -128,22 +132,33 @@ void BookLifecycleController::checkpointForBackground(std::function<void(bool)> 
                     done(false);
                     return;
                 }
-                if (saved)
-                    publishBackgroundCheckpoint();
-                else
-                    callbacks.showCheckpointError();
-                done(saved);
+                if (saved) {
+                    publishBackgroundCheckpoint(std::move(done));
+                    return;
+                }
+                callbacks.showCheckpointError();
+                done(false);
             });
 }
 
-void BookLifecycleController::publishBackgroundCheckpoint()
+void BookLifecycleController::publishBackgroundCheckpoint(std::function<void(bool)> back)
 {
     publishProgress(false);
-    // Home ends a reading interval. Use the close schedule and deadline
-    // without waiting for the network or consuming the window's close.
-    progressSync.flushForClose([guard = QPointer<BookLifecycleController>(this)] {
-        if (guard)
-            guard->progressSync.queueSyncTime();
+    pendingBack = std::move(back);
+    progressSync.flushForClose([guard = QPointer<BookLifecycleController>(this),
+                                request = closeRequest] {
+        if (!guard)
+            return;
+        guard->progressSync.queueSyncTime();
+        if (auto done = std::exchange(guard->pendingBack, {})) {
+            done(request == guard->closeRequest && !guard->closing() && !guard->exitPending()
+                 && !guard->window.asleep() && !guard->host.lifecycle.suspended());
+        }
+        // A quick return or a launch that superseded Back can finish its
+        // firmware check before the upload reply.
+        if (guard && !guard->window.homePositionPending && !guard->progressSync.started()
+            && !guard->host.lifecycle.suspended())
+            guard->progressSync.syncOnResume();
     });
 }
 
@@ -550,6 +565,8 @@ void BookLifecycleController::cancelExit(Cancellation reason)
 {
     if (closing())
         return;
+    if (auto back = std::exchange(pendingBack, {}))
+        back(false);
     // Invalidate every continuation before dismissing a dialog can send events.
     ++closeRequest;
     const bool pending = exitPending();

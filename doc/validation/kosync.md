@@ -28,7 +28,7 @@ These checks cover KOSync accounts, automatic and manual sync, sync moments and 
 | `lifecycle.kosyncWifiRelease` | Which syncs release their Wi-Fi request when they end |
 | `lifecycle.kosyncMoments` | Each sync moment switched off |
 | `lifecycle.kosyncNetwork` | The wait for a connection before HTTP |
-| `lifecycle.kosyncOpening`, `lifecycle.kosyncFinal` | Opening, close, sleep and both PocketBook Home actions against a stalled server. Home keeps the reader open and skips the exchange when close sync is off. |
+| `lifecycle.kosyncOpening`, `lifecycle.kosyncFinal`, `lifecycle.kosyncHome` | Opening, close, sleep, PocketBook Home and same-book resume with stalled and controlled replies. Check background execution on [PocketBook hardware](pocketbook.md). |
 | `lifecycle.kosyncSleepSavesSyncTime` | Sleep saves the sync time, also when the sleep sync ends after the reader sleeps |
 | `lifecycle.kosyncMissingProgress` | First uploads after absent progress, with no upload on route, authentication or server errors |
 | `lifecycle.kosyncFailure` | Failed progress reads and uploads retain the specific error, fit its guidance and keep local progress |

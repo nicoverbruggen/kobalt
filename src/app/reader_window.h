@@ -88,10 +88,14 @@ public:
     virtual void preparePresentation(std::function<void(bool)> finished) { finished(true); }
 
     virtual void checkpoint() = 0;
-    // A Home action leaves this reader alive. Completion means the local
-    // save succeeded and any firmware publication has been queued.
+    // Back waits for the final sync after saving. Physical Home has already
+    // hidden the reader, so its callback reports the local save immediately.
     std::function<void()> returnHome;
     virtual void checkpointForBackground(std::function<void(bool)> done) = 0;
+    // The host can foreground the reader before the firmware check completes.
+    bool homePositionPending = false;
+    // The host has checked the live book and applied any external position.
+    virtual void syncOnResume() = 0;
 
     // A host can resume an external edit in the live session. Discard a
     // superseded request without acknowledging its database snapshot.
@@ -168,6 +172,8 @@ public:
 
     // A bounded final upload can briefly keep the CPU awake after the sleep view appears.
     virtual bool pendingNetworkSync() const { return false; }
+
+    virtual bool pendingOpeningSync() const { return false; }
 
     virtual void prepareWake() = 0;
     virtual void cancelWake() = 0;

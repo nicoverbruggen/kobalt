@@ -151,14 +151,15 @@ void ReaderLifecycleTests::kosyncFinal()
     elapsed.start();
     QPointer<ReaderWindow> window = host.window();
     const bool home = transition.contains("home");
+    bool saved = false;
     if (home) {
         hidden = transition == "physical-home";
-        bool saved = false;
         window->checkpointForBackground([&](bool ok) { saved = ok; });
-        QTRY_VERIFY(saved);
-        QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(),
-                 position);
+        if (transition != "toolbar-home")
+            QTRY_VERIFY(saved);
         if (transition == "home-disabled") {
+            QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(),
+                     position);
             QVERIFY(!window->pendingNetworkSync());
             QCOMPARE(attempts.count(), openingAttempts);
             return;
@@ -171,6 +172,8 @@ void ReaderLifecycleTests::kosyncFinal()
         QTRY_VERIFY(window && window->pendingNetworkSync());
     if (!live && !inFlight)
         QTRY_VERIFY_WITH_TIMEOUT(attempts.count() > openingAttempts, 1500);
+    if (transition == "toolbar-home")
+        QVERIFY(!saved);
     QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(), position);
     if (transition == "blocked") {
         // CPU suspension must not depend on a timer firing on the GUI thread.
@@ -195,6 +198,7 @@ void ReaderLifecycleTests::kosyncFinal()
         if (transition == "close")
             QTRY_VERIFY(host.idle());
         else if (home) {
+            QVERIFY(saved);
             hidden = false;
             QVERIFY(window && window == host.window() && !window->asleep());
             QCOMPARE(opened.count(), 1);
@@ -231,6 +235,172 @@ void ReaderLifecycleTests::kosyncFinal()
         QCOMPARE(remote.position, position);
     }
     QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(), position);
+}
+
+void ReaderLifecycleTests::kosyncHome_data()
+{
+    QTest::addColumn<QString>("action");
+    for (const auto *action : { "back", "physical", "forwarded", "late-forward", "quick-return",
+                                "double-home", "supersede-back", "interrupt-back", "open-disabled",
+                                "close-disabled", "offline", "manual" })
+        QTest::newRow(action) << QString::fromLatin1(action);
+}
+
+// Hold both replies to check the Home handoff, the uploaded page and the next opening read.
+void ReaderLifecycleTests::kosyncHome()
+{
+    QFETCH(QString, action);
+    const bool automatic = action != "manual";
+    const bool onOpen = automatic && action != "open-disabled";
+    const bool onClose = automatic && action != "close-disabled" && action != "offline";
+    const bool twice = action == "double-home";
+    const bool superseded = action == "supersede-back";
+    const bool quick = action == "quick-return" || twice || superseded;
+    bool hidden = false;
+    int back = 0;
+    const auto paths = testPaths();
+    QVERIFY(storage::writeJson(paths.syncAccount(),
+                               { { "schema", 1 },
+                                 { "server", "https://fixture.invalid" },
+                                 { "username", "reader" },
+                                 { "key", QString(32, 'a') },
+                                 { "device_id", "local" },
+                                 { "automatic", automatic },
+                                 { "sync_on_open", onOpen },
+                                 { "sync_on_close", action != "close-disabled" },
+                                 { "sync_on_sleep_wake", !onOpen } }));
+    auto http = std::make_shared<KosyncHttpState>();
+    auto network = std::make_shared<SyncNetworkState>();
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    host.configureServices = [http, network, &hidden](ReaderHostServices &services) {
+        services.hardware.brand = ReaderBrand::PocketBook;
+        services.lifecycle.suspended = [&hidden] { return hidden; };
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        services.integrations.syncNetwork = [network] {
+            return std::make_unique<TestSyncNetwork>(network);
+        };
+    };
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(textBook, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    auto *reader = host.window();
+    Canvas canvas(reader, nativeSize);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    const auto connectWifi = [&] {
+        QTRY_VERIFY(network->completed);
+        QVERIFY(!network->interactive);
+        network->connected = true;
+        std::exchange(network->completed, {})(true);
+    };
+    if (onOpen) {
+        connectWifi();
+        QTRY_COMPARE(network->releases, 1);
+    }
+    const auto first = host.session()->state().value("position").toString();
+    QVERIFY(host.session()->go(1));
+    QTRY_VERIFY(!host.session()->busy());
+    const auto local = host.session()->state().value("position").toString();
+    QVERIFY(!local.isEmpty() && first != local);
+    const int uploads = http->uploads;
+    const int connections = network->requests;
+    const int requests = http->requests;
+    network->connected = action != "offline";
+    http->hold = true;
+    const auto physicalHome = [&] {
+        hidden = true;
+        bool saved = false;
+        reader->checkpointForBackground([&](bool ok) { saved = ok; });
+        QVERIFY(saved);
+    };
+    const bool late = action == "late-forward";
+    if (action == "physical" || action == "forwarded" || late || (quick && !superseded)) {
+        physicalHome();
+    } else {
+        reader->checkpointForBackground([&](bool ok) {
+            back = ok ? 1 : -1;
+            if (ok && !superseded)
+                reader->homePositionPending = true;
+        });
+        QTRY_VERIFY(back || reader->pendingNetworkSync());
+        QCOMPARE(back, onClose ? 0 : 1);
+        if (action == "interrupt-back") {
+            physicalHome();
+            QCOMPARE(back, -1);
+        }
+    }
+    if (onClose) {
+        QVERIFY(reader->pendingNetworkSync());
+        QCOMPARE(http->requests, requests + 1);
+        QVERIFY(!http->held.isEmpty() && http->held.last());
+        http->held.takeLast()->finish();
+        QTRY_COMPARE(http->uploads, uploads + 1);
+        QCOMPARE(http->lastUpload.value("progress").toString(), kosync::uploadPosition(local));
+        if (!hidden)
+            QCOMPARE(back, 0);
+        if (quick) {
+            hidden = false;
+            reader->syncOnResume();
+            QCOMPARE(network->requests, connections);
+            if (twice) {
+                // Return again with the second firmware position still unknown.
+                physicalHome();
+                hidden = false;
+                http->hold = false;
+            }
+        }
+        QVERIFY(!http->held.isEmpty() && http->held.last());
+        http->held.takeLast()->finish();
+        QTRY_VERIFY(!reader->pendingNetworkSync());
+        if (twice) {
+            QCOMPARE(network->requests, connections);
+            QVERIFY(host.session()->go(1));
+            QTRY_VERIFY(!host.session()->busy());
+            QCOMPARE(network->requests, connections);
+        }
+        if (!hidden && (!quick || superseded))
+            QCOMPARE(back, 1);
+    } else {
+        QVERIFY(http->held.isEmpty());
+    }
+    http->hold = false;
+    http->readBody = QJsonDocument(QJsonObject{ { "progress", late ? local : first },
+                                                { "percentage", 0.1 },
+                                                { "device", "Other" },
+                                                { "device_id", "remote" },
+                                                { "timestamp", 2 } })
+                             .toJson(QJsonDocument::Compact);
+    hidden = false;
+    if (!quick || twice)
+        reader->syncOnResume();
+    if (onOpen) {
+        QTRY_VERIFY(reader->pendingOpeningSync());
+        http->hold = action == "forwarded";
+        connectWifi();
+        if (http->hold) {
+            // The launcher forwards the same book after task activation.
+            reader->homePositionPending = true;
+            QTRY_VERIFY(!http->held.isEmpty() && http->held.last());
+            http->held.takeLast()->finish();
+            QVERIFY(!reader->findChild<QWidget *>("kosyncChoice"));
+            reader->syncOnResume();
+        }
+        if (late) {
+            // The launcher forwards the same book after the opening reply.
+            QTRY_VERIFY(!reader->pendingOpeningSync());
+            QVERIFY(!reader->findChild<QWidget *>("kosyncChoice"));
+            reader->homePositionPending = true;
+            reader->syncOnResume();
+        } else {
+            QTRY_VERIFY(reader->findChild<QWidget *>("kosyncChoice"));
+        }
+    }
+    QVERIFY(!reader->pendingOpeningSync());
+    QCOMPARE(network->requests, connections + int(onOpen));
+    QCOMPARE(http->uploads, uploads + int(onClose) + int(twice));
+    QCOMPARE(opened.count(), 1);
+    QCOMPARE(host.window(), reader);
 }
 
 void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave_data()

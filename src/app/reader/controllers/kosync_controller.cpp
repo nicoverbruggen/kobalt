@@ -358,15 +358,18 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     showOpening();
                     break;
                 case Coordinator::EventKind::Cancelled:
+                    openingSync = false;
                     ++choiceEpoch;
                     openingGrace.stop();
                     presentationReady = {};
                     hideOpening();
                     break;
                 case Coordinator::EventKind::FinalStarted:
+                    openingSync = false;
                     hideOpening();
                     break;
                 case Coordinator::EventKind::Completed: {
+                    openingSync = false;
                     const QPointer<KosyncController> guard(this);
                     finish(event.message, event.finalUpload);
                     if (guard && event.interactiveConnectionFailed && !callbacks.settingsVisible()
@@ -843,6 +846,25 @@ void KosyncController::finishPresentation()
         finished(callbacks.lifecycle().active());
 }
 
+void KosyncController::syncOnResume()
+{
+    // A forwarded launch can check the same book after activation started
+    // the opening read. Release its waiting reply without a second request.
+    if (openingSync) {
+        resume();
+        return;
+    }
+    if (!automaticAccount() || book.usesNativeCloudSync() || !client->schedule().onOpen)
+        return;
+    // Keep an unresolved choice and the last observed server position. A
+    // busy reader retries the opening check on its next refresh.
+    if (coordinator->pendingProgress())
+        syncStarted = true;
+    else
+        restart();
+    synchronize();
+}
+
 void KosyncController::synchronize(bool interactive)
 {
     if (!features::enabled(preferences, features::Kosync)) {
@@ -902,7 +924,11 @@ void KosyncController::synchronize(bool interactive)
                     && coordinator->backgroundFailures() < kosync::backgroundConnectionLimit
             ? Connection::Background
             : Connection::Unavailable;
-    coordinator->start(connection, opening || interactive);
+    // PocketBook has no opening popover. Its host still needs to know when
+    // the bounded network request is keeping the foreground reader awake.
+    openingSync = opening;
+    if (!coordinator->start(connection, opening || interactive))
+        openingSync = false;
 }
 
 void KosyncController::hideOpening()

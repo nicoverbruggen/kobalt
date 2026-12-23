@@ -220,6 +220,7 @@ void Reader::releaseBook()
     openRecentBook = {};
     recentBookUnavailable = {};
     returnHome = {};
+    homePositionPending = false;
     minuteTicked = {};
     static_cast<ReaderBookState &>(*this) = ReaderBookState{};
     // The host disables input while the closing book saves.
@@ -243,6 +244,7 @@ void Reader::checkpoint()
 
 void Reader::checkpointForBackground(std::function<void(bool)> done)
 {
+    homeSyncDue = true;
     hostLifecycle->checkpointForBackground(std::move(done));
 }
 
@@ -444,6 +446,7 @@ void Reader::sleepViewReady()
 
 void Reader::wakeReader()
 {
+    homePositionPending = false;
     wifiHeldBeforeSleep = false;
     sleepController->removePrivateFrame();
     cancelWifiPowerAtSleep();

@@ -291,6 +291,8 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     QPointer<reader::MenuProgressStrip> strip;
     QPointer<reader::ZenStatsPanel> stats;
     if (reuse) {
+        // A launch from Home can replace the book before its position check.
+        reader->homePositionPending = true;
         auto *query = reader->findChild<QLineEdit *>("searchQuery");
         QVERIFY(query);
         query->setText("only in the first book");
@@ -369,6 +371,7 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     host.open(textBook, screenSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     QCOMPARE(host.window(), reader);
+    QVERIFY(!reader->homePositionPending);
     QVERIFY(!firstHold());
     QCOMPARE(reader->findChild<QWidget *>("bottomNavigation"), bar.data());
     QCOMPARE(bar->findChild<QPushButton *>("navigationLinkReturn"), link.data());

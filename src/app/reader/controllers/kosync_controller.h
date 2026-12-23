@@ -83,10 +83,14 @@ public:
     bool busy() const;
     bool finalPending() const;
 
+    bool openingPending() const { return openingSync; }
+
     bool started() const { return syncStarted; }
 
     void requestManual();
     void synchronize(bool interactive = false);
+
+    void syncOnResume();
     void syncWhileReading();
     void showChoice();
     void preparePresentation(std::function<void(bool)> finished);
@@ -131,6 +135,7 @@ private:
     ReadingTimer intervalClock;
     std::function<void(bool)> presentationReady;
     bool openingNotice = false;
+    bool openingSync = false;
     // The next opening-style sync follows a wake, not a book opening.
     bool waking = false;
     QPointer<ui::ModalOverlay> activeDialog;

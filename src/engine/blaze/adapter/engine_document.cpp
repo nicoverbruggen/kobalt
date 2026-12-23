@@ -1412,8 +1412,8 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     // css_font_family_t: serif, sans-serif, cursive, fantasy, monospace, math,
     // emoji and fangsong. Empty entries keep the engine's choice.
     properties->setString(PROP_FONT_FAMILY_FACES,
-                          lString8(QString("|||||%1|%2|%3|")
-                                           .arg(monospaceFontFace, mathFontFace, emojiFontFace)
+                          lString8(QString("|||||%1|%2||")
+                                           .arg(monospaceFontFace, mathFontFace)
                                            .toUtf8()
                                            .constData()));
     engine_->propsApply(properties);
@@ -2132,8 +2132,7 @@ void EngineDocument::applyPublisherFontFallbacks()
                                            : fallbackFaces_[1])
             : QString();
     const auto mono = fallbackFaces_[2].isEmpty() ? QString(monospaceFontFace) : fallbackFaces_[2];
-    const auto families =
-            QString("|%1|%2|||%3|%4|%5|").arg(serif, sans, mono, mathFontFace, emojiFontFace);
+    const auto families = QString("|%1|%2|||%3|%4||").arg(serif, sans, mono, mathFontFace);
     auto properties = LVCreatePropsContainer();
     properties->setString(PROP_FONT_FAMILY_FACES, lString8(families.toUtf8().constData()));
     properties->setInt(PROP_FONT_LIGHT_WEIGHTS,

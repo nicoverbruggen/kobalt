@@ -704,9 +704,17 @@ void checkPrivateInterfaceText(const kobalt::AssetBundle &assets)
         const auto family = QStringLiteral("👨‍👩‍👧");
         require(renderPrivateText(family, font).image == renderPrivateText(family, reference).image,
                 "Joined emoji did not use the emoji font");
-        const auto phone = QStringLiteral("☎");
-        require(renderPrivateText(phone, font).image != renderPrivateText(phone, reference).image,
-                "The emoji font replaced a symbol of another font");
+        for (const auto &symbol : { QStringLiteral("☎"), QStringLiteral("♥") }) {
+            const auto plain = renderPrivateText(symbol, font).image;
+            require(plain != renderPrivateText(symbol, reference).image,
+                    "The emoji font replaced a symbol of another font");
+            // Books draw both forms with the same font too.
+            require(renderPrivateText(symbol + QChar(0xFE0F), font).image == plain,
+                    "A variation selector moved a symbol to the emoji font");
+        }
+        const auto shrug = QStringLiteral("🤷‍♂️");
+        require(renderPrivateText(shrug, font).image == renderPrivateText(shrug, reference).image,
+                "Joined emoji with a symbol did not use the emoji font");
     }
     {
         // On text whose advance grows with its length, the search finds the

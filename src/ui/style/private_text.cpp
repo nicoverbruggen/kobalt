@@ -815,6 +815,9 @@ namespace {
 // Controls and formatting marks take part in shaping but do not require a glyph.
 bool needsGlyph(uint character)
 {
+    // A variation selector needs no glyph. Books also keep the font of the symbol before it.
+    if (character >= 0xFE00 && character <= 0xFE0F)
+        return false;
     const auto category = QChar::category(character);
     return category != QChar::Other_Control && category != QChar::Other_Format;
 }
@@ -1180,7 +1183,11 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
         }
         FT_Face face = requested;
         const bool image = styleIndex >= 0 && !styles[styleIndex].image.isNull();
-        if (!image && !covers(face)) {
+        // Qt 5.2 ends a cluster after a joiner. Keep the parts of a joined emoji together.
+        const bool joined = firstCharacter > 0 && characters[firstCharacter - 1] == 0x200D;
+        if (!image && joined && !covers(face) && covers(characterFaces[firstCharacter - 1])) {
+            face = characterFaces[firstCharacter - 1];
+        } else if (!image && !covers(face)) {
             face = faceFor(cluster[0], QChar::script(cluster[0]), requested, *requestedFont);
             if (!covers(face)) {
                 QStringList files = fonts().pending.keys();

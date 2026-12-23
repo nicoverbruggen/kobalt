@@ -157,6 +157,11 @@ void checkMathFonts(const QString &captureDirectory)
     openFixture(explicitMath, publisher, symbols);
     require(generic.image(0) == explicitMath.image(0),
             "CSS math family did not resolve to Noto Sans Math");
+    kobalt::EngineDocument emoji(kobalt::test::readerFonts()), plain(kobalt::test::readerFonts());
+    openFixture(emoji, publisher, "<p style='font-family:emoji'>Page 1 of 20 &#x1F600;</p>");
+    openFixture(plain, publisher, "<p style='font-family:fangsong'>Page 1 of 20 &#x1F600;</p>");
+    require(emoji.image(0) == plain.image(0),
+            "CSS emoji family drew digits or spaces with the emoji font");
 
     kobalt::EngineDocument named(kobalt::test::readerFonts()),
             namedReference(kobalt::test::readerFonts()), defaultMath(kobalt::test::readerFonts());

@@ -9,8 +9,6 @@ inline constexpr auto publisherSansFontFace = "NV Legible Next";
 inline constexpr auto monospaceFontFace = "IBM Plex Mono";
 // Bundled face for MathML and the generic math family.
 inline constexpr auto mathFontFace = "Noto Sans Math";
-// Bundled face for emoji and the generic emoji family.
-inline constexpr auto emojiFontFace = "Noto Emoji";
 // Bundled faces, in order, for characters that the reading font lacks.
 // Text faces precede Math so its letter glyphs cannot interrupt script shaping.
 // Math precedes CJK so shared mathematical symbols keep their math metrics.

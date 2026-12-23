@@ -272,6 +272,9 @@ int main(int argc, char **argv)
                     && shapedPixels(primary, lString32(U"\u260E"))
                             != shapedPixels(emoji, lString32(U"\u260E")),
             "The emoji font replaced a symbol of the CJK font");
+    require(shapedPixels(primary, lString32(U"\u260E\uFE0F"))
+                    == shapedPixels(primary, lString32(U"\u260E")),
+            "A variation selector moved a symbol to the emoji font");
     require(shapedPixels(primary, lString32(U"\uF7A1")) == shapedPixels(cjk, lString32(U"?")),
             "An unknown character is not a question mark");
     uncasedSmallCaps("Noto Serif Hebrew", lString32(U"ש"));

@@ -5,6 +5,7 @@
 #include "lvtinydom.h"
 #include "fb2def.h"
 #include "lvpagesplitter.h"
+#include "vertical/vertical_boxes.h"
 
 lvdom_element_render_method ldomDocument::koblazeSourceMethod( ldomNode * node, lvdom_element_render_method method ) const
 {
@@ -197,6 +198,16 @@ bool ldomDocument::koblazeTableEndsSliceAfter( ldomNode * node, int end )
     }
     return next && next->getRendMethod() == erm_table
             && end + koblazeTextLength(next) == _koblazeSliceFirst;
+}
+
+int ldomDocument::koblazeChapterWritingMode( ldomNode * chapter )
+{
+    const auto found = _koblazeChapterWritingModes.find( chapter->getDataIndex() );
+    if ( found != _koblazeChapterWritingModes.end() )
+        return found->second;
+    const int mode = blaze::chapterWritingMode( chapter );
+    _koblazeChapterWritingModes.emplace( chapter->getDataIndex(), mode );
+    return mode;
 }
 
 // lvrend.cpp: the page-break-after of a block, through the containers it

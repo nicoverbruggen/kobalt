@@ -6242,6 +6242,7 @@ bool ldomDocument::render( LVRendPageList * pages, LVDocViewCallback * callback,
         CRLog::trace("rendering...");
         _koblazeSpineItemChars = 0;
         _koblazeSliceHasFloats = false;
+        _koblazeChapterWritingModes.clear();
         _koblazeFirstBlock = NULL;
         _koblazeKeepEnd = -1;
         _koblazeKeepNext = false;

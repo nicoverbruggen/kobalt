@@ -720,6 +720,33 @@ int main(int argc, char **argv)
                            body),
                 2, "A slice after a table changed the pages of chapter mode");
     }
+    // A paragraph with the other writing direction is one box on the page. A
+    // heading before it can end a slice, and keeps the box with it.
+    {
+        QByteArray body;
+        for (int part = 0; part < 40; ++part)
+            body += "<p>" + prose(part, 2 + part % 4)
+                    + "</p><h2>A practical catalogue of the troublemakers in the ledger</h2>"
+                      "<p class=\"v\">Note "
+                    + QByteArray::number(part) + "</p>";
+        requireWholeBookPages(
+                styledBook("body{writing-mode:horizontal-tb}.v{writing-mode:vertical-rl}", body), 1,
+                "A vertical paragraph after a heading changed the pages of chapter mode",
+                { 600, 360 });
+    }
+    // Without a writing mode on the chapter, its direction follows from all of
+    // its text. A slice with only vertical text must not change it.
+    {
+        QByteArray body;
+        for (int paragraph = 0; paragraph < 30; ++paragraph)
+            body += "<p>" + prose(paragraph, 3 + paragraph % 4) + "</p>";
+        for (int paragraph = 0; paragraph < 250; ++paragraph)
+            body += "<p class=\"v\">Beside the old lantern " + QByteArray::number(paragraph)
+                    + "</p>";
+        requireWholeBookPages(
+                styledBook("p{margin:0}.v{writing-mode:vertical-rl}", body), 2,
+                "A slice with only vertical text changed the direction of its chapter");
+    }
     // A page can start a little below the top of the last line of the
     // paragraph before. Its start then names the next paragraph, but the
     // page shows that line: a slice must not start there.

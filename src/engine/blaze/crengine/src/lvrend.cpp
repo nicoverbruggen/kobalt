@@ -1615,7 +1615,12 @@ public:
     using LineBands = std::vector<LineBand>;
     static void collectCellBands(ldomNode * node, int y, int baseline, LineBands & bands, bool & can_align) {
         RenderRectAccessor fmt(node);
-        if ( node->getRendMethod() == erm_final ) {
+        if ( isOrthogonalBox(node) ) {
+            // Its lines run along the row, and its width is its height in the cell.
+            bands.push_back({y, y + fmt.getWidth(), y + fmt.getWidth(), baseline});
+            can_align = false;
+        }
+        else if ( node->getRendMethod() == erm_final ) {
             LFormattedTextRef text;
             node->renderFinalBlock(text, &fmt, fmt.getInnerWidth());
             if ( text->GetFloatCount() )
@@ -9640,7 +9645,7 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
     // fires on the few elements that explicitly set writing-mode.
     // A chapter without a declaration is horizontal, also in a vertical book.
     const int block_writing_mode = enode->getNodeId() == el_DocFragment
-            ? blaze::chapterWritingMode(enode) : style->writing_mode;
+            ? enode->getDocument()->koblazeChapterWritingMode(enode) : style->writing_mode;
     if ( (m == erm_block || m == erm_final || m == erm_table)
             && block_writing_mode != css_wm_inherit
             && css_wm_is_vertical(block_writing_mode) != flow->isVertical() ) {

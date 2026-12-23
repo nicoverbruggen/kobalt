@@ -22,8 +22,12 @@ struct OrthogonalBox
 
     static bool is(RenderRectAccessor &fmt) { return RENDER_RECT_HAS_FLAG(fmt, ORTHOGONAL_BOX); }
 
-    lvRect toParent(const lvRect &r) const
+    lvRect toParent(lvRect r) const
     {
+        // A glyph can lean past the end of its line. The box can end where its page
+        // ends, so keep the glyph in the box.
+        if (r.left < width && r.right > width)
+            r.right = width;
         return vertical ? lvRect(x + height - r.bottom, y + r.left, x + height - r.top, y + r.right)
                         : lvRect(x + r.top, y + width - r.right, x + r.bottom, y + width - r.left);
     }

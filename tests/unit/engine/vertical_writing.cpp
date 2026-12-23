@@ -844,7 +844,7 @@ static void checkMixedBoxes()
 {
     const auto fonts = test::readerFonts();
     const auto render = [&](const QByteArray &body, const QByteArray &css, const auto &inspect,
-                            const QString &spacing = "off") {
+                            const QString &spacing = "off", bool footnotes = false) {
         test::EpubPackage package("Mixed boxes", "ja");
         package.version = "3.0";
         package.spine = { "m.xhtml" };
@@ -860,10 +860,17 @@ static void checkMixedBoxes()
         require(reader.openResources(test::memoryResources(data), test::resourceSizes(data),
                                      QSize(600, 800),
                                      { { "font_face", "Noto Serif CJK JP" },
-                                       { "vertical_justification", spacing } },
+                                       { "vertical_justification", spacing },
+                                       { "inpage_footnotes", footnotes } },
                                      &error),
                 qPrintable(error));
         inspect(reader);
+    };
+    const auto pageOf = [](EngineDocument &reader, const char *text) {
+        for (int page = 0; page < reader.pages(); ++page)
+            if (!reader.searchPage(QString::fromUtf8(text), page).hits.isEmpty())
+                return page;
+        return -1;
     };
 
     // Each character occurs once. @ is the direction that crosses the page.
@@ -1008,6 +1015,56 @@ static void checkMixedBoxes()
                });
     require(bottoms[0][0] == bottoms[1][0] && bottoms[0][1] == bottoms[1][1],
             "A vertical label moved the page break of its row");
+
+    // A page break in a tall row does not divide a vertical paragraph in a horizontal cell.
+    for (int lines = 8; lines < 24; ++lines)
+        render("<table><tr><td>" + QByteArray("<p>甲</p>").repeated(lines)
+                       + "<p class='v'>一二三四五六</p></td><td style='width:5em'>"
+                       + QByteArray("本").repeated(150) + "</td></tr></table>",
+               "td{vertical-align:top}", [&](EngineDocument &reader) {
+                   const int page = pageOf(reader, "一");
+                   require(page >= 0 && reader.pages() > 1, "A tall row lost a vertical paragraph");
+                   reader.go(page);
+                   int bottom = 0;
+                   for (const auto *character : { "一", "二", "三", "四", "五", "六" }) {
+                       const auto hit =
+                               reader.searchPage(QString::fromUtf8(character), page).hits.value(0);
+                       const auto place = reader.rangeRects(hit.start, hit.end).value(0);
+                       require(place.top() >= bottom && place.bottom() < 800
+                                       && !ink(reader.image(page).copy(place)).isEmpty(),
+                               "A page break divided a vertical paragraph in a cell");
+                       bottom = place.top() + 1;
+                   }
+               });
+
+    // A page break that the book asks for inside a crossing block divides the block.
+    for (const bool vertical : { false, true })
+        for (const auto *breaks :
+             { "<p>一</p><p style='page-break-before:always'>二</p>",
+               "<div><p style='page-break-after:always'>一</p></div><p>二</p>" })
+            render("<p>甲</p><div class='" + QByteArray(vertical ? "h" : "v") + "'>" + breaks
+                           + "</div><p>乙</p>",
+                   vertical ? "body{writing-mode:vertical-rl}" : "", [&](EngineDocument &reader) {
+                       require(pageOf(reader, "一") >= 0
+                                       && pageOf(reader, "二") == pageOf(reader, "一") + 1
+                                       && pageOf(reader, "乙") > 0,
+                               "A page break inside a crossing block was ignored");
+                   });
+
+    // A footnote inside a crossing block goes to the page of its reference.
+    render(
+            "<p>甲<a href='#n'>注</a></p><div class='v'><p>一二</p>"
+            "<aside id='n' style='-cr-hint:footnote-inpage'><p>三</p></aside><p>四</p></div><p>乙</p>",
+            "",
+            [&](EngineDocument &reader) {
+                auto *pages = ReaderFootnoteProbe::view(reader).getPageList();
+                require((*pages)[0]->footnotes.length() == 1,
+                        "A footnote in a crossing block became part of the text");
+                require(pageOf(reader, "一") >= 0 && pageOf(reader, "四") >= 0
+                                && pageOf(reader, "乙") >= 0,
+                        "A crossing block with a footnote lost text");
+            },
+            "off", true);
 
     // Vertical cells with several columns of text stay inside their own cell, also when the
     // book asks for a table that is longer than the page.

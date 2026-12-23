@@ -2865,6 +2865,9 @@ private:
     // loaded document does not change, so each node is counted once.
     std::unordered_map<lUInt32, int> _koblazeTextLengths;
     std::unordered_map<lUInt32, std::vector<int> > _koblazeTextPrefixes;
+    // Blaze: the writing mode of each chapter in this layout, by data index.
+    // See koblazeChapterWritingMode().
+    std::unordered_map<lUInt32, int> _koblazeChapterWritingModes;
     // Blaze: original render method of each node changed by layout. An alternate
     // layout may have no record of these changes.
     std::unordered_map<lUInt32, lUInt8> _koblazeChangedMethods;
@@ -3093,6 +3096,9 @@ public:
     bool koblazeTableEndsSliceAfter( ldomNode * node, int end );
     /// Blaze: for the layout only, true when the block is in the slice.
     bool koblazeEnterBlock( ldomNode * node, bool spineItem, bool container );
+    /// Blaze: blaze::chapterWritingMode(), found once in each layout. The layout
+    /// asks for it at the start of a chapter, before a slice hides any of its text.
+    int koblazeChapterWritingMode( ldomNode * chapter );
     lvdom_element_render_method koblazeSourceMethod( ldomNode * node, lvdom_element_render_method method ) const;
     /// Blaze: for the layout only, changes the layout method of a node and
     /// records the method it had, for koblazeRelayout().

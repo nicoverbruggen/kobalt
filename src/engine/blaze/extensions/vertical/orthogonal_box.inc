@@ -24,7 +24,7 @@ static bool isInUndeclaredVerticalChapter( ldomNode * node )
         return false;
     while ( chapter->getNodeId() != el_DocFragment && chapter->getParentNode() )
         chapter = chapter->getParentNode();
-    return css_wm_is_vertical(blaze::chapterWritingMode(chapter));
+    return css_wm_is_vertical(chapter->getDocument()->koblazeChapterWritingMode(chapter));
 }
 
 // Finding the best size takes several layouts for each level of crossing boxes. Deep
@@ -262,6 +262,34 @@ static bool layoutOrthogonalBox( ldomNode * node, int inline_room, int available
     return true;
 }
 
+// Notes and sections outside the reading order need the main flow's own handling.
+static bool isOutsideReadingOrder( ldomNode * node )
+{
+    css_style_ref_t style = node->getStyle();
+    return !style.isNull() && (STYLE_HAS_CR_HINT(style, NON_LINEAR) || STYLE_HAS_CR_HINT(style, FOOTNOTE_INPAGE)
+                               || STYLE_HAS_CR_HINT(style, EXTEND_FOOTNOTE_INPAGE));
+}
+
+// Whether a block inside the node is a note or asks for a page break. A box stays on
+// one page, so it can do neither.
+static bool needsMainFlow( ldomNode * node )
+{
+    if ( node->getRendMethod() != erm_block )
+        return false;
+    for ( int i=0; i<(int)node->getChildCount(); i++ ) {
+        ldomNode * child = node->getChildNode(i);
+        if ( !child->isElement() || child->getRendMethod() == erm_invisible )
+            continue;
+        css_style_ref_t style = child->getStyle();
+        if ( !style.isNull() && (CssPageBreak2Flags(style->page_break_before) == RN_SPLIT_ALWAYS
+                                 || CssPageBreak2Flags(style->page_break_after) == RN_SPLIT_ALWAYS) )
+            return true;
+        if ( isOutsideReadingOrder(child) || needsMainFlow(child) )
+            return true;
+    }
+    return false;
+}
+
 // Place a block that crosses the writing mode of the flow. Returns false when it
 // has to keep its own pages.
 static bool renderOrthogonalBox( FlowState * flow, ldomNode * enode, int x, int container_width, lUInt32 flags )
@@ -274,9 +302,7 @@ static bool renderOrthogonalBox( FlowState * flow, ldomNode * enode, int x, int 
     CSSLogical outer(in_vertical ? css_wm_vertical_rl : css_wm_horizontal_tb);
     const int inline_start = lengthToPx(enode, style->margin[outer.marIS()], container_width);
     const int inline_end = lengthToPx(enode, style->margin[outer.marIE()], container_width);
-    // Notes and sections outside the reading order need the flow's own handling.
-    if ( flow->isMainFlow() && (STYLE_HAS_CR_HINT(style, NON_LINEAR) || STYLE_HAS_CR_HINT(style, FOOTNOTE_INPAGE)
-                                || STYLE_HAS_CR_HINT(style, EXTEND_FOOTNOTE_INPAGE)) )
+    if ( flow->isMainFlow() && (isOutsideReadingOrder(enode) || needsMainFlow(enode)) )
         return false;
     // In a horizontal list there is no room above a vertical item for its marker.
     if ( flow->isMainFlow() && !in_vertical && style->display == css_d_list_item_block
@@ -303,8 +329,10 @@ static bool renderOrthogonalBox( FlowState * flow, ldomNode * enode, int x, int 
         clearOrthogonalLayout( enode );
         return false;
     }
-    // The box has one place in a chapter slice, also when it is a container.
-    if ( flow->isMainFlow() && !doc->koblazeEnterBlock(enode, false, false) ) {
+    // A container was entered for the part of it in the chapter slice. As a box it has
+    // one place, where it starts. Other blocks were already checked, and checking
+    // changes which block comes next.
+    if ( flow->isMainFlow() && enode->getRendMethod() == erm_block && !doc->koblazeEnterBlock(enode, false, false) ) {
         doc->koblazeChangeRendMethod(enode, erm_invisible);
         return true;
     }

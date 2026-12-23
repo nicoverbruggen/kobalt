@@ -58,7 +58,8 @@ StripSizeControl::StripSizeControl(QWidget *parent, const QString &name, const Q
     labels->addLayout(heading);
     valueLabel = new ui::InterfaceLabel(caption);
     valueLabel->setObjectName(name + "Value");
-    ui::setTreeLook(valueLabel, ui::looks::font(metrics::control::captionValueText).captionInk());
+    ui::setTreeLook(valueLabel,
+                    ui::looks::font(metrics::control::captionValueText).inked(ui::Tone::Note));
     labels->addWidget(valueLabel);
     captionRows->addLayout(labels);
     captionRows->setAlignment(labels, Qt::AlignVCenter);

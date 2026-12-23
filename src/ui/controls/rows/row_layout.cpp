@@ -35,7 +35,7 @@ QHBoxLayout *labeledRow(QWidget *parent, QVBoxLayout *rows, const QString &label
         auto *value = new InterfaceLabel(detail, row->caption());
         value->setObjectName(detailName);
         value->setWordWrap(true);
-        setTreeLook(value, looks::font(metrics::control::captionValueText).captionInk());
+        setTreeLook(value, looks::font(metrics::control::captionValueText).inked(Tone::Note));
         labels->addWidget(value);
     }
     return row->controls();

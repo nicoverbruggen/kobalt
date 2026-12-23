@@ -5,7 +5,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
 - The arrow and title share a pressed state, with a 6-point gap between the visible arrow and text and a divider after the label.
   - On Kobo, Tolino and PocketBook, the top left button follows Show Kobalt Library, including for a book opened directly from the device. When enabled, Library closes the book and opens the shelf. When disabled, Back closes the book on Kobo and Tolino. On PocketBook, Back saves the page and backgrounds the live reader.
 
-- In the light theme, list rows draw their secondary lines in black, as their titles: the words and definitions in My Words, chapter page numbers, bookmark excerpts, sizes, licences and folder paths. A lighter grey is dithered on e-ink. The dark theme keeps a softer secondary ink.
+- List rows use a slightly lighter shade for subtitles in the light theme. The dark theme uses its secondary text color. Selected rows keep the same contrast for the title and subtitle.
 
 ## Reading menu and Navigate
 

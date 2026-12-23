@@ -166,9 +166,7 @@ void checkWidgetTheme(QApplication &app)
                 labelInk(row.titleLabel(), themeColors(&row).disabledLabel);
                 row.setEnabled(true);
                 row.setChecked(false);
-                // In light, secondary lines use plain ink, as the title does.
-                labelInk(row.detailLabel(),
-                         dark ? noteColor(&row) : first.palette().color(QPalette::WindowText));
+                labelInk(row.detailLabel(), noteColor(&row));
                 row.setTitlePixels(px(34));
                 require(row.titleLabel()->font().pixelSize() == px(34),
                         "Owned title pixels do not reach the row label");
@@ -214,9 +212,7 @@ void checkWidgetTheme(QApplication &app)
                 labelInk(row.titleLabel(), QColor("#123456"));
                 row.setParent(&second);
                 labelInk(row.titleLabel(), second.palette().color(QPalette::WindowText));
-                labelInk(row.detailLabel(),
-                         darkTheme(&row) ? noteColor(&row)
-                                         : second.palette().color(QPalette::WindowText));
+                labelInk(row.detailLabel(), noteColor(&row));
                 changed.setColor(QPalette::WindowText, QColor("#654321"));
                 first.setPalette(changed);
                 labelInk(row.titleLabel(), second.palette().color(QPalette::WindowText));

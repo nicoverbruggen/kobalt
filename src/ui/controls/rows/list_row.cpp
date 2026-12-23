@@ -425,9 +425,7 @@ void ListRow::syncLabelStyles()
     const auto colors = parentWidget() ? parentWidget()->palette() : palette();
     const bool current = isChecked();
     const QColor ink = colors.color(current ? QPalette::Window : QPalette::WindowText);
-    // In light, secondary text uses plain ink, because a lighter grey is
-    // dithered on e-ink, as caption looks do. Dark uses the secondary ink.
-    const QColor secondary = darkTheme(this) ? noteColor(this) : ink;
+    const QColor secondary = noteColor(this);
     int index = 0;
     bool changed = false;
     for (auto *label : { title, detail, caption, leading, trailing, note }) {
@@ -437,7 +435,7 @@ void ListRow::syncLabelStyles()
         const auto tone = !isEnabled() ? Tone::DisabledLabel
                 : current              ? Tone::Paper
                 : label == title       ? Tone::Ink
-                                       : Tone::Caption;
+                                       : Tone::Note;
         auto look = labelLooks[index++];
         look.inked(tone);
         if (ownLook(label) != look) {
@@ -574,8 +572,8 @@ void ListRow::paintEvent(QPaintEvent *)
     }
     if (note && note->isVisible()) {
         const int side = int(metrics::control::iconSize) / 2;
-        const QColor noteInk = isEnabled() ? (current || !darkTheme(this) ? ink : noteColor(this))
-                                           : themeColors(this).disabledLabel;
+        const QColor noteInk =
+                isEnabled() ? (current ? ink : noteColor(this)) : themeColors(this).disabledLabel;
         const auto lineHeight = QFontMetrics(note->font()).height();
         controlIcon(ControlIcon::Note, noteInk)
                 .paint(&painter,

@@ -330,7 +330,7 @@ SettingSlider *sliderRow(QWidget *parent, QVBoxLayout *rows, const char *name,
     prefixLabel->setObjectName(QString::fromLatin1(name) + "CurrentPrefix");
     auto *value = new ui::InterfaceLabel(caption);
     value->setObjectName(labelName);
-    const auto secondary = looks::font(metrics::control::captionValueText).captionInk();
+    const auto secondary = looks::font(metrics::control::captionValueText).inked(Tone::Note);
     setTreeLook(prefixLabel, secondary);
     setTreeLook(value, secondary);
     prefixLabel->setSecondaryInk(true);

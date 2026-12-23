@@ -322,9 +322,7 @@ void checkPhoneSettings()
                                     && serverField->height()
                                             >= serverField->heightForWidth(serverField->width())
                                     && serverField->geometry().bottom() + 1
-                                            == page->findChild<QPushButton *>("kosyncUsername")
-                                                       ->geometry()
-                                                       .top(),
+                                            == type->geometry().top(),
                             "the server URL row fits the detected system above its divider");
                     require(serverField->heightForWidth(serverField->width() / 2)
                                     > serverField->heightForWidth(serverField->width()),
@@ -454,11 +452,13 @@ int main(int argc, char **argv)
                             if (image.pixelColor(x, y) == label)
                                 ink |= QRect(x, y, 1, 1);
                     require(!ink.isEmpty()
-                                    && qAbs(ink.center().x() - image.rect().center().x())
-                                            <= ui::px(10)
+                                    && (primary ? qAbs(ink.center().x() - image.rect().center().x())
+                                                        <= ui::px(10)
+                                                : ink.left() <= ui::px(52)
+                                                        && ink.right() < image.width() / 2)
                                     && qAbs(ink.center().y() - image.rect().center().y())
                                             <= ui::px(10),
-                            "Sync actions are centered and legible");
+                            "Primary actions center their text and Sign out aligns with the account rows");
                     const auto output = qEnvironmentVariable("KOBALT_TEST_CAPTURE_DIR");
                     if (!output.isEmpty()) {
                         require(QDir().mkpath(output), "Cannot create Sync capture directory");
@@ -470,6 +470,49 @@ int main(int argc, char **argv)
                                 "Cannot save Sync action capture");
                     }
                 }
+                page.setServerSystem(strings::get("crosspoint.system"));
+                auto *type = static_cast<ui::CaptionButton *>(
+                        page.findChild<QPushButton *>("kosyncServerType"));
+                require(type->isVisible()
+                                && type->caption().contains(strings::get("crosspoint.system")),
+                        "Account shows the detected CrossPoint server with its type");
+                page.findChild<QPushButton *>("kosyncBack")->click();
+                page.setScheduleFeatures(true, true);
+                auto *preview = page.findChild<QPushButton *>("kosyncScheduleRow");
+                QApplication::processEvents();
+                const auto enabled = preview->grab().toImage();
+                kosync::Schedule partial;
+                partial.onSleepWake = false;
+                page.setSchedule(partial);
+                const auto disabled = preview->grab().toImage();
+                require(!enabled.isNull() && enabled.size() == disabled.size()
+                                && enabled != disabled,
+                        "Turning off sleep sync updates the preview without resizing the row");
+                const auto output = qEnvironmentVariable("KOBALT_TEST_CAPTURE_DIR");
+                if (!output.isEmpty())
+                    require(disabled.save(output
+                                          + QString("/kosyncPreview-%1-%2.png")
+                                                    .arg(ppi)
+                                                    .arg(dark ? "dark" : "light")),
+                            "Cannot save Sync preview capture");
+                page.setAccount("https://sync.example", "reader", true, kosync::Mode::Automatic,
+                                strings::get("crosspoint.system"), true);
+                page.setSchedule({});
+                auto *identity = page.findChild<QPushButton *>("kosyncIdentity");
+                auto *mode = static_cast<ui::CaptionButton *>(
+                        page.findChild<QPushButton *>("kosyncAutomatic"));
+                require(identity->isVisible()
+                                && identity->accessibleDescription().contains("reader")
+                                && mode->caption().contains("15"),
+                        "Setup shows the signed-in account and the current interval");
+                require(identity->text() == strings::get("kosync.change"),
+                        "The setup header offers a separate Change button");
+                QTest::mouseClick(page.findChild<QWidget *>("kosyncSignedInIcon"), Qt::LeftButton);
+                require(page.reviewingSetup(), "Tapping the account details keeps setup open");
+                QTest::mouseClick(identity, Qt::LeftButton);
+                require(page.findChild<QPushButton *>("kosyncLogin")->isVisible()
+                                && !identity->isVisible(),
+                        "Change returns to the sign-in form");
                 page.setAccount({}, {}, false, kosync::Mode::Automatic);
                 page.findChild<QPushButton *>("kosyncPassword")->click();
                 auto *reveal = page.editorDialog->findChild<QPushButton *>("kosyncPasswordReveal");
@@ -548,9 +591,8 @@ int main(int argc, char **argv)
     require(server && password && login && automatic && sync && logout, "all sync controls exist");
     require(server->height() == ui::metrics::chrome::actionHeight
                     && password->height() == ui::metrics::chrome::actionHeight
-                    && login->height() == ui::metrics::chrome::actionHeight
-                    && sync->height() == ui::metrics::chrome::actionHeight,
-            "account fields and actions keep Settings row heights instead of collapsing");
+                    && login->height() == ui::px(104) && sync->height() == ui::px(118),
+            "Nickel preserves the account rows and the larger dashboard action");
     page->setServerSystem(strings::get("kosync.system_cwng"));
     panel.fitContent(window.size());
     require(server->height() > ui::metrics::chrome::actionHeight,
@@ -711,11 +753,20 @@ int main(int argc, char **argv)
     require(automatic->isEnabled() && sync->isEnabled() && logout->isEnabled(),
             "signed-in account enables sync controls");
     auto *lastSync = page->findChild<QLabel *>("kosyncLastSync");
-    require(lastSync && lastSync->isVisible()
-                    && lastSync->text()
-                            == strings::get("kosync.last_synced").arg(strings::get("kosync.never")),
+    auto *description = page->findChild<QLabel *>("kosyncDescription");
+    require(lastSync && !lastSync->isVisible() && description && description->isVisible()
+                    && description->text() == strings::get("kosync.no_sync_yet"),
             "new account clearly has no recorded sync");
-    const auto syncTime = QDateTime::fromString("2026-10-25T09:42:00Z", Qt::ISODate);
+    const auto today = QDateTime::currentDateTime();
+    page->setLastSync(today);
+    require(lastSync->isVisible() && !description->isVisible()
+                    && lastSync->text()
+                            == strings::get("kosync.last_synced")
+                                       .arg(strings::get("kosync.today_at")
+                                                    .arg(QLocale().toString(today.time(),
+                                                                            QLocale::ShortFormat))),
+            "a sync from today shows the local time");
+    const auto syncTime = today.addDays(-4).toUTC();
     page->setLastSync(syncTime);
     require(lastSync->text()
                     == strings::get("kosync.last_synced")
@@ -890,7 +941,6 @@ int main(int argc, char **argv)
     page->setStatus("Reading progress is up to date.", false);
     panel.fitContent(window.size());
     QApplication::processEvents();
-    auto *description = page->findChild<QLabel *>("kosyncDescription");
     auto *nativeIcon = page->findChild<QWidget *>("kosyncNativeIcon");
     auto *nativeTitle = page->findChild<QLabel *>("kosyncNativeTitle");
     auto *nativeStatus = page->findChild<QLabel *>("kosyncNativeStatus");
@@ -1088,14 +1138,14 @@ int main(int argc, char **argv)
             "Fully manual hides the schedule and keeps the saved opt-in");
     page->setSchedule(chosenSchedule);
     page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::Manual);
-    require(automatic->caption() == strings::get("kosync.manual"),
+    require(automatic->caption() == strings::get("kosync.manual_summary"),
             "the row shows fully manual sync");
     smart->click();
     require(chosenMode == kosync::Mode::ManualSmartSync && smart->isChecked() && !on->isChecked()
                     && !manual->isChecked() && !settings->isVisible(),
             "smart sync is a separate manual mode with no automatic syncs");
     page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::ManualSmartSync);
-    require(automatic->caption() == strings::get("kosync.manual_smart_sync"),
+    require(automatic->caption() == strings::get("kosync.smart_summary"),
             "the row shows manual smart sync");
     on->click();
     require(settings->isVisible(), "choosing automatic makes its settings available again");

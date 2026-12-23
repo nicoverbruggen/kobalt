@@ -300,7 +300,8 @@ void sheetHeader(ui::ModalOverlay *sheet, const QString &caption, const QString 
     rows->setSpacing(0);
 
     // The same header as the styling sheets: a bold title and a close cell.
-    auto *header = new ui::Panel(card, Qt::BottomEdge);
+    auto *header = new ui::Panel(card);
+    header->setDividers(Qt::BottomEdge);
     header->setFixedHeight(chrome::actionHeight);
     auto *headerRow = new QHBoxLayout(header);
     // Children stop above the header's bottom rule, so the close cell's

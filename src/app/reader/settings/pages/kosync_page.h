@@ -11,6 +11,10 @@
 #include <QPointer>
 #include <QDateTime>
 
+namespace kobalt::ui {
+class Panel;
+}
+
 namespace kobalt::reader {
 class KosyncScheduleEditor;
 class SyncIcon;
@@ -94,6 +98,7 @@ public:
     std::function<void(bool)> sendMetadataChanged;
 
 protected:
+    void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
     bool eventFilter(QObject *object, QEvent *event) override;
 
@@ -105,7 +110,9 @@ private:
     bool setupPending_ = false, busy_ = false, cancellable_ = false;
     QString system_;
     QDateTime lastTime_;
-    ui::CaptionButton *account_, *device_, *back_, *identity_, *progress_;
+    ui::CaptionButton *account_, *device_, *back_, *progress_;
+    QPushButton *identity_;
+    QLabel *identityCaption_;
     ScheduleRow *scheduleRow_;
     QWidget *configuration_, *accountSection_, *advanced_;
     QLabel *headline_, *tip_;
@@ -115,6 +122,8 @@ private:
     void placeEditor();
     void maskPassword();
     void updateCaptions();
+    void updateIdentityCaption();
+    void updateServerRows();
     void showChoices(bool serverType);
     void dismissChoices();
     void confirmLogout();
@@ -145,7 +154,8 @@ private:
     QPushButton *login_, *logout_, *sync_;
     ui::CaptionButton *modeButton_;
     QLabel *description_, *status_, *lastSync_;
-    QWidget *syncInformation_, *nativeSyncNotice_;
+    ui::Panel *syncInformation_;
+    QWidget *nativeSyncNotice_;
     QLabel *nativeSyncTitle_, *nativeSyncStatus_, *nativeSyncDetail_;
 };
 } // namespace kobalt::reader

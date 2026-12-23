@@ -661,6 +661,7 @@ void ScreenshotTests::kosyncManual()
     QTRY_VERIFY(!fixture.visible("kosyncIntervalPopup"));
     QVERIFY(fixture.press("kosyncScheduleClose"));
     QTRY_VERIFY(!fixture.visible("kosyncSchedulePopup"));
+    syncPage->setSchedule({});
     syncPage->setAnnotations(true, true);
     syncPage->setSendMetadata(true);
     syncPage->setAccount("https://sync.example", "reader", true, kosync::Mode::Automatic,

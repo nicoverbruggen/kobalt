@@ -13,6 +13,8 @@
 #include "app/reader/settings/settings_panel.h"
 #include "app/reader/settings/settings_search.h"
 #include "ui/controls/rows/list_header.h"
+#include "ui/controls/panel.h"
+#include "app/reader/views/sync_choice.h"
 #include "ui/style/private_text.h"
 #include "app/reader/settings/dialogs/kosync_schedule_editor.h"
 #include "app/reader/settings/dialogs/kosync_schedule_sheet.h"
@@ -72,7 +74,7 @@ public:
         setObjectName("kosyncScheduleRow");
         setText(strings::get("kosync.when_heading"));
         setFocusPolicy(Qt::NoFocus);
-        const int height = metrics::chrome::actionHeight + ui::px(138);
+        const int height = metrics::chrome::actionHeight + ui::px(144);
         ui::setLook(this,
                     ui::looks::font(metrics::chrome::labelText)
                             .padded(0)
@@ -128,21 +130,30 @@ protected:
             const int span = width() - 2 * inset;
             const int start = inset + span * index / count;
             const int end = inset + span * (++index) / count;
-            const QRect cell(start, row, end - start, px(110));
+            const QRect cell(start, row, end - start, px(116));
             if (!active) {
                 label = strings::get("kosync.off_short").arg(label);
-                if (!isDown())
-                    p.fillRect(cell, colors.pressedPaper);
+                if (!isDown()) {
+                    p.save();
+                    p.setClipRect(cell);
+                    p.setPen(QPen(colors.lightHintPaper, metrics::control::border));
+                    const int pitch = qMax(1, int(metrics::notice::backdropPitch));
+                    for (int x = cell.left() - cell.height(); x < cell.right(); x += pitch)
+                        p.drawLine(x, cell.top(), x + cell.height(), cell.bottom());
+                    p.restore();
+                }
             }
-            p.setPen(colors.divider);
-            p.drawRect(cell.adjusted(0, 0, -1, -1));
+            auto edges = ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge;
+            if (index == count)
+                edges |= Qt::RightEdge;
+            ui::paintEdges(p, cell, edges, ui::dividerColor(this));
             const auto color = active ? ink : colors.secondaryInk;
             ui::controlIcon(icon, color)
-                    .paint(&p, QRect(cell.center().x() - px(20), row + px(14), px(40), px(40)));
+                    .paint(&p, QRect(cell.center().x() - px(22), row + px(15), px(44), px(44)));
             p.setFont(ui::interfaceFont(chrome::captionText));
             p.setPen(color);
             ui::drawInterfaceText(
-                    p, QRect(start, row + px(55), cell.width(), px(46)),
+                    p, QRect(start, row + px(62), cell.width(), px(46)),
                     ui::elideInterfaceText(label, p.font(), qMax(1, cell.width() - px(4))),
                     Qt::AlignCenter);
         };
@@ -229,43 +240,49 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         button->setValueCaption(true);
         return button;
     };
-    const auto primary = [&](const char *name, const char *label, std::function<void()> action) {
+    const auto primary = [&](const char *name, const char *label, std::function<void()> action,
+                             bool dashboard = false) {
         auto *box = new QWidget(this);
-        auto *line = new QHBoxLayout(box);
-        line->setContentsMargins(chrome::inset, ui::px(16), chrome::inset, ui::px(38));
+        auto *line = new QVBoxLayout(box);
+        line->setSpacing(ui::px(16));
+        line->setContentsMargins(chrome::inset, ui::px(dashboard ? 18 : 34), chrome::inset,
+                                 ui::px(dashboard ? 44 : 16));
+        const int height = ui::px(dashboard ? 118 : 104);
         auto *actionButton = new ui::ActionButton(strings::get(label), box);
         actionButton->setObjectName(name);
         actionButton->setFocusPolicy(Qt::NoFocus);
         actionButton->setPrimaryAction(true);
         line->addWidget(actionButton);
         connect(actionButton, &QPushButton::clicked, this, std::move(action));
-        auto look = ui::looks::font(chrome::labelText)
+        auto look = ui::looks::font(ui::px(dashboard ? 35 : 32))
                             .filled(ui::Tone::Ink)
                             .inked(ui::Tone::Paper)
                             .unedged()
                             .padded(0)
-                            .fixedHeight(chrome::actionHeight);
+                            .fixedHeight(height);
         look.pressed.fill = ui::Tone::Pressed;
         look.pressed.ink = ui::Tone::Ink;
         ui::setLook(actionButton, look);
-        actionButton->setFixedHeight(chrome::actionHeight);
+        actionButton->setFixedHeight(height);
+        actionButton->setIconLabelGap(ui::px(18));
         rows->addWidget(box);
         return actionButton;
     };
     back_ = field("kosyncBack", "kosync.back", ControlIcon::Back, [this] { navigate(View::Main); });
     back_->setChevron(false);
-    syncInformation_ = new QWidget(this);
+    ui::setLook(back_, ui::ownLook(back_).fixedHeight(ui::px(90)));
+    back_->setFixedHeight(ui::px(90));
+    syncInformation_ = new ui::Panel(this);
     auto *info = new QHBoxLayout(syncInformation_);
-    info->setContentsMargins(chrome::inset, ui::px(36), chrome::inset, ui::px(16));
-    info->setSpacing(ui::px(22));
-    symbol_ = new SyncIcon(syncInformation_, "kosyncStatusIcon", ui::px(68));
+    info->setSpacing(ui::px(24));
+    symbol_ = new SyncIcon(syncInformation_, "kosyncStatusIcon", ui::px(72));
     info->addWidget(symbol_);
     auto *words = new QVBoxLayout;
-    words->setSpacing(ui::px(6));
+    words->setSpacing(ui::px(10));
     info->addLayout(words, 1);
     headline_ = new QLabel(syncInformation_);
     headline_->setObjectName("kosyncHeadline");
-    ui::setTreeLook(headline_, ui::looks::brand(ui::px(54)));
+    ui::setTreeLook(headline_, ui::looks::brand(ui::px(58)));
     words->addWidget(headline_);
     description_ = new ui::InterfaceLabel(syncInformation_);
     description_->setObjectName("kosyncDescription");
@@ -279,20 +296,51 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         ui::setTreeLook(label, ui::looks::font(chrome::descriptionText).inked(ui::Tone::Note));
         words->addWidget(label);
     }
+    ui::setTreeLook(description_, ui::looks::font(ui::px(28)).inked(ui::Tone::Note));
     rows->addWidget(syncInformation_);
-    sync_ = primary("kosyncNow", "kosync.sync_now", [this] {
-        if (busy_ && cancellable_ && cancelRequested)
-            cancelRequested();
-        else
-            syncNow();
-    });
-    sync_->setIconSize({ chrome::cellIcon, chrome::cellIcon });
+    sync_ = primary(
+            "kosyncNow", "kosync.sync_now",
+            [this] {
+                if (busy_ && cancellable_ && cancelRequested)
+                    cancelRequested();
+                else
+                    syncNow();
+            },
+            true);
+    sync_->setIconSize({ ui::px(46), ui::px(46) });
     configuration_ = settingsRows::section(this, rows, "kosyncConfiguration",
                                            strings::get("kosync.configuration"));
-    identity_ = field("kosyncIdentity", "kosync.connected", ControlIcon::CheckCircle, [this] {
-        accountEdited_ = true;
-        navigate(View::Main);
-    });
+    auto *accountHeader = new ui::Panel(this);
+    accountHeader->setDividers(Qt::BottomEdge);
+    accountHeader->setFixedHeight(ui::px(193));
+    rows->addWidget(accountHeader);
+    auto *signedIn = new QHBoxLayout(accountHeader);
+    signedIn->setContentsMargins(chrome::inset, 0, chrome::inset, 1);
+    signedIn->setSpacing(ui::px(20));
+    auto *check = new SyncIcon(accountHeader, "kosyncSignedInIcon", ui::px(64));
+    check->setIcon(ControlIcon::CheckCircle);
+    signedIn->addWidget(check);
+    auto *identityText = new QVBoxLayout;
+    signedIn->addLayout(identityText, 1);
+    identityText->setSpacing(ui::px(10));
+    identityText->addStretch();
+    auto *title = new QLabel(strings::get("kosync.connected"), accountHeader);
+    ui::setTreeLook(title, ui::looks::brand(ui::px(56)));
+    identityText->addWidget(title);
+    identityCaption_ = new ui::InterfaceLabel(accountHeader);
+    identityCaption_->setTextFormat(Qt::PlainText);
+    identityCaption_->installEventFilter(this);
+    identityCaption_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    ui::setTreeLook(identityCaption_, ui::looks::font(ui::px(27)).inked(ui::Tone::Note));
+    identityText->addWidget(identityCaption_);
+    identityText->addStretch();
+    identity_ = ui::makeButton(accountHeader, signedIn, "kosyncIdentity",
+                               strings::get("kosync.change"), [this] {
+                                   accountEdited_ = true;
+                                   navigate(View::Main);
+                               });
+    ui::setLook(identity_, ui::looks::outlined().size(chrome::labelText));
+    signedIn->setAlignment(identity_, Qt::AlignVCenter);
     progress_ = field("kosyncProgress", "kosync.progress", ControlIcon::Dictionary, [] { });
     progress_->setCaption(strings::get("kosync.included"));
     progress_->setChevron(false);
@@ -324,6 +372,8 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
                 settingsRows::settingsOption(this, name, strings::get(label), strings::get(detail));
         auto look = check->presentation();
         look.wrapLabel = true;
+        look.minimumRowHeight = chrome::actionHeight;
+        look.descriptionPadding = 0;
         check->setPresentation(look);
         check->setLeadingIcon(icon);
         rows->addWidget(check);
@@ -332,7 +382,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     metadataOption_ = option("kosyncMetadata", "kosync.send_metadata",
                              "kosync.send_metadata_description", ControlIcon::Note);
     annotationsOption_ = option("kosyncAnnotations", "crosspoint.include", "crosspoint.description",
-                                ControlIcon::SaveHighlight);
+                                ControlIcon::Annotate);
     connect(annotationsOption_, &QCheckBox::clicked, this, [this](bool checked) {
         if (!reviewingSetup())
             annotationsOption_->setChecked(!checked);
@@ -357,7 +407,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     ui::setTreeLook(tip_,
                     ui::looks::font(chrome::descriptionText)
                             .inked(ui::Tone::Note)
-                            .padded(ui::px(16), chrome::inset));
+                            .padded(ui::px(24), chrome::inset));
     rows->addWidget(tip_);
     start_ = primary("kosyncStart", "kosync.start", [this] {
         if (view_ == View::Later)
@@ -365,19 +415,21 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         else if (startRequested)
             startRequested(crosspoint_ && annotationsOption_->isChecked());
     });
-    later_ = ui::makeButton(this, rows, "kosyncLater", strings::get("kosync.later"),
-                            [this] { navigate(View::Later); });
-    logout_ = ui::makeButton(this, rows, "kosyncLogout", strings::get("kosync.logout"),
-                             [this] { confirmLogout(); });
-    ui::buttonIcon(logout_, ControlIcon::Door);
-    logout_->setIconSize({ chrome::cellIcon, chrome::cellIcon });
-    for (auto *button : { logout_, later_, undo_ }) {
+    // The Settings pager keeps both setup actions together.
+    auto *actions = start_->parentWidget();
+    later_ = ui::makeButton(actions, static_cast<QVBoxLayout *>(actions->layout()), "kosyncLater",
+                            strings::get("kosync.later"), [this] { navigate(View::Later); });
+    auto *signOut =
+            field("kosyncLogout", "kosync.logout", ControlIcon::Door, [this] { confirmLogout(); });
+    signOut->setChevron(false);
+    logout_ = signOut;
+    for (auto *button : { later_, undo_ }) {
         auto look = ui::looks::font(chrome::labelText)
                             .filled(ui::Tone::Paper)
                             .inked(ui::Tone::Ink)
                             .unedged()
                             .padded(0)
-                            .fixedHeight(chrome::actionHeight);
+                            .fixedHeight(ui::px(94));
         look.pressed.fill = ui::Tone::Pressed;
         ui::setLook(button, look);
     }
@@ -448,10 +500,10 @@ void KosyncPage::setAccount(const QString &server, const QString &username, bool
     }
     setupPending_ = setupPending;
     server_ = server;
-    setServerSystem(system);
     username_ = username;
     signedIn_ = signedIn;
     accountEdited_ = false;
+    setServerSystem(system);
     mode_ = mode;
     modeButton_->setEnabled(signedIn);
     if (!signedIn)
@@ -462,7 +514,6 @@ void KosyncPage::setAccount(const QString &server, const QString &username, bool
     sync_->setEnabled(signedIn);
     logout_->setEnabled(signedIn);
     setStatus({}, false);
-    updateCaptions();
     if (changed && isVisible() && pageChanged)
         pageChanged();
 }
@@ -504,11 +555,25 @@ QString KosyncPage::modeCaption(kosync::Mode mode, const kosync::Schedule &sched
 
 void KosyncPage::updateModeCaption()
 {
-    const auto summary = modeCaption(mode_, schedule_, wifi_);
-    modeButton_->setCaption(
-            mode_ == kosync::Mode::Automatic ? strings::get("kosync.automatic_short") : summary);
+    using ui::ControlIcon;
+    const bool setup = reviewingSetup();
+    ui::buttonIcon(modeButton_,
+                   mode_ == kosync::Mode::Manual                    ? ControlIcon::HandTap
+                           : mode_ == kosync::Mode::ManualSmartSync ? ControlIcon::MagicWand
+                           : setup                                  ? ControlIcon::Clock
+                                                                    : ControlIcon::Sync);
     const bool nothing = !kosync::syncsWhileReading(schedule_) && !schedule_.onOpen
             && !schedule_.onClose && (!sleepWake_ || !schedule_.onSleepWake);
+    auto caption = strings::get(mode_ == kosync::Mode::Manual ? "kosync.manual_summary"
+                                        : mode_ == kosync::Mode::ManualSmartSync
+                                        ? "kosync.smart_summary"
+                                        : "kosync.automatic_short");
+    if (setup && mode_ == kosync::Mode::Automatic) {
+        const auto interval =
+                nothing ? strings::get("kosync.no_times") : modeCaption(mode_, schedule_, false);
+        caption += QStringLiteral(" · ") + interval.toLower();
+    }
+    modeButton_->setCaption(caption);
     scheduleRow_->present(schedule_, sleepWake_,
                           nothing ? strings::get("kosync.no_times")
                                   : modeCaption(kosync::Mode::Automatic, schedule_, wifi_));
@@ -520,22 +585,37 @@ void KosyncPage::setServerType(kosync::ServerType type, bool basic)
 {
     basicAuth_ = basic;
     serverType_ = type;
-    typeButton_->setCaption(
-            strings::get(type == kosync::ServerType::Automatic          ? "kosync.auto_detect"
-                                 : type == kosync::ServerType::Standard ? "kosync.standard"
-                                                                        : "crosspoint.system"));
+    updateServerRows();
 }
 
 void KosyncPage::setServerSystem(const QString &system)
 {
     system_ = system;
+    updateServerRows();
     updateCaptions();
-    const auto detail = serverType_ == kosync::ServerType::Automatic ? system : QString();
+}
+
+void KosyncPage::updateServerRows()
+{
+    const bool automatic = serverType_ == kosync::ServerType::Automatic;
+    auto caption = strings::get(automatic ? "kosync.auto_detect"
+                                        : serverType_ == kosync::ServerType::Standard
+                                        ? "kosync.standard"
+                                        : "crosspoint.system");
+    // Long product names need the URL row's wrapping information line.
+    const bool compact = automatic && syncReady() && !basicAuth_
+            && (system_ == strings::get("crosspoint.system")
+                || system_ == strings::get("kosync.system_compatible"));
+    if (compact)
+        caption += QStringLiteral(" · ") + system_;
+    typeButton_->setCaption(caption);
+    const auto detail = automatic && !compact ? system_ : QString();
     const auto maximum = detail.isEmpty() ? int(metrics::chrome::actionHeight) : QWIDGETSIZE_MAX;
     auto look = ui::ownLook(serverButton_);
     if (look.maxHeight != maximum)
         ui::setLook(serverButton_, look.maximumHeight(maximum));
     serverButton_->setDescription(detail, ui::CaptionButton::DescriptionStyle::Information);
+    serverButton_->setAccessibleDescription(automatic ? system_ : QString());
 }
 
 void KosyncPage::showSchedule()
@@ -549,7 +629,8 @@ void KosyncPage::updateCaptions()
 {
     const auto identity =
             username_ + (system_.isEmpty() ? QString() : QStringLiteral(" · ") + system_);
-    identity_->setCaption(identity);
+    identity_->setAccessibleDescription(identity);
+    updateIdentityCaption();
     account_->setCaption(identity);
     device_->setCaption(deviceName_.isEmpty() ? defaultDeviceName_ : deviceName_);
     serverButton_->setCaption(server_.isEmpty() ? strings::get("kosync.not_set") : server_);
@@ -557,6 +638,13 @@ void KosyncPage::updateCaptions()
     passwordButton_->setCaption(password_.isEmpty() ? strings::get("kosync.not_set")
                                                     : QStringLiteral("••••••••"));
     deviceNameButton_->setCaption(deviceName_.isEmpty() ? defaultDeviceName_ : deviceName_);
+}
+
+void KosyncPage::updateIdentityCaption()
+{
+    identityCaption_->setText(ui::elideInterfaceText(identity_->accessibleDescription(),
+                                                     identityCaption_->font(),
+                                                     identityCaption_->width()));
 }
 
 void KosyncPage::setDeviceName(const QString &name, const QString &defaultName)
@@ -589,16 +677,17 @@ void KosyncPage::clearPassword()
 QString KosyncPage::lastSyncText(const QDateTime &time)
 {
     return strings::get("kosync.last_synced")
-            .arg(time.isValid() ? QLocale().toString(time.toLocalTime(), QLocale::ShortFormat)
+            .arg(time.isValid() ? syncTimeText(time.toLocalTime(), QDateTime::currentDateTime())
                                 : strings::get("kosync.never"));
 }
 
 void KosyncPage::setLastSync(const QDateTime &time)
 {
-    if (lastTime_ == time && !lastSync_->text().isEmpty())
+    const auto text = lastSyncText(time);
+    if (lastTime_ == time && lastSync_->text() == text)
         return;
     lastTime_ = time;
-    lastSync_->setText(lastSyncText(time));
+    lastSync_->setText(text);
     present();
     if (stateChanged)
         stateChanged();
@@ -611,7 +700,7 @@ bool KosyncPage::syncEnabled() const
 
 QString KosyncPage::lastSyncText() const
 {
-    return lastSync_->text();
+    return lastSyncText(lastTime_);
 }
 
 QString KosyncPage::modeCaption() const
@@ -676,6 +765,8 @@ void KosyncPage::reveal(const QString &name)
 void KosyncPage::navigate(View view)
 {
     view_ = view;
+    if (view == View::Setup)
+        updateModeCaption();
     present();
     if (pageChanged)
         pageChanged();
@@ -728,19 +819,40 @@ void KosyncPage::present()
                                   : "kosync.ready";
     headline_->setText(strings::get(title));
     headline_->setVisible(main || login || paused);
-    symbol_->setVisible(main || login || paused);
+    symbol_->setVisible(main);
+    const bool intro = login || paused;
+    const auto top = ui::px(intro ? 36 : main ? 34 : 16);
+    auto *info = syncInformation_->layout();
+    const QMargins margins(metrics::chrome::inset, top, metrics::chrome::inset,
+                           ui::px(intro ? 36 : 18));
+    if (info->contentsMargins() != margins) {
+        info->setContentsMargins(margins);
+        syncInformation_->setDividers(intro ? ui::Edges(Qt::BottomEdge) : ui::Edges{});
+    }
     const auto icon = busy_ || login || paused || neutral ? ControlIcon::Sync
             : pending                                     ? ControlIcon::Dictionary
             : detail                                      ? ControlIcon::Warning
             : lastTime_.isValid()                         ? ControlIcon::CheckCircle
                                                           : ControlIcon::Sync;
     symbol_->setIcon(icon);
-    description_->setVisible((login && !detail) || paused || pending);
-    description_->setText(strings::get(paused            ? "kosync.paused"
-                                               : pending ? "kosync.compare_again"
-                                                         : "kosync.description"));
+    const bool first = main && !detail && !lastTime_.isValid();
+    description_->setVisible((login && !detail) || paused || pending || first);
+    if (paused)
+        description_->setText(strings::get("kosync.paused")
+                                      .arg(username_,
+                                           system_.isEmpty()
+                                                   ? strings::get("kosync.system_compatible")
+                                                   : system_));
+    else if (first)
+        description_->setText(strings::get(mode_ == kosync::Mode::Automatic ? "kosync.no_sync_yet"
+                                                                            : "kosync.first_sync"));
+    else if (pending)
+        description_->setText(strings::get("kosync.compare_again"));
+    else if (login)
+        description_->setText(
+                strings::get(accountEdited_ ? "kosync.account_changed" : "kosync.description"));
     status_->setVisible(detail && !pending);
-    lastSync_->setVisible(main && !detail);
+    lastSync_->setVisible(main && !detail && !first);
     const auto primary = [&](QPushButton *button, bool visible) {
         button->setVisible(visible);
         button->parentWidget()->setVisible(visible);
@@ -757,12 +869,23 @@ void KosyncPage::present()
     accountSection_->setVisible(main);
     account_->setVisible(main);
     device_->setVisible(main);
-    identity_->setVisible(setup || paused);
+    identity_->parentWidget()->setVisible(setup);
+    identity_->setEnabled(!busy_);
     progress_->setVisible(setup);
     serverButton_->setVisible(account || login);
     usernameButton_->setVisible(account || login);
     passwordButton_->setVisible(login);
     primary(login_, login);
+    // Keep the override below the form during sign-in, beside the URL in Account.
+    if (account || login || setup) {
+        auto *rows = static_cast<QVBoxLayout *>(layout());
+        QWidget *after = account ? static_cast<QWidget *>(serverButton_)
+                                 : static_cast<QWidget *>(annotationsOption_);
+        if (rows->indexOf(typeButton_) != rows->indexOf(after) + 1) {
+            rows->removeWidget(typeButton_);
+            rows->insertWidget(rows->indexOf(after) + 1, typeButton_);
+        }
+    }
     typeButton_->setVisible(
             (account && !basicAuth_) || (setup && !basicAuth_ && !crosspoint_)
             || (login && (serverType_ != kosync::ServerType::Automatic || !server_.isEmpty())));
@@ -786,7 +909,7 @@ void KosyncPage::present()
     later_->setVisible(setup);
     logout_->setVisible(account || paused);
     for (auto *button : { serverButton_, usernameButton_, typeButton_, passwordButton_,
-                          deviceNameButton_, matchingButton_, identity_ })
+                          deviceNameButton_, matchingButton_ })
         button->setEnabled(!busy_);
     for (auto *button : { undo_, later_ })
         button->setEnabled(!busy_);
@@ -1132,6 +1255,13 @@ void KosyncPage::dismissChoices()
     choicesDialog_ = nullptr;
 }
 
+void KosyncPage::showEvent(QShowEvent *event)
+{
+    // A cached page can reopen on a different day.
+    setLastSync(lastTime_);
+    QWidget::showEvent(event);
+}
+
 void KosyncPage::hideEvent(QHideEvent *event)
 {
     dismissEditor();
@@ -1161,6 +1291,8 @@ void KosyncPage::placeEditor()
 
 bool KosyncPage::eventFilter(QObject *object, QEvent *event)
 {
+    if (object == identityCaption_ && event->type() == QEvent::Resize)
+        updateIdentityCaption();
     if (object == editorDialog && event->type() == QEvent::Hide)
         maskPassword();
     if (object == editorDialog && event->type() == QEvent::Resize && keyboard_) {

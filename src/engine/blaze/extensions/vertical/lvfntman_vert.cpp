@@ -92,6 +92,28 @@ bool drawVerticalTextDecorations(
 // upright (or substituted via +vert) and therefore NOT rotated.
 // All other scripts (Latin, Greek, Cyrillic, digits, ASCII punctuation …)
 // are "horizontal" scripts and must be laid sideways in vertical text.
+bool isHangulJamo(lChar32 c)
+{
+    return (c >= 0x1100 && c <= 0x11FF) || (c >= 0xA960 && c <= 0xA97F) || (c >= 0xD7B0 && c <= 0xD7FF);
+}
+
+static bool isBopomofo(lChar32 c)
+{
+    return (c >= 0x3105 && c <= 0x312F) || (c >= 0x31A0 && c <= 0x31BF);
+}
+
+bool isBopomofoTone(lChar32 c)
+{
+    return c == 0x02CA || c == 0x02C7 || c == 0x02CB;
+}
+
+bool isBopomofoToneAt(const lChar32 * text, int index, int length)
+{
+    if ( isBopomofoTone(text[index]) )
+        return index > 0 && isBopomofo(text[index - 1]);
+    return text[index] == 0x02D9 && index + 1 < length && isBopomofo(text[index + 1]);
+}
+
 bool isUniformVerticalIdeograph(lChar32 c)
 {
     // Hiragana
@@ -107,6 +129,8 @@ bool isUniformVerticalIdeograph(lChar32 c)
     if (c >= 0x4E00 && c <= 0x9FFF) return true;
     // Hangul Syllables
     if (c >= 0xAC00 && c <= 0xD7A3) return true;
+    // Hangul letters that make up a syllable
+    if (isHangulJamo(c)) return true;
     // CJK Compatibility Ideographs
     if (c >= 0xF900 && c <= 0xFAFF) return true;
     // CJK Unified Ideographs Extension B and beyond
@@ -127,7 +151,68 @@ bool isVerticalBracket(lChar32 c)
         || c == 0xFF3B || c == 0xFF3D    // ［］
         || c == 0xFF3F                   // ＿
         || c == 0xFF5B || c == 0xFF5D    // ｛｝
-        || c == 0xFF5F || c == 0xFF60;   // ｟｠
+        || c == 0xFF5F || c == 0xFF60    // ｟｠
+        || isRegionalQuotationMark(c);
+}
+
+bool isRegionalQuotationMark(lChar32 c)
+{
+    return c == 0x2018 || c == 0x2019 || c == 0x201C || c == 0x201D;
+}
+
+bool isVerticalUprightSymbol(lChar32 c)
+{
+    static const struct { lChar32 first, last; } ranges[] = {
+        { 0x00A7, 0x00A7 }, { 0x00A9, 0x00A9 }, { 0x00AE, 0x00AE }, { 0x00B1, 0x00B1 },
+        { 0x00BC, 0x00BE }, { 0x00D7, 0x00D7 }, { 0x00F7, 0x00F7 }, { 0x02EA, 0x02EB },
+        { 0x2016, 0x2016 }, { 0x2020, 0x2021 }, { 0x2030, 0x2031 },
+        { 0x203B, 0x203C }, { 0x2042, 0x2042 }, { 0x2047, 0x2049 }, { 0x2051, 0x2051 },
+        { 0x2100, 0x2101 }, { 0x2103, 0x2109 }, { 0x210F, 0x210F }, { 0x2113, 0x2114 },
+        { 0x2116, 0x2117 }, { 0x211E, 0x2123 }, { 0x2125, 0x2125 }, { 0x2127, 0x2127 },
+        { 0x2129, 0x2129 }, { 0x212E, 0x212E }, { 0x2135, 0x213F }, { 0x2145, 0x214A },
+        { 0x214C, 0x214D }, { 0x214F, 0x2189 }, { 0x218C, 0x218F }, { 0x221E, 0x221E },
+        { 0x2234, 0x2235 }, { 0x2300, 0x2307 }, { 0x230C, 0x231F }, { 0x2324, 0x2328 },
+        { 0x232B, 0x232B }, { 0x237D, 0x239A }, { 0x23BE, 0x23CD }, { 0x23CF, 0x23CF },
+        { 0x23D1, 0x23DB }, { 0x23E2, 0x2422 }, { 0x2424, 0x245F }, { 0x25A0, 0x2619 },
+        { 0x2620, 0x2767 }, { 0x2776, 0x2793 }, { 0x2B12, 0x2B2F }, { 0x2B50, 0x2B59 },
+        { 0x2B97, 0x2B97 }, { 0x2BB8, 0x2BD1 }, { 0x2BD3, 0x2BEB }, { 0x2BF0, 0x2BFF },
+        { 0x2E50, 0x2E51 }, { 0x1F000, 0x1F7FF }, { 0x1F900, 0x1FAFF },
+    };
+    if (c < ranges[0].first)
+        return false;
+    int low = 0, high = (int)(sizeof(ranges) / sizeof(ranges[0])) - 1;
+    while (low <= high) {
+        const int middle = (low + high) / 2;
+        if (c < ranges[middle].first)
+            high = middle - 1;
+        else if (c > ranges[middle].last)
+            low = middle + 1;
+        else
+            return true;
+    }
+    return false;
+}
+
+bool isVerticalSidewaysHalfwidth(lChar32 c)
+{
+    return (c >= 0xFF61 && c <= 0xFFDC) || (c >= 0xFFE8 && c <= 0xFFEE);
+}
+
+bool isVerticalClusterExtender(lChar32 c)
+{
+    return c == 0x3099 || c == 0x309A       // combining dakuten and handakuten
+        || isBopomofoTone(c)
+        || (c >= 0x0300 && c <= 0x036F)     // combining diacritical marks
+        || c == 0x200D                      // zero width joiner
+        || (c >= 0x1160 && c <= 0x11FF)     // vowels and final consonants of Hangul
+        || (c >= 0xD7B0 && c <= 0xD7FF)
+        || (c >= 0x20D0 && c <= 0x20FF)     // combining marks for symbols
+        || (c >= 0x302A && c <= 0x302F)     // tone marks
+        || (c >= 0xFE00 && c <= 0xFE0F)     // variation selectors
+        || (c >= 0x1F1E6 && c <= 0x1F1FF)   // second half of a flag
+        || (c >= 0x1F300 && c <= 0x1FAFF)   // skin tones and joined emoji
+        || (c >= 0xE0020 && c <= 0xE007F)   // tags
+        || (c >= 0xE0100 && c <= 0xE01EF);  // ideographic variation selectors
 }
 
 // LuaTeX-ja JFM vertical character class.
@@ -248,6 +333,9 @@ JLReqVertClass getJLReqVertClass(lChar32 c)
 
     // --- Combining dakuten / handakuten (class [307]) ---
     if (c == 0x3099 || c == 0x309A)
+        return JLREQ_VERT_COMBINING_MARK;
+    // Not in jfm-ujisv, but Bopomofo tones are placed in the same way.
+    if (isBopomofoTone(c))
         return JLREQ_VERT_COMBINING_MARK;
 
     // --- Vertical iteration marks (class [200]) ---
@@ -617,6 +705,8 @@ int getJLReqNonCjkToCjkEighths(JLReqVertClass next_cls)
 
 bool needsVerticalRotation90CW(lChar32 c)
 {
+    if (isVerticalUprightSymbol(c)) return false;
+
     // --- Horizontal-script characters: ROTATE ---
     if (c >= 0x0021 && c <= 0x007E) return true; // ASCII printable
     if (c >= 0x00A1 && c <= 0x024F) return true; // Latin-1 Supp + Latin Extended-A/B
@@ -632,6 +722,9 @@ bool needsVerticalRotation90CW(lChar32 c)
         case 0x2014: // — EM DASH
         case 0x2015: // ― HORIZONTAL BAR
         case 0xFF0D: // － FULLWIDTH HYPHEN-MINUS
+        case 0xFF1C: // ＜ FULLWIDTH LESS-THAN SIGN
+        case 0xFF1D: // ＝ FULLWIDTH EQUALS SIGN
+        case 0xFF1E: // ＞ FULLWIDTH GREATER-THAN SIGN
         case 0x2025: // ‥ TWO DOT LEADER
         case 0x2026: // … HORIZONTAL ELLIPSIS
             return true;
@@ -705,6 +798,16 @@ static int emBoxTop(FT_Face face)
     return (face->ascender + face->descender + em) / 2;
 }
 
+// Some fonts have a wrong vertical origin for a few rare ideographs, which puts
+// them on top of the character before. The middle of the ink is then outside
+// the slot of the glyph.
+static bool hasVerticalOrigin(FT_Face face, const FT_Glyph_Metrics & metrics)
+{
+    const FT_Pos middle = metrics.vertBearingY + metrics.height / 2;
+    return FT_HAS_VERTICAL(face)
+        && (metrics.vertAdvance <= 0 || (middle >= 0 && middle <= metrics.vertAdvance));
+}
+
 bool LVFontVertGlyphMetricsCache::get(FT_Face face, lUInt32 glyph_index,
                                       VertGlyphMetrics & out)
 {
@@ -729,13 +832,13 @@ bool LVFontVertGlyphMetricsCache::get(FT_Face face, lUInt32 glyph_index,
         return false;
 
     const FT_Glyph_Metrics & metrics = face->glyph->metrics;
-    if (FT_HAS_VERTICAL(face)) {
+    if (hasVerticalOrigin(face, metrics)) {
         out.origin_x = (lInt16) FONT_METRIC_TO_PX(metrics.vertBearingX);
         out.origin_y = (lInt16) FONT_METRIC_TO_PX(metrics.vertBearingY);
         out.advance  = (lUInt16) FONT_METRIC_TO_PX(metrics.vertAdvance);
     }
     else {
-        // FreeType's own substitute centres the ink of each glyph, which
+        // Without vertical metrics, FreeType centres the ink of each glyph, which
         // loses the place of punctuation and of glyphs such as 一.
         const FT_Pos top = FT_MulFix(emBoxTop(face), face->size->metrics.y_scale);
         const FT_Pos em = FT_MulFix(face->units_per_EM, face->size->metrics.y_scale);
@@ -758,7 +861,7 @@ bool LVFontVertGlyphMetricsCache::centered(FT_Face face, lUInt32 glyph_index)
         return result;
     if (!FT_Load_Glyph(face, glyph_index, FT_LOAD_NO_SCALE | FT_LOAD_VERTICAL_LAYOUT)) {
         const FT_Glyph_Metrics & metrics = face->glyph->metrics;
-        const bool vertical = FT_HAS_VERTICAL(face);
+        const bool vertical = hasVerticalOrigin(face, metrics);
         const FT_Pos em = face->units_per_EM;
         const FT_Pos left = vertical ? metrics.vertBearingX
                                      : metrics.horiBearingX - metrics.horiAdvance / 2;

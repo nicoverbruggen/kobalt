@@ -3,6 +3,7 @@
 #include "publisher_class_matches.h"
 #include "reader_links.h"
 #include "stop_point.h"
+#include "block_axes.h"
 #include <lvtinydom.h>
 #include <fb2def.h>
 #include <QRegularExpression>
@@ -176,11 +177,15 @@ bool extraLeadingLength(const css_length_t &length, const css_length_t *previous
 bool hasExtraLeadingSpace(ldomNode *node, ldomNode *previousParagraph)
 {
     const auto current = node->getStyle();
-    if (current.isNull() || (current->margin[2].value <= 0 && current->padding[2].value <= 0))
+    if (current.isNull())
+        return false;
+    // The side before the paragraph: the top, or the right of a vertical column.
+    const int before = blockAxes(node).marBS();
+    if (current->margin[before].value <= 0 && current->padding[before].value <= 0)
         return false;
     const auto repeatsSpacing = [&](const css_style_ref_t &neighbor) {
-        return !neighbor.isNull() && current->margin[2] == neighbor->margin[2]
-                && current->padding[2] == neighbor->padding[2];
+        return !neighbor.isNull() && current->margin[before] == neighbor->margin[before]
+                && current->padding[before] == neighbor->padding[before];
     };
     const auto previous = previousParagraph ? previousParagraph->getStyle() : css_style_ref_t();
     if (repeatsSpacing(previous))
@@ -193,12 +198,12 @@ bool hasExtraLeadingSpace(ldomNode *node, ldomNode *previousParagraph)
     if (repeatsSpacing(next) || (previous.isNull() && next.isNull()))
         return false;
 
-    return extraLeadingLength(current->margin[2],
-                              previous.isNull() ? nullptr : &previous->margin[2],
-                              next.isNull() ? nullptr : &next->margin[2])
-            || extraLeadingLength(current->padding[2],
-                                  previous.isNull() ? nullptr : &previous->padding[2],
-                                  next.isNull() ? nullptr : &next->padding[2]);
+    return extraLeadingLength(current->margin[before],
+                              previous.isNull() ? nullptr : &previous->margin[before],
+                              next.isNull() ? nullptr : &next->margin[before])
+            || extraLeadingLength(current->padding[before],
+                                  previous.isNull() ? nullptr : &previous->padding[before],
+                                  next.isNull() ? nullptr : &next->padding[before]);
 }
 
 bool gapOpensScene(ldomNode *node, ldomNode *previous, bool extraLeadingSpace)
@@ -212,7 +217,8 @@ bool gapOpensScene(ldomNode *node, ldomNode *previous, bool extraLeadingSpace)
         return referenceEms(length) >= .75
                 || (length.type == css_val_percent && length.value >= 5 * 256);
     };
-    if (!substantial(style->margin[2]) && !substantial(style->padding[2]))
+    const int before = blockAxes(node).marBS();
+    if (!substantial(style->margin[before]) && !substantial(style->padding[before]))
         return false;
     const auto indented = [](ldomNode *paragraph) {
         return paragraph && paragraph->getNodeId() == el_p && !paragraph->getStyle().isNull()

@@ -633,7 +633,7 @@ public:
     /// the unused fraction of _page_width equally on both sides.
     /// drawPageTo, docToWindowPoint, and windowToDocPoint all call this so the
     /// formula lives in exactly one place.
-    int vertPageRight( const lvRect & pageRect, int page_content_height ) const;
+    int vertPageRight( const lvRect & pageRect, const LVRendPageInfo & page ) const;
     /// Vertical-rl coordinate conversion for SCROLL view mode.
     /// In SCROLL mode for vertical-rl, _pos is the doc-y anchor at the viewport's
     /// right edge (the entry point for forward reading); doc-y advances correspond

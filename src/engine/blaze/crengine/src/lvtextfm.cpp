@@ -47,6 +47,22 @@ static inline hb_script_t koblazeUnicodeScript( hb_unicode_funcs_t * funcs, lCha
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ? HB_SCRIPT_LATIN : HB_SCRIPT_COMMON;
     return hb_unicode_script(funcs, c);
 }
+
+// Blaze: the script of a character, or Common if it takes the script of its surroundings.
+static inline lUInt32 getSpecificScript( hb_unicode_funcs_t * funcs, lChar32 c ) {
+    const hb_script_t script = koblazeUnicodeScript(funcs, c);
+    return script == HB_SCRIPT_INHERITED || script == HB_SCRIPT_UNKNOWN ? HB_SCRIPT_COMMON : script;
+}
+
+// Blaze: whether text after a first character in script `start` has to be shaped
+// apart from it. Not for kanji and kana: each of them is a glyph of its own, and
+// more segments make Japanese text slower to measure.
+static inline bool needsOwnSegment( lUInt32 start, lUInt32 script ) {
+    const auto japanese = []( lUInt32 s ) {
+        return s == HB_SCRIPT_HAN || s == HB_SCRIPT_HIRAGANA || s == HB_SCRIPT_KATAKANA;
+    };
+    return start != HB_SCRIPT_COMMON && start != script && !(japanese(start) && japanese(script));
+}
 #endif
 
 #if (USE_FRIBIDI==1)
@@ -543,12 +559,15 @@ int getLTextExtraProperty( src_text_fragment_t * srcline, ltext_extra_t extra_pr
     if ( extra_property == LTEXT_EXTRA_CSS_WORD_BREAK ) {
         return style->word_break; // more than 1 possibly interesting value
     }
-    // Blaze: the two extra properties below are new.
+    // Blaze: the three extra properties below are new.
     if ( extra_property == LTEXT_EXTRA_CSS_TEXT_EMPHASIS ) {
         return (int)style->text_emphasis_style; // css_text_emphasis_style_t value
     }
     if ( extra_property == LTEXT_EXTRA_CSS_TEXT_COMBINE_UPRIGHT ) {
         return (int)style->text_combine_upright; // css_text_combine_upright_t value
+    }
+    if ( extra_property == LTEXT_EXTRA_CSS_TEXT_ORIENTATION ) {
+        return (int)style->text_orientation; // css_text_orientation_t value
     }
     return 0;
 }
@@ -1778,7 +1797,8 @@ public:
 
 #if USE_LIBUNIBREAK == 1
                 // Only a paragraph with one source fragment has a break table.
-                if ( breaks && copySimpleParagraph(src, len, breaks) ) {
+                // Vertical text needs the checks below for symbols that stay upright.
+                if ( breaks && !css_wm_is_vertical(m_writing_mode) && copySimpleParagraph(src, len, breaks) ) {
                     m_simple_paragraph = true;
                     pos = len;
                     last_non_space_pos = len - 1 - (m_text[len-1] == ' ');
@@ -1937,16 +1957,11 @@ public:
                             // a space following a \n be allowed to collapse.
                     }
 
-                    // Blaze: Enclosed Alphanumerics (U+2460-24FF,
-                    // ①②③ etc.) are treated as CJK only in vertical mode so they
-                    // render upright in their em column instead of the render+rotate
-                    // Latin path (whose rotated buffer overflows the column edge).
-                    // In horizontal mode they keep upstream (non-CJK) behavior.
-                    // The same goes for ideographs past the end of Extension G, where
-                    // lStr_isCJK() stops. Planes 2 and 3 hold only ideographs.
-                    if ( lStr_isCJK(c)
-                            || (css_wm_is_vertical(m_writing_mode)
-                                && ((c >= 0x2460 && c <= 0x24FF) || (c > 0x3134F && c <= 0x3FFFF))) ) {
+                    // Blaze: vertical text has its own rule for what stands upright
+                    // like an ideograph and what lies on its side like Latin.
+                    if ( (css_wm_is_vertical(m_writing_mode) ? isVerticalUprightChar(src, c)
+                                                            : (lStr_isCJK(c) || isHangulJamo(c)))
+                            || (c >= 0x02C7 && c <= 0x02D9 && isBopomofoToneAt(m_text, pos, pos + len - k)) ) {
                         // We have some specific code for handling CJK typography, that we don't
                         // need to trigger if we didn't meet any CJK char.
                         if ( !m_has_cjk ) {
@@ -2048,6 +2063,10 @@ public:
                                 }
                             }
                         }
+                        // Blaze: a Bopomofo tone stays with its symbol.
+                        if ( (c >= 0x02C7 && c <= 0x02CB && isBopomofoToneAt(m_text, pos, pos + 1))
+                                || (m_text[pos-1] == 0x02D9 && isBopomofoToneAt(m_text, pos - 1, pos + 1)) )
+                            m_flags[pos-1] &= ~LCHAR_ALLOW_WRAP_AFTER;
                     }
                     #endif
 
@@ -2361,6 +2380,7 @@ public:
             // Unicode script change (note: hb_script_t is uint32_t)
             lUInt32 prevScript = HB_SCRIPT_COMMON;
             hb_unicode_funcs_t* _hb_unicode_funcs = hb_unicode_funcs_get_default();
+            lUInt32 startScript = HB_SCRIPT_COMMON; // Blaze: of the first char of the segment
             bool prevSpecificScriptIsCursive = false;
         #endif
         int first_word_len = 0; // set to -1 when done with it (only used to check
@@ -2441,7 +2461,7 @@ public:
                     hb_script_t script = koblazeUnicodeScript(_hb_unicode_funcs, m_text[i]);
                     if ( script != HB_SCRIPT_COMMON && script != HB_SCRIPT_INHERITED && script != HB_SCRIPT_UNKNOWN ) {
                         if ( script != prevScript ) {
-                            if ( prevScript != HB_SCRIPT_COMMON ) {
+                            if ( prevScript != HB_SCRIPT_COMMON || needsOwnSegment(startScript, script) ) {
                                 // We previously met a real script, and we're meeting a new one
                                 scriptChanged = true;
                                 m_has_multiple_scripts = true;
@@ -2488,7 +2508,10 @@ public:
                     lUInt32 hints = 0;
                     if ( start == 0 ) hints |= LFNT_HINT_BEGINS_PARAGRAPH;
                     if ( i == m_length ) hints |= LFNT_HINT_ENDS_PARAGRAPH;
-                    if ( css_wm_is_vertical(m_writing_mode) ) {
+                    if ( css_wm_is_vertical(m_writing_mode) && isVerticalSidewaysText(lastSrc) ) {
+                        hints |= LFNT_HINT_DIRECTION_KNOWN; // drawn horizontally, then rotated
+                    }
+                    else if ( css_wm_is_vertical(m_writing_mode) ) {
                         hints |= LFNT_HINT_IS_VERTICAL;
                         hints |= LFNT_HINT_DIRECTION_KNOWN;
                         hints |= LFNT_HINT_DIRECTION_IS_TTB;
@@ -2579,6 +2602,23 @@ public:
                         // printf("%c %x f=%d w=%d\n", m_text[start+k], m_text[start+k], flags[k], widths[k]);
                         char_width = widths[k] - prev_orig_measured_width;
                         prev_orig_measured_width = widths[k];
+                        // Blaze: vertical text measures the quotation marks of a Chinese font
+                        // as half an em, for a slot of their own. Latin text without CJK,
+                        // or with an apostrophe, is drawn horizontally and then rotated.
+                        if ( css_wm_is_vertical(m_writing_mode) && isRegionalQuotationMark(m_text[start+k])
+                                && (!m_has_cjk || isVerticalApostrophe(m_text, start+k, m_length))
+                                && !isVerticalTcySpan(lastSrc)
+                                && lastFont->hasFullwidthVerticalQuote(m_text[start+k], lastSrc->lang_cfg) ) {
+                            const int added_width = (int)lastFont->getTextWidth(m_text + start + k, 1, lastSrc->lang_cfg)
+                                    + lastLetterSpacing - char_width;
+                            char_width += added_width;
+                            cumulative_width_removed -= added_width; // (removed from widths[k] below)
+                        }
+                        if ( css_wm_is_vertical(m_writing_mode) && !(m_flags[start + k] & LCHAR_IS_COLLAPSED_SPACE) ) {
+                            const int added_width = getVerticalUprightSpace(lastSrc, m_text[start+k], char_width);
+                            char_width += added_width;
+                            cumulative_width_removed -= added_width;
+                        }
                         if ( m_flags[start + k] & LCHAR_IS_COLLAPSED_SPACE) {
                             cumulative_width_removed += char_width;
                             // make it zero width: same cumulative width as previous char's
@@ -2659,7 +2699,12 @@ public:
                                     // them fullwidth for Chinese, but not for Japanese.
                                     // Try to guess if this is the case: most "Sans" CJK fonts don't make all
                                     // the glyphs have their width = 1em, so allow for a little less.
-                                    if ( char_width >= lastFont->getSize() * 4/5 ) {
+                                    // Blaze: vertical text measures them as half an em, so ask the font.
+                                    if ( css_wm_is_vertical(m_writing_mode)
+                                            ? !isVerticalTcySpan(lastSrc)
+                                                && !isVerticalApostrophe(m_text, start+k, m_length)
+                                                && lastFont->hasFullwidthVerticalQuote(ch, lastSrc->lang_cfg)
+                                            : char_width >= lastFont->getSize() * 4/5 ) {
                                         // Consider this char as CJK, and as a flexible CJK char
                                         // if kerning is not disabled.
                                         m_flags[start+k] |= LCHAR_IS_CJK | (m_kerning_mode != KERNING_MODE_DISABLED ? LCHAR_IS_FLEXIBLE_WIDTH_CJK : 0);
@@ -3073,6 +3118,9 @@ public:
                 start = i;
                 #if (USE_HARFBUZZ==1)
                     prevScript = HB_SCRIPT_COMMON; // Reset as next segment can start with any script
+                    // Blaze: it starts with the script of this char.
+                    startScript = isObject || i >= m_length ? (lUInt32)HB_SCRIPT_COMMON
+                                                            : getSpecificScript(_hb_unicode_funcs, m_text[i]);
                 #endif
             }
             // Skip measuring chars to ignore.
@@ -3445,6 +3493,11 @@ void alignLineHorizontal( LVFormatter* fmt, formatted_line_t * frmline, int alig
             if ( prev_word->src_text_index == word->src_text_index ) { // same text node
                 continue;
             }
+            // Blaze: this measures words side by side. Upright characters and tate-chu-yoko
+            // stand below each other in vertical text, each in its own slot.
+            if ( is_vert && ( ((prev_word->flags | word->flags) & LTEXT_WORD_IS_TCY)
+                    || (prev_word->flags & word->flags & LTEXT_WORD_IS_CJK) ) )
+                continue;
             if ( prev_word->distinct_glyphs <= 0 || word->distinct_glyphs <= 0 ) {
                 // Image, inline box, or cursive word on either side: don't do any correction.
                 // todo: we should check for overlap if only one word is cursive and the other not
@@ -4504,16 +4557,19 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                               || bidiLogicalIndicesShift
                               || scriptChanged
                               || isToIgnore
-                              || (fmt->m_flags[wstart] & LCHAR_IS_CJK) // a CJK char makes its own word
-                              || (fmt->m_flags[i] & LCHAR_IS_CJK) // a CJK char ends previous word
+                              // Blaze: a mark or variation selector stays with the CJK char that it changes.
+                              || (!isClusterMark(fmt, i)
+                                    && ((fmt->m_flags[wstart] & LCHAR_IS_CJK) // a CJK char makes its own word
+                                        || (fmt->m_flags[i] & LCHAR_IS_CJK))) // a CJK char ends previous word
                              ) ) {
                 // New HTML source node, space met just before, last word, or CJK char:
                 // create and add new word with chars from wstart to i-1
 
                 #if (USE_HARFBUZZ==1)
                     if ( fmt->m_has_multiple_scripts ) {
-                        // Reset as next segment can start with any script
-                        prevScript = HB_SCRIPT_COMMON;
+                        // Blaze: the next word starts with this char, so it starts with its script.
+                        prevScript = i < end && !(fmt->m_flags[i] & LCHAR_IS_OBJECT)
+                                ? getSpecificScript(_hb_unicode_funcs, fmt->m_text[i]) : (lUInt32)HB_SCRIPT_COMMON;
                         scriptChanged = false;
                     }
                 #endif
@@ -4912,7 +4968,8 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                         }
                     }
 
-                    if ( i - wstart == 1 && (fmt->m_flags[wstart] & LCHAR_IS_CJK) ) {
+                    if ( (fmt->m_flags[wstart] & LCHAR_IS_CJK)
+                            && (i - wstart == 1 || isClusterMark(fmt, wstart+1)) ) {
                         word->flags |= LTEXT_WORD_IS_CJK;
                     }
 
@@ -5142,7 +5199,9 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                         }
                     }
 
-                    if ( fmt->m_has_cjk && !firstWord && fmt->m_kerning_mode != KERNING_MODE_DISABLED ) {
+                    // Blaze: vertical text adds this space in alignLineHorizontalVerticalPostPass().
+                    if ( fmt->m_has_cjk && !firstWord && !is_vertical_mode && fmt->m_kerning_mode != KERNING_MODE_DISABLED
+                            && !isClusterMark(fmt, wstart) ) {
                         // At the boundary between a CJK segment and a segment of non-CJK chars, we want to
                         // add a bit of spacing, 1/4em as advised by clreq and jlreq.
                         // We explicitely don't do this if any boundary is some punctuation (CJK or not), as
@@ -5153,11 +5212,15 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                         // ensure this space by shifting word->x (otherwise, we would need instead to add
                         // a dummy word flagged as WORD_IS_PAD with a width and a min_width=0).
                         // As done in processParagraph() (see there for details), but now in visual order.
+                        // Blaze: a mark or variation selector counts as the char that it changes.
+                        int prev = wstart - 1;
+                        while ( isClusterMark(fmt, prev) )
+                            prev--;
                         if ( (fmt->m_flags[wstart] & LCHAR_IS_CJK) && !(fmt->m_flags[wstart] & LCHAR_IS_FLEXIBLE_WIDTH_CJK) &&
-                                     !(fmt->m_flags[wstart-1] & (LCHAR_IS_CJK|LCHAR_IS_OBJECT|LCHAR_IS_SPACE)) ) {
+                                     !(fmt->m_flags[prev] & (LCHAR_IS_CJK|LCHAR_IS_OBJECT|LCHAR_IS_SPACE)) ) {
                             // Current char is a non-flexible CJK (so, not a CJK punctuation).
                             // Previous char is not a CJK, object nor space.
-                            lUInt16 props = lGetCharProps(fmt->m_text[wstart-1]);
+                            lUInt16 props = lGetCharProps(fmt->m_text[prev]);
                             if ( !CH_PROP_IS_PUNCT(props) && !(props & CH_PROP_SPACE) ) {
                                 // Previous char is not a punctuation and not some other kind of space.
                                 // Add 1/4 of the CJK char's font size
@@ -5167,7 +5230,7 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                             }
 
                         }
-                        else if ( (fmt->m_flags[wstart-1] & LCHAR_IS_CJK) && !(fmt->m_flags[wstart-1] & LCHAR_IS_FLEXIBLE_WIDTH_CJK) &&
+                        else if ( (fmt->m_flags[prev] & LCHAR_IS_CJK) && !(fmt->m_flags[prev] & LCHAR_IS_FLEXIBLE_WIDTH_CJK) &&
                                      !(fmt->m_flags[wstart] & (LCHAR_IS_CJK|LCHAR_IS_OBJECT|LCHAR_IS_SPACE)) ) {
                             // Previous char is a non-flexible CJK (so, not a CJK punctuation).
                             // Current char is not a CJK, object nor space.
@@ -5175,7 +5238,7 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                             if ( !CH_PROP_IS_PUNCT(props) && !(props & CH_PROP_SPACE) ) {
                                 // Current char is not a punctuation and not some other kind of space.
                                 // Add 1/4 of the CJK char's font size
-                                int spacing = ((LVFont *)fmt->m_srcs[wstart-1]->t.font)->getSize() / 4;
+                                int spacing = ((LVFont *)fmt->m_srcs[prev]->t.font)->getSize() / 4;
                                 word->x += spacing;
                                 frmline->width += spacing;
                             }
@@ -6043,11 +6106,17 @@ void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLa
                     // spacing should be added, and it might itself serves as spacing).
                     // We're doing this now in the stream of char in logical order. We'll be doing it again
                     // in addLine() with chars possibly visually re-ordered.
-                    if ( (fmt->m_flags[i] & LCHAR_IS_CJK) && !(fmt->m_flags[i] & LCHAR_IS_FLEXIBLE_WIDTH_CJK) &&
-                                 !(fmt->m_flags[i-1] & (LCHAR_IS_CJK|LCHAR_IS_OBJECT|LCHAR_IS_SPACE)) ) {
+                    int prev = i - 1;
+                    while ( isClusterMark(fmt, prev) )
+                        prev--;
+                    if ( isClusterMark(fmt, i) ) {
+                        // Blaze: no space before a mark or variation selector.
+                    }
+                    else if ( (fmt->m_flags[i] & LCHAR_IS_CJK) && !(fmt->m_flags[i] & LCHAR_IS_FLEXIBLE_WIDTH_CJK) &&
+                                 !(fmt->m_flags[prev] & (LCHAR_IS_CJK|LCHAR_IS_OBJECT|LCHAR_IS_SPACE)) ) {
                         // Current char is a non-flexible CJK (so, not a CJK punctuation).
                         // Previous char is not a CJK, object nor space.
-                        lUInt16 props = lGetCharProps(fmt->m_text[i-1]);
+                        lUInt16 props = lGetCharProps(fmt->m_text[prev]);
                         if ( !CH_PROP_IS_PUNCT(props) && !(props & CH_PROP_SPACE) ) {
                             // Previous char is not a punctuation and not some other kind of space.
                             // Assume we'll have to add 1/4 of the CJK char's font size
@@ -6056,14 +6125,14 @@ void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLa
                         }
 
                     }
-                    else if ( (fmt->m_flags[i-1] & LCHAR_IS_CJK) && !(fmt->m_flags[i-1] & LCHAR_IS_FLEXIBLE_WIDTH_CJK) &&
+                    else if ( (fmt->m_flags[prev] & LCHAR_IS_CJK) && !(fmt->m_flags[prev] & LCHAR_IS_FLEXIBLE_WIDTH_CJK) &&
                                  !(fmt->m_flags[i] & (LCHAR_IS_CJK|LCHAR_IS_OBJECT|LCHAR_IS_SPACE)) ) {
                         // Previous char is a non-flexible CJK (so, not a CJK punctuation).
                         // Current char is not a CJK, object nor space.
                         lUInt16 props = lGetCharProps(fmt->m_text[i]);
                         if ( !CH_PROP_IS_PUNCT(props) && !(props & CH_PROP_SPACE) ) {
                             // Current char is not a punctuation and not some other kind of space.
-                            LVFont * fnt = (LVFont *)fmt->m_srcs[i-1]->t.font;
+                            LVFont * fnt = (LVFont *)fmt->m_srcs[prev]->t.font;
                             spaceReduceWidth -= fnt->getSize() / 4;
                         }
                     }
@@ -6969,6 +7038,24 @@ static void drawBorder(LVDrawBuf * buf, int x0, int x1, int y, int h, ldomNode *
 // inflation handling, per-slot offset recording hooks).  Vertical-specific
 // branches are guarded by `is_vertical`.
 // -----------------------------------------------------------------------------
+// Blaze: an accent in another element than its letter, as in é with its accent in a <span>,
+// is drawn on its own. Returns how far to move it to be in the middle of the letter.
+static int getDetachedAccentShift( formatted_text_fragment_t * pbuffer, formatted_line_t * frmline, int index )
+{
+    formatted_word_t * word = &frmline->words[index];
+    formatted_word_t * prev = &frmline->words[index-1];
+    if ( word->t.len != 1 || prev->t.len == 0
+            || (prev->flags & (LTEXT_WORD_IS_IMAGE|LTEXT_WORD_IS_INLINE_BOX|LTEXT_WORD_IS_PAD)) )
+        return 0;
+    src_text_fragment_t * src = &pbuffer->srctext[word->src_text_index];
+    src_text_fragment_t * prev_src = &pbuffer->srctext[prev->src_text_index];
+    const lChar32 letter = prev_src->t.text[prev->t.start + prev->t.len - 1];
+    LVFont::glyph_info_t accent;
+    if ( letter == ' ' || !((LVFont *)src->t.font)->getGlyphInfo(src->t.text[word->t.start], &accent, 0) )
+        return 0;
+    return -((LVFont *)prev_src->t.font)->getCharWidth(letter) / 2 - accent.originX - accent.blackBoxX / 2;
+}
+
 void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * marks, ldomMarkedRangeList *bookmarks )
 {
     int i, j;
@@ -7843,6 +7930,7 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                     // if (word->flags & LTEXT_WORD__AVAILABLE_BIT_16__ ) drawFlags |= LTEXT_TD_OVERLINE;
                     int x0, y0, w, h;
                     bool vert_skip_draw = false;
+                    LVFontRef tcy_font; // Blaze: a smaller font for wide tate-chu-yoko
                     bool word_is_latin_in_vertical = false;
                     bool word_is_vert_mark = false;
                     bool word_is_exact_hanging = false;
@@ -7864,7 +7952,7 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                             // flags, and updates vstate (vert_min_next_x etc.).
                             applyVerticalWordDraw(m_pbuffer, frmline, srcline, word, font,
                                 y, line_x, clip, vertical_line_has_image, drawFlags, vstate,
-                                x0, y0, vert_skip_draw,
+                                x0, y0, vert_skip_draw, tcy_font,
                                 word_is_latin_in_vertical, word_is_vert_mark,
                                 word_is_exact_hanging);
                             if (getenv("CRE_LOG_VERT_MARKS") && !vert_skip_draw) {
@@ -7945,6 +8033,9 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                                 drawFlags &= ~LTEXT_TD_OVERLINE;
                         }
                         vertical_decoration_owner = metrics.owner;
+                        // Blaze: superscript and subscript would move into the line.
+                        const int script_shift = getVerticalScriptShift(srcline,
+                                frmline->height, font->getSize());
                         if ( vertical_decoration_owner == last_vertical_decoration_owner
                                 && last_vertical_decoration_end >= 0 ) {
                             text_decoration_back_gap = word->x
@@ -7952,7 +8043,7 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                         }
                         if ( drawFlags & LTEXT_TD_OVERLINE ) {
                             // A vertical overline is the left-side sideline.
-                            h = metrics.inline_start;
+                            h = metrics.inline_start + (script_shift < 0 ? script_shift : 0);
                             text_decoration_back_gap = overline_back_gap;
                         }
                         else {
@@ -7961,7 +8052,8 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                             // at the border's inner edge so the two CSS strokes
                             // overlap instead of becoming adjacent rules.
                             h = metrics.inline_end
-                                    - metrics.inline_end_border_width;
+                                    - metrics.inline_end_border_width
+                                    + (script_shift > 0 ? script_shift : 0);
                         }
                         if ( metrics.thickness > 0 ) {
                             if ( metrics.thickness > 0xFF )
@@ -8010,7 +8102,14 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                                 && vertical_decoration_owner )
                             ltext_set_vert_decoration_trace_context(
                                     vertical_decoration_owner->getDataIndex(), str[0]);
-                        int _adv = !vert_skip_draw ? font->DrawTextString(
+                        if ( j > 0 && str[0] >= 0x0300 && str[0] <= 0x036F ) {
+                            const int accent_shift = getDetachedAccentShift(m_pbuffer, frmline, j);
+                            if ( word_is_latin_in_vertical )
+                                y0 += accent_shift;
+                            else if ( !is_vertical )
+                                x0 += accent_shift;
+                        }
+                        int _adv = !vert_skip_draw ? (tcy_font.isNull() ? font : tcy_font.get())->DrawTextString(
                             buf,
                             x0,
                             y0,
@@ -8050,7 +8149,7 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                     // Blaze: extracted vertical-mode emphasis marks (kenten/bouten).
                     if ( is_vertical && !vert_skip_draw ) {
                         drawVerticalEmphasisMarks(buf, frmline, srcline, word, font,
-                            y, line_x, clip, vstate);
+                            m_pbuffer->strut_height, y, line_x, clip);
                     }
                     /* To display the added letter spacing % at end of line
                     if (j == frmline->word_count-1 && word->added_letter_spacing ) {

@@ -520,6 +520,40 @@ In vertical books, page notes and their separator run down the left side of the 
 
 Many Chinese fonts have no vertical metrics or vertical glyph forms. Blaze then gives each glyph a slot of one em and places it by the em box, and turns brackets clockwise. HarfBuzz and FreeType derive the missing metrics from the line height and the ink of each glyph, which moved punctuation into the next character and pushed `一` to the top of its slot. Traditional Chinese fonts center `、。，．` in the em square. Blaze reads the position from the outline and gives centered punctuation a full slot instead of the half-em slot from JLReq. It keeps a font's own `、` and `。` when the font replaces them for vertical text or centers them. Simplified Chinese and Japanese fonts without vertical forms leave these marks in the lower left corner, so Blaze moves them to the upper right. Chinese text has no extra space after `！` and `？`. Ideographs after Extension G stay upright. Reproduced with the bundled Traditional and Simplified Chinese faces and with copies of them without the vertical tables.
 
+Symbols such as `℃`, `★` and `※` stand upright, as Unicode specifies in UAX #50. Halfwidth katakana lie on their side. Combining marks and variation selectors stay with the character that they change. The curly quotation marks of Chinese fonts get the half-em slots of brackets.
+
+Spacing follows JLReq in more places than in the original support. Tate-chu-yoko and ruby groups are spaced like ideographs, so they get the half em after `、` and before `「`. Latin text next to punctuation is spaced like an ideograph, without the quarter em that separates it from ideographs. Line breaking and drawing share one spacing function. A column does not start with a middle dot, colon, `！` or `？`. Emphasis marks are half the size of the text and skip punctuation. Text with ruby gets no marks, because they would cover the ruby or touch the next column. The `text-emphasis-style` property works as well as the shorthand. Justification also stretches the space next to ruby. All of this was reproduced with synthetic pages.
+
+A comparison of the same pages in WebKit and Chromium found more differences. Where both agreed with each other and with UAX #50 or JLReq, Blaze now does the same:
+
+- `＜` and `＞` turn with the text. Arrows and mathematical operators are set solid.
+- Superscript moves to the right and subscript to the left, within the column and without the quarter em around Latin text. An underline moves with superscript.
+- A Latin reading in ruby takes the length of its letters on their side, not one slot for each letter.
+- `text-orientation: upright` and `sideways` work and are inherited. They were parsed but not used. A space between upright letters takes a full slot.
+- Tate-chu-yoko that is much wider than the column, such as `113`, gets a smaller font. It was drawn over the lines beside it.
+
+Other faults in the original support:
+
+- A variation selector after an ideograph counted as a Latin letter in horizontal text, which left half an em after the ideograph. It now stays in the word of its ideograph. Reproduced with a synthetic page.
+- Joined emoji had gaps between them. The joiner is now part of the emoji before it, and is not drawn as `?` when no font has it. Reproduced with a synthetic page.
+- A dakuten or handakuten that the font cannot combine with its kana, as in `さ゚`, was drawn over the next character. A mark in another element than its character was misplaced as well, and a variation selector there left a gap. Marks are now placed over the character before them. An accent in another element than its Latin letter is centered on that letter, in horizontal text too. Reproduced with synthetic pages.
+- Hangul that is stored as separate letters (conjoining jamo) lay on its side. It now stands upright like whole syllables, as UAX #50 specifies, and is spaced like them in horizontal text.
+- Measuring and word splitting forgot the script of the first character after a change of element or font. The next script was then shaped together with it. Hangul letters after an ideograph took three slots instead of one. Reproduced in vertical and horizontal text.
+- The Bopomofo tones `ˊ`, `ˇ` and `ˋ` were turned, took a slot of their own and could start a column. They now stand upright to the right of their symbol, as CLREQ describes, and take no space. The neutral tone `˙` stays with the symbol after it. Beside Latin letters these characters are still letters, which now get their own width. Reproduced with the bundled Traditional Chinese face and STKaitiTC.
+- Emphasis marks looked up their font by name only, which misses a font that is embedded in the book. Found by reading.
+- Private use characters, which Chinese books use for rare ideographs, lay on their side. UAX #50 sets them upright. Reproduced with a reader's book and fonts.
+- STKaitiTC gives about 40 rare ideographs a wrong vertical origin, which drew them on top of the character before. Blaze ignores a vertical origin that puts the middle of the ink outside the slot, and uses the em box. Reproduced with the same book.
+- List markers were placed at the end of the page. They now stand just above their item, in its column.
+- The default style sheet `html5.css` had `margin-block-start` and similar properties written as `margin-top`, which is only right for horizontal text. In vertical text, the space between paragraphs and headings became an empty space at the top and bottom of each column, and quotes and lists were not indented. The style sheet now uses the properties of the HTML specification, and `-cr-special` works with `padding-inline-start` and `padding-inline-end`. The same applies to Kobalt's own rules for paragraph spacing, page notes and page margins. Horizontal text does not change. Reproduced on a Kobo Clara BW.
+- An element with a writing mode of its own got its default margins from the mode of its parent. The style sheets are now applied a second time to such an element.
+- A centered or right-aligned column with Latin text or punctuation was placed before its spacing was added, so it stood too low.
+- A full vertical page put all its leftover space on the left. When that space is too narrow for another column, it is now split over both sides. A page that ends early, such as the last page of a chapter, still starts at the right margin. The page splitter calculates the shift and cached pages store it.
+- The font manager dropped the fallback fonts of vertical text after each layout, so drawing the first page searched for them again. It now keeps them until the document closes or the fallback fonts change.
+- Characters from a fallback font inside a rotated word left their column. They now share the baseline of the word.
+- The last fallback font drew a variation selector as `?`. This also applied to horizontal text.
+- An apostrophe split its word, and fullwidth quotation marks got too little space in a Latin paragraph.
+- Tate-chu-yoko is centered on its digits, not on the line height of the font. The correction for overlapping italic text no longer pushes it away from the next character.
+
 Blaze adapted the Japanese vertical writing support from [m-tky/crengine](https://github.com/m-tky/crengine/), a fork of KOReader's CREngine.
 
 Vertical runs use fallback fonts at their nominal size, without x-height matching. Reusing one font at each place in the fallback chain cut the paint CPU time of mixed-script vertical text by about a quarter. The font manager now keeps the two most recent matches at each place so that ruby text and body text can alternate sizes without another registry lookup. When a run continues to the next fallback, the manager checks the last index against the current list and face name before scanning from the start. The list excludes duplicate names.

@@ -70,6 +70,35 @@ bool isRegionalVerticalPunctuation(lChar32 c);
 // for horizontal text, so they must turn 90° clockwise.
 bool isVerticalBracket(lChar32 c);
 
+// True for the quotation marks that Chinese fonts draw as wide as an ideograph
+// and other fonts as narrow as a letter: ‘ ’ “ ”
+bool isRegionalQuotationMark(lChar32 c);
+
+// True for symbols below the CJK blocks, and for emoji, that stay upright in
+// vertical text. These are the characters with Vertical_Orientation=U in
+// Unicode (UAX #50). Conjoining Hangul has isHangulJamo().
+bool isVerticalUprightSymbol(lChar32 c);
+
+// True for halfwidth forms, which lie on their side like Latin letters
+// (Vertical_Orientation=R).
+bool isVerticalSidewaysHalfwidth(lChar32 c);
+
+// True for characters that change or join the character before them and have no
+// slot of their own: combining marks, variation selectors and the parts of an
+// emoji sequence.
+bool isVerticalClusterExtender(lChar32 c);
+
+// Hangul letters that make up a syllable, such as ᄒ, ᅡ and ᆫ in 한.
+bool isHangulJamo(lChar32 c);
+
+// ˊ, ˇ and ˋ. After a Bopomofo symbol they are its tone. In vertical text they
+// stand upright to the right of that symbol and take no space.
+bool isBopomofoTone(lChar32 c);
+
+// True for a tone mark in Bopomofo: ˊ, ˇ or ˋ after a symbol, or ˙ before one.
+// Elsewhere these characters are Latin.
+bool isBopomofoToneAt(const lChar32 * text, int index, int length);
+
 // =============================================================================
 // JLReq vertical character class — LuaTeX-ja-style JFM (Japanese Font Metric).
 //

@@ -2152,14 +2152,14 @@ void EngineDocument::applyStyleSheet()
         // Some books set their page margins on a block that holds the whole
         // chapter instead of on the body. That block cannot be told apart from
         // one indented on purpose, so this stronger rule is a separate choice.
-        // It keeps the block's top and bottom spacing.
+        // It keeps the block's spacing before and after, which is at the top and
+        // bottom of horizontal text.
         if (normalizeWrapperMargins_)
             overrides += "body > div:only-child, body > section:only-child, "
                          "body > article:only-child, body > main:only-child { "
-                         "margin-left:0 !important; "
-                         "margin-right:0 !important; padding-left:0 !important; "
-                         "padding-right:0 !important; width:auto !important; "
-                         "min-width:0 !important; max-width:none !important; }\n";
+                         "margin-inline:0 !important; padding-inline:0 !important; "
+                         "inline-size:auto !important; min-inline-size:0 !important; "
+                         "max-inline-size:none !important; }\n";
     }
     // Normalize ink in PageDrawBuffer so SVG currentColor keeps its publisher
     // value. Clear CSS backgrounds outside SVG so theme ink stays readable.
@@ -2176,7 +2176,7 @@ void EngineDocument::applyStyleSheet()
     const double boundaryCssPixels = qCeil(256.0 * 96 / readingPpi.load()) / 256.0;
     if (normalizePageMargins_) {
         overrides +=
-                QString("body[data-kobalt-leading-image=\"1\"] { padding-top:%1px !important; }\n")
+                QString("body[data-kobalt-leading-image=\"1\"] { padding-block-start:%1px !important; }\n")
                         .arg(boundaryCssPixels, 0, 'f', 6);
     }
     if (hyphenation_ != "auto")
@@ -2208,7 +2208,8 @@ void EngineDocument::applyStyleSheet()
         const QString prose =
                 "p[data-kobalt-beautify=\"body\"], p[data-kobalt-beautify=\"opening\"], p[data-kobalt-beautify=\"first-letter\"]";
         if (beautifierSpacing_)
-            overrides += prose + " { margin-bottom:0 !important; padding-bottom:0 !important; }\n";
+            overrides +=
+                    prose + " { margin-block-end:0 !important; padding-block-end:0 !important; }\n";
         if (beautifierIndent_)
             overrides += prose
                     + " { text-indent:1.2em !important; }\n"
@@ -2219,7 +2220,7 @@ void EngineDocument::applyStyleSheet()
     }
     if (paragraphSpacing_ >= 0)
         overrides +=
-                QString("p[data-kobalt-paragraph-spacing=\"1\"] { margin-top:0 !important; margin-bottom:%1em !important; padding-top:0 !important; padding-bottom:0 !important; }\n")
+                QString("p[data-kobalt-paragraph-spacing=\"1\"] { margin-block:0 %1em !important; padding-block:0 !important; }\n")
                         .arg(paragraphSpacing_ / 100.0, 0, 'f', 2);
     if (paragraphIndent_ >= 0)
         overrides += QString("p[data-kobalt-paragraph=\"1\"] { text-indent:%1em !important; }\n")
@@ -2269,17 +2270,17 @@ void EngineDocument::applyStyleSheet()
 p + p, ul, ol, blockquote, pre {
     -cr-hint: late;
     -cr-only-if: inside-inpage-footnote;
-    margin-top: 0.4em !important;
+    margin-block-start: 0.4em !important;
 }
 ul, ol {
     -cr-hint: late;
     -cr-only-if: inside-inpage-footnote;
-    padding-left: 1.4em !important;
+    padding-inline-start: 1.4em !important;
 }
 blockquote {
     -cr-hint: late;
     -cr-only-if: inside-inpage-footnote;
-    margin-left: 1em !important;
+    margin-inline-start: 1em !important;
 }
 )css";
     }

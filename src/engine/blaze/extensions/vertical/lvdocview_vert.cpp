@@ -13,21 +13,15 @@
 #include "lvdocview.h"
 #include "fb2def.h"
 
-/// Returns the screen-X anchor for the right edge of a vertical-rl page.
-/// In vertical-rl mode, columns are anchored at page_right: the first column
-/// sits at the right margin and subsequent columns progress leftward.  Any
-/// unused column space on a partial page (e.g. a chapter's final page with
-/// only a few short columns) MUST accumulate on the LEFT — this is the
-/// vertical-rl analogue of horizontal text leaving blank space at the bottom
-/// of a short last page.  We do NOT centre the content: an earlier version
-/// shifted the anchor inward by half the unused width, which made a chapter's
-/// last few columns float in the middle of the page instead of starting at
-/// the right.  All three callers (drawPageTo, docToWindowPoint,
-/// windowToDocPoint) use this function so the anchor stays consistent between
-/// rendering and coordinate conversion.
-int LVDocView::vertPageRight( const lvRect & pageRect, int page_content_height ) const {
-    (void)page_content_height; // no centering: always anchor at the right edge
-    return pageRect.right - m_pageMargins.right;
+/// Returns the screen-X anchor for the right edge of a vertical-rl page: the first
+/// column starts there and the others follow to the left.  A page that ends early,
+/// such as the last one of a chapter, starts at the right margin and leaves its blank
+/// space on the left, like the blank bottom of a short horizontal page.  On a full
+/// page, the space that is too narrow for another column is split over both sides.
+/// drawPageTo, docToWindowPoint and windowToDocPoint all use this function, so
+/// drawing and coordinate conversion agree.
+int LVDocView::vertPageRight( const lvRect & pageRect, const LVRendPageInfo & page ) const {
+    return pageRect.right - m_pageMargins.right - page.columnShift;
 }
 
 /// Returns true if the document is laid out vertically (vertical-rl/-lr).

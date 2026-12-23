@@ -332,3 +332,36 @@ void LVRendPageContext::collectJustificationLines()
         } else page->justificationLines.add(lvPoint(top, bottom));
     }
 }
+
+// A full vertical page gets the same space on both sides: split what is too narrow
+// for another column. When the text goes on, that is less than two columns, because
+// the next one can have a margin before it. A page with more space ended early, for
+// example at the end of a chapter. It starts at the right margin, as does a page with
+// a single image. This runs before collectJustificationLines(), which flags more pages.
+void LVRendPageContext::balanceColumns(int available)
+{
+    struct Columns { int count = 0, end = 0, narrowest = 0; };
+    std::vector<Columns> pages(page_list->length());
+    int n = 0;
+    for (int i=0; i<lines.length(); ++i) {
+        const LVRendLineInfo *line = lines[i];
+        // Space is also added in lines of 1 px.
+        if (!css_wm_is_vertical(line->writing_mode) || line->getHeight() <= 1 ||
+            (line->flags & (RN_SPLIT_FOOT_NOTE | RN_SPLIT_DISCARD_AT_START))) continue;
+        n = blaze::spacingPage(*page_list, n, line->getStart());
+        if (n >= page_list->length()) continue;
+        Columns &page = pages[n];
+        const int end = line->getEnd() - (*page_list)[n]->start;
+        if (!(line->flags & RN_LINE_WHITESPACE)) {
+            if (!page.count++ || line->getHeight() < page.narrowest) page.narrowest = line->getHeight();
+        } else if (!(line->flags & RN_LINE_VISIBLE_SPACE)) continue;
+        page.end = end > page.end ? end : page.end;
+    }
+    for (int i=0; i<page_list->length(); ++i) {
+        LVRendPageInfo *page = (*page_list)[i];
+        const int left_over = available - pages[i].end;
+        const int limit = page->flags & RN_PAGE_KEEP_VERTICAL_SPACING ? pages[i].narrowest : 2 * pages[i].narrowest;
+        const bool full = pages[i].count > 1 && left_over > 0 && left_over < limit;
+        page->columnShift = full && !page->footnotes.length() ? left_over / 2 : 0;
+    }
+}

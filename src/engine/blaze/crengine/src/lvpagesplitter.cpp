@@ -1506,6 +1506,8 @@ void LVRendPageContext::split()
                       page_h);
     s.drop_blank_pages = koblaze_drop_blank_pages;
     s.splitToPages();
+    if ( vert_split_page_h > 0 )
+        balanceColumns( vert_split_page_h );
     // Blaze: Record spacing gaps after page breaks are final, while the source lines still exist.
     collectJustificationLines();
     page_list->setHasMixedWritingModes( has_mixed_writing_modes );
@@ -1574,7 +1576,7 @@ void LVRendPageContext::Finalize()
 // Blaze: pagelist_magic is an array, so deserialize() can take the signature size with sizeof.
 static const char pagelist_magic[] = "PageList";
 
-static const int min_page_size = 22; // fixed fields with empty line, gap and footnote lists
+static const int min_page_size = 24; // fixed fields with empty line, gap and footnote lists
 
 bool LVRendPageList::serialize( SerialBuf & buf )
 {
@@ -1644,7 +1646,7 @@ bool LVRendPageInfo::serialize( SerialBuf & buf )
     buf << (lUInt8) flags;  /// RN_PAGE_*
     buf << (lUInt16)flow;   /// flow the page belongs to
     // Blaze: cached pages need their writing mode and spacing data for drawing and hit testing.
-    buf << (lUInt8) writing_mode;
+    buf << (lUInt8) writing_mode << columnShift;
     buf << (lUInt16)justificationLines.length();
     for (int i=0; i<justificationLines.length(); ++i)
         buf << (lUInt16)justificationLines[i].x << (lUInt16)justificationLines[i].y;
@@ -1671,7 +1673,7 @@ bool LVRendPageInfo::deserialize( SerialBuf & buf )
     lUInt16 n4;
     lUInt8 n5;
 
-    buf >> n1 >> n2 >> n3 >> n4 >> n5; /// start of page
+    buf >> n1 >> n2 >> n3 >> n4 >> n5 >> columnShift; /// start of page
 
     start = n1;
     height = n2;

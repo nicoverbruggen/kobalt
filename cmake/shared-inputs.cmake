@@ -64,6 +64,7 @@ option(KOBALT_ACTIVITY_CALENDAR_COLORS "Use the reader accent for activity shadi
 
 # reader_styles.h holds the engine's default style sheet.
 file(READ "${CRENGINE_SOURCE}/data/html5.css" READER_HTML_CSS)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CRENGINE_SOURCE}/data/html5.css")
 configure_file("${KOBALT_ROOT}/src/engine/blaze/adapter/reader_styles.h.in" reader_styles.h @ONLY)
 # reader_hyphenation.h lists the names of the hyphenation patterns that the
 # engine knows. Kobalt ships its own pattern files from assets/hyph.

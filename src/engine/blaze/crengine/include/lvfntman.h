@@ -241,6 +241,7 @@ enum kerning_mode_t {
 #define LFNT_HINT_CJK_ALTERED_WIDTH      0x0200 /// CJK full width glyph is to be shifted to look correct in a non-nominal width
 #define LFNT_HINT_CJK_SCALED_WIDTH       0x0400 /// CJK full width glyph has been scaled by cjk_width_scale_percent
 #define LFNT_HINT_RENDER_ROTATE_FOR_VERTICAL 0x0800 /// render text horizontally into temp buffer then rotate 90° CW for vertical column
+#define LFNT_HINT_VERTICAL_UPRIGHT      0x02000000 /// text-orientation: upright, do not turn letters on their side
 #define LFNT_HINT_EXACT_HANGING_DIAG    0x01000000 /// trace exact-boundary hanging punctuation through glyph submission
 #define LFNT_HINT_VERTICAL_DECORATION_EDGE 0x8000 /// target_h carries the resolved screen-X edge for vertical decoration
 #define LFNT_HINT_VERTICAL_DECORATION_THICKNESS_SHIFT 16
@@ -461,6 +462,8 @@ public:
     virtual bool hasOwnGlyph(lChar32) { return false; }
     /// Blaze: whether vertical text draws this comma or full stop in the middle of its em square
     virtual bool centersVerticalPunctuation(lChar32, TextLangCfg *, bool /*is_fallback*/=false) { return false; }
+    /// Blaze: whether vertical text draws this quotation mark as wide as an ideograph
+    virtual bool hasFullwidthVerticalQuote(lChar32, TextLangCfg *, bool /*is_fallback*/=false) { return false; }
 
     /** \brief add glyph SVG path to SVGGlyphsCollector
     */

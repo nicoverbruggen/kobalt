@@ -1795,10 +1795,11 @@ protected:
     LVFontVertBodyMetricsCache       _vert_body_metrics_cache;
     // Blaze: whether the font replaces 、 and 。 with its own vertical forms. -1 = not checked.
     int _replaces_vert_punctuation[2] = { -1, -1 };
-    // Blaze: results of centersVerticalPunctuation() for one language, one bit per character.
-    hb_language_t _centered_punctuation_language = HB_LANGUAGE_INVALID;
-    int _centered_punctuation_known = 0;
-    int _centered_punctuation = 0;
+    // Blaze: results of centersVerticalPunctuation() and hasFullwidthVerticalQuote()
+    // for one language, one bit per character.
+    hb_language_t _vert_punctuation_language = HB_LANGUAGE_INVALID;
+    int _vert_punctuation_known = 0;
+    int _vert_punctuation = 0;
     bool           _drawMonochrome;
     hinting_mode_t _hintingMode;
     kerning_mode_t _kerningMode;
@@ -2181,7 +2182,7 @@ public:
         _vert_metrics_cache.clear();  // fork-only
         _vert_body_metrics_cache.clear();
         _replaces_vert_punctuation[0] = _replaces_vert_punctuation[1] = -1;
-        _centered_punctuation_known = 0;
+        _vert_punctuation_known = 0;
         #if USE_HARFBUZZ==1
         _verticalOrigins.clear();
         _checkedCharmap = nullptr;
@@ -2321,6 +2322,48 @@ public:
         return getJLReqVertClass(ch);
     }
 
+    // Blaze: the glyph that DrawTextString() draws for a single punctuation mark in
+    // vertical text, or 0. The language can select a regional glyph.
+    hb_codepoint_t verticalPunctuationGlyph(lChar32 ch, TextLangCfg * lang_cfg) {
+        hb_buffer_t * buffer = hb_buffer_create();
+        hb_buffer_add(buffer, (hb_codepoint_t)verticalShapingChar(ch), 0);
+        hb_buffer_set_content_type(buffer, HB_BUFFER_CONTENT_TYPE_UNICODE);
+        hb_buffer_set_direction(buffer, HB_DIRECTION_TTB);
+        if ( lang_cfg )
+            hb_buffer_set_language(buffer, lang_cfg->getHBLanguage());
+        hb_buffer_guess_segment_properties(buffer);
+        // Punctuation alone has no script. DrawTextString() then uses "latn",
+        // which the 'locl' feature needs to select the regional glyph.
+        if ( hb_buffer_get_script(buffer) == HB_SCRIPT_INVALID )
+            hb_buffer_set_script(buffer, HB_SCRIPT_LATIN);
+        if ( _hb_features_is_vertical != 1 )
+            setupHBFeatures(true);
+        hb_shape(_hb_font, buffer, _hb_features.ptr(), (unsigned int)_hb_features.length());
+        const hb_codepoint_t glyph = hb_buffer_get_length(buffer) == 1
+                ? hb_buffer_get_glyph_infos(buffer, NULL)[0].codepoint : 0;
+        hb_buffer_destroy(buffer);
+        return glyph;
+    }
+
+    // Blaze: starts again when the language changes. Returns the bit for `ch`.
+    int verticalPunctuationBit(lChar32 ch, TextLangCfg * lang_cfg) {
+        const hb_language_t language = lang_cfg ? lang_cfg->getHBLanguage() : HB_LANGUAGE_INVALID;
+        if ( language != _vert_punctuation_language ) {
+            _vert_punctuation_language = language;
+            _vert_punctuation_known = 0;
+        }
+        switch ( ch ) {
+            case 0x3001: return 1;
+            case 0x3002: return 2;
+            case 0xFF0C: return 4;
+            case 0xFF0E: return 8;
+            case 0x2018: return 16;
+            case 0x2019: return 32;
+            case 0x201C: return 64;
+            default:     return 128; // U+201D
+        }
+    }
+
     bool centersVerticalPunctuation(lChar32 ch, TextLangCfg * lang_cfg, bool is_fallback=false) override {
         if ( !isRegionalVerticalPunctuation(ch) )
             return false;
@@ -2329,35 +2372,34 @@ public:
             return !fallback.isNull() && fallback->centersVerticalPunctuation(ch, lang_cfg, true);
         }
         FONT_GUARD
-        const hb_language_t language = lang_cfg ? lang_cfg->getHBLanguage() : HB_LANGUAGE_INVALID;
-        if ( language != _centered_punctuation_language ) {
-            _centered_punctuation_language = language;
-            _centered_punctuation_known = 0;
+        const int bit = verticalPunctuationBit(ch, lang_cfg);
+        if ( !(_vert_punctuation_known & bit) ) {
+            const hb_codepoint_t glyph = verticalPunctuationGlyph(ch, lang_cfg);
+            const bool centered = glyph && _vert_metrics_cache.centered(_face, glyph);
+            _vert_punctuation_known |= bit;
+            _vert_punctuation = centered ? _vert_punctuation | bit : _vert_punctuation & ~bit;
         }
-        const int bit = ch == 0x3001 ? 1 : ch == 0x3002 ? 2 : ch == 0xFF0C ? 4 : 8;
-        if ( !(_centered_punctuation_known & bit) ) {
-            // Shape as DrawTextString() does. The language can select a regional glyph.
-            hb_buffer_t * buffer = hb_buffer_create();
-            hb_buffer_add(buffer, (hb_codepoint_t)verticalShapingChar(ch), 0);
-            hb_buffer_set_content_type(buffer, HB_BUFFER_CONTENT_TYPE_UNICODE);
-            hb_buffer_set_direction(buffer, HB_DIRECTION_TTB);
-            if ( lang_cfg )
-                hb_buffer_set_language(buffer, language);
-            hb_buffer_guess_segment_properties(buffer);
-            // Punctuation alone has no script. DrawTextString() then uses "latn",
-            // which the 'locl' feature needs to select the regional glyph.
-            if ( hb_buffer_get_script(buffer) == HB_SCRIPT_INVALID )
-                hb_buffer_set_script(buffer, HB_SCRIPT_LATIN);
-            if ( _hb_features_is_vertical != 1 )
-                setupHBFeatures(true);
-            hb_shape(_hb_font, buffer, _hb_features.ptr(), (unsigned int)_hb_features.length());
-            const bool centered = hb_buffer_get_length(buffer) == 1
-                    && _vert_metrics_cache.centered(_face, hb_buffer_get_glyph_infos(buffer, NULL)[0].codepoint);
-            hb_buffer_destroy(buffer);
-            _centered_punctuation_known |= bit;
-            _centered_punctuation = centered ? _centered_punctuation | bit : _centered_punctuation & ~bit;
+        return (_vert_punctuation & bit) != 0;
+    }
+
+    bool hasFullwidthVerticalQuote(lChar32 ch, TextLangCfg * lang_cfg, bool is_fallback=false) override {
+        if ( !isRegionalQuotationMark(ch) )
+            return false;
+        if ( !FT_Get_Char_Index(_face, ch) ) {
+            LVFontRef fallback = is_fallback ? getNextFallbackFont(true) : getFallbackFont(true);
+            return !fallback.isNull() && fallback->hasFullwidthVerticalQuote(ch, lang_cfg, true);
         }
-        return (_centered_punctuation & bit) != 0;
+        FONT_GUARD
+        const int bit = verticalPunctuationBit(ch, lang_cfg);
+        if ( !(_vert_punctuation_known & bit) ) {
+            const hb_codepoint_t glyph = verticalPunctuationGlyph(ch, lang_cfg);
+            // As in horizontal text, allow for a little less than 1em.
+            const bool wide = glyph
+                    && FONT_METRIC_TO_PX(hb_font_get_glyph_h_advance(_hb_font, glyph)) >= _size * 4 / 5;
+            _vert_punctuation_known |= bit;
+            _vert_punctuation = wide ? _vert_punctuation | bit : _vert_punctuation & ~bit;
+        }
+        return (_vert_punctuation & bit) != 0;
     }
 
     void setupHBFeatures(bool is_vertical = false) {
@@ -2845,6 +2887,10 @@ public:
                 }
             }
         }
+        // Blaze: variation selectors and joiners have no glyph of their own. HarfBuzz
+        // uses them to choose a glyph, or hides them.
+        if ( code == 0x200D || (code >= 0xFE00 && code <= 0xFE0F) || (code >= 0xE0100 && code <= 0xE01EF) )
+            return code;
         bool can_be_ignored = false;
         lChar32 res = getReplacementChar(code, &can_be_ignored);
         if (can_be_ignored || res == ' ') {
@@ -3833,7 +3879,14 @@ public:
                                 // Without this fix, m_advance accumulates em-per-Latin-char
                                 // while Draw's vert_min_next_x advances by _adv (smaller),
                                 // causing highlight rects to drift away from visible glyphs.
-                                if ( advance > 0 && hcl < len ) {
+                                // Blaze: the vertical form of ˊ, ˇ or ˋ has no advance. As a letter
+                                // beside Latin text it is drawn in its horizontal form.
+                                hb_codepoint_t letter = 0;
+                                if ( hcl < len && isBopomofoTone(text[hcl]) && !isBopomofoToneAt(text, hcl, len)
+                                        && hb_font_get_nominal_glyph(_hb_font, text[hcl], &letter) ) {
+                                    advance = FONT_METRIC_TO_PX(hb_font_get_glyph_h_advance(_hb_font, letter));
+                                }
+                                else if ( advance > 0 && hcl < len ) {
                                     const JLReqVertClass vert_class = verticalGlyphClass(text[hcl], glyph_info[hg].codepoint);
                                     if ( vert_class == JLREQ_VERT_OTHER ) {
                                         hb_position_t h_adv = hb_font_get_glyph_h_advance(
@@ -5095,6 +5148,10 @@ public:
             bool is_render_rotate = (flags & LFNT_HINT_RENDER_ROTATE_FOR_VERTICAL) != 0;
             int rr_word_w = width;  // horizontal pixel width of the word (passed via width param)
             int rr_font_h = _height;
+            // Blaze: an accent on its own has no width, and its ink can start left of x0.
+            const int rr_lead = is_render_rotate && width == 0 ? _size : 0;
+            if (rr_lead > 0)
+                rr_word_w = 2 * rr_lead;
             lUInt8 * rr_buf = NULL;
             if (is_render_rotate && rr_word_w > 0 && rr_font_h > 0) {
                 rr_buf = new lUInt8[(size_t)rr_word_w * rr_font_h]();
@@ -5289,12 +5346,19 @@ public:
                                 ltext_vert_fallback_size_mismatch_max_px = size_diff;
                         }
                     }
+                    // Blaze: rotated text runs down the page from y. The fallback font
+                    // rotates its own run, so give it the same baseline in the column.
+                    int fb_x = x;
+                    if ( is_render_rotate ) {
+                        fb_x = x0 + (_height - _baseline) - (fallback->getHeight() - fallback->getBaseline());
+                        fb_y = y + (x - x0);
+                    }
                     bool fb_addHyphen = false; // will be added by main font
                     const lChar32 * fb_text = text + fb_t_start;
                     int fb_len = fb_t_end - fb_t_start;
                     // (width and text_decoration_back_gap are only used for
                     // text decoration, that we dropped: no update needed)
-                    int fb_advance = fallback->DrawTextString( buf, x, fb_y,
+                    int fb_advance = fallback->DrawTextString( buf, fb_x, fb_y,
                        fb_text, fb_len,
                        def_char, palette, fb_addHyphen, lang_cfg, fb_flags, letter_spacing,
                        width, text_decoration_back_gap, target_w, target_h, svg_collector );
@@ -5520,7 +5584,29 @@ public:
                                     if (cluster_idx < (lUInt32)len)
                                         cluster_char = text[cluster_idx];
                                     JLReqVertClass vert_class = verticalGlyphClass(cluster_char, glyph_info[i].codepoint);
-                                    if (vert_class == JLREQ_VERT_CJK_BODY && !is_vert_mark) {
+                                    // Blaze: a dakuten that has no glyph together with its kana. It
+                                    // goes over the slot before it, at the place that the font gives
+                                    // it relative to the right side of that kana.
+                                    if (vert_class == JLREQ_VERT_COMBINING_MARK
+                                            || (i > hg && cluster_idx + 1 < (lUInt32)len
+                                                && getJLReqVertClass(text[cluster_idx + 1]) == JLREQ_VERT_COMBINING_MARK)) {
+                                        const hb_position_t mark_advance = hb_font_get_glyph_h_advance(
+                                                _hb_font, glyph_info[i].codepoint);
+                                        VertGlyphMetrics vm;
+                                        hb_codepoint_t nominal = 0;
+                                        if (isBopomofoTone(cluster_char)
+                                                && hb_font_get_nominal_glyph(_hb_font, cluster_char, &nominal)
+                                                && nominal == glyph_info[i].codepoint) {
+                                            // The font has no vertical form, which has the right place.
+                                            gx = x + _size;
+                                            gy = y - _size / 2 - item->bmp_height / 2;
+                                        } else {
+                                            gx = x + _size - FONT_METRIC_TO_PX(mark_advance) + item->origin_x;
+                                            gy = _vert_metrics_cache.get(_face, glyph_info[i].codepoint, vm)
+                                                ? y - _size + vm.origin_y
+                                                : y - _size + _baseline - item->origin_y;
+                                        }
+                                    } else if (vert_class == JLREQ_VERT_CJK_BODY && !is_vert_mark) {
                                         // Keep all arithmetic in HarfBuzz/FreeType 26.6 units.
                                         // hb_ft_font uses the same load flags as the cached
                                         // bitmap, so these are the hinted outline extents that
@@ -5620,7 +5706,8 @@ public:
                                     lUInt32 cluster = glyph_info[i].cluster;
                                     // Blaze: brackets also turn when the font has no vertical form for them.
                                     const bool is_bracket = cluster < (lUInt32)len && isVerticalBracket(text[cluster]);
-                                    if (cluster < (lUInt32)len && (is_bracket || needsVerticalRotation90CW(text[cluster]))) {
+                                    if (cluster < (lUInt32)len && !isBopomofoTone(text[cluster]) && (is_bracket || (needsVerticalRotation90CW(text[cluster])
+                                                && !((flags & LFNT_HINT_VERTICAL_UPRIGHT) && text[cluster] < 0x2000)))) {
                                         hb_codepoint_t nominal = 0;
                                         bool has_nominal = hb_font_get_glyph(_hb_font, text[cluster], 0, &nominal) != 0;
                                         // Rotate only when cmap lookup succeeds AND +vert left the glyph unchanged.
@@ -5642,7 +5729,9 @@ public:
                                             // rotation) in the em column (width=_size).
                                             // The formula _baseline - origin_y depends on where the
                                             // glyph sits in the em square, which varies between fonts.
-                                            int correct_x = is_vert_mark
+                                            const bool centered = is_vert_mark
+                                                || (text[cluster] >= 0xFF1C && text[cluster] <= 0xFF1E); // ＜＝＞
+                                            int correct_x = centered
                                                 ? x + (_size - bh) / 2
                                                 : x + _baseline - item->origin_y;
                                             int correct_y = y + _size - item->origin_x - bw;
@@ -5668,7 +5757,7 @@ public:
                                     if (rr_buf) {
                                         // render+rotate mode: composite glyph alpha into temp buffer
                                         // x0=x (word start, const), y=y_param (top of em-box, const in horizontal mode)
-                                        int tx = gx - x0;  // relative x in temp buffer
+                                        int tx = gx - x0 + rr_lead;  // relative x in temp buffer
                                         int ty = gy - y;   // relative y (0 = top of em-box)
                                         int bw = item->bmp_width;
                                         int bh = item->bmp_height;
@@ -5799,7 +5888,7 @@ public:
                         rot_buf[ny * rot_w + nx] = rr_buf[(rr_font_h - 1 - nx) * rr_word_w + ny];
                     }
                 }
-                buf->Draw(x0, y, rot_buf, rot_w, rot_h, palette);
+                buf->Draw(x0, y - rr_lead, rot_buf, rot_w, rot_h, palette);
                 delete[] rot_buf;
                 delete[] rr_buf;
                 rr_buf = NULL;
@@ -6278,6 +6367,8 @@ public:
     bool hasOwnGlyph(lChar32 code) override { return _font->hasOwnGlyph(code); }
     bool centersVerticalPunctuation(lChar32 c, TextLangCfg* lc, bool fb=false) override
         { return _font->centersVerticalPunctuation(c, lc, fb); }
+    bool hasFullwidthVerticalQuote(lChar32 c, TextLangCfg* lc, bool fb=false) override
+        { return _font->hasFullwidthVerticalQuote(c, lc, fb); }
     bool getGlyphInfo(lUInt32 c, glyph_info_t* g, lChar32 d=0, bool gi=false, bool fb=false) override
         { return _font->getGlyphInfo(c, g, d, gi, fb); }
     bool getGlyphExtraMetric(glyph_extra_metric_t m, lUInt32 c, int& v,
@@ -7986,11 +8077,9 @@ private:
             font->setFallbackFont(LVFontRef());
             font->setNextFallbackFont(LVFontRef());
         });
-    }
-
-    void clearNominalFallbacks() {
         _nominalFallback.clear();
     }
+
     FT_Library  _library;
     LVFontGlobalGlyphCache _globalCache;
     lString8 _contentAddressedFontPrefix;
@@ -8276,6 +8365,7 @@ public:
     {
         FONT_MAN_GUARD
         _monospaceSizeScale = scale;
+        _nominalFallback.clear();
         gc();
         clearGlyphCache();
         // We would need to loop thru each instance and somehow invalidate
@@ -8584,7 +8674,9 @@ public:
     void gc() override // garbage collector
     {
         FONT_MAN_GUARD
-        _nominalFallback.clear();
+        // Blaze: keep _nominalFallback. Nothing else holds the fallback fonts of vertical
+        // text. Layout ends with gc(), and drawing the first page needs the same fonts.
+        // Closing a document or changing the fallback fonts clears them.
         _instance_cache.gc();
     }
 

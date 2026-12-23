@@ -9,8 +9,8 @@ constexpr auto readerHtmlCss = R"rrcss(@READER_HTML_CSS@)rrcss";
 constexpr auto readerOverridesCss = R"rrcss(
 html, DocFragment { hyphens: none; }
 body { margin: 0; padding: 0; background-color: transparent; text-align: start; }
-blockquote { margin-left: 40px; margin-right: 40px; }
-ol, ul { padding-left: 40px; }
+blockquote { margin-inline: 40px; }
+ol, ul { padding-inline-start: 40px; }
 /* Keep normal block figures together after publisher layout is resolved. */
 figure { page-break-inside: -cr-avoid-normal-block; }
 pre { max-width: 100%; }

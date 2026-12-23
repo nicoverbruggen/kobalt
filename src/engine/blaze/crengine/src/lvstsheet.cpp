@@ -178,12 +178,19 @@ enum css_decl_code {
     cssd_writing_mode2, // -webkit-writing-mode (vendor-prefixed alias used by many EPUBs)
     cssd_writing_mode3, // -epub-writing-mode (legacy EPUB alias)
     cssd_text_orientation,
+    cssd_text_orientation2,
+    cssd_text_orientation3,
     cssd_text_combine_upright,
     cssd_text_combine_upright2,
     cssd_text_combine_upright3,
+    cssd_text_combine_upright4,
+    cssd_text_combine_upright5,
     cssd_text_emphasis,
     cssd_text_emphasis2,
     cssd_text_emphasis3,
+    cssd_text_emphasis_style,
+    cssd_text_emphasis_style2,
+    cssd_text_emphasis_style3,
     cssd_visibility,
     cssd_line_break,
     cssd_line_break2,
@@ -350,12 +357,19 @@ static const char * css_decl_name[] = {
     "-webkit-writing-mode",
     "-epub-writing-mode",
     "text-orientation",
+    "-webkit-text-orientation",
+    "-epub-text-orientation",
     "text-combine-upright",
     "-epub-text-combine",
     "-webkit-text-combine",
+    "-epub-text-combine-horizontal",
+    "-webkit-text-combine-upright",
     "text-emphasis",
     "-webkit-text-emphasis",
     "-epub-text-emphasis",
+    "text-emphasis-style",
+    "-webkit-text-emphasis-style",
+    "-epub-text-emphasis-style",
     "visibility",
     "line-break",
     "-epub-line-break",
@@ -5099,8 +5113,10 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                         accept_fit_content = true;
                     css_length_t len;
                     // -cr-special, only accepted with padding-left and padding-right
+                    // Blaze: and with their logical equivalents, which html5.css uses.
                     bool accept_cr_special = false;
-                    if ( prop_code==cssd_padding_left || prop_code==cssd_padding_right )
+                    if ( prop_code==cssd_padding_left || prop_code==cssd_padding_right ||
+                            prop_code==cssd_padding_inline_start || prop_code==cssd_padding_inline_end )
                         accept_cr_special = true;
                     if ( parse_number_value( decl, len, accept_percent, accept_negative, accept_auto, accept_none, accept_normal, accept_unspecified, false, accept_cr_special, accept_fit_content, is_font_size) ) {
                         buf<<(lUInt32) (prop_code | importance | parse_important(decl));
@@ -5782,12 +5798,17 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                     n = n == css_wm_horizontal_tb ? css_wmw_none : css_wmw_unsupported;
                 break;
             case cssd_text_orientation:
+            case cssd_text_orientation2: // -webkit-text-orientation
+            case cssd_text_orientation3: // -epub-text-orientation
+                prop_code = cssd_text_orientation;
                 IF_g_SET_n_AND_break(true, css_to_inherit, css_to_mixed);
                 n = parse_name( decl, css_to_names, -1 );
                 break;
             case cssd_text_combine_upright:
             case cssd_text_combine_upright2: // -epub-text-combine
             case cssd_text_combine_upright3: // -webkit-text-combine
+            case cssd_text_combine_upright4: // -epub-text-combine-horizontal
+            case cssd_text_combine_upright5: // -webkit-text-combine-upright
                 prop_code = cssd_text_combine_upright;
                 IF_g_SET_n_AND_break(false, css_tcu_none, css_tcu_none);
                 // -epub-text-combine / -webkit-text-combine: "horizontal" maps to "all".
@@ -5815,6 +5836,9 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
             case cssd_text_emphasis:
             case cssd_text_emphasis2: // -webkit-text-emphasis
             case cssd_text_emphasis3: // -epub-text-emphasis
+            case cssd_text_emphasis_style:
+            case cssd_text_emphasis_style2: // -webkit-text-emphasis-style
+            case cssd_text_emphasis_style3: // -epub-text-emphasis-style
                 // text-emphasis shorthand: parse style keywords, skip color
                 // Stores only the style (color support omitted for simplicity)
                 prop_code = cssd_text_emphasis;
@@ -5833,6 +5857,10 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                     }
                     int shape = parse_name( decl, css_tes_shape_names, -1 );
                     if ( shape >= 0 ) {
+                        // The modifier can also follow the shape.
+                        skip_spaces(decl);
+                        if ( substr_icompare("open", decl) )
+                            is_open = true;
                         // shape: 0=dot 1=circle 2=sesame 3=double-circle 4=triangle
                         // filled: css_tes_filled_dot=1, open: css_tes_open_dot=2
                         n = 1 + shape * 2 + (is_open ? 1 : 0);
@@ -6332,21 +6360,16 @@ static css_length_t read_length( int * &data )
     return len;
 }
 
-// Logical declarations are resolved while applying a rule.  The current
-// style may still carry the inherited marker, so look through the DOM just as
-// the renderer does before choosing the physical storage side.
+// Logical declarations are resolved while applying a rule.  The current style may
+// still carry the inherited marker. The finished style of the parent has its mode.
 static CSSLogical getLogicalAxes(const css_style_rec_t * style, const ldomNode * node)
 {
     css_writing_mode_t writing_mode = style->writing_mode;
-    if (writing_mode == css_wm_inherit) {
-        for (const ldomNode * parent = node ? node->getParentNode() : NULL;
-                parent && parent->isElement(); parent = parent->getParentNode()) {
-            css_style_ref_t parent_style = parent->getStyle();
-            if (!parent_style.isNull() && parent_style->writing_mode != css_wm_inherit) {
-                writing_mode = parent_style->writing_mode;
-                break;
-            }
-        }
+    const ldomNode * parent = writing_mode == css_wm_inherit && node ? node->getParentNode() : NULL;
+    if (parent) {
+        css_style_ref_t parent_style = parent->getStyle();
+        if (!parent_style.isNull())
+            writing_mode = parent_style->writing_mode;
     }
     return CSSLogical(writing_mode);
 }

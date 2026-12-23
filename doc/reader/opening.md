@@ -82,6 +82,8 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - The `-epub-` and `-webkit-` forms are also supported. A book can alternate vertical and horizontal chapters. Blocks that change writing direction within a chapter start on separate pages.
   - Mixed directions within a paragraph are accepted, but may render sideways, overlap or extend beyond the page. `vertical-lr`, sideways modes and legacy vertical declarations remain unsupported by the renderer; Kobalt opens these books and warns on affected displayed pages.
   - Language alone never selects vertical writing. A font with vertical glyphs, such as the bundled Noto Serif CJK, gives the best result. Kobalt turns the brackets of other fonts and places their punctuation by the position in the glyph.
+  - Symbols such as `℃` and `★` stand upright. `text-emphasis-style`, `text-combine-upright` and `text-orientation` are supported, with their `-epub-` and `-webkit-` forms.
+  - A full vertical page has the same space on both sides. A page that ends early starts at the right margin.
 
 - If Kobalt cannot load an EPUB, it keeps the full-screen Kobalt view and shows a confirmation card titled “Couldn't open this book”. Choose “Try built-in reader” to let the device try the original opening request, or “Go back” to cancel.
 - Kobalt checks authorization again before continuing. A book with explicit protection metadata keeps the normal cover or logo and progress bar positions.

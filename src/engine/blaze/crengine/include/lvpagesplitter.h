@@ -255,6 +255,7 @@ public:
     CompactArray<LVPageFootNoteInfo, 1, 4> footnotes; /// footnote fragment list for page
     lUInt16 flow;
     lUInt8 writing_mode; /// Blaze: css_writing_mode_t of this page's content (per-page mixed writing mode)
+    lUInt16 columnShift = 0; /// Blaze: how far the columns of a full vertical page stand from the right margin
     LVRendPageInfo(int pageStart, lUInt16 pageHeight, int pageIndex)
     : start(pageStart), index(pageIndex), height(pageHeight), flags(RN_PAGE_TYPE_NORMAL), flow(0), writing_mode(0) {}
     LVRendPageInfo(lUInt16 coverHeight)
@@ -588,6 +589,7 @@ class LVRendPageContext
 
     void split();
     void collectJustificationLines();
+    void balanceColumns(int available);
 public:
 
 

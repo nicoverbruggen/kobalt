@@ -2,6 +2,7 @@
 #include "publisher_class_matches.h"
 #include "reader_links.h"
 #include "stop_point.h"
+#include "block_axes.h"
 #include <fb2def.h>
 #include <lvtinydom.h>
 #include <QRegularExpression>
@@ -148,8 +149,9 @@ void markBeautifierContent(ldomDocument *document)
         // Leave the stop point for its text child in place.
         if (tag == el_p && node->getChildCount() == 1 && node->isChildNodeText(0)) {
             const auto style = node->getStyle();
-            if (frame.blocked || style.isNull() || style->margin[2].value > 0
-                || style->padding[2].value > 0) {
+            const int before = blockAxes(node).marBS();
+            if (frame.blocked || style.isNull() || style->margin[before].value > 0
+                || style->padding[before].value > 0) {
                 stopPoint();
                 continue;
             }
@@ -166,12 +168,15 @@ void markBeautifierContent(ldomDocument *document)
         if (blocked || tag != el_p || node->getAttributeValue(paragraph) != U"1")
             continue;
         const auto style = node->getStyle();
-        if (style.isNull() || style->text_indent.value < 0 || style->margin[0].value
-            || style->margin[1].value || style->padding[0].value || style->padding[1].value)
+        if (style.isNull() || style->text_indent.value < 0)
+            continue;
+        const auto axes = blockAxes(node);
+        if (style->margin[axes.marIS()].value || style->margin[axes.marIE()].value
+            || style->padding[axes.padIS()].value || style->padding[axes.padIE()].value)
             continue;
         // A leading gap may be the only scene separator. Keep its paragraph
         // spacing and indentation. Zero margins are common in ordinary prose.
-        if (style->margin[2].value > 0 || style->padding[2].value > 0)
+        if (style->margin[axes.marBS()].value > 0 || style->padding[axes.padBS()].value > 0)
             continue;
         // A single text child cannot contain a float or a drop cap.
         if (node->getChildCount() == 1 && node->isChildNodeText(0)) {

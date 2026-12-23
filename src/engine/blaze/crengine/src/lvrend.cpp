@@ -4243,9 +4243,12 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
         if ( style->word_break > css_wb_break_word ) { // break-all or keep-all (break-word is handled as normal)
             flags |= LTEXT_HAS_EXTRA;
         }
-        // Blaze: text-combine-upright and text-emphasis ask the formatter for its extra per-text data (LTEXT_HAS_EXTRA).
+        // Blaze: text-combine-upright, text-orientation and text-emphasis ask the formatter for its extra per-text data (LTEXT_HAS_EXTRA).
         if ( style->text_combine_upright != css_tcu_none ) { // tate-chu-yoko
             flags |= LTEXT_IS_TCY | LTEXT_HAS_EXTRA;
+        }
+        if ( style->text_orientation >= css_to_upright ) { // upright or sideways
+            flags |= LTEXT_HAS_EXTRA;
         }
         if ( style->text_emphasis_style != css_tes_none
                 && style->text_emphasis_style != css_tes_inherit ) { // kenten/bouten
@@ -11117,8 +11120,19 @@ void DrawDocument( LVDrawBuf & drawbuf, ldomNode * enode, int x0, int y0, int dx
                     // Blaze: format a horizontal marker with the page height of the text,
                     // as its list item: a line taller than that page loses some of its
                     // leading, and the marker must lose the same to stay on its baseline.
+                    // The page height of vertical text is the length of its columns. A bullet
+                    // can stand in a slot of one em, which is more than its measured width.
+                    if ( css_wm_is_vertical(marker_writing_mode) && txt_flags == LTEXT_ALIGN_RIGHT && !is_rtl )
+                        list_marker_width += enode->getFont()->getSize();
                     const int marker_page_height = css_wm_is_vertical(marker_writing_mode)
-                            ? page_height : enode->getDocument()->getPageHeight();
+                            ? list_marker_width : enode->getDocument()->getPageHeight();
+                    if ( css_wm_is_vertical(marker_writing_mode) ) {
+                        // The strut is the width of a column. Use that of the text.
+                        LVFontRef marker_font = enode->getFont();
+                        const int marker_line_h = getLineHeightPx(enode, style.get(), marker_font);
+                        txform->setStrut(marker_line_h, marker_font->getBaseline()
+                                + (marker_line_h - marker_font->getHeight()) / 2);
+                    }
                     txform->Format( (lUInt16)list_marker_width, (lUInt16)marker_page_height,
                                     direction, marker_writing_mode );
                     if ( is_rtl ) {
@@ -11322,8 +11336,19 @@ void DrawDocument( LVDrawBuf & drawbuf, ldomNode * enode, int x0, int y0, int dx
                     // Blaze: format a horizontal marker with the page height of the text,
                     // as its list item: a line taller than that page loses some of its
                     // leading, and the marker must lose the same to stay on its baseline.
+                    // The page height of vertical text is the length of its columns. A bullet
+                    // can stand in a slot of one em, which is more than its measured width.
+                    if ( css_wm_is_vertical(marker_writing_mode) && txt_flags == LTEXT_ALIGN_RIGHT && !is_rtl )
+                        list_marker_width += enode->getFont()->getSize();
                     const int marker_page_height = css_wm_is_vertical(marker_writing_mode)
-                            ? page_height : enode->getDocument()->getPageHeight();
+                            ? list_marker_width : enode->getDocument()->getPageHeight();
+                    if ( css_wm_is_vertical(marker_writing_mode) ) {
+                        // The strut is the width of a column. Use that of the text.
+                        LVFontRef marker_font = enode->getFont();
+                        const int marker_line_h = getLineHeightPx(enode, style.get(), marker_font);
+                        txform->setStrut(marker_line_h, marker_font->getBaseline()
+                                + (marker_line_h - marker_font->getHeight()) / 2);
+                    }
                     txform->Format( (lUInt16)list_marker_width, (lUInt16)marker_page_height,
                                     direction, marker_writing_mode );
                     if ( is_rtl ) {
@@ -11497,7 +11522,17 @@ inline bool inheritLength( css_length_t & val, css_length_t & parent_val, int pa
     return true;
 }
 
+static void setNodeStyleWithMode( ldomNode * enode, css_style_ref_t parent_style, LVFontRef parent_font,
+                                  int docFragmentIdx, css_writing_mode_t own_writing_mode );
+
 void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef parent_font, int docFragmentIdx )
+{
+    setNodeStyleWithMode( enode, parent_style, parent_font, docFragmentIdx, css_wm_inherit );
+}
+
+// Blaze: own_writing_mode is css_wm_inherit, or the mode that the style sheets give this element.
+static void setNodeStyleWithMode( ldomNode * enode, css_style_ref_t parent_style, LVFontRef parent_font,
+                                  int docFragmentIdx, css_writing_mode_t own_writing_mode )
 {
     //lvdomElementFormatRec * fmt = node->getRenderData();
     css_style_ref_t style( new css_style_rec_t );
@@ -11660,6 +11695,7 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
     //////////////////////////////////////////////////////
     // apply style sheet
     //////////////////////////////////////////////////////
+    pstyle->writing_mode = own_writing_mode;
     doc->applyStyle( enode, pstyle );
 
     //////////////////////////////////////////////////////
@@ -11676,9 +11712,17 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
             // would be needed to resolve "background-image: url(...)" relative
             // file path... So these won't work when defined in a style= attribute.
             if ( decl.parse( s, false, doc ) ) {
-                decl.apply( pstyle );
+                decl.apply( pstyle, enode );
             }
         }
+    }
+
+    // Blaze: logical margins and padding get their side while each rule is applied, by default
+    // from the parent. Apply the rules again when the element turns out to have another direction.
+    if ( own_writing_mode == css_wm_inherit && pstyle->writing_mode != css_wm_inherit
+            && css_wm_is_vertical(pstyle->writing_mode) != css_wm_is_vertical(parent_style->writing_mode) ) {
+        setNodeStyleWithMode( enode, parent_style, parent_font, docFragmentIdx, pstyle->writing_mode );
+        return;
     }
 
     #if MATHML_SUPPORT==1
@@ -12034,10 +12078,6 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
     // Vertical text: writing-mode and text-orientation are inherited per CSS spec
     UPDATE_STYLE_FIELD( writing_mode, css_wm_inherit );
     UPDATE_STYLE_FIELD( writing_mode_warning, css_wmw_inherit );
-    // Note: text_orientation has initial value css_to_mixed (not css_to_inherit),
-    // so this propagation is currently inert, and no rendering code consumes the
-    // field yet — it is parsed-but-unused.  Left in place for when 'upright' is
-    // wired up; do not rely on it inheriting until the initial value matches.
     UPDATE_STYLE_FIELD( text_orientation, css_to_inherit );
     // text-emphasis-style inherits per CSS Text Decoration L3; without this a
     // <span> child of an emphasised <p> would lose its kenten/bouten marks.

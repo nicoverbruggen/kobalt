@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <QTransform>
 #include <QtEndian>
 #include <algorithm>
 #include <cstdio>
@@ -164,7 +165,16 @@ static void checkNominalFallback()
     check(32, 700, true, japanese, serif);
     require(fontMan->GetNominalFallbackFont(32, 700, true, serif).isNull(),
             "Vertical fallback retained a previous next face");
+    // Drawing the first page needs the fonts of the layout before it. The list of
+    // instances drops a font that nothing else holds, so the next one is another object.
     fontMan->gc();
+    {
+        const auto font = fontMan->GetNominalFallbackFont(29, 700, false, japanese);
+        const int references = font.getRefCount();
+        fontMan->gc();
+        require(references == 3 && font.getRefCount() == 3,
+                "Layout dropped the vertical fallback fonts");
+    }
     check(32, 700, true, japanese, serif);
     require(fontMan->SetFallbackFontFaces(serif + "|" + serif), "Cannot shorten the chain");
     check(32, 700, true, japanese, serif);
@@ -175,8 +185,9 @@ static void checkNominalFallback()
 
 // Writes a face of the bundled CJK collection as a font of its own, without its
 // vertical metrics and without its vertical glyph forms. Many Chinese fonts have neither.
+// With `wrongOrigins`, the vertical metrics stay, but each glyph starts one em too high.
 static void writePlainChineseFont(const QString &path, int index, const QByteArray &original,
-                                  const QByteArray &family)
+                                  const QByteArray &family, bool wrongOrigins = false)
 {
     QFile source(test::readerAssets().file("fonts/NotoSerifCJK-Regular.ttc"));
     require(source.open(QIODevice::ReadOnly), "Cannot read the bundled CJK collection");
@@ -190,10 +201,16 @@ static void writePlainChineseFont(const QString &path, int index, const QByteArr
     const auto face = u32(12 + 4 * index);
     QByteArray records, tables;
     int kept = 0;
-    const QByteArrayList dropped{ "vhea", "vmtx", "VORG", "GSUB" };
+    const auto dropped = wrongOrigins ? QByteArrayList{ "VORG", "GSUB" }
+                                      : QByteArrayList{ "vhea", "vmtx", "VORG", "GSUB" };
+    qsizetype longMetrics = 0;
     const int count = u16(face + 4);
-    for (int i = 0; i < count; ++i)
-        kept += !dropped.contains(collection.mid(face + 12 + 16 * i, 4));
+    for (int i = 0; i < count; ++i) {
+        const auto record = face + 12 + 16 * i;
+        kept += !dropped.contains(collection.mid(record, 4));
+        if (collection.mid(record, 4) == "vhea")
+            longMetrics = u16(u32(record + 8) + 34);
+    }
     const auto append32 = [](QByteArray &bytes, quint32 value) {
         value = qToBigEndian(value);
         bytes.append(reinterpret_cast<const char *>(&value), 4);
@@ -204,6 +221,12 @@ static void writePlainChineseFont(const QString &path, int index, const QByteArr
         if (dropped.contains(tag))
             continue;
         auto table = collection.mid(u32(record + 8), u32(record + 12));
+        if (tag == "vmtx") {
+            for (qsizetype at = 2; at + 2 <= table.size(); at += at < 4 * longMetrics - 2 ? 4 : 2) {
+                const auto bearing = qFromBigEndian<qint16>(table.constData() + at);
+                qToBigEndian<qint16>(bearing - 1000, table.data() + at);
+            }
+        }
         if (tag == "name") {
             const auto wide = [](const QByteArray &text) {
                 QByteArray result;
@@ -254,6 +277,8 @@ static void checkChinesePunctuation()
     require(directory.isValid(), "Cannot create the Chinese font directory");
     writePlainChineseFont(directory.filePath("plain-tc.otf"), 3, bundled, plain);
     writePlainChineseFont(directory.filePath("plain-sc.otf"), 2, simplified, plainSimplified);
+    const QByteArray shifted("Wrong Origins TCX");
+    writePlainChineseFont(directory.filePath("wrong-tc.otf"), 3, bundled, shifted, true);
     const auto fonts = engineFontInputs(test::readerAssets(), {}, directory.path());
     const auto column = [&](const QByteArray &family, const QByteArray &language,
                             const QByteArray &text) {
@@ -304,6 +329,8 @@ static void checkChinesePunctuation()
     // Without vertical tables, the same outlines must end up in the same places.
     samePlaces(column(plain, "zh-TW", text), reference, 2,
                "A font without vertical metrics misplaced Traditional Chinese");
+    samePlaces(column(shifted, "zh-TW", text), reference, 2,
+               "Wrong vertical origins moved characters out of their slots");
     // The Japanese face is the default fallback. It selects the centred marks by language.
     samePlaces(column("Noto Serif CJK JP", "zh-TW", text), reference, 2,
                "The Japanese face misplaced Traditional Chinese");
@@ -347,12 +374,505 @@ static void checkChinesePunctuation()
     require(missing == known, "An ideograph in Extension H was laid out as Latin text");
 }
 
-// Checks vertical Japanese and Chinese text: column layout, page progression, selection, reflow, mixed writing modes and combined underline and overline.
+// Checks the slots and spacing of symbols, combined characters, Latin text, tate-chu-yoko,
+// ruby, quotation marks and emphasis marks.
+static void checkVerticalSpacing()
+{
+    const auto fonts = test::readerFonts();
+    const auto open = [&](EngineDocument &reader, const QByteArray &language,
+                          const QByteArray &html, QString family) {
+        test::EpubPackage package("Vertical spacing", language);
+        package.version = "3.0";
+        package.spine = { "v.xhtml" };
+        const auto data =
+                test::epub({ { "v.xhtml",
+                               "<html xmlns='http://www.w3.org/1999/xhtml' lang='" + language
+                                       + "'><head><style>body{margin:0;writing-mode:vertical-rl}"
+                                         "p{margin:0;text-indent:0;line-height:2}"
+                                         ".t{text-combine-upright:all}</style></head><body><p>"
+                                       + html + "</p></body></html>" } },
+                           package);
+        QString error;
+        if (family.isEmpty())
+            family = language == "zh-CN"  ? "Noto Serif CJK SC"
+                    : language == "zh-TW" ? "Noto Serif CJK TC"
+                                          : "Noto Serif CJK JP";
+        require(reader.openResources(test::memoryResources(data), test::resourceSizes(data),
+                                     QSize(600, 1100), QJsonObject{ { "font_face", family } },
+                                     &error),
+                qPrintable(error));
+    };
+    const auto page = [&](const QByteArray &language, const QByteArray &html, QString family = {}) {
+        EngineDocument reader(fonts);
+        open(reader, language, html, family);
+        return reader.image(0);
+    };
+    // The distance between the middle of the first and the last character.
+    const auto length = [&](const QByteArray &language, const QByteArray &html) {
+        const auto boxes = columnInk(page(language, html));
+        return QRectF(boxes.last()).center().y() - QRectF(boxes.first()).center().y();
+    };
+    const double em = length("ja", "口口口口口") / 4;
+    const double latin = length("ja", "口A口");
+
+    // The space around Latin text and after 、 counts for the place of a short line.
+    // Figures, because the reader sets the alignment of paragraphs.
+    const auto place = [&](const char *align, const char *text) {
+        const auto ink = columnInk(page("ja",
+                                        QByteArray("<figure style='margin:0;text-align:") + align
+                                                + "'>" + text + "</figure>"));
+        return QPointF(ink.first().top(), ink.last().bottom());
+    };
+    const auto start = place("left", "口口"), end = place("right", "口口");
+    require(end.x() > start.x() + 100, "The alignment test has no line at the end of the column");
+    for (const char *text : { "口A口A口A口", "口、「口」、「口」口" }) {
+        const auto left = place("left", text), center = place("center", text),
+                   right = place("right", text);
+        require(qAbs(left.x() - start.x()) <= 2 && qAbs(right.y() - end.y()) <= 2
+                        && qAbs(center.x() - left.x() - (right.y() - center.y())) <= 3,
+                qPrintable(
+                        QStringLiteral(
+                                "Wrong place for %1: left %2, center %3 to %4, right %5 instead of %6")
+                                .arg(QString::fromUtf8(text))
+                                .arg(left.x())
+                                .arg(center.x())
+                                .arg(center.y())
+                                .arg(right.y())
+                                .arg(end.y())));
+    }
+
+    const struct
+    {
+        const char *language, *html;
+        double expected;
+        const char *message;
+    } cases[] = {
+        { "ja", "口か&#x309A;口", 2 * em, "A combining mark took a slot of its own" },
+        { "ja", "口葛&#xE0100;口", 2 * em, "A variation selector took a slot of its own" },
+        { "ja", "口★℃口", 3 * em, "Upright symbols got the spacing of Latin text" },
+        { "ja", "口‼口", 3 * em, "Wrong spacing after a double exclamation mark" },
+        { "ja", "口ｱｲ口", 2.5 * em, "Halfwidth katakana do not fit their slots" },
+        { "ja", "口<span class='t'>23</span>口", 2 * em, "Tate-chu-yoko is not set solid" },
+        { "ja", "口、<span class='t'>23</span>口", 3 * em,
+          "No space between 、 and tate-chu-yoko" },
+        { "ja", "口、<ruby>口<rt>一</rt></ruby>口", 3 * em, "No space between 、 and ruby" },
+        { "ja", "口（A）口", latin + 1.5 * em, "Wrong spacing for Latin text in brackets" },
+        { "ja", "口、A口", latin + 0.75 * em, "Wrong spacing for Latin text after 、" },
+        { "ja", "口<ruby>口口<rt>Beijing</rt></ruby>口", 3 * em,
+          "A Latin reading beside the text got upright slots" },
+        { "ja", "口→口", 2 * em, "An arrow got the spacing of Latin text" },
+        { "zh-TW", "口&#xF7A1;口", 2 * em, "A private character did not get its own slot" },
+        { "ja", "口<span style='text-orientation:upright'>AB</span>口", 3 * em,
+          "Upright Latin letters did not get their own slots" },
+        { "ja", "口<span style='-epub-text-orientation:upright'>AB</span>口", 3 * em,
+          "Upright Latin letters did not get their own slots" },
+        { "ja", "口<span style='text-orientation:upright'>A B</span>口", 4 * em,
+          "A space between upright letters did not get a full slot" },
+        { "ja", "口<span style='text-orientation:sideways'>三三</span>口", 3 * em,
+          "Sideways ideographs are not set solid" },
+        { "zh-TW", "口“口”口", 4 * em, "Chinese quotation marks lost their half-em slots" },
+        { "zh-CN", "口“口”口", 4 * em, "Chinese quotation marks lost their half-em slots" },
+    };
+
+    for (const auto &test : cases) {
+        const double actual = length(test.language, test.html);
+        require(qAbs(actual - test.expected) <= 3,
+                qPrintable(QStringLiteral("%1: %2 instead of %3")
+                                   .arg(QString::fromUtf8(test.message))
+                                   .arg(actual)
+                                   .arg(test.expected)));
+    }
+    const auto infinity = columnInk(page("ja", "口∞口"));
+    require(infinity.size() == 3 && infinity[1].width() > infinity[1].height(),
+            "A symbol lies on its side");
+
+    for (const QByteArray declaration :
+         { "-epub-text-combine-horizontal:all", "-webkit-text-combine-upright:all",
+           "-webkit-text-combine:horizontal" })
+        require(qAbs(length("ja", "口<span style='" + declaration + "'>23</span>口") - 2 * em) <= 3,
+                qPrintable("No tate-chu-yoko for " + declaration));
+
+    // Marks stand to the right of the text. Punctuation gets none.
+    const int right = ink(page("ja", "口口、口")).right() + 1;
+    for (const QByteArray property :
+         { "text-emphasis", "text-emphasis-style", "-webkit-text-emphasis-style",
+           "-epub-text-emphasis-style" }) {
+        const auto image =
+                page("ja", "<span style='" + property + ":filled circle'>口口、口</span>");
+        const auto marks = columnInk(image.copy(right, 0, image.width() - right, image.height()));
+        require(marks.size() == 3, qPrintable("Wrong emphasis marks for " + property));
+        for (const auto &mark : marks)
+            require(mark.width() < em / 2 + 2, "An emphasis mark is larger than half the text");
+    }
+
+    // An apostrophe is part of its word, also in a font with fullwidth quotation marks.
+    require(columnInk(page("zh-CN", "口<span style='text-decoration:overline'>n’t</span>口")).size()
+                    == 3,
+            "An apostrophe split its word");
+
+    // The words of a Latin paragraph stay apart with fullwidth quotation marks.
+    require(length("zh-CN", "I’I’ I") > length("zh-CN", "II I") + 1.8 * em,
+            "Fullwidth quotation marks got too little space in Latin text");
+
+    // A list marker stands just above its item, not at the end of the page.
+    const auto list = columnInk(page("ja", "</p><ol><li>口口</li></ol><p>"));
+    require(list.size() >= 3
+                    && list[list.size() - 2].top() - list[list.size() - 3].bottom() < 1.5 * em,
+            "A vertical list marker left its item");
+    const auto item = QRectF(list.last()).center().x(), number = QRectF(list.first()).center().x();
+    require(qAbs(item - number) < em / 2, "A vertical list marker left the column of its item");
+
+    // Characters that come from a fallback font stay in their column.
+    const auto fallback = page("ja", "口a≒ｱ口", "Libron");
+    require(ink(fallback).width() < 1.3 * em, "A rotated fallback character left its column");
+
+    const auto variant = columnInk(page("ja", "口葛&#xE0100;口", "Libron"));
+    require(QRectF(variant.last()).center().y() - QRectF(variant.first()).center().y() < 2.1 * em,
+            "A variation selector took a slot in a fallback font");
+    const auto digits = columnInk(page("ja", "口<span class='t'>23</span>口", "Libron"));
+    require(digits.size() == 3
+                    && qAbs(digits[0].bottom() + digits[2].top() - digits[1].top()
+                            - digits[1].bottom())
+                            <= em * 0.15,
+            "Tate-chu-yoko is not in the middle of its slot");
+    require(qAbs(QRectF(digits[2]).center().y() - QRectF(digits[0]).center().y() - 2 * em) <= 2,
+            "Wide tate-chu-yoko pushed the next character away");
+
+    // Tate-chu-yoko that is too wide gets smaller. The next character stays in place.
+    for (const QString &family : { QString(), QStringLiteral("Libron") }) {
+        for (const QByteArray number : { "113", "2024" }) {
+            const auto wide =
+                    columnInk(page("ja", "口<span class='t'>" + number + "</span>口", family));
+            require(wide.size() == 3 && wide[1].width() <= em * 1.05
+                            && qAbs(wide[1].center().x() - wide[0].center().x()) <= em * 0.1
+                            && qAbs(wide[2].center().y() - wide[0].center().y() - 2 * em) <= 3,
+                    qPrintable("Wide tate-chu-yoko left its column: "
+                               + QString::fromLatin1(number)));
+        }
+    }
+    // Three strokes above each other become three strokes beside each other.
+    const auto turned =
+            columnInk(page("ja", "口<span style='text-orientation:sideways'>三</span>口"));
+    require(turned.size() == 3, "A sideways ideograph was not turned");
+
+    // Nothing is drawn for the joiner between two emoji, also without an emoji font.
+    require(columnInk(page("ja", "口&#x1F468;&#x200D;&#x1F469;口"))
+                    == columnInk(page("ja", "口&#x1F468;&#x1F469;口")),
+            "An emoji joiner took space or drew a glyph");
+
+    // A variation selector takes no space in horizontal text either.
+    const auto horizontal = [&](const QByteArray &html) {
+        return ink(page("ja", "</p><p style='writing-mode:horizontal-tb'>" + html + "</p><p>"))
+                .width();
+    };
+    require(qAbs(horizontal("漢&#xE0100;字口") - horizontal("漢字口")) <= 1,
+            "A variation selector left a gap in horizontal text");
+
+    // A mark in another element than its character stays with that character. The
+    // same goes for a mark that the font can't combine with its kana (さ゚).
+    const auto sameInk = [&](const QByteArray &html, const QByteArray &expected) {
+        for (const QByteArray direction : { "vertical-rl", "horizontal-tb" }) {
+            const auto boxes = [&](const QByteArray &text) {
+                return columnInk(page(
+                        "ja", "</p><p style='writing-mode:" + direction + "'>" + text + "</p><p>"));
+            };
+            const auto actual = boxes(html), wanted = boxes(expected);
+            bool same = actual.size() == wanted.size();
+            for (int i = 0; same && i < actual.size(); ++i)
+                same = (actual[i].topLeft() - wanted[i].topLeft()).manhattanLength() <= em * 0.12
+                        && (actual[i].bottomRight() - wanted[i].bottomRight()).manhattanLength()
+                                <= em * 0.12;
+            require(same, qPrintable("A mark left its character in " + direction + ": " + html));
+        }
+    };
+    sameInk("口か<span>&#x309A;</span>口", "口か&#x309A;口");
+    sameInk("口さ&#x309A;口", "口ざ口");
+    sameInk("口葛<span>&#xE0100;</span>口", "口葛口");
+    sameInk("口e<span>&#x301;</span>a口", "口e&#x301;a口");
+
+    // Bopomofo tones stand to the right of their symbol and take no space. Beside
+    // Latin letters they are letters.
+    const auto plain = page("zh-TW", "口ㄍㄨㄛ口"), toned = page("zh-TW", "口ㄍㄨㄛˊ口");
+    const auto symbols = columnInk(plain);
+    const int edge = ink(plain).right() + 1;
+    const auto tone = ink(toned.copy(edge, 0, toned.width() - edge, toned.height()));
+    require(columnInk(toned).last().top() == symbols.last().top(), "A Bopomofo tone took space");
+    require(tone.width() > em * 0.2 && tone.center().y() > symbols[2].bottom()
+                    && tone.center().y() < symbols.last().top(),
+            "A Bopomofo tone is not beside its symbol");
+    require(columnInk(page("zh-TW", "口aˇa口")).last().top()
+                    > columnInk(page("zh-TW", "口aa口")).last().top() + em / 4,
+            "ˇ took no space in Latin text");
+
+    // Hangul stored as separate letters looks the same as whole syllables, also
+    // after a change of element.
+    for (const QByteArray direction : { "vertical-rl", "horizontal-tb" }) {
+        const auto start = "</p><p style='writing-mode:" + direction + "'>か<span>き</span>口";
+        require(page("ja", start + "&#x1112;&#x1161;&#x11AB;&#x1100;&#x116E;&#x11A8;口")
+                        == page("ja", start + "한국口"),
+                qPrintable("Hangul letters did not make syllables in " + direction));
+    }
+
+    // ＞ points down in vertical text, so it is wide at the top.
+    const auto greaterPage = page("ja", "口＞口");
+    const auto greater = columnInk(greaterPage);
+    require(greater.size() == 3, "Missing fullwidth greater-than sign");
+    const auto top =
+            ink(greaterPage.copy(greater[1].adjusted(0, 0, 0, -greater[1].height() * 3 / 4)));
+    const auto tip =
+            ink(greaterPage.copy(greater[1].adjusted(0, greater[1].height() * 3 / 4, 0, 0)));
+    require(top.width() > tip.width() * 3 / 2
+                    && qAbs(greater[1].center().x() - greater[0].center().x()) <= em * 0.1,
+            "A fullwidth greater-than sign was not turned in its column");
+
+    // Superscript moves to the right and subscript to the left, without a gap.
+    const auto scripts = columnInk(page("ja", "口<sup>口</sup>口<sub>口</sub>口"));
+    require(scripts.size() == 5 && scripts[1].center().x() > scripts[0].center().x() + em * 0.15
+                    && scripts[3].center().x() < scripts[0].center().x() - em * 0.05,
+            "Vertical superscript or subscript did not move sideways");
+    require(length("ja", "口<sup>12</sup>口") < length("ja", "口12口") - em * 0.4,
+            "Superscript got the spacing of Latin text");
+
+    // Selection rectangles follow the characters.
+    for (const QString &family : { QString(), QStringLiteral("Libron") }) {
+        EngineDocument reader(fonts);
+        open(reader, "ja",
+             "口、日★目（国）<span class='t'>23</span>田A回<sup>12</sup>四<ruby>図<rt>ず</rt></ruby>。曰",
+             family);
+        const auto boxes = columnInk(reader.image(0).copy(0, 0, 600, 1100));
+        for (const auto &[glyph, index] :
+             { std::pair("日", 2), std::pair("目", 4), std::pair("国", 6), std::pair("田", 9),
+               std::pair("回", 11) }) {
+            const auto hits = reader.searchPage(QString::fromUtf8(glyph), 0).hits;
+            require(hits.size() == 1 && boxes.size() > index, "Cannot find a selected character");
+            const auto rects = reader.rangeRects(hits.first().start, hits.first().end);
+            require(rects.size() == 1
+                            && qAbs(QRectF(rects.first()).center().y()
+                                    - QRectF(boxes[index]).center().y())
+                                    <= em * 0.15,
+                    qPrintable("The selection is beside " + QString::fromUtf8(glyph)));
+        }
+    }
+
+    // Ruby takes the place of the emphasis marks.
+    const QByteArray ruby("<ruby>口<rt>一</rt></ruby>");
+    require(page("ja", ruby)
+                    == page("ja", "<span style='text-emphasis:sesame'>" + ruby + "</span>"),
+            "Emphasis marks cover the ruby");
+
+    // A colon stays with the text before it when the small kana after it must
+    // move away from the start of a column.
+    const int capacity = columnInk(page("ja", QByteArray("口").repeated(80))).size();
+    for (int count = capacity - 2; count <= capacity; ++count) {
+        const auto image = page("ja", QByteArray("口").repeated(count) + "：ャ口");
+        // The second column ends where the first one, with line-height 2, begins.
+        const auto next =
+                columnInk(image.copy(0, 0, ink(image).right() - int(em * 1.5), image.height()));
+        require(!next.isEmpty() && next.first().height() > em * 0.5,
+                "A column starts with a colon");
+        const auto dot = page("zh-CN", QByteArray("口").repeated(count) + "·口口");
+        const auto second =
+                columnInk(dot.copy(0, 0, ink(dot).right() - int(em * 1.5), dot.height()));
+        require(second.isEmpty() || second.first().height() > em * 0.5,
+                "A column starts with a middle dot");
+        // The tone ˙ stays in the column of its symbol.
+        const auto before = page("zh-TW", QByteArray("口").repeated(count) + "˙ㄛ口口");
+        const int column = ink(before).right() - int(em * 1.5);
+        require(columnInk(before.copy(column, 0, before.width() - column, before.height()))
+                                .last()
+                                .height()
+                        > em * 0.5,
+                "A column ends with the tone of the next symbol");
+    }
+    // In horizontal text ˊ takes space, and must not start a line.
+    for (int margin = 0; margin < 10; ++margin) {
+        const auto image = page("zh-TW",
+                                "</p><p style='writing-mode:horizontal-tb;margin-right:0."
+                                        + QByteArray::number(margin) + "em'>"
+                                        + QByteArray("ㄛˊ").repeated(20) + "</p><p>");
+        const auto lines = columnInk(image);
+        require(lines.size() >= 2, "Bopomofo did not fill a line");
+        const auto second = image.copy(0, lines.first().bottom() + 1, image.width(), int(em * 1.9));
+        const auto start = columnInk(second.transformed(QTransform().rotate(90))).first();
+        require(start.width() > em * 0.5, "A line starts with a Bopomofo tone");
+    }
+}
+
+// The default margins follow the writing mode. The space between two paragraphs
+// and the indentation of a block are the same in vertical and horizontal text.
+static void checkVerticalMargins()
+{
+    const auto fonts = test::readerFonts();
+    // Where 月 is, seen from 日: across the lines and along the lines.
+    const auto offset = [&](const QByteArray &body, bool vertical, const QJsonObject &settings) {
+        test::EpubPackage package("Vertical margins", "ja");
+        package.version = "3.0";
+        package.spine = { "v.xhtml" };
+        const auto data = test::epub(
+                { { "v.xhtml",
+                    "<html xmlns='http://www.w3.org/1999/xhtml' lang='ja'><head><style>body{writing-mode:"
+                            + QByteArray(vertical ? "vertical-rl" : "horizontal-tb")
+                            + "}li{list-style:none}</style></head><body>" + body
+                            + "</body></html>" } },
+                package);
+        auto state = settings;
+        state.insert("font_face", "Noto Serif CJK JP");
+        EngineDocument reader(fonts);
+        QString error;
+        require(reader.openResources(test::memoryResources(data), test::resourceSizes(data),
+                                     QSize(900, 900), state, &error),
+                qPrintable(error));
+        const auto find = [&](const char *text) {
+            const auto hits = reader.searchPage(QString::fromUtf8(text), 0).hits;
+            require(hits.size() == 1, "Cannot find a character of the margin test");
+            const auto rects = reader.rangeRects(hits.first().start, hits.first().end);
+            require(rects.size() == 1, "A character of the margin test has no place");
+            return QRectF(rects.first());
+        };
+        const auto first = find("日"), second = find("月");
+        return vertical
+                ? QPointF(first.center().x() - second.center().x(), second.top() - first.top())
+                : QPointF(second.center().y() - first.center().y(), second.left() - first.left());
+    };
+    const QByteArray prose = "<p>日" + QByteArray("本").repeated(60) + "。</p><p>月"
+            + QByteArray("本").repeated(60) + "。</p>";
+
+    const struct
+    {
+        QByteArray body;
+        bool space, indent;
+        QJsonObject settings = {};
+    } cases[] = {
+        { "<p>日</p><p>月</p>", true, false },
+        { "<h2>日</h2><h2>月</h2>", true, false },
+        { "<p>日</p><blockquote>月</blockquote>", true, true },
+        { "<p>日</p><ul><li>月</li></ul>", true, true },
+        { "<dl><dt>日</dt><dd>月</dd></dl>", false, true },
+        { prose, true, false, { { "paragraph_spacing", 200 } } },
+        { prose, false, false, { { "paragraph_spacing", 0 } } },
+    };
+
+    // A quote with another direction than its page has the margins of its own direction.
+    const auto quote = [&](bool vertical, const QByteArray &mode) {
+        test::EpubPackage package("Quote", "ja");
+        package.version = "3.0";
+        package.spine = { "v.xhtml" };
+        const auto data = test::epub(
+                { { "v.xhtml",
+                    "<html xmlns='http://www.w3.org/1999/xhtml' lang='ja'><head><style>body{writing-mode:"
+                            + QByteArray(vertical ? "vertical-rl" : "horizontal-tb")
+                            + "}.q{writing-mode:" + mode + "}</style></head><body><blockquote "
+                            + (vertical ? "style='writing-mode:" + mode + "'" : "class='q'")
+                            + ">日</blockquote></body></html>" } },
+                package);
+        EngineDocument reader(fonts);
+        QString error;
+        require(reader.openResources(test::memoryResources(data), test::resourceSizes(data),
+                                     QSize(900, 900), { { "font_face", "Noto Serif CJK JP" } },
+                                     &error),
+                qPrintable(error));
+        const auto hit = reader.searchPage(QString::fromUtf8("日"), 0).hits.value(0);
+        const auto rects = reader.rangeRects(hit.start, hit.end);
+        require(rects.size() == 1, "Cannot find the quote");
+        return QRectF(rects.first()).center();
+    };
+    for (const auto *mode : { "vertical-rl", "horizontal-tb" }) {
+        const auto difference = quote(true, mode) - quote(false, mode);
+        require(difference.manhattanLength() <= 4,
+                qPrintable(QStringLiteral("The margins of a %1 quote depend on its page: %2,%3")
+                                   .arg(QLatin1String(mode))
+                                   .arg(difference.x())
+                                   .arg(difference.y())));
+    }
+    const double line = offset("<div>日</div><div>月</div>", false, {}).x();
+    const double proseLine = offset(prose, false, { { "paragraph_spacing", 0 } }).x();
+    for (const auto &example : cases) {
+        const auto expected = offset(example.body, false, example.settings);
+        const auto actual = offset(example.body, true, example.settings);
+        require(expected.x() > (example.settings.isEmpty() ? line : proseLine) * 1.2
+                                == example.space
+                        && (expected.y() > 10) == example.indent,
+                "The margin test has no margin to compare");
+        require(qAbs(actual.x() - expected.x()) <= 3 && qAbs(actual.y() - expected.y()) <= 3,
+                qPrintable(
+                        QStringLiteral(
+                                "A vertical margin is on the wrong side: %1,%2 instead of %3,%4 in %5")
+                                .arg(actual.x())
+                                .arg(actual.y())
+                                .arg(expected.x())
+                                .arg(expected.y())
+                                .arg(QString::fromUtf8(example.body.left(40)))));
+    }
+}
+
+// A full page has the same space on both sides. A short last page starts at the margin.
+static void checkPageBalance()
+{
+    const auto fonts = test::readerFonts();
+    test::EpubPackage package("Vertical page", "ja");
+    package.version = "3.0";
+    package.spine = { "v.xhtml" };
+    const auto data =
+            test::epub({ { "v.xhtml",
+                           "<html xmlns='http://www.w3.org/1999/xhtml' lang='ja'><head><style>"
+                           "body{writing-mode:vertical-rl}p{margin:0}</style></head><body><p>"
+                                   + QByteArray("国").repeated(900) + "</p></body></html>" } },
+                       package);
+    bool moved = false;
+    for (int width : { 900, 912, 924, 936, 948 }) {
+        EngineDocument reader(fonts);
+        QString error;
+        require(reader.openResources(test::memoryResources(data), test::resourceSizes(data),
+                                     QSize(width, 900), { { "font_face", "Noto Serif CJK JP" } },
+                                     &error),
+                qPrintable(error));
+        // The blank space on the left and the right of the text.
+        const auto sides = [&](int page) {
+            const auto image = reader.image(page).convertToFormat(QImage::Format_Grayscale8);
+            const auto ink = [&](int x) {
+                for (int y = 100; y < 800; ++y)
+                    if (image.constScanLine(y)[x] < 128)
+                        return true;
+                return false;
+            };
+            int left = 0, right = 0;
+            while (left < width && !ink(left))
+                ++left;
+            while (right < width && !ink(width - 1 - right))
+                ++right;
+            return QPoint(left, right);
+        };
+        const int last = reader.pages() - 1;
+        require(last >= 1, "The balance test needs a full page");
+        const auto full = sides(0), end = sides(last);
+        require(qAbs(full.x() - full.y()) <= 4,
+                qPrintable(QStringLiteral("A full vertical page has %1 px left and %2 px right")
+                                   .arg(full.x())
+                                   .arg(full.y())));
+        require(end.x() > width / 4 && end.y() <= full.y(),
+                "A short vertical page does not start at the margin");
+        moved |= full.y() > end.y() + 4;
+
+        const auto first = reader.searchPage(QString::fromUtf8("国"), 0).hits.value(0);
+        const auto rects = reader.rangeRects(first.start, first.end);
+        require(rects.size() == 1, "The first character of a vertical page has no place");
+        const auto column = QRectF(rects.first());
+        const double middle = width - full.y() - column.width() / 2;
+        require(qAbs(column.center().x() - middle) <= column.width() / 4,
+                "The first column is not where its characters are");
+    }
+    require(moved, "No page of the balance test had space to split");
+}
+
+// Checks vertical Japanese and Chinese text: column layout, character spacing, page progression, selection, reflow, mixed writing modes and combined underline and overline.
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     checkVerticalOrigins();
     checkChinesePunctuation();
+    checkVerticalSpacing();
+    checkVerticalMargins();
+    checkPageBalance();
     // A rotated run may draw wider than it measured. Growth must preserve
     // every row and leave overflow spacing empty, including repeated growth.
     int width = 57;

@@ -1,5 +1,6 @@
 #include "reader_page_layout.h"
 #include "stop_point.h"
+#include "block_axes.h"
 #include <fb2def.h>
 #include <lvdocview.h>
 #include <QString>
@@ -117,7 +118,7 @@ void mark(ldomNode *root, lUInt16 attribute)
         if (!node->isElement() || node->isNodeName("DocFragment"))
             break;
         const auto style = node->getStyle();
-        hasTopMargin |= style->margin[2].value > 0;
+        hasTopMargin |= style->margin[blockAxes(node).marBS()].value > 0;
         if (!node->isNodeName("body") || hasTopMargin)
             node->setAttributeValue(0, attribute, U"1");
         if (node->isNodeName("body"))

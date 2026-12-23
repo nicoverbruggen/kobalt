@@ -155,6 +155,117 @@ static bool isTcyDigitRun(
     return true;
 }
 
+// Superscript or subscript.
+static inline bool isVerticalScript(src_text_fragment_t * src)
+{
+    return src && (src->flags & (LTEXT_VALIGN_SUPER | LTEXT_VALIGN_SUB));
+}
+
+// Vertical text moves superscript to the right and subscript to the left, but
+// not beyond the column.
+int getVerticalScriptShift(src_text_fragment_t * src, int column_width, int em)
+{
+    if ( !isVerticalScript(src) )
+        return 0;
+    const int room = column_width > em ? (column_width - em) / 2 : 0;
+    const int shift = -(int)src->valign_dy;
+    return shift > room ? room : shift < -room ? -room : shift;
+}
+
+// True if the whole span is one tate-chu-yoko group (text-combine-upright: all).
+bool isVerticalTcySpan(src_text_fragment_t * src)
+{
+    return (src->flags & LTEXT_IS_TCY)
+        && getLTextExtraProperty(src, LTEXT_EXTRA_CSS_TEXT_COMBINE_UPRIGHT) == css_tcu_all;
+}
+
+// True for text-orientation: upright. Tate-chu-yoko has its own layout.
+static bool isVerticalUprightText(src_text_fragment_t * src)
+{
+    return !(src->flags & LTEXT_IS_TCY)
+        && getLTextExtraProperty(src, LTEXT_EXTRA_CSS_TEXT_ORIENTATION) == css_to_upright;
+}
+
+// True for text-orientation: sideways, which lays ideographs on their side too.
+bool isVerticalSidewaysText(src_text_fragment_t * src)
+{
+    return !(src->flags & LTEXT_IS_TCY)
+        && getLTextExtraProperty(src, LTEXT_EXTRA_CSS_TEXT_ORIENTATION) == css_to_sideways;
+}
+
+// The space to add to a space between upright letters, which takes a full slot.
+int getVerticalUprightSpace(src_text_fragment_t * src, lChar32 c, int width)
+{
+    if ( (c != ' ' && c != UNICODE_NO_BREAK_SPACE) || !isVerticalUprightText(src) )
+        return 0;
+    const int em = ((LVFont *)src->t.font)->getSize();
+    return width < em ? em - width : 0;
+}
+
+// The font of some text at another size. Going through the style keeps fonts
+// that are embedded in the book.
+static LVFontRef getFontWithSize(src_text_fragment_t * src, LVFont * font, int size)
+{
+    ldomNode * node = (ldomNode *)src->object;
+    if ( node && node->isText() )
+        node = node->getParentNode();
+    if ( node && !node->getStyle().isNull() ) {
+        css_style_rec_t style = *node->getStyle();
+        style.font_size = css_length_t(css_val_screen_px, size);
+        return getFont(node, &style, node->getDocument()->getFontContextDocIndex());
+    }
+    return fontMan->GetFont(size, font->getWeight(), font->getItalic() != 0,
+            font->getFontFamily(), font->getTypeFace());
+}
+
+static bool isVerticalUprightIdeograph(lChar32 c)
+{
+    // U+2460-24FF are ①②③ etc. lStr_isCJK() stops at the end of Extension G,
+    // but planes 2 and 3 hold only ideographs.
+    if ( (c >= 0x2460 && c <= 0x24FF) || (c > 0x3134F && c <= 0x3FFFF) )
+        return true;
+    // Chinese and Japanese books use private characters for rare ideographs.
+    if ( (c >= 0xE000 && c <= 0xF8FF) || (c >= 0xF0000 && c <= 0x10FFFD) )
+        return true;
+    // Hangul letters that make up a syllable. lStr_isCJK() has only whole syllables.
+    if ( isHangulJamo(c) )
+        return true;
+    return lStr_isCJK(c) && !isVerticalSidewaysHalfwidth(c);
+}
+
+// Whether a character gets its own upright slot in vertical text. Other
+// characters lie on their side together with the word that they are in.
+bool isVerticalUprightChar(src_text_fragment_t * src, lChar32 c)
+{
+    if ( isVerticalUprightText(src) && c > 0x20 && c != UNICODE_NO_BREAK_SPACE )
+        return true;
+    if ( isVerticalSidewaysText(src) )
+        return false;
+    // Tate-chu-yoko sets a symbol beside its number, as in №5.
+    return isVerticalUprightIdeograph(c) || (isVerticalUprightSymbol(c) && !isVerticalTcySpan(src));
+}
+
+// True if the character at `index` belongs to the glyph of the character before
+// it. That character can be in another element, as in か<span>゚</span>.
+bool isClusterMark(LVFormatter * fmt, int index)
+{
+    return index > 0 && index < fmt->m_length
+        && ((fmt->m_flags[index] & LCHAR_IS_CLUSTER_TAIL) || fmt->m_text[index] == 0x200D)
+        && !(fmt->m_flags[index] & LCHAR_IS_OBJECT)
+        && isVerticalClusterExtender(fmt->m_text[index]);
+}
+
+// True for the ’ inside a word such as "don’t". A Chinese font may draw it as a
+// fullwidth quotation mark, or replace it with a bracket.
+bool isVerticalApostrophe(const lChar32 * text, int index, int length)
+{
+    const auto isLetter = [](lChar32 c) {
+        return c < 0x2E80 && (lGetCharProps(c) & CH_PROP_ALPHA);
+    };
+    return text[index] == 0x2019 && index > 0 && index + 1 < length
+        && isLetter(text[index-1]) && isLetter(text[index+1]);
+}
+
 void applyVerticalTcyWord(
     LVFormatter * fmt, src_text_fragment_t * srcline,
     formatted_word_t * word, LVFont * font)
@@ -451,7 +562,10 @@ struct VertWordLayoutInfo {
     bool pad;
     bool cjk;
     bool ends_with_space;
+    bool script; // superscript or subscript
     JLReqVertClass jfm_class;
+    lChar32 first_char;
+    lChar32 last_char;
     int em;
     int effective_width;
 };
@@ -460,15 +574,18 @@ struct VertColumnFitChar {
     bool cjk;
     bool object;
     bool inline_box;
+    bool cluster_tail;
+    bool script; // superscript or subscript
     JLReqVertClass jfm_class;
+    lChar32 ch;
     int em;
     int effective_advance;
 };
 
 struct VertColumnFitState {
     int used;
-    int prev_class;
-    int prev_cjk_class;
+    bool has_prev;
+    VertColumnFitChar prev;
 };
 
 static inline int vertEighthsToPx( int em, int eighths ) {
@@ -505,6 +622,8 @@ static inline bool isHalfEmJfmClass( JLReqVertClass cls ) {
 // classes do not fit two cases in Chinese text. Punctuation centred in its em
 // square needs a full slot, which is what measureText() reserves for it. And
 // Chinese has no space after ！ and ？.
+static inline bool isJapaneseHorizontalMark(lChar32 c);
+
 static JLReqVertClass getVerticalClass( src_text_fragment_t * src, lChar32 ch ) {
     const JLReqVertClass cls = getJLReqVertClass(ch);
     if ( !src )
@@ -517,11 +636,75 @@ static JLReqVertClass getVerticalClass( src_text_fragment_t * src, lChar32 ch ) 
     else if ( cls == JLREQ_VERT_EXCLAM_QUEST && src->lang_cfg
             && (src->lang_cfg->isTraditionalChinese() || src->lang_cfg->isSimplifiedChinese()) )
         return JLREQ_VERT_CJK_BODY;
+    else if ( ch < 0x2000 && isVerticalUprightText(src) )
+        return JLREQ_VERT_CJK_BODY;
     return cls;
 }
 
 static inline int getVerticalEffectiveTextWidth( int width, int em, bool cjk, JLReqVertClass cls ) {
+    if ( cls == JLREQ_VERT_COMBINING_MARK )
+        return width;
     return (cjk && !isHalfEmJfmClass(cls) && width < em) ? em : width;
+}
+
+// Brackets, quotation marks and stops of Latin text. They stay close to the
+// text that they belong to.
+static bool isLatinOpeningPunctuation( lChar32 c ) {
+    return c == '(' || c == '[' || c == '{' || c == 0x00AB || c == 0x2018 || c == 0x201C
+        || c == 0xFF62; // ｢
+}
+
+static bool isLatinClosingPunctuation( lChar32 c ) {
+    return c == ')' || c == ']' || c == '}' || c == ',' || c == '.' || c == ':' || c == ';'
+        || c == '!' || c == '?' || c == 0x00BB || c == 0x2019 || c == 0x201D
+        || c == 0xFF61 || c == 0xFF63 || c == 0xFF64; // ｡ ｣ ､
+}
+
+// The space between two characters that are next to each other in a column.
+// Between ideographs and Latin letters it is a quarter em, which sets
+// `quarter_em`. Next to punctuation, Latin text gets the same space as an
+// ideograph (JLReq 3.2.6): nothing inside brackets and before stops, half an em
+// outside brackets and after stops. `script` is true if one of the two is a
+// superscript or subscript, which stays close to its text.
+static JLReqVertGlueSpec getVerticalSpacing(
+        bool prev_cjk, JLReqVertClass prev_class, lChar32 prev_char,
+        bool curr_cjk, JLReqVertClass curr_class, lChar32 curr_char,
+        bool script, bool & quarter_em ) {
+    quarter_em = false;
+    if ( prev_cjk && curr_cjk )
+        return getJLReqVertGlueSpec(prev_class, curr_class);
+    const JLReqVertGlueSpec solid(0, 0, 0, 0, 0, false, false, true);
+    if ( !prev_cjk && !curr_cjk )
+        return solid;
+    const JLReqVertClass cls = prev_cjk ? prev_class : curr_class;
+    const lChar32 cjk_char = prev_cjk ? prev_char : curr_char;
+    const lChar32 latin_char = prev_cjk ? curr_char : prev_char;
+    if ( prev_cjk ? isLatinClosingPunctuation(latin_char) : isLatinOpeningPunctuation(latin_char) )
+        return solid;
+    switch ( cls ) {
+        case JLREQ_VERT_OPEN_BRACKET:
+        case JLREQ_VERT_CLOSE_BRACKET_COMMA:
+        case JLREQ_VERT_MIDDLE_DOT:
+        case JLREQ_VERT_PERIOD:
+        case JLREQ_VERT_DASH:
+        case JLREQ_VERT_HALF_DASH:
+        case JLREQ_VERT_EXCLAM_QUEST:
+            return prev_cjk ? getJLReqVertGlueSpec(cls, JLREQ_VERT_CJK_BODY)
+                            : getJLReqVertGlueSpec(JLREQ_VERT_CJK_BODY, cls);
+        default:
+            break;
+    }
+    // A space in the text is enough. Symbols, as in 25℃, and Chinese
+    // punctuation that fills its slot are not ideographs. Arrows and
+    // mathematical operators are not Latin text, nor are ideographs that
+    // `text-orientation: sideways` lays on their side.
+    if ( script || isVerticalUprightIdeograph(latin_char) || vertIsSpaceChar(latin_char) || (latin_char >= 0x2190 && latin_char <= 0x22FF)
+            || isVerticalUprightSymbol(cjk_char)
+            || isRegionalVerticalPunctuation(cjk_char)
+            || getJLReqVertClass(cjk_char) == JLREQ_VERT_EXCLAM_QUEST )
+        return solid;
+    quarter_em = true;
+    return JLReqVertGlueSpec(2, 2, 1, 0, 0, false, false, false); // xkanjiskip
 }
 
 static inline int getVerticalImageInlineAdvance( formatted_word_t * word ) {
@@ -552,9 +735,12 @@ static VertWordLayoutInfo getVerticalWordLayoutInfo( LVFormatter* fmt, formatted
     info.inline_box = (word->flags & LTEXT_WORD_IS_INLINE_BOX) != 0;
     info.image = (word->flags & LTEXT_WORD_IS_IMAGE) != 0;
     info.pad = (word->flags & LTEXT_WORD_IS_PAD) != 0;
+    info.script = false;
     info.cjk = false;
     info.ends_with_space = false;
     info.jfm_class = JLREQ_VERT_OTHER;
+    info.first_char = 0;
+    info.last_char = 0;
     info.em = fmt->m_pbuffer->strut_height > 0 ? fmt->m_pbuffer->strut_height : 20;
     info.effective_width = info.image ? getVerticalImageInlineAdvance(word) : (int)word->width;
 
@@ -562,6 +748,7 @@ static VertWordLayoutInfo getVerticalWordLayoutInfo( LVFormatter* fmt, formatted
         return info;
     src_text_fragment_t * src = &fmt->m_pbuffer->srctext[word->src_text_index];
     info.object = (src->flags & LTEXT_SRC_IS_OBJECT) != 0;
+    info.script = !info.object && isVerticalScript(src);
     info.preformatted = (src->flags & LTEXT_FLAG_PREFORMATTED) != 0;
     if ( info.object )
         return info;
@@ -574,7 +761,15 @@ static VertWordLayoutInfo getVerticalWordLayoutInfo( LVFormatter* fmt, formatted
     if ( !info.text )
         return info;
 
-    bool word_acts_as_cjk = isWordAllVerticalUprightChars(src->t.text + word->t.start, (int)word->t.len);
+    if ( word->flags & LTEXT_WORD_IS_TCY ) {
+        // JLReq 3.2.5: tate-chu-yoko is spaced as one ideograph.
+        info.cjk = true;
+        info.jfm_class = JLREQ_VERT_CJK_BODY;
+        return info;
+    }
+
+    bool word_acts_as_cjk = !isVerticalSidewaysText(src)
+            && isWordAllVerticalUprightChars(src->t.text + word->t.start, (int)word->t.len);
     info.cjk = ((word->flags & (LTEXT_WORD_IS_CJK | LTEXT_WORD_IS_FLEXIBLE_WIDTH_CJK)) != 0)
                || word_acts_as_cjk;
     lChar32 first_char = src->t.text[word->t.start];
@@ -582,16 +777,64 @@ static VertWordLayoutInfo getVerticalWordLayoutInfo( LVFormatter* fmt, formatted
     info.ends_with_space = vertIsSpaceChar(last_char);
     if ( info.cjk )
         info.jfm_class = getVerticalClass(src, first_char);
+    info.first_char = first_char;
+    // The last character of an ideograph can be a mark that changes it.
+    info.last_char = info.cjk ? first_char : last_char;
 
     info.effective_width = getVerticalEffectiveTextWidth((int)word->width,
             info.em, info.cjk, info.jfm_class);
     return info;
 }
 
+// JLReq spaces a ruby group like the ideographs in its base text, so this does
+// not describe the group as an inline box.
+static VertWordLayoutInfo getVerticalRubyLayoutInfo( ldomNode * node, formatted_word_t * word ) {
+    VertWordLayoutInfo info;
+    info.text = true;
+    info.preformatted = false;
+    info.object = false;
+    info.inline_box = false;
+    info.image = false;
+    info.pad = false;
+    info.script = false;
+    info.cjk = true;
+    info.ends_with_space = false;
+    info.jfm_class = JLREQ_VERT_CJK_BODY;
+    info.first_char = 0;
+    info.last_char = 0;
+    LVFontRef font = node->getFont();
+    info.em = font.isNull() ? 0 : font->getSize();
+    info.effective_width = word->width;
+    return info;
+}
+
 static inline void resetVerticalColumnFitState( VertColumnFitState & state ) {
     state.used = 0;
-    state.prev_class = 0;       // xkanjiskip tracker: 0 none, +1 non-CJK, -1 CJK
-    state.prev_cjk_class = -1;  // JFM-glue tracker: JFM class of last CJK char
+    state.has_prev = false;
+}
+
+// Finds the word of characters that are not CJK around `index`, as addLine() does.
+static void getVerticalLatinRun( LVFormatter * fmt, int index, int & start, int & end ) {
+    const lUInt32 stop = LCHAR_IS_CJK | LCHAR_IS_SPACE | LCHAR_IS_OBJECT;
+    start = index;
+    end = index + 1;
+    while ( start > 0 && fmt->m_srcs[start-1] == fmt->m_srcs[index] && !(fmt->m_flags[start-1] & stop) )
+        start--;
+    while ( end < fmt->m_length && fmt->m_srcs[end] == fmt->m_srcs[index] && !(fmt->m_flags[end] & stop) )
+        end++;
+}
+
+static bool isVerticalTcyRun( LVFormatter * fmt, int start, int end ) {
+    src_text_fragment_t * src = fmt->m_srcs[start];
+    if ( isVerticalTcySpan(src) )
+        return true;
+    const int tcu = getLTextExtraProperty(src, LTEXT_EXTRA_CSS_TEXT_COMBINE_UPRIGHT);
+    if ( tcu < css_tcu_digits_2 || tcu > css_tcu_digits_4 || end - start > 2 + (tcu - css_tcu_digits_2) )
+        return false;
+    for ( int i = start; i < end; i++ )
+        if ( fmt->m_text[i] < U'0' || fmt->m_text[i] > U'9' )
+            return false;
+    return true;
 }
 
 static VertColumnFitChar getVerticalColumnFitChar( LVFormatter* fmt, int index,
@@ -600,7 +843,10 @@ static VertColumnFitChar getVerticalColumnFitChar( LVFormatter* fmt, int index,
     item.cjk = (fmt->m_flags[index] & LCHAR_IS_CJK) != 0;
     item.object = (fmt->m_flags[index] & LCHAR_IS_OBJECT) != 0;
     item.inline_box = item.object && fmt->m_charindex[index] == INLINEBOX_CHAR_INDEX;
+    item.cluster_tail = false;
+    item.script = !item.object && isVerticalScript(fmt->m_srcs[index]);
     item.jfm_class = JLREQ_VERT_OTHER;
+    item.ch = item.object ? 0 : fmt->m_text[index];
     item.em = fallback_em;
 
     if ( !item.object && fmt->m_srcs[index] && fmt->m_srcs[index]->t.font ) {
@@ -613,6 +859,16 @@ static VertColumnFitChar getVerticalColumnFitChar( LVFormatter* fmt, int index,
     if ( item.inline_box ) {
         item.effective_advance = getVerticalInlineBoxDepth(fmt->m_srcs[index],
                 fmt->m_srcs[index]->o.width);
+        ldomNode * node = (ldomNode *)fmt->m_srcs[index]->object;
+        if ( node && isRubyInlineBox(node) ) {
+            // See getVerticalRubyLayoutInfo().
+            LVFontRef font = node->getFont();
+            if ( !font.isNull() )
+                item.em = font->getSize();
+            item.cjk = true;
+            item.object = false;
+            item.jfm_class = JLREQ_VERT_CJK_BODY;
+        }
         return item;
     }
     if ( item.object && fmt->m_srcs[index]
@@ -620,6 +876,38 @@ static VertColumnFitChar getVerticalColumnFitChar( LVFormatter* fmt, int index,
         item.effective_advance = fmt->m_srcs[index]->o.height > 0
                 ? fmt->m_srcs[index]->o.height : fmt->m_srcs[index]->o.width;
         return item;
+    }
+
+    if ( isClusterMark(fmt, index) ) {
+        item.cluster_tail = true;
+        item.effective_advance = adv_delta;
+        return item;
+    }
+    if ( !item.object && !item.cjk && fmt->m_srcs[index] && !(fmt->m_flags[index] & LCHAR_IS_SPACE) ) {
+        const bool tcy = (fmt->m_srcs[index]->flags & LTEXT_IS_TCY) != 0;
+        if ( tcy || isJapaneseHorizontalMark(item.ch) ) {
+            int start, end;
+            getVerticalLatinRun(fmt, index, start, end);
+            if ( tcy && isVerticalTcyRun(fmt, start, end) ) {
+                // The first character takes the 1em slot of the group.
+                item.cluster_tail = index > start;
+                item.effective_advance = index > start ? 0 : item.em;
+                item.cjk = true;
+                item.ch = 0;
+                item.jfm_class = JLREQ_VERT_CJK_BODY;
+                return item;
+            }
+            if ( !isVerticalSidewaysText(fmt->m_srcs[index])
+                    && isWordAllVerticalUprightChars(fmt->m_text + start, end - start) ) {
+                item.cjk = true;
+                // A font can draw two dashes as one glyph.
+                if ( fmt->m_flags[index] & LCHAR_IS_CLUSTER_TAIL ) {
+                    item.cluster_tail = true;
+                    item.effective_advance = adv_delta;
+                    return item;
+                }
+            }
+        }
     }
 
     if ( item.cjk && !item.object )
@@ -632,29 +920,22 @@ static VertColumnFitChar getVerticalColumnFitChar( LVFormatter* fmt, int index,
 static int addVerticalColumnFitChar( VertColumnFitState & state,
         const VertColumnFitChar & item ) {
     int effective_advance = item.effective_advance;
-    // Phase 5 inter-item spacing that Draw inserts but m_advance does not:
-    // xkanjiskip at CJK<->non-CJK boundaries and JFM inter-class glue between
-    // consecutive CJK chars.  Inline boxes reset the chain because their
-    // surrounding spacing is folded into their measured depth.
-    if ( !item.object &&
-           ( (state.prev_class == +1 && item.cjk) || (state.prev_class == -1 && !item.cjk) ) ) {
-        effective_advance += item.em / 4;
+    if ( item.cluster_tail ) {
+        state.used += effective_advance;
+        return effective_advance;
     }
-    if ( item.cjk && state.prev_cjk_class >= 0 ) {
-        JLReqVertGlueSpec spec = getJLReqVertGlueSpec(
-                (JLReqVertClass)state.prev_cjk_class, item.jfm_class);
+    // Add the space that alignLineHorizontalVerticalPostPass() will add here.
+    if ( !item.object && state.has_prev ) {
+        bool quarter_em;
+        const JLReqVertGlueSpec spec = getVerticalSpacing(
+                state.prev.cjk, state.prev.jfm_class, state.prev.ch,
+                item.cjk, item.jfm_class, item.ch, state.prev.script || item.script, quarter_em);
         effective_advance += vertEighthsToPx(item.em, spec.base_eighths);
     }
 
     state.used += effective_advance;
-    if ( item.object ) {
-        state.prev_class = 0;
-        state.prev_cjk_class = -1;
-    }
-    else {
-        state.prev_class = item.cjk ? -1 : +1;
-        state.prev_cjk_class = item.cjk ? (int)item.jfm_class : -1;
-    }
+    state.has_prev = !item.object;
+    state.prev = item;
     return effective_advance;
 }
 
@@ -741,7 +1022,7 @@ static int distributeVerticalJustifyByPriority( formatted_line_t * frmline,
 static void collectVerticalJustifyGaps( std::vector<VertJustifyGap> & gaps,
         int word_index, formatted_word_t * prev_word,
         const VertWordLayoutInfo & prev, const VertWordLayoutInfo & curr,
-        const JLReqVertGlueSpec & jfm_spec, bool cjk_non_cjk_boundary ) {
+        const JLReqVertGlueSpec & jfm_spec, bool quarter_em ) {
     if ( prev.preformatted || curr.preformatted )
         return;
     if ( prev.object || curr.object || prev.inline_box || curr.inline_box
@@ -764,7 +1045,7 @@ static void collectVerticalJustifyGaps( std::vector<VertJustifyGap> & gaps,
         gap.stretch_priority = 0;
         gap.shrink_priority = 0;
     }
-    else if ( prev.cjk && curr.cjk ) {
+    else if ( (prev.cjk || curr.cjk) && !quarter_em ) {
         gap.stretch_px = vertEighthsToPx(curr.em, jfm_spec.stretch_eighths);
         gap.shrink_px = vertEighthsToPx(curr.em, jfm_spec.shrink_eighths);
         if ( jfm_spec.kanjiskip_stretch || (jfm_spec.base_eighths == 0
@@ -775,7 +1056,7 @@ static void collectVerticalJustifyGaps( std::vector<VertJustifyGap> & gaps,
         gap.stretch_priority = 1 + (int)jfm_spec.stretch_priority;
         gap.shrink_priority = 1 + (int)jfm_spec.shrink_priority;
     }
-    else if ( cjk_non_cjk_boundary ) {
+    else if ( quarter_em ) {
         gap.stretch_px = vertEighthsToPx(curr.em, 2); // xkanjiskip stretch .25em
         gap.shrink_px = vertEighthsToPx(curr.em, 1);  // xkanjiskip shrink .125em
         gap.stretch_priority = 1;
@@ -891,23 +1172,24 @@ void alignLineHorizontalVerticalPostPass( LVFormatter* fmt, formatted_line_t * f
         formatted_word_t * wi = &frmline->words[i];
         if ( is_vert_frmline && !(wi->flags & LTEXT_WORD_IS_INLINE_BOX) ) {
             VertWordLayoutInfo curr_info = getVerticalWordLayoutInfo(fmt, wi);
+            // A mark in another element than its character. It takes no space,
+            // and the next word is spaced from that character.
+            if ( have_prev_info && curr_info.text && curr_info.effective_width == 0
+                    && isVerticalClusterExtender(curr_info.first_char) ) {
+                wi->x = (lInt16)vert_layout_min_x;
+                continue;
+            }
             JLReqVertGlueSpec jfm_spec;
-            bool boundary_cjk_non_cjk = false;
-            int base_glue = 0;
+            bool quarter_em = false;
             if ( have_prev_info && curr_info.text && prev_info.text ) {
-                boundary_cjk_non_cjk = (prev_info.cjk && !curr_info.cjk)
-                                    || (!prev_info.cjk && curr_info.cjk);
-                if ( boundary_cjk_non_cjk ) {
-                    base_glue = vertEighthsToPx(curr_info.em, 2); // xkanjiskip = .25em
-                }
-                else if ( prev_info.cjk && curr_info.cjk ) {
-                    jfm_spec = getJLReqVertGlueSpec(prev_info.jfm_class, curr_info.jfm_class);
-                    base_glue = vertEighthsToPx(curr_info.em, jfm_spec.base_eighths);
-                }
+                jfm_spec = getVerticalSpacing(prev_info.cjk, prev_info.jfm_class, prev_info.last_char,
+                        curr_info.cjk, curr_info.jfm_class, curr_info.first_char,
+                        prev_info.script || curr_info.script, quarter_em);
+                const int base_glue = vertEighthsToPx(curr_info.em, jfm_spec.base_eighths);
                 if ( base_glue > 0 )
                     vert_layout_min_x += base_glue;
                 collectVerticalJustifyGaps(vert_justify_gaps, i, prev_word,
-                        prev_info, curr_info, jfm_spec, boundary_cjk_non_cjk);
+                        prev_info, curr_info, jfm_spec, quarter_em);
             }
             // Mirror Draw()'s vert_min_next_x clamping: if a previous word's
             // effective advance pushed vert_layout_min_x past this word's layout
@@ -957,6 +1239,20 @@ void alignLineHorizontalVerticalPostPass( LVFormatter* fmt, formatted_line_t * f
             // the following char's highlight rect (positioned by word->x) half
             // an em BELOW its glyph.  Use the same fallback chain as Draw.
             int ib_layout_depth = getVerticalInlineBoxDepth(srcline, (int)word->width);
+            const bool spaced_ruby = is_vert_frmline && isRubyInlineBox(node);
+            VertWordLayoutInfo ruby_info;
+            if ( spaced_ruby ) {
+                ruby_info = getVerticalRubyLayoutInfo(node, word);
+                if ( have_prev_info && prev_info.text ) {
+                    bool quarter_em;
+                    const JLReqVertGlueSpec spec = getVerticalSpacing(
+                            prev_info.cjk, prev_info.jfm_class, prev_info.last_char,
+                            true, ruby_info.jfm_class, 0, prev_info.script, quarter_em);
+                    vert_layout_min_x += vertEighthsToPx(ruby_info.em, spec.base_eighths);
+                    collectVerticalJustifyGaps(vert_justify_gaps, i, prev_word,
+                            prev_info, ruby_info, spec, quarter_em);
+                }
+            }
             if ( RENDER_RECT_HAS_FLAG(node_fmt, BOX_IS_POSITIONNED) ) {
                 if ( is_vert_frmline ) {
                     // The box was positioned in a previous pass against an
@@ -987,8 +1283,9 @@ void alignLineHorizontalVerticalPostPass( LVFormatter* fmt, formatted_line_t * f
                     word->x = (lInt16)vertClampToInt16(clamped_x);
                     int nx = clamped_x + ib_layout_depth;
                     if ( nx > vert_layout_min_x ) vert_layout_min_x = nx;
-                    have_prev_info = false;
-                    prev_word = NULL;
+                    have_prev_info = spaced_ruby;
+                    prev_info = ruby_info;
+                    prev_word = spaced_ruby ? word : NULL;
                 }
                 continue;
             }
@@ -1004,8 +1301,9 @@ void alignLineHorizontalVerticalPostPass( LVFormatter* fmt, formatted_line_t * f
                 word->x = (lInt16)vertClampToInt16(clamped_ib_x);
                 node_fmt.setX( frmline->x + clamped_ib_x );
                 vert_layout_min_x = clamped_ib_x + ib_layout_depth;
-                have_prev_info = false;
-                prev_word = NULL;
+                have_prev_info = spaced_ruby;
+                prev_info = ruby_info;
+                prev_word = spaced_ruby ? word : NULL;
             } else {
                 node_fmt.setX( frmline->x + word->x );
             }
@@ -1070,8 +1368,14 @@ void alignLineHorizontalVerticalPostPass( LVFormatter* fmt, formatted_line_t * f
         }
     }
     if ( is_vert_frmline ) {
-        if ( vert_layout_min_x > (int)frmline->width )
+        if ( vert_layout_min_x > (int)frmline->width ) {
+            // The line was placed without the space added above.
+            int added = vert_layout_min_x - (int)frmline->width;
+            int shift = alignment == LTEXT_ALIGN_RIGHT ? added
+                      : alignment == LTEXT_ALIGN_CENTER ? added / 2 : 0;
+            frmline->x -= shift < (int)frmline->x ? shift : (int)frmline->x;
             frmline->width = (lUInt16)vert_layout_min_x;
+        }
         applyVerticalJustification(frmline, vert_justify_gaps, alignment, usable_width);
         if ( hasInlineBoxes )
             syncVerticalInlineBoxPositionsAfterJustify(fmt, frmline);
@@ -1107,6 +1411,8 @@ void alignLineHorizontalVerticalPostPass( LVFormatter* fmt, formatted_line_t * f
 // These are pulled back into the previous column when they would otherwise
 // start a new column.
 static inline bool isVertLineStartProhibitedExt(lChar32 ch) {
+    if (ch >= 0x31F0 && ch <= 0x31FF) // small katakana for Ainu
+        return true;
     switch (ch) {
         case 0x30FC: // ー KATAKANA-HIRAGANA PROLONGED SOUND MARK
         case 0x3005: // 々 IDEOGRAPHIC ITERATION MARK
@@ -1146,6 +1452,21 @@ static inline bool isVertLineStartProhibitedExt(lChar32 ch) {
         case 0x30EE: // ヮ
         case 0x30F5: // ヵ
         case 0x30F6: // ヶ
+        // Middle dots and dividing punctuation. A line break can fall before
+        // them when the character after them is prohibited too.
+        case 0x00B7: // · MIDDLE DOT, in Chinese names
+        case 0x30FB: // ・
+        case 0xFF1A: // ：
+        case 0xFF1B: // ；
+        case 0xFF01: // ！
+        case 0xFF1F: // ？
+        case 0x203C: // ‼
+        case 0x2047: // ⁇
+        case 0x2048: // ⁈
+        case 0x2049: // ⁉
+        // Closing quotation marks
+        case 0x2019: // ’
+        case 0x201D: // ”
         // Kana sound marks (line-start prohibited)
         case 0x309B: // ゛ (combining voiced sound mark, sometimes line-start prohibited)
         case 0x309C: // ゜ (combining semi-voiced sound mark)
@@ -1903,15 +2224,23 @@ static bool isSyntheticRubyRtBox(ldomNode * node)
 }
 
 static void collectVisibleRubyAnnotationMetrics(ldomNode * node,
-        int & char_count, int & font_size)
+        int & char_count, int & font_size, int & sideways_count, int & sideways_width)
 {
     if ( !node )
         return;
     if ( node->isText() ) {
         lString32 t = node->getText();
+        LVFontRef font = node->getParentNode()->getFont();
         for ( int k = 0; k < t.length(); k++ ) {
-            if ( t[k] > 0x20 )
-                char_count++;
+            if ( t[k] <= 0x20 )
+                continue;
+            char_count++;
+            // Latin letters lie on their side, so they need only their width.
+            if ( !isVerticalUprightIdeograph(t[k]) && !isVerticalUprightSymbol(t[k])
+                    && !font.isNull() ) {
+                sideways_count++;
+                sideways_width += font->getCharWidth(t[k]);
+            }
         }
         return;
     }
@@ -1930,7 +2259,8 @@ static void collectVisibleRubyAnnotationMetrics(ldomNode * node,
 
     int child_count = node->getChildCount();
     for ( int i = 0; i < child_count; i++ )
-        collectVisibleRubyAnnotationMetrics(node->getChildNode(i), char_count, font_size);
+        collectVisibleRubyAnnotationMetrics(node->getChildNode(i), char_count, font_size,
+                sideways_count, sideways_width);
 }
 
 VertRubyInlineBoxMetrics computeVertRubyInlineBoxMetrics(
@@ -1947,6 +2277,8 @@ VertRubyInlineBoxMetrics computeVertRubyInlineBoxMetrics(
         : (pbuffer->strut_height > 0 ? pbuffer->strut_height : 1);
     m.vert_inline_box = css_wm_is_vertical(pbuffer->writing_mode);
     m.is_ruby_inline_pre = m.vert_inline_box && isRubyInlineBox(node);
+    int sideways_count = 0;
+    int sideways_width = 0;
 
     if ( m.is_ruby_inline_pre && m.advance_per_char_pre > 0 ) {
         ldomNode * rbox1_pre = node->getChildNode(0);
@@ -1963,18 +2295,19 @@ VertRubyInlineBoxMetrics computeVertRubyInlineBoxMetrics(
             }
             if ( is_annot ) {
                 collectVisibleRubyAnnotationMetrics(rbox2,
-                        m.annot_char_count_pre, m.annot_font_size_pre);
+                        m.annot_char_count_pre, m.annot_font_size_pre,
+                        sideways_count, sideways_width);
             } else {
                 lString32 t = rbox2->getText();
+                t.trim();
                 LVFontRef base_font = rbox2->getFont();
                 bool has_font = !base_font.isNull();
                 for ( int k = 0; k < t.length(); k++ ) {
                     lChar32 c = t[k];
-                    if ( c > 0x20 ) {
+                    if ( c > 0x20 )
                         m.base_char_count_pre++;
-                        if ( has_font )
-                            m.base_horiz_advance_pre += base_font->getCharWidth(c);
-                    }
+                    if ( has_font && c >= 0x20 )
+                        m.base_horiz_advance_pre += base_font->getCharWidth(c);
                 }
             }
         }
@@ -1984,7 +2317,7 @@ VertRubyInlineBoxMetrics computeVertRubyInlineBoxMetrics(
     } else if ( m.vert_inline_box && m.advance_per_char_pre > 0 ) {
         m.base_char_count_pre = 1;
     }
-    m.annot_depth = m.annot_char_count_pre * m.annot_font_size_pre;
+    m.annot_depth = (m.annot_char_count_pre - sideways_count) * m.annot_font_size_pre + sideways_width;
     if ( m.is_ruby_inline_pre && m.advance_per_char_pre > 0 ) {
         int base_depth = m.base_char_count_pre * m.advance_per_char_pre;
         m.render_w = m.annot_depth > base_depth ? m.annot_depth : base_depth;
@@ -2435,17 +2768,39 @@ void applyVerticalLatinPostDraw(
 // to the right of the column (= x_mark = line_x).  CSS text-emphasis-style
 // values are mapped to Unicode characters per the CSS3 Text Decoration spec.
 // =============================================================================
+// Spaces and punctuation get no emphasis mark (JLReq 3.3.9).
+static bool isEmphasisSkipped(lChar32 ch, JLReqVertClass cls)
+{
+    switch ( cls ) {
+        case JLREQ_VERT_OPEN_BRACKET:
+        case JLREQ_VERT_CLOSE_BRACKET_COMMA:
+        case JLREQ_VERT_MIDDLE_DOT:
+        case JLREQ_VERT_PERIOD:
+        case JLREQ_VERT_DASH:
+        case JLREQ_VERT_HALF_DASH:
+        case JLREQ_VERT_EXCLAM_QUEST:
+            return true;
+        default: {
+            const lUInt16 props = lGetCharProps(ch);
+            return vertIsSpaceChar(ch) || (props & CH_PROP_SPACE) || CH_PROP_IS_PUNCT(props);
+        }
+    }
+}
+
 void drawVerticalEmphasisMarks(
     LVDrawBuf * buf, formatted_line_t * frmline,
     src_text_fragment_t * srcline, formatted_word_t * word,
-    LVFont * font, int y, int line_x, const lvRect & clip,
-    const VerticalDrawState & state)
+    LVFont * font, int strut, int y, int line_x, const lvRect & clip)
 {
     if ( !(srcline->flags & LTEXT_HAS_EXTRA) )
         return;
     int em_style = getLTextExtraProperty(srcline, LTEXT_EXTRA_CSS_TEXT_EMPHASIS);
     if ( em_style <= 0 || em_style == css_tes_inherit )
         return; // none, or unresolved inherit (treated as none)
+    // Ruby takes the place of the marks. Beyond it, they would touch the next column.
+    for ( ldomNode * node = (ldomNode *)srcline->object; node && !node->isNull(); node = node->getParentNode() )
+        if ( isRubyInlineBox(node) )
+            return;
     // Map style enum to Unicode mark character, per CSS Text Decoration L3
     // (§ text-emphasis-style): dot = • / ◦, circle = ● / ○, double-circle =
     // ◉ / ◎, triangle = ▲ / △, sesame = ﹅ / ﹆.
@@ -2461,37 +2816,43 @@ void drawVerticalEmphasisMarks(
         case css_tes_open_tri:      mark = 0x25B3; break; // △
         default:                    mark = 0x2022; break; // • filled dot (initial)
     }
-    int em = font->getSize();
-    // In vertical-rl, marks go to the right of each char (= "before" dir).
-    int x_mark = line_x;
-    int char_count = word->t.len;
-    // Per-char column advance: half-em JFM punctuation (、。「」・ etc.) occupies
-    // em/2, not a full em.  Assuming a uniform em grid drifts the marks off
-    // their glyphs once the word contains compacted punctuation.  Sum the
-    // actual JFM slot widths so each mark sits over its own char.
-    int total_adv = 0;
-    for ( int mc = 0; mc < char_count; mc++ ) {
-        lChar32 ch = srcline->t.text[word->t.start + mc];
-        total_adv += em * getJLReqVertLayout(getVerticalClass(srcline, ch)).width_halves / 2;
-    }
-    int clamped_x = word->x;
-    if ( clamped_x < state.vert_min_next_x - total_adv )
-        clamped_x = state.vert_min_next_x - total_adv;
-    int adv = 0;
-    for ( int mc = 0; mc < char_count; mc++ ) {
-        lChar32 ch = srcline->t.text[word->t.start + mc];
-        int slot = em * getJLReqVertLayout(getVerticalClass(srcline, ch)).width_halves / 2;
-        // Center the mark within this char's slot (so a half-em punctuation's
-        // mark is not nudged toward the next char).
-        int y_mark = y + frmline->x + clamped_x + adv + (slot - em) / 2;
-        // Draw whenever the slot's top is inside the clip band; a char straddling
-        // clip.bottom still gets its mark (the glyph drawer clips it) rather than
-        // being silently skipped.
-        if ( y_mark + em > clip.top && y_mark < clip.bottom ) {
-            font->DrawTextString(buf, x_mark, y_mark, &mark, 1, '?',
-                NULL, false, NULL, 0, 0, em, 0, 0, 0);
-        }
-        adv += slot;
+    const int em = font->getSize();
+    const lChar32 * text = srcline->t.text + word->t.start;
+    const bool tcy = word->flags & LTEXT_WORD_IS_TCY;
+    const bool sideways = !tcy && !(word->flags & (LTEXT_WORD_IS_CJK | LTEXT_WORD_IS_FLEXIBLE_WIDTH_CJK))
+            && (isVerticalSidewaysText(srcline) || !isWordAllVerticalUprightChars(text, (int)word->t.len));
+    // CSS draws the marks at half the size of the text.
+    const int mark_em = em / 2 > 0 ? em / 2 : 1;
+    LVFontRef mark_font = getFontWithSize(srcline, font, mark_em);
+    LVFont::glyph_info_t glyph;
+    if ( mark_font.isNull() || !mark_font->getGlyphInfo(mark, &glyph, '?') )
+        return;
+    // The text is in the middle of its column, or on the left if ruby made the
+    // column wider. The marks touch its right side.
+    const int height = frmline->height;
+    const int text_right = line_x - height + (height <= strut && em < strut ? (strut + em) / 2 : em);
+    const int x_mark = text_right + (mark_em - glyph.blackBoxX) / 2 - glyph.originX;
+    int slot_start = 0;
+    for ( int i = 0; i < (int)word->t.len; i++ ) {
+        const lChar32 ch = text[i];
+        if ( i > 0 && isVerticalClusterExtender(ch) )
+            continue;
+        const JLReqVertClass cls = getJLReqVertClass(ch);
+        // Each mark is in the middle of the slot of its character.
+        // Tate-chu-yoko gets one mark for the whole group.
+        const int slot = tcy ? em
+                : sideways ? font->getCharWidth(ch)
+                : em * getJLReqVertLayout(getVerticalClass(srcline, ch)).width_halves / 2;
+        const int y_ink = y + frmline->x + word->x + slot_start + (slot - glyph.blackBoxY) / 2;
+        slot_start += slot;
+        const bool skip = !tcy && isEmphasisSkipped(ch, cls);
+        // Draw when the slot starts in the clip band. The glyph drawer clips a
+        // mark that crosses the end of the column.
+        if ( !skip && y_ink + glyph.blackBoxY > clip.top && y_ink < clip.bottom )
+            mark_font->DrawTextString(buf, x_mark, y_ink + glyph.originY - mark_font->getBaseline(),
+                &mark, 1, '?', NULL, false, NULL, 0, 0, mark_em, 0, 0, 0);
+        if ( tcy )
+            break;
     }
 }
 
@@ -2757,7 +3118,7 @@ void applyVerticalWordDraw(
     int y, int line_x, const lvRect & clip, bool line_has_image,
     lUInt32 & drawFlags,
     VerticalDrawState & state,
-    int & x0_out, int & y0_out, bool & vert_skip_draw_out,
+    int & x0_out, int & y0_out, bool & vert_skip_draw_out, LVFontRef & tcy_font_out,
     bool & word_is_latin_in_vertical_out, bool & word_is_vert_mark_out,
     bool & word_is_exact_hanging_out)
 {
@@ -2769,6 +3130,7 @@ void applyVerticalWordDraw(
     // default to the Latin-rotated path; route them through the CJK +vert path.
     bool word_is_vert_mark =
         !(word->flags & LTEXT_WORD_IS_TCY)
+        && !isVerticalSidewaysText(srcline)
         && isWordAllVerticalUprightChars(srcline->t.text + word->t.start, (int)word->t.len);
     bool word_is_latin_in_vertical =
            !(word->flags & LTEXT_WORD_IS_TCY)
@@ -2783,6 +3145,8 @@ void applyVerticalWordDraw(
     // Set vertical drawFlags (mutually exclusive after the first if).
     if ( !(word->flags & LTEXT_WORD_IS_TCY) && !word_is_latin_in_vertical )
         drawFlags |= LFNT_HINT_IS_VERTICAL;
+    if ( isVerticalUprightText(srcline) )
+        drawFlags |= LFNT_HINT_VERTICAL_UPRIGHT;
     if ( word_is_latin_in_vertical )
         drawFlags |= LFNT_HINT_RENDER_ROTATE_FOR_VERTICAL;
     if ( word_is_vert_mark )
@@ -2791,18 +3155,34 @@ void applyVerticalWordDraw(
     if ( word->flags & LTEXT_WORD_IS_TCY ) {
         // TCY (tate-chu-yoko): draw text horizontally within vertical column.
         // The span occupies 1 em of column depth; set its glyphs left-to-right
-        // and centre the run in the column.  Do not stretch glyph bitmaps to
-        // force them into the slot: that distorts half-width numerals both
-        // horizontally and vertically.
+        // and centre the run in the column. A run that is too wide, such as
+        // three digits, gets a smaller font. Two digits are a little wider than
+        // the slot in some fonts and keep their size.
         int em = font->getSize();
         int clamped_x = vertClampForward((int)word->x, state.vert_min_next_x);
         int tcy_run_width = (int)font->getTextWidth(
                 srcline->t.text + word->t.start, (int)word->t.len,
                 srcline->lang_cfg);
-        int em_x = line_x - frmline->height + (frmline->height - em) / 2;
+        for ( int size = em; tcy_run_width > em * 23 / 20 && size > 8; ) {
+            size = std::max(8, std::min(size - 1, size * em / tcy_run_width));
+            tcy_font_out = getFontWithSize(srcline, font, size);
+            if ( tcy_font_out.isNull() )
+                break;
+            font = tcy_font_out.get();
+            tcy_run_width = (int)font->getTextWidth(
+                    srcline->t.text + word->t.start, (int)word->t.len, srcline->lang_cfg);
+        }
+        int em_x = line_x - frmline->height + (frmline->height - em) / 2
+                + getVerticalScriptShift(srcline, frmline->height, em);
         x0_out = em_x + (em - tcy_run_width) / 2;
         int y_slot_start = y + frmline->x + clamped_x;
-        y0_out = y_slot_start + (em - font->getHeight()) / 2;
+        // Centre the digits. The middle of the line height is not the middle of
+        // the digits in every font.
+        LVFont::glyph_info_t digit;
+        if ( font->getGlyphInfo('0', &digit, 0) && digit.blackBoxY > 0 )
+            y0_out = y_slot_start + (em - digit.blackBoxY) / 2 + digit.originY - font->getBaseline();
+        else
+            y0_out = y_slot_start + (em - font->getHeight()) / 2;
         // Advance the DRAW tracker the same way the LAYOUT post-pass does for a
         // TCY word (it treats TCY as a non-CJK word advancing by word->width) and
         // set the prev-word trackers, so a following CJK char inserts the same
@@ -2836,7 +3216,8 @@ void applyVerticalWordDraw(
         // next word's clamping lower bound short of the Latin block's
         // visual end.
         state.vert_min_next_x = clamped_x;
-        x0_out = line_x - frmline->height + (frmline->height - font_h) / 2;
+        x0_out = line_x - frmline->height + (frmline->height - font_h) / 2
+                + getVerticalScriptShift(srcline, frmline->height, font->getSize());
         y0_out = y + frmline->x + clamped_x;
         state.vert_prev_plain_y0 = y0_out;
         if ( y0_out >= clip.bottom )
@@ -2868,7 +3249,7 @@ void applyVerticalWordDraw(
         if ( line_has_image && (int)frmline->height > em )
             x0_out += ((int)frmline->height - em) / 2;
         else if ( (int)frmline->height <= strut && em < strut )
-            x0_out += (strut - em) / 2;
+            x0_out += (strut - em) / 2 + getVerticalScriptShift(srcline, strut, em);
 
         if ( line_has_image ) {
             int expected_x0 = line_x - (int)frmline->height

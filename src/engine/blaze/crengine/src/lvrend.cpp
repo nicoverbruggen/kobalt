@@ -9537,10 +9537,13 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
     // restored by the parent's child loop after this call returns.
     // crengine stores css_wm_inherit (0) for inheriting elements, so this only
     // fires on the few elements that explicitly set writing-mode.
-    if ( (m == erm_block || m == erm_final)
-            && style->writing_mode != css_wm_inherit
-            && css_wm_is_vertical(style->writing_mode) != flow->isVertical() ) {
-        flow->switchWritingMode( style->writing_mode );
+    // A chapter without a declaration is horizontal, also in a vertical book.
+    const int block_writing_mode = enode->getNodeId() == el_DocFragment
+            ? blaze::chapterWritingMode(enode) : style->writing_mode;
+    if ( (m == erm_block || m == erm_final || m == erm_table)
+            && block_writing_mode != css_wm_inherit
+            && css_wm_is_vertical(block_writing_mode) != flow->isVertical() ) {
+        flow->switchWritingMode( block_writing_mode );
         break_before = RN_SPLIT_ALWAYS;
         break_after = RN_SPLIT_ALWAYS;
     }
@@ -10733,29 +10736,12 @@ int renderBlockElement(LVRendPageContext & context, ldomNode * enode, int x, int
             int usable_left_overflow, int usable_right_overflow, int direction, int * baseline, lUInt32 rend_flags, int flex_width )
 {
     if ( BLOCK_RENDERING(rend_flags, ENHANCED) ) {
-        // Extract writing mode from node style for vertical text support.
-        // The root node we're called on (typically a DocFragment/document root)
-        // doesn't usually have writing-mode set — it's only declared on <body>
-        // (e.g. via the user's `body { writing-mode: vertical-rl }` style tweak).
-        // CSS writing-mode is INHERITED, but ldomNode::getStyle() on the root
-        // returns the root's own (default-horizontal) style, not body's.
-        // So we walk a few levels down looking for the first element with
-        // a vertical writing-mode, and use it for the page-splitter setup.
-        int writing_mode = enode->getStyle()->writing_mode;
-        // crengine stores the CSS specified value, not the cascaded value:
-        // for elements that inherit writing-mode (the common case for the
-        // document root and body), this returns css_wm_inherit (=0) even
-        // when the document is rendered vertically.  As a result the page
-        // splitter never received the vertical page_width and produced
-        // pages of size m_dy (screen height) instead of m_dx (screen width),
-        // making content past column ~(m_dx-margin) invisible on every page
-        // and leaving a "missing content between pages" gap.
-        // Workaround: when the root's writing_mode is not vertical, walk
-        // descendants looking for any element whose stored writing_mode
-        // resolved to vertical_rl/lr (cascade does resolve `inherit` for
-        // elements that the CSS engine processed for layout — typically
-        // inline-rendered descendants of body).
-        if (!css_wm_is_vertical(writing_mode)) {
+        // Blaze: the main flow gets its writing mode from the chapters. Floats,
+        // table cells and inline boxes have no page list. Their node often only
+        // stores `inherit`, so use the first vertical element inside.
+        const bool is_main = context.getPageList() != NULL;
+        int writing_mode = is_main ? blaze::mainWritingMode(enode) : enode->getStyle()->writing_mode;
+        if (!is_main && !css_wm_is_vertical(writing_mode)) {
             ldomNode * stack[16];
             int depths[16];
             int sp = 0;
@@ -10788,7 +10774,9 @@ int renderBlockElement(LVRendPageContext & context, ldomNode * enode, int x, int
                 }
             }
         }
-        int page_width = (css_wm_is_vertical(writing_mode))
+        // A horizontal main flow can still meet a vertical block, whose pages
+        // are as long as the screen is wide.
+        int page_width = is_main || css_wm_is_vertical(writing_mode)
                          ? enode->getDocument()->getPageWidth() : 0;
         // Create a flow state (aka "block formatting context") for the rendering
         // of this block and all its children.

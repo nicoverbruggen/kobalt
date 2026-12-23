@@ -49,8 +49,8 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # Version 42: repaginate tall table rows with staggered lines.
 # Version 43: repaginate vertical text with centered punctuation, Chinese exclamation or question marks, or fonts without vertical metrics.
 # Version 44: repaginate vertical text with upright symbols, letters or private characters, combining marks, tate-chu-yoko,
-# emphasis marks, ruby, superscript, list markers, or Latin text next to punctuation. Repaginate
-# text with Bopomofo tones or Hangul letters, and horizontal text with variation selectors.
+# emphasis marks, ruby, superscript, list markers, or Latin text next to punctuation. Repaginate books that mix
+# vertical and horizontal chapters, text with Bopomofo tones or Hangul letters, and horizontal text with variation selectors.
 # Repaginate vertical text with the default margins of paragraphs, headings, quotes or lists. Balance full vertical pages.
 set(rendering_version 44)
 file(GLOB cache_patterns CONFIGURE_DEPENDS

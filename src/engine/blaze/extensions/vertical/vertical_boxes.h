@@ -8,6 +8,8 @@
 namespace blaze {
 
 int resolveEffectiveWritingMode(ldomNode *enode);
+int chapterWritingMode(ldomNode *chapter);
+int mainWritingMode(ldomNode *enode);
 int resolveEffectiveDrawWritingMode(ldomNode *enode, LVDrawBuf &drawbuf);
 bool shouldDebugForkVerticalBoxNode(ldomNode *enode);
 bool shouldStartForkVerticalImageLineOnFreshPage(bool is_vertical, LFormattedTextRef txform,

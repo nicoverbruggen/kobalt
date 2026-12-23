@@ -864,6 +864,91 @@ static void checkPageBalance()
     require(moved, "No page of the balance test had space to split");
 }
 
+// Each chapter has a direction of its own. V and H are the expected pages.
+static void checkChapterDirections()
+{
+    const QByteArray vertical("writing-mode:vertical-rl"), text("<p>日本語の文章です。</p>");
+    using Chapters = QList<QPair<QByteArray, QByteArray>>; // style sheet and body
+    const auto directions = [](const Chapters &chapters, bool verticalMetadata = false) {
+        test::EpubPackage package("Chapter directions", "ja");
+        package.version = "3.0";
+        QMap<QString, QByteArray> files;
+        for (int i = 0; i < chapters.size(); ++i) {
+            const auto name = QStringLiteral("c%1.xhtml").arg(i);
+            package.spine << name;
+            files[name] = "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>"
+                    + chapters[i].first + "</style></head><body>" + chapters[i].second
+                    + "</body></html>";
+        }
+        auto data = test::epub(files, package);
+        if (verticalMetadata) {
+            int changed = 0;
+            for (auto &file : data) {
+                if (!file.contains("</metadata>"))
+                    continue;
+                file.replace(
+                        "</metadata>",
+                        "<meta name='primary-writing-mode' content='vertical-rl'/></metadata>");
+                ++changed;
+            }
+            require(changed == 1, "Cannot add the primary writing mode");
+        }
+        EngineDocument reader(test::readerFonts());
+        QString error, result;
+        require(reader.openResources(test::memoryResources(data), test::resourceSizes(data),
+                                     QSize(600, 800), {}, &error),
+                qPrintable(error));
+        auto *pages = ReaderFootnoteProbe::view(reader).getPageList();
+        for (int i = 0; i < pages->length(); ++i)
+            result += QLatin1Char(css_wm_is_vertical((*pages)[i]->writing_mode) ? 'V' : 'H');
+        return result;
+    };
+    const auto check = [](const QString &actual, const char *expected, const char *message) {
+        require(actual == QLatin1String(expected),
+                qPrintable(QStringLiteral("%1: %2 instead of %3")
+                                   .arg(QLatin1String(message), actual, QLatin1String(expected))));
+    };
+    setChapterModeOverride(0); // the whole book in one layout
+    const auto body = "body{" + vertical + "}";
+    check(directions({ { body, text }, { "", text }, { body, text } }), "VHV",
+          "A chapter without a direction followed the other chapters");
+    check(directions({ { "", text },
+                       { "", text + "<div style='" + vertical + "'>" + text + "</div>" + text },
+                       { "", text } }),
+          "HHVHH", "A vertical block turned a horizontal book");
+    check(directions({ { "html{" + vertical + "}", text }, { "", text } }), "VH",
+          "The direction of the html element was lost");
+    check(directions({ { "", text }, { "body{writing-mode:horizontal-tb}", text } }, true), "VH",
+          "The direction from the metadata was lost");
+    check(directions({ { "p{" + vertical + "}", text + text },
+                       { "div{" + vertical + "}", "<div>" + text + text + "</div>" } }),
+          "VV", "Vertical paragraphs were spread over pages");
+    check(directions({ { "p{" + vertical + "}", "<h1>題</h1>" + text + text },
+                       { "", "<h1>題</h1>" } }),
+          "VH", "A heading without a direction spread vertical paragraphs over pages");
+    check(directions({ { body, text }, { "", "" }, { body, text } }), "VV",
+          "An empty chapter added a page");
+    // A table with its own direction gets its own page.
+    check(directions(
+                  { { body,
+                      text + "<table style='writing-mode:horizontal-tb'><tr><td>表</td></tr></table>"
+                              + text } }),
+          "VHV", "A horizontal table shares a page with vertical text");
+
+    // A vertical chapter late in a horizontal book has pages as long as the screen is wide.
+    const auto longChapter =
+            qMakePair(body, "<p>" + QByteArray("日本語縦書文章").repeated(200) + "</p>");
+    Chapters late(20, { "", text });
+    late << longChapter;
+    const auto alone = directions({ longChapter });
+    require(alone.size() > 3 && directions(late) == QString(20, 'H') + alone,
+            "A late vertical chapter lost columns");
+    const auto block = directions(
+            { { "", text + "<div style='" + vertical + "'>" + longChapter.second + "</div>" } });
+    require(block == 'H' + alone, "A long vertical block lost columns");
+    setChapterModeOverride(-1);
+}
+
 // Checks vertical Japanese and Chinese text: column layout, character spacing, page progression, selection, reflow, mixed writing modes and combined underline and overline.
 int main(int argc, char **argv)
 {
@@ -873,6 +958,7 @@ int main(int argc, char **argv)
     checkVerticalSpacing();
     checkVerticalMargins();
     checkPageBalance();
+    checkChapterDirections();
     // A rotated run may draw wider than it measured. Growth must preserve
     // every row and leave overflow spacing empty, including repeated growth.
     int width = 57;

@@ -10,6 +10,7 @@
 
 namespace kobalt::crosspoint {
 namespace {
+using kosync::AnnotationResult;
 using strings::get;
 
 // Planning can outlive a cancelled exchange. Never join the profile worker on cancellation.
@@ -73,11 +74,11 @@ private:
     ClippingPlan plan;
     int checked = 0, patched = 0, sent = 0, sentBookmarks = 0;
 
-    void finish(const QString &error, bool committed = false)
+    void finish(const QString &error, AnnotationResult result = AnnotationResult::Failed)
     {
         auto callback = std::move(done);
         if (callback)
-            callback(error, committed);
+            callback(error, result);
     }
 
     bool current() const
@@ -88,6 +89,11 @@ private:
                 && bookmarks->editGeneration() == bookmarkGeneration;
     }
 
+    void requestFailed(const QString &error)
+    {
+        finish(error, current() ? AnnotationResult::RequestFailed : AnnotationResult::Failed);
+    }
+
     void pull(qint64 cursor, bool pins)
     {
         client->clippings(
@@ -96,11 +102,11 @@ private:
                     if (!current())
                         return finish(get("crosspoint.busy"));
                     if (!error.isEmpty())
-                        return finish(error);
+                        return requestFailed(error);
                     const double cursorValue = page["cursor"].toDouble(-1);
                     if (cursorValue < 0 || cursorValue > 9007199254740991.0
                         || cursorValue != qint64(cursorValue))
-                        return finish(get("kosync.invalid_response"));
+                        return requestFailed(get("kosync.invalid_response"));
                     const qint64 next = qint64(cursorValue);
                     const auto items = page["items"].toArray();
                     if (status != 200 || page["sync_version"].toInt() != 2
@@ -108,7 +114,7 @@ private:
                         || !page["items"].isArray() || !page["more"].isBool() || next < cursor
                         || (page["more"].toBool() && (next == cursor || items.isEmpty()))
                         || items.size() > 8)
-                        return finish(get("kosync.invalid_response"));
+                        return requestFailed(get("kosync.invalid_response"));
                     for (const auto &entry : items) {
                         const auto row = entry.toObject();
                         const auto id = row["id"].toString();
@@ -273,7 +279,8 @@ private:
             return client->patchNote(
                     channel, document, id, body, [this](int status, QJsonObject, QString error) {
                         if (status != 200 || !error.isEmpty())
-                            return finish(error.isEmpty() ? get("kosync.invalid_response") : error);
+                            return requestFailed(error.isEmpty() ? get("kosync.invalid_response")
+                                                                 : error);
                         push();
                     });
         }
@@ -289,9 +296,9 @@ private:
                     [this, pins, count = batch.size()](int status, const QJsonObject &answer,
                                                        QString error) {
                         if (!error.isEmpty())
-                            return finish(error);
+                            return requestFailed(error);
                         if (status != 200 || answer["accepted"].toInt(-1) != count)
-                            return finish(get("kosync.invalid_response"));
+                            return requestFailed(get("kosync.invalid_response"));
                         (pins ? sentBookmarks : sent) += count;
                         push();
                     },
@@ -341,7 +348,8 @@ private:
                                                 : guard->plan.skipped
                                                 ? get("crosspoint.result").arg(guard->plan.skipped)
                                                 : QString(),
-                                        ok);
+                                        ok ? AnnotationResult::Committed
+                                           : AnnotationResult::Failed);
                             },
                             Qt::QueuedConnection);
                 });

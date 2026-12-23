@@ -85,7 +85,8 @@ void ReaderLifecycleTests::kosyncCrosspointUpgrade()
                                  { "automatic", true } }));
     QVERIFY(test::writeBook(profile, "sample.epub", test::lookupBook()));
     auto http = std::make_shared<KosyncHttpState>();
-    http->discoveryPage = "<title>CrossPoint Sync: Test</title>";
+    http->bookmarkProbe =
+            R"({"document":"00000000000000000000000000000000","sync_version":2,"cursor":0,"items":[],"more":false})";
 
     // A background sync can borrow Wi-Fi just for the exchange.
     struct TemporaryWifi final : SyncNetwork
@@ -137,6 +138,102 @@ void ReaderLifecycleTests::kosyncCrosspointUpgrade()
         QVERIFY(!saved.needsAnnotationOffer());
         QVERIFY(!saved.syncAnnotations());
     }
+}
+
+// A manual override can point at a server that only speaks standard KOSync.
+void ReaderLifecycleTests::kosyncCrosspointFallback()
+{
+    const auto paths = testPaths();
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    const auto url = QString("http://127.0.0.1:%1").arg(server.serverPort());
+    int calls = 0;
+    serve(server,
+          [&](const QByteArray &header, const QByteArray &, QTcpSocket *, QJsonObject &answer) {
+              QVERIFY(header.startsWith("get /api/v1/clippings/"));
+              ++calls;
+              answer = { { "sync_version", 1 } };
+          });
+    QVERIFY(storage::writeJson(paths.syncAccount(),
+                               { { "schema", 1 },
+                                 { "server", url },
+                                 { "username", "reader" },
+                                 { "key", QString(32, 'a') },
+                                 { "device_id", "test" },
+                                 { "automatic", false },
+                                 { "sync_on_open", false },
+                                 { "server_type", "crosspoint" },
+                                 { "server_system", "crosspoint" },
+                                 { "crosspoint_sync_v2", true } }));
+    QVERIFY(test::writeBook(profile, "sample.epub", test::lookupBook()));
+    auto http = std::make_shared<KosyncHttpState>();
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    host.configureServices = [&](ReaderHostServices &services) {
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+    };
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(profile + "/sample.epub", nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    reader::ReaderTestAccess access(host.window());
+    auto *client = access.sync().syncClient();
+    // Android queues progress separately. Neither an offline pause nor its
+    // foreground retry confirms that the progress endpoint worked.
+    QVERIFY(client->setMode(kosync::Mode::Automatic));
+    bool deferred = false;
+    access.sync().deferOnPause([&](const QJsonObject &) { deferred = true; });
+    QVERIFY(deferred);
+    QTRY_VERIFY(!access.sync().busy());
+    QCOMPARE(calls, 1);
+    QVERIFY(client->syncAnnotations());
+    access.sync().returnFromPause();
+    QTRY_VERIFY(!access.sync().busy());
+    QCOMPARE(calls, 2);
+    QVERIFY(client->syncAnnotations() && !client->fallbackPending());
+    QVERIFY(client->setMode(kosync::Mode::Manual));
+    auto *settings = openSettings(host, "settingsKosync");
+    QVERIFY(settings && client->syncAnnotations());
+    auto *sync = settings->findChild<QPushButton *>("kosyncNow");
+    auto *type = settings->findChild<QPushButton *>("kosyncServerType");
+    auto *option = settings->findChild<QCheckBox *>("kosyncAnnotations");
+    QVERIFY(sync && type && option && option->isChecked());
+    sync->click();
+    QTRY_VERIFY(host.window()->findChild<QPushButton *>("kosyncFallbackOk"));
+    auto *warning = host.window()->findChild<QPushButton *>("kosyncFallbackOk");
+    QVERIFY(warning->isVisible());
+    QCOMPARE(calls, 3);
+    QCOMPARE(http->uploads, 1);
+    QVERIFY(client->lastSync().isValid());
+    QVERIFY(!client->syncAnnotations() && option->isHidden() && !access.marks()->shadedOnly);
+    QVERIFY(kosync::Client(paths.syncAccount()).fallbackPending());
+    warning->click();
+    kosync::Client restored(paths.syncAccount());
+    QVERIFY(!restored.fallbackPending() && restored.signedIn());
+    QCOMPARE(restored.serverType(), kosync::ServerType::Standard);
+    const auto requests = http->requests;
+    sync->click();
+    QTRY_VERIFY(!access.sync().busy());
+    QVERIFY(http->requests > requests);
+    QCOMPARE(calls, 3);
+    const auto select = [&](const char *name) {
+        type->click();
+        auto *choice = host.window()->findChild<QAbstractButton *>(name);
+        QVERIFY(choice && choice->isVisible());
+        choice->click();
+        QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncServerTypeDialog"));
+    };
+    select("kosyncTypeCrosspoint");
+    QTRY_VERIFY(host.window()->findChild<QPushButton *>("kosyncAnnotationsCancel"));
+    host.window()->findChild<QPushButton *>("kosyncAnnotationsCancel")->click();
+    QVERIFY(!option->isHidden() && !option->isChecked());
+    QCOMPARE(kosync::Client(paths.syncAccount()).serverType(), kosync::ServerType::CrossPoint);
+    select("kosyncTypeStandard");
+    QVERIFY(option->isHidden());
+    select("kosyncTypeAuto");
+    QCOMPARE(kosync::Client(paths.syncAccount()).serverType(), kosync::ServerType::Automatic);
 }
 
 // A local v2 endpoint exchanges two passages and the second sync makes no changes.
@@ -730,8 +827,8 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QObject owner;
         crosspoint::synchronize(&owner, *access.sync().syncClient(), *device.session(),
                                 *access.marks(), *access.pins(),
-                                [&](QString error, bool committed) {
-                                    QVERIFY(committed);
+                                [&](QString error, kosync::AnnotationResult outcome) {
+                                    QCOMPARE(outcome, kosync::AnnotationResult::Committed);
                                     result = error;
                                     finished = true;
                                 });
@@ -937,8 +1034,9 @@ void ReaderLifecycleTests::kosyncCrosspointRestart()
         QString result;
         QObject owner;
         crosspoint::synchronize(&owner, *access.sync().syncClient(), *host.session(), *marks,
-                                *access.pins(), [&](QString error, bool committed) {
-                                    QVERIFY(committed);
+                                *access.pins(),
+                                [&](QString error, kosync::AnnotationResult outcome) {
+                                    QCOMPARE(outcome, kosync::AnnotationResult::Committed);
                                     result = error;
                                     done = true;
                                 });

@@ -8,6 +8,7 @@
 
 namespace kobalt::kosync {
 enum class AnnotationChoice { Unset, Off, On };
+enum class AnnotationResult { Failed, RequestFailed, Committed };
 QUrl serverUrl(const QString &text);
 QString loginError(const QString &server, const QString &username, const QString &password);
 // Pauses automatic syncs for the whole process, so a performance run never
@@ -35,6 +36,8 @@ public:
 
     bool busy() const { return transport_.busy(); }
 
+    bool probingLogin() const { return transport_.probingLogin(); }
+
     Mode mode() const { return mode_; }
 
     bool automatic() const { return mode_ == Mode::Automatic; }
@@ -44,6 +47,17 @@ public:
     QString username() const { return username_; }
 
     QString serverSystemLabel() const;
+
+    ServerType serverType() const { return serverType_; }
+
+    bool setServerType(ServerType type);
+    void annotationRequestFailed();
+
+    bool fallbackPending() const { return fallbackPending_; }
+
+    void acknowledgeFallback();
+
+    bool basicAuth() const { return key_.startsWith("Basic "); }
 
     QString deviceId() const { return deviceId_; }
 
@@ -70,7 +84,7 @@ public:
     using Done = std::function<void(QString error)>;
     using ServerDetected = std::function<void(const QString &label)>;
     void login(const QString &server, const QString &username, const QString &password, Done done,
-               ServerDetected detected = {});
+               ServerDetected detected = {}, ServerType type = ServerType::Automatic);
     // Returns true if a probe started. A completed probe calls finished even
     // when the server is unknown. Cancellation discards both callbacks.
     bool detectSavedServer(ServerDetected detected, std::function<void()> finished = {});
@@ -134,12 +148,14 @@ public:
 private:
     void queueServerSystem();
     void loginAt(const QUrl &server, const QString &system, const QString &username,
-                 const QString &password, Done done);
+                 const QString &password, Done done, ServerType type, bool probe);
     std::function<bool()> syncTimeWrite() const;
     bool save(const QUrl &server, const QString &username, const QByteArray &key, Mode mode,
               const QDateTime &lastSync, const QString &deviceName, bool filenameMatching,
               bool sendMetadata, bool manualExplanation, const Schedule &schedule,
-              const QString &system);
+              const QString &system, ServerType type);
+    ServerType serverType_ = ServerType::Automatic;
+    bool fallbackPending_ = false;
     QString accountPath_, username_, deviceId_, storageError_, serverSystem_;
     QString deviceName_, defaultDeviceName_ = QStringLiteral("Kobalt");
     QUrl server_;

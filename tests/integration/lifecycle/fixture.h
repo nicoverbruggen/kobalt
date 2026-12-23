@@ -221,7 +221,7 @@ struct KosyncHttpState
     int requests = 0, uploads = 0;
     int readStatus = 200, uploadStatus = 200;
     QByteArray readBody = "{}";
-    QByteArray uploadBody, discoveryPage;
+    QByteArray uploadBody, discoveryPage, bookmarkProbe;
     QJsonObject lastUpload;
     QNetworkRequest lastAuthentication;
     bool hold = false;
@@ -243,6 +243,11 @@ protected:
                                              QNetworkReply::NoError, this);
             return new test::KosyncReply(request, {}, 404, QNetworkReply::ContentNotFoundError,
                                          this);
+        }
+        if (request.url().path().endsWith("/api/v1/bookmarks/" + QString(32, '0'))) {
+            return new test::KosyncReply(request, state->bookmarkProbe,
+                                         state->bookmarkProbe.isEmpty() ? 404 : 200,
+                                         QNetworkReply::NoError, this);
         }
         ++state->requests;
         if (request.url().path().endsWith("/users/auth"))

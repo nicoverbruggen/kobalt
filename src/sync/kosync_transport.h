@@ -28,9 +28,11 @@ public:
 
     bool busy() const
     {
-        return !reply_.isNull() || (!probeReply_.isNull() && !checkingSavedServer_)
-                || retryTimer_.isActive() || (lookup_ && lookup_->busy());
+        return !reply_.isNull() || probingLogin() || retryTimer_.isActive()
+                || (lookup_ && lookup_->busy());
     }
+
+    bool probingLogin() const { return !probeReply_.isNull() && !checkingSavedServer_; }
 
     void cancel();
     using Response = std::function<void(int, QJsonObject, QString)>;
@@ -41,12 +43,16 @@ public:
     using Discovery = std::function<void(const QUrl &, const QString &system)>;
     void discoverServer(const QUrl &server, Discovery done);
     // A saved-account probe can run alongside a progress request.
-    bool discoverSavedServer(const QUrl &server, std::function<void(const QString &)> done);
+    bool discoverSavedServer(const QUrl &server, const QString &username, const QByteArray &key,
+                             std::function<void(const QString &)> done);
+    void probeCrosspoint(const QUrl &server, const QString &username, const QByteArray &key,
+                         std::function<void(const QString &)> done);
     void cancelProbe();
 
 private:
     void observeNetworkState();
-    void probeServer(const QUrl &page, std::function<void(QByteArray)> done);
+    void probeServer(const QUrl &page, std::function<void(QByteArray)> done,
+                     const QString &username = {}, const QByteArray &key = {});
     void requestAttempt(const QByteArray &method, const QString &path, const QUrl &server,
                         const QString &username, const QByteArray &key, const QJsonObject &body,
                         Response done, int attempt, int lookupAttempt = 0);

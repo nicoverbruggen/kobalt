@@ -559,6 +559,12 @@ void ScreenshotTests::kosyncManual()
         }
         return fixture.visible(control);
     };
+    QVERIFY(reveal("settingsOptions", "kosyncServerType"));
+    QVERIFY(fixture.press("kosyncServerType"));
+    QTRY_VERIFY(fixture.visible("kosyncServerTypeDialog"));
+    QVERIFY(capture(fixture, name + "-kosync-server-type"));
+    QVERIFY(fixture.press("kosyncServerTypeCancel"));
+    QTRY_VERIFY(!fixture.visible("kosyncServerTypeDialog"));
     syncPage->setServerSystem(strings::get("crosspoint.system"));
     syncPage->setAnnotations(true, false);
     settings->fitContent(settings->size());
@@ -575,6 +581,17 @@ void ScreenshotTests::kosyncManual()
     QVERIFY(fixture.press("kosyncAnnotationsCancel"));
     QTRY_VERIFY(!fixture.visible("kosyncAnnotationsDialog"));
     syncPage->setAnnotations(false, false);
+    syncPage->setServerType(kosync::ServerType::Standard, false);
+    syncPage->setServerSystem({});
+    settings->fitContent(settings->size());
+    QVERIFY(reveal("settingsOptions", "kosyncServerType"));
+    auto *fallback = reader::KosyncPage::fallbackDialog(settings->parentWidget());
+    fallback->setGeometry(settings->parentWidget()->rect());
+    fallback->show();
+    fallback->raise();
+    QVERIFY(capture(fixture, name + "-crosspoint-fallback"));
+    delete fallback;
+    syncPage->setServerType(kosync::ServerType::Automatic, false);
     syncPage->setServerSystem(strings::get("kosync.system_compatible"));
     settings->fitContent(settings->size());
     QVERIFY(reveal("settingsOptions", "kosyncLogout"));

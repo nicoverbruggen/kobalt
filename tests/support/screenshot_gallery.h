@@ -417,6 +417,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "kosync-manual-toolbar", "Manual sync toolbar" },
         { "kosync-manual-prompt", "Manual sync explanation" },
         { "crosspoint-settings", "CrossPoint annotation sync" },
+        { "kosync-server-type", "Sync server type" },
+        { "crosspoint-fallback", "Switch to standard KOSync" },
         { "crosspoint-confirm", "CrossPoint confirmation" },
         { "crosspoint-no-conversion", "CrossPoint without style changes" },
         { "kosync-manual-settings", "Manual sync settings" },

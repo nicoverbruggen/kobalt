@@ -305,9 +305,8 @@ void checkPhoneSettings()
                     require(page, "The Sync section did not open the account page");
                     auto *serverField = dynamic_cast<ui::CaptionButton *>(
                             page->findChild<QPushButton *>("kosyncServer"));
-                    auto *username = page->findChild<QPushButton *>("kosyncUsername");
-                    require(serverField && username
-                                    && serverField->accessibleDescription().isEmpty(),
+                    auto *type = page->findChild<QPushButton *>("kosyncServerType");
+                    require(serverField && type && serverField->accessibleDescription().isEmpty(),
                             "the server URL row has no system detail before classification");
                     const int initialHeight = serverField->height();
                     const auto system = strings::get("kosync.system_cwng");
@@ -319,7 +318,7 @@ void checkPhoneSettings()
                                     && serverField->height()
                                             >= serverField->heightForWidth(serverField->width())
                                     && serverField->geometry().bottom() + 1
-                                            == username->geometry().top(),
+                                            == type->geometry().top(),
                             "the server URL row fits the detected system above its divider");
                     require(serverField->heightForWidth(serverField->width() / 2)
                                     > serverField->heightForWidth(serverField->width()),
@@ -742,6 +741,18 @@ int main(int argc, char **argv)
     keyboard->submitted();
     QApplication::processEvents();
     require(renamed.isEmpty(), "empty device name requests the automatic default");
+    auto *type = page->findChild<QPushButton *>("kosyncServerType");
+    require(type && page->serverType() == kosync::ServerType::Automatic,
+            "server discovery is the default");
+    type->click();
+    auto *picker =
+            dynamic_cast<ui::NoticeModal *>(window.findChild<QWidget *>("kosyncServerTypeDialog"));
+    require(picker && picker->isVisible() && window.rect().contains(picker->card()->geometry()),
+            "the server type picker fits on the reader");
+    if (argc > 1)
+        require(window.grab().save(QString::fromLocal8Bit(argv[1]) + "-server-type.png"),
+                "save server type selector");
+    picker->primaryButton()->click();
     auto *matching =
             dynamic_cast<ui::CaptionButton *>(page->findChild<QPushButton *>("kosyncMatching"));
     require(matching && matching->caption() == strings::get("kosync.match_binary"),

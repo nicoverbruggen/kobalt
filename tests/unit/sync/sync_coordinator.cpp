@@ -4,6 +4,7 @@
 #include "kosync_reply.h"
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QFile>
 #include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -102,6 +103,30 @@ Coordinator::Context context()
     return result;
 }
 
+void annotationDeadline(const QString &path, QJsonObject account)
+{
+    account["server_type"] = QStringLiteral("crosspoint");
+    account["crosspoint_sync_v2"] = true;
+    QFile file(path);
+    require(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(account).toJson()) > 0,
+            "write CrossPoint account");
+    file.close();
+    Http http;
+    kosync::Client client(path, nullptr, &http);
+    Coordinator owner(client, {}, context, {}, false);
+    // The local annotation snapshot is still pending. No API request failed.
+    owner.annotations = [](QObject *, auto) { };
+    require(owner.start(Coordinator::Connection::Existing, false), "progress starts");
+    http.finish(0);
+    http.finish(1);
+    auto *deadline = owner.findChild<QTimer *>("kosyncDeadline");
+    require(deadline && deadline->interval() == 60000 && owner.busy(), "annotation deadline");
+    deadline->stop();
+    QMetaObject::invokeMethod(deadline, "timeout", Qt::DirectConnection);
+    require(!owner.busy() && client.syncAnnotations() && !client.fallbackPending(),
+            "local annotation timeout disabled CrossPoint");
+}
+
 void discoveryKeepsAuthenticationBudget(const QString &path)
 {
     Http http;
@@ -122,6 +147,9 @@ void discoveryKeepsAuthenticationBudget(const QString &path)
     require(http.replies.size() == 3 && deadline->interval() == 10000,
             "authentication gets its complete budget after discovery");
     http.finish(2);
+    require(!signedIn && http.replies.size() == 4, "check annotations after authentication");
+    QMetaObject::invokeMethod(deadline, "timeout", Qt::DirectConnection);
+    http.finish(3);
     require(signedIn && !owner.busy(), "authentication completes after discovery");
 }
 
@@ -472,6 +500,7 @@ int main(int argc, char **argv)
     finalDuringRead(path);
     smartSync(path, account);
     kosync::overrideAccount({});
+    annotationDeadline(path, account);
     discoveryKeepsAuthenticationBudget(directory.filePath("discovery.json"));
     std::puts(
             "PASS: book-scoped sync attempts own late replies, readiness and final upload handoffs");

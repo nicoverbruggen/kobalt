@@ -45,7 +45,8 @@ public:
                     Observer observer, bool prepareNetwork, QObject *parent = nullptr);
     ~SyncCoordinator() override;
 
-    std::function<void(QObject *, Client::Done)> annotations;
+    using AnnotationDone = std::function<void(QString, AnnotationResult)>;
+    std::function<void(QObject *, AnnotationDone)> annotations;
     // After progress sync, keep temporary Wi-Fi until a started probe finishes.
     std::function<bool(Done)> discoverServer;
     bool busy() const;
@@ -63,7 +64,8 @@ public:
     // False means another attempt still owns the request or connection.
     bool start(Connection connection, bool retryRead);
     bool login(const QString &server, const QString &username, const QString &password,
-               Client::Done done, Client::ServerDetected detected = {});
+               Client::Done done, Client::ServerDetected detected = {},
+               ServerType type = ServerType::Automatic);
     // The owner decides eligibility. Only an existing connection may be used.
     // An older upload finishes before the final read/write exchange starts.
     // The same deadline covers that wait and the exchange. Cancel drops done.

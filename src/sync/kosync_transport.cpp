@@ -485,16 +485,49 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
             });
 }
 
-bool Transport::discoverSavedServer(const QUrl &server, std::function<void(const QString &)> done)
+bool Transport::discoverSavedServer(const QUrl &server, const QString &username,
+                                    const QByteArray &key,
+                                    std::function<void(const QString &)> done)
 {
     if (probeReply_)
         return false;
     checkingSavedServer_ = true;
-    discoverServer(server, [this, done](const QUrl &, const QString &system) {
+    const auto finish = [this, done](const QString &system) {
         checkingSavedServer_ = false;
         done(system);
-    });
+    };
+    discoverServer(server,
+                   [this, server, username, key, finish](const QUrl &, const QString &system) {
+                       if (!system.isEmpty() || key.startsWith("Basic "))
+                           return finish(system);
+                       probeCrosspoint(server, username, key, finish);
+                   });
     return true;
+}
+
+void Transport::probeCrosspoint(const QUrl &server, const QString &username, const QByteArray &key,
+                                std::function<void(const QString &)> done)
+{
+    // An empty bookmark page still reports the protocol version. Never send
+    // a real book ID or use a URL supplied by the landing page.
+    const QString document(32, '0');
+    auto url = server;
+    url.setPath(server.path() + "/api/v1/bookmarks/" + document);
+    url.setQuery(QStringLiteral("cursor=0&limit=1"));
+    probeServer(
+            url,
+            [document, done](const QByteArray &bytes) {
+                const auto page = QJsonDocument::fromJson(bytes).object();
+                const double cursor = page.value("cursor").toDouble(-1);
+                const auto items = page.value("items");
+                const bool v2 = page.value("sync_version").toInt() == 2
+                        && page.value("document").toString() == document && cursor >= 0
+                        && cursor <= 9007199254740991.0 && cursor == qint64(cursor)
+                        && page.value("more").isBool() && items.isArray()
+                        && items.toArray().size() <= 1;
+                done(v2 ? QStringLiteral("crosspoint") : QString());
+            },
+            username, key);
 }
 
 void Transport::discoverServer(const QUrl &url, Discovery finish)
@@ -517,12 +550,10 @@ void Transport::discoverServer(const QUrl &url, Discovery finish)
         page.setPath(base.path() + '/');
         probeServer(page, [url, base, bookorbitPath, grimmoryPath, finish](const QByteArray &html) {
             static const QRegularExpression title(
-                    "<title>\\s*(Grimmory|BookOrbit|CrossPoint Sync)(?:\\s*:[^<]*)?\\s*</title>",
+                    "<title>\\s*(Grimmory|BookOrbit)(?:\\s*:[^<]*)?\\s*</title>",
                     QRegularExpression::CaseInsensitiveOption);
             const auto brand = title.match(QString::fromUtf8(html)).captured(1).toLower();
-            if (brand == "crosspoint sync" && url == base)
-                return finish(url, "crosspoint");
-            if (brand.isEmpty() || brand == "crosspoint sync") {
+            if (brand.isEmpty()) {
                 finish(url, {});
                 return;
             }
@@ -548,12 +579,17 @@ void Transport::discoverServer(const QUrl &url, Discovery finish)
     });
 }
 
-void Transport::probeServer(const QUrl &page, std::function<void(QByteArray)> done)
+void Transport::probeServer(const QUrl &page, std::function<void(QByteArray)> done,
+                            const QString &username, const QByteArray &key)
 {
-    // All probes are constructed from the entered URL. Keep authentication,
-    // cookies and redirects out of discovery, including cached credentials.
+    // Only the bookmark API on the authenticated endpoint gets credentials.
+    // Neither probe follows redirects or reuses cookies or cached credentials.
     QNetworkRequest request(page);
-    request.setRawHeader("Accept", "text/html");
+    request.setRawHeader("Accept", key.isEmpty() ? "text/html" : "application/json");
+    if (!key.isEmpty()) {
+        request.setRawHeader("x-auth-user", username.toUtf8());
+        request.setRawHeader("x-auth-key", key);
+    }
     request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
     request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
     request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);

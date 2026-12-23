@@ -12,11 +12,12 @@ class ReaderSession;
 
 namespace kosync {
 class Client;
+enum class AnnotationResult;
 }
 
 namespace crosspoint {
 // The message may report skipped rows even when the exchange committed.
-using Done = std::function<void(QString, bool)>;
+using Done = std::function<void(QString, kosync::AnnotationResult)>;
 struct ClippingPlan
 {
     QVector<Highlight> local, incoming;

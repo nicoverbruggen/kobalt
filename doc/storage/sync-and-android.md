@@ -18,7 +18,9 @@ A detected CrossPoint Sync account uses `server_system` equal to `crosspoint`. A
 
 | Field | Values | Default | Notes |
 | --- | --- | --- | --- |
-| `server_system` | Text | none | The product identified at sign-in, after progress sync or when opening Sync settings with a saved account. Unknown values use the generic KOSync label. |
+| `server_type` | `crosspoint`, `kosync` | absent | A manual choice skips detection. Standard KOSync clears the annotation choice. Auto-detect removes this field. |
+| `crosspoint_fallback` | Boolean | absent | A failed manual CrossPoint exchange switched the account to standard KOSync. Remove this flag when the reader dismisses the warning. |
+| `server_system` | Text | none | The product selected manually or identified at sign-in, after progress sync or when opening Sync settings with a saved account. Unknown values use the generic KOSync label. |
 | `last_sync` | UTC ISO 8601 | none | See [Last sync time](#last-sync-time). |
 | `device_name` | text, at most 128 UTF-16 code units, no control characters | platform name | Renaming keeps the device ID and `last_sync`. |
 | `match_method` | `binary`, `filename` | `binary` | An unsupported value blocks writes. A change clears `last_sync` and keeps the account and device ID. |

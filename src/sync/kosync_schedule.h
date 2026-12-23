@@ -2,6 +2,7 @@
 #include <QVector>
 
 namespace kobalt::kosync {
+enum class ServerType { Automatic, CrossPoint, Standard };
 enum class Mode { Automatic, Manual, ManualSmartSync };
 
 // While reading, an open book uploads a changed position every `minutes`.

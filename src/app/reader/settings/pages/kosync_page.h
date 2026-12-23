@@ -24,6 +24,11 @@ public:
     void setAccount(const QString &server, const QString &username, bool signedIn,
                     kosync::Mode mode, const QString &system = {});
     void setServerSystem(const QString &system);
+    void setServerType(kosync::ServerType type, bool basic);
+
+    kosync::ServerType serverType() const { return serverType_; }
+
+    std::function<void(kosync::ServerType)> serverTypeChanged;
     void setSchedule(const kosync::Schedule &schedule);
     // Which platform moments the Sync mode sheet offers.
     void setScheduleFeatures(bool sleepWake, bool wifi);
@@ -35,6 +40,7 @@ public:
     std::function<void(bool)> annotationsChanged;
     void setAnnotations(bool available, bool enabled);
     static ui::ChoiceModal *annotationDialog(QWidget *parent, int count);
+    static ui::NoticeModal *fallbackDialog(QWidget *parent);
     bool confirmAnnotations(int count, std::function<void()> accept);
     void setStatus(const QString &status, bool busy);
     void fitWidth(int width);
@@ -55,6 +61,8 @@ public:
     // Zen mode's settings page offers Sync now and Sync mode on their
     // own, only while this page could offer them.
     bool syncReady() const { return signedIn_ && !nativeCloudSync_ && !accountEdited_; }
+
+    bool editing() const { return editorDialog || choicesDialog_ || logoutDialog_; }
 
     bool syncEnabled() const;
     static QString lastSyncText(const QDateTime &time);
@@ -78,14 +86,14 @@ private:
     void placeEditor();
     void maskPassword();
     void updateCaptions();
-    void showMatchingChoices();
-    void dismissMatchingChoices();
+    void showChoices(bool serverType);
+    void dismissChoices();
     void confirmLogout();
     void dismissLogoutConfirmation();
     void showSchedule();
     QPointer<ui::ChoiceModal> logoutDialog_;
     void updateModeCaption();
-    QPointer<ui::NoticeModal> matchingDialog_;
+    QPointer<ui::NoticeModal> choicesDialog_;
     QPointer<KosyncScheduleEditor> scheduleEditor_;
     QWidget *overlayParent_;
     KeyboardFactory makeKeyboard_;
@@ -95,12 +103,14 @@ private:
     bool submitting_ = false;
     bool accountEdited_ = false;
     bool nativeCloudSync_ = false;
+    kosync::ServerType serverType_ = kosync::ServerType::Automatic;
+    bool basicAuth_ = false;
     bool filenameMatching_ = false;
     kosync::Mode mode_ = kosync::Mode::Automatic;
     kosync::Schedule schedule_;
     bool sleepWake_ = false, wifi_ = false;
-    ui::CaptionButton *serverButton_, *usernameButton_, *passwordButton_, *deviceNameButton_,
-            *matchingButton_;
+    ui::CaptionButton *serverButton_, *typeButton_, *usernameButton_, *passwordButton_,
+            *deviceNameButton_, *matchingButton_;
     ui::DescribedOption *metadataOption_, *annotationsOption_;
     bool crosspoint_ = false;
     QPushButton *login_, *logout_, *sync_;

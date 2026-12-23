@@ -113,6 +113,10 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
 
     serverButton_ = ui::makeCaptionButton(this, rows, "kosyncServer", strings::get("kosync.server"),
                                           [this] { edit(0); });
+    typeButton_ = ui::makeCaptionButton(this, rows, "kosyncServerType",
+                                        strings::get("kosync.server_type"),
+                                        [this] { showChoices(true); });
+    setServerType(kosync::ServerType::Automatic, false);
     usernameButton_ = ui::makeCaptionButton(this, rows, "kosyncUsername",
                                             strings::get("kosync.username"), [this] { edit(1); });
     passwordButton_ = ui::makeCaptionButton(this, rows, "kosyncPassword",
@@ -122,7 +126,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
                                   strings::get("kosync.device_name"), [this] { edit(3); });
     matchingButton_ =
             ui::makeCaptionButton(this, rows, "kosyncMatching", strings::get("kosync.matching"),
-                                  [this] { showMatchingChoices(); });
+                                  [this] { showChoices(false); });
     // KOReader's opt-in "Send document metadata", as a checkbox like the
     // General settings options. It is off until the user turns it on.
     metadataOption_ =
@@ -178,8 +182,8 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
                            .filled(ui::Tone::Paper)
                            .inked(ui::Tone::Ink);
     rowLook.pressed.fill = ui::Tone::Pressed;
-    for (auto *field : { serverButton_, usernameButton_, passwordButton_, deviceNameButton_,
-                         matchingButton_, modeButton_ }) {
+    for (auto *field : { serverButton_, typeButton_, usernameButton_, passwordButton_,
+                         deviceNameButton_, matchingButton_, modeButton_ }) {
         // Override Nickel's button limits and let the server row fit its description.
         const int height = metrics::chrome::actionHeight;
         const int maximumHeight = field == serverButton_ ? QWIDGETSIZE_MAX : height;
@@ -241,6 +245,7 @@ void KosyncPage::detach()
 {
     tabOpened = {};
     stateChanged = {};
+    serverTypeChanged = {};
     filenameMatchingChanged = {};
     sendMetadataChanged = {};
     deviceNameChanged = {};
@@ -330,11 +335,22 @@ void KosyncPage::updateModeCaption()
         stateChanged();
 }
 
+void KosyncPage::setServerType(kosync::ServerType type, bool basic)
+{
+    basicAuth_ = basic;
+    serverType_ = type;
+    typeButton_->setCaption(
+            strings::get(type == kosync::ServerType::Automatic          ? "kosync.auto_detect"
+                                 : type == kosync::ServerType::Standard ? "kosync.standard"
+                                                                        : "crosspoint.system"));
+}
+
 void KosyncPage::setServerSystem(const QString &system)
 {
-    serverButton_->setMaximumHeight(system.isEmpty() ? int(metrics::chrome::actionHeight)
+    const auto detail = serverType_ == kosync::ServerType::Automatic ? system : QString();
+    serverButton_->setMaximumHeight(detail.isEmpty() ? int(metrics::chrome::actionHeight)
                                                      : QWIDGETSIZE_MAX);
-    serverButton_->setDescription(system, ui::CaptionButton::DescriptionStyle::Information);
+    serverButton_->setDescription(detail, ui::CaptionButton::DescriptionStyle::Information);
 }
 
 void KosyncPage::showSchedule()
@@ -421,6 +437,8 @@ void KosyncPage::setStatus(const QString &status, bool busy)
     status_->setText(status);
     status_->setVisible(!status.isEmpty());
     serverButton_->setVisible(!nativeCloudSync_);
+    typeButton_->setVisible(!nativeCloudSync_ && (!basicAuth_ || accountEdited_));
+    typeButton_->setEnabled(!busy);
     usernameButton_->setVisible(!nativeCloudSync_);
     deviceNameButton_->setVisible(!nativeCloudSync_);
     matchingButton_->setVisible(!nativeCloudSync_);
@@ -607,6 +625,16 @@ void KosyncPage::setAnnotations(bool available, bool enabled)
     annotationsOption_->setChecked(enabled);
 }
 
+ui::NoticeModal *KosyncPage::fallbackDialog(QWidget *parent)
+{
+    auto *dialog = new ui::NoticeModal(
+            parent,
+            { strings::get("crosspoint.fallback"), strings::get("crosspoint.fallback_title"), {} },
+            { strings::get("common.ok"), "kosyncFallbackOk" });
+    dialog->setObjectName("kosyncFallback");
+    return dialog;
+}
+
 ui::ChoiceModal *KosyncPage::annotationDialog(QWidget *parent, int count)
 {
     const auto message = count == 0 ? strings::get("crosspoint.no_conversion")
@@ -678,7 +706,7 @@ void KosyncPage::dismissLogoutConfirmation()
 void KosyncPage::dismissEditor()
 {
     dismissLogoutConfirmation();
-    dismissMatchingChoices();
+    dismissChoices();
     if (scheduleEditor_)
         scheduleEditor_->dismiss();
     if (!editorDialog)
@@ -698,48 +726,69 @@ void KosyncPage::maskPassword()
             reveal->setChecked(false);
 }
 
-void KosyncPage::showMatchingChoices()
+void KosyncPage::showChoices(bool serverType)
 {
-    if (matchingDialog_)
+    if (choicesDialog_)
         return;
-    auto *dialog =
-            new ui::NoticeModal(overlayParent_, { {}, strings::get("kosync.matching_title"), {} },
-                                { strings::get("common.cancel"), "kosyncMatchingCancel" });
-    matchingDialog_ = dialog;
-    dialog->setObjectName("kosyncMatchingDialog");
+    auto *dialog = new ui::NoticeModal(
+            overlayParent_,
+            { {}, strings::get(serverType ? "kosync.server_type" : "kosync.matching_title"), {} },
+            { strings::get("common.cancel"),
+              serverType ? "kosyncServerTypeCancel" : "kosyncMatchingCancel" });
+    choicesDialog_ = dialog;
+    dialog->setObjectName(serverType ? "kosyncServerTypeDialog" : "kosyncMatchingDialog");
     dialog->setDimmed(true);
     dialog->setGeometry(overlayParent_->rect());
     auto *choices = new ui::RadioList(dialog->card());
     choices->setUniformRows(false);
     choices->setMinimumRowHeight(metrics::chrome::listActionHeight);
-    choices->add("kosyncBinary", strings::get("kosync.match_binary"),
-                 strings::get("kosync.match_binary_description"));
-    choices->add("kosyncFilename", strings::get("kosync.match_filename"),
-                 strings::get("kosync.match_filename_description"));
-    choices->setCurrent(filenameMatching_ ? 1 : 0);
-    choices->chosen = [this](int index) {
-        dismissMatchingChoices();
-        if (filenameMatchingChanged)
-            filenameMatchingChanged(index == 1);
-    };
+    if (serverType) {
+        choices->add("kosyncTypeAuto", strings::get("kosync.auto_detect"),
+                     strings::get("kosync.auto_description"));
+        choices->add("kosyncTypeCrosspoint", strings::get("crosspoint.system"),
+                     strings::get("kosync.crosspoint_description"));
+        choices->add("kosyncTypeStandard", strings::get("kosync.standard"),
+                     strings::get("kosync.standard_description"));
+        choices->setCurrent(int(serverType_));
+        choices->chosen = [this](int index) {
+            dismissChoices();
+            const auto type = static_cast<kosync::ServerType>(index);
+            if (syncReady() && serverTypeChanged)
+                serverTypeChanged(type);
+            else {
+                setServerType(type, false);
+                setServerSystem({});
+            }
+        };
+    } else {
+        choices->add("kosyncBinary", strings::get("kosync.match_binary"),
+                     strings::get("kosync.match_binary_description"));
+        choices->add("kosyncFilename", strings::get("kosync.match_filename"),
+                     strings::get("kosync.match_filename_description"));
+        choices->setCurrent(filenameMatching_ ? 1 : 0);
+        choices->chosen = [this](int index) {
+            dismissChoices();
+            if (filenameMatchingChanged)
+                filenameMatchingChanged(index == 1);
+        };
+    }
     dialog->card()->rows()->insertWidget(1, choices);
     const int width = qMin<int>(metrics::notice::cardWidth,
                                 overlayParent_->width() - 2 * metrics::notice::sideClearance);
     choices->setFixedHeight(choices->heightForWidth(width - 2 * metrics::control::border));
-    connect(dialog->primaryButton(), &QPushButton::clicked, this,
-            [this] { dismissMatchingChoices(); });
-    dialog->dismissed = [this] { dismissMatchingChoices(); };
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this] { dismissChoices(); });
+    dialog->dismissed = [this] { dismissChoices(); };
     dialog->show();
     dialog->raise();
 }
 
-void KosyncPage::dismissMatchingChoices()
+void KosyncPage::dismissChoices()
 {
-    if (!matchingDialog_)
+    if (!choicesDialog_)
         return;
-    matchingDialog_->hide();
-    matchingDialog_->deleteLater();
-    matchingDialog_ = nullptr;
+    choicesDialog_->hide();
+    choicesDialog_->deleteLater();
+    choicesDialog_ = nullptr;
 }
 
 void KosyncPage::hideEvent(QHideEvent *event)

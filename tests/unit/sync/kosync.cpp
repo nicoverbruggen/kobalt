@@ -42,6 +42,9 @@ public:
     QNetworkRequest last;
     QHash<QString, QPair<int, QByteArray>> pages;
     QList<QNetworkRequest> probes;
+    QList<QNetworkRequest> bookmarkProbes;
+    QByteArray bookmarkPage;
+    int bookmarkStatus = 404;
     QPointer<QNetworkReply> lastReply;
     Operation operation = GetOperation;
 
@@ -53,6 +56,10 @@ protected:
             probes.push_back(request);
             const auto page = pages.value(request.url().path(), qMakePair(404, QByteArray()));
             return new Reply(request, page.second, page.first, QNetworkReply::NoError, this);
+        }
+        if (request.url().path().endsWith("/api/v1/bookmarks/" + QString(32, '0'))) {
+            bookmarkProbes.push_back(request);
+            return new Reply(request, bookmarkPage, bookmarkStatus, QNetworkReply::NoError, this);
         }
         ++calls;
         last = request;
@@ -638,9 +645,13 @@ void detectSavedAccounts()
 
         if (setup.system == QByteArray("grimmory")) {
             http.pages[setup.page].first = 503;
+            QEventLoop failed;
             client.detectSavedServer(
-                    [](const QString &) { require(false, "failed probe labeled"); });
-            QCoreApplication::processEvents();
+                    [](const QString &) { require(false, "failed probe labeled"); },
+                    [&] { failed.quit(); });
+            QTimer::singleShot(1000, &failed, &QEventLoop::quit);
+            failed.exec();
+            require(http.bookmarkProbes.size() == 1, "unknown server checked for bookmarks");
             require(http.probes.size() == 1, "the initial discovery attempt ran");
             http.pages[setup.page].first = 200;
             http.probes.clear();
@@ -763,8 +774,13 @@ void detectServerAndAuthenticate()
           "<title>Grimmory</title>", "kosync.system_grimmory", false, 1 },
         { "https://books.example/prefix", "/prefix/api/v1/koreader", "/prefix/",
           "<title>BookOrbit</title>", "kosync.system_bookorbit", false, 2 },
-        { "https://books.example/prefix", "/prefix", "/prefix/",
-          "<title>CrossPoint Sync: KOReader progress</title>", "crosspoint.system", false, 2 },
+        { "https://books.example/prefix",
+          "/prefix",
+          "/prefix/",
+          {},
+          "crosspoint.system",
+          false,
+          2 },
         { "https://books.example/custom", "/custom", "/custom/kosync", "Generic setup page",
           "kosync.system_compatible", false, 2 },
         { "https://books.example/kosync", "/kosync", "/kosync", "Docs mention cwasync.koplugin",
@@ -776,6 +792,12 @@ void detectServerAndAuthenticate()
         Network network;
         network.pages.insert("/prefix", qMakePair(301, QByteArray()));
         network.pages.insert(setup.htmlPath, qMakePair(200, setup.html));
+        if (QByteArray(setup.label) == "crosspoint.system") {
+            network.pages[setup.htmlPath].first = 302;
+            network.bookmarkPage =
+                    R"({"document":"00000000000000000000000000000000","sync_version":2,"cursor":0,"items":[],"more":false})";
+            network.bookmarkStatus = 200;
+        }
         network.response = R"({"authorized":"OK"})";
         const auto filepath = dir.filePath(QString::number(index++));
         if (setup.basic)
@@ -802,6 +824,22 @@ void detectServerAndAuthenticate()
                         && client.serverSystemLabel() == strings::get(setup.label)
                         && network.probes.size() == setup.probeCount,
                 "discovery connects directly to the right endpoint and identifies the sync system");
+        if (setup.basic || client.serverSystemLabel() == strings::get("kosync.system_koreader"))
+            require(network.bookmarkProbes.isEmpty(),
+                    "no API probe for Basic or the official server");
+        if (client.canSyncAnnotations()) {
+            require(network.bookmarkProbes.size() == 1, "one annotation check after login");
+            const auto request = network.bookmarkProbes.front();
+            require(request.url().toString()
+                                    == "https://books.example/prefix/api/v1/bookmarks/"
+                                            + QString(32, '0') + "?cursor=0&limit=1"
+                            && request.rawHeader("x-auth-key")
+                                    == network.last.rawHeader("x-auth-key")
+                            && request.rawHeader("x-auth-user") == "reader"
+                            && request.attribute(QNetworkRequest::RedirectPolicyAttribute)
+                                    == QNetworkRequest::ManualRedirectPolicy,
+                    "the capability check uses the signed-in endpoint and never redirects");
+        }
         if (setup.probeCount)
             require(network.probes.last().url().path() == setup.htmlPath || detected.isEmpty(),
                     "recognition came from the product page");
@@ -868,6 +906,44 @@ void detectServerAndAuthenticate()
                     && generic.serverSystemLabel() == strings::get("kosync.system_compatible"),
             "a redirect body cannot select Basic or supply a new server URL");
 
+    // Neither a branded page nor a redirected API response proves v2 support.
+    network.pages.insert("/", qMakePair(200, QByteArray("<title>CrossPoint Sync</title>")));
+    network.bookmarkPage =
+            R"({"document":"00000000000000000000000000000000","sync_version":2,"cursor":0,"items":[],"more":false})";
+    network.bookmarkStatus = 302;
+    const auto loginAs = [&](kosync::ServerType type) {
+        generic.login(
+                "https://books.example", "reader", "fixture",
+                [&](const QString &result) { redirectError = result; }, [](const QString &) {},
+                type);
+        wait(generic);
+        require(redirectError.isEmpty(), "optional discovery does not block authentication");
+    };
+    loginAs(kosync::ServerType::Automatic);
+    require(!generic.canSyncAnnotations(), "a redirect cannot identify CrossPoint");
+    network.bookmarkStatus = 200;
+    network.bookmarkPage.replace("\"sync_version\":2", "\"sync_version\":1");
+    loginAs(kosync::ServerType::Automatic);
+    require(!generic.canSyncAnnotations(), "legacy annotation responses are not v2");
+    const auto beforeFailure = network.bookmarkProbes.size();
+    network.response = "{}";
+    generic.login(
+            "https://books.example", "reader", "bad",
+            [&](const QString &result) { redirectError = result; }, [](const QString &) {});
+    wait(generic);
+    require(!redirectError.isEmpty() && network.bookmarkProbes.size() == beforeFailure,
+            "never send a bookmark check after failed authentication");
+    network.response = R"({"authorized":"OK"})";
+    const auto probes = network.probes.size() + network.bookmarkProbes.size();
+    loginAs(kosync::ServerType::CrossPoint);
+    require(generic.canSyncAnnotations() && generic.setSyncAnnotations(true),
+            "a manual override can opt in");
+    require(generic.setServerType(kosync::ServerType::Standard) && !generic.syncAnnotations(),
+            "standard sync disables annotations");
+    loginAs(kosync::ServerType::Standard);
+    require(!generic.detectSavedServer({}) && !generic.canSyncAnnotations()
+                    && network.probes.size() + network.bookmarkProbes.size() == probes,
+            "neither override sends discovery requests");
     network.calls = 0;
     network.pages.insert("/kosync", qMakePair(200, QByteArray("<code>cwasync.koplugin</code>")));
     kosync::Client client(dir.filePath("cleartext"), nullptr, &network);

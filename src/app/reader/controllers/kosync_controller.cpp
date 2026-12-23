@@ -261,6 +261,7 @@ bool KosyncController::detectServer(bool afterSync, std::function<void()> finish
 void KosyncController::showSettings()
 {
     configureAnnotations();
+    settingsPage->setServerType(client->serverType(), client->basicAuth());
     settingsPage->setAccount(client->server(), client->username(), client->signedIn(),
                              client->mode(), client->serverSystemLabel());
     settingsPage->setLastSync(client->lastSync());
@@ -370,8 +371,19 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     break;
                 case Coordinator::EventKind::Completed: {
                     openingSync = false;
+                    const bool fallback = client->fallbackPending() && coordinator->annotations;
+                    if (fallback) {
+                        annotationRetry.stop();
+                        retryOnReturn = false;
+                        configureAnnotations();
+                        if (settingsPage && settingsPage->syncReady()) {
+                            settingsPage->setServerType(client->serverType(), false);
+                            settingsPage->setServerSystem(client->serverSystemLabel());
+                        }
+                    }
                     const QPointer<KosyncController> guard(this);
-                    finish(event.message, event.finalUpload);
+                    finish(fallback ? strings::get("crosspoint.fallback_title") : event.message,
+                           event.finalUpload);
                     if (guard && event.interactiveConnectionFailed && !callbacks.settingsVisible()
                         && callbacks.lifecycle().active()) {
                         page->notice = event.message;
@@ -483,16 +495,17 @@ void KosyncController::configureAnnotations()
     pins->crosspointEnabled = enabled;
     coordinator->annotations = {};
     if (enabled)
-        coordinator->annotations = [this](QObject *owner, kosync::Client::Done done) {
+        coordinator->annotations = [this](QObject *owner,
+                                          kosync::SyncCoordinator::AnnotationDone done) {
             crosspoint::synchronize(owner, *client, *session, *marks, *pins,
-                                    [this, done](QString error, bool committed) {
-                                        if (committed) {
+                                    [this, done](QString error, kosync::AnnotationResult result) {
+                                        if (result == kosync::AnnotationResult::Committed) {
                                             retryOnReturn = false;
                                             annotationRetry.stop();
                                             syncedMarks = marks->generation();
                                             syncedPins = pins->editGeneration();
                                         }
-                                        done(error);
+                                        done(error, result);
                                     });
         };
 }
@@ -506,7 +519,7 @@ bool KosyncController::offerReady() const
         return false;
     if (callbacks.settingsVisible())
         return settingsPage && settingsPage->isVisible() && settingsPage->syncReady()
-                && !settingsPage->editorDialog;
+                && !settingsPage->editing();
     return !callbacks.menuVisible() && !callbacks.choiceBlocked() && !book.pendingProgress()
             && !coordinator->pendingProgress() && !session->busy() && !session->hasPendingTurn()
             && !session->temporaryTypography();
@@ -601,6 +614,7 @@ void KosyncController::refreshAccount()
         settingsPage->setFilenameMatching(client->filenameMatching());
         settingsPage->setSendMetadata(client->sendMetadata());
         settingsPage->setDeviceName(client->customDeviceName(), client->defaultDeviceName());
+        settingsPage->setServerType(client->serverType(), client->basicAuth());
         settingsPage->setAccount(client->server(), client->username(), client->signedIn(),
                                  client->mode(), client->serverSystemLabel());
         settingsPage->setSchedule(client->schedule());
@@ -657,6 +671,18 @@ void KosyncController::attachPage(KosyncPage &panel)
         settingsPage->setDeviceName(client->customDeviceName(), client->defaultDeviceName());
         setStatus(strings::get(saved ? "kosync.device_name_saved" : "kosync.storage_error"));
     };
+    settingsPage->serverTypeChanged = [this](kosync::ServerType type) {
+        if (type == client->serverType() || coordinator->busy())
+            return;
+        if (!client->setServerType(type))
+            return setStatus(strings::get("kosync.storage_error"));
+        pendingOffer = checkedAfterSync = false;
+        configureAnnotations();
+        settingsPage->setServerType(type, false);
+        settingsPage->setServerSystem(client->serverSystemLabel());
+        setStatus({});
+        detectServer();
+    };
     settingsPage->annotationsChanged = [this](bool enabled) {
         if (enabled)
             return offerAnnotations();
@@ -682,6 +708,7 @@ void KosyncController::attachPage(KosyncPage &panel)
                         // A text size change can rebuild Settings meanwhile.
                         if (settingsPage)
                             settingsPage->clearPassword();
+                        pendingOffer = checkedAfterSync = false;
                         ++choiceEpoch;
                         positionFailed = false;
                         promptDeferred = false;
@@ -695,7 +722,8 @@ void KosyncController::attachPage(KosyncPage &panel)
                 [this](const QString &system) {
                     if (settingsPage)
                         settingsPage->setServerSystem(system);
-                });
+                },
+                settingsPage->serverType());
     };
     settingsPage->logoutRequested = [this] {
         cancel();
@@ -1062,6 +1090,26 @@ bool KosyncController::canAutoApply() const
 
 void KosyncController::showChoice()
 {
+    if (client->fallbackPending() && offerReady()) {
+        auto *dialog = KosyncPage::fallbackDialog(&surface);
+        activeDialog = dialog;
+        const auto dismiss = [this, dialog, current = promptIsCurrent(*this)] {
+            if (!current())
+                return;
+            client->acknowledgeFallback();
+            activeDialog = nullptr;
+            dialog->hide();
+            dialog->deleteLater();
+            callbacks.refresh();
+        };
+        dialog->dismissed = dismiss;
+        connect(dialog->primaryButton(), &QPushButton::clicked, this, dismiss);
+        dialog->setGeometry(surface.rect());
+        dialog->show();
+        dialog->raise();
+        dialog->primaryButton()->setFocus();
+        return;
+    }
     if (pendingOffer && offerReady() && normalization.idle()) {
         pendingOffer = false;
         if (client->needsAnnotationOffer())
@@ -1273,9 +1321,11 @@ bool KosyncController::applyPosition(const QString &position)
                     if (client->automatic() && !client->setMode(kosync::Mode::Manual))
                         notice = strings::get("kosync.storage_error");
                     callbacks.updateToolbar();
-                    if (settingsPage)
+                    if (settingsPage) {
+                        settingsPage->setServerType(client->serverType(), client->basicAuth());
                         settingsPage->setAccount(client->server(), client->username(), true,
                                                  client->mode(), client->serverSystemLabel());
+                    }
                 }
                 page->notice = notice;
                 setStatus(page->notice);

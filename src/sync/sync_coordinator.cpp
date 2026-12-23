@@ -37,6 +37,10 @@ SyncCoordinator::SyncCoordinator(Client &client, SyncNetworkFactory network, Con
     readerRetry_.setInterval(1000);
     connect(&readerRetry_, &QTimer::timeout, this, &SyncCoordinator::resume);
     connect(&deadline_, &QTimer::timeout, this, [this] {
+        // A slow but successful sign-in can leave little time for the optional
+        // bookmark request. Let its own short timeout finish discovery.
+        if (authenticating_ && client_.probingLogin())
+            return;
         const auto code = connecting_ ? "kosync.connection_timeout"
                 : readerReady_        ? "kosync.reader_timeout"
                                       : "kosync.timeout_error";
@@ -135,13 +139,13 @@ bool SyncCoordinator::start(Connection connection, bool retryRead)
 }
 
 bool SyncCoordinator::login(const QString &server, const QString &username, const QString &password,
-                            Client::Done done, Client::ServerDetected detected)
+                            Client::Done done, Client::ServerDetected detected, ServerType type)
 {
     if (busy() || finalPhase_ != FinalPhase::Idle)
         return false;
     ++epoch_;
     authenticating_ = true;
-    prepareNetwork(true, [this, server, username, password, done, detected] {
+    prepareNetwork(true, [this, server, username, password, done, detected, type] {
         deadline_.start(10000);
         const auto epoch = epoch_;
         QPointer<SyncCoordinator> guard(this);
@@ -169,7 +173,7 @@ bool SyncCoordinator::login(const QString &server, const QString &username, cons
                     if (done)
                         done(error);
                 },
-                std::move(discoveryFinished));
+                std::move(discoveryFinished), type);
         if (guard && epoch == epoch_ && client_.busy())
             notify(EventKind::Status, strings::get("kosync.signing_in"));
     });
@@ -527,9 +531,14 @@ void SyncCoordinator::finishWithAnnotations(ProgressResult progress)
     annotationRun_ = new QObject(this);
     annotations(annotationRun_,
                 [guard = QPointer<SyncCoordinator>(this), epoch = epoch_,
-                 progress](const QString &error) {
+                 progress](const QString &error, AnnotationResult result) {
                     if (!guard || epoch != guard->epoch_)
                         return;
+                    // A pause can run annotations offline. Only switch protocols
+                    // after this exchange confirmed that progress sync works.
+                    if (progress == ProgressResult::Synced
+                        && result == AnnotationResult::RequestFailed)
+                        guard->client_.annotationRequestFailed();
                     // The reader can resolve the choice during an Android retry.
                     // Neither a resolved choice nor deferred progress confirms an upload.
                     if (progress == ProgressResult::Deferred

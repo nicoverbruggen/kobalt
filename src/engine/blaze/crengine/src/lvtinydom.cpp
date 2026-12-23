@@ -11380,7 +11380,6 @@ lvPoint ldomXPointer::toPoint(bool extended) const
 }
 
 /// returns caret rectangle for pointer inside formatted document
-// (with extended=true, consider paddings and borders)
 // Note that extended / ldomXPointer::getRectEx() is only used (by cre.cpp)
 // when dealing with hyphenated words, getting each char width, char by char.
 // So we return the char width (and no more the word width) of the char
@@ -11478,7 +11477,9 @@ bool ldomXPointer::getBoxRect(lvRect & rect, bool extended, bool adjusted, int *
 
     if ( finalNode!=NULL ) {
         lvRect rc;
-        finalNode->getBoxRect( rc, extended, box ); // inner=true if extended=true
+        // Blaze: always inside the borders and paddings. Without them, a line at the top
+        // of a page is above that page.
+        finalNode->getBoxRect( rc, true, box );
         if (rc.height() == 0 && rc.width() > 0) {
             rect = rc;
             rect.bottom++;
@@ -11493,7 +11494,7 @@ bool ldomXPointer::getBoxRect(lvRect & rect, bool extended, bool adjusted, int *
         int inner_width;
         if ( RENDER_RECT_HAS_FLAG(fmt, INNER_FIELDS_SET) ) {
             inner_width = fmt.getInnerWidth();
-            // if extended=true, we got directly the adjusted rc.top and rc.left
+            // we got directly the adjusted rc.top and rc.left
         }
         else {
             // In legacy mode, we just got the erm_final coordinates, and we must
@@ -11505,14 +11506,12 @@ bool ldomXPointer::getBoxRect(lvRect & rect, bool extended, bool adjusted, int *
             int padding_right = measureBorder(finalNode, logical.brdIE())
                 + lengthToPx(finalNode, finalNode->getStyle()->padding[logical.padIE()], rc.width());
             inner_width  = fmt.getWidth() - padding_left - padding_right;
-            if (extended) {
-                int padding_top = measureBorder(finalNode, logical.brdBS())
-                    + lengthToPx(finalNode, finalNode->getStyle()->padding[logical.padBS()], rc.width());
-                rc.top += padding_top;
-                rc.left += padding_left;
-                // rc.right += padding_left; // wrong, but not used
-                // rc.bottom += padding_top; // wrong, but not used
-            }
+            int padding_top = measureBorder(finalNode, logical.brdBS())
+                + lengthToPx(finalNode, finalNode->getStyle()->padding[logical.padBS()], rc.width());
+            rc.top += padding_top;
+            rc.left += padding_left;
+            // rc.right += padding_left; // wrong, but not used
+            // rc.bottom += padding_top; // wrong, but not used
         }
 
         // Get the formatted text, so we can look where in it is this XPointer
@@ -14816,9 +14815,6 @@ void ldomXRangeList::getRanges( ldomMarkedRangeList &dst )
         if (range->getFlags() < 0x10) {
             // Legacy marks drawing: make a single ldomMarkedRange spanning
             // multiple lines, assuming full width LTR paragraphs)
-            // (Updated to use toPoint(extended=true) to have them shifted
-            // by the margins and paddings of final blocks, to be compatible
-            // with getSegmentRects() below that does that internally.)
             lvPoint ptStart = range->getStart().toPoint(true);
             lvPoint ptEnd = range->getEnd().toPoint(true);
             // LVE:DEBUG

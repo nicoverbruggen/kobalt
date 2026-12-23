@@ -1876,7 +1876,7 @@ public:
     bool getRect(lvRect & rect, bool extended=false, bool adjusted=false, int * ctxFlags=NULL) const;
     /// Blaze: like getRect(), in the axes of the closest box with a crossing writing mode
     bool getBoxRect(lvRect & rect, bool extended, bool adjusted, int * ctxFlags, ldomNode *& box) const;
-    /// returns glyph rectangle for pointer inside formatted document considering paddings and borders
+    /// returns glyph rectangle for pointer inside formatted document
     /// (with adjusted=true, adjust for left and right side bearing of the glyph, for cleaner highlighting)
     /// (with ctxFlags, returns some context info about the char Bidi and edges)
     bool getRectEx(lvRect & rect, bool adjusted=false, int * ctxFlags=NULL) const { return getRect(rect, true, adjusted, ctxFlags); }

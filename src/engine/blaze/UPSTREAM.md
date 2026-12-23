@@ -954,6 +954,18 @@ Reproduced in Blaze with differently sized headings and with a one-pixel offset 
 
 **Upstream:** verified by reading `a459d926`. `CCRTable::renderCells` registers each multi-column row as one line. `PageSplitState2::addLinesToPage` slices an oversized line at page height.
 
+### A position in a block with a border or padding opens the page before
+
+**Summary:** the place of a character leaves out the border and padding of its block. When such a block continues on a new page, its first line there seems to be on the page before.
+
+`ldomXPointer::getRect()` added the border and padding only with `extended`, and most callers look up a page without it. A saved reading position, search result or link to the first line of a page then opened the page before. The place now always includes them. Nothing in Blaze or Kobalt corrected for the difference.
+
+Reproduced with synthetic pages in horizontal and vertical text. The [mixed writing pages](../../../tests/fixtures/mixed-writing/cases) cover both.
+
+**Code:** `ldomXPointer::getBoxRect` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** present upstream.
+
 ### An inherited odd-pixel text-indent becomes hanging
 
 **Summary:** an inherited `text-indent` with an odd pixel value can turn into a hanging indent.

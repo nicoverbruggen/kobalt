@@ -1,5 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
+#include "app/reader/settings/pages/zen_page.h"
 #include <cstdlib>
 
 using namespace lifecycle;
@@ -132,6 +133,75 @@ void ReaderLifecycleTests::wifiStatus()
     // The Settings heading shows both radios instead.
     QVERIFY(openSettings(host));
     QTRY_VERIFY(!wifi->isVisible() && !bluetooth->isVisible());
+}
+
+void ReaderLifecycleTests::menuRadioStatus_data()
+{
+    QTest::addColumn<bool>("zen");
+    QTest::newRow("normal") << false;
+    QTest::newRow("zen") << true;
+}
+
+void ReaderLifecycleTests::menuRadioStatus()
+{
+    QFETCH(bool, zen);
+    auto now = testLocalTime(9 * 3600000);
+    MenuRadioStatus status;
+    const auto paths = testPaths();
+    QVERIFY(storage::writePreferences(paths.preferences(), QJsonObject{ { "zen_mode", zen } }));
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    host.configureServices = [&](ReaderHostServices &services) {
+        services.lifecycle.localDateTime = [&] { return now; };
+        services.hardware.menuRadios = [&] { return status; };
+    };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *wifi = host.window()->findChild<QWidget *>("menuWifi");
+    auto *bluetooth = host.window()->findChild<QWidget *>("menuBluetooth");
+    auto *clock = host.window()->findChild<QTimer *>("clockTimer");
+    QVERIFY(wifi && bluetooth && clock);
+    status = { { true, true, 3 }, { true, false } };
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    if (zen) {
+        QVERIFY(!wifi->isVisible() && !bluetooth->isVisible());
+        QVERIFY(openSettings(host));
+        qApp->applicationStateChanged(Qt::ApplicationActive);
+        QVERIFY(!wifi->isVisible() && !bluetooth->isVisible());
+        auto *leave = host.window()->findChild<QPushButton *>("settingsZenLeave");
+        QVERIFY(leave && reader::ZenPage::setHoldInterval(leave, 10));
+        QTest::mousePress(leave, Qt::LeftButton);
+        QTRY_VERIFY(!leave->isVisible());
+        QTest::mouseRelease(leave, Qt::LeftButton);
+        QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("settingsClose")));
+        QTRY_VERIFY(!host.window()->findChild<QWidget *>("settingsPanel")->isVisible());
+        QTRY_VERIFY(!storage::readJson(paths.preferences()).value("zen_mode").toBool(true));
+        QVERIFY(wifi->accessibleName().contains("3 of 4"));
+        QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+        QTRY_VERIFY(wifi->isVisible() && bluetooth->isVisible());
+        return;
+    }
+    QTRY_VERIFY(wifi->isVisible() && bluetooth->isVisible());
+    QVERIFY(wifi->geometry().right() < bluetooth->x());
+    QVERIFY(wifi->accessibleName().contains("3 of 4"));
+    QCOMPARE(bluetooth->accessibleName(), strings::get("components.bluetooth_enabled"));
+    QVERIFY(openSettings(host));
+    QVERIFY(wifi->isVisible() && bluetooth->isVisible());
+    status = { {}, { true, true } };
+    now = now.addSecs(60);
+    QVERIFY(QMetaObject::invokeMethod(clock, "timeout", Qt::DirectConnection));
+    QVERIFY(!wifi->isVisible() && bluetooth->isVisible());
+    QCOMPARE(bluetooth->accessibleName(), strings::get("components.bluetooth_connected"));
+    status = { { true, false, -1 }, {} };
+    qApp->applicationStateChanged(Qt::ApplicationActive);
+    QVERIFY(wifi->isVisible() && !bluetooth->isVisible());
+    QCOMPARE(wifi->accessibleName(), strings::get("components.wifi_disconnected"));
 }
 
 // Uses the real reading clock and Settings checklist to hide session text without stopping time collection.

@@ -479,13 +479,17 @@ void Reader::startDeviceObservers()
         });
     }
     // Android can suspend the app without hiding the embedded reader widget.
-    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this] {
-        observeReading();
-        if (services.lifecycle.suspended())
-            book->checkpointReadingHistory();
-        else if (services.integrations.deferKosync)
-            progressSync->returnFromPause();
-    });
+    connect(qApp, &QGuiApplication::applicationStateChanged, this,
+            [this](Qt::ApplicationState state) {
+                observeReading();
+                if (services.lifecycle.suspended())
+                    book->checkpointReadingHistory();
+                else if (services.integrations.deferKosync)
+                    progressSync->returnFromPause();
+                else if (state == Qt::ApplicationActive && services.hardware.menuRadios
+                         && !lifecycleHidden && topControls->isVisible())
+                    updateMenuStatus(true);
+            });
 }
 
 void Reader::buildOverlay(const std::function<void(const char *)> &built)

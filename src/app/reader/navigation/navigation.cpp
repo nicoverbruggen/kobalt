@@ -244,7 +244,7 @@ void Navigation::clearBook()
     zenStatsToggled = {};
     scrubber = nullptr;
     safeTop = safeBottom = 0;
-    settingsOpen = zenTop = zenStatsShown = inlineStatus = splitToolbar = false;
+    hideRadios = zenTop = zenStatsShown = inlineStatus = splitToolbar = false;
     bar->clearBook();
     upperEdge->hide();
     lowerEdge->hide();
@@ -424,7 +424,8 @@ void Navigation::placeStandardToolbar(QSize size)
 void Navigation::update(QSize size, const NavigationState &state)
 {
     // Settings is built on first use, so the panel can still be missing.
-    settingsOpen = state.settings && state.settings->isVisible();
+    const bool settingsOpen = state.settings && state.settings->isVisible();
+    hideRadios = settingsOpen && !state.radiosInSettings;
     // Zen mode's top group belongs to the reading menu alone. Chapters,
     // Bookmarks, Search and Settings keep the regular top bar.
     zenTop = state.zen && !state.chaptersOpen && !settingsOpen && !state.searchOpen;

@@ -91,6 +91,7 @@ struct NavigationState
     double bookFraction = 0;
     QVector<double> chapterTicks;
     bool recentBooks = false;
+    bool radiosInSettings = false;
 };
 } // namespace kobalt
 
@@ -187,13 +188,11 @@ private:
     void placeStandardToolbar(QSize size);
     void placeZenToolbar(QSize size, const NavigationState &state);
 
-    // A radio's status icon shows while the radio is on, except while
-    // Settings is open: its heading shows both radios.
-    bool radioShown(bool on) const { return on && !settingsOpen; }
+    bool radioShown(bool on) const { return on && !hideRadios; }
 
     ui::PageScrubber *scrubber = nullptr;
     bool statusVisible = true;
-    bool settingsOpen = false;
+    bool hideRadios = false;
     bool zenTop = false, zenStatsShown = false;
     QLabel *zenMark;
     QPushButton *zenStatsButton;

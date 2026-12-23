@@ -17,6 +17,12 @@ struct BluetoothStatus
     bool connected = false;
 };
 
+struct MenuRadioStatus
+{
+    WifiStatus wifi;
+    BluetoothStatus bluetooth;
+};
+
 // The radios that the Connections sheet can switch on this host.
 struct RadioCapabilities
 {

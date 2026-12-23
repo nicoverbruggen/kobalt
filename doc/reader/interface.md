@@ -67,10 +67,12 @@ The reader centers the arrow in the return button. It aligns the caption using 7
   - A held bottom tab uses the same continuous fill as a selected tab. Pressing or cancelling a tab repaints only that tab and its adjoining rule, without refreshing the whole navigation bar.
   - In the light theme on MediaTek Kobo displays, the tabs keep partial refresh when a panel opens, so an unchanged selected tab does not receive a full flashing refresh.
 
-- On Kobo Qt5 and Qt6 builds, the reading menu's status strip shows a Bluetooth icon beside the battery while Bluetooth is powered on.
+- On Kobo and PocketBook, the reading menu's status strip shows a Bluetooth icon beside the battery while Bluetooth is on.
   - The Bluetooth icon is at full strength while a device, such as a page turner, is connected, and dimmed while none is. On Kindle it appears only while a device is connected. A Wi-Fi indicator appears beside Bluetooth while Wi-Fi is on. While connected it shows the reported signal quality, or full signal before the first report. Without a network it shows full signal, dimmed.
-  - Both indicators are hidden while Settings is open, because the Settings heading shows both radios.
-  - Radio and signal changes use Nickel notifications. Bluetooth device changes use the signals of the Bluetooth service that Nickel uses. Neither scans or polls. Both indicators are hidden while the reading controls are closed. Nickel controls both radios. Android and desktop do not show these indicators.
+  - PocketBook keeps both indicators in the status strip while Settings is open. On Kobo, the Settings heading shows the radio controls instead. Closing the reading controls hides both indicators.
+  - On Kobo, Nickel reports radio and signal changes. Its Bluetooth service reports device changes.
+  - On PocketBook, Kobalt checks the radios when the menu opens, when you return to the open menu and at each minute change while it stays open. A connected network shows at least one arc. Use the PocketBook system controls to change either radio. Older firmware can omit the Bluetooth state or the Wi-Fi power state while disconnected.
+  - Android and desktop do not show these indicators by default.
 
 - When Kobo reports a battery change, the menu, visible reading strips and open header and footer previews show the new level and charging state. Plugging or unplugging the reader updates the charging icon even when the percentage stays the same.
 

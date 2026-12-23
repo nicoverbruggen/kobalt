@@ -186,6 +186,8 @@ private slots:
     void sleepCoverDecodingIsBoundedAndHonorsSourceCancellation();
     void wifiStatus_data();
     void wifiStatus();
+    void menuRadioStatus_data();
+    void menuRadioStatus();
     void readingTimeStatsVisibility_data();
     void readingTimeStatsVisibility();
     void readingTimeStatus_data();

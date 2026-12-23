@@ -19,6 +19,7 @@
 #include <QScreen>
 #include <QTime>
 #include "frontlight.h"
+#include <dlfcn.h>
 #include <inkview.h>
 
 namespace kobalt::pocketbook {
@@ -141,6 +142,15 @@ ReaderHostServices services(const QString &profile)
     host.display.colorSchemes = host.display.colorDisplay();
     host.lifecycle.clock = [] { return QTime::currentTime().toString("HH:mm"); };
     host.hardware.battery = [] { return BatteryStatus{ GetBatteryPower(), IsCharging() > 0 }; };
+    host.hardware.menuRadios = [] {
+        // Older InkView versions lack one or both queries. Never power up a
+        // radio to find out its state.
+        static const auto wifiPower =
+                reinterpret_cast<int (*)()>(dlsym(RTLD_DEFAULT, "GetWiFiPowerStatus"));
+        static const auto bluetooth =
+                reinterpret_cast<bt_state (*)()>(dlsym(RTLD_DEFAULT, "GetBluetoothStatus"));
+        return menuRadios(wifiPower && wifiPower() > 0, bluetooth ? bluetooth() : BT_STATE_OFF);
+    };
     host.hardware.pageButtons = [] { return pageKeys() != PageKeys::None; };
     host.hardware.buttonControls = []() -> pageButtons::Buttons {
         switch (pageKeys()) {

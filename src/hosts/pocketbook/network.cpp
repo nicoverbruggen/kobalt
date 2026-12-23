@@ -160,6 +160,22 @@ private:
 };
 } // namespace
 
+MenuRadioStatus menuRadios(bool wifiPowered, int bluetoothState)
+{
+    const int network = QueryNetwork();
+    const bool online = network >= 0 && (network & NET_WIFIREADY) != 0;
+    const bool enabled = online || wifiPowered || GetNetState() == CONNECTING;
+    // InkView can report zero even on a working connection. Keep at least
+    // one arc visible instead of drawing just a dot.
+    const int quality = online ? GetNetSignalQuality() : -1;
+    const int bars = quality >= 0 && quality <= 5 ? qMax(1, (quality * 4 + 2) / 5) : -1;
+    const bool linked =
+            bluetoothState == BT_STATE_CONNECTED || bluetoothState == BT_STATE_TRANSFERRING;
+    const bool bluetooth =
+            linked || bluetoothState == BT_STATE_READY || bluetoothState == BT_STATE_SUSPENDED;
+    return { { enabled, online, bars }, { bluetooth, linked } };
+}
+
 std::unique_ptr<SyncNetwork> network()
 {
     return std::make_unique<Network>();

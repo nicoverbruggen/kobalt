@@ -157,6 +157,9 @@ struct ReaderHardware
     // A secondary pointer click can open annotation mode on desktop hosts.
     bool rightClickAnnotations = false;
     std::function<BatteryStatus()> battery;
+    // Read-only hosts without radio notifications can sample the status strip
+    // on the same occasions as the battery, without a separate polling timer.
+    std::function<MenuRadioStatus()> menuRadios;
     // Optional native notifications. The subscription ends with context.
     std::function<void(QObject *context, std::function<void()> changed)> observeBattery;
     // Optional on unsupported hosts. The host owns the subscription under

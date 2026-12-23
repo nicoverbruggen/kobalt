@@ -765,11 +765,14 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
             refresh();
         return;
     }
-    if (zenMode() != next.value("zen_mode").toBool(false))
+    const bool zenChanged = zenMode() != next.value("zen_mode").toBool(false);
+    if (zenChanged)
         flashAfterZenSwitch = true;
     const bool pageLabelsChanged =
             publisherPagesEnabled() != next.value("publisher_page_numbers").toBool();
     preferences = next;
+    if (zenChanged && !zenMode() && services.hardware.menuRadios && topControls->isVisible())
+        updateMenuStatus(true);
     updateReadingMenuTime();
     session->setPaginationTiming(renderingMode::pagination(preferences));
     page->setLongPressDuration(pageNavigation::longPressDuration(preferences));

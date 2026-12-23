@@ -820,6 +820,15 @@ void Reader::updateMenuStatus(bool refreshDevice)
         // The Zen battery can become visible at 20 percent.
         const auto battery = services.hardware.battery();
         menuBattery->setStatus(battery.percent, battery.charging);
+        if (services.hardware.menuRadios && !zenMode()) {
+            const auto radios = services.hardware.menuRadios();
+            const bool wifiChanged = menuWifi->setStatus(radios.wifi.enabled, radios.wifi.connected,
+                                                         radios.wifi.strength);
+            const bool bluetoothChanged =
+                    menuBluetooth->setStatus(radios.bluetooth.enabled, radios.bluetooth.connected);
+            if ((wifiChanged || bluetoothChanged) && navigation && topControls->isVisible())
+                syncNavigation();
+        }
     }
     updateMenuSession();
     if (clockChanged && navigation && topControls->isVisible())

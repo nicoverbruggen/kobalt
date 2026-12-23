@@ -695,6 +695,7 @@ int main(int argc, char **argv)
     editor = page->editorDialog->findChild<QLineEdit *>("kosyncInput");
     reveal = page->editorDialog->findChild<QPushButton *>("kosyncPasswordReveal");
     require(editor->echoMode() == QLineEdit::Password && !reveal->isChecked()
+                    && editor->displayText() == QString(editor->text().size(), QChar(0x2022))
                     && editor->text() == "private-test-password",
             "reopening keeps the saved input masked");
     reveal->click();

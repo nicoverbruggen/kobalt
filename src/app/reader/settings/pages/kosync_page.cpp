@@ -516,8 +516,12 @@ void KosyncPage::edit(int field)
     editor->setAccessibleName(titleText);
     editor->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase
                                 | (field == 2 ? Qt::ImhSensitiveData : Qt::ImhNone));
-    if (field == 2)
+    if (field == 2) {
+        // Qt can select U+25CF, absent from the bundled interface font on PocketBook.
+        // Use the same U+2022 bullet as the password row.
+        editor->setStyleSheet(QStringLiteral("QLineEdit { lineedit-password-character: 8226; }"));
         editor->setEchoMode(QLineEdit::Password);
+    }
     ui::setLook(editor,
                 ui::looks::font(metrics::chrome::labelText)
                         .edged(metrics::control::border, ui::Tone::Disabled)

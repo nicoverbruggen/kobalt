@@ -107,6 +107,10 @@ QStringList check(const QString &name, const test::BookFiles &files, const Lette
     QMap<QString, QString> found;
     for (int page = 0; page < reader.pages(); ++page) {
         reader.go(page);
+        reader.goTo(reader.position());
+        if (reader.page() != page)
+            faults += QString("the position of page %1 opens another page").arg(page + 1);
+        reader.go(page);
         const auto words = wordsOnPage(reader, faults);
         for (auto it = words.cbegin(); it != words.cend(); ++it) {
             found.insert(it.key(), it->text);

@@ -27,6 +27,21 @@ lString32 cre(const QString &s)
     return Utf8ToUnicode(s.toUtf8().constData());
 }
 
+// The bottom of a line for docToWindowPoint(). A page break in a tall table row can fall in
+// the leading below the text, so the line box of the last line can end on the next page.
+int lineBottomOnPage(LVDocView &view, int top, int bottom)
+{
+    const auto *pages = view.getPageList();
+    const int first = view.getCurPage(true);
+    for (int page = first; page < qMin(first + view.getVisiblePageCount(), pages->length());
+         ++page) {
+        const int end = pages->get(page)->start + pages->get(page)->height;
+        if (top >= pages->get(page)->start && top < end)
+            return qMin(bottom, end);
+    }
+    return bottom;
+}
+
 bool validTextEndpoint(ldomXPointerEx point)
 {
     return !point.isNull() && point.isText() && point.getOffset() >= 0
@@ -502,7 +517,8 @@ AnnotationToken sourceWord(ColumnView *engine, QSize size, ldomXPointerEx hit,
         range.getSegmentRects(rectangles);
         for (int i = 0; i < rectangles.length(); ++i) {
             const auto &r = rectangles[i];
-            lvPoint top(r.left, r.top), bottom(r.right, r.bottom);
+            lvPoint top(r.left, r.top);
+            lvPoint bottom(r.right, lineBottomOnPage(*engine, r.top, r.bottom));
             if (!engine->docToWindowPoint(top) || !engine->docToWindowPoint(bottom, true))
                 continue;
             const QRect rect(qMin(top.x, bottom.x), qMin(top.y, bottom.y), qAbs(bottom.x - top.x),
@@ -1813,6 +1829,8 @@ AnnotationGeometry EngineDocument::annotationGeometry(const QString &start, cons
         if (!pointer.getBoxRect(box, true, false, &context, crossing) || box.height() <= 0) {
             return edge;
         }
+        if (!crossing)
+            box.bottom = lineBottomOnPage(*engine_, box.top, box.bottom);
         const bool rtl = (context & RECT_CTX_IS_RTL) != 0;
         const bool right = ending != rtl;
         const int x = right ? box.right : box.left;
@@ -1920,7 +1938,8 @@ void EngineDocument::appendRangeRects(ldomXRange &range, bool includeImages, QVe
     range.getSegmentRects(rectangles, includeImages);
     for (int i = 0; i < rectangles.length(); ++i) {
         const auto &r = rectangles[i];
-        lvPoint top(r.left, r.top), bottom(r.right, r.bottom);
+        lvPoint top(r.left, r.top);
+        lvPoint bottom(r.right, lineBottomOnPage(*engine_, r.top, r.bottom));
         if (!engine_->docToWindowPoint(top) || !engine_->docToWindowPoint(bottom, true))
             continue;
         const auto clipped = QRect(qMin(top.x, bottom.x), qMin(top.y, bottom.y),

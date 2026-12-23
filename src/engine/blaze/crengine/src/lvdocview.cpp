@@ -5617,6 +5617,23 @@ static ldomNode * koblazeSpineItemBody( const ldomXPointer & ptr )
 	return NULL;
 }
 
+// Blaze: the first text on a page of a tall row. A scan along the left edge meets
+// only the first cell of the row, which can end on an earlier page.
+static ldomXPointer koblazeTextInCells( ldomDocument * doc, const LVRendPageInfo * page, int width )
+{
+	for ( int y = page->start; y < page->start + page->height; y += 12 ) {
+		for ( int x = 16; x < width; x += 32 ) {
+			ldomXPointer ptr = doc->createXPointer(lvPoint(x, y), PT_DIR_EXACT);
+			if ( ptr.isNull() || !ptr.getNode()->isEffectiveText() )
+				continue;
+			lvPoint pt = ptr.toPoint();
+			if ( pt.y >= page->start && pt.y < page->start + page->height )
+				return ptr;
+		}
+	}
+	return ldomXPointer();
+}
+
 /// returns bookmark
 ldomXPointer LVDocView::getBookmark( bool precise ) {
 	LVLock lock(getMutex());
@@ -5668,7 +5685,11 @@ ldomXPointer LVDocView::getBookmark( bool precise ) {
 					}
 				}
 				if (!found) {
-					if (!fallback_ptr.isNull()) {
+					ldomXPointer cell = koblazeTextInCells(m_doc, page, std::max(m_dx, m_dy));
+					if (!cell.isNull()) {
+						ptr = cell;
+					}
+					else if (!fallback_ptr.isNull()) {
 						ptr = fallback_ptr;
 					}
 					else {
@@ -5754,7 +5775,11 @@ ldomXPointer LVDocView::getPageBookmark(int page_num, bool precise, bool interna
 		}
 	}
 	if (!found) {
-		if (!fallback_ptr.isNull()) {
+		ldomXPointer cell = koblazeTextInCells(m_doc, page, std::max(m_dx, m_dy));
+		if (!cell.isNull()) {
+			ptr = cell;
+		}
+		else if (!fallback_ptr.isNull()) {
 			ptr = fallback_ptr;
 		}
 		else {

@@ -1719,33 +1719,117 @@ public:
         cuts.swap(aligned);
     }
 
-    static void addTallRowBreaks(LVRendPageContext & context, CCRTableRow * row,
-                                 int page_height, int top, int & start, int & flags) {
-        LineBands bands;
-        LineBand first = {};
-        bool can_align = true;
+    // Blaze: a box with another writing mode cannot be divided. Move the ones inside
+    // the cell down to the next spot between the lines of the other cells.
+    static void alignOrthogonalBoxes(ldomNode * cell, ldomNode * node, int y, const LineBands & others, int & spare) {
+        if ( node->getRendMethod() != erm_block || isOrthogonalBox(node) )
+            return;
+        const int room = spare;
+        for ( int i=0; i<node->getChildCount(); ++i ) {
+            auto child = node->getChildElementNode(i);
+            if ( !child || child->getRendMethod() == erm_invisible )
+                continue;
+            RenderRectAccessor rect(child);
+            rect.setY(rect.getY() + room - spare); // follow the boxes before it
+            const int top = y + rect.getY();
+            if ( isOrthogonalBox(child) ) {
+                int gap = top;
+                for ( const auto & band : others )
+                    if ( band.start < gap && band.box_end > gap )
+                        gap = band.box_end;
+                if ( gap - top <= spare ) {
+                    rect.setY(rect.getY() + gap - top);
+                    spare -= gap - top;
+                }
+            }
+            rect.push();
+            alignOrthogonalBoxes(cell, child, y + rect.getY(), others, spare);
+        }
+        if ( node != cell ) {
+            RenderRectAccessor rect(node);
+            rect.setHeight(rect.getHeight() + room - spare);
+        }
+    }
+
+    static bool holdsOrthogonalBox(ldomNode * node) {
+        if ( node->getRendMethod() != erm_block || isOrthogonalBox(node) )
+            return false;
+        for ( int i=0; i<node->getChildCount(); ++i ) {
+            auto child = node->getChildElementNode(i);
+            if ( child && (isOrthogonalBox(child) || holdsOrthogonalBox(child)) )
+                return true;
+        }
+        return false;
+    }
+
+    static bool alignOrthogonalBoxes(CCRTableRow * row) {
+        bool moved = false;
         for ( int i=0; i<row->cells.length(); ++i ) {
             auto cell = row->cells[i];
-            if ( cell->rowspan != 1 ) return;
-            if ( !cell->elem || cell->valign != 1 ) // only top-aligned cells
-                can_align = false;
-            if ( !cell->elem ) continue;
-            if ( isOrthogonalBox(cell->elem) ) {
-                // Its lines run along the row. At the top of the row they stay on one page.
-                cell->valign = 1;
-                bands.push_back({0, cell->height, cell->height, cell->baseline});
-                can_align = false;
-                continue;
-            }
-            int shift = cellContentShift(cell, cell->height, row->height);
-            size_t begin = bands.size();
-            collectCellBands(cell->elem, shift, cell->baseline, bands, can_align);
-            if ( cell->height == row->height && bands.size() > begin )
-                first = bands[begin];
+            if ( !cell->elem || !holdsOrthogonalBox(cell->elem) ) continue;
+            LineBands others;
+            bool unused = true;
+            for ( int j=0; j<row->cells.length(); ++j )
+                if ( j != i && row->cells[j]->elem )
+                    collectCellBands(row->cells[j]->elem, 0, 0, others, unused);
+            std::sort(others.begin(), others.end());
+            int spare = row->height - cell->height;
+            const int before = spare;
+            alignOrthogonalBoxes(cell->elem, cell->elem, 0, others, spare);
+            moved = moved || spare != before;
         }
+        return moved;
+    }
+
+    static void addTallRowBreaks(LVRendPageContext & context, CCRTableRow * row,
+                                 int page_height, int top, int & start, int & flags) {
+        for ( int i=0; i<row->cells.length(); ++i )
+            if ( row->cells[i]->rowspan != 1 ) return;
+        LineBand first = {};
+        bool can_align = true;
+        auto collect = [&](LineBands & bands) {
+            for ( int i=0; i<row->cells.length(); ++i ) {
+                auto cell = row->cells[i];
+                if ( !cell->elem ) {
+                    can_align = false;
+                    continue;
+                }
+                if ( isOrthogonalBox(cell->elem) ) {
+                    // Its lines run along the row. At the top of the row they stay on one page.
+                    cell->valign = 1;
+                    bands.push_back({0, cell->height, cell->height, cell->baseline});
+                    can_align = false;
+                    continue;
+                }
+                int shift = cellContentShift(cell, cell->height, row->height);
+                size_t begin = bands.size();
+                collectCellBands(cell->elem, shift, cell->baseline, bands, can_align);
+                if ( cell->height == row->height && bands.size() > begin )
+                    first = bands[begin];
+            }
+        };
+        LineBands bands;
         std::vector<int> cuts;
-        if ( !collectRowBreaks(bands, row->height, page_height, cuts) && can_align && first.box_end > first.start )
-            tryAlignTextCells(row, bands, first, page_height, cuts);
+        collect(bands);
+        if ( !collectRowBreaks(bands, row->height, page_height, cuts) ) {
+            // Lines of centered cells seldom line up. Start all cells at the top of the row.
+            for ( int i=0; i<row->cells.length(); ++i )
+                row->cells[i]->valign = 1;
+            bands.clear();
+            cuts.clear();
+            can_align = true;
+            collect(bands);
+            if ( !collectRowBreaks(bands, row->height, page_height, cuts) ) {
+                if ( can_align && first.box_end > first.start )
+                    tryAlignTextCells(row, bands, first, page_height, cuts);
+                else if ( alignOrthogonalBoxes(row) ) {
+                    bands.clear();
+                    cuts.clear();
+                    collect(bands);
+                    collectRowBreaks(bands, row->height, page_height, cuts);
+                }
+            }
+        }
         for ( int cut : cuts ) {
             if ( top + cut <= start ) continue;
             context.AddLine(start, top + cut, (flags & ~(7 << RN_SPLIT_AFTER)) | RN_LINE_FIXED_SPACING);

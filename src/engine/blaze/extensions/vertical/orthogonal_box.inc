@@ -262,6 +262,24 @@ static bool layoutOrthogonalBox( ldomNode * node, int inline_room, int available
     return true;
 }
 
+// Lay out a block that crosses the writing mode inside a table cell. It ends one line before
+// the page does, so that it can move to a page break between the lines of the other cells.
+// Returns false outside a cell, and when it takes more than `inline_room`. While measuring,
+// the other cells of the row need part of that room.
+static bool layoutOrthogonalBlockInCell( ldomNode * node, int inline_room, int available, bool measuring,
+                                         int direction, lUInt32 flags, LVRendPageContext & context )
+{
+    ldomNode * cell = node->getParentNode();
+    while ( cell && cell->isElement() && cell->getStyle()->display != css_d_table_cell )
+        cell = cell->getParentNode();
+    if ( !cell || !cell->isElement() )
+        return false;
+    const int em = node->getFont()->getSize();
+    if ( measuring )
+        inline_room -= 4 * em * ((int)cell->getParentNode()->getChildCount() - 1);
+    return layoutOrthogonalBox( node, inline_room, available - 2 * em, true, direction, flags, context );
+}
+
 // Notes and sections outside the reading order need the main flow's own handling.
 static bool isOutsideReadingOrder( ldomNode * node )
 {
@@ -315,10 +333,12 @@ static bool renderOrthogonalBox( FlowState * flow, ldomNode * enode, int x, int 
     if ( flow->isMainFlow() && isTooLongFor(enode, block_room, inline_room) )
         return false;
     std::unique_ptr<LVRendPageContext> context;
-    bool fits = false;
+    context.reset( new LVRendPageContext(NULL, flow->getPageHeight(), 0, false) );
+    bool fits = !flow->isMainFlow() && layoutOrthogonalBlockInCell(enode, inline_room - inline_start - inline_end,
+                                                                   block_room, false, flow->getDirection(), flags, *context);
     // A box that is too large at the author's size can still fit at its natural size.
     const css_length_t & size = in_vertical ? style->width : style->height;
-    for ( bool styled = size.type != css_val_unspecified && !isNestedTooDeep(enode); ; styled = false ) {
+    for ( bool styled = size.type != css_val_unspecified && !isNestedTooDeep(enode); !fits; styled = false ) {
         context.reset( new LVRendPageContext(NULL, flow->getPageHeight(), 0, false) );
         fits = layoutOrthogonalBox(enode, inline_room - inline_start - inline_end, block_room, styled,
                                    flow->getDirection(), flags, *context);
@@ -422,8 +442,9 @@ static int measureOrthogonalBox( ldomNode * node, bool ignore_margin, int direct
         return -1;
     CSSLogical outer(in_vertical ? css_wm_vertical_rl : css_wm_horizontal_tb);
     const int block_room = roomBetweenMargins(node, in_vertical ? doc->getPageWidth() : doc->getPageHeight(), outer, 0);
-    layoutOrthogonalBox( node, in_vertical ? doc->getPageHeight() : doc->getPageWidth(), block_room, true,
-                         direction, flags, context );
+    const int most = in_vertical ? doc->getPageHeight() : doc->getPageWidth();
+    if ( !layoutOrthogonalBlockInCell(node, most, block_room, true, direction, flags, context) )
+        layoutOrthogonalBox( node, most, block_room, true, direction, flags, context );
     RenderRectAccessor fmt( node );
     int size = fmt.getHeight();
     if ( !ignore_margin ) {

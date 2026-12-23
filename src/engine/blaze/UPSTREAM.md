@@ -946,9 +946,9 @@ Upstream tables collect single-column cell breaks only when the outer context re
 
 Blaze looks for breaks that clear every cell in a horizontal row taller than the page. It accounts for vertical alignment and sorts the line boxes by start and then end. The small struct avoids a swap of integer pairs that the Kobo Qt 5 SDK cannot compile. A break can use the leading below the text once it clears the font bounds of every word. The top of the line stays with its text so bookmarks find the right page. Images and inline boxes keep their full line height.
 
-If a stretch still exceeds a page, Blaze tries aligning top-aligned text cells with the tallest cell. A shorter cell can start at the same baseline or one line lower. The shift must fit in the spare height of the cell and cannot exceed one em. Blaze uses the adjustment only if every stretch then fits. Otherwise the original alignment and available breaks remain. Rows crossed by a rowspan and rows with footnote links keep the existing pagination.
+If a stretch still exceeds a page, Blaze starts every cell at the top of the row, because the lines of centered cells seldom line up. Centered is the default for table cells. If that is not enough, it tries aligning the text cells with the tallest cell. A shorter cell can start at the same baseline or one line lower. The shift must fit in the spare height of the cell and cannot exceed one em. Blaze uses the adjustment only if every stretch then fits. Otherwise the cells stay at the top of the row, with the available breaks. A box with another writing mode inside a cell moves down to the next spot between the lines of the other cells, so that it stays on one page. This works while the box fits in its column, leaves one line of the page free, and its cell has spare height. Rows crossed by a rowspan and rows with footnote links keep the existing pagination.
 
-Reproduced in Blaze with differently sized headings and with a one-pixel offset between columns. The [page layout test](../../../tests/unit/engine/page_layout.cpp) also covers a half-line offset.
+Reproduced in Blaze with differently sized headings and with a one-pixel offset between columns. The [page layout test](../../../tests/unit/engine/page_layout.cpp) also covers a half-line offset. Centered cells are covered by the [mixed writing pages](../../../tests/fixtures/mixed-writing/cases).
 
 **Code:** `addTallRowBreaks` in [lvrend.cpp](crengine/src/lvrend.cpp) and `lvtextLineFontBounds` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
 
@@ -965,6 +965,28 @@ Reproduced with synthetic pages in horizontal and vertical text. The [mixed writ
 **Code:** `ldomXPointer::getBoxRect` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
 **Upstream:** present upstream.
+
+### A page of a tall table row has no position of its own
+
+**Summary:** the position of a page is the first text along its left edge. In a table row or flex box taller than a page, that is the first cell, which can end on an earlier page. Every later page of the row then gets a position on that earlier page.
+
+A saved reading position in such a row reopened up to five pages back. When the normal scan finds nothing on the page, Blaze looks for text over the whole width of the page. Other pages do not take this path.
+
+Reproduced with the license box of a Wikisource book and a [synthetic page](../../../tests/fixtures/mixed-writing/cases/horizontal-chapter-tall-row-short-cells.xhtml).
+
+**Code:** `koblazeTextInCells` in [lvdocview.cpp](crengine/src/lvdocview.cpp).
+
+**Upstream:** present upstream.
+
+### The last line of a page in a tall table row cannot be tapped
+
+**Summary:** a page break in the leading below the text leaves the bottom of the line box on the next page. `docToWindowPoint()` rejects that corner, so the line had no word, highlight or selection handle.
+
+Kobalt ends such a line box at the end of the page. Reproduced with [synthetic pages](../../../tests/fixtures/mixed-writing/cases/horizontal-chapter-tall-row-vertical-block.xhtml).
+
+**Code:** `lineBottomOnPage` in [reader_text.cpp](adapter/reader_text.cpp).
+
+**Upstream:** not upstream. The breaks in the leading are a Blaze change.
 
 ### An inherited odd-pixel text-indent becomes hanging
 

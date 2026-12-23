@@ -22198,6 +22198,12 @@ ldomNode * ldomNode::elementFromPoint( lvPoint pt, int direction, bool strict_bo
                 }
                 return NULL; // Nothing found in the overflow
             }
+            // Blaze: a spine item without height has no row. A float with a negative
+            // margin can leave the empty spine items before a chapter below the top
+            // of its first page. The row belongs to the spine items after them.
+            if ( getNodeId() == el_DocFragment && fmt.getHeight() <= 0 && fmt.getBottomOverflow() <= 0 ) {
+                return NULL;
+            }
             // There is one special case to skip: floats that may have been
             // positioned after their normal y (because of clear:, or because
             // of not enough width). Their following non-float siblings (after

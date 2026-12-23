@@ -5600,6 +5600,20 @@ ldomXPointer LVDocView::getCurrentPageMiddleParagraph() {
 	return ldomXPointer(p);
 }
 
+// Blaze: the body of the spine item that holds the pointer, or NULL outside the spine items.
+static ldomNode * koblazeSpineItemBody( const ldomXPointer & ptr )
+{
+	ldomNode * node = ptr.isNull() ? NULL : ptr.getNode();
+	while ( node && node->getNodeId() != el_DocFragment )
+		node = node->getParentNode();
+	for ( int i = node ? node->getChildCount() - 1 : -1; i >= 0; i-- ) {
+		ldomNode * child = node->getChildNode(i);
+		if ( child->isElement() && child->getNodeId() == el_body )
+			return child;
+	}
+	return NULL;
+}
+
 /// returns bookmark
 ldomXPointer LVDocView::getBookmark( bool precise ) {
 	LVLock lock(getMutex());
@@ -5615,9 +5629,12 @@ ldomXPointer LVDocView::getBookmark( bool precise ) {
 				LVRendPageInfo * page = m_pages[_page];
 				bool found = false;
 				ldomXPointer fallback_ptr;
+				ldomXPointer content; // Blaze: the first content that the scan found
 				if (precise) {
 					for (int y = page->start; y < page->start + page->height; y++) {
 						ptr = m_doc->createXPointer(lvPoint(0, y), PT_DIR_SCAN_FORWARD_LOGICAL_FIRST);
+						if (content.isNull())
+							content = ptr;
 						lvPoint pt = ptr.toPoint();
 						if (pt.y >= page->start) {
 							if (!fallback_ptr)
@@ -5638,6 +5655,10 @@ ldomXPointer LVDocView::getBookmark( bool precise ) {
 					// might find a better one looking backward (eg: when an
 					// element contains some floats that overflows its height).
 					ptr = m_doc->createXPointer(lvPoint(0, page->start), PT_DIR_SCAN_BACKWARD_LOGICAL_FIRST);
+					// Blaze: above the box of a spine item the scan gives the root or the spine item before it.
+					ldomNode * body = koblazeSpineItemBody(content);
+					if (body && body != koblazeSpineItemBody(ptr))
+						ptr = ldomXPointer(body, 0);
 					lvPoint pt = ptr.toPoint();
 					if (pt.y >= page->start && pt.y < page->start + page->height ) {
 						found = true;
@@ -5698,9 +5719,12 @@ ldomXPointer LVDocView::getPageBookmark(int page_num, bool precise, bool interna
 	bool found = false;
 	ldomXPointer ptr;
 	ldomXPointer fallback_ptr;
+	ldomXPointer content; // Blaze: the first content that the scan found
 	if (precise) {
 		for (int y = page->start; y < page->start + page->height; y++) {
 			ptr = m_doc->createXPointer(lvPoint(0, y), PT_DIR_SCAN_FORWARD_LOGICAL_FIRST);
+			if (content.isNull())
+				content = ptr;
 			lvPoint pt = ptr.toPoint();
 			if (pt.y >= page->start) {
 				if (!fallback_ptr)
@@ -5717,6 +5741,10 @@ ldomXPointer LVDocView::getPageBookmark(int page_num, bool precise, bool interna
 	}
 	if (!found) {
 		ptr = m_doc->createXPointer(lvPoint(0, page->start), PT_DIR_SCAN_BACKWARD_LOGICAL_FIRST);
+		// Blaze: above the box of a spine item the scan gives the root or the spine item before it.
+		ldomNode * body = koblazeSpineItemBody(content);
+		if (body && body != koblazeSpineItemBody(ptr))
+			ptr = ldomXPointer(body, 0);
 		lvPoint pt = ptr.toPoint();
 		if (pt.y >= page->start && pt.y < page->start + page->height ) {
 			found = true;

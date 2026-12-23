@@ -1011,7 +1011,7 @@ public:
         height = fmt.getHeight();
         int margin_width = width;
         if ( css_wm_is_vertical(m_pbuffer->writing_mode) ) {
-            int inline_extent = getVerticalImageInlineExtent(this, node, width);
+            int inline_extent = getVerticalBoxInlineExtent(this, node, width);
             if ( inline_extent > width )
                 width = inline_extent;
         }
@@ -2933,7 +2933,7 @@ public:
                             advance = width;
                         }
                         if ( css_wm_is_vertical(m_pbuffer->writing_mode) && !is_ruby_inline_pre ) {
-                            int inline_extent = getVerticalImageInlineExtent(this, node, advance);
+                            int inline_extent = getVerticalBoxInlineExtent(this, node, advance);
                             if ( inline_extent > advance )
                                 advance = inline_extent;
                         }

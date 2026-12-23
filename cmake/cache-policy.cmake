@@ -57,7 +57,7 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # and vertical text with images, tables, floats or initial-letter.
 # Version 47: repaginate blocks with a page note or a page break that cross the writing mode around them, tall table rows
 # with such blocks, and slices of chapters without a writing mode.
-# Version 48: repaginate vertical text with inline blocks.
+# Version 48: repaginate vertical text with inline blocks or floats.
 set(rendering_version 48)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")

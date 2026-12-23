@@ -7971,6 +7971,9 @@ public:
             int inline_extent = getVerticalImageInlineExtent(node, width);
             if ( inline_extent > width )
                 width = inline_extent;
+            // Blaze: text in a float can also use the whole length of the columns.
+            if ( RENDER_RECT_HAS_FLAG(fmt, VERTICAL_USED_INLINE_SIZE_SET) )
+                width = std::max( width, fmt.getVerticalUsedInlineSize() );
         }
         int x = fmt.getX();   // a floatBox has no margin and no padding, but x carries the container's padding left
         int y = fmt.getY();   // (but y must be =0, as padding_top has already been accounted in c_y
@@ -10230,7 +10233,8 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                 fmt.setHeight( h );
                 fmt.setTopOverflow( top_overflow );
                 fmt.setBottomOverflow( bottom_overflow );
-                if ( flow->isVertical() && auto_width ) {
+                // Blaze: also for a style width, which is not the length of the columns.
+                if ( flow->isVertical() ) {
                     int used_inline_size = vertical_children_inline_end + padding_right;
                     if ( used_inline_size > fmt.getWidth() ) {
                         RENDER_RECT_SET_FLAG(fmt, VERTICAL_USED_INLINE_SIZE_SET);
@@ -10409,7 +10413,7 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                 int final_h = enode->renderFinalBlock( txform, &fmt, inner_width,
                                                        &float_footprint, flow->getWritingMode() );
                 int vertical_used_inline_size = 0;
-                if ( flow->isVertical() && auto_width ) {
+                if ( flow->isVertical() ) {
                     int used_end = 0;
                     int text_line_count = 0;
                     bool debug_vert_bg = blaze::shouldDebugForkVerticalBoxNode(enode);
@@ -10436,6 +10440,9 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                     if ( used_end > 0 ) {
                         vertical_used_inline_size = used_end + padding_left + padding_right;
                     }
+                    // Blaze: the columns can be longer than a style width, but do not shorten it.
+                    if ( !auto_width && vertical_used_inline_size < width )
+                        vertical_used_inline_size = 0;
                     if ( debug_vert_bg ) {
                         fprintf(stderr,
                             "KO_DEBUG_VERT_BG format path=%s block_width=%d inner_width=%d "

@@ -140,6 +140,16 @@ int getVerticalImageInlineExtent(
     return extent;
 }
 
+int getVerticalBoxInlineExtent(
+    LVFormatter * fmt, ldomNode * box, int fallback)
+{
+    int extent = getVerticalImageInlineExtent(fmt, box, fallback);
+    RenderRectAccessor rect( box );
+    if ( RENDER_RECT_HAS_FLAG(rect, VERTICAL_USED_INLINE_SIZE_SET) )
+        extent = std::max( extent, rect.getVerticalUsedInlineSize() );
+    return extent;
+}
+
 static bool isTcyDigitRun(
     const src_text_fragment_t * srcline,
     const formatted_word_t * word, int digit_limit)
@@ -1088,7 +1098,7 @@ static void applyVerticalJustification( formatted_line_t * frmline,
 
 bool widensColumn( ldomNode * box )
 {
-    return box && !isRubyInlineBox(box) && !getInitialLetterInlineBoxPseudoElem(box);
+    return box && !isRubyInlineBox(box);
 }
 
 static void syncVerticalInlineBoxPositionsAfterJustify( LVFormatter* fmt,
@@ -3233,7 +3243,8 @@ void applyVerticalWordDraw(
         // TCY and rotated Latin branches. Ruby-only inflation is different:
         // its annotation deliberately occupies one side of the base column.
         if ( line_has_image && (int)frmline->height > em )
-            x0_out += ((int)frmline->height - em) / 2;
+            x0_out += ((int)frmline->height - em) / 2
+                    + getVerticalScriptShift(srcline, frmline->height, em);
         else if ( (int)frmline->height <= strut && em < strut )
             x0_out += (strut - em) / 2 + getVerticalScriptShift(srcline, strut, em);
 

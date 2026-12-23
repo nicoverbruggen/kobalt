@@ -86,6 +86,10 @@ VertRubyInlineBoxMetrics computeVertRubyInlineBoxMetrics(
 // small call sites in lvtextfm.cpp.
 int getVerticalImageInlineExtent(
     LVFormatter * fmt, ldomNode * node, int fallback);
+// The length of a float or inline block in vertical text. Its images and
+// columns can be longer than its style width.
+int getVerticalBoxInlineExtent(
+    LVFormatter * fmt, ldomNode * box, int fallback);
 bool prepareVerticalRubyLineAlignment(
     LVFormatter * fmt, formatted_line_t * frmline, int & width_inout);
 void applyVerticalRubyCenterAlignment(
@@ -254,7 +258,6 @@ static inline bool isRubyInlineBox(ldomNode * node) {
 
 // Whether a column has to make room for the thickness of this inline box, its o.height.
 // Per JLReq, ruby text overhangs into the gap between the columns instead.
-// An initial letter has its own room.
 bool widensColumn(ldomNode * box);
 
 // True if a ruby element ID belongs to the annotation side (rt, rp, rtc).

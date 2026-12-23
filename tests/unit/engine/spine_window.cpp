@@ -10,13 +10,16 @@
 using namespace kobalt;
 
 namespace {
-void open(EngineDocument &model, const test::BookFiles &files)
+void open(EngineDocument &model, const test::BookFiles &files, bool reduceChapterSpacing = true)
 {
     const auto sizes = kobalt::test::resourceSizes(files);
     auto source = kobalt::test::memoryResources(files);
     QString error;
     require(model.openResources(source, sizes, { 600, 800 },
-                                { { "font_pixels", 28 }, { "line_spacing_version", 1 } }, &error),
+                                { { "font_pixels", 28 },
+                                  { "line_spacing_version", 1 },
+                                  { "reduce_chapter_spacing", reduceChapterSpacing } },
+                                &error),
             qPrintable(error));
 }
 
@@ -44,9 +47,11 @@ Pages pages(const EngineDocument &model)
 
 // The omitted spine items before a chapter are empty boxes. A float that opens
 // the chapter with a negative margin places them below the top of its first
-// page. The page must still start in the chapter, or the next change of the
-// page size opens the first spine item of the book.
-void checkChapterStart(const QByteArray &opening, bool ownPage = true)
+// page. So does the margin of a heading when chapter spacing is not reduced.
+// The page must still start in the chapter, or the next change of the page
+// size opens the first spine item of the book.
+void checkChapterStart(const QByteArray &opening, bool ownPage = true,
+                       bool reduceChapterSpacing = true)
 {
     const QByteArray text = "<p>"
             + QByteArray("A reader keeps the chapter ready and turns the page. ").repeated(12)
@@ -64,7 +69,8 @@ void checkChapterStart(const QByteArray &opening, bool ownPage = true)
             spine += "<itemref idref=\"" + name + "\"/>";
         }
         EngineDocument model(test::readerFonts());
-        open(model, test::publisherPackage("en", "Chapter start", files, spine));
+        open(model, test::publisherPackage("en", "Chapter start", files, spine),
+             reduceChapterSpacing);
         QString error;
         require(model.showSpineItems(3, 3, &error) && model.go(model.pages() - 1),
                 qPrintable(error));
@@ -278,6 +284,10 @@ int main(int argc, char **argv)
     // The image fills the page and starts above it, so the position is above the page too.
     checkChapterStart("<div style=\"margin-top:-2em\"><img src=\"float.svg\" alt=\"\"/></div>",
                       false);
+    // A plain heading with a large margin, in a book read with its own chapter spacing.
+    checkChapterStart("<section><header style=\"margin:2em 0 3em\"><h1 style=\"margin:2em 0\">9</h1>"
+                      "</header></section>",
+                      true, false);
     std::printf("PASS: a window of spine items has the pages of the whole book\n");
     return 0;
 }

@@ -269,6 +269,7 @@ enum CacheFileBlockType {
 #if BUILD_LITE!=1
 #include "../include/lvrend.h"
 #include "../../extensions/vertical/lvlogical.h"
+#include "../../extensions/vertical/orthogonal_box.h"
 #include "../include/chmfmt.h"
 #endif
 #include "../include/crtest.h"
@@ -10868,6 +10869,14 @@ static ldomNode * findFirstLineCloneForNode(ldomNode * node)
     return current != node ? current : NULL;
 }
 
+// Blaze: a row of the page crosses all lines of a box with another writing mode. A
+// scan takes the first or the last line of the box, in reading order.
+static bool scansToBoxStart( int direction )
+{
+    return direction == PT_DIR_SCAN_FORWARD || direction == PT_DIR_SCAN_FORWARD_LOGICAL_FIRST
+        || direction == PT_DIR_SCAN_BACKWARD_LOGICAL_FIRST;
+}
+
 /// create xpointer from doc point
 // (This should always returns a xpointer to the source node: when around a ::first-line,
 // whether we are on the first line and actually on a cloneNode or a second line and on
@@ -10897,10 +10906,12 @@ ldomXPointer ldomDocument::createXPointer( lvPoint pt, int direction, bool stric
         // ->elementFromPoint() on that first child, while still getting
         // pt relative to fromNode itself:
         startNode = fromNode->getChildNode(0);
-        lvRect rc;
-        fromNode->getAbsRect( rc, true );
-        pt.x -= rc.left;
-        pt.y -= rc.top;
+        pt = fromNode->pointFromAbs( pt );
+        RenderRectAccessor from_fmt( fromNode );
+        if ( RENDER_RECT_HAS_FLAG(from_fmt, INNER_FIELDS_SET) ) {
+            pt.x -= from_fmt.getInnerX();
+            pt.y -= from_fmt.getInnerY();
+        }
     }
     else {
         startNode = getRootNode();
@@ -10912,7 +10923,18 @@ ldomXPointer ldomDocument::createXPointer( lvPoint pt, int direction, bool stric
     if ( (!finalNode || finalNode->getRendMethod() != erm_final) && !fromNode
             && direction == PT_DIR_EXACT && strictBounds && pt.x < getPageHeight() ) {
         ldomNode * candidate = startNode->elementFromPoint( pt, PT_DIR_SCAN_FORWARD );
-        if ( candidate && candidate->getRendMethod() == erm_final
+        lvRect unused;
+        ldomNode * candidateBox = NULL;
+        if ( candidate && candidate->getRendMethod() == erm_final )
+            candidate->getBoxRect( unused, false, candidateBox );
+        if ( candidateBox ) {
+            // The row is inside a box with another writing mode: look for the exact spot in it.
+            ldomNode * outer = candidateBox->getParentNode();
+            ldomNode * inside = candidateBox->elementFromPoint( outer ? outer->pointFromAbs(pt) : pt, PT_DIR_EXACT );
+            if ( inside )
+                finalNode = inside;
+        }
+        else if ( candidate && candidate->getRendMethod() == erm_final
                 && css_wm_is_vertical(resolveSelectionWritingMode(candidate)) ) {
             lvRect box;
             candidate->getAbsRect( box );
@@ -10954,7 +10976,17 @@ ldomXPointer ldomDocument::createXPointer( lvPoint pt, int direction, bool stric
     lvRect rc;
     // When in enhanced rendering mode, we can get the FormattedText coordinates
     // and its width (inner_width) directly
-    finalNode->getAbsRect( rc, true ); // inner=true
+    ldomNode * crossingBox = NULL;
+    finalNode->getBoxRect( rc, true, crossingBox ); // inner=true
+    if ( crossingBox ) {
+        // Blaze: work in the axes of the box
+        pt = crossingBox->pointFromAbs( pt );
+        if ( direction != PT_DIR_EXACT ) {
+            RenderRectAccessor box_fmt( crossingBox );
+            pt = lvPoint( rc.left, scansToBoxStart(direction) ? 0 : box_fmt.getHeight() );
+        }
+    }
+    const lvPoint box_pt = pt;
     pt.x -= rc.left;
     pt.y -= rc.top;
     int inner_width;
@@ -11028,9 +11060,10 @@ ldomXPointer ldomDocument::createXPointer( lvPoint pt, int direction, bool stric
             }
             lvRect boxRect;
             if ( !getInitialLetterInlineBoxInkRect(node, boxRect) ) {
-                node->getAbsRect( boxRect );
+                ldomNode * outerBox = NULL;
+                node->getBoxRect( boxRect, false, outerBox );
             }
-            if ( boxRect.isPointInside(orig_pt) ) {
+            if ( boxRect.isPointInside(box_pt) ) {
                 ldomXPointer inside_ptr = createXPointer( orig_pt, direction, strictBounds, node );
                 if ( !inside_ptr.isNull() ) {
                     return inside_ptr;
@@ -11354,6 +11387,18 @@ lvPoint ldomXPointer::toPoint(bool extended) const
 // with a range between 2 XPointers).
 bool ldomXPointer::getRect(lvRect & rect, bool extended, bool adjusted, int * ctxFlags) const
 {
+    ldomNode * box = NULL;
+    if ( !getBoxRect(rect, extended, adjusted, ctxFlags, box) )
+        return false;
+    if ( box )
+        box->rectToAbs( rect );
+    return true;
+}
+
+// Blaze: like getRect(), in the axes of the closest box with a crossing writing mode.
+bool ldomXPointer::getBoxRect(lvRect & rect, bool extended, bool adjusted, int * ctxFlags, ldomNode *& box) const
+{
+    box = NULL;
     //CRLog::trace("ldomXPointer::getRect()");
     // Initialize ctxFlags if provided
     if ( ctxFlags )
@@ -11432,7 +11477,7 @@ bool ldomXPointer::getRect(lvRect & rect, bool extended, bool adjusted, int * ct
 
     if ( finalNode!=NULL ) {
         lvRect rc;
-        finalNode->getAbsRect( rc, extended ); // inner=true if extended=true
+        finalNode->getBoxRect( rc, extended, box ); // inner=true if extended=true
         if (rc.height() == 0 && rc.width() > 0) {
             rect = rc;
             rect.bottom++;
@@ -11553,7 +11598,7 @@ bool ldomXPointer::getRect(lvRect & rect, bool extended, bool adjusted, int * ct
                     if ( pseudoElem ) {
                         // Call us again on that pseudoElem with the same offset as provided
                         ldomXPointer xpFirstLetter(pseudoElem, offset);
-                        return xpFirstLetter.getRect(rect, extended, adjusted, ctxFlags);
+                        return xpFirstLetter.getBoxRect(rect, extended, adjusted, ctxFlags, box);
                         // This needs the trick in the next branch to be able to process the original text
                     }
                     // otherwise fallback to work on that node
@@ -14927,6 +14972,17 @@ bool ldomXRange::getRectEx( lvRect & rect, bool & isSingleLine )
 void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
 {
     bool go_on = true;
+    // Blaze: compare characters in the axes of their own lines, and convert the
+    // segments once a final node is done.
+    ldomNode * rectBox = NULL;
+    ldomNode * segmentBox = NULL;
+    int converted = rects.length();
+    const auto convertSegments = [&]() {
+        if ( segmentBox )
+            for ( int i = converted; i < rects.length(); i++ )
+                segmentBox->rectToAbs( rects[i] );
+        converted = rects.length();
+    };
     ldomNode *prevFinalNode = NULL; // to add rect when we cross final nodes
     lvRect lineStartRect = lvRect();
     lvRect nodeStartRect = lvRect();
@@ -15017,6 +15073,12 @@ void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
                 lineIsBidi = false;
             }
             prevFinalNode = curFinalNode;
+            convertSegments();
+            segmentBox = NULL;
+            if ( curFinalNode ) {
+                lvRect unused;
+                curFinalNode->getBoxRect( unused, false, segmentBox );
+            }
         }
 
         int startOffset = curPos.getOffset();
@@ -15067,7 +15129,7 @@ void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
             // getRectEx() seems to fail on a single no-break-space, but we
             // are not supposed to see a no-br space at start of line.
             // Anyway, try next chars if first one(s) fails
-            while (startOffset <= textLen-2 && !curPos.getRectEx(nodeStartRect, true, &nodeStartRectCtx)) {
+            while (startOffset <= textLen-2 && !curPos.getBoxRect(nodeStartRect, true, true, &nodeStartRectCtx, rectBox)) {
                 // printf("#### curPos.getRectEx(nodeStartRect:%d) failed\n", startOffset);
                 startOffset++;
                 curPos.setOffset(startOffset);
@@ -15075,7 +15137,7 @@ void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
                 nodeStartRectCtx = RECT_CTX_NONE;
             }
             // last try with the last char (startOffset = textLen-1):
-            if (nodeStartRect.isEmpty() && !curPos.getRectEx(nodeStartRect, true, &nodeStartRectCtx)) {
+            if (nodeStartRect.isEmpty() && !curPos.getBoxRect(nodeStartRect, true, true, &nodeStartRectCtx, rectBox)) {
                 // printf("#### curPos.getRectEx(nodeStartRect) failed\n");
                 // getRectEx() returns false when a node is invisible, so we just
                 // go processing next text node on failure (it may fail for other
@@ -15113,7 +15175,7 @@ void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
                         continue;
                     lvRect prevCharRect;
                     int prevCharRectCtx;
-                    if ( prevPos.getRectEx(prevCharRect, true, &prevCharRectCtx) ) {
+                    if ( prevPos.getBoxRect(prevCharRect, true, true, &prevCharRectCtx, rectBox) ) {
                         bool prevIsRtl = (prevCharRectCtx & RECT_CTX_IS_RTL) != 0;
                         if ( prevIsRtl == startIsRtl && prevCharRect.top == nodeStartRect.top
                                 && prevCharRect.bottom == nodeStartRect.bottom ) {
@@ -15203,7 +15265,7 @@ void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
             lvRect curCharRect;
             int curCharRectCtx;
             curPos.setOffset(rangeEnd.getOffset() - 1); // Range end is not part of the range
-            if (!curPos.getRectEx(curCharRect, true, &curCharRectCtx)) {
+            if (!curPos.getBoxRect(curCharRect, true, true, &curCharRectCtx, rectBox)) {
                 // printf("#### curPos.getRectEx(textLen=%d) failed\n", textLen);
                 go_on = includeImages ? curPos.nextTextOrImage() : curPos.nextText(); // skip this text node
                 nodeStartRect = lvRect(); // reset
@@ -15226,7 +15288,7 @@ void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
             curPos.setOffset(nodeText[textLen-1] == ' ' && !is_whitespace_pre ? textLen-2 : textLen-1);
             lvRect curCharRect;
             int curCharRectCtx;
-            if (!curPos.getRectEx(curCharRect, true, &curCharRectCtx)) {
+            if (!curPos.getBoxRect(curCharRect, true, true, &curCharRectCtx, rectBox)) {
                 // printf("#### curPos.getRectEx(textLen=%d) failed\n", textLen);
                 go_on = includeImages ? curPos.nextTextOrImage() : curPos.nextText(); // skip this text node
                 nodeStartRect = lvRect(); // reset
@@ -15261,7 +15323,7 @@ void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
             }
             lvRect curCharRect;
             int curCharRectCtx;
-            if (!curPos.getRectEx(curCharRect, true, &curCharRectCtx)) {
+            if (!curPos.getBoxRect(curCharRect, true, true, &curCharRectCtx, rectBox)) {
                 // printf("#### curPos.getRectEx(char=%d) failed\n", i);
                 // Can happen with non-break-space and may be others,
                 // just try with next char
@@ -15389,7 +15451,7 @@ void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
                 }
                 lvRect nextCharRect;
                 int nextCharRectCtx;
-                if (nextPos.getRectEx(nextCharRect, true, &nextCharRectCtx)) {
+                if (nextPos.getBoxRect(nextCharRect, true, true, &nextCharRectCtx, rectBox)) {
                     bool nextIsRtl = (nextCharRectCtx & RECT_CTX_IS_RTL) != 0;
                     if ( nextIsRtl == lineStartRectIsRTL && nextCharRect.top <= lineStartRect.top ) {
                         // On a same paragraph and on a same line, and what comes after is
@@ -15409,6 +15471,7 @@ void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
     if (! lineStartRect.isEmpty()) {
         rects.add( lineStartRect );
     }
+    convertSegments();
 }
 
 /// sets range to nearest word bounds, returns true if success
@@ -21742,42 +21805,103 @@ void ldomNode::setText8( lString8 utf8 )
 }
 
 #if BUILD_LITE!=1
+static void shiftRect( lvRect & rect, int dx, int dy )
+{
+    rect.left += dx;
+    rect.right += dx;
+    rect.top += dy;
+    rect.bottom += dy;
+}
+
+// Moves a rectangle from the coordinates inside `node` to those of its parent.
+static void rectToParent( ldomNode * node, RenderRectAccessor & fmt, lvRect & rect )
+{
+    if ( blaze::OrthogonalBox::is(fmt) )
+        rect = blaze::OrthogonalBox(node, fmt).toParent(rect);
+    else
+        shiftRect( rect, fmt.getX(), fmt.getY() );
+}
+
+// The rectangle of `node` inside itself.
+static lvRect ownRect( RenderRectAccessor & fmt, bool inner )
+{
+    lvRect rect( 0, 0, fmt.getWidth(), fmt.getHeight() );
+    if ( inner && RENDER_RECT_HAS_FLAG(fmt, INNER_FIELDS_SET) ) {
+        // This flag is set only when in enhanced rendering mode, and
+        // only on erm_final nodes.
+        rect.right = fmt.getInnerWidth(); // replace by inner width
+        shiftRect( rect, fmt.getInnerX(), fmt.getInnerY() ); // add padding left and top
+    }
+    return rect;
+}
+
+// getAbsRect() is mostly used on erm_final nodes. So, if we meet another erm_final
+// node in our parent, we are probably an embedded floatBox or inlineBox. These are
+// positioned according to the inner LFormattedText, so we need to account for its
+// padding shifts.
+static void addInnerShift( RenderRectAccessor & fmt, lvRect & rect )
+{
+    if ( RENDER_RECT_HAS_FLAG(fmt, INNER_FIELDS_SET) )
+        shiftRect( rect, fmt.getInnerX(), fmt.getInnerY() );
+}
+
 /// returns node absolute rectangle
 void ldomNode::getAbsRect( lvRect & rect, bool inner )
 {
     ASSERT_NODE_NOT_NULL;
-    ldomNode * node = this;
-    RenderRectAccessor fmt( node );
-    rect.left = fmt.getX();
-    rect.top = fmt.getY();
-    rect.right = fmt.getWidth();
-    rect.bottom = fmt.getHeight();
-    if ( inner && RENDER_RECT_HAS_FLAG(fmt, INNER_FIELDS_SET) ) {
-        // This flag is set only when in enhanced rendering mode, and
-        // only on erm_final nodes.
-        rect.left += fmt.getInnerX();     // add padding left
-        rect.top += fmt.getInnerY();      // add padding top
-        rect.right = fmt.getInnerWidth(); // replace by inner width
-    }
-    node = node->getParentNode();
-    for (; node; node = node->getParentNode())
-    {
+    RenderRectAccessor fmt( this );
+    rect = ownRect( fmt, inner );
+    rectToAbs( rect );
+}
+
+void ldomNode::rectToAbs( lvRect & rect )
+{
+    RenderRectAccessor fmt( this );
+    rectToParent( this, fmt, rect );
+    for ( ldomNode * node = getParentNode(); node; node = node->getParentNode() ) {
         RenderRectAccessor fmt( node );
-        rect.left += fmt.getX();
-        rect.top += fmt.getY();
+        addInnerShift( fmt, rect );
+        rectToParent( node, fmt, rect );
+    }
+}
+
+void ldomNode::getBoxRect( lvRect & rect, bool inner, ldomNode *& box )
+{
+    ASSERT_NODE_NOT_NULL;
+    box = NULL;
+    RenderRectAccessor fmt( this );
+    rect = ownRect( fmt, inner );
+    if ( blaze::OrthogonalBox::is(fmt) ) {
+        box = this;
+        return;
+    }
+    rectToParent( this, fmt, rect );
+    for ( ldomNode * node = getParentNode(); node; node = node->getParentNode() ) {
+        RenderRectAccessor fmt( node );
+        addInnerShift( fmt, rect );
+        if ( blaze::OrthogonalBox::is(fmt) ) {
+            box = node;
+            return;
+        }
+        rectToParent( node, fmt, rect );
+    }
+}
+
+lvPoint ldomNode::pointFromAbs( lvPoint pt )
+{
+    ldomNode * parent = getParentNode();
+    if ( parent ) {
+        pt = parent->pointFromAbs( pt );
+        RenderRectAccessor fmt( parent );
         if ( RENDER_RECT_HAS_FLAG(fmt, INNER_FIELDS_SET) ) {
-            // getAbsRect() is mostly used on erm_final nodes. So,
-            // if we meet another erm_final node in our parent, we are
-            // probably an embedded floatBox or inlineBox. Embedded
-            // floatBoxes or inlineBoxes are positioned according
-            // to the inner LFormattedText, so we need to account
-            // for these padding shifts.
-            rect.left += fmt.getInnerX();     // add padding left
-            rect.top += fmt.getInnerY();      // add padding top
+            pt.x -= fmt.getInnerX();
+            pt.y -= fmt.getInnerY();
         }
     }
-    rect.bottom += rect.top;
-    rect.right += rect.left;
+    RenderRectAccessor fmt( this );
+    if ( blaze::OrthogonalBox::is(fmt) )
+        return blaze::OrthogonalBox(this, fmt).fromParent(pt);
+    return lvPoint( pt.x - fmt.getX(), pt.y - fmt.getY() );
 }
 
 /// returns render data structure
@@ -22131,6 +22255,33 @@ ldomNode * ldomNode::elementFromPoint( lvPoint pt, int direction, bool strict_bo
 
     RenderRectAccessor fmt( this );
 
+    if ( blaze::OrthogonalBox::is(fmt) ) {
+        // Blaze: check the area in the axes of the parent, then continue in those of the box.
+        const int extent = fmt.getWidth();
+        const bool below = pt.y >= fmt.getY() + extent;
+        const bool above = pt.y < fmt.getY();
+        if ( direction == PT_DIR_EXACT ? below || above || pt.x < fmt.getX() || pt.x >= fmt.getX() + fmt.getHeight()
+                : direction > PT_DIR_EXACT ? below || (strict_bounds_checking && above)
+                                           : above || (strict_bounds_checking && below) )
+            return NULL;
+        if ( rm == erm_final )
+            return this;
+        lvPoint inside = blaze::OrthogonalBox(this, fmt).fromParent(pt);
+        if ( direction != PT_DIR_EXACT )
+            inside = lvPoint( 0, scansToBoxStart(direction) ? 0 : fmt.getHeight() - 1 );
+        const bool forward = direction == PT_DIR_EXACT || scansToBoxStart(direction);
+        const bool reordered = RENDER_RECT_HAS_FLAG(fmt, CHILDREN_RENDERING_REORDERED);
+        const int count = getChildCount();
+        for ( int i=0; i<count; i++ ) {
+            ldomNode * p = getChildNode( forward ? i : count - 1 - i );
+            ldomNode * e = p->elementFromPoint( inside,
+                    direction == PT_DIR_EXACT ? direction : forward ? PT_DIR_SCAN_FORWARD : PT_DIR_SCAN_BACKWARD, reordered );
+            if ( e )
+                return e;
+        }
+        return this;
+    }
+
     if ( BLOCK_RENDERING_N(this, ENHANCED) ) {
         // In enhanced rendering mode, because of collapsing of vertical margins
         // and the fact that we did not update style margins to their computed
@@ -22158,9 +22309,9 @@ ldomNode * ldomNode::elementFromPoint( lvPoint pt, int direction, bool strict_bo
                 lvPoint pt0;
                 ldomNode * parentNode = getParentNode();
                 if ( parentNode ) {
-                    lvRect rc;
-                    parentNode->getAbsRect( rc );
-                    pt0 = lvPoint(rc.left+pt.x, rc.top+pt.y );
+                    lvRect rc( pt.x, pt.y, pt.x + 1, pt.y + 1 );
+                    parentNode->rectToAbs( rc );
+                    pt0 = lvPoint( rc.left, rc.top );
                 }
                 else {
                     // No parent node: we are the root node (and the origin of absolute coordinates)
@@ -22272,7 +22423,11 @@ ldomNode * ldomNode::elementFromPoint( lvPoint pt, int direction, bool strict_bo
         // (We shouldn't check for pt.x when we are given PT_DIR_SCAN_*.
         // In full text search, we might not find any and get locked
         // on some page.)
-        if ( pt.x >= fmt.getX() + fmt.getWidth() ) {
+        // Blaze: vertical columns can be longer than the stored width. The walk also
+        // visits blocks after the row, and those only match inside their width.
+        const int inline_size = pt.y >= fmt.getY() && RENDER_RECT_HAS_FLAG(fmt, VERTICAL_USED_INLINE_SIZE_SET)
+                ? std::max(fmt.getWidth(), fmt.getVerticalUsedInlineSize()) : fmt.getWidth();
+        if ( pt.x >= fmt.getX() + inline_size ) {
             return NULL;
         }
         if ( pt.x < fmt.getX() ) {
@@ -24011,13 +24166,15 @@ int ldomNode::renderFinalBlock(  LFormattedTextRef & frmtext, RenderRectAccessor
         css_writing_mode_t wm = (css_writing_mode_t)effective_writing_mode;
         if (css_wm_is_vertical(wm)) {
             CSSLogical L(wm);
+            // Blaze: inside a vertical box or a table cell, `width` is already the length of a column.
+            bool in_box = blaze::OrthogonalBox::is(*fmt) || blaze::isTableCell(this);
             int bvo = fmt->getX();
             int bie = 0;
             bvo += measureBorder(this, L.brdIS());   // inline-start border (border-top)
             bvo += lengthToPx(this, getStyle()->padding[L.padIS()], fmt->getWidth());  // padding-top
             bie += measureBorder(this, L.brdIE());   // inline-end border (border-bottom)
             bie += lengthToPx(this, getStyle()->padding[L.padIE()], fmt->getWidth());  // padding-bottom
-            for (ldomNode* cur = getParentNode(); cur != NULL && cur->isElement(); cur = cur->getParentNode()) {
+            for (ldomNode* cur = getParentNode(); !in_box && cur != NULL && cur->isElement(); cur = cur->getParentNode()) {
                 // Stop accumulating bvo when we hit the ruby inline box.
                 // Its getX() encodes the Y position of the ruby group in the outer
                 // column; including it would reduce page_h for ruby table cells,
@@ -24048,12 +24205,15 @@ int ldomNode::renderFinalBlock(  LFormattedTextRef & frmtext, RenderRectAccessor
                 if (cur_writing_mode == css_wm_inherit)
                     cur_writing_mode = (css_writing_mode_t)effective_writing_mode;
                 CSSLogical curL(cur_writing_mode);
+                in_box = blaze::OrthogonalBox::is(cur_fmt) || blaze::isTableCell(cur);
                 bvo += cur_fmt.getX();
                 bie += measureBorder(cur, curL.brdIE());
                 bie += lengthToPx(cur, cur_style->padding[curL.padIE()], cur_fmt.getWidth());
             }
             int inline_insets = bvo + bie;
-            if (inline_insets > 0 && inline_insets < page_h)
+            if (in_box)
+                page_h = width;
+            else if (inline_insets > 0 && inline_insets < page_h)
                 page_h -= inline_insets;
         }
     }

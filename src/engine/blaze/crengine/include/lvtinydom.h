@@ -1334,6 +1334,13 @@ public:
     int renderFinalBlock( LFormattedTextRef & frmtext, RenderRectAccessor * fmt, int width,
                               BlockFloatFootprint * float_footprint=NULL,
                               int context_writing_mode=css_wm_inherit );
+    /// Blaze: like getAbsRect(), in the axes of the closest box with a crossing
+    /// writing mode. `box` is set to that box, or NULL when there is none.
+    void getBoxRect( lvRect & rect, bool inner, ldomNode *& box );
+    /// Blaze: converts a rectangle inside this node to absolute coordinates
+    void rectToAbs( lvRect & rect );
+    /// Blaze: converts an absolute point to coordinates inside this node
+    lvPoint pointFromAbs( lvPoint pt );
     /// formats final block again after change, returns true if size of block is changed
     bool refreshFinalBlock();
 #endif
@@ -1867,6 +1874,8 @@ public:
 //#if BUILD_LITE!=1
     /// returns caret rectangle for pointer inside formatted document
     bool getRect(lvRect & rect, bool extended=false, bool adjusted=false, int * ctxFlags=NULL) const;
+    /// Blaze: like getRect(), in the axes of the closest box with a crossing writing mode
+    bool getBoxRect(lvRect & rect, bool extended, bool adjusted, int * ctxFlags, ldomNode *& box) const;
     /// returns glyph rectangle for pointer inside formatted document considering paddings and borders
     /// (with adjusted=true, adjust for left and right side bearing of the glyph, for cleaner highlighting)
     /// (with ctxFlags, returns some context info about the char Bidi and edges)

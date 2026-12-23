@@ -79,8 +79,8 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 - On firmware 6, Nickel prepares pages of its books in the background for its own reader. Kobalt stops this work while installed, even when Open books in Kobalt is off.
 
 - Kobalt supports horizontal Chinese, Japanese and Korean text, and vertical Chinese and Japanese text declared with `writing-mode: vertical-rl`.
-  - The `-epub-` and `-webkit-` forms are also supported. A book can alternate vertical and horizontal chapters. Blocks that change writing direction within a chapter start on separate pages.
-  - Mixed directions within a paragraph are accepted, but may render sideways, overlap or extend beyond the page. `vertical-lr`, sideways modes and legacy vertical declarations remain unsupported by the renderer; Kobalt opens these books and warns on affected displayed pages.
+  - The `-epub-` and `-webkit-` forms are also supported. A book can alternate vertical and horizontal chapters. A block, table, table cell, float or inline block can also change direction within a page. A block that is larger than the page starts on a page of its own.
+  - An inline element that changes direction without `display: inline-block` is accepted, but may render sideways, overlap or extend beyond the page. `vertical-lr`, sideways modes and legacy vertical declarations remain unsupported by the renderer; Kobalt opens these books and warns on affected displayed pages.
   - Language alone never selects vertical writing. A font with vertical glyphs, such as the bundled Noto Serif CJK, gives the best result. Kobalt turns the brackets of other fonts and places their punctuation by the position in the glyph.
   - Symbols such as `℃` and `★` stand upright. `text-emphasis-style`, `text-combine-upright` and `text-orientation` are supported, with their `-epub-` and `-webkit-` forms.
   - A full vertical page has the same space on both sides. A page that ends early starts at the right margin.

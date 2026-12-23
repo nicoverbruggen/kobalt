@@ -745,7 +745,8 @@ bool getInitialLetterInlineBoxHorizontalInkOverflow(ldomNode * inline_box,
         return false;
     }
     lvRect box_rect;
-    inline_box->getAbsRect(box_rect);
+    ldomNode * box = NULL;
+    inline_box->getBoxRect(box_rect, false, box);
     left_overflow = box_rect.left - ink_rect.left;
     if ( left_overflow < 0 ) {
         left_overflow = 0;
@@ -782,14 +783,15 @@ bool getInitialLetterInlineBoxExclusion(ldomNode * inline_box, int & abs_x, int 
         return false;
     }
     lvRect box_rect;
-    inline_box->getAbsRect(box_rect);
+    ldomNode * outer_box = NULL; // Blaze: stay in the axes of a box with another writing mode
+    inline_box->getBoxRect(box_rect, false, outer_box);
     int exclusion_x = box_rect.left;
     int exclusion_right = box_rect.right;
     RenderRectAccessor parent_fmt(owner);
     int direction = RENDER_RECT_GET_DIRECTION(parent_fmt);
     if ( direction == REND_DIRECTION_UNSET ) {
         lvRect parent_rect;
-        owner->getAbsRect(parent_rect, true);
+        owner->getBoxRect(parent_rect, true, outer_box);
         is_right = box_rect.left + box_rect.right > parent_rect.left + parent_rect.right;
     }
     else {
@@ -887,7 +889,8 @@ bool getInitialLetterInlineBoxInkRect(ldomNode * inline_box, lvRect & rect)
         return false;
     }
     lvRect box_rect;
-    inline_box->getAbsRect(box_rect);
+    ldomNode * outer_box = NULL; // Blaze: stay in the axes of a box with another writing mode
+    inline_box->getBoxRect(box_rect, false, outer_box);
     // Keep at least the inline-box footprint reserved by layout, but extend it
     // when actual ink hangs outside it.
     rect.left = box_rect.left;

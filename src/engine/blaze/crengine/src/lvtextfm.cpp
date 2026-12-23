@@ -35,6 +35,7 @@
 #include "../include/textlang.h"
 #include "../include/renderutil.h"
 #include "../../extensions/vertical/lvtextfm_fork.h"
+#include "../../extensions/vertical/orthogonal_box.h"
 #endif
 
 #if USE_HARFBUZZ==1
@@ -2972,8 +2973,12 @@ public:
                         // Ensure they are constrained to this paragraph width and page height
                         // Note: resizeImage() may do some additional scaling depending on image_scaling_options,
                         // use mode=0 scale=1 for these if this is not desirable.
+                        // Blaze: vertical lines can be longer than the page is wide.
+                        int max_img_width = m_pbuffer->width;
+                        if ( css_wm_is_vertical(m_pbuffer->writing_mode) )
+                            max_img_width = std::min(max_img_width, blaze::verticalImageRoom(node));
                         if (!STYLE_HAS_CR_HINT(node->getStyle(), NO_CAP_IMAGE_SIZE))
-                            resizeImage(width, height, m_pbuffer->width, m_max_img_height, m_length>1);
+                            resizeImage(width, height, max_img_width, m_max_img_height, m_length>1);
                         if ( (m_srcs[start]->flags & LTEXT_STRUT_CONFINED) && m_allow_strut_confining ) {
                             // Text with "-cr-hint: strut-confined" might just be vertically shifted,
                             // but won't change widths. But images who will change height must also
@@ -7203,7 +7208,9 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
             bool vertical_line_has_image = false;
             if ( is_vertical ) {
                 for ( int wi = 0; wi < frmline->word_count; wi++ ) {
-                    if ( frmline->words[wi].flags & LTEXT_WORD_IS_IMAGE ) {
+                    const formatted_word_t & wide = frmline->words[wi];
+                    if ( (wide.flags & LTEXT_WORD_IS_IMAGE) || ((wide.flags & LTEXT_WORD_IS_INLINE_BOX)
+                            && blaze::isOrthogonalInline((ldomNode *)m_pbuffer->srctext[wide.src_text_index].object)) ) {
                         vertical_line_has_image = true;
                         break;
                     }
@@ -7680,6 +7687,10 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                                     image_in_ruby_base = true;
                                     break;
                                 }
+                                // Blaze: a float that began on the page before stays there. Pulled
+                                // onto this page, it would cover the text.
+                                if ( ancestor->getNodeId() == el_floatBox )
+                                    column_clip_right = 0;
                             }
                             int image_y = y;
                             int ruby_base_offset_removed = 0;
@@ -8286,11 +8297,19 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
         int top_overflow = node_fmt.getTopOverflow();
         int bottom_overflow = node_fmt.getBottomOverflow();
 
-        if (y + flt->y - top_overflow < clip.bottom && y + flt->y + (int)flt->height + bottom_overflow > clip.top) {
+        // Blaze: vertical text swapped x and y above. DrawDocument() expects them
+        // unswapped, and its y axis runs from the right edge of the page to the left.
+        const int inline_pos = is_vertical ? y : x;
+        const int block_pos = is_vertical ? x : y;
+        const int anchor = draw_extra_info && draw_extra_info->vert_column_clip_right
+                ? draw_extra_info->vert_column_clip_right : clip.right;
+        const int block_start = is_vertical ? anchor - clip.right : clip.top;
+        const int block_end = is_vertical ? anchor - clip.left : clip.bottom;
+        if (block_pos + flt->y - top_overflow < block_end && block_pos + flt->y + (int)flt->height + bottom_overflow > block_start) {
             // DrawDocument() parameters (y0 + doc_y must be equal to our y,
             // doc_y just shift the viewport, so anything outside is not drawn).
-            int x0 = x + flt->x;
-            int y0 = y + flt->y;
+            int x0 = inline_pos + flt->x;
+            int y0 = block_pos + flt->y;
             int doc_x = 0 - flt->x;
             int doc_y = 0 - flt->y;
             int dx = m_pbuffer->width;

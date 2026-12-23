@@ -53,7 +53,9 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # vertical and horizontal chapters, text with Bopomofo tones or Hangul letters, and horizontal text with variation selectors.
 # Repaginate vertical text with the default margins of paragraphs, headings, quotes or lists. Balance full vertical pages.
 # Version 45: repaginate text with emoji.
-set(rendering_version 45)
+# Version 46: repaginate blocks, tables, table cells, floats and inline blocks that cross the writing mode around them,
+# and vertical text with images, tables, floats or initial-letter.
+set(rendering_version 46)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

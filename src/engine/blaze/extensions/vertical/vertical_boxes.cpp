@@ -6,6 +6,7 @@
 #include "lvrend.h"
 #include "drawutil.h"
 #include "lvlogical.h"
+#include "orthogonal_box.h"
 
 namespace blaze {
 
@@ -176,6 +177,26 @@ static bool forkFormattedWordContainsImage(LFormattedTextRef txform, const forma
     return src && forkNodeContainsEffectiveImage((ldomNode*)src->object);
 }
 
+int verticalImageRoom(ldomNode *image)
+{
+    const int page = image->getDocument()->getPageWidth();
+    int sides = 0;
+    bool in_cell = false;
+    for ( ldomNode * node = image->getParentNode(); node && node->isElement(); node = node->getParentNode() ) {
+        css_style_ref_t style = node->getStyle();
+        if ( style.isNull() || node->getRendMethod() == erm_inline )
+            continue;
+        in_cell = in_cell || isTableCell(node);
+        const bool table = node->getRendMethod() == erm_table;
+        sides += measureBorder(node, 3) + measureBorder(node, 1)
+                + lengthToPx(node, style->padding[0], page) + lengthToPx(node, style->padding[1], page)
+                + (style->display == css_d_table_cell ? 0
+                   : lengthToPx(node, style->margin[0], page) + lengthToPx(node, style->margin[1], page))
+                + (table ? 2 * lengthToPx(node, style->border_spacing[0], 0) : 0);
+    }
+    return in_cell ? std::max(page / 2, page - sides) : page;
+}
+
 bool shouldStartForkVerticalImageLineOnFreshPage(bool is_vertical, LFormattedTextRef txform,
                                                         const formatted_line_t *line)
 {
@@ -216,7 +237,7 @@ static int getVerticalInlineEndPadding(ldomNode *enode, RenderRectAccessor fmt, 
 // and borders span that inline extent.  Using fmt.width here made a centered
 // heading use the page height while its enclosing rectangle stopped at the
 // page width.
-static int getVerticalPaintedInlineSize(ldomNode *enode, RenderRectAccessor fmt,
+static int getVerticalPaintedInlineSize(LVDrawBuf &drawbuf, ldomNode *enode, RenderRectAccessor fmt,
                                         int doc_x)
 {
     if ( RENDER_RECT_HAS_FLAG(fmt, VERTICAL_USED_INLINE_SIZE_SET) ) {
@@ -225,9 +246,16 @@ static int getVerticalPaintedInlineSize(ldomNode *enode, RenderRectAccessor fmt,
             return used_inline_size;
     }
     css_style_ref_t style = enode->getStyle();
-    if ( style->height.type == css_val_unspecified
+    // The layout of a table, float or inline block gives it and its content their own length.
+    bool has_length = false;
+    for ( ldomNode * node = enode; node && node->isElement() && !has_length; node = node->getParentNode() )
+        has_length = node->getRendMethod() == erm_table || isTableCell(node)
+                || node->getNodeId() == el_floatBox || node->getNodeId() == el_inlineBox;
+    if ( !has_length && style->height.type == css_val_unspecified
             && style->height.value == css_generic_auto ) {
-        int page_height = enode->getDocument()->getPageHeight();
+        draw_extra_info_t *info = (draw_extra_info_t *)drawbuf.GetDrawExtraInfo();
+        int page_height = info && info->box_inline_size ? info->box_inline_size
+                                                        : enode->getDocument()->getPageHeight();
         int remaining_inline_size = page_height - doc_x;
         if ( remaining_inline_size > 0 )
             return remaining_inline_size;
@@ -298,7 +326,7 @@ void DrawBorderVertical(ldomNode *enode, LVDrawBuf & drawbuf,
     int bwidth = lengthToPx(enode, style->border_width[2], wpct); if (bwidth==0) bwidth = DEFAULT_BORDER_WIDTH;
     int lwidth = lengthToPx(enode, style->border_width[3], wpct); if (lwidth==0) lwidth = DEFAULT_BORDER_WIDTH;
 
-    const int screen_height = getVerticalPaintedInlineSize(enode, fmt, doc_x);
+    const int screen_height = getVerticalPaintedInlineSize(drawbuf, enode, fmt, doc_x);
     const lvRect box = verticalBoxRect(drawbuf, x0, y0, doc_x, doc_y, fmt.getHeight(), screen_height);
 
     if ( shouldDebugForkVerticalBoxNode(enode) ) {
@@ -325,7 +353,7 @@ void DrawBorderVertical(ldomNode *enode, LVDrawBuf & drawbuf,
 void DrawBackgroundColorVertical(LVDrawBuf & drawbuf, ldomNode *enode,
                                int x0, int y0, int doc_x, int doc_y, RenderRectAccessor fmt, lUInt32 bg_color, int debug_padding)
 {
-    int screen_height = getVerticalPaintedInlineSize(enode, fmt, doc_x); // doc-X extent -> screen height
+    int screen_height = getVerticalPaintedInlineSize(drawbuf, enode, fmt, doc_x); // doc-X extent -> screen height
     if ( shouldDebugForkVerticalBoxNode(enode) ) {
         fprintf(stderr,
             "KO_DEBUG_VERT_BG draw path=%s class=%s fmt_width=%d draw_width=%d fmt_height=%d "
@@ -344,7 +372,7 @@ void DrawBackgroundColorVertical(LVDrawBuf & drawbuf, ldomNode *enode,
 lvRect verticalBackgroundImageRect(ldomNode *enode, LVDrawBuf &drawbuf, int x0, int y0,
                                    int doc_x, int doc_y, int block_size)
 {
-    const int inline_size = getVerticalPaintedInlineSize(enode, RenderRectAccessor(enode), doc_x);
+    const int inline_size = getVerticalPaintedInlineSize(drawbuf, enode, RenderRectAccessor(enode), doc_x);
     return verticalBoxRect(drawbuf, x0, y0, doc_x, doc_y, block_size, inline_size);
 }
 

@@ -1808,16 +1808,28 @@ AnnotationGeometry EngineDocument::annotationGeometry(const QString &start, cons
             return edge;
         lvRect box;
         int context = RECT_CTX_NONE;
-        if (!pointer.getRectEx(box, false, &context) || box.height() <= 0) {
+        // Inside a box with another writing mode, find the edge along its own lines.
+        ldomNode *crossing = nullptr;
+        if (!pointer.getBoxRect(box, true, false, &context, crossing) || box.height() <= 0) {
             return edge;
         }
         const bool rtl = (context & RECT_CTX_IS_RTL) != 0;
         const bool right = ending != rtl;
         const int x = right ? box.right : box.left;
-        lvPoint first(x, box.top), last(x, box.bottom), middle(x, box.top + box.height() / 2);
-        lvPoint inside(x + (right ? -1 : 1), middle.y);
-        if (!engine_->docToWindowPoint(first) || !engine_->docToWindowPoint(last, true)
-            || !engine_->docToWindowPoint(middle) || !engine_->docToWindowPoint(inside)) {
+        const auto place = [&](int x, int y) {
+            lvRect point(x, y, x, y);
+            if (crossing)
+                crossing->rectToAbs(point);
+            return point.topLeft();
+        };
+        const int center = box.top + box.height() / 2;
+        lvPoint first = place(x, box.top), last = place(x, box.bottom), middle = place(x, center);
+        lvPoint inside = place(x + (right ? -1 : 1), center);
+        // Any side of a crossing box can be at the end of the page.
+        const bool atEnd = crossing != nullptr;
+        if (!engine_->docToWindowPoint(first, atEnd) || !engine_->docToWindowPoint(last, true)
+            || !engine_->docToWindowPoint(middle, atEnd)
+            || !engine_->docToWindowPoint(inside, atEnd)) {
             return edge;
         }
         const auto onScreen = [&](const lvPoint &point) {

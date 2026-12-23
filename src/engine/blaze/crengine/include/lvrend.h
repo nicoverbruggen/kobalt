@@ -34,7 +34,7 @@
 // Flags for RenderRectAccessor
 #define RENDER_RECT_FLAG_DIRECTION_SET                      0x0001
 #define RENDER_RECT_FLAG_DIRECTION_INVERTED                 0x0002
-#define RENDER_RECT_FLAG_DIRECTION_VERTICAL                 0x0004 // not used (only horizontal currently supported)
+#define RENDER_RECT_FLAG_ORTHOGONAL_BOX                     0x0004 // Blaze: width, height and content use the other writing mode's axes
 #define RENDER_RECT_FLAG_INNER_FIELDS_SET                   0x0008
 #define RENDER_RECT_FLAG_BOX_IS_RENDERED                    0x0010 // for floatBox and inlineBox (when width/height set)
 #define RENDER_RECT_FLAG_NO_CLEAR_OWN_FLOATS                0x0020
@@ -54,7 +54,7 @@
 #define RENDER_RECT_HAS_FLAG(r, f)     ( (bool)(r.getFlags() & RENDER_RECT_FLAG_##f) )
 #define RENDER_RECT_PTR_HAS_FLAG(r, f) ( (bool)(r->getFlags() & RENDER_RECT_FLAG_##f) )
 
-#define RENDER_RECT_FLAG_DIRECTION_MASK                     0x0007
+#define RENDER_RECT_FLAG_DIRECTION_MASK                     0x0003
 #define RENDER_RECT_SET_DIRECTION(r, d)   ( r.setFlags( r.getFlags() | d ) )
 #define RENDER_RECT_GET_DIRECTION(r)      ( r.getFlags() & RENDER_RECT_FLAG_DIRECTION_MASK )
 #define RENDER_RECT_PTR_GET_DIRECTION(r)  ( r->getFlags() & RENDER_RECT_FLAG_DIRECTION_MASK )
@@ -161,6 +161,8 @@ typedef struct {
     // styles all keep the specified value `inherit` need this to avoid being
     // reformatted as horizontal after vertical layout.
     int writing_mode;
+    // Column length inside a vertical box on a horizontal page, or 0.
+    int box_inline_size;
     const LVRendPageInfo * justification_page;
     int justification_height;
     int justification_mode;

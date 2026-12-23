@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QFile>
 #include <QJsonObject>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTransform>
 #include <QtEndian>
@@ -758,38 +759,6 @@ static void checkVerticalMargins()
         { prose, false, false, { { "paragraph_spacing", 0 } } },
     };
 
-    // A quote with another direction than its page has the margins of its own direction.
-    const auto quote = [&](bool vertical, const QByteArray &mode) {
-        test::EpubPackage package("Quote", "ja");
-        package.version = "3.0";
-        package.spine = { "v.xhtml" };
-        const auto data = test::epub(
-                { { "v.xhtml",
-                    "<html xmlns='http://www.w3.org/1999/xhtml' lang='ja'><head><style>body{writing-mode:"
-                            + QByteArray(vertical ? "vertical-rl" : "horizontal-tb")
-                            + "}.q{writing-mode:" + mode + "}</style></head><body><blockquote "
-                            + (vertical ? "style='writing-mode:" + mode + "'" : "class='q'")
-                            + ">日</blockquote></body></html>" } },
-                package);
-        EngineDocument reader(fonts);
-        QString error;
-        require(reader.openResources(test::memoryResources(data), test::resourceSizes(data),
-                                     QSize(900, 900), { { "font_face", "Noto Serif CJK JP" } },
-                                     &error),
-                qPrintable(error));
-        const auto hit = reader.searchPage(QString::fromUtf8("日"), 0).hits.value(0);
-        const auto rects = reader.rangeRects(hit.start, hit.end);
-        require(rects.size() == 1, "Cannot find the quote");
-        return QRectF(rects.first()).center();
-    };
-    for (const auto *mode : { "vertical-rl", "horizontal-tb" }) {
-        const auto difference = quote(true, mode) - quote(false, mode);
-        require(difference.manhattanLength() <= 4,
-                qPrintable(QStringLiteral("The margins of a %1 quote depend on its page: %2,%3")
-                                   .arg(QLatin1String(mode))
-                                   .arg(difference.x())
-                                   .arg(difference.y())));
-    }
     const double line = offset("<div>日</div><div>月</div>", false, {}).x();
     const double proseLine = offset(prose, false, { { "paragraph_spacing", 0 } }).x();
     for (const auto &example : cases) {
@@ -870,6 +839,402 @@ static void checkPageBalance()
     require(moved, "No page of the balance test had space to split");
 }
 
+// A block, table, cell or float with another direction than its page is one box on that page.
+static void checkMixedBoxes()
+{
+    const auto fonts = test::readerFonts();
+    const auto render = [&](const QByteArray &body, const QByteArray &css, const auto &inspect,
+                            const QString &spacing = "off") {
+        test::EpubPackage package("Mixed boxes", "ja");
+        package.version = "3.0";
+        package.spine = { "m.xhtml" };
+        const auto data = test::epub(
+                { { "m.xhtml",
+                    "<html xmlns='http://www.w3.org/1999/xhtml' lang='ja'><head><style>"
+                    "p{margin:0;text-indent:0}.v{writing-mode:vertical-rl}"
+                    ".h{writing-mode:horizontal-tb}"
+                            + css + "</style></head><body>" + body + "</body></html>" } },
+                package);
+        EngineDocument reader(fonts);
+        QString error;
+        require(reader.openResources(test::memoryResources(data), test::resourceSizes(data),
+                                     QSize(600, 800),
+                                     { { "font_face", "Noto Serif CJK JP" },
+                                       { "vertical_justification", spacing } },
+                                     &error),
+                qPrintable(error));
+        inspect(reader);
+    };
+
+    // Each character occurs once. @ is the direction that crosses the page.
+    // 一二 are neighbours in the box, 甲 comes before it and 乙 after it.
+    const struct
+    {
+        const char *name, *box, *css = "";
+    } cases[] = {
+        { "block", "<div class='@'><p>一二三</p><p>四五六</p></div>" },
+        { "paragraph", "<p class='@'>一二三</p>" },
+        { "bordered block", "<div class='@' style='border:2px solid;padding:1em'>一二三</div>" },
+        { "table", "<table class='@'><tr><td>一二</td><td>三四</td></tr></table>" },
+        { "collapsed table",
+          "<table class='@' style='border-collapse:collapse'><tr><td>一二</td><td>三四</td></tr>"
+          "</table>" },
+        { "cell", "<table><tr><td class='@'>一二三</td><td>四五</td></tr></table>" },
+        { "cell of a row", "<table><tr class='@'><td>一二三</td><td>四五</td></tr></table>" },
+        { "item in a cell",
+          "<table><tr><td><ul><li class='@'>一二三</li></ul></td><td>四五</td></tr></table>" },
+        { "caption",
+          "<table><caption class='@'>一二三</caption><tr><td>四五</td><td>六</td></tr></table>" },
+        { "italics", "<p class='@'><i>一二三</i></p>" },
+        { "float", "<p><span class='@' style='float:left'>一二三</span>四五六</p>",
+          "p{clear:both}" },
+        { "float in a box", "<div class='@'><p><span style='float:left'>三</span>一二</p></div>" },
+        { "inline block", "<p>四<span class='@' style='display:inline-block'>一二三</span>五</p>" },
+        { "nested box", "<div class='@'><p>一二三</p><div class='#'>四五</div><p>六</p></div>" },
+        { "three directions",
+          "<div class='@'><p>一二</p><div class='#'>三<span class='@' "
+          "style='display:inline-block'>四</span>五</div><p>六</p></div>" },
+        { "drop cap", "<div class='@'><p class='d'>三一二四五</p><p>六七</p></div>",
+          ".d::first-letter{float:left;font-size:2em}" },
+        { "initial letter", "<div class='@'><p class='d'>三一二四五</p><p>六七</p></div>",
+          ".d::first-letter{initial-letter:2}" },
+        { "ruby", "<p class='@'>一二<ruby>三<rt>さん</rt></ruby></p>" },
+    };
+
+    const QString all = QStringLiteral("甲一二三四五六七乙");
+    for (const bool vertical : { false, true }) {
+        for (const auto &example : cases) {
+            QByteArray box(example.box);
+            box.replace('@', vertical ? "h" : "v").replace('#', vertical ? "v" : "h");
+            const auto body = "<p>甲</p>" + box + "<p>乙</p>";
+            const auto css = "body{writing-mode:"
+                    + QByteArray(vertical ? "vertical-rl}" : "horizontal-tb}") + example.css;
+            const auto check = [&](bool condition, const char *message) {
+                require(condition,
+                        qPrintable(QStringLiteral("%1 in a %2 page: %3")
+                                           .arg(QLatin1String(example.name),
+                                                QLatin1String(vertical ? "vertical" : "horizontal"),
+                                                QLatin1String(message))));
+            };
+            QImage whole;
+            for (const int chapters : { 0, 1 }) {
+                setChapterModeOverride(chapters);
+                render(body, css, [&](EngineDocument &reader) {
+                    check(reader.pages() == 1, "the box did not share the page");
+                    const auto image = reader.image(0);
+                    if (chapters)
+                        check(image == whole, "a chapter layout looks different");
+                    whole = image;
+                    QMap<QChar, QRect> places;
+                    for (const auto character : all) {
+                        if (!body.contains(QString(character).toUtf8()))
+                            continue;
+                        const auto hits = reader.searchPage(QString(character), 0).hits;
+                        check(hits.size() == 1, "a character is missing");
+                        const auto rects = reader.rangeRects(hits.first().start, hits.first().end);
+                        check(rects.size() == 1, "a character has no place");
+                        const auto place = rects.first();
+                        check(image.rect().contains(place), "a character is outside the page");
+                        check(!ink(image.copy(place)).isEmpty(), "a character is not drawn there");
+                        // The ends of a selection are across its own line.
+                        const auto edges =
+                                reader.annotationGeometry(hits.first().start, hits.first().end);
+                        const bool outside = character == u'甲' || character == u'乙';
+                        const bool down = outside ? vertical : !vertical;
+                        if (outside || character == u'一' || character == u'二')
+                            check(edges.start.visible && edges.end.visible
+                                          && edges.start.outward
+                                                  == (down ? QPoint(0, -1) : QPoint(-1, 0))
+                                          && edges.end.outward
+                                                  == (down ? QPoint(0, 1) : QPoint(1, 0))
+                                          && (down ? edges.end.first.y() - edges.start.first.y()
+                                                   : edges.end.first.x() - edges.start.first.x())
+                                                  > 0,
+                                  "a selection has its ends on the wrong sides");
+                        const auto word = reader.wordAt(place.center());
+                        check(word.text.contains(character), "a tap finds another character");
+                        reader.goTo(hits.first().start);
+                        check(reader.page() == 0, "a position is on another page");
+                        for (const auto &other : places) {
+                            const auto shared = place.intersected(other);
+                            check(shared.width() <= place.width() / 4
+                                          || shared.height() <= place.height() / 4,
+                                  "characters overlap");
+                        }
+                        places[character] = place;
+                    }
+                    const auto step = places[u'二'].center() - places[u'一'].center();
+                    check(vertical ? step.x() > 2 * qAbs(step.y()) : step.y() > 2 * qAbs(step.x()),
+                          "the box lost its direction");
+                    const auto before = places[u'甲'], after = places[u'乙'],
+                               inside = places[u'一'];
+                    check(vertical ? before.left() >= inside.right() - 2
+                                          && inside.left() >= after.right() - 2
+                                   : before.bottom() <= inside.top() + 2
+                                          && inside.bottom() <= after.top() + 2,
+                          "the box is not between its neighbours");
+                });
+            }
+        }
+    }
+    setChapterModeOverride(-1);
+
+    // The border of a cell surrounds the row that it was stretched to.
+    render("<table><tr><td class='v'>一</td><td>二<br/>三<br/>四</td></tr></table>",
+           "table{border-spacing:0}td{border:4px solid;padding:0;vertical-align:top}",
+           [&](EngineDocument &reader) {
+               const auto image = reader.image(0);
+               const auto area = ink(image);
+               const auto dark = [&](int x) {
+                   return qGray(image.pixel(x, area.bottom() - 1)) < 60;
+               };
+               for (int x = area.left(); x <= area.right(); ++x)
+                   require(dark(x), "The border of a stretched cell is open");
+           });
+
+    // A vertical label beside a cell that is longer than a page stays on the first page.
+    // The page ends between the same two lines as beside a horizontal label.
+    int bottoms[2][2];
+    for (const bool vertical : { false, true })
+        render("<table><tr><td class='" + QByteArray(vertical ? "v" : "h")
+                       + "'>一二</td><td style='width:5em'>" + QByteArray("本").repeated(75)
+                       + "</td></tr></table>",
+               "", [&](EngineDocument &reader) {
+                   require(reader.pages() == 2
+                                   && reader.searchPage(QStringLiteral("一二"), 0).hits.size() == 1,
+                           "A tall row did not break between its lines");
+                   for (int page = 0; page < 2; ++page)
+                       bottoms[vertical][page] = ink(reader.image(page)).bottom();
+               });
+    require(bottoms[0][0] == bottoms[1][0] && bottoms[0][1] == bottoms[1][1],
+            "A vertical label moved the page break of its row");
+
+    // Vertical cells with several columns of text stay inside their own cell, also when the
+    // book asks for a table that is longer than the page.
+    for (const auto *size : { "auto", "400px" })
+        render("<table style='width:" + QByteArray(size) + "'><tr><td>"
+                       + QByteArray("本").repeated(40) + "</td><td>" + QByteArray("字").repeated(20)
+                       + "</td></tr></table>",
+               "body{writing-mode:vertical-rl}", [&](EngineDocument &reader) {
+                   int bottom = 0, top = 10000, last = 0, found = 0;
+                   for (const auto &hit : reader.searchPage(QStringLiteral("本"), 0).hits) {
+                       bottom = qMax(bottom,
+                                     reader.rangeRects(hit.start, hit.end).value(0).bottom());
+                       ++found;
+                   }
+                   for (const auto &hit : reader.searchPage(QStringLiteral("字"), 0).hits) {
+                       last = qMax(last, reader.rangeRects(hit.start, hit.end).value(0).bottom());
+                       top = qMin(top, reader.rangeRects(hit.start, hit.end).value(0).top());
+                       ++found;
+                   }
+                   require(found == 60 && bottom <= top && last < 800,
+                           "Vertical table cells overlap");
+               });
+
+    // The margins of a crossing quote are those of its own direction.
+    for (const bool vertical : { false, true }) {
+        const QByteArray mode = vertical ? "h" : "v";
+        const auto css =
+                "body{writing-mode:" + QByteArray(vertical ? "vertical-rl}" : "horizontal-tb}");
+        QImage pages[2];
+        const QByteArray bodies[] = {
+            "<p>甲</p><blockquote class='" + mode + "'>一二</blockquote><p>乙</p>",
+            "<p>甲</p><div class='" + mode + "' style='margin:"
+                    + (vertical ? "1em 40px" : "40px 1em") + "'>一二</div><p>乙</p>",
+        };
+        for (int i = 0; i < 2; ++i)
+            render(bodies[i], css, [&](EngineDocument &reader) { pages[i] = reader.image(0); });
+        require(pages[0] == pages[1], "The margins of a crossing quote depend on its page");
+    }
+
+    // A box that is longer than a page gets pages of its own and loses nothing.
+    for (const bool vertical : { false, true }) {
+        const QByteArray text = "<p>" + QByteArray("本").repeated(1500) + "</p>";
+        render("<p>甲</p><div class='" + QByteArray(vertical ? "h" : "v") + "'><p>一二</p>" + text
+                       + "<p>三</p></div><p>乙</p>",
+               vertical ? "body{writing-mode:vertical-rl}" : "", [&](EngineDocument &reader) {
+                   auto *pages = ReaderFootnoteProbe::view(reader).getPageList();
+                   require(pages->length() > 3
+                                   && css_wm_is_vertical((*pages)[0]->writing_mode) == vertical
+                                   && css_wm_is_vertical((*pages)[1]->writing_mode) != vertical,
+                           "A long block did not get pages in its own direction");
+                   int found = 0;
+                   for (int page = 0; page < reader.pages(); ++page)
+                       for (const auto *character : { "甲", "一", "三", "乙" })
+                           found += reader.searchPage(QString::fromUtf8(character), page)
+                                            .hits.size();
+                   require(found == 4, "A long block lost text");
+               });
+    }
+
+    // Text beside a float can be tapped down to the end of a vertical column, and the
+    // float is drawn at the place where a tap finds it.
+    render("<div><span style='float:left;font-size:2em'>三</span><p>"
+                   + QByteArray("本").repeated(26) + "一" + QByteArray("本").repeated(30)
+                   + "</p></div>",
+           "body{writing-mode:vertical-rl}", [&](EngineDocument &reader) {
+               for (const auto *character : { "三", "一" }) {
+                   const auto text = QString::fromUtf8(character);
+                   const auto hit = reader.searchPage(text, 0).hits.value(0);
+                   const auto place = reader.rangeRects(hit.start, hit.end).value(0);
+                   require(place.isValid() && reader.wordAt(place.center()).text.contains(text),
+                           "Text beside a vertical float cannot be tapped");
+                   require(!ink(reader.image(0).copy(place.adjusted(0, place.height() / 4, 0,
+                                                                    -place.height() / 4)))
+                                    .isEmpty(),
+                           "A vertical float is not drawn at its place");
+                   require(text != QStringLiteral("一") || place.bottom() > 600,
+                           "The text beside the float ended too early");
+               }
+           });
+
+    // A floated image in vertical text takes its width from the columns, not its height.
+    render("<div><img src='data:image/svg+xml,"
+           "%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2220%22 height=%22120%22%3E"
+           "%3Crect width=%2220%22 height=%22120%22/%3E%3C/svg%3E' style='float:left'/><p>"
+                   + QByteArray("本").repeated(60) + "</p></div>",
+           "body{writing-mode:vertical-rl}", [&](EngineDocument &reader) {
+               const auto hits = reader.searchPage(QStringLiteral("本"), 0).hits;
+               QSet<int> tops;
+               int shortColumns = 0;
+               for (const auto &hit : hits) {
+                   const auto place = reader.rangeRects(hit.start, hit.end).value(0);
+                   if (!tops.contains(place.x()) && place.y() > 100)
+                       ++shortColumns;
+                   tops.insert(place.x());
+               }
+               require(shortColumns > 0 && shortColumns <= 3,
+                       qPrintable(QStringLiteral("%1 columns are shortened by a narrow image")
+                                          .arg(shortColumns)));
+           });
+
+    // A cell is as long as its text, so a short phrase stays on one line.
+    for (const auto *phrase : { "Hello big world", "WWWW X", "第12章 ab cd" })
+        render("<table><tr><td>" + QByteArray(phrase) + "</td></tr></table>",
+               "body{writing-mode:vertical-rl}", [&](EngineDocument &reader) {
+                   const auto text = QString::fromUtf8(phrase);
+                   const auto first = reader.searchPage(text.section(' ', 0, 0), 0).hits;
+                   const auto last = reader.searchPage(text.section(' ', -1), 0).hits;
+                   require(!first.isEmpty() && !last.isEmpty(), "A phrase in a cell is missing");
+                   require(reader.rangeRects(first.first().start, first.first().end)
+                                   .value(0)
+                                   .intersects(
+                                           reader.rangeRects(last.first().start, last.first().end)
+                                                   .value(0)
+                                                   .adjusted(0, -2000, 0, 2000)),
+                           "A phrase does not fit its own cell");
+               });
+
+    // The background of a float ends at its text.
+    for (const auto *text : { "Hello", "花鳥風" })
+        render("<div style='float:left;background:#888'>" + QByteArray(text)
+                       + "</div><p>一二三</p>",
+               "body{writing-mode:vertical-rl}", [&](EngineDocument &reader) {
+                   const auto hit = reader.searchPage(QString::fromUtf8(text), 0).hits.value(0);
+                   const auto place = reader.rangeRects(hit.start, hit.end).value(0);
+                   auto image = reader.image(0);
+                   const int x = place.center().x();
+                   require(qGray(image.pixel(place.left() + 1, place.center().y())) < 200,
+                           "A float in vertical text lost its background");
+                   require(qGray(image.pixel(x, place.bottom() + 150)) > 200,
+                           "The background of a float runs past its text");
+               });
+
+    // Text after a wide image in the same line stays on the page.
+    render("<p>一二三四五<img src='data:image/svg+xml,"
+           "%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22900%22 height=%22450%22/%3E'/>"
+           "甲乙丙丁戊己庚辛壬癸</p>",
+           "body{writing-mode:vertical-rl}", [&](EngineDocument &reader) {
+               for (const QChar letter : QStringLiteral("甲乙丙丁戊己庚辛壬癸")) {
+                   int height = 0;
+                   for (int page = 0; page < reader.pages(); ++page)
+                       for (const auto &hit : reader.searchPage(QString(letter), page).hits) {
+                           reader.goTo(hit.start);
+                           height = reader.rangeRects(hit.start, hit.end).value(0).height();
+                       }
+                   require(height > 40, "Text after an image runs off the page");
+               }
+           });
+
+    // An image in a vertical table is not wider than the page and leaves room for other cells.
+    render("<table><tr><td><img src='data:image/svg+xml,"
+           "%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22200%22 height=%22100%22%3E"
+           "%3Crect width=%22200%22 height=%22100%22/%3E%3C/svg%3E'/></td><td>乙</td></tr></table>",
+           "body{writing-mode:vertical-rl}", [&](EngineDocument &reader) {
+               int page = 0;
+               while (page < reader.pages()
+                      && reader.searchPage(QStringLiteral("乙"), page).hits.isEmpty())
+                   ++page;
+               require(page < reader.pages(), "The text next to an image is missing");
+               const auto hit = reader.searchPage(QStringLiteral("乙"), page).hits.first();
+               const auto place = reader.rangeRects(hit.start, hit.end).value(0);
+               auto image = reader.image(page);
+               require(image.rect().contains(place)
+                               && qGray(image.pixel(place.topLeft() + QPoint(1, 1))) > 200,
+                       "An image takes the room of the cell next to it");
+           });
+
+    // The author's size of a box includes its border but not its margins, in both directions.
+    for (const bool vertical : { false, true }) {
+        const QByteArray mode = vertical ? "h" : "v";
+        render("<div class='" + mode
+                       + "' style='border:4px solid;margin:10%;width:100px;height:60px'>一</div>",
+               "body{writing-mode:" + QByteArray(vertical ? "vertical-rl}" : "horizontal-tb}"),
+               [&](EngineDocument &reader) {
+                   const auto area = ink(reader.image(0));
+                   require(qAbs(3 * area.width() - 5 * area.height()) < 60,
+                           "The border of a box ignores its size");
+               });
+    }
+
+    // Vertical justification moves lines of text, so a page with a box keeps its spacing.
+    QImage plain;
+    for (const auto *spacing : { "off", "center", "expand" })
+        render(
+                "<p>" + QByteArray("本").repeated(80)
+                        + "</p><div class='v' style='border:2px solid'>一二三</div>",
+                "",
+                [&](EngineDocument &reader) {
+                    if (plain.isNull())
+                        plain = reader.image(0);
+                    require(reader.image(0) == plain, "Text moved over a crossing box");
+                },
+                QLatin1String(spacing));
+
+    // Dragging the end of a selection past a short line in a box keeps that line.
+    for (const bool vertical : { false, true })
+        render("<div class='" + QByteArray(vertical ? "h" : "v")
+                       + "'><p>春夏秋冬</p><p>花鳥</p><p>風月山川</p></div>",
+               "body{writing-mode:" + QByteArray(vertical ? "vertical-rl}" : "horizontal-tb}"),
+               [&](EngineDocument &reader) {
+                   const auto start = reader.searchPage(QStringLiteral("春"), 0).hits.value(0);
+                   const auto last = reader.searchPage(QStringLiteral("鳥"), 0).hits.value(0);
+                   const auto place = reader.rangeRects(last.start, last.end).value(0);
+                   const auto past = vertical ? QPoint(place.right() + 12, place.center().y())
+                                              : QPoint(place.center().x(), place.bottom() + 12);
+                   require(reader.annotationDragTokenAt(past, start.start, false)
+                                   .text.contains(QStringLiteral("鳥")),
+                           "A selection cannot end at a short line in a box");
+               });
+
+    // A vertical note keeps the place that its style gives it, outside the text.
+    render("<p>甲</p><aside xmlns:epub='http://www.idpf.org/2007/ops' epub:type='footnote' "
+           "class='v'>一</aside><p>乙</p>",
+           "", [&](EngineDocument &reader) {
+               require(reader.searchPage(QStringLiteral("甲"), 0).hits.size() == 1
+                               && reader.searchPage(QStringLiteral("一"), 0).hits.isEmpty(),
+                       "A vertical note moved into the text");
+           });
+
+    // initial-letter measures horizontal lines. In vertical text it stopped the program
+    // when the letter was longer than its paragraph.
+    render("<p class='d'>一二</p><p>三四</p>",
+           "body{writing-mode:vertical-rl}.d::first-letter{initial-letter:3}",
+           [&](EngineDocument &reader) {
+               require(reader.pages() == 1, "A vertical initial letter added a page");
+           });
+}
+
 // Each chapter has a direction of its own. V and H are the expected pages.
 static void checkChapterDirections()
 {
@@ -921,7 +1286,7 @@ static void checkChapterDirections()
     check(directions({ { "", text },
                        { "", text + "<div style='" + vertical + "'>" + text + "</div>" + text },
                        { "", text } }),
-          "HHVHH", "A vertical block turned a horizontal book");
+          "HHH", "A small vertical block left its horizontal page");
     check(directions({ { "html{" + vertical + "}", text }, { "", text } }), "VH",
           "The direction of the html element was lost");
     check(directions({ { "", text }, { "body{writing-mode:horizontal-tb}", text } }, true), "VH",
@@ -934,12 +1299,12 @@ static void checkChapterDirections()
           "VH", "A heading without a direction spread vertical paragraphs over pages");
     check(directions({ { body, text }, { "", "" }, { body, text } }), "VV",
           "An empty chapter added a page");
-    // A table with its own direction gets its own page.
+    // A small table with its own direction shares the page.
     check(directions(
                   { { body,
                       text + "<table style='writing-mode:horizontal-tb'><tr><td>表</td></tr></table>"
                               + text } }),
-          "VHV", "A horizontal table shares a page with vertical text");
+          "V", "A small horizontal table left its vertical page");
 
     // A vertical chapter late in a horizontal book has pages as long as the screen is wide.
     const auto longChapter =
@@ -964,6 +1329,7 @@ int main(int argc, char **argv)
     checkVerticalSpacing();
     checkVerticalMargins();
     checkPageBalance();
+    checkMixedBoxes();
     checkChapterDirections();
     // A rotated run may draw wider than it measured. Growth must preserve
     // every row and leave overflow spacing empty, including repeated growth.
@@ -1143,14 +1509,11 @@ int main(int argc, char **argv)
         data["v.xhtml"] = content;
         EngineDocument mixed(test::readerFonts());
         require(open(mixed, &error), qPrintable(error));
-        require(mixed.pages() == 3, "Mixed blocks must occupy three separate pages");
-        for (int page = 0; page < 3; ++page) {
-            const auto bounds = ink(mixed.image(page));
-            const bool expectedVertical = page == 1 ? !vertical : vertical;
-            require(expectedVertical ? bounds.height() > bounds.width() * 3
-                                     : bounds.width() > bounds.height() * 3,
-                    "A mixed block or following paragraph used the wrong writing direction");
-        }
+        require(mixed.pages() == 1, "A small mixed block must share the page");
+        const auto page = mixed.image(0);
+        const auto lines = columnInk(page);
+        require(vertical ? lines.size() > 2 : ink(page).height() > ink(page).width() / 2,
+                "A mixed block did not keep its own writing direction");
     }
     // Inline mixtures open without a book-wide rejection; their layout can still be incorrect.
     for (const auto *display : { "inline", "inline-block" }) {

@@ -2974,8 +2974,11 @@ ldomXPointer LVDocView::getNodeByPoint(lvPoint pt, bool strictBounds, bool forTe
 			// lead to inconsistent results when we cross the half of this block element's height...
 			bool valid = false;
 			lvRect rc;
-			if ( !ptr.isNull() && ptr.isText() && ptr.getRect(rc) ) {
-				if ( pt.y >= rc.top && pt.y < rc.bottom )
+			// Blaze: compare along the lines of a box with a crossing writing mode.
+			ldomNode * box = NULL;
+			if ( !ptr.isNull() && ptr.isText() && ptr.getBoxRect(rc, false, false, NULL, box) ) {
+				const int y = box ? box->pointFromAbs(pt).y : pt.y;
+				if ( y >= rc.top && y < rc.bottom )
 					valid = true;
 			}
 			if ( !valid ) {

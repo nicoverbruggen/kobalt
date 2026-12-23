@@ -873,8 +873,9 @@ static VertColumnFitChar getVerticalColumnFitChar( LVFormatter* fmt, int index,
     }
     if ( item.object && fmt->m_srcs[index]
             && (fmt->m_srcs[index]->o.objflags & LTEXT_OBJECT_IS_IMAGE) ) {
-        item.effective_advance = fmt->m_srcs[index]->o.height > 0
-                ? fmt->m_srcs[index]->o.height : fmt->m_srcs[index]->o.width;
+        // The text after an image starts at the end of its width (m_advance), so count
+        // that too, or this text runs off the page.
+        item.effective_advance = std::max((int)fmt->m_srcs[index]->o.height, adv_delta);
         return item;
     }
 
@@ -1161,6 +1162,8 @@ void alignLineHorizontalVerticalPostPass( LVFormatter* fmt, formatted_line_t * f
                     && (src->o.objflags & LTEXT_OBJECT_IS_ORTHOGONAL_SPACER)
                     && (int)word->o.height > orthogonal_cross_extent )
                 orthogonal_cross_extent = word->o.height;
+            else if ( (word->flags & LTEXT_WORD_IS_INLINE_BOX) && blaze::isOrthogonalInline((ldomNode *)src->object) )
+                orthogonal_cross_extent = std::max(orthogonal_cross_extent, (int)word->o.height);
         }
     }
     int vert_layout_min_x = 0;  // mirrors vert_min_next_x in Draw()
@@ -2376,6 +2379,9 @@ void applyVerticalFrmlineDimensions(LVFormatter * fmt, formatted_line_t * frmlin
                 && (src->o.objflags & LTEXT_OBJECT_IS_ORTHOGONAL_SPACER)
                 && (int)word->o.height > col_width )
             col_width = word->o.height;
+        // A horizontal box widens the column. Its extent along the column is its width here.
+        else if ( (word->flags & LTEXT_WORD_IS_INLINE_BOX) && blaze::isOrthogonalInline((ldomNode *)src->object) )
+            col_width = std::max(col_width, (int)word->o.height);
     }
     if ( frmline->word_count == 1 ) {
         formatted_word_t * w0 = &frmline->words[0];
@@ -2399,7 +2405,8 @@ void applyVerticalFrmlineDimensions(LVFormatter * fmt, formatted_line_t * frmlin
             bool is_ruby = false;
             if ( (int)w0->src_text_index < fmt->m_pbuffer->srctextlen ) {
                 src_text_fragment_t * sx = &fmt->m_pbuffer->srctext[w0->src_text_index];
-                is_ruby = sx->object && isRubyInlineBox((ldomNode*)sx->object);
+                is_ruby = sx->object && (isRubyInlineBox((ldomNode*)sx->object)
+                                         || blaze::isOrthogonalInline((ldomNode*)sx->object));
             }
             if ( !is_ruby && (int)w0->width > col_width )
                 col_width = (int)w0->width;

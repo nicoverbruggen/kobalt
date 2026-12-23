@@ -46,7 +46,7 @@ Pages pages(const EngineDocument &model)
 // the chapter with a negative margin places them below the top of its first
 // page. The page must still start in the chapter, or the next change of the
 // page size opens the first spine item of the book.
-void checkFloatAtChapterStart(const QByteArray &opening)
+void checkChapterStart(const QByteArray &opening, bool ownPage = true)
 {
     const QByteArray text = "<p>"
             + QByteArray("A reader keeps the chapter ready and turns the page. ").repeated(12)
@@ -64,7 +64,7 @@ void checkFloatAtChapterStart(const QByteArray &opening)
             spine += "<itemref idref=\"" + name + "\"/>";
         }
         EngineDocument model(test::readerFonts());
-        open(model, test::publisherPackage("en", "Float at a chapter start", files, spine));
+        open(model, test::publisherPackage("en", "Chapter start", files, spine));
         QString error;
         require(model.showSpineItems(3, 3, &error) && model.go(model.pages() - 1),
                 qPrintable(error));
@@ -81,6 +81,9 @@ void checkFloatAtChapterStart(const QByteArray &opening)
                     "A new page size moved the reader out of the chapter");
         }
         // The chapter before it can be loaded too, and then has rows of its own.
+        // Without a float, the margin moves the chapter onto the last page of that one.
+        if (!ownPage)
+            continue;
         require(model.showSpineItems(3, 5, &error)
                         && model.goTo("/body[1]/DocFragment[5]/body[1].0")
                         && model.go(model.page()),
@@ -266,12 +269,15 @@ int main(int argc, char **argv)
     require(backward == all, "Reading backward through moving windows gave other pages");
     // Chapter turns that keep the neighbouring chapter in memory, as on a device.
     setChapterModeOverride(1);
-    checkFloatAtChapterStart("<p><span style=\"float:left;margin-top:-0.2em;font-size:300%\">T</span>"
-                             "he reader keeps the chapter ready.</p>");
-    checkFloatAtChapterStart("<div style=\"float:left;margin-top:-3em\">&#160;</div>");
+    checkChapterStart("<p><span style=\"float:left;margin-top:-0.2em;font-size:300%\">T</span>"
+                      "he reader keeps the chapter ready.</p>");
+    checkChapterStart("<div style=\"float:left;margin-top:-3em\">&#160;</div>");
     // The image starts above the page and fills it, so the scan finds no other content.
-    checkFloatAtChapterStart("<div style=\"float:left;margin-top:-3em\">"
-                             "<img src=\"float.svg\" alt=\"\"/></div>");
+    checkChapterStart("<div style=\"float:left;margin-top:-3em\">"
+                      "<img src=\"float.svg\" alt=\"\"/></div>");
+    // The image fills the page and starts above it, so the position is above the page too.
+    checkChapterStart("<div style=\"margin-top:-2em\"><img src=\"float.svg\" alt=\"\"/></div>",
+                      false);
     std::printf("PASS: a window of spine items has the pages of the whole book\n");
     return 0;
 }

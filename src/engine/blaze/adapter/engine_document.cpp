@@ -1643,7 +1643,7 @@ bool EngineDocument::goTo(const QString &position)
     }
 #endif
     const int slice = sliceFirst_;
-    if (!showSliceOf(position) || pointer.toPoint().y < 0) {
+    if (!showSliceOf(position) || !hasLayout(pointer)) {
         // The search can end in another slice. Keep the position on its page.
         // An interrupted layout has no pages, and resumeLayout() needs the
         // position from before.

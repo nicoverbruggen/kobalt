@@ -1376,7 +1376,7 @@ bool EngineDocument::hasPageAt(const QString &position) const
     const auto pointer = engine_->getDocument()->createXPointer(cre(position));
     // CREngine maps a hidden node to page zero. Only a laid-out position
     // can carry the reader between layouts.
-    return !pointer.isNull() && pointer.toPoint().y >= 0;
+    return hasLayout(pointer);
 }
 
 // Both prepared and freshly opened layouts must prove they can display the
@@ -2222,9 +2222,10 @@ bool EngineDocument::prepareMatchingSpread()
     // saved a passage on the requested spread's first column.
     const auto place = position();
     const auto anchor = engine_->getDocument()->createXPointer(cre(place));
-    const int y = anchor.isNull() ? -1 : anchor.toPoint().y;
     const int screen = page();
-    if (y < 0 || engine_->getPageList()->FindNearestPage(y, 0) != engine_->firstColumn(screen)
+    if (!hasLayout(anchor)
+        || engine_->getPageList()->FindNearestPage(anchor.toPoint().y, 0)
+                != engine_->firstColumn(screen)
         || !full_->goTo(place))
         return false;
     auto &whole = *full_->engine_;
@@ -2252,7 +2253,7 @@ int EngineDocument::preparedSpreadTurn(int direction, bool *continues) const
         return -1;
     auto &whole = *full_->engine_;
     const auto pointer = whole.getDocument()->createXPointer(anchor.toString());
-    if (pointer.isNull() || pointer.toPoint().y < 0 || !full_->hasPageAt(position()))
+    if (!hasLayout(pointer) || !full_->hasPageAt(position()))
         return -1;
     // On a column containing only decoration, the bookmark can point to
     // nearby text. Keep the distance from that text to the displayed column.

@@ -7,6 +7,14 @@
 #include <vector>
 
 namespace kobalt {
+// CREngine gives (-1, -1) for a position without layout. A negative margin can
+// also place content above the first page, so the sign of y does not tell.
+inline bool hasLayout(const ldomXPointer &pointer)
+{
+    lvRect rect;
+    return !pointer.isNull() && pointer.getRect(rect);
+}
+
 // Keep CREngine's pagination at one column. Public page numbers refer to whole
 // screens, while source anchors remain the engine's original document positions.
 class ColumnView final : public LVDocView
@@ -189,9 +197,10 @@ public:
     // getBookmarkPage() would look up the same coordinates a second time.
     int placedColumn(const ldomXPointer &pointer)
     {
-        const int y = pointer.isNull() ? -1 : pointer.toPoint().y;
-        if (y < 0)
+        lvRect rect;
+        if (pointer.isNull() || !pointer.getRect(rect))
             return -1;
+        const int y = qMax(0, rect.top);
         auto *pages = getPageList();
         if (!orderedPageEnds)
             return pages->FindNearestPage(y, 0);

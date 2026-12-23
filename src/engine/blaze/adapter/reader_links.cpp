@@ -1129,7 +1129,7 @@ QString EngineDocument::linkDestination(ldomNode *target)
 {
     ldomXPointer destination(target, 0);
     const auto position = text(destination.toString());
-    if (destination.toPoint().y >= 0)
+    if (hasLayout(destination))
         return position;
     // A passage outside the current slice has no coordinates until the jump.
     if (!slices())

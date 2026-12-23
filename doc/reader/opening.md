@@ -78,10 +78,10 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 - Open books in Kobalt is on after installation. Turning it off sends future openings from My Books to Nickel's reader. Long-press a supported book to open it once with the other reader. Both choices work whether the [Kobalt tab](library.md#kobo-and-tolino) is visible or hidden.
 - On firmware 6, Nickel prepares pages of its books in the background for its own reader. Kobalt stops this work while installed, even when Open books in Kobalt is off.
 
-- Kobalt supports horizontal Chinese, Japanese and Korean text and Japanese vertical text declared with `writing-mode: vertical-rl`.
+- Kobalt supports horizontal Chinese, Japanese and Korean text, and vertical Chinese and Japanese text declared with `writing-mode: vertical-rl`.
   - The `-epub-` and `-webkit-` forms are also supported. A book can alternate vertical and horizontal chapters. Blocks that change writing direction within a chapter start on separate pages.
   - Mixed directions within a paragraph are accepted, but may render sideways, overlap or extend beyond the page. `vertical-lr`, sideways modes and legacy vertical declarations remain unsupported by the renderer; Kobalt opens these books and warns on affected displayed pages.
-  - Language alone never selects vertical writing. Use a font with vertical glyphs, such as the bundled Noto Serif CJK.
+  - Language alone never selects vertical writing. A font with vertical glyphs, such as the bundled Noto Serif CJK, gives the best result. Kobalt turns the brackets of other fonts and places their punctuation by the position in the glyph.
 
 - If Kobalt cannot load an EPUB, it keeps the full-screen Kobalt view and shows a confirmation card titled “Couldn't open this book”. Choose “Try built-in reader” to let the device try the original opening request, or “Go back” to cancel.
 - Kobalt checks authorization again before continuing. A book with explicit protection metadata keeps the normal cover or logo and progress bar positions.

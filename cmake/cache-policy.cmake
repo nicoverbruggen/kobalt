@@ -47,7 +47,8 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # Version 40: rebuild page spacing maps for floated opening letters in spans.
 # Version 41: repaginate drop caps with the selected reading font.
 # Version 42: repaginate tall table rows with staggered lines.
-set(rendering_version 42)
+# Version 43: repaginate vertical text with centered punctuation, Chinese exclamation or question marks, or fonts without vertical metrics.
+set(rendering_version 43)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

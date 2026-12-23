@@ -501,6 +501,25 @@ static inline bool isHalfEmJfmClass( JLReqVertClass cls ) {
     return getJLReqVertLayout(cls).width_halves == 1;
 }
 
+// The JFM class used for the slot and spacing of a character. The Japanese
+// classes do not fit two cases in Chinese text. Punctuation centred in its em
+// square needs a full slot, which is what measureText() reserves for it. And
+// Chinese has no space after ！ and ？.
+static JLReqVertClass getVerticalClass( src_text_fragment_t * src, lChar32 ch ) {
+    const JLReqVertClass cls = getJLReqVertClass(ch);
+    if ( !src )
+        return cls;
+    if ( isRegionalVerticalPunctuation(ch) ) {
+        LVFont * font = (LVFont *)src->t.font;
+        if ( font && font->centersVerticalPunctuation(ch, src->lang_cfg) )
+            return JLREQ_VERT_CJK_BODY;
+    }
+    else if ( cls == JLREQ_VERT_EXCLAM_QUEST && src->lang_cfg
+            && (src->lang_cfg->isTraditionalChinese() || src->lang_cfg->isSimplifiedChinese()) )
+        return JLREQ_VERT_CJK_BODY;
+    return cls;
+}
+
 static inline int getVerticalEffectiveTextWidth( int width, int em, bool cjk, JLReqVertClass cls ) {
     return (cjk && !isHalfEmJfmClass(cls) && width < em) ? em : width;
 }
@@ -562,7 +581,7 @@ static VertWordLayoutInfo getVerticalWordLayoutInfo( LVFormatter* fmt, formatted
     lChar32 last_char = src->t.text[word->t.start + word->t.len - 1];
     info.ends_with_space = vertIsSpaceChar(last_char);
     if ( info.cjk )
-        info.jfm_class = getJLReqVertClass(first_char);
+        info.jfm_class = getVerticalClass(src, first_char);
 
     info.effective_width = getVerticalEffectiveTextWidth((int)word->width,
             info.em, info.cjk, info.jfm_class);
@@ -604,7 +623,7 @@ static VertColumnFitChar getVerticalColumnFitChar( LVFormatter* fmt, int index,
     }
 
     if ( item.cjk && !item.object )
-        item.jfm_class = getJLReqVertClass(fmt->m_text[index]);
+        item.jfm_class = getVerticalClass(fmt->m_srcs[index], fmt->m_text[index]);
     item.effective_advance = getVerticalEffectiveTextWidth(adv_delta,
             item.em, item.cjk, item.jfm_class);
     return item;
@@ -1460,7 +1479,8 @@ void processParagraphVertical( LVFormatter* fmt, int start, int end, bool isLast
                     // at the column bottom with its ink in the upper portion of the em-square
                     // (where +vert places 。/、), so it remains fully visible even though the
                     // trailing blank of the em-square may be clipped at clip.bottom.
-                    if ( fmt->m_hanging_punctuation && isVerticalHangingChar(fmt->m_text[i]) ) {
+                    if ( fmt->m_hanging_punctuation && isVerticalHangingChar(fmt->m_text[i])
+                            && fit_item.jfm_class != JLREQ_VERT_CJK_BODY ) {
                         int prev_adv = fit.used - eff_adv;
                         if ( y + prev_adv <= maxHeight ) {
                             ltext_vert_hanging_layout_count++;
@@ -2452,7 +2472,7 @@ void drawVerticalEmphasisMarks(
     int total_adv = 0;
     for ( int mc = 0; mc < char_count; mc++ ) {
         lChar32 ch = srcline->t.text[word->t.start + mc];
-        total_adv += em * getJLReqVertLayout(getJLReqVertClass(ch)).width_halves / 2;
+        total_adv += em * getJLReqVertLayout(getVerticalClass(srcline, ch)).width_halves / 2;
     }
     int clamped_x = word->x;
     if ( clamped_x < state.vert_min_next_x - total_adv )
@@ -2460,7 +2480,7 @@ void drawVerticalEmphasisMarks(
     int adv = 0;
     for ( int mc = 0; mc < char_count; mc++ ) {
         lChar32 ch = srcline->t.text[word->t.start + mc];
-        int slot = em * getJLReqVertLayout(getJLReqVertClass(ch)).width_halves / 2;
+        int slot = em * getJLReqVertLayout(getVerticalClass(srcline, ch)).width_halves / 2;
         // Center the mark within this char's slot (so a half-em punctuation's
         // mark is not nudged toward the next char).
         int y_mark = y + frmline->x + clamped_x + adv + (slot - em) / 2;
@@ -2866,7 +2886,7 @@ void applyVerticalWordDraw(
     }
     JLReqVertClass curr_cjk_class = JLREQ_VERT_OTHER;
     if ( srcline->t.text && word->t.len > 0 ) {
-        curr_cjk_class = getJLReqVertClass(srcline->t.text[word->t.start]);
+        curr_cjk_class = getVerticalClass(srcline, srcline->t.text[word->t.start]);
     }
     // word->x carries the LAYOUT post-pass position, including JFM base glue,
     // xkanjiskip and justification stretch/shrink. getRect() uses word->x to
@@ -2920,7 +2940,8 @@ void applyVerticalWordDraw(
     // a fully contained vertical column, so let DrawTextString use that clip.
     // Keep the regular early-out for every other character.
     bool is_hanging_punctuation = srcline->t.text && word->t.len == 1
-            && isVerticalHangingChar(srcline->t.text[word->t.start]);
+            && isVerticalHangingChar(srcline->t.text[word->t.start])
+            && curr_cjk_class != JLREQ_VERT_CJK_BODY;
     // JFM compression and inter-class glue can place the punctuation origin a
     // few pixels before the regular bottom while its allocated slot still
     // crosses that boundary. Treat that as hanging too: checking y0 alone

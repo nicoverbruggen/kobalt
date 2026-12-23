@@ -5,9 +5,9 @@
 // per-face vertical-metrics machinery out of lvfntman.cpp and reduce
 // soft-fork divergence.
 //
-// Used by DrawTextString in vertical mode when the font has vhea/vmtx
-// tables (FT_HAS_VERTICAL): glyphs are positioned by vertBearingX/Y +
-// vertAdvance instead of the horizontal hmtx bearings.  This yields
+// Used by DrawTextString in vertical mode: glyphs are positioned by
+// vertBearingX/Y + vertAdvance instead of the horizontal hmtx bearings,
+// or by the em box when the font has no vhea/vmtx tables.  This yields
 // uniform placement across all fonts, including ones (like Hiragino
 // Mincho Pro) whose horizontal bitmap_top varies per glyph.
 // =============================================================================
@@ -60,6 +60,15 @@ struct VertBodyGlyphMetrics {
 //   - Halfwidth/Fullwidth Forms (U+FF00..U+FFEF): mixed semantics
 //   - Vertical marks (ー — — ‥ … etc.): handled via LFNT_HINT_VERTICAL_MARK
 bool isUniformVerticalIdeograph(lChar32 c);
+
+// True for the comma and full stop characters whose place in the em square
+// depends on the region of the font. Japanese and Simplified Chinese fonts put
+// them in a corner, Traditional Chinese fonts put them in the centre.
+bool isRegionalVerticalPunctuation(lChar32 c);
+
+// True for brackets and the low line. A font without vertical forms draws them
+// for horizontal text, so they must turn 90° clockwise.
+bool isVerticalBracket(lChar32 c);
 
 // =============================================================================
 // JLReq vertical character class — LuaTeX-ja-style JFM (Japanese Font Metric).
@@ -152,14 +161,14 @@ struct JLReqVertLayout {
 
 JLReqVertLayout getJLReqVertLayout(JLReqVertClass cls);
 
-// JFM slot width (advance dimension) for `c`, in pixels.  For named JFM
+// JFM slot width (advance dimension) for a class, in pixels.  For named JFM
 // classes returns `em_px * width_halves / 2` (em or em/2).  For
 // JLREQ_VERT_OTHER (chars not in jfm-ujisv — e.g. Latin glyphs reaching
 // this path via a buggy classifier or future extension), returns
 // `natural_advance_px` so the font's own advance is preserved.
-int getJLReqVertSlotWidth(lChar32 c, int em_px, int natural_advance_px);
+int getJLReqVertSlotWidth(JLReqVertClass cls, int em_px, int natural_advance_px);
 
-// Convenience: JFM in-slot shift (cwa) in the advance direction for `c`,
+// Convenience: JFM in-slot shift (cwa) in the advance direction for a class,
 // in pixels.  Implements `cwa = align * (fwidth - vadv)` from LuaTeX-ja
 // ltj-setwidth.lua capsule_glyph_tate() line 269.  `vadv_px` is the font's
 // natural vertical advance for the glyph (em for ordinary CJK, but 2em+ for
@@ -168,7 +177,7 @@ int getJLReqVertSlotWidth(lChar32 c, int em_px, int natural_advance_px);
 // Phase 3 applied.  Returns a NEGATIVE value for half-em classes with
 // align >= MIDDLE (shifting the glyph "backward" = up in tate to overlap the
 // previous slot), and 0 for a glyph that already fills its slot.
-int getJLReqVertCwa(lChar32 c, int em_px, int vadv_px);
+int getJLReqVertCwa(JLReqVertClass cls, int em_px, int vadv_px);
 
 // LuaTeX-ja vform table port (ltj-jfont.lua:945-957, ltj-pretreat.lua:171-175).
 //
@@ -272,26 +281,30 @@ int getJLReqNonCjkToCjkEighths(JLReqVertClass next_cls);
 // FT_LOAD_VERTICAL_LAYOUT on first lookup of each glyph.  Held as a
 // member of LVFreeTypeFace so lifetime tracks the face.
 //
-// Memory: the underlying hash table is allocated lazily on first
-// successful lookup, so fonts without vhea (DroidSansMono, Latin-only
-// fonts) and faces never used in vertical mode pay no allocation cost.
+// Memory: the underlying hash tables are allocated lazily on first
+// lookup, so faces never used in vertical mode pay no allocation cost.
 class LVFontVertGlyphMetricsCache {
 public:
-    LVFontVertGlyphMetricsCache() : _cache(NULL), _has_vert(false), _checked(false) {}
-    ~LVFontVertGlyphMetricsCache() { delete _cache; }
+    LVFontVertGlyphMetricsCache() : _cache(NULL), _centered(NULL) {}
+    ~LVFontVertGlyphMetricsCache() { delete _cache; delete _centered; }
 
-    // Returns true and fills `out` if `face` has vhea/vmtx and the
-    // glyph's vertical metrics are available; false otherwise.
-    // Caller falls back to horizontal-metric placement when this
-    // returns false.
+    // Fills `out` for a glyph of a scalable font. Many Chinese fonts have no
+    // vhea/vmtx tables. Their glyphs get a 1em advance, an origin at the top of
+    // the em box and a centred horizontal advance, so that every glyph keeps
+    // the place that the font gives it in the em square. Returns false for
+    // bitmap fonts and glyphs that do not load; the caller then falls back to
+    // placement by the bitmap.
     bool get(FT_Face face, lUInt32 glyph_index, VertGlyphMetrics & out);
+
+    // True if the ink of the glyph is in the middle of its em square. Uses
+    // font units, so that the answer does not change with the font size.
+    bool centered(FT_Face face, lUInt32 glyph_index);
 
     void clear();
 
 private:
     LVHashTable<lUInt32, VertGlyphMetrics> * _cache;  // lazily allocated
-    bool _has_vert;   // FT_HAS_VERTICAL(face) result, cached after first check
-    bool _checked;
+    LVHashTable<lUInt32, bool> * _centered;           // lazily allocated
 };
 
 class LVFontVertBodyMetricsCache {

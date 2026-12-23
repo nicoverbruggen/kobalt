@@ -23,8 +23,10 @@
 #include "lvfntman.h"
 #include "lvdrawbuf.h"
 
+#include <stdlib.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_TRUETYPE_TABLES_H
 #include <hb.h>
 
 bool drawVerticalTextDecorations(
@@ -110,6 +112,22 @@ bool isUniformVerticalIdeograph(lChar32 c)
     // CJK Unified Ideographs Extension B and beyond
     if (c >= 0x20000) return true;
     return false;
+}
+
+bool isRegionalVerticalPunctuation(lChar32 c)
+{
+    return c == 0x3001 || c == 0x3002 || c == 0xFF0C || c == 0xFF0E; // 、 。 ， ．
+}
+
+bool isVerticalBracket(lChar32 c)
+{
+    return (c >= 0x3008 && c <= 0x3011)  // 〈〉《》「」『』【】
+        || (c >= 0x3014 && c <= 0x301B)  // 〔〕〖〗〘〙〚〛
+        || c == 0xFF08 || c == 0xFF09    // （）
+        || c == 0xFF3B || c == 0xFF3D    // ［］
+        || c == 0xFF3F                   // ＿
+        || c == 0xFF5B || c == 0xFF5D    // ｛｝
+        || c == 0xFF5F || c == 0xFF60;   // ｟｠
 }
 
 // LuaTeX-ja JFM vertical character class.
@@ -331,9 +349,8 @@ JLReqVertLayout getJLReqVertLayout(JLReqVertClass cls)
     return out;
 }
 
-int getJLReqVertSlotWidth(lChar32 c, int em_px, int natural_advance_px)
+int getJLReqVertSlotWidth(JLReqVertClass cls, int em_px, int natural_advance_px)
 {
-    JLReqVertClass cls = getJLReqVertClass(c);
     if (cls == JLREQ_VERT_OTHER)
         return natural_advance_px;        // not in jfm-ujisv → font's natural
     // Multi-em composite glyph: when +vrt2 substitutes a char with a
@@ -350,9 +367,9 @@ int getJLReqVertSlotWidth(lChar32 c, int em_px, int natural_advance_px)
     return (em_px * layout.width_halves) / 2;
 }
 
-int getJLReqVertCwa(lChar32 c, int em_px, int vadv_px)
+int getJLReqVertCwa(JLReqVertClass cls, int em_px, int vadv_px)
 {
-    JLReqVertLayout layout = getJLReqVertLayout(getJLReqVertClass(c));
+    JLReqVertLayout layout = getJLReqVertLayout(cls);
     // cwa = align_num * (fwidth - vadv) per ltj-setwidth.lua:269.
     // align_num: 0 (left), 0.5 (middle), 1 (right) — our enum maps to
     // 0, 1, 2; divide by 2 to recover the fractional value.
@@ -362,7 +379,7 @@ int getJLReqVertCwa(lChar32 c, int em_px, int vadv_px)
     // For a font-supplied 2em glyph fwidth == vadv_px → cwa = 0 (the glyph
     // already fills its slot), avoiding the spurious half-em overshoot that a
     // hardcoded vadv = em produced.
-    int fwidth = getJLReqVertSlotWidth(c, em_px, vadv_px);
+    int fwidth = getJLReqVertSlotWidth(cls, em_px, vadv_px);
     return (((int)layout.align) * (fwidth - vadv_px)) / 2;
 }
 
@@ -672,21 +689,26 @@ void drawGlyphItemRotated90CW(LVDrawBuf * buf, int glyph_x, int glyph_y,
         delete[] rot;
 }
 
+// Top of the em box above the baseline, in font units, for a font without
+// vertical metrics. The typographic metrics describe the em box in most CJK
+// fonts. The line metrics often include extra leading, so centre the em box
+// between them when the typographic metrics do not span one em.
+static int emBoxTop(FT_Face face)
+{
+    const int em = face->units_per_EM;
+    const TT_OS2 * os2 = (const TT_OS2 *)FT_Get_Sfnt_Table(face, FT_SFNT_OS2);
+    if (os2) {
+        const int extent = os2->sTypoAscender - os2->sTypoDescender;
+        if (extent >= em * 95 / 100 && extent <= em * 105 / 100)
+            return os2->sTypoAscender;
+    }
+    return (face->ascender + face->descender + em) / 2;
+}
+
 bool LVFontVertGlyphMetricsCache::get(FT_Face face, lUInt32 glyph_index,
                                       VertGlyphMetrics & out)
 {
-    if (!face)
-        return false;
-
-    // Cache the FT_HAS_VERTICAL probe once per face.  Fonts without
-    // a vhea table (DroidSansMono, Latin-only fonts, etc.) skip TTB
-    // metrics entirely; the caller falls back to horizontal-metric
-    // placement.  No hash table is allocated for such faces.
-    if (!_checked) {
-        _has_vert = FT_HAS_VERTICAL(face) != 0;
-        _checked = true;
-    }
-    if (!_has_vert)
+    if (!face || !FT_IS_SCALABLE(face))
         return false;
 
     // Lazy allocation: defer the hash table until the first vertical
@@ -706,19 +728,56 @@ bool LVFontVertGlyphMetricsCache::get(FT_Face face, lUInt32 glyph_index,
     if (err)
         return false;
 
-    out.origin_x = (lInt16) FONT_METRIC_TO_PX(face->glyph->metrics.vertBearingX);
-    out.origin_y = (lInt16) FONT_METRIC_TO_PX(face->glyph->metrics.vertBearingY);
-    out.advance  = (lUInt16) FONT_METRIC_TO_PX(face->glyph->metrics.vertAdvance);
+    const FT_Glyph_Metrics & metrics = face->glyph->metrics;
+    if (FT_HAS_VERTICAL(face)) {
+        out.origin_x = (lInt16) FONT_METRIC_TO_PX(metrics.vertBearingX);
+        out.origin_y = (lInt16) FONT_METRIC_TO_PX(metrics.vertBearingY);
+        out.advance  = (lUInt16) FONT_METRIC_TO_PX(metrics.vertAdvance);
+    }
+    else {
+        // FreeType's own substitute centres the ink of each glyph, which
+        // loses the place of punctuation and of glyphs such as 一.
+        const FT_Pos top = FT_MulFix(emBoxTop(face), face->size->metrics.y_scale);
+        const FT_Pos em = FT_MulFix(face->units_per_EM, face->size->metrics.y_scale);
+        out.origin_x = (lInt16) FONT_METRIC_TO_PX(metrics.horiBearingX - metrics.horiAdvance / 2);
+        out.origin_y = (lInt16) FONT_METRIC_TO_PX(top - metrics.horiBearingY);
+        out.advance  = (lUInt16) FONT_METRIC_TO_PX(em);
+    }
     _cache->set(glyph_index, out);
     return true;
+}
+
+bool LVFontVertGlyphMetricsCache::centered(FT_Face face, lUInt32 glyph_index)
+{
+    if (!face || !FT_IS_SCALABLE(face))
+        return false;
+    if (!_centered)
+        _centered = new LVHashTable<lUInt32, bool>(16);
+    bool result = false;
+    if (_centered->get(glyph_index, result))
+        return result;
+    if (!FT_Load_Glyph(face, glyph_index, FT_LOAD_NO_SCALE | FT_LOAD_VERTICAL_LAYOUT)) {
+        const FT_Glyph_Metrics & metrics = face->glyph->metrics;
+        const bool vertical = FT_HAS_VERTICAL(face);
+        const FT_Pos em = face->units_per_EM;
+        const FT_Pos left = vertical ? metrics.vertBearingX
+                                     : metrics.horiBearingX - metrics.horiAdvance / 2;
+        const FT_Pos top = vertical ? metrics.vertBearingY : emBoxTop(face) - metrics.horiBearingY;
+        const FT_Pos x = left + metrics.width / 2;       // from the middle of the column
+        const FT_Pos y = top + metrics.height / 2 - em / 2; // from the middle of the slot
+        result = metrics.width > 0 && metrics.height > 0
+                && labs(x) * 100 <= em * 15 && labs(y) * 100 <= em * 15;
+    }
+    _centered->set(glyph_index, result);
+    return result;
 }
 
 void LVFontVertGlyphMetricsCache::clear()
 {
     if (_cache)
         _cache->clear();
-    _checked = false;
-    _has_vert = false;
+    if (_centered)
+        _centered->clear();
 }
 
 bool LVFontVertBodyMetricsCache::get(hb_font_t * font, lUInt32 glyph_index,

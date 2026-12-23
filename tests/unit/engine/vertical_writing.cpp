@@ -6,6 +6,10 @@
 #include <QGuiApplication>
 #include <QBuffer>
 #include <QColor>
+#include <QFile>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QtEndian>
 #include <algorithm>
 #include <cstdio>
 #include "engine/blaze/extensions/vertical/lvfntman_vert_buffer.h"
@@ -169,11 +173,186 @@ static void checkNominalFallback()
     require(fontMan->SetFallbackFontFaces(original), "Cannot restore the fallback chain");
 }
 
-// Checks vertical Japanese text: column layout, page progression, selection, reflow, mixed writing modes and combined underline and overline.
+// Writes a face of the bundled CJK collection as a font of its own, without its
+// vertical metrics and without its vertical glyph forms. Many Chinese fonts have neither.
+static void writePlainChineseFont(const QString &path, int index, const QByteArray &original,
+                                  const QByteArray &family)
+{
+    QFile source(test::readerAssets().file("fonts/NotoSerifCJK-Regular.ttc"));
+    require(source.open(QIODevice::ReadOnly), "Cannot read the bundled CJK collection");
+    const auto collection = source.readAll();
+    const auto u16 = [&](qsizetype at) {
+        return qFromBigEndian<quint16>(collection.constData() + at);
+    };
+    const auto u32 = [&](qsizetype at) {
+        return qFromBigEndian<quint32>(collection.constData() + at);
+    };
+    const auto face = u32(12 + 4 * index);
+    QByteArray records, tables;
+    int kept = 0;
+    const QByteArrayList dropped{ "vhea", "vmtx", "VORG", "GSUB" };
+    const int count = u16(face + 4);
+    for (int i = 0; i < count; ++i)
+        kept += !dropped.contains(collection.mid(face + 12 + 16 * i, 4));
+    const auto append32 = [](QByteArray &bytes, quint32 value) {
+        value = qToBigEndian(value);
+        bytes.append(reinterpret_cast<const char *>(&value), 4);
+    };
+    for (int i = 0; i < count; ++i) {
+        const auto record = face + 12 + 16 * i;
+        const auto tag = collection.mid(record, 4);
+        if (dropped.contains(tag))
+            continue;
+        auto table = collection.mid(u32(record + 8), u32(record + 12));
+        if (tag == "name") {
+            const auto wide = [](const QByteArray &text) {
+                QByteArray result;
+                for (const char c : text)
+                    result.append('\0').append(c);
+                return result;
+            };
+            require(family.size() == original.size() && table.contains(wide(original)),
+                    "Cannot rename the Chinese fixture font");
+            table.replace(wide(original), wide(family));
+        }
+        records += tag + collection.mid(record + 4, 4);
+        append32(records, 12 + 16 * kept + tables.size());
+        append32(records, table.size());
+        tables += table.append(QByteArray((4 - table.size() % 4) % 4, '\0'));
+    }
+    QByteArray header = collection.mid(face, 4);
+    header.append('\0').append(char(kept)).append(QByteArray(6, '\0'));
+    QFile font(path);
+    require(font.open(QIODevice::WriteOnly)
+                    && font.write(header + records + tables)
+                            == header.size() + records.size() + tables.size(),
+            "Cannot write the Chinese fixture font");
+}
+
+// The ink of each glyph down a single column.
+static QVector<QRect> columnInk(const QImage &image)
+{
+    QVector<QRect> result;
+    const auto all = ink(image);
+    for (int y = all.top(); y <= all.bottom(); ++y) {
+        const auto row = ink(image.copy(0, y, image.width(), 1)).translated(0, y);
+        if (row.isEmpty())
+            continue;
+        if (!result.isEmpty() && result.last().bottom() == y - 1)
+            result.last() = result.last().united(row);
+        else
+            result.append(row);
+    }
+    return result;
+}
+
+static void checkChinesePunctuation()
+{
+    const QByteArray plain("Plain Chinese TCX"), bundled("Noto Serif CJK TC");
+    const QByteArray plainSimplified("Plain Chinese SCX"), simplified("Noto Serif CJK SC");
+    QTemporaryDir directory;
+    require(directory.isValid(), "Cannot create the Chinese font directory");
+    writePlainChineseFont(directory.filePath("plain-tc.otf"), 3, bundled, plain);
+    writePlainChineseFont(directory.filePath("plain-sc.otf"), 2, simplified, plainSimplified);
+    const auto fonts = engineFontInputs(test::readerAssets(), {}, directory.path());
+    const auto column = [&](const QByteArray &family, const QByteArray &language,
+                            const QByteArray &text) {
+        test::EpubPackage package("Chinese punctuation", language);
+        package.version = "3.0";
+        package.spine = { "v.xhtml" };
+        const auto data =
+                test::epub({ { "v.xhtml",
+                               "<html xmlns='http://www.w3.org/1999/xhtml' lang='" + language
+                                       + "'><head><style>body{margin:0;writing-mode:vertical-rl}"
+                                         "p{margin:0;text-indent:0}</style></head><body><p>"
+                                       + text + "</p></body></html>" } },
+                           package);
+        EngineDocument reader(fonts);
+        QString error;
+        require(reader.openResources(
+                        test::memoryResources(data), test::resourceSizes(data), QSize(600, 1100),
+                        QJsonObject{ { "font_face", QString::fromLatin1(family) } }, &error),
+                qPrintable(error));
+        require(reader.fontFaces().contains(QString::fromLatin1(family)),
+                "The Chinese fixture font was not registered");
+        return columnInk(reader.image(0));
+    };
+    // Every character leaves a gap above and below its ink, so each has one entry.
+    const QByteArray text("口一𨳒，口。「口」、（口）口");
+
+    enum { FirstBox, Comma = 3, SecondBox, Stop, Count = 14 };
+
+    const auto reference = column(bundled, "zh-TW", text);
+    require(reference.size() == Count, "Chinese punctuation touches a neighbouring character");
+    const auto center = [](const QRect &box) { return QRectF(box).center(); };
+    const auto em = (center(reference[SecondBox]) - center(reference[FirstBox])).y() / 4;
+    for (const int mark : { Comma, Stop })
+        require(qAbs(center(reference[mark]).x() - center(reference[FirstBox]).x()) < em * 0.15,
+                "Traditional Chinese punctuation left the middle of the column");
+    require(qAbs(center(reference[Stop]).y() - center(reference[SecondBox]).y() - em) < em * 0.15,
+            "A centred full stop left the middle of its slot");
+    const auto samePlaces = [&](const QVector<QRect> &boxes, const QVector<QRect> &expected,
+                                double tolerance, const char *message) {
+        require(boxes.size() == expected.size(), message);
+        for (int i = 0; i < boxes.size(); ++i)
+            require(qAbs(boxes[i].top() - expected[i].top()) <= tolerance
+                            && qAbs(boxes[i].bottom() - expected[i].bottom()) <= tolerance
+                            && qAbs(boxes[i].left() - expected[i].left()) <= tolerance
+                            && qAbs(boxes[i].right() - expected[i].right()) <= tolerance,
+                    qPrintable(QStringLiteral("%1: glyph %2").arg(QLatin1String(message)).arg(i)));
+    };
+    // Without vertical tables, the same outlines must end up in the same places.
+    samePlaces(column(plain, "zh-TW", text), reference, 2,
+               "A font without vertical metrics misplaced Traditional Chinese");
+    // The Japanese face is the default fallback. It selects the centred marks by language.
+    samePlaces(column("Noto Serif CJK JP", "zh-TW", text), reference, 2,
+               "The Japanese face misplaced Traditional Chinese");
+    // Simplified Chinese marks sit in a corner, which differs between the horizontal
+    // and vertical forms. The plain font has only the horizontal ones.
+    const QByteArray corners("口，口。」口、口");
+    const auto cornerReference = column(simplified, "zh-CN", corners);
+    require(cornerReference.size() == 8, "Simplified Chinese punctuation touches a neighbour");
+    samePlaces(column(plainSimplified, "zh-CN", corners), cornerReference, em * 0.1,
+               "A font without vertical forms misplaced Simplified Chinese");
+    // Japanese keeps the full stop in the upper right corner, in half an em.
+    const auto japanese = column("Noto Serif CJK JP", "ja", "口。「口」口");
+    require(japanese.size() == 6 && center(japanese[1]).x() > center(japanese[0]).x() + em * 0.2
+                    && center(japanese[3]).y() - center(japanese[0]).y() < em * 2.7,
+            "Japanese punctuation lost its corner position or half-em slot");
+    // Each language keeps its own rules inside a book in the other language.
+    const QByteArray passage("口，口。「口」、口！口");
+    const auto mixed = [&](const QByteArray &book, const QByteArray &language) {
+        return column("Noto Serif CJK JP", book,
+                      "<span lang='" + language + "'>" + passage + "</span>");
+    };
+    require(mixed("zh-TW", "ja") == column("Noto Serif CJK JP", "ja", passage),
+            "Japanese text in a Chinese book lost its spacing");
+    require(mixed("ja", "zh-TW") == column("Noto Serif CJK JP", "zh-TW", passage),
+            "Chinese text in a Japanese book lost its spacing");
+    // A mark in an element of its own has no script, but still follows the language.
+    require(column(bundled, "ja", "口<span>。</span>口") == column(bundled, "ja", "口。口"),
+            "Japanese punctuation in its own element changed its slot");
+    // Chinese has no extra space after an exclamation mark. Japanese adds one em.
+    const auto gap = [&](const QByteArray &family, const QByteArray &language) {
+        const auto boxes = column(family, language, "口！口");
+        return center(boxes.last()).y() - center(boxes.first()).y();
+    };
+    require(qAbs(gap(bundled, "zh-TW") - 2 * em) <= 2
+                    && qAbs(gap("Noto Serif CJK JP", "ja") - 3 * em) <= 2,
+            "Wrong spacing after a vertical exclamation mark");
+    // Ideographs after Extension G stay upright. None of the fonts has this one, so
+    // compare the boxes that replace it with those of an Extension B character.
+    const auto missing = column(bundled, "zh-TW", "口𲎯口"),
+               known = column(bundled, "zh-TW", "口𠮶口");
+    require(missing == known, "An ideograph in Extension H was laid out as Latin text");
+}
+
+// Checks vertical Japanese and Chinese text: column layout, page progression, selection, reflow, mixed writing modes and combined underline and overline.
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     checkVerticalOrigins();
+    checkChinesePunctuation();
     // A rotated run may draw wider than it measured. Growth must preserve
     // every row and leave overflow spacing empty, including repeated growth.
     int width = 57;

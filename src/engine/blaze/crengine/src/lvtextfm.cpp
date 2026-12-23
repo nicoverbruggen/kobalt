@@ -1942,8 +1942,11 @@ public:
                     // render upright in their em column instead of the render+rotate
                     // Latin path (whose rotated buffer overflows the column edge).
                     // In horizontal mode they keep upstream (non-CJK) behavior.
+                    // The same goes for ideographs past the end of Extension G, where
+                    // lStr_isCJK() stops. Planes 2 and 3 hold only ideographs.
                     if ( lStr_isCJK(c)
-                            || (css_wm_is_vertical(m_writing_mode) && c >= 0x2460 && c <= 0x24FF) ) {
+                            || (css_wm_is_vertical(m_writing_mode)
+                                && ((c >= 0x2460 && c <= 0x24FF) || (c > 0x3134F && c <= 0x3FFFF))) ) {
                         // We have some specific code for handling CJK typography, that we don't
                         // need to trigger if we didn't meet any CJK char.
                         if ( !m_has_cjk ) {

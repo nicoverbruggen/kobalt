@@ -459,6 +459,8 @@ public:
     */
     virtual bool getGlyphInfo( lUInt32 code, glyph_info_t * glyph, lChar32 def_char=0, bool code_is_glyph_index=false, bool is_fallback=false ) = 0;
     virtual bool hasOwnGlyph(lChar32) { return false; }
+    /// Blaze: whether vertical text draws this comma or full stop in the middle of its em square
+    virtual bool centersVerticalPunctuation(lChar32, TextLangCfg *, bool /*is_fallback*/=false) { return false; }
 
     /** \brief add glyph SVG path to SVGGlyphsCollector
     */

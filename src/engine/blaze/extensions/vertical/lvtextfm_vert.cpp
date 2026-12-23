@@ -1086,6 +1086,11 @@ static void applyVerticalJustification( formatted_line_t * frmline,
     }
 }
 
+bool widensColumn( ldomNode * box )
+{
+    return box && !isRubyInlineBox(box) && !getInitialLetterInlineBoxPseudoElem(box);
+}
+
 static void syncVerticalInlineBoxPositionsAfterJustify( LVFormatter* fmt,
         formatted_line_t * frmline ) {
     int vert_layout_min_x = 0;
@@ -1162,7 +1167,7 @@ void alignLineHorizontalVerticalPostPass( LVFormatter* fmt, formatted_line_t * f
                     && (src->o.objflags & LTEXT_OBJECT_IS_ORTHOGONAL_SPACER)
                     && (int)word->o.height > orthogonal_cross_extent )
                 orthogonal_cross_extent = word->o.height;
-            else if ( (word->flags & LTEXT_WORD_IS_INLINE_BOX) && blaze::isOrthogonalInline((ldomNode *)src->object) )
+            else if ( (word->flags & LTEXT_WORD_IS_INLINE_BOX) && widensColumn((ldomNode *)src->object) )
                 orthogonal_cross_extent = std::max(orthogonal_cross_extent, (int)word->o.height);
         }
     }
@@ -1344,12 +1349,6 @@ void alignLineHorizontalVerticalPostPass( LVFormatter* fmt, formatted_line_t * f
                         vert_y_adjust = (col_w + em) / 2 - box_h;  // centred
                     else
                         vert_y_adjust = col_w - box_h; // fallback
-                } else if ( node->getChildCount() == 1
-                        && node->getChildNode(0)->isEffectiveImage() ) {
-                    // Keep a large inline-block image on the current column;
-                    // the generic negative overhang below moves it off-page.
-                    if ( col_w > box_h )
-                        vert_y_adjust = (col_w - box_h) / 2;
                 } else if ( col_w > box_h ) {
                     vert_y_adjust = (col_w - box_h) / 2;  // centre small box
                 } else if ( box_h > col_w ) {
@@ -2357,7 +2356,7 @@ void applyVerticalFrmlineDimensions(LVFormatter * fmt, formatted_line_t * frmlin
     for ( int i=0; i<frmline->word_count; i++ ) {
         formatted_word_t * word = &frmline->words[i];
         int advance = (int)word->width;
-        if ( word->flags & (LTEXT_WORD_IS_IMAGE | LTEXT_WORD_IS_INLINE_BOX) )
+        if ( word->flags & LTEXT_WORD_IS_IMAGE )
             advance = (int)word->o.height;
         int end = (int)frmline->x + (int)word->x + advance;
         if ( end > frmline->inline_end )
@@ -2379,8 +2378,8 @@ void applyVerticalFrmlineDimensions(LVFormatter * fmt, formatted_line_t * frmlin
                 && (src->o.objflags & LTEXT_OBJECT_IS_ORTHOGONAL_SPACER)
                 && (int)word->o.height > col_width )
             col_width = word->o.height;
-        // A horizontal box widens the column. Its extent along the column is its width here.
-        else if ( (word->flags & LTEXT_WORD_IS_INLINE_BOX) && blaze::isOrthogonalInline((ldomNode *)src->object) )
+        // An inline block widens the column. Its extent along the column is its width here.
+        else if ( (word->flags & LTEXT_WORD_IS_INLINE_BOX) && widensColumn((ldomNode *)src->object) )
             col_width = std::max(col_width, (int)word->o.height);
     }
     if ( frmline->word_count == 1 ) {
@@ -2390,26 +2389,6 @@ void applyVerticalFrmlineDimensions(LVFormatter * fmt, formatted_line_t * frmlin
             frmline->width = getVerticalImageInlineAdvance(w0);
             frmline->flags |= LTEXT_LINE_SPLIT_AVOID_BEFORE | LTEXT_LINE_SPLIT_AVOID_AFTER;
             return;
-        }
-        else if ( w0->flags & LTEXT_WORD_IS_INLINE_BOX ) {
-            // A display:inline-block element that wraps a wide image (e.g. EPUBs
-            // that box a full-width illustration in an inline-block, as Momo does
-            // with img.pagebox/leftbox) reaches Draw as an inline box, not a bare
-            // image, so the LTEXT_WORD_IS_IMAGE branch above misses it.  Without
-            // inflating the column to the box's block-direction width, the column
-            // only reserves one strut and the illustration is drawn on top of the
-            // following text columns.  Mirror the image branch.
-            // Ruby annotation boxes are EXCLUDED: per JLReq they overhang into the
-            // inter-column gap and must not widen the column (their word->width
-            // carries the screen-Y depth, not a block-direction width).
-            bool is_ruby = false;
-            if ( (int)w0->src_text_index < fmt->m_pbuffer->srctextlen ) {
-                src_text_fragment_t * sx = &fmt->m_pbuffer->srctext[w0->src_text_index];
-                is_ruby = sx->object && (isRubyInlineBox((ldomNode*)sx->object)
-                                         || blaze::isOrthogonalInline((ldomNode*)sx->object));
-            }
-            if ( !is_ruby && (int)w0->width > col_width )
-                col_width = (int)w0->width;
         }
     }
     frmline->height = col_width;

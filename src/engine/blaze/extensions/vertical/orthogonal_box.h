@@ -38,18 +38,6 @@ struct OrthogonalBox
     }
 };
 
-// Whether an inline box holds a block that crosses the writing mode of its line.
-inline bool isOrthogonalInline(ldomNode *box)
-{
-    if (!box || !box->isElement() || box->getChildCount() != 1)
-        return false;
-    ldomNode *child = box->getChildNode(0);
-    if (!child->isElement())
-        return false;
-    RenderRectAccessor fmt(child);
-    return OrthogonalBox::is(fmt);
-}
-
 // Whether the node is a cell of a table, and not a part of ruby text, which is laid
 // out as a table too.
 inline bool isTableCell(ldomNode *node)

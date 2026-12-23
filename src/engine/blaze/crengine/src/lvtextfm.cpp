@@ -7210,7 +7210,7 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                 for ( int wi = 0; wi < frmline->word_count; wi++ ) {
                     const formatted_word_t & wide = frmline->words[wi];
                     if ( (wide.flags & LTEXT_WORD_IS_IMAGE) || ((wide.flags & LTEXT_WORD_IS_INLINE_BOX)
-                            && blaze::isOrthogonalInline((ldomNode *)m_pbuffer->srctext[wide.src_text_index].object)) ) {
+                            && widensColumn((ldomNode *)m_pbuffer->srctext[wide.src_text_index].object)) ) {
                         vertical_line_has_image = true;
                         break;
                     }

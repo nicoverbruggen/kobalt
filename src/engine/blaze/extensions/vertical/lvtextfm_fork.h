@@ -252,6 +252,11 @@ static inline bool isRubyInlineBox(ldomNode * node) {
         && node->getChildNode(0)->getRendMethod() == erm_table;
 }
 
+// Whether a column has to make room for the thickness of this inline box, its o.height.
+// Per JLReq, ruby text overhangs into the gap between the columns instead.
+// An initial letter has its own room.
+bool widensColumn(ldomNode * box);
+
 // True if a ruby element ID belongs to the annotation side (rt, rp, rtc).
 static inline bool isRubyAnnotId(lUInt16 id) {
     return id == el_rt || id == el_rp || id == el_rtc;

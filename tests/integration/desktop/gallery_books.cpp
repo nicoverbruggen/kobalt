@@ -4,6 +4,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "support/epub_fixture.h"
 
 using namespace desktop_tests;
 
@@ -102,6 +103,45 @@ void ScreenshotTests::international()
         }
     }
     QVERIFY(capture(fixture, name + "-fonts"));
+}
+
+void ScreenshotTests::mixedWriting_data()
+{
+    QTest::addColumn<QString>("chapter");
+    QTest::addColumn<int>("preset");
+    QTest::addColumn<bool>("dark");
+    for (const auto *chapter : { "vertical", "horizontal" })
+        for (const int preset : { 1, 2, 3, 4, 5 }) {
+            const auto name = QString::number(preset) + '-' + QString(chapter);
+            for (const auto &theme : test::screenshotThemes(screenshotDevice(preset)))
+                QTest::newRow(qPrintable(name + '-' + theme))
+                        << QString(chapter) << preset << (theme == "dark");
+        }
+}
+
+// The first page of each chapter of the book that engine.mixed-writing checks.
+void ScreenshotTests::mixedWriting()
+{
+    QFETCH(QString, chapter);
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, preset);
+    const QDir source(QStringLiteral(KOBALT_TEST_CORPUS) + "/../mixed-writing/book");
+    test::BookFiles files;
+    for (const auto &name : { chapter + ".xhtml", QStringLiteral("style.css") }) {
+        QFile file(source.filePath(name));
+        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName()));
+        files[name] = file.readAll();
+    }
+    QVERIFY(writeBook(fixture.directory.path(), "mixed-writing.epub",
+                      test::epub(files, { "港の手帳", "ja" })));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(fixture.directory.path() + "/mixed-writing.epub");
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-mixed-writing-" + chapter));
 }
 
 void ScreenshotTests::publications_data()

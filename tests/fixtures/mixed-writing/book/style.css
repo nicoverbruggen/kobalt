@@ -1,0 +1,8 @@
+.vertical { writing-mode: vertical-rl; }
+.horizontal { writing-mode: horizontal-tb; }
+p { margin: 0; text-indent: 1em; }
+h1 { font-size: 1.4em; }
+table { border-collapse: collapse; margin: 1em; }
+th, td { border: 1px solid; padding: 0.4em; }
+.note { border: 2px solid; margin: 1em; padding: 0.6em; width: 9em; }
+.poem { border: 1px solid; margin: 1em 2em; padding: 1em; }

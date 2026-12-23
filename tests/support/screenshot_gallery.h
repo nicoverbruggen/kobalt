@@ -39,8 +39,8 @@ inline QString screenshotGroup(const QString &scene)
         || scene == "annotating" || scene.startsWith("bookmark")
         || scene.startsWith("pinned-bookmark"))
         return "Bookmarks and annotations";
-    if (scene.startsWith("vertical-") || scene == "layout" || scene.startsWith("margin-preview")
-        || scene.startsWith("header-footer"))
+    if (scene.startsWith("vertical-") || scene.startsWith("mixed-writing-") || scene == "layout"
+        || scene.startsWith("margin-preview") || scene.startsWith("header-footer"))
         return "Layout";
     if (scene.startsWith("fonts") || scene.startsWith("text") || scene.startsWith("bionic")
         || scene.startsWith("embedded-"))
@@ -583,6 +583,9 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "styling-paragraph-indent", "Custom paragraph indentation" },
         { "styling-paragraph-gaps", "Paragraph gaps with hatching" },
         { "text-weight-preview", "Text weight preview" },
+        { "mixed-writing-vertical", "Vertical chapter with a horizontal table" },
+        { "mixed-writing-horizontal",
+          "Horizontal chapter with a vertical poem and table headings" },
         { "vertical-center", "Centered page text" },
         { "vertical-choices", "Page spacing choices" },
         { "vertical-choices-center", "Page spacing: center illustration" },

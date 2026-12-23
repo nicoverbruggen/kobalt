@@ -369,6 +369,13 @@ The book is checked in, so testing needs no download or another checkout. Screen
   - The desktop test copies it into its isolated profile, selects it through the real picker, changes optical size without changing text size and reopens the book to check persistence.
   - The engine test checks real weight-axis rendering, independent thickness, optical size, saved settings and invalid values with the same font.
 
+- `tests/fixtures/mixed-writing/` holds the pages that `engine.mixed-writing` checks, each as a whole book and in chapter mode.
+  - The test taps over each page. Every letter must be found, inside the paper and on the page that its position opens, and words must not cover each other.
+  - `book/` has a vertical and a horizontal chapter written for Kobalt. The `mixed-writing-vertical` and `mixed-writing-horizontal` screenshots show them.
+  - `cases/` has small pages that lost, covered or misplaced text before Blaze laid out crossing blocks as boxes. Name a new page after what it holds.
+  - `web-platform-tests/` has unmodified pages from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/css/css-writing-modes). Their 3-clause BSD license is beside them in `LICENSE.md`.
+  - To try other pages, pass their folders to `kobalt-mixed-writing-tests`.
+
 The full screenshot gallery also uses the international chapters, the Gutenberg editions and the performance books documented in [Screenshots and gallery](validation/gallery.md).
 
 ## Profile fixtures
@@ -401,7 +408,7 @@ Timing method and measurements are in [Performance and evaluation](validation/ev
 | App feature | Current evidence | Remaining limits |
 | --- | --- | --- |
 | Startup, opening and closing | Desktop startup, reading, errors and synthetic Qt drag and drop events. Reader sessions cover invalid archives, unavailable resources, source replacement and shutdown. | Native file dialogs, Finder handoff and delivery of drag and drop events by the operating system still need manual checks |
-| Rendering and typography | Engine layout, alignment, indentation, line breaking, whitespace, fallback styles, vertical text and MathML; publisher fonts and generic families, IDPF/Adobe font obfuscation, Kobo style removal, Bionic rendering and selection, image scaling, transparent colour and dark mode with near-neutral text and preserved inline and block background contrast, real variable axes and saved typography; desktop font/size interaction | Finite synthetic inputs do not cover every publication, script or font; the broader multilingual corpus is not restored |
+| Rendering and typography | Engine layout, alignment, indentation, line breaking, whitespace, fallback styles, vertical text and MathML; publisher fonts and generic families, IDPF/Adobe font obfuscation, Kobo style removal, Bionic rendering and selection, pages that mix vertical and horizontal text, image scaling, transparent colour and dark mode with near-neutral text and preserved inline and block background contrast, real variable axes and saved typography; desktop font/size interaction | Finite synthetic inputs do not cover every publication, script or font; the broader multilingual corpus is not restored |
 | Navigation and reading state | Desktop page turns, chapter selection, search selection and reopen; reader-session turns, rotation, source anchors and non-linear sections | Physical buttons and device rotation sensors need platform validation |
 | Search | Original Unicode, combining text, inline markup, soft hyphen, page/chapter boundary, context spacing and duplicate-result assertions; real-widget search/selection; session cancellation and reflow | Broader real-publication and language corpora remain finite |
 | Links, footnotes and word selection | Link classification, decoration, note boundaries and limits, hidden notes and exact return. Unicode, punctuation, word geometry and cross-page selection. Reader tests open footnotes, visit passages and return. They cancel, confirm and retry website links with a controlled browser callback. | The native suite does not launch an external browser |

@@ -182,7 +182,7 @@ function(kobalt_regressions group)
         if(check MATCHES "^(vertical_spacing|large_toc|ncx_time_estimates|links|search|chapter_parity|page_estimate|bookmark_session|document_cache|reading_book)$")
             target_compile_definitions(kobalt-${name}-tests PRIVATE KOBALT_TEST_ZIP="${KOBALT_TEST_ZIP}")
         endif()
-        if(check MATCHES "^(search|reading_book|legacy_profiles)$")
+        if(check MATCHES "^(search|reading_book|legacy_profiles|mixed_writing)$")
             target_compile_definitions(kobalt-${name}-tests PRIVATE KOBALT_TEST_FIXTURES="${KOBALT_ROOT}/tests/fixtures")
         endif()
         if(check STREQUAL "custom_pins")
@@ -309,7 +309,7 @@ kobalt_regressions(engine
     publication/page_estimate
     engine/layout_interrupt engine/spine_window engine/chapter_slices engine/chapter_parity
     engine/fast_surfaces engine/fast_shaping engine/columns engine/advanced_text engine/paragraph_spacing
-    engine/beautifier engine/alignment engine/indentation engine/page_layout engine/vertical_writing
+    engine/beautifier engine/alignment engine/indentation engine/page_layout engine/vertical_writing engine/mixed_writing
     engine/mathml engine/line_breaking engine/css_class_index engine/compiled_hyphenation
     engine/fallback_styles engine/svg_limits engine/svg_size engine/image_proportions engine/figure_layout
     engine/whitespace engine/links engine/search engine/word_selection engine/reader engine/publisher_markup

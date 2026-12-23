@@ -501,6 +501,8 @@ private slots:
     void dictionary();
     void international_data();
     void international();
+    void mixedWriting_data();
+    void mixedWriting();
     void publications_data();
     void typography_data();
     void paragraphSpacing_data();

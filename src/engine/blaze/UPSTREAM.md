@@ -13,7 +13,6 @@ Each entry starts with a short summary and then gives the details. **Code:** nam
 - "Present upstream" means that upstream still has the behavior that Blaze changed.
 - "Partly upstream" means that upstream has part of the change.
 - "Not upstream" means that upstream has no such feature or interface.
-- An entry that we did not compare with upstream says so.
 
 Speed figures are single trials of one operation on one device, a Kobo Clara BW, unless the entry names another machine. They do not add up to a gain for a whole book.
 
@@ -148,7 +147,7 @@ Each parent reads its own display value when it first visits an element child. C
 
 **Code:** `initNodeRendMethod` and `updateRendMethod` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
-**Upstream:** not compared.
+**Upstream:** present upstream. During layout, `initNodeRendMethod` calls `hasInvisibleParent`, which walks from the node towards the root looking for `display: none`.
 
 ### Reuse a plain paragraph or span style
 
@@ -158,7 +157,7 @@ KePub often wraps each sentence in a span with a different ID. Spans can differ 
 
 **Code:** `onBodyEnter` and `updateStyleDataRecursive` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), with the selector checks in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
 
-**Upstream:** not compared.
+**Upstream:** present upstream. Both `onBodyEnter` and `updateStyleDataRecursive` call `initNodeStyle` for each ordinary paragraph or span, even when it matches the previous sibling.
 
 ### Stylesheet scopes copy selectors only when needed
 
@@ -212,7 +211,7 @@ An alpha of 255 means transparent in CREngine. A transparent group leaves the de
 
 **Code:** `blendImageGroup` and `LVImageScaledDrawCallback::OnLineDecoded` in [lvdrawbuf.cpp](crengine/src/lvdrawbuf.cpp).
 
-**Upstream:** not compared. The comparison used the scalar blend in Blaze.
+**Upstream:** present upstream. In the 32-bit path, `OnLineDecoded` checks the clip and blends one pixel at a time. Upstream `ApplyAlphaRGB` divides by 256. The reference for the NEON comparison was [Blaze's scalar blend](#alpha-blending-rounds-by-255-instead-of-truncating-by-256), which rounds the result of division by 255.
 
 ### Stop at the first ink when checking word overlap
 
@@ -274,7 +273,7 @@ The storage manager checks the item type and byte span before decoding. Short st
 
 **Code:** `getTextItem` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp) and `decodeStoredText` in [lvstring.cpp](crengine/src/lvstring.cpp).
 
-**Upstream:** not compared.
+**Upstream:** present upstream. For a stored text node, `ldomNode::getText` passes the `lString8` returned by the storage manager to `Utf8ToUnicode`.
 
 ### Copy a plain paragraph in batches
 
@@ -284,7 +283,7 @@ The formatter checks the character ranges and spaces before it uses the paragrap
 
 **Code:** `copySimpleParagraph` and `measureText` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
 
-**Upstream:** not compared.
+**Upstream:** present upstream. Even for a single plain fragment, `copyText` sets the source, character index and wrap flags in the character loop. `measureText` still scans the fragment for run boundaries.
 
 ### Breaks between ASCII letters and spaces
 
@@ -296,7 +295,7 @@ For a paragraph in one text fragment, Blaze checks the context once for a run of
 
 **Code:** `nextLineBreak` and `paragraphBreaks` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp), and `keepsAsciiLettersAndSpaces` in [textlang.cpp](crengine/src/textlang.cpp).
 
-**Upstream:** not compared with upstream.
+**Upstream:** present upstream. After language and CSS substitutions, `copyText` calls `lb_process_next_char` for each ASCII letter and space.
 
 ### Check each float once per line
 
@@ -306,7 +305,7 @@ The line includes both endpoints. A float excludes its bottom row. Blaze checks 
 
 **Code:** `crossesLine` and `getAvailableWidthAtY` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
 
-**Upstream:** not compared.
+**Upstream:** present upstream. `getAvailableWidthAtY` checks the floats at every row from `start_y` through `start_y + h`. The overflow margin calculation also scans row by row.
 
 ### Light formatting places a plain line as one word
 
@@ -356,7 +355,7 @@ On a Clara BW, the median time to open a chapter of *The House of the Arrow* fel
 
 **Code:** `LVFontFace::id` and `LVFontFamily::addFace` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
 
-**Upstream:** we did not compare this entry with upstream.
+**Upstream:** present upstream. `LVFontFamily::addFace` stores a copy of the face. Each call to `id()` hashes the file path and family name and includes the face index and document ID.
 
 ### All sizes of a font share one file and one HarfBuzz face
 
@@ -368,7 +367,7 @@ On a Mac, this made a font size change 16% faster when one chapter is laid out (
 
 **Code:** `SharedFontFile` and `LVFreeTypeFace::loadFromFile` in [lvfntman.cpp](crengine/src/lvfntman.cpp), [shared_face.h](extensions/shared_face.h), with tests in [font_sources.cpp](../../../tests/unit/assets/font_sources.cpp).
 
-**Upstream:** we did not compare this entry with upstream.
+**Upstream:** present upstream. Each new size loaded from a file opens its own FreeType face with `FT_New_Face`. `setupFace` calls `hb_ft_font_create` for that face.
 
 ### An unchanged style sheet is parsed once
 
@@ -382,7 +381,7 @@ On a Mac, this made opening one chapter of a novel 6% faster (median of five boo
 
 **Code:** `setStyleSheet` and `stylesheetKey` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), the media conditions in [lvstsheet.cpp](crengine/src/lvstsheet.cpp), `substituteCssMacros` and `LoadDocument` in [lvdocview.cpp](crengine/src/lvdocview.cpp), with a test in [css_class_index.cpp](../../../tests/unit/engine/css_class_index.cpp).
 
-**Upstream:** we did not compare this entry with upstream.
+**Upstream:** present upstream. `updateDocStyleSheet` can skip an unchanged sheet after rendering. During loading, `setStyleSheet` clears the old sheet and parses the replacement before it compares the hashes.
 
 ### Reuse an open font when building the font catalog
 
@@ -460,7 +459,7 @@ The next face receives the original width limit and paragraph flags. Runs with c
 
 **Code:** `koblazeMissingCjkRun` in [fast_shaping.inc](extensions/fast_shaping.inc) and `measureText` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
 
-**Upstream:** not compared with upstream.
+**Upstream:** present upstream. In the HarfBuzz path, `measureText` shapes the run with the current face before it sends missing glyphs to the fallback font. This applies even when the face lacks every character in the run.
 
 ### Lookups and draws start at the right spine item
 
@@ -692,11 +691,9 @@ When the host asks with `ldomDocument::setKoblazeRelativeFontSizes()`:
 
 Kobalt uses the switch for its Normalize body text size rule. It measures the size of the book's body text in 256ths of the default font, and picks the default font that draws the body text at the reader's size.
 
-We did not compare this entry with the recorded upstream revision.
-
 **Code:** `ldomDocument::setKoblazeRelativeFontSizes` and the root style in `ldomDocument::setRenderProps` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), and the font-size `Blaze:` comments in `setNodeStyle` in [lvrend.cpp](crengine/src/lvrend.cpp).
 
-**Upstream:** not compared.
+**Upstream:** not upstream. CREngine supports `urem`, but `setRenderProps` sets the default font size in screen pixels. `setNodeStyle` leaves `px` and `pt` sizes in their original units. There is no switch to make them relative to the default font.
 
 ## Bug fixes
 

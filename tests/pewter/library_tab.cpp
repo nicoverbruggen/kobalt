@@ -554,6 +554,13 @@ void checkLibrary(const QString &fixtures, bool usb, DisableLibrary disable = Di
     check(state().value("position").toString() == position
                   && state().value("percent").toInt() == savedPercent,
           "restore the first book's position and progress");
+    // A book marked as finished on the shelf opens at the start.
+    session.reader()->close();
+    waitFor([&] { return session.idle() && start->isVisible(); }, "return from the first book");
+    start->library()->markBook(first, library::Book::Mark::Finished);
+    start->library()->openBook(first);
+    waitFor([&] { return reading(first); }, "reopen the finished book");
+    check(state().value("percent").toInt() == 0, "a finished book starts again");
     // A fast local Recent switch goes straight to the next reader.
     bool localOffered = false;
     session.reader()->recentBooks(5, [&](const auto &books) {

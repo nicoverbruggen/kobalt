@@ -436,6 +436,7 @@ void Window::openBook(const QString &path, const QString &position, const QStrin
     }
     const bool resuming = std::exchange(pendingOpen, {}) == path;
     const auto absolute = QFileInfo(path).absoluteFilePath();
+    const bool restart = store.index().books.value(absolute).status() == library::Status::Finished;
     if (!store.index().books.contains(absolute))
         store.addBook(absolute);
     failed = false;
@@ -456,7 +457,7 @@ void Window::openBook(const QString &path, const QString &position, const QStrin
         if (showCover && !thumbnail.isNull())
             start->setCover(thumbnail);
     }
-    controller.open(absolute, readerPixels(), {}, false, position, thumbnail, fingerprint);
+    controller.open(absolute, readerPixels(), {}, restart, position, thumbnail, fingerprint);
 }
 
 void Window::closeBook()

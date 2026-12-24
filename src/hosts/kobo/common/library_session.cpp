@@ -292,6 +292,7 @@ bool LibrarySession::openBook(const QString &path, const QString &position,
         }
         return false;
     }
+    const bool restart = found->status() == library::Status::Finished;
     cpus.acquire();
     failed = false;
     returnedEarly = false;
@@ -301,7 +302,7 @@ bool LibrarySession::openBook(const QString &path, const QString &position,
         stack->setCurrentWidget(start);
     layout()->activate();
     // Keep literal #, ? and % in the file name when saving a word's source.
-    controller.open(absolute, stack->size(), absolute, false, position, start->openingThumbnail(),
+    controller.open(absolute, stack->size(), absolute, restart, position, start->openingThumbnail(),
                     fingerprint);
     return true;
 }

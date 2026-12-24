@@ -54,6 +54,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/integration/reader_ui/tests.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/regressions.cmake")
 
+include("${CMAKE_CURRENT_LIST_DIR}/integration/kindle/tests.cmake")
+
 include("${CMAKE_CURRENT_LIST_DIR}/areas.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/integration/desktop/captures.cmake")

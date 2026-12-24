@@ -122,6 +122,11 @@ void ScreenshotTests::screens()
     QVERIFY(fixture.press("kosyncPasswordReveal"));
     QCOMPARE(input->echoMode(), QLineEdit::Normal);
     QVERIFY(capture(fixture, name + "-kosync-password-shown"));
+    // The field's own style sheet must not paint over its fill and border.
+    const auto field = input->grab().toImage();
+    const auto paper = ui::themeColors(dark).paper;
+    QCOMPARE(field.pixelColor(field.width() - 8, 8), paper);
+    QVERIFY(field.pixelColor(field.width() / 2, 0) != paper);
     QVERIFY(fixture.press("kosyncEditCancel"));
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));

@@ -285,7 +285,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     auto *words = new QVBoxLayout;
     words->setSpacing(ui::px(10));
     info->addLayout(words, 1);
-    headline_ = new QLabel(syncInformation_);
+    headline_ = new ui::InterfaceLabel(syncInformation_);
     headline_->setObjectName("kosyncHeadline");
     ui::setTreeLook(headline_, ui::looks::brand(ui::px(58)));
     words->addWidget(headline_);
@@ -334,7 +334,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     signedIn->addLayout(identityText, 1);
     identityText->setSpacing(ui::px(10));
     identityText->addStretch();
-    auto *title = new QLabel(strings::get("kosync.connected"), accountHeader);
+    auto *title = new ui::InterfaceLabel(strings::get("kosync.connected"), accountHeader);
     ui::setTreeLook(title, ui::looks::brand(ui::px(56)));
     identityText->addWidget(title);
     identityCaption_ = new ui::InterfaceLabel(accountHeader);
@@ -990,7 +990,9 @@ void KosyncPage::edit(int field)
     if (field == 2) {
         // Qt can select U+25CF, absent from the bundled interface font on PocketBook.
         // Use the same U+2022 bullet as the password row.
-        editor->setStyleSheet(QStringLiteral("QLineEdit { lineedit-password-character: 8226; }"));
+        // Without a background here, some styles paint their own over the look's.
+        editor->setStyleSheet(QStringLiteral(
+                "QLineEdit { lineedit-password-character: 8226; background-color: transparent; }"));
         editor->setEchoMode(QLineEdit::Password);
     }
     ui::setLook(editor,

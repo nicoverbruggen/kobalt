@@ -3,10 +3,44 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
-for script in tools/ci/*.sh platforms/prepare-dependencies.sh cmake/prepare-dependencies.sh cmake/android/*.sh cmake/kobo/*.sh cmake/kindle/*.sh cmake/pocketbook/*.sh cmake/sdk-image.sh cmake/build-container.sh; do bash -n "$script"; done
+for script in tools/ci/*.sh platforms/prepare-dependencies.sh cmake/prepare-dependencies.sh cmake/android/*.sh cmake/kobo/*.sh cmake/kindle/*.sh cmake/pocketbook/*.sh cmake/sdk-image.sh cmake/build-container.sh cmake/kobuild.sh; do bash -n "$script"; done
 mkdir -p build
 scratch=$(mktemp -d "$root/build/release-check.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
+# The SDK is opt-in. Preparing e-readers alone must not switch Android or CI.
+(
+    source cmake/kobuild.sh
+    unset CONTAINER_ENGINE KOBALT_BUILD_BACKEND KOBALT_UPDATE_TEST_SERVER KOBALT_ANDROID_IMAGE KOBUILD_HOME KOBALT_FONT_TABLE
+    root=$scratch/setup
+    mkdir -p "$root/build/kobuild"
+    if use_kobuild kobo; then exit 1; fi
+    KOBALT_BUILD_BACKEND=native use_kobuild kobo
+    kobuild_ready() { return 0; }
+    export ANDROID_HOME="$scratch/android" QT_HOST_PATH="$scratch/qt" JAVA_HOME="$scratch/jdk"
+    export QT_ANDROID_ARM64_PATH="$scratch/android-qt"
+    use_kobuild kobo
+    if use_kobuild android || KOBALT_BUILD_BACKEND=container use_kobuild kobo ||
+        CONTAINER_ENGINE=podman use_kobuild kobo ||
+        KOBALT_UPDATE_TEST_SERVER=ON use_kobuild kobo; then exit 1; fi
+    CI=true use_kobuild kobo
+    mkdir -p "$JAVA_HOME/bin" "$QT_HOST_PATH/bin" "$QT_ANDROID_ARM64_PATH" \
+        "$ANDROID_HOME"/{platforms/android-36,ndk/27.2.12479018,build-tools/36.0.0}
+    touch "$ANDROID_HOME/platforms/android-36/android.jar"
+    for tool in "$JAVA_HOME/bin/java" "$QT_HOST_PATH/bin/androiddeployqt" "$ANDROID_HOME/build-tools/36.0.0/apksigner"; do
+        touch "$tool"
+        chmod +x "$tool"
+    done
+    use_kobuild android
+    if KOBALT_ANDROID_IMAGE=test use_kobuild android; then exit 1; fi
+    # Reject an altered host archive before unpacking or installing it.
+    mkdir -p "$root/cmake"
+    cp cmake/install-kobuild.cmake "$root/cmake/"
+    echo bad > "$scratch/invalid.tar"
+    if KOBUILD_HOME="$scratch/uninstalled" KOBUILD_ARCHIVE="$scratch/invalid.tar" \
+        cmake -P "$root/cmake/install-kobuild.cmake" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -Eq 'SHA-256 mismatch|No kobuild .* SDK for' "$scratch/error"
+    [[ ! -e $scratch/uninstalled ]]
+)
 # The workspace calls the setup entry point from outside the checkout.
 mkdir -p "$scratch/setup/platforms" "$scratch/setup/cmake"
 cp platforms/prepare-dependencies.sh "$scratch/setup/platforms/"
@@ -42,7 +76,7 @@ done
 # Exercise the real CI wrapper with fixture SDK/package builders.
 mkdir -p "$scratch/ci/tools/ci" "$scratch/ci/cmake/kobo" "$scratch/ci-bin"
 cp tools/ci/{build,diagnostics}.sh "$scratch/ci/tools/ci/"
-cp cmake/source-info.cmake "$scratch/ci/cmake/"
+cp cmake/{source-info.cmake,kobuild.sh} "$scratch/ci/cmake/"
 echo '{"buildNumber":42001}' > "$scratch/ci/source-info.json"
 printf '#!/bin/bash\nprintf "%%s\\n" "$KOBALT_RELEASE_VERSION"\n' > "$scratch/ci/tools/ci/version.sh"
 printf '#!/bin/bash\necho "fixture-$1"\n' > "$scratch/ci/cmake/sdk-image.sh"
@@ -51,12 +85,14 @@ chmod +x "$scratch/ci-bin/docker"
 cat > "$scratch/ci/cmake/kobo/build.sh" <<'SH'
 #!/bin/bash
 set -eu
-mkdir -p "build/kobo-$1"
+directory=build/kobo-$1
+if [[ $KOBALT_BUILD_BACKEND == native ]]; then directory=build/kobuild/$1; fi
+mkdir -p "$directory"
 suffix=
 [[ $KOBALT_VERBOSE_DIAGNOSTICS != ON ]] || suffix=-diagnostic
-printf '%s' "$KOBALT_VERBOSE_DIAGNOSTICS" > "build/kobo-$1/Kobalt-nickel-$1$suffix.zip"
-printf '%s' "$JOBS" > "build/kobo-$1/jobs"
-printf '%s' "$KOBALT_DOCKER_CPUS" > "build/kobo-$1/cpus"
+printf '%s' "$KOBALT_VERBOSE_DIAGNOSTICS" > "$directory/Kobalt-nickel-$1$suffix.zip"
+printf '%s' "$JOBS" > "$directory/jobs"
+printf '%s' "$KOBALT_DOCKER_CPUS" > "$directory/cpus"
 SH
 for target in qt5 qt6; do
     for channel in release interim; do
@@ -131,6 +167,36 @@ CMAKE
     [[ -x build/kindle-softfp/package/bin/test && -x build/pocketbook-armhf/package/bin/test ]]
     FIXTURE_NUMBER=42000 bash tools/ci/build.sh kindle-softfp --runtime
     if bash tools/ci/build.sh kindle --assemble; then echo 'Accepted a stale ABI' >&2; exit 1; fi
+
+    # Exercise the native CI matrix without downloading the real host archive.
+    export KOBALT_BUILD_BACKEND=native KOBALT_FONT_TABLE="$PWD/table" KOBUILD_HOME="$PWD/sdk"
+    mkdir -p sdk
+    touch table
+    cp "$scratch/ci-bin/docker" "$scratch/ci-bin/qemu-arm"
+    echo 'load_build_config() { :; }' > cmake/build-container.sh
+    echo 'execute_process(COMMAND "${CMAKE_COMMAND}" -E echo native-sdk)' > cmake/install-kobuild.cmake
+    cat > sdk/kobuild <<'SH'
+set -eu
+[[ $1 == build ]]
+mkdir -p "$KOBUILD_BUILD_ROOT/$2/package/bin"
+printf 'kobaltCommit = "%s"\nkobaltBuildNumber = "42001"\n' "$(git rev-parse --short HEAD)" > "$KOBUILD_BUILD_ROOT/$2/build_info.h"
+touch "$KOBUILD_BUILD_ROOT/$2/package/bin/test"
+SH
+    for abi in kindle kindle-softfp pocketbook pocketbook-armhf; do
+        bash tools/ci/build.sh "$abi" --runtime
+        mv "build/kobuild/$abi" "build/native-$abi"
+    done
+    for device in kindle pocketbook; do
+        bash tools/ci/build.sh "$device" --assemble
+        jq -e '.sdk == "native-sdk"' "build/release/build-$device.json" >/dev/null
+    done
+    if KOBALT_BUILD_BACKEND=container bash tools/ci/build.sh kindle --assemble; then
+        echo 'Accepted a runtime from a different SDK' >&2; exit 1
+    fi
+    GITHUB_REF=refs/heads/develop bash tools/ci/build.sh qt5
+    jq -e '.sdk == "native-sdk"' build/release/build-qt5.json >/dev/null
+    GITHUB_REF=refs/tags/v1.0-beta.6 bash tools/ci/build.sh qt5
+    jq -e '.sdk == "fixture-qt5"' build/release/build-qt5.json >/dev/null
 )
 env -u JOBS -u KOBALT_DOCKER_CPUS GITHUB_REF=refs/heads/develop KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
     bash "$scratch/ci/tools/ci/build.sh" qt6
@@ -274,7 +340,7 @@ CI=1 CONTAINER_ENGINE="$scratch/container-engine" KOBALT_ANDROID_IMAGE=fixture-s
 exported="$scratch/export/application"
 mkdir -p "$exported/cmake/android" "$exported/cmake/kobo" "$exported/assets" "$exported/dependencies"
 cp dependencies/cache.cmake "$exported/dependencies/"
-cp cmake/{source-info.cmake,release-version.cmake,sdk-image.sh,build-config.cmake,build-container.sh,export-package.cmake,load-lock.cmake,validation-record.cmake} "$exported/cmake/"
+cp cmake/{source-info.cmake,release-version.cmake,sdk-image.sh,build-config.cmake,build-container.sh,kobuild.sh,export-package.cmake,load-lock.cmake,validation-record.cmake} "$exported/cmake/"
 cp cmake/android/build.sh "$exported/cmake/android/"
 cp cmake/kobo/build.sh "$exported/cmake/kobo/"
 printf '{"targetVersion":"1.0"}\n' > "$exported/assets/manifest.json"

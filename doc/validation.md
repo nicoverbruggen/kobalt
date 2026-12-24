@@ -197,7 +197,7 @@ cmake -DPRESET=mac -P cmake/validation-record.cmake
   - The launcher's full-suite action and the release profile of [Release evaluation](release-evaluation.md) run the full suite through this command, so their passes count.
 - The full `screenshots` target records itself when a complete capture finishes.
   - Captures filtered with `KOBALT_GALLERY_SCENE` or `KOBALT_GALLERY_CASE` are not recorded.
-- `cmake/kobo/build.sh` records each package with its target, logging choice, source identity, resolved version, OTA URL hash and ZIP checksum. The launcher holds the target's output lock through recording. The guard checks the current ZIP before it reuses a record.
+- `cmake/kobo/build.sh` records each package with its target, native or container build, logging choice, source identity, resolved version, OTA URL hash and ZIP checksum. The launcher holds the target's output lock through recording. The guard checks the current ZIP before it reuses a record.
   - `--check` builds are not recorded.
 
 - A record contains the run, its options, a tree hash and the time.

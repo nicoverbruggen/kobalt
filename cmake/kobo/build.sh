@@ -33,6 +33,20 @@ else
     build_tests=OFF
     load_build_config "$root" KOBALT_UPDATE_API_URL ON
 fi
+source "$launcher/cmake/kobuild.sh"
+if [[ $diagnostics == ON && $target != *-eval && $root == "$launcher" ]] && use_kobuild kobo; then
+    if [[ $mode == --check ]]; then
+        if [[ -n ${KOBUILD_ARM_RUNNER:-}${KOBUILD_ARM_KERNEL:-} ]] || command -v qemu-arm >/dev/null; then
+            build_kobuild "${target%%-*}" --check
+            exit 0
+        fi
+    else
+        variant=default
+        [[ $target != *-diagnostic ]] || variant=diagnostic
+        build_kobuild "$target" "$variant"
+        exit 0
+    fi
+fi
 image=$(sh "$scripts/sdk-image.sh" "${target%%-*}")
 engine=${CONTAINER_ENGINE:-docker}
 sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}')

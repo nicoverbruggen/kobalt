@@ -17,6 +17,11 @@ if [[ $release == 1 ]]; then
 else
     load_build_config "$root"
 fi
+source "$root/cmake/kobuild.sh"
+if [[ $release == 0 ]] && use_kobuild android; then
+    build_kobuild android
+    exit 0
+fi
 # Prepared multi-architecture Android SDK; application dependencies build locally.
 image=${KOBALT_ANDROID_IMAGE:-$(sh "$root/cmake/sdk-image.sh" android)}
 engine=${CONTAINER_ENGINE:-docker}

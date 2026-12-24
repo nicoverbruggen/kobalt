@@ -41,7 +41,9 @@ export DOCKER_CONFIG=${DOCKER_CONFIG:-"$root/build/kindle-sdk/docker-config"}
 mkdir -p "$DOCKER_CONFIG"
 archive_name=Kobalt-kindle-universal.zip
 if [[ $# == 0 ]]; then
+    source "$root/cmake/kobuild.sh"
     output=$root/build/kindle
+    if use_kobuild kindle; then output=$root/build/kobuild/kindle; fi
     snapshot=$(mktemp -d "$output/verify-package.XXXXXX")
     trap 'cmake "-DPATHS=$snapshot" -P "$root/cmake/cleanup.cmake"' EXIT
     cp "$output/$archive_name" "$output/$archive_name.sha256" "$snapshot/"
@@ -51,7 +53,8 @@ if [[ $# == 0 ]]; then
     exit 0
 fi
 if [[ $# == 2 && $1 == --runtime ]]; then
-    [[ -f "$root/build/$target/package/kobalt/bin/kobalt" ]] || fail 'build/package the ARM app first'
+    [[ -f "$root/build/$target/sdk-platforms/libqoffscreen.so" ]] ||
+        fail 'prepare the offscreen plugins with KOBALT_BUILD_BACKEND=container bash cmake/kindle/build.sh first'
     image=$(bash "$root/cmake/kindle/sdk/prepare-runtime-image.sh")
     exec docker run --rm --pull=never --init \
         --label kobalt.purpose=kindle-userspace-check \

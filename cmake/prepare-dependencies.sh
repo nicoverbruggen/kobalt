@@ -2,6 +2,12 @@
 # Warm the SDK image store and shared source archive cache before building.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+if [[ $# == 1 && ( $1 == --native || $1 == --native-android ) ]]; then
+    source "$root/cmake/kobuild.sh"
+    prepare_kobuild "$1"
+    exit 0
+fi
+[[ $# == 0 ]] || { echo 'Usage: bash platforms/prepare-dependencies.sh [--native|--native-android]' >&2; exit 2; }
 engine=${CONTAINER_ENGINE:-docker}
 for tool in "$engine" cmake; do
     command -v "$tool" >/dev/null || { echo "Missing required command: $tool" >&2; exit 1; }

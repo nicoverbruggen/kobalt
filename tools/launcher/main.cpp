@@ -94,7 +94,8 @@ public:
     bool busy = false, succeeded = false, wasCancelled = false;
     QString lastScratch;
 
-    explicit Launcher(int killDelay) : lock(root + "/build/launcher-actions.lock"), killDelay(killDelay)
+    explicit Launcher(int killDelay)
+        : lock(root + "/build/launcher-actions.lock"), killDelay(killDelay)
     {
         lock.setStaleLockTime(0);
         setWindowTitle("Kobalt Developer Launcher");
@@ -118,8 +119,8 @@ public:
                                   "Build and run tests · desktop app" };
         const QStringList hints{
             "Incremental desktop build, then open Kobalt.",
-            "Build and verify the package using the prepared Qt 5 SDK image.",
-            "Build and verify the package using the prepared Qt 6 SDK image.",
+            "Build and verify the package using the prepared Qt 5 SDK.",
+            "Build and verify the package using the prepared Qt 6 SDK.",
             "Run the full native assertion suite with isolated profiles.",
             "Watch autonomous UI scenarios in a real window. Full assertions run headlessly."
         };
@@ -141,8 +142,7 @@ public:
             });
         }
         auto *controls = new QHBoxLayout;
-        status = new QLabel(
-                "Ready. Kobo builds need a running container engine and prepared images.");
+        status = new QLabel("Ready. Kobo builds use the native SDK or prepared container images.");
         status->setWordWrap(true);
         stop = new QPushButton("Stop");
         stop->setEnabled(false);

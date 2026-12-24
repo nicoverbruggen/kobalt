@@ -16,22 +16,65 @@ export KOBALT_RELEASE_VERSION=$version
 export JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be positive' >&2; exit 2; }
 echo "CI compiler jobs: $JOBS"
-if [[ $mode != assemble ]]; then docker pull "$(sh cmake/sdk-image.sh linux)"; fi
-image=$(sh cmake/sdk-image.sh "$1")
+source cmake/kobuild.sh
+export KOBALT_DOCKER_CPUS=${KOBALT_DOCKER_CPUS:-$JOBS}
+case $1 in
+    qt*) family=kobo; verbose=$(bash tools/ci/diagnostics.sh "$version") ;;
+    *) family=${1%%-*}; verbose=ON ;;
+esac
+out=build
+if [[ $family != android && $verbose == ON ]] && use_kobuild "$family"; then
+    export KOBALT_BUILD_BACKEND=native
+    image=$(cmake -DPRINT_KOBUILD_ID=ON -P cmake/install-kobuild.cmake)
+    out=build/kobuild
+    if [[ $mode != assemble ]]; then
+        kobuild_environment
+        cmake -P cmake/install-kobuild.cmake
+        source cmake/build-container.sh
+        load_build_config "$root"
+        # CI has desktop Qt in the Linux image. Only the font generator needs it.
+        if [[ -z ${KOBALT_FONT_TABLE:-} ]]; then
+            engine=docker
+            export KOBALT_RESOLVED_VERSION=$version
+            jobs=$JOBS
+            cache=$(cmake -P dependencies/cache.cmake)
+            mkdir -p "$cache"
+            docker pull "$(sh cmake/sdk-image.sh linux)"
+            prepare_font_metadata
+            export KOBALT_FONT_TABLE="$root/build/font-metadata/bundled_font_data.inc"
+        fi
+        if [[ ${KOBALT_PLATFORM_CCACHE:-0} == 1 ]]; then
+            export CMAKE_C_COMPILER_LAUNCHER="$root/build/ci-bin/ccache"
+            export CMAKE_CXX_COMPILER_LAUNCHER="$root/build/ci-bin/ccache"
+            export CCACHE_DIR="$root/build/compiler-cache" CCACHE_MAXSIZE=300M CCACHE_COMPILERCHECK=content
+        fi
+    fi
+else
+    export KOBALT_BUILD_BACKEND=container
+    if [[ $mode != assemble ]]; then docker pull "$(sh cmake/sdk-image.sh linux)"; fi
+    image=$(sh cmake/sdk-image.sh "$1")
+fi
 if [[ $mode == runtime ]]; then
-    docker pull --platform linux/amd64 "$image"
-    case "$1" in
-        kindle*) KOBALT_KINDLE_TARGET="$1" bash cmake/kindle/build-runtime.sh ;;
-        pocketbook*) bash cmake/pocketbook/build.sh "$1" ;;
-    esac
+    if [[ $KOBALT_BUILD_BACKEND == native ]]; then
+        bash "$KOBUILD_HOME/kobuild" build "$1"
+    else
+        docker pull --platform linux/amd64 "$image"
+        case "$1" in
+            kindle*) KOBALT_KINDLE_TARGET="$1" bash cmake/kindle/build-runtime.sh ;;
+            pocketbook*) bash cmake/pocketbook/build.sh "$1" ;;
+        esac
+    fi
     # Tar preserves executable bits and the paths expected by both packagers.
-    tar --zstd -cf "build/$1.tar.zst" -C build "$1/package" "$1/build_info.h"
+    echo "$image" > "$out/$1/sdk.txt"
+    tar --zstd -cf "build/$1.tar.zst" -C "$out" "$1/package" "$1/build_info.h" "$1/sdk.txt"
     exit 0
 fi
 restore_runtime() {
-    tar --zstd -xf "build/$1.tar.zst" -C build "$1/package" "$1/build_info.h"
-    grep -Fq "kobaltBuildNumber = \"$number\"" "build/$1/build_info.h"
-    grep -Fq "kobaltCommit = \"$(git rev-parse --short HEAD)\"" "build/$1/build_info.h"
+    mkdir -p "$out"
+    tar --zstd -xf "build/$1.tar.zst" -C "$out" "$1/package" "$1/build_info.h" "$1/sdk.txt"
+    [[ $(<"$out/$1/sdk.txt") == "$2" ]] || { echo "Wrong SDK for $1" >&2; exit 1; }
+    grep -Fq "kobaltBuildNumber = \"$number\"" "$out/$1/build_info.h"
+    grep -Fq "kobaltCommit = \"$(git rev-parse --short HEAD)\"" "$out/$1/build_info.h"
 }
 mkdir -p build/release
 softfp_image=
@@ -60,45 +103,53 @@ if [[ $1 == android ]]; then
         bash cmake/android/test-signing.sh "$unsigned"
     cp "$package" "$package.signing.txt" build/release/
 elif [[ $1 == kindle ]]; then
-    softfp_image=$(sh cmake/sdk-image.sh kindle-softfp)
+    softfp_image=$image
+    if [[ $KOBALT_BUILD_BACKEND == container ]]; then softfp_image=$(sh cmake/sdk-image.sh kindle-softfp); fi
     if [[ $mode == assemble ]]; then
-        restore_runtime kindle
-        restore_runtime kindle-softfp
-        cmake -DBUILD="$root/build/kindle" -P cmake/kindle/archive.cmake
+        restore_runtime kindle "$image"
+        restore_runtime kindle-softfp "$softfp_image"
+        cmake -DBUILD="$root/$out/kindle" -P cmake/kindle/archive.cmake
     else
-        docker pull --platform linux/amd64 "$image"
-        docker pull --platform linux/amd64 "$softfp_image"
+        if [[ $KOBALT_BUILD_BACKEND == container ]]; then
+            docker pull --platform linux/amd64 "$image"
+            docker pull --platform linux/amd64 "$softfp_image"
+        fi
         bash cmake/kindle/build.sh
     fi
-    package=build/kindle/Kobalt-kindle-universal.zip
-    (cd build/kindle && shasum -a 256 -c Kobalt-kindle-universal.zip.sha256)
+    package=$out/kindle/Kobalt-kindle-universal.zip
+    (cd "$out/kindle" && shasum -a 256 -c Kobalt-kindle-universal.zip.sha256)
     cp "$package" "$package.sha256" build/release/
 elif [[ $1 == pocketbook ]]; then
-    armhf_image=$(sh cmake/sdk-image.sh pocketbook-armhf)
-    package=build/pocketbook/Kobalt-pocketbook-universal.zip
+    armhf_image=$image
+    if [[ $KOBALT_BUILD_BACKEND == container ]]; then armhf_image=$(sh cmake/sdk-image.sh pocketbook-armhf); fi
+    package=$out/pocketbook/Kobalt-pocketbook-universal.zip
     if [[ $mode == assemble ]]; then
-        restore_runtime pocketbook
-        restore_runtime pocketbook-armhf
-        cmake -DSOFTFP="$root/build/pocketbook/package" -DARMHF="$root/build/pocketbook-armhf/package" \
+        restore_runtime pocketbook "$image"
+        restore_runtime pocketbook-armhf "$armhf_image"
+        cmake -DSOFTFP="$root/$out/pocketbook/package" -DARMHF="$root/$out/pocketbook-armhf/package" \
             -DOUTPUT="$root/$package" -P cmake/pocketbook/universal.cmake
     else
-        export KOBALT_POCKETBOOK_SDK_IMAGE="$image" KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE="$armhf_image"
-        docker pull --platform linux/amd64 "$image"
-        docker pull --platform linux/amd64 "$armhf_image"
+        if [[ $KOBALT_BUILD_BACKEND == container ]]; then
+            export KOBALT_POCKETBOOK_SDK_IMAGE="$image" KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE="$armhf_image"
+            docker pull --platform linux/amd64 "$image"
+            docker pull --platform linux/amd64 "$armhf_image"
+        fi
         bash cmake/pocketbook/build.sh
     fi
     cp "$package" build/release/
 else
-    docker pull "$image"
-    export KOBALT_DOCKER_CPUS=${KOBALT_DOCKER_CPUS:-$JOBS}
-    verbose=$(bash tools/ci/diagnostics.sh "$version")
-    # The adapter tests run first, with the package's logging, so the package
-    # build reuses their objects.
+    if [[ $KOBALT_BUILD_BACKEND == container ]]; then
+        docker pull "$image"
+        directory=build/kobo-$1
+    else
+        command -v qemu-arm >/dev/null || { echo "Install qemu-user for Kobo adapter tests" >&2; exit 1; }
+        directory=$out/$1
+    fi
     KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash cmake/kobo/build.sh "$1" --check
     KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash cmake/kobo/build.sh "$1"
     suffix=
     [[ $verbose != ON ]] || suffix=-diagnostic
-    package="build/kobo-$1/Kobalt-nickel-$1$suffix.zip"
+    package="$directory/Kobalt-nickel-$1$suffix.zip"
     cp "$package" "build/release/Kobalt-$1.zip"
 fi
 jq -n --arg version "$version" --argjson number "$number" --arg target "$1" --arg commit "$(git rev-parse HEAD)" \

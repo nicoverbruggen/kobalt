@@ -2,6 +2,13 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+source "$root/cmake/kobuild.sh"
+if [[ $# == 0 ]] && use_kobuild pocketbook; then
+    source "$root/cmake/build-container.sh"
+    load_build_config "$root"
+    build_kobuild pocketbook
+    exit 0
+fi
 info=$(cmake -P "$root/cmake/source-info.cmake")
 read -r KOBALT_SOURCE_COMMIT KOBALT_SOURCE_MODIFIED KOBALT_RESOLVED_VERSION <<< "$info"
 export KOBALT_SOURCE_COMMIT KOBALT_SOURCE_MODIFIED KOBALT_RESOLVED_VERSION

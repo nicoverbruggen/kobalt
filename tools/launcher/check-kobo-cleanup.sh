@@ -12,6 +12,8 @@ case $1 in
         if [[ ${KOBALT_FIXTURE_ANDROID:-0} == 1 ]]; then echo 'arm64 fixture-sdk'; else echo fixture-sdk; fi
         ;;
     run)
+        # The host font generator runs before the device container under test.
+        [[ $* != *kobalt-font-metadata* ]] || exit 0
         # A successful simulated package run would record a real validation pass.
         [[ ${KOBALT_FIXTURE_ANDROID:-0} == 1 || ${!#} == --check ]] || { echo "Fixture cannot validate a Kobo package" >&2; exit 1; }
         shift

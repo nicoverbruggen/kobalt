@@ -56,6 +56,15 @@ if [[ -n $missing ]]; then
     setup
     echo 'You can still open the launcher; install these tools before using the affected build/test actions.'
 fi
+source "$root/cmake/kobuild.sh"
+if [[ ${KOBALT_VERBOSE_DIAGNOSTICS:-ON} == ON ]] && use_kobuild kobo; then
+    if kobuild_ready; then
+        echo 'Kobo packages use the native kobuild SDK.'
+    else
+        echo 'Kobo SDK unavailable. Run bash platforms/prepare-dependencies.sh --native to prepare it.'
+    fi
+    exit 0
+fi
 engine=${CONTAINER_ENGINE:-docker}
 if ! command -v "$engine" >/dev/null 2>&1; then
     echo "Kobo builds unavailable: container engine '$engine' is not on PATH."

@@ -1,5 +1,5 @@
 name: Cache platform compilation
-description: Use a checked Linux ccache binary inside the pinned SDK without modifying the image.
+description: Use a checked Linux ccache binary for native and container builds.
 inputs:
   target:
     description: SDK target including the ABI
@@ -19,7 +19,11 @@ runs:
         echo '630c34ec94d451b200f5b14a6a25580d6a45bc80c394b7e0b93e33556eee5d32  build/ccache.tar.xz' | sha256sum -c -
         tar -xJf build/ccache.tar.xz -C build/ci-bin --strip-components=1 "$name/ccache"
         build/ci-bin/ccache --version
-        sdk=$(sh cmake/sdk-image.sh "$TARGET")
+        if [[ $TARGET == android || $TARGET == qt* ]]; then
+          sdk=$(sh cmake/sdk-image.sh "$TARGET")
+        else
+          sdk=$(cmake -DPRINT_KOBUILD_ID=ON -P cmake/install-kobuild.cmake)
+        fi
         echo "prefix=platform-v1-$TARGET-${sdk##*:}-" >> "$GITHUB_OUTPUT"
         echo "KOBALT_PLATFORM_CCACHE=1" >> "$GITHUB_ENV"
     - uses: actions/cache@v5

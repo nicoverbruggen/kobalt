@@ -63,7 +63,13 @@ for mode in stopped ready timeout; do
     fi
 done
 if grep -q '^pull$' "$scratch/probes"; then echo 'Dependency checks must not pull images' >&2; exit 1; fi
+# A missing native installation should suggest setup without probing Docker.
+CI= KOBALT_BUILD_BACKEND=native KOBUILD_HOME="$scratch/uninstalled" \
+    /bin/bash "$root/tools/launcher/check-dependencies.sh" mac > "$scratch/output" 2>&1
+grep -q 'prepare-dependencies.sh --native' "$scratch/output"
 # Exercise the root bootstrap's Qt failure message without changing its real cache.
+mkdir -p "$scratch/export/cmake"
+cp "$root/cmake/kobuild.sh" "$scratch/export/cmake/"
 mkdir -p "$scratch/export/tools/launcher" "$scratch/qt-missing"
 cp "$root/start.sh" "$scratch/export/start.sh"
 cp "$root/tools/launcher/check-dependencies.sh" "$scratch/export/tools/launcher/"

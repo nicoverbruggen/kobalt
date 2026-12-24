@@ -194,7 +194,7 @@ jobs:
               hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake',
                 'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt',
                 'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake',
-                'cmake/build-container.sh', 'tools/ci/build.sh') }}-${{
+                'cmake/build-container.sh', 'cmake/install-kobuild.cmake', 'cmake/kobuild.sh', 'tools/ci/build.sh') }}-${{
               startsWith(matrix.target, 'qt') &&
                 hashFiles('cmake/targets/kobo.cmake', 'cmake/kobo/build.sh', 'cmake/kobo/sources.cmake',
                   'platforms/kobo/CMakeLists.txt', format('platforms/kobo/toolchains/{0}.cmake', matrix.target),
@@ -204,11 +204,26 @@ jobs:
                   'cmake/kindle/build*.sh', 'cmake/kindle/target.sh') ||
                 hashFiles('cmake/targets/pocketbook.cmake', 'cmake/reader_device.cmake',
                   'cmake/pocketbook/build*.sh') }}
+      - name: Prepare ARM test runner for diagnostic Kobo builds
+        id: kobo
+        if: startsWith(matrix.target, 'qt')
+        env:
+          VERSION: ${{ needs.validation.outputs.version }}
+        run: |
+          verbose=$(bash tools/ci/diagnostics.sh "$VERSION")
+          echo "diagnostics=$verbose" >> "$GITHUB_OUTPUT"
+          if [[ $verbose == ON ]] && ! command -v qemu-arm; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends qemu-user
+          fi
+      # The native Kobo SDK sets its own compiler launchers.
       - uses: ./.github/actions/compiler-cache
+        if: steps.kobo.outputs.diagnostics != 'ON'
         with:
           target: ${{ matrix.target }}
       - name: Build and verify Kobo package or compiled runtime
         env:
+          KOBALT_BUILD_BACKEND: native
           TARGET: ${{ matrix.target }}
           KOBALT_UPDATE_API_URL: ${{ vars.KOBALT_UPDATE_API_URL }}
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
@@ -217,7 +232,9 @@ jobs:
             qt*) bash tools/ci/build.sh "$TARGET" ;;
             *) bash tools/ci/build.sh "$TARGET" --runtime ;;
           esac
-          CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
+          if [[ ${KOBALT_PLATFORM_CCACHE:-0} == 1 ]]; then
+            CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
+          fi
       - uses: actions/upload-artifact@v7
         if: startsWith(matrix.target, 'qt')
         with:
@@ -272,6 +289,7 @@ jobs:
           path: build
       - name: Assemble and verify both runtimes
         env:
+          KOBALT_BUILD_BACKEND: native
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
         run: bash tools/ci/build.sh "$TARGET" --assemble
       - uses: actions/upload-artifact@v7

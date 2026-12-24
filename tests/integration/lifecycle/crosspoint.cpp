@@ -890,7 +890,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
                 [&](int code, QJsonObject, QString) { updated = code == 200; });
         QTRY_VERIFY(updated);
         const auto warning =
-                strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict").arg(1));
+                strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict_one"));
         QVERIFY(client->setMode(kosync::Mode::Manual));
         run(warning);
         openReview();
@@ -981,7 +981,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         changed["revision"] = 2;
         changed["color"] = "pink";
         rows[0] = changed;
-        run(strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict").arg(1)));
+        run(strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict_one")));
         Highlight received;
         QVERIFY(marks->detail("cp:second", &received));
         QCOMPARE(received.note, QString("Offline edit"));
@@ -1015,7 +1015,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
                  strings::get("crosspoint.partial").arg(strings::get("crosspoint.stale")));
         QVERIFY(marks->detail("cp:second", &received));
         QCOMPARE(received.note, QString("Offline edit"));
-        run(strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict").arg(1)));
+        run(strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict_one")));
         openReview();
         auto *keep = host.window()->findChild<QPushButton *>("crosspointKeepServer");
         QVERIFY(keep && keep->isVisible());
@@ -1138,7 +1138,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QVERIFY(access.sync().busy());
         choice->secondaryButton()->click();
         QTRY_VERIFY(!access.sync().busy());
-        QCOMPARE(status->text(), strings::get("crosspoint.result").arg(1));
+        QCOMPARE(status->text(), strings::get("crosspoint.result_one"));
         settings->show();
     }
     QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
@@ -1265,13 +1265,16 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     QVERIFY(imported->detail(sampleId, &freshRow));
     QCOMPARE(freshRow.note, limit);
     QVERIFY(original.marks()->setNote(sampleId, limit + "x"));
-    exchange(first, strings::get("crosspoint.result").arg(1));
+    exchange(first, strings::get("crosspoint.result_one"));
     exchange(second);
     QVERIFY(imported->detail(sampleId, &freshRow));
     QCOMPARE(freshRow.note, limit);
     QVERIFY(original.marks()->detail(sampleId, &freshRow));
     QCOMPARE(freshRow.note, limit + "x");
-    const auto conflict = [](int count) { return strings::get("crosspoint.conflict").arg(count); };
+    const auto conflict = [](int count) {
+        return count == 1 ? strings::get("crosspoint.conflict_one")
+                          : strings::get("crosspoint.conflict").arg(count);
+    };
     for (bool reverse : { false, true }) {
         auto &online = reverse ? second : first;
         auto &offline = reverse ? first : second;
@@ -1343,7 +1346,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     moved[0].color = freshRow.color;
     QVERIFY(imported->applySync(imported->generation(), moved));
     exchange(second);
-    exchange(first, strings::get("crosspoint.diverged").arg(1));
+    exchange(first, strings::get("crosspoint.diverged_one"));
     if (QTest::currentTestFailed())
         return;
     exchange(second);

@@ -105,11 +105,11 @@
 "kosync.unfinished" = "Finish setting up sync";
 /* Arguments: %1 is the username and %2 is the sync server. */
 "kosync.paused" = "You're signed in as %1 on %2. Nothing will sync until you confirm.";
-"kosync.first_auto" = "Your first sync starts when you confirm. You can change the schedule later.";
+"kosync.first_auto" = "Your first sync will start when you confirm. You can change the schedule later.";
 "kosync.first_manual" = "Kobalt will only sync when you tap Sync now.";
 "kosync.success" = "Last sync successful";
 "kosync.ready" = "Ready to sync";
-"kosync.no_sync_yet" = "No sync yet.";
+"kosync.no_sync_yet" = "Not synced yet.";
 "kosync.first_sync" = "Tap Sync now to sync for the first time.";
 "kosync.attention" = "Sync needs attention";
 "kosync.running" = "Syncing…";
@@ -158,7 +158,9 @@
 "kosync.manual_description" = "Tap to sync. Kobalt asks before moving you forward or back.";
 "kosync.manual_smart_sync" = "Manual with smart sync";
 "kosync.manual_smart_sync_description" = "Tap to keep the furthest position, like CrossPoint.";
+/* Arguments: %1 is the automatic sync schedule summary. */
 "kosync.automatic_caption_wait" = "%1 · When Wi-Fi is on";
+/* Arguments: %1 is the automatic sync schedule summary. */
 "kosync.automatic_caption_wake" = "%1 · Turns on Wi-Fi";
 "kosync.automatic_caption_never" = "Not while reading";
 "kosync.when_heading" = "Automatic sync settings";
@@ -214,19 +216,25 @@
 "crosspoint.title" = "Sync annotations?";
 "crosspoint.include" = "Sync highlights, notes and bookmarks";
 "crosspoint.description" = "Edits and deletions sync both ways.";
-"crosspoint.confirm" = "Highlights, notes and bookmarks in sideloaded EPUB and KEPUB books will sync both ways, including deletions. Underlines appear as highlights on other readers. Pin icons only appear here.";
+"crosspoint.confirm" = "Highlights, notes and bookmarks in sideloaded EPUB and KEPUB books will sync both ways, including deletions. Underlines will appear as highlights on other readers, and pin icons stay in Kobalt.";
 "crosspoint.enable" = "Enable sync";
 "crosspoint.account" = "Sign in to CrossPoint Sync first.";
 "crosspoint.busy" = "Annotations changed or could not be read. Try syncing again.";
-"crosspoint.result" = "Skipped %1. Check for long notes, names or passages that don't match this book.";
-"crosspoint.conflict" = "Skipped %1. You can compare conflicting edits in Review changes.";
+"crosspoint.result_one" = "Skipped 1 item. Check for long notes, names or passages that don't match this book.";
+/* Arguments: %1 is the number of skipped items. */
+"crosspoint.result" = "Skipped %1 items. Check for long notes, names or passages that don't match this book.";
+"crosspoint.conflict_one" = "Skipped 1 item with conflicting edits. Compare versions in Review changes.";
+/* Arguments: %1 is the number of skipped items. */
+"crosspoint.conflict" = "Skipped %1 items with conflicting edits. Compare versions in Review changes.";
 "crosspoint.review" = "Review changes";
 "crosspoint.review_notice" = "Review changes in Settings > Sync";
 "crosspoint.later" = "Decide later";
 /* Arguments: %1 is a note or bookmark name. */
 "crosspoint.quoted" = "“%1”";
-"crosspoint.diverged" = "Skipped %1. An item moved or was deleted. Check this device and the server for unsynced edits.";
-"crosspoint.stale" = "The note changed on the server. Your edit is still here. Tap Sync now to check again.";
+"crosspoint.diverged_one" = "Skipped 1 item because it moved or was deleted. Check this device and the server for unsynced edits.";
+/* Arguments: %1 is the number of skipped items. */
+"crosspoint.diverged" = "Skipped %1 items because they moved or were deleted. Check this device and the server for unsynced edits.";
+"crosspoint.stale" = "This note changed on the server, so your edit wasn't overwritten. Tap Sync now to compare both versions.";
 "crosspoint.choose_note" = "Which note do you want to keep?";
 "crosspoint.choose_name" = "Which bookmark name do you want to keep?";
 "crosspoint.compare" = "Compare full versions";
@@ -655,7 +663,7 @@
 "error.position_has_no_source_chapter" = "Position has no source chapter";
 "error.position_has_no_source_path" = "Position has no source path";
 "error.profile_already_in_use" = "This profile is open in another Kobalt app. Close it there and try again.";
-"error.database_damaged" = "Kobalt's database of reading positions, bookmarks and annotations is damaged. Repairing it would lose some of your data. If you start fresh, Kobalt uses a new, empty database and keeps the damaged one as a backup. Until then, your books can't open.";
+"error.database_damaged" = "Kobalt's reading database is damaged, and repairing it would lose some data. Starting fresh will create an empty database and keep the damaged one as a backup. Until then, Kobalt can't open your books.";
 "error.database_space" = "Kobalt's database is damaged, and there isn't enough free space to repair it. Free up some space, then open your book again.";
 "error.profile_storage_failed" = "Kobalt couldn't read its saved data or move it to a backup. The storage may be failing. Repair the file system or reset the device.";
 "error.publication_exceeds_the_memory_limit" = "Publication exceeds the memory limit";
@@ -840,7 +848,7 @@
 /* Arguments: %1 is the installed Kobalt version. */
 "native_ui.missing_assets_message" = "Some required assets were not copied correctly. Please reinstall Kobalt.\n\nInstalled version: %1";
 "native_ui.missing_assets_title" = "Kobalt can't start";
-"native_ui.startup_message" = "Another mod may be interfering with Kobalt, or your Kobo's firmware may be incompatible.\n\nCheck that your version of Kobalt supports your firmware. Then try disabling other mods and restarting your Kobo. If Kobalt still doesn't start, reinstall it. If your Kobo has Manage Mods in the More tab, you can also retry Kobalt there.";
+"native_ui.startup_message" = "Another mod may be interfering with Kobalt, or your Kobo's firmware may be incompatible.\n\nCheck that your version of Kobalt supports your firmware, then try disabling other mods and restarting your Kobo. If Kobalt still doesn't start, reinstall it. If your Kobo has Manage Mods in the More tab, you can also retry Kobalt there.";
 "native_ui.startup_storage_message" = "Kobalt couldn't save its startup files. Check that your Kobo has free space, then restart it.";
 "native_ui.could_not_save_reader_preference" = "Could not save reader preference.";
 "native_ui.open_books_in_kobalt" = "Open books in Kobalt";
@@ -1812,7 +1820,7 @@
 "opening.failed_detail_brand" = "Kobalt couldn't read this EPUB. You can try opening it in %1's built-in reader.";
 "opening.storage_failed" = "Kobalt can't use its saved data";
 "opening.storage_failed_detail" = "Kobalt couldn't read its saved data or move it to a backup. The storage may be failing. Repair the file system or reset the device. Kobalt will close now.";
-"opening.database_damaged_detail" = "Kobalt's database of reading positions, bookmarks and annotations is damaged. Repairing it would lose some of your data. If you start fresh, Kobalt uses a new, empty database and keeps the damaged one as a backup. You can also open this book in the built-in reader.";
+"opening.database_damaged_detail" = "Kobalt's reading database is damaged, and repairing it would lose some data. Starting fresh will create an empty database and keep the damaged one as a backup, or you can open this book in the built-in reader.";
 "opening.database_space_detail" = "Kobalt's database is damaged, and there isn't enough free space to repair it. Free up some space, then open the book again.";
 "opening.try_native" = "Try built-in reader";
 "opening.go_back" = "Go back";
@@ -1835,7 +1843,7 @@
 "recovery.database" = "Kobalt couldn't read its database of reading positions, bookmarks and annotations, so it started fresh with an empty database.";
 "recovery.backups" = "Your saved data has been backed up.";
 "recovery.import_title" = "Some Data Not Imported";
-"recovery.import" = "Some reading data from an early beta is damaged and could not be imported. Your other books are not affected.";
+"recovery.import" = "Some reading data from an early beta is damaged and couldn't be imported. Your other books aren't affected.";
 
 "reader.international_supplemental_fonts" = "Supplemental Fonts (International)";
 "reader.supplemental_fonts" = "Kobalt Collection";

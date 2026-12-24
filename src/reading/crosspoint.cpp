@@ -410,7 +410,11 @@ private:
                                     review.scope = guard->scope.accountDocumentHash;
                                 const int count = plan.conflicts + plan.skipped;
                                 QString message;
-                                if (count)
+                                if (count == 1)
+                                    message = get(!plan.reviews.isEmpty()  ? "crosspoint.conflict_one"
+                                                          : plan.conflicts ? "crosspoint.diverged_one"
+                                                                           : "crosspoint.result_one");
+                                else if (count > 1)
                                     message = get(!plan.reviews.isEmpty()  ? "crosspoint.conflict"
                                                           : plan.conflicts ? "crosspoint.diverged"
                                                                            : "crosspoint.result")

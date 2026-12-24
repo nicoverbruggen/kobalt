@@ -208,6 +208,7 @@
         "kobalt-android-library-tests",
         "kobalt-reader-ui-tests",
         "kobalt-reader-lifecycle-tests",
+        "kobalt-kindle-window-tests",
         "kobalt-highlight-session-tests",
         "kobalt-reader-session-tests",
         "kobalt-epub-compatibility-tests",

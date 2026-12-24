@@ -519,7 +519,7 @@ void ScreenshotTests::savedDataProblems()
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
         auto *reader = fixture.window.readerWindow();
         QTRY_VERIFY(reader->readyForPresentation());
-        QVERIFY(reader->showNotice(profileRecoveryNotice(recovery, "Kobalt/backups")));
+        QVERIFY(reader->showNotice(profileRecoveryNotice(recovery)));
         QTRY_VERIFY(fixture.visible("recoveryNotice"));
         QVERIFY(capture(fixture, name + (imported ? "-saved-data-reset" : "-import-incomplete")));
         if (!imported)

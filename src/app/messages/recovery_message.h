@@ -15,10 +15,8 @@ inline QString profileProblemMessage(storage::ProfileRecovery::Problem problem)
 }
 
 // What the reader tells the user after profile preparation reset unusable
-// saved data or could not import old reading data. `folder` is the backups
-// folder as the user can find it.
-inline ReaderNotice profileRecoveryNotice(const storage::ProfileRecovery &recovery,
-                                          const QString &folder)
+// saved data or could not import old reading data.
+inline ReaderNotice profileRecoveryNotice(const storage::ProfileRecovery &recovery)
 {
     QStringList parts;
     if (recovery.settings)
@@ -28,7 +26,7 @@ inline ReaderNotice profileRecoveryNotice(const storage::ProfileRecovery &recove
     if (recovery.database)
         parts.append(strings::get("recovery.database"));
     if (recovery.recovered())
-        parts.append(strings::get("recovery.backups").arg(folder));
+        parts.append(strings::get("recovery.backups"));
     if (recovery.importFailed)
         parts.append(strings::get("recovery.import"));
     return { strings::get(recovery.recovered() ? "recovery.title" : "recovery.import_title"),

@@ -165,8 +165,7 @@ void ReaderCoordinator::checkTrial()
                         return;
                     }
                     if (recovery.needsNotice() && self.pendingNotice.message.isEmpty())
-                        self.pendingNotice = profileRecoveryNotice(
-                                recovery, usbPath(self.environment_.paths.directory + "/backups"));
+                        self.pendingNotice = profileRecoveryNotice(recovery);
                     self.profilePrepared = true;
                     self.openTrial(result->book);
                 },

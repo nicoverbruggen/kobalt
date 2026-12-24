@@ -410,8 +410,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
         // Profile preparation can replace damaged settings with defaults.
         preferences = kobalt::storage::readPreferences(environment_.paths.preferences()).object;
         if (recovery.needsNotice())
-            pendingNotice = kobalt::profileRecoveryNotice(
-                    recovery, usbPath(environment_.paths.directory + "/backups"));
+            pendingNotice = kobalt::profileRecoveryNotice(recovery);
     }
     if (!historyProfile && kobalt::annotationDatabaseEnabled()) {
         QString error;

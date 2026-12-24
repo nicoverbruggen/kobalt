@@ -84,7 +84,7 @@ void ReaderLifecycleController::prepareProfile(storage::DamagedDatabase damaged)
     storage::prepareProfile(paths, &recovery, damaged);
     profileProblem = recovery.problem;
     if (recovery.needsNotice())
-        recoveryNotice = profileRecoveryNotice(recovery, paths.directory + "/backups");
+        recoveryNotice = profileRecoveryNotice(recovery);
 }
 
 bool ReaderLifecycleController::startFresh()

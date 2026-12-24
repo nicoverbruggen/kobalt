@@ -199,7 +199,7 @@ Profile preparation checks saved data before anything uses it. On Kobo it runs w
 - Kobalt renames any other unusable file into `backups/` in the profile directory, so the bytes stay the same. A newer file gets `.bak`. A damaged file gets `.corrupted.bak`. A number keeps backups from replacing each other, for example `reader-settings.json.corrupted.2.bak`.
 - The database's `-wal`, `-journal` and `-shm` files move with it. A readable database first folds in a log left by a crash. A file that is not a database loses its log when SQLite opens it.
 - `backups/` holds these recovery copies and, on Kobo, `legacy-profile/` with the profile files of beta 10 and earlier ([Kobo updates](../reader/kobo-ota.md)). `migration-backup/` holds import snapshots.
-- Settings then start from defaults, the sync account is signed out and a database from a newer version is replaced by an empty one. The next reader shows a notice after its first page. It names what was reset and where the backups are.
+- Settings then start from defaults, the sync account is signed out and a database from a newer version is replaced by an empty one. The next reader shows a notice after its first page. It names what was reset and says that the saved data has been backed up.
 - When a file cannot be read or moved, or a test file cannot be written, Kobalt does not use the profile. Kobo shows an alert that recommends a file system repair or a reset, and offers Kobo's own reader. The other hosts refuse to open the book with the same advice. The next opening checks again.
 - Settings that become damaged, too large or newer while a book is open stay in place. Close and synchronous checkpoints then skip layout memory and still save the position. A read error still fails those saves, so closing offers Retry.
 
@@ -218,7 +218,7 @@ A complete copy is synced and named `kobalt.sqlite.repaired`. Then the damaged f
 
 When the repair fails, books do not open and the damaged file stays in place:
 
-- If the storage can be written, the message offers **Start fresh**. This moves the damaged file to `backups/` and creates an empty database. The next reader shows the notice with the location of the backup.
+- If the storage can be written, the message offers **Start fresh**. This moves the damaged file to `backups/` and creates an empty database. The next reader shows the same notice.
 - If there is not enough free space for the copy, the message asks to free some up.
 - If the storage cannot be written, the message recommends a file system repair or a reset, and does not offer to start fresh.
 - Kobo shows these messages when a book opens, and always offer Kobo's own reader. The Library shows them when it opens and when a book is chosen.

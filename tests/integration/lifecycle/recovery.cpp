@@ -208,7 +208,7 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
     }
 }
 
-// Checks that the profile-reset notice shows in the open reader with the backup folder and closes on confirm.
+// Checks that the profile-reset notice says in the open reader that the data is backed up and closes on confirm.
 void ReaderLifecycleTests::recoveryNoticeAfterFirstPage()
 {
     const auto paths = testPaths();
@@ -216,11 +216,11 @@ void ReaderLifecycleTests::recoveryNoticeAfterFirstPage()
     CloseHost cleanup{ host };
     storage::ProfileRecovery recovery;
     recovery.settings = true;
-    const auto startup = profileRecoveryNotice(recovery, ".adds/kobalt/backups");
+    const auto startup = profileRecoveryNotice(recovery);
     const auto message = startup.message;
     storage::ProfileRecovery skipped;
     skipped.importFailed = true;
-    const auto notImported = profileRecoveryNotice(skipped, "backups");
+    const auto notImported = profileRecoveryNotice(skipped);
     QCOMPARE(notImported.title, strings::get("recovery.import_title"));
     QCOMPARE(notImported.message, strings::get("recovery.import"));
     host.configureServices = [startup](ReaderHostServices &services) {
@@ -237,7 +237,7 @@ void ReaderLifecycleTests::recoveryNoticeAfterFirstPage()
     QTRY_VERIFY((notice = host.window()->findChild<QWidget *>("recoveryNotice"))
                 && notice->isVisible());
     auto *text = host.window()->findChild<QLabel *>("recoveryNoticeMessage");
-    QVERIFY(text && text->text() == message && message.contains(".adds/kobalt/backups"));
+    QVERIFY(text && text->text() == message && message.contains(strings::get("recovery.backups")));
     auto *confirm = host.window()->findChild<QPushButton *>("recoveryNoticeConfirm");
     QVERIFY(confirm);
     confirm->click();

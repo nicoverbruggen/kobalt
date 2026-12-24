@@ -850,13 +850,19 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
         return false;
     ProfileRecovery recovered;
     const bool usable = recoverSavedData(paths, &recovered);
-    if (recovery)
-        *recovery = recovered;
-    if (!usable)
+    if (!usable) {
+        if (recovery)
+            *recovery = std::move(recovered);
         return false;
+    }
     migratePreviews(paths.previews());
     const QDir directory(paths.directory);
-    bool ok = true;
+    // One damaged old file must not keep the other books closed.
+    const auto skip = [&](const QString &path) {
+        const auto file = directory.relativeFilePath(path);
+        recovered.skipped.append(file);
+        diagnostic("profile-import-skipped", { { "file", file } }, DiagnosticSeverity::Warning);
+    };
     const QRegularExpression bookName("^" + QRegularExpression::escape(paths.bookPrefix)
                                       + "[0-9a-f]{64}\\.json$");
     for (const auto &file : directory.entryInfoList({ "*.json" }, QDir::Files | QDir::NoSymLinks)) {
@@ -865,12 +871,9 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
         const auto read = readJsonFile(file.absoluteFilePath());
         const auto identity = read.object.value("book").toString();
         if (read.status != ReadStatus::Ok || identity.isEmpty()
-            || QFileInfo(paths.bookState(identity)).fileName() != file.fileName()) {
-            ok = false;
-            continue;
-        }
-        if (readBookState(paths, identity).status != ReadStatus::Ok)
-            ok = false;
+            || QFileInfo(paths.bookState(identity)).fileName() != file.fileName()
+            || readBookState(paths, identity).status != ReadStatus::Ok)
+            skip(file.absoluteFilePath());
     }
     for (const auto *name : { "reading-speed", "last-book" }) {
         const auto source = directory.filePath(QString::fromLatin1(name) + ".json");
@@ -879,7 +882,7 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
                           qstrcmp(name, "last-book") == 0 ? 256 * 1024 : maxJsonBytes)
                             .status
                     != ReadStatus::Ok)
-            ok = false;
+            skip(source);
     }
     if (annotationDatabaseEnabled()) {
         const QDir annotations(paths.annotations());
@@ -895,7 +898,7 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
             if (metadata.status != ReadStatus::Ok
                 || metadata.object.value("version") != QJsonValue(1) || identity.isEmpty()
                 || BookmarkStore::bookKey(identity, fingerprint) != folder.fileName()) {
-                ok = false;
+                skip(folder.filePath());
                 continue;
             }
             bool recognized = true;
@@ -913,7 +916,7 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
                     recognized = false;
             }
             if (!recognized) {
-                ok = false;
+                skip(folder.filePath());
                 continue;
             }
             QVector<Bookmark> bookmarks;
@@ -923,13 +926,13 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
                                             metadata.object.value("title").toString(),
                                             folder.fileName(), fingerprint, paths.database() },
                                           &bookmarks, &state, &error)) {
-                ok = false;
+                skip(folder.filePath());
                 continue;
             }
             const auto backup = paths.directory + "/migration-backup/annotations";
             if (!QDir().mkpath(backup)
                 || !QDir().rename(folder.filePath(), backup + '/' + folder.fileName()))
-                ok = false;
+                skip(folder.filePath());
         }
         // The path lookup index is derived from the old annotation folders.
         // Keep it with the import snapshots rather than mixing it into caches.
@@ -937,14 +940,14 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
         if (QFileInfo::exists(index) && !QFileInfo(index).isSymLink()) {
             const auto backup = paths.directory + "/migration-backup/annotations";
             if (!QDir().mkpath(backup) || !QDir().rename(index, backup + "/.index"))
-                ok = false;
+                skip(index);
         }
         QDir().rmdir(paths.annotations());
     }
     if (QFileInfo::exists(paths.preferences())) {
         const auto settings = readPreferences(paths.preferences());
         if (settings.status != ReadStatus::Ok)
-            ok = false;
+            skip(paths.preferences());
     }
     // Startup can already have created the new diagnostic log. Keep the old
     // reports with the import snapshots so neither copy replaces the other.
@@ -955,9 +958,11 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
         if (QFileInfo::exists(source) && !QFileInfo(source).isSymLink()) {
             if (!QDir().mkpath(diagnostics)
                 || !QFile::rename(source, diagnostics + '/' + QString::fromLatin1(name)))
-                ok = false;
+                skip(source);
         }
     }
-    return ok;
+    if (recovery)
+        *recovery = std::move(recovered);
+    return true;
 }
 } // namespace kobalt::storage

@@ -696,6 +696,18 @@ int main(int argc, char **argv)
                             == 39
                     && storage::prepareProfile(oldPaths),
             "Beta 3 bookmark or settings lost on retry");
+    // One old file that cannot be imported stays where it is. The other books still open.
+    const auto damaged = oldPaths.annotations() + "/interrupted";
+    require(QDir().mkpath(damaged), "Interrupted folder fixture");
+    storage::ProfileRecovery partial;
+    require(storage::prepareProfile(oldPaths, &partial),
+            "One damaged old file blocked the profile");
+    require(!partial.storageFailed && !partial.recovered() && partial.skipped.size() == 1
+                    && partial.skipped.first().endsWith("interrupted") && QDir(damaged).exists()
+                    && storage::readBookState(oldPaths, "native-beta3").object.value("position")
+                            == mark.position,
+            "A damaged old file was lost, not reported, or changed a healthy book");
+    require(QDir(damaged).removeRecursively(), "Remove the interrupted folder");
     QTemporaryDir editions;
     const storage::Paths editionPaths{ editions.path() };
     const QString editedIdentity = "file:///books/changed.epub";

@@ -100,6 +100,8 @@ struct ProfileRecovery
     // A file could not be read, or a damaged file could not be moved aside.
     // Kobalt cannot use this profile until the storage works again.
     bool storageFailed = false;
+    // Files from an early beta that could not be imported. They stay in place.
+    QStringList skipped;
 
     bool recovered() const { return settings || syncAccount || database; }
 };
@@ -110,7 +112,8 @@ bool prepareDocumentCache(const Paths &, const std::function<bool()> &cancelled)
 // Moves damaged saved data, and saved data from a newer version, into
 // backups/ and starts again from defaults. Then imports recognized durable
 // files and tidies known transient files. Unknown files and failed imports
-// are kept. Safe to retry after an interruption.
+// are kept. Safe to retry after an interruption. Returns false when storage
+// fails, not for a file that could not be imported.
 bool prepareProfile(const Paths &, ProfileRecovery *recovery = nullptr);
 void archiveImportedSource(const QString &directory, const QString &source);
 } // namespace kobalt::storage

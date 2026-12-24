@@ -173,7 +173,7 @@ The Stats caption reads recent days on the writer thread. It reads earlier days 
 - A book's bookmarks and highlights import in one transaction. Fields, IDs, timestamps and order stay.
 - Each import is recorded in `imports` inside its data transaction. A retry uses the committed record, never stale JSON, and does not import twice.
 - After the commit, the digest of the source is checked and the source moves to `migration-backup/`. Annotation folders and their path index go to `migration-backup/annotations/`. A failed move can retry.
-- Invalid or unsupported sources block the import. Unknown files, symbolic links, malformed sources and unsupported formats are left alone.
+- An invalid or unsupported source blocks only its own import. The other books import and open. The log names each skipped file as `profile-import-skipped`. Unknown files, symbolic links, malformed sources and unsupported formats are left alone.
 - Annotation imports keep source timestamps, so a changed sideloaded book adopts the newest edition, not the last folder migrated.
 - Fingerprint adoption checks committed records and unmigrated JSON. Retained JSON of an imported book never replaces newer database edits.
 - Library migration rejects duplicate identities, missing folders and unsupported versions instead of dropping records. A failed Library import blocks catalogue saves and shows an error. It never creates an empty catalogue.

@@ -47,10 +47,14 @@ try {
     await retry();
 
     // An explicit uninstall still removes the bootstrap even if the copy fails.
+    // An unfinished update must not keep the installers from installing Kobalt again.
     await writeFile(join(root, '.initialized'), '');
+    await mkdir(join(root, 'releases/.trial'));
+    await writeFile(join(root, 'releases/.trial/attempt'), 'token');
     start('failed', migrated);
     await assert.rejects(readFile(plugin), { code: 'ENOENT' });
     await assert.rejects(readFile(parked), { code: 'ENOENT' });
+    await assert.rejects(readFile(join(root, 'releases/.trial/attempt')), { code: 'ENOENT' });
 } finally {
     await rm(root, { recursive: true, force: true });
 }

@@ -51,6 +51,9 @@ struct Startup
         const bool uninstall = QFile::exists(root + "/.initialized")
                 && !QFile::exists(root + "/releases/uninstall")
                 && !QFile::exists(root + "/uninstall");
+        // The installers refuse to replace a version whose update is unfinished.
+        if (uninstall)
+            QDir(root + "/releases/.trial").removeRecursively();
         const auto boot =
                 uninstall ? Result{ State::Current, {} } : transact(root, Operation::Start);
         const bool trial = boot.state == State::Trial;

@@ -497,10 +497,11 @@ void BookPages::paintPlainCover(QPainter &painter, const QRect &rect, const Book
                      ink);
     painter.setPen(ink);
     painter.setFont(ui::brandFont(qMax(8, rect.width() / 7)));
-    ui::drawWrappedInterfaceText(painter,
-                                 QRect(rect.left() + inset, top + inset / 2,
-                                       rect.width() - 2 * inset, bottom - top - inset),
-                                 book.displayTitle(), Qt::AlignLeft | Qt::AlignTop);
+    const QRect title(rect.left() + inset, top + inset / 2, rect.width() - 2 * inset,
+                      bottom - top - inset);
+    ui::drawWrappedInterfaceText(
+            painter, title, book.displayTitle(), Qt::AlignLeft | Qt::AlignTop,
+            qMax(1, title.height() / qMax(1, ui::interfaceLineHeight(painter.font()))));
 }
 
 void BookPages::paintCover(QPainter &painter, const QRect &box, const Book &book, const QColor &ink,

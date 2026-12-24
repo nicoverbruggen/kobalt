@@ -1,3 +1,7 @@
+#include "app/library/book_pages.h"
+#include "library/library_index.h"
+#include <QImage>
+#include <QPainter>
 #include <QPushButton>
 #include "ui/controls/widget_traits.h"
 #include "ui/controls/text.h"
@@ -11,8 +15,28 @@
 #include <QtMath>
 #include "check.h"
 
+// A long title on a cover without an image ends on a whole line.
+static void checkPlainCoverTitle()
+{
+    using namespace kobalt;
+    library::Book book;
+    book.title = QString("An exceedingly long title about the borrowed lighthouse ").repeated(8);
+    for (const int width : { 180, 260, 300, 400 }) {
+        QImage image(width, width * 3 / 2, QImage::Format_RGB32);
+        QPainter painter(&image);
+        library::BookPages::paintPlainCover(painter, image.rect(), book, Qt::black, Qt::white);
+        painter.end();
+        // The last row of the title area, just above the lower rule.
+        const int inset = qMax(4, width / 12);
+        const int bottom = image.rect().bottom() - image.height() / 5 - (inset - inset / 2) - 1;
+        for (int x = inset; x < width - inset; ++x)
+            require(qGray(image.pixel(x, bottom)) > 200, "A long cover title is cut in a line");
+    }
+}
+
 void checkLibraryView(QApplication &app)
 {
+    checkPlainCoverTitle();
     {
         kobalt::library::Index index;
         for (int i = 0; i < 30; ++i)

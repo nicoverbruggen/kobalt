@@ -208,7 +208,7 @@ Profile preparation checks saved data before anything uses it. On Kobo it runs w
 Kobalt repairs a damaged database only when nothing gets lost. `src/storage/profile_repair.cpp` copies every table into a new database and never writes to the damaged one. The repair fails unless all of these checks pass:
 
 - Every table reads to its end, with its rows in order.
-- No index that can still be read has more rows than its table.
+- No index that can still be read has more rows than its table. Partial indexes are left out of this check.
 - Every row meets the rules of the new table, saved records are valid JSON objects, and every list has the number of entries that it stores.
 - The new database passes the integrity and foreign key checks.
 

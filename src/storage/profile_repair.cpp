@@ -78,7 +78,9 @@ void checkIndexes(QSqlDatabase &db, const QString &table, qint64 rows)
     QSqlQuery list(db);
     check(list.exec("PRAGMA main.index_list(" + table + ')'), incomplete);
     while (list.next())
-        indexes.append(list.value(1).toString());
+        // A partial index leaves out rows on purpose, so it cannot count them.
+        if (!list.value(4).toBool())
+            indexes.append(list.value(1).toString());
     check(!list.lastError().isValid() && !indexes.isEmpty(), incomplete);
     for (auto index : indexes) {
         QSqlQuery query(db);

@@ -377,6 +377,8 @@ void damagedDatabase()
         require(storage::writeBookState(filled, book, { { "book", book }, { "page", i } }),
                 "Write a book record");
     }
+    // Every reader adds this partial index, which cannot count a whole table.
+    require(ReadingHistory::openProfile(master.path()) != nullptr, "Open the reading history");
     storage::closeProfile();
     const auto fill = [&filled](const storage::Paths &paths) {
         require(QFile::copy(filled.database(), paths.database()), "Copy the filled database");

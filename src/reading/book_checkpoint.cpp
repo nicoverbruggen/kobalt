@@ -473,7 +473,8 @@ void ReadingBook::Persistence::finishCloseCheckpoint(const CloseCheckpoint &save
         });
         return;
     }
-    saved = (!source.history || source.history->savesSucceeded()) && saved;
+    // `saved` covers the reading history of this checkpoint, which commits in the
+    // same transaction. History recorded since then belongs to the next save.
     closeCheckpointPending = false;
     saves::settled();
     if (saved && save.request == checkpointRequest) {

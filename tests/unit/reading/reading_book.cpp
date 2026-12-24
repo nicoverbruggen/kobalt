@@ -1765,6 +1765,34 @@ int main(int argc, char **argv)
                         == 1,
                 "Closing while sleeping did not finish the retained session");
     }
+    {
+        // Leaving the book ends the reading session while the checkpoint for
+        // the finish question is still being written. That save is complete.
+        auto session = open();
+        const auto hash = session->sourceHash();
+        ReadingBook book(std::move(session), paths.bookState("finish-history"), paths,
+                         "finish-history", hash, nullptr, ReadingProgress(), ReadingProgress());
+        const auto close = [&](bool stop) {
+            bool closed = false, saved = false;
+            book.checkpointForClose([&](bool ok) {
+                saved = ok;
+                closed = true;
+            });
+            if (stop)
+                book.stopReading(true);
+            waitUntil([&] { return closed; });
+            return saved;
+        };
+        book.observeReading();
+        tick();
+        require(close(true), "Ending the session during a close save reported a failed save");
+        require(close(false), "The save after the ended session failed");
+        require(historyValue(
+                        "SELECT COUNT(*) FROM reading_sessions WHERE identity='finish-history' AND status='completed'")
+                                .toInt()
+                        == 1,
+                "The session that ended during a close save was not stored");
+    }
     for (const bool closing : { false, true }) {
         for (const auto *outcome :
              { "success", "failure", "cancel", "destroy", "close-destroys" }) {

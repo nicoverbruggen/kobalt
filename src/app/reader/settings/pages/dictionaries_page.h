@@ -29,6 +29,8 @@ public:
     void setStorage(const QHash<QString, qint64> &sizes, qint64 freeBytes,
                     const QString &selectedId = {});
     void setTransfer(const DictionaryTransfer &transfer);
+    // Marks a requested download as failed when it could not start.
+    void showDownloadFailure(const QString &id);
     std::function<void(const QString &)> installRequested, removeRequested;
     std::function<void()> cancelRequested;
 

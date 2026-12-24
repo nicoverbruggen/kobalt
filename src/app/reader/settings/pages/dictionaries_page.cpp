@@ -224,6 +224,15 @@ void DictionariesPage::setState(const QSet<QString> &installed, bool busy,
         redraw();
 }
 
+void DictionariesPage::showDownloadFailure(const QString &id)
+{
+    if (requestedId != id)
+        return;
+    requestedId.clear();
+    failedId = id;
+    redraw();
+}
+
 void DictionariesPage::dismissConfirmation()
 {
     if (confirmation) {

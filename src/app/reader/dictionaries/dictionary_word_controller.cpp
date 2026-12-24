@@ -79,7 +79,7 @@ void DictionaryWordController::attachSettings(DictionariesPage &page, const QStr
         if (dictionaryPanel.built())
             dictionaryPanel->setChoices(manager->choices());
     };
-    dictionarySettings->installRequested = [this, manager, network,
+    dictionarySettings->installRequested = [this, manager, dictionarySettings, network,
                                             wifiFallback](const QString &id) {
         if (wifiFallback || !network) {
             manager->download(id);
@@ -92,9 +92,13 @@ void DictionaryWordController::attachSettings(DictionariesPage &page, const QStr
             return;
         }
         dictionaryNetwork->prepare(true,
-                                   [guard = QPointer<DictionaryManager>(manager), id](bool ready) {
+                                   [guard = QPointer<DictionaryManager>(manager),
+                                    page = QPointer<DictionariesPage>(dictionarySettings),
+                                    id](bool ready) {
                                        if (guard && ready)
                                            guard->download(id);
+                                       else if (page)
+                                           page->showDownloadFailure(id);
                                    });
     };
     if (wifiFallback) {

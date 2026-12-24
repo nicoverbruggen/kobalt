@@ -796,6 +796,46 @@ void DesktopTests::dictionaryDismissal()
     QVERIFY(!android::takeRefreshFrame(reader, canvas->viewport(), damage).clean);
 }
 
+// Checks that a dictionary download names its failure when Wi-Fi does not connect.
+void DesktopTests::dictionaryDownloadWithoutWifi()
+{
+    class Offline final : public SyncNetwork
+    {
+    public:
+        bool connected() const override { return false; }
+
+        void prepare(bool, std::function<void(bool)> done) override { done(false); }
+
+        void cancel() override { }
+
+        void release() override { }
+    };
+
+    Fixture fixture(false, false, false, true, false, true, [](ReaderHostServices &services) {
+        services.integrations.downloadableDictionaries = true;
+        services.integrations.syncNetwork = [] { return std::make_unique<Offline>(); };
+        services.integrations.dictionaryWifiFallback = {};
+    });
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsDictionaries"));
+    QTRY_VERIFY(fixture.visible("dictionaryAction0"));
+    QVERIFY(fixture.press("dictionaryAction0"));
+    QTRY_VERIFY(fixture.visible("dictionaryDownloadConfirm"));
+    QVERIFY(fixture.press("dictionaryDownloadConfirm"));
+    const auto failed = [&] {
+        for (const auto *label : fixture.widget("dictionaries")->findChildren<QLabel *>())
+            if (label->isVisible() && label->text() == strings::get("dictionaries.download_failed"))
+                return true;
+        return false;
+    };
+    QTRY_VERIFY(failed());
+}
+
 void DesktopTests::dictionaryRemoval()
 {
     Fixture fixture(false, false, false, true, false, true, [](ReaderHostServices &services) {

@@ -42,20 +42,9 @@ private:
 // and a false result.
 bool guarded(QString *error, const std::function<void()> &operation);
 
-// Steps that creating and repairing a database share. Each throws Failure.
-// Writes an empty database of the current version to `staged`.
-void createSchema(const QString &staged);
-// Renames a complete, closed database to its final path and syncs the folder.
-void publishDatabase(const QString &staged, const QString &path);
-// The tables of a Kobalt database, after checking its version and columns.
-QStringList profileTables(QSqlDatabase &db);
-// SQLite's own check of the whole file, and of the references between tables.
-void verifyDatabase(QSqlDatabase &db);
-const char *failureCode(const QSqlError &error);
-
-// A complete repaired copy that waits to replace the damaged file.
-inline QString repairedPath(const QString &database)
+// Do not open a partially moved set of SQLite files after a power loss.
+inline QString backupMarker(const QString &directory)
 {
-    return database + QStringLiteral(".repaired");
+    return directory + QStringLiteral("/.kobalt-backup-pending");
 }
 } // namespace kobalt::storage::profile

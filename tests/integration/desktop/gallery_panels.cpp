@@ -490,18 +490,13 @@ void ScreenshotTests::savedDataProblems()
                     && view->width() > 600);
         QTRY_VERIFY_WITH_TIMEOUT(!view->isScanning(), 10000);
         const auto title = strings::get("opening.storage_failed");
-        view->showChoice(title, profileProblemMessage(Problem::Damaged),
-                         strings::get("recovery.start_fresh"), [] { });
-        QTRY_VERIFY(view->findChild<QPushButton *>("libraryChoiceConfirm")->isVisible());
-        QVERIFY(capture(fixture, name + "-library-database-damaged"));
-        QVERIFY(view->dismiss());
-        for (const auto problem : { Problem::Space, Problem::Storage }) {
+        for (const auto problem : { Problem::Backup, Problem::Storage }) {
             view->showNotice(title, profileProblemMessage(problem));
             QTRY_VERIFY(view->findChild<QPushButton *>("libraryNoticeOk")->isVisible());
             QVERIFY(capture(fixture,
                             name
-                                    + (problem == Problem::Space ? "-library-database-space"
-                                                                 : "-library-storage-failed")));
+                                    + (problem == Problem::Backup ? "-library-database-backup"
+                                                                  : "-library-storage-failed")));
             QVERIFY(view->dismiss());
         }
     }
@@ -524,15 +519,14 @@ void ScreenshotTests::savedDataProblems()
         QVERIFY(capture(fixture, name + (imported ? "-saved-data-reset" : "-import-incomplete")));
         if (!imported)
             continue;
-        for (const auto &state : { qMakePair(OpeningFallback::Damaged, "-loading-database-damaged"),
-                                   qMakePair(OpeningFallback::Space, "-loading-database-space") }) {
+        {
             const auto opening = createEmbeddedOpening(
                     reader, desktop::readerHostServices().display.presentation);
             opening->window()->setGeometry(reader->rect());
-            opening->showFallback(state.first);
+            opening->showFallback(OpeningFallback::Backup);
             opening->window()->show();
             opening->window()->raise();
-            QVERIFY(capture(fixture, name + state.second, opening->window()));
+            QVERIFY(capture(fixture, name + "-loading-database-backup", opening->window()));
         }
         // The book was opened on its own. Without its file it stays, with a label.
         QVERIFY(QFile::remove(copy));

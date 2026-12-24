@@ -78,21 +78,13 @@ ReaderLifecycleController::ReaderLifecycleController(
                 });
 }
 
-void ReaderLifecycleController::prepareProfile(storage::DamagedDatabase damaged)
+void ReaderLifecycleController::prepareProfile()
 {
     storage::ProfileRecovery recovery;
-    storage::prepareProfile(paths, &recovery, damaged);
+    storage::prepareProfile(paths, &recovery);
     profileProblem = recovery.problem;
     if (recovery.needsNotice())
         recoveryNotice = profileRecoveryNotice(recovery);
-}
-
-bool ReaderLifecycleController::startFresh()
-{
-    // Only with no book open, so no page turn waits for this.
-    if (idle())
-        prepareProfile(storage::DamagedDatabase::StartFresh);
-    return profileProblem == storage::ProfileRecovery::Problem::None;
 }
 
 ReaderLifecycleController::~ReaderLifecycleController()

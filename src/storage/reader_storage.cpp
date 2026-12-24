@@ -3,6 +3,8 @@
 #include "support/main_thread.h"
 #include "annotation_database.h"
 #include "profile_database.h"
+#include "profile_connection.h"
+#include <QSet>
 #include "preview_store.h"
 #include "bookmark_store.h"
 #include "settings/preferences.h"
@@ -20,7 +22,6 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QSaveFile>
-#include <QTemporaryFile>
 #include <QThread>
 #include <QCryptographicHash>
 #include <cmath>
@@ -761,6 +762,9 @@ Damage jsonDamage(const QString &path, bool schemaRequired, int newestSchema = 1
                                                                     : Damage::Corrupt;
 }
 
+std::mutex disabledLock;
+QSet<QString> disabledProfiles;
+
 bool syncDirectory(const QString &path)
 {
     const int descriptor = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_CLOEXEC);
@@ -785,7 +789,10 @@ QString moveToBackups(const QString &directory, const QString &name, bool corrup
                       const QStringList &companions)
 {
     const QDir profile(directory);
-    if (!profile.mkpath("backups"))
+    const auto backups = profile.filePath("backups");
+    const bool database = !companions.isEmpty();
+    if (!profile.mkpath("backups") || QFileInfo(backups).isSymLink()
+        || (database && !syncDirectory(backups)))
         return {};
     const QString kind = corrupt ? QStringLiteral(".corrupted") : QString();
     QString backup;
@@ -804,36 +811,51 @@ QString moveToBackups(const QString &directory, const QString &name, bool corrup
                         QFile::encodeName(profile.filePath(to)).constData())
                 == 0;
     };
+    QStringList sources;
     for (const auto &suffix : QStringList{ QString() } + companions) {
-        if (!present(profile.filePath(name + suffix)))
-            continue;
-        if (!move(name + suffix, backup + suffix)) {
-            for (const auto &done : moved)
-                move(backup + done, name + done);
+        struct stat info{};
+        if (::lstat(QFile::encodeName(profile.filePath(name + suffix)).constData(), &info) != 0) {
+            if (errno == ENOENT)
+                continue;
             return {};
         }
+        if (!S_ISREG(info.st_mode))
+            return {};
+        sources.append(suffix);
+    }
+    if (sources.isEmpty())
+        return {};
+    const auto marker = storage::profile::backupMarker(directory);
+    if (database
+        && (!writeJson(marker, qt::object({ { "backup", backup } })) || !syncDirectory(directory)))
+        return {};
+    const auto rollback = [&] {
+        bool restored = true;
+        for (const auto &done : moved)
+            if (!move(backup + done, name + done))
+                restored = false;
+        if (database && restored && syncDirectory(backups) && syncDirectory(directory))
+            QFile::remove(marker);
+        return QString();
+    };
+    for (const auto &suffix : sources) {
+        if (!move(name + suffix, backup + suffix))
+            return rollback();
         moved.append(suffix);
     }
-    // The files have moved. Report the backup even if a power loss could still undo that.
-    if (!syncDirectory(profile.filePath("backups")) || !syncDirectory(directory))
+    if (!syncDirectory(backups) || !syncDirectory(directory)) {
         diagnostic("profile-backup-sync-failed", { { "backup", backup } },
                    DiagnosticSeverity::Warning);
+        if (database)
+            return rollback();
+    }
+    if (database && (!QFile::remove(marker) || !syncDirectory(directory)))
+        return {};
     return backup;
 }
 
-// Whether a new file can be written, synced and removed again.
-bool storageWritable(const QString &directory)
-{
-    mainthread::BlockingOperation blockingOperation("profile-write-check");
-    QTemporaryFile probe(directory + "/.kobalt-write-check-XXXXXX");
-    const QByteArray bytes(4096, 'k');
-    return probe.open() && probe.write(bytes) == bytes.size() && probe.flush()
-            && ::fsync(probe.handle()) == 0 && probe.remove();
-}
-
-// Repairs or moves aside saved data that cannot be used, so Kobalt can start.
-// False when the profile cannot be used.
-bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery, DamagedDatabase damaged)
+// Only a foreground opening or the Library prepares saved data.
+bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
 {
     using Problem = ProfileRecovery::Problem;
     const auto failed = [&](const QString &file, Problem problem = Problem::Storage) {
@@ -854,6 +876,16 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery, DamagedData
                    DiagnosticSeverity::Warning);
         return true;
     };
+    const auto database = QFileInfo(paths.database()).fileName();
+    const auto disable = [&] {
+        {
+            std::lock_guard<std::mutex> lock(disabledLock);
+            disabledProfiles.insert(paths.directory);
+        }
+        return failed(database, Problem::Backup);
+    };
+    if (profileDisabled(paths.directory) || present(profile::backupMarker(paths.directory)))
+        return disable();
     const auto settings = QFileInfo(paths.preferences()).fileName();
     switch (const auto damage = jsonDamage(paths.preferences(), false)) {
     case Damage::None:
@@ -878,12 +910,6 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery, DamagedData
     }
     if (!annotationDatabaseEnabled())
         return true;
-    const auto database = QFileInfo(paths.database()).fileName();
-    const auto moveDatabase = [&](Damage damage) {
-        return moveAside(database, damage, { "-wal", "-journal", "-shm" });
-    };
-    if (!finishProfileRepair(paths.directory, [&] { return moveDatabase(Damage::Corrupt); }))
-        return failed(database);
     QString error;
     auto state = inspectProfileDatabase(paths.directory, &error);
     const auto unusable = [&state] {
@@ -894,52 +920,67 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery, DamagedData
         QThread::msleep(200);
         state = inspectProfileDatabase(paths.directory, &error);
     }
-    if (state == ProfileDatabaseState::Incompatible) {
-        diagnostic("profile-database-rejected", { { "error_code", error } },
-                   DiagnosticSeverity::Warning);
-        if (!moveDatabase(Damage::Incompatible))
-            return failed(database);
+    if (state == ProfileDatabaseState::InUse
+        || error == QLatin1String("profile-writer-unavailable"))
+        return failed(database);
+
+    const QStringList logs{ "-wal", "-journal", "-shm" };
+    const auto hasFiles = [&](const QString &file) {
+        for (const auto &suffix : QStringList{ QString() } + logs)
+            if (present(file + suffix))
+                return true;
+        return false;
+    };
+    const bool pending = hasFiles(paths.database() + ".repaired");
+    const bool missing = state == ProfileDatabaseState::Missing;
+    const bool replace = unusable() || state == ProfileDatabaseState::Incompatible
+            || (missing && hasFiles(paths.database()));
+    if (!pending && !replace)
+        return true;
+
+    // Keep an older build's unfinished repair as evidence. Never install it
+    // over a current database, even if the copy looks complete.
+    bool backedUp = false;
+    if (!tryRunOnWriterThread([&] {
+            closeProfile();
+            if (pending && !moveAside(database + ".repaired", Damage::Incompatible, logs))
+                return;
+            if (replace) {
+                diagnostic("profile-database-rejected", { { "error_code", error } },
+                           DiagnosticSeverity::Warning);
+                if (!moveAside(database,
+                               state == ProfileDatabaseState::Incompatible ? Damage::Incompatible
+                                                                           : Damage::Corrupt,
+                               logs))
+                    return;
+            }
+            backedUp = true;
+        })
+        || !backedUp)
+        return disable();
+    if (replace || missing) {
         recovery->database = true;
-    } else if (unusable()) {
-        diagnostic(state == ProfileDatabaseState::Corrupt ? "profile-database-rejected"
-                                                          : "profile-database-unavailable",
-                   { { "error_code", error } }, DiagnosticSeverity::Error);
-        if (!storageWritable(paths.directory))
+        if (!profileTransaction(paths.directory, [](QSqlDatabase &) { return true; }))
             return failed(database);
-        if (state == ProfileDatabaseState::Corrupt && damaged == DamagedDatabase::Refuse) {
-            recovery->repaired = repairProfileDatabase(
-                    paths.directory, [&] { return moveDatabase(Damage::Corrupt); }, &error);
-            if (recovery->repaired)
-                return inspectProfileDatabase(paths.directory) == ProfileDatabaseState::Ready
-                        || failed(database);
-            if (error == QLatin1String("database-repair-space"))
-                return failed(database, Problem::Space);
-            // The copy could not be written, so starting fresh would fail too.
-            for (const auto *step :
-                 { "database-open", "database-write", "database-publish", "database-backup" })
-                if (error == QLatin1String(step))
-                    return failed(database);
-        }
-        if (damaged == DamagedDatabase::Refuse)
-            return failed(database, Problem::Damaged);
-        closeProfile();
-        if (!moveDatabase(Damage::Corrupt))
-            return failed(database);
-        recovery->database = true;
+        return inspectProfileDatabase(paths.directory) == ProfileDatabaseState::Ready
+                || failed(database);
     }
     return true;
 }
 } // namespace
 
-bool prepareProfile(const Paths &paths, ProfileRecovery *recovery, DamagedDatabase damaged)
+bool profileDisabled(const QString &directory)
+{
+    std::lock_guard<std::mutex> lock(disabledLock);
+    return disabledProfiles.contains(directory);
+}
+
+bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
 {
     if (paths.directory.isEmpty())
         return false;
-    // After a Kobo update, a background check and an opening can both prepare it.
-    static std::mutex preparing;
-    std::lock_guard<std::mutex> lock(preparing);
     ProfileRecovery recovered;
-    const bool usable = recoverSavedData(paths, &recovered, damaged);
+    const bool usable = recoverSavedData(paths, &recovered);
     if (!usable) {
         if (recovery)
             *recovery = std::move(recovered);

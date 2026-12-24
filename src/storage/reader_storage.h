@@ -102,21 +102,8 @@ struct ProfileRecovery
     bool settings = false, syncAccount = false, database = false;
     // The backups, relative to the profile directory.
     QStringList backups;
-    // The database was damaged and has been repaired without losing data. The
-    // damaged file is among the backups.
-    bool repaired = false;
-
-    // Why Kobalt cannot use this profile now. Nothing has been changed.
-    enum class Problem {
-        None,
-        // A file cannot be read, or the storage cannot be written.
-        Storage,
-        // The database is damaged, and a repair would lose data. The storage
-        // can be written, so the reader can start fresh.
-        Damaged,
-        // The database is damaged, and a repair needs more free space.
-        Space
-    } problem = Problem::None;
+    // A failed backup disables this profile until restart.
+    enum class Problem { None, Storage, Backup } problem = Problem::None;
     // Files from an early beta that could not be imported. They stay in place.
     QStringList skipped;
     // Reading data was skipped, and the reader has not been told before.
@@ -132,16 +119,9 @@ struct ProfileRecovery
 // Kobo opening worker only. A failed migration leaves cache use disabled.
 bool prepareDocumentCache(const Paths &, const std::function<bool()> &cancelled);
 
-enum class DamagedDatabase { Refuse, StartFresh };
-// Repairs a damaged database if nothing gets lost, and otherwise refuses the
-// profile. With StartFresh, which the reader has to choose, it moves such a
-// database into backups/ and starts an empty one. Moves damaged settings and
-// saved data from a newer version into backups/ and starts those again from
-// defaults. Then imports recognized durable files and tidies known transient
-// files. Unknown files and failed imports are kept. Safe to retry after an
-// interruption. Returns false when the profile cannot be used, not for a file
-// that could not be imported.
-bool prepareProfile(const Paths &, ProfileRecovery *recovery = nullptr,
-                    DamagedDatabase damaged = DamagedDatabase::Refuse);
+// Set after a failed database backup. A USB remount must not clear it.
+bool profileDisabled(const QString &directory);
+// Back up unusable data before opening a fresh profile. Retain failed imports.
+bool prepareProfile(const Paths &, ProfileRecovery *recovery = nullptr);
 void archiveImportedSource(const QString &directory, const QString &source);
 } // namespace kobalt::storage

@@ -281,32 +281,6 @@ void publishDatabase(const QString &staged, const QString &path)
     check(synced, "database-publish");
 }
 
-QStringList profileTables(QSqlDatabase &db)
-{
-    const int application = scalar(db, "PRAGMA application_id").toInt();
-    const int version = scalar(db, "PRAGMA user_version").toInt();
-    check(application == applicationId && version >= 2 && version <= schemaVersion,
-          "unsupported-database-version");
-    validateSchema(db, version);
-    // Parents come before the tables that refer to them.
-    QStringList tables{ "books",      "lists",         "entries",       "imports",
-                        "book_state", "profile_state", "library_books", "library_folders" };
-    if (version >= 3)
-        tables.append("reading_sessions");
-    if (version >= 4)
-        tables.append("saved_words");
-    return tables;
-}
-
-void verifyDatabase(QSqlDatabase &db)
-{
-    checkIntegrity(db);
-}
-
-const char *failureCode(const QSqlError &error)
-{
-    return kobalt::failureCode(error);
-}
 } // namespace storage::profile
 
 namespace {
@@ -385,6 +359,9 @@ public:
             return db;
         if (db.isOpen())
             close();
+        check(!storage::profileDisabled(root)
+                      && !QFileInfo::exists(storage::profile::backupMarker(root)),
+              "storage-unavailable");
         open(root, path);
         return db;
     }
@@ -523,10 +500,9 @@ private:
         if (!QFileInfo::exists(path))
             check(initialization.tryLock(1500), "database-busy");
         if (!QFileInfo::exists(path)) {
-            // A power loss interrupted a repair. Never start empty next to the
-            // repaired copy; profile preparation puts it in place.
-            check(!QFileInfo::exists(storage::profile::repairedPath(path)),
-                  "database-repair-pending");
+            // Preparation archives pending copies and orphan logs before initialization.
+            for (const auto *suffix : { ".repaired", "-journal", "-wal", "-shm" })
+                check(!QFileInfo::exists(path + QLatin1String(suffix)), "database-backup-pending");
             createDatabase(path, directory);
         }
         initialization.unlock();
@@ -534,6 +510,15 @@ private:
         // would stay open and fail every write. Refuse it, so a later
         // operation can open the file once it is writable.
         check(QFileInfo(path).isWritable(), "database-read-only");
+        // SQLite can delete a log when it sees a non-database. Keep the whole
+        // set for backup. A hot rollback journal may restore the header.
+        if (QFileInfo::exists(path + "-wal") && !QFileInfo::exists(path + "-journal")) {
+            QFile mainFile(path);
+            check(mainFile.open(QIODevice::ReadOnly), "database-open");
+            const auto signature = mainFile.read(16);
+            check(mainFile.error() == QFile::NoError, "database-io");
+            check(signature == QByteArray("SQLite format 3", 16), "invalid-database");
+        }
         name = "kobalt-profile-" + QUuid::createUuid().toString();
         db = QSqlDatabase::addDatabase("QSQLITE", name);
         db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=1500");

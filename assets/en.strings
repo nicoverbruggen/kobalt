@@ -663,8 +663,7 @@
 "error.position_has_no_source_chapter" = "Position has no source chapter";
 "error.position_has_no_source_path" = "Position has no source path";
 "error.profile_already_in_use" = "This profile is open in another Kobalt app. Close it there and try again.";
-"error.database_damaged" = "Kobalt's reading database is damaged, and repairing it would lose some data. Starting fresh will create an empty database and keep the damaged one as a backup. Until then, Kobalt can't open your books.";
-"error.database_space" = "Kobalt's database is damaged, and there isn't enough free space to repair it. Free up some space, then open your book again.";
+"error.database_backup" = "Kobalt couldn't back up your reading data. Kobalt is disabled until you restart. Check your storage before restarting.";
 "error.profile_storage_failed" = "Kobalt couldn't read its saved data or move it to a backup. The storage may be failing. Repair the file system or reset the device.";
 "error.publication_exceeds_the_memory_limit" = "Publication exceeds the memory limit";
 "error.publication_package_xml_is_invalid" = "The EPUB package contains invalid XML.";
@@ -1820,14 +1819,11 @@
 "opening.failed_detail_brand" = "Kobalt couldn't read this EPUB. You can try opening it in %1's built-in reader.";
 "opening.storage_failed" = "Kobalt can't use its saved data";
 "opening.storage_failed_detail" = "Kobalt couldn't read its saved data or move it to a backup. The storage may be failing. Repair the file system or reset the device. Kobalt will close now.";
-"opening.database_damaged_detail" = "Kobalt's reading database is damaged, and repairing it would lose some data. Starting fresh will create an empty database and keep the damaged one as a backup, or you can open this book in the built-in reader.";
-"opening.database_space_detail" = "Kobalt's database is damaged, and there isn't enough free space to repair it. Free up some space, then open the book again.";
 "opening.try_native" = "Try built-in reader";
 "opening.go_back" = "Go back";
 
 "opening.remembered" = "This book uses the built-in reader";
 "opening.remembered_brand" = "This book uses %1's reader";
-"recovery.start_fresh" = "Start fresh";
 "recovery.not_now" = "Not now";
 "recovery.title" = "Saved Data Reset";
 "benchmark.finished" = "Benchmark finished";

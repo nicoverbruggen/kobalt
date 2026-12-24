@@ -55,8 +55,6 @@ struct LibraryOpening
     QString fingerprint{};
     OpeningTap tap{};
     RecentReader reader = RecentReader::Kobalt;
-    // The reader chose an empty database over a damaged one.
-    bool startFresh = false;
 };
 
 void chooseReaderForOpening(const QString &identity, LibraryOpening opening = {});

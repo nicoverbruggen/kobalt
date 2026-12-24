@@ -9,10 +9,7 @@ namespace kobalt {
 // The controller owns publication access and loading. Each UI owns the widgets
 // used to show that work, and the viewport it reserves for the book.
 // Storage is a failure caused by saved data that cannot be read or moved aside.
-// Damaged offers to start with an empty database. The dialog then finishes
-// with startFreshResult. Space means that a repair needs more free space.
-enum class OpeningFallback { Failure, Protected, Remembered, Storage, Resources, Damaged, Space };
-constexpr int startFreshResult = 2;
+enum class OpeningFallback { Failure, Protected, Remembered, Storage, Resources, Backup };
 enum class OpeningControls { Standard, Waiting, Slow };
 
 class ReaderOpeningView

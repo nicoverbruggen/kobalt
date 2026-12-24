@@ -124,6 +124,8 @@ void kobalt_unplugged(void *manager)
 
 bool enabled()
 {
+    if (kobalt::storage::profileDisabled(QString::fromLatin1(profileDir)))
+        return false;
 #ifdef KOBALT_READER_HARDWARE
     return QFile::exists(KOBALT_CONFIG_DIR "/" KOBALT_UNINSTALL_MARKER);
 #else

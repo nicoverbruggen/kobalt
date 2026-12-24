@@ -297,18 +297,7 @@ bool StartScreen::showProfileProblem()
         return false;
     const auto title = strings::get("opening.storage_failed");
     const auto message = profileProblemMessage(controller->problem());
-    if (controller->problem() != Problem::Damaged) {
-        view->showNotice(title, message);
-        return true;
-    }
-    view->showChoice(title, message, strings::get("recovery.start_fresh"), [this] {
-        if (!controller)
-            return;
-        if (controller->startFresh())
-            store.profileReset();
-        else
-            showProfileProblem();
-    });
+    view->showNotice(title, message);
     return true;
 }
 

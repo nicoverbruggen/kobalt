@@ -55,17 +55,6 @@ ProfileDatabaseState inspectProfileDatabase(const QString &directory, QString *e
 // True after an operation met damage in the open database. Prepare the profile
 // again before the next book opens.
 bool profileNeedsCheck();
-// Copies every table of a damaged database into a new one. Damage in an index
-// loses nothing, because each index is built again. The repair succeeds only
-// if nothing is missing: see the checks in profile_repair.cpp. `moveAside`
-// moves the damaged file and its logs to a backup; the damaged file stays in
-// place until the copy is complete and synced. Returns false and changes
-// nothing if data is missing or the storage fails.
-bool repairProfileDatabase(const QString &directory, const std::function<bool()> &moveAside,
-                           QString *error = nullptr);
-// Finishes a repair that a power loss interrupted after the copy was
-// complete. True if there was nothing to finish.
-bool finishProfileRepair(const QString &directory, const std::function<bool()> &moveAside);
 // Syncs recent commits and folds them into the main file, for example before
 // sleep.
 void checkpointProfile();

@@ -89,9 +89,6 @@ public:
     void setProgress(const QString &key, int percent, bool finished);
     void setSettings(const Settings &settings);
     void save();
-    // The reader replaced a damaged database with an empty one. Keep what the
-    // Library still knows and look for the books again.
-    void profileReset();
     // Scan progress can wait for the next redraw. A removal, shelf switch or
     // user edit must replace the visible rows before the next tap.
     enum class Change { Scan, Books, Settings };
@@ -110,8 +107,6 @@ private:
     bool inScope(const QString &key) const;
     bool canEdit(const QString &key) const;
     QSet<QString> editedBooks, removedFolders;
-    // Folders added while the database can't be used. profileReset() adds them.
-    QVector<Folder> waitingFolders;
     QHash<QString, quint64> obsoleteCovers;
     // A replacement write includes every edit since the last successful commit.
     QHash<QString, quint64> dirtyBooks;

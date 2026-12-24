@@ -315,21 +315,20 @@ void ReaderUiTests::openingHandoffLayout()
     }
 }
 
-// A damaged database offers a fresh start and the built-in reader, and Escape goes back.
+// A failed backup still offers the built-in reader.
 void ReaderUiTests::openingDamagedDatabase()
 {
-    for (const auto *action : { "openingStartFresh", "openingNative", "escape" }) {
+    for (const auto *action : { "openingBack", "openingNative", "escape" }) {
         QWidget owner;
         auto opening = createOpening(&owner, {}, test::makeHostPresentation);
         auto *view = opening->window();
         view->resize(1072, 1448);
         view->show();
-        opening->showFallback(OpeningFallback::Damaged, {});
+        opening->showFallback(OpeningFallback::Backup, {});
         auto *failure =
                 dynamic_cast<ui::ChoiceModal *>(view->findChild<QWidget *>("openingFailure"));
         QVERIFY(failure && failure->isVisible());
-        QCOMPARE(failure->descriptionLabel()->text(),
-                 strings::get("opening.database_damaged_detail"));
+        QCOMPARE(failure->descriptionLabel()->text(), strings::get("error.database_backup"));
         QVERIFY(view->rect().contains(failure->card()->geometry()));
         QSignalSpy finished(view, &QDialog::finished);
         if (qstrcmp(action, "escape") == 0)
@@ -338,9 +337,8 @@ void ReaderUiTests::openingDamagedDatabase()
             view->findChild<QPushButton *>(action)->click();
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(finished.first().first().toInt(),
-                 qstrcmp(action, "openingStartFresh") == 0       ? startFreshResult
-                         : qstrcmp(action, "openingNative") == 0 ? int(QDialog::Accepted)
-                                                                 : int(QDialog::Rejected));
+                 qstrcmp(action, "openingNative") == 0 ? int(QDialog::Accepted)
+                                                       : int(QDialog::Rejected));
     }
 }
 

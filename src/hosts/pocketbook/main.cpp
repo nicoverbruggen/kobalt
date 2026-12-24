@@ -413,24 +413,6 @@ public:
 
     void showError(const QString &message)
     {
-        if (controller.problem() == storage::ProfileRecovery::Problem::Damaged) {
-            auto *choice = new ui::ChoiceModal(
-                    this, { message, strings::get("opening.storage_failed"), {} },
-                    { strings::get("reader.exit"), "pocketbookExit" },
-                    { strings::get("recovery.start_fresh"), "pocketbookStartFresh" });
-            connect(choice->secondaryButton(), &QPushButton::clicked, this, [this] { close(); });
-            connect(choice->primaryButton(), &QPushButton::clicked, this, [this, choice] {
-                choice->deleteLater();
-                if (!controller.startFresh()) {
-                    showError(profileProblemMessage(controller.problem()));
-                    return;
-                }
-                store.profileReset();
-                openBook(requestedBook);
-            });
-            showMessage(choice);
-            return;
-        }
         auto *notice =
                 new ui::NoticeModal(this, { message, strings::get("library.open_failed"), {} },
                                     { strings::get("reader.exit"), "pocketbookExit" });
@@ -617,7 +599,6 @@ public:
         homeReturn.activate();
         homeReturn.setOrigin(origin);
         openingBook = true;
-        requestedBook = path;
         if (diagnosticsActive())
             openTimer.start();
         updateSleepMode();
@@ -1173,7 +1154,6 @@ private:
     QString opened;
     bool closing = false, failed = false;
     QElapsedTimer openTimer;
-    QString requestedBook;
     bool openingBook = false, workActive = false, restoreSleep = false;
 };
 } // namespace kobalt::pocketbook

@@ -123,8 +123,8 @@ endforeach()
 
 set_target_properties(kobalt PROPERTIES PREFIX "" OUTPUT_NAME kobalt)
 target_compile_definitions(kobalt PRIVATE KOBALT_RELEASE_MARKER)
-target_compile_definitions(kobalt-code PRIVATE KOBALT_PACKAGE_READER KOBALT_RELEASE_MARKER)
-target_compile_definitions(kobalt_support PRIVATE KOBALT_PACKAGE_READER KOBALT_RELEASE_MARKER)
+target_compile_definitions(kobalt-code PRIVATE ${kobo_package_definitions})
+target_compile_definitions(kobalt_support PRIVATE ${kobo_package_definitions})
 
 if(KOBALT_QT_MAJOR EQUAL 5 AND NOT KOBALT_WIFI_IDLE_FIX)
     set_property(SOURCE

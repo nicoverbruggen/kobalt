@@ -69,6 +69,8 @@ endif()
 set(kobo_definitions ${kobalt_shared_definitions} NH_VERSION="${KOBALT_VERSION}"
     KOBALT_CONFIG_DIR="/mnt/onboard/.adds/kobalt"
     KOBALT_SYSTEM_FONT_DIRECTORY="${kobo_system_font_directory}")
+# The reader in a package. The updater and the adapter tests build without them.
+set(kobo_package_definitions KOBALT_PACKAGE_READER KOBALT_RELEASE_MARKER)
 # Set while the KOBALT_PAGE_ANIMATIONS option is on, which is its default.
 set(kobo_animation_definitions KOBALT_PAGE_ANIMATIONS)
 

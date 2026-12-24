@@ -348,7 +348,7 @@ set(warnings ${kobo_warning_options} -Wno-unused-private-field -Wno-c++20-extens
 set(qt_defines -DQT_CORE_LIB -DQT_GUI_LIB -DQT_WIDGETS_LIB -DQT_NO_DEBUG)
 # The definitions of sources.cmake that do not depend on the SDK. The font
 # directory, which does, follows as ${sdk}_defines.
-set(shared_definitions ${kobo_definitions})
+set(shared_definitions ${kobo_definitions} ${kobo_package_definitions})
 list(FILTER shared_definitions EXCLUDE REGEX "^KOBALT_SYSTEM_FONT_DIRECTORY=")
 list(TRANSFORM shared_definitions PREPEND "-D")
 list(TRANSFORM kobo_animation_definitions PREPEND "-D" OUTPUT_VARIABLE animation_defines)

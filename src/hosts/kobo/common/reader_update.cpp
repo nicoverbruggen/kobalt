@@ -164,7 +164,7 @@ void ReaderCoordinator::checkTrial()
                         self.recoverFailedTrial();
                         return;
                     }
-                    if (recovery.needsNotice() && self.pendingNotice.isEmpty())
+                    if (recovery.needsNotice() && self.pendingNotice.message.isEmpty())
                         self.pendingNotice = profileRecoveryNotice(
                                 recovery, usbPath(self.environment_.paths.directory + "/backups"));
                     self.profilePrepared = true;

@@ -877,6 +877,8 @@ private:
 
     void dismissLookup(bool keepGesture = false);
     void dismissDictionary();
+    // Closes a lookup when its page goes away or changes size.
+    void endLookup();
     void updateLookupBounds();
     void lookupSelection();
     void lookupRange(const TextRange &range, std::function<void()> locate);

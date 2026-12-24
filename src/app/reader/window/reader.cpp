@@ -397,7 +397,7 @@ void Reader::sleepReader(bool externalScreenVisible)
     hostLifecycle->checkpointForSleep();
     flushDiagnostics(1000);
     closeSearch();
-    dismissLookup();
+    endLookup();
     progressSync->dismissForSleep();
     refreshRenderNotice();
     if (syncDialog)
@@ -1287,7 +1287,7 @@ void Reader::hideEvent(QHideEvent *event)
     // definition page ready for when its full-screen view closes.
     restoringBrowserLookup = platform::NativeBrowser::activeFor(this) && !dictionaryPanel.hidden();
     if (!restoringBrowserLookup)
-        dismissLookup();
+        endLookup();
     kobalt::diagnostic("reader-hidden");
     if (light)
         lightPopup->hide();
@@ -1447,7 +1447,7 @@ void Reader::resizeEvent(QResizeEvent *)
     }
     lightPopup->hide();
     if (!restoringBrowserLookup)
-        dismissLookup();
+        endLookup();
     updateAppearanceHeader();
     placeOverlays();
     if (isVisible() && !page->image.isNull() && bodySize() != page->image.size()
@@ -1842,6 +1842,16 @@ void Reader::dismissLookup(bool keepGesture)
         }
     }
     updateOrientationBlock();
+}
+
+void Reader::endLookup()
+{
+    // The selected word belongs to its dictionary. A selection without one, such
+    // as a passage in highlight mode, stays.
+    if (dictionaryPanel.shown() || dictionaryWords->lookupPending())
+        dismissDictionary();
+    else
+        dismissLookup();
 }
 
 void Reader::dismissDictionary()

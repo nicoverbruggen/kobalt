@@ -139,6 +139,8 @@ private slots:
     void dictionaryDismissal();
     void wordSelection_data();
     void wordSelection();
+    void lookupEndsWithItsPage_data();
+    void lookupEndsWithItsPage();
     void annotationNotes();
     void quickAnnotations_data();
     void quickAnnotations();

@@ -215,3 +215,41 @@ void DesktopTests::wordSelection()
     QVERIFY(!fixture.visible("annotationPopover"));
     QVERIFY(!toggle->isChecked());
 }
+
+void DesktopTests::lookupEndsWithItsPage_data()
+{
+    QTest::addColumn<bool>("sleep");
+    QTest::newRow("sleep") << true;
+    QTest::newRow("rotation") << false;
+}
+
+// Sleep and a rotation close a lookup together with its selected word.
+void DesktopTests::lookupEndsWithItsPage()
+{
+    QFETCH(bool, sleep);
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    const auto word = fixture.wordPoint(0);
+    QVERIFY(word.x() >= 0);
+    QVERIFY(fixture.selectWord(page, word));
+    QTRY_VERIFY(fixture.visible("dictionary"));
+    QTRY_VERIFY(!page->annotationHandleRect(true).isEmpty());
+    auto *reader = fixture.window.readerWindow();
+    if (sleep) {
+        reader->sleepReader();
+        reader->sleepViewReady();
+        reader->wakeReader();
+    } else {
+        fixture.window.findChild<QAction *>("desktopRotateDevice")->trigger();
+    }
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(!fixture.visible("dictionary"));
+    QVERIFY(page->annotationHandleRect(true).isEmpty());
+    QVERIFY(page->annotationHandleHitRegion().isEmpty());
+}

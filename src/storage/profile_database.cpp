@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QLockFile>
 #include <QMap>
+#include <QRegularExpression>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryFile>
@@ -34,20 +35,25 @@ constexpr qint64 maxDatabaseBytes = (qint64(1) << 32) - 1;
 
 // SQLite reports a damaged file as CORRUPT or NOTADB. A lock or an I/O error
 // says nothing about the file's content, so it gets its own code.
-const char *failureCode(const QSqlError &error)
+const char *failureCode(int code)
 {
-    if (!error.isValid())
-        return "invalid-database";
-#if QT_VERSION >= QT_VERSION_CHECK(5, 3, 0)
-    const int code = error.nativeErrorCode().toInt() & 0xff;
-#else
-    const int code = error.number() & 0xff;
-#endif
+    code &= 0xff;
     if (code == 11 || code == 26)
         return "invalid-database";
     if (code == 5 || code == 6)
         return "database-busy";
     return "database-io";
+}
+
+const char *failureCode(const QSqlError &error)
+{
+    if (!error.isValid())
+        return "invalid-database";
+#if QT_VERSION >= QT_VERSION_CHECK(5, 3, 0)
+    return failureCode(error.nativeErrorCode().toInt());
+#else
+    return failureCode(error.number());
+#endif
 }
 } // namespace
 
@@ -129,7 +135,7 @@ void validateSchema(QSqlDatabase &db, int version)
     for (const auto &table : tables) {
         QSqlQuery query(db);
         const auto name = QString::fromLatin1(table.name);
-        check(query.exec("PRAGMA table_info(" + name + ')'), "invalid-database");
+        check(query.exec("PRAGMA table_info(" + name + ')'), failureCode(query.lastError()));
         QMap<int, QString> primary;
         QStringList columns, types;
         while (query.next()) {
@@ -140,8 +146,8 @@ void validateSchema(QSqlDatabase &db, int version)
                 primary.insert(ordinal, query.value(1).toString());
         }
         // Positional INSERTs also require the declared column order and types.
-        check(!query.lastError().isValid()
-                      && columns == QString::fromLatin1(table.columns).split(',')
+        check(!query.lastError().isValid(), failureCode(query.lastError()));
+        check(columns == QString::fromLatin1(table.columns).split(',')
                       && types == QString::fromLatin1(table.types).split(',')
                       && primary.values() == QString::fromLatin1(table.primary).split(','),
               "invalid-database");
@@ -151,11 +157,18 @@ void validateSchema(QSqlDatabase &db, int version)
 void checkIntegrity(QSqlDatabase &db)
 {
     diagnostic("profile-integrity-check", {}, false);
-    check(scalar(db, "PRAGMA quick_check(1)").toString() == QStringLiteral("ok"),
-          "invalid-database");
+    const auto result = scalar(db, "PRAGMA quick_check(1)").toString();
+    if (result != QStringLiteral("ok")) {
+        // SQLite reports a page that it cannot read as a finding, with the error code in its text.
+        const auto unread =
+                QRegularExpression("unable to get the page\\. error code=(\\d+)").match(result);
+        check(false,
+              unread.hasMatch() ? failureCode(unread.captured(1).toInt()) : "invalid-database");
+    }
     QSqlQuery references(db);
-    check(references.exec("PRAGMA foreign_key_check"), "invalid-database");
-    check(!references.next() && !references.lastError().isValid(), "invalid-database");
+    check(references.exec("PRAGMA foreign_key_check"), failureCode(references.lastError()));
+    check(!references.next(), "invalid-database");
+    check(!references.lastError().isValid(), failureCode(references.lastError()));
 }
 
 void sessionSchema(QSqlDatabase &db)

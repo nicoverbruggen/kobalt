@@ -24,6 +24,8 @@
 #include <QTemporaryDir>
 #include <QVariant>
 #include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <utime.h>
 #include <atomic>
 #include <thread>
@@ -278,6 +280,49 @@ void profileIntegrityChecks(const QString &logs)
     setDiagnosticFileWrites(writes);
 }
 
+// A read error says nothing about the content, so the database must stay in place.
+void profileReadError(const QString &logs)
+{
+    QTemporaryDir root;
+    require(root.isValid(), "Temporary profile for a read error");
+    const storage::Paths paths{ root.path() };
+    require(storage::writeBookState(paths, "kept", { { "book", "kept" } }), "Write a profile");
+    storage::closeProfile();
+    const auto original = bytes(paths.database());
+    int broken = 0;
+    const bool writes = setDiagnosticFileWrites(false);
+    initializeDiagnostics(logs, false);
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event").toString() != QStringLiteral("profile-integrity-check"))
+            return;
+        // SQLite reads through its own descriptor. Make every read from it fail.
+        struct stat file, open;
+        const auto name = QFile::encodeName(paths.database());
+        require(::stat(name.constData(), &file) == 0, "Find the open profile");
+        const int unreadable = ::open(name.constData(), O_WRONLY);
+        for (int descriptor = 3; descriptor < 256; ++descriptor)
+            if (descriptor != unreadable && ::fstat(descriptor, &open) == 0
+                && open.st_dev == file.st_dev && open.st_ino == file.st_ino
+                && ::dup2(unreadable, descriptor) == descriptor)
+                ++broken;
+        ::close(unreadable);
+    });
+    storage::ProfileRecovery result;
+    const bool prepared = storage::prepareProfile(paths, &result);
+    setDiagnosticObserver({});
+    setDiagnosticFileWrites(writes);
+    storage::closeProfile();
+    require(broken > 0, "Break the profile's descriptor");
+    require(!prepared && result.storageFailed && !result.database
+                    && bytes(paths.database()) == original,
+            "A read error was taken for a damaged database");
+    result = {};
+    require(storage::prepareProfile(paths, &result) && !result.recovered()
+                    && storage::readBookState(paths, "kept").object.value("book") == "kept",
+            "The profile did not open after the read error");
+    storage::closeProfile();
+}
+
 } // namespace
 
 // Checks the SQLite profile: batched commits and rollback, JSON and beta 3 import, schema checks, backups of unusable files and the catalogue.
@@ -309,6 +354,7 @@ int main(int argc, char **argv)
     readWhileSaving();
     profileBookSwitch();
     profileIntegrityChecks(root.path());
+    profileReadError(root.path());
     {
         QTemporaryDir batchRoot;
         const storage::Paths batch{ batchRoot.path() };

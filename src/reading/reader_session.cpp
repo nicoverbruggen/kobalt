@@ -16,6 +16,7 @@
 #include "support/diagnostics.h"
 #include <QElapsedTimer>
 #include "publication/publication.h"
+#include "storage/profile_database.h"
 #include "storage/sleep_snapshot.h"
 #include "storage/preview_store.h"
 #include "support/main_thread.h"
@@ -1023,7 +1024,8 @@ void ReaderSession::pageSummary(int page, std::function<void(PageSummary)> finis
                 summary.excerpt = engine.pageExcerpt(local);
                 if (printed)
                     summary.printedPage = engine.printedPageLabel(summary.start);
-                summary.chapter = engine.chapterTitle(summary.start);
+                // Bookmark storage refuses longer titles.
+                summary.chapter = storage::boundedText(engine.chapterTitle(summary.start), 512);
                 if (pairedWindow && engine.fullDocumentReady() && !summary.start.isEmpty())
                     summary.bookPage = qMax(-1, engine.bookPages({ summary.start }).value(0) - 1);
                 return summary;

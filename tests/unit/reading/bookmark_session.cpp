@@ -518,6 +518,10 @@ void bookmarkTextLimits()
                         && !cut.excerpt.endsWith(QLatin1Char('?')),
                 "The excerpt kept half an emoji");
     }
+    // Storage accepts chapter titles up to 512 characters.
+    const auto titled = reopenedBookmark("<p>Text</p>", QByteArray("Title ").repeated(100));
+    require(titled.chapter == QStringLiteral("Title ").repeated(100).left(512),
+            "The bookmark lost its long chapter title");
 }
 } // namespace
 

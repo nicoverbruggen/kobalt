@@ -45,6 +45,12 @@ QString folder(const QString &root, const QString &id)
     return QDir(root).filePath(id);
 }
 
+// Where a removal deletes the files. The search for dictionaries skips hidden folders.
+QString removalFolder(const QString &root, const QString &id)
+{
+    return folder(root, ".remove-" + id);
+}
+
 // All readers of the same directory need to refresh when an archive is published
 // or a removal starts or finishes. Only the reader thread changes pending removals.
 class DictionaryChanges final : public QObject
@@ -217,17 +223,22 @@ public:
 class RemoveJob final : public QThread
 {
 public:
-    QString directory;
+    QString directory, id;
     bool removed = false;
 
     void run() override
     {
         mainthread::blocking("dictionary removal");
-        // The marker goes first. If the removal stops halfway, the files that are
-        // left do not count as a dictionary, and a new installation replaces them.
-        const QString marker = directory + "/installed.json";
-        removed = (QFile::remove(marker) || !QFile::exists(marker))
-                && QDir(directory).removeRecursively();
+        // The folder leaves its place first. If the deletion then stops halfway,
+        // the files that are left cannot block a new installation.
+        const auto leaving = removalFolder(directory, id);
+        const auto installation = folder(directory, id);
+        QDir(leaving).removeRecursively();
+        removed = QDir().rename(installation, leaving);
+        if (removed)
+            QDir(leaving).removeRecursively();
+        else
+            removed = QDir(installation).removeRecursively();
     }
 };
 } // namespace
@@ -586,7 +597,8 @@ bool DictionaryManager::remove(const QString &id, QString *error)
     if (!installed(id))
         return fail(error, strings::get("dictionaries.this_dictionary_is_not_installed"));
     auto *removal = new RemoveJob;
-    removal->directory = folder(data->root, id);
+    removal->directory = data->root;
+    removal->id = id;
     data->removals.insert(id, removal);
     dictionaryChanges().removals[data->root].insert(id);
     connect(removal, &QThread::finished, this, [this, id, removal] {
@@ -627,26 +639,15 @@ bool DictionaryManager::installArchive(const QString &directory, const DownloadD
 }
 
 namespace {
-// Makes room for an installation. A folder without its marker is what an
-// interrupted removal left. Anything else at this path stays.
-bool clearInterruptedRemoval(const QString &path)
-{
-    const QFileInfo info(path);
-    if (!info.exists() && !info.isSymLink())
-        return true;
-    if (info.isSymLink() || !info.isDir() || QFile::exists(path + "/installed.json"))
-        return false;
-    return QDir(path).removeRecursively();
-}
-
 bool installVerified(const QString &directory, const DownloadDictionary &entry, QFile &archive,
                      QString *error, const std::function<bool()> &cancelled,
                      const Progress &progress)
 {
     mainthread::blocking("dictionary archive installation");
     if (!validId(entry.id) || QFileInfo(directory).isSymLink() || !QDir().mkpath(directory)
-        || !clearInterruptedRemoval(folder(directory, entry.id)))
+        || QFileInfo::exists(folder(directory, entry.id)))
         return fail(error, strings::get("dictionaries.cannot_install_this_dictionary"));
+    QDir(removalFolder(directory, entry.id)).removeRecursively();
     QTemporaryDir stage(folder(directory, ".install-XXXXXX"));
     if (!stage.isValid())
         return fail(error, strings::get("dictionaries.cannot_create_dictionary_storage"));

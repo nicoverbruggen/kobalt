@@ -839,16 +839,43 @@ int main(int argc, char **argv)
                 "removed dictionary has no storage or default badge");
     }
     {
-        // Power can fail while a removal deletes files. The files that are left
-        // must not block a new installation.
+        // A removal can stop halfway, here at a folder that cannot be changed.
+        // The files that are left must not block a new installation.
         require(DictionaryManager::installArchive(root, entry, archive, &error), qPrintable(error));
-        require(QFile::remove(root + "/en-en/installed.json"), "Interrupt the removal");
+        const auto locked = [&](const QString &directory, QFile::Permissions extra) {
+            return QFile::setPermissions(root + '/' + directory + "/locked",
+                                         QFile::ReadOwner | QFile::ExeOwner | extra);
+        };
+        QFile left(root + "/en-en/locked/left");
+        require(QDir(root + "/en-en").mkdir("locked") && left.open(QIODevice::WriteOnly)
+                        && locked("en-en", {}),
+                "Create a folder that stops the removal");
+        left.close();
         DictionaryManager manager(root, std::make_unique<Empty>());
+        require(manager.remove("en-en", &error), qPrintable(error));
+        QElapsedTimer timer;
+        timer.start();
+        while (manager.removingIds().contains(entry.id) && timer.elapsed() < 10000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
         require(!manager.installed("en-en"), "A partly removed dictionary counted as installed");
+        if (!locked(".remove-en-en", QFile::WriteOwner))
+            locked("en-en", QFile::WriteOwner);
         require(DictionaryManager::installArchive(root, entry, archive, &error)
                         && manager.installed("en-en"),
                 "An interrupted removal blocked a new installation");
+        require(!QFileInfo::exists(root + "/.remove-en-en"),
+                "The installation kept the files of the interrupted removal");
         require(QDir(root + "/en-en").removeRecursively(), "Remove the dictionary fixture");
+    }
+    {
+        // Readers can put their own dictionaries in the same folder, under any name.
+        QFile own(root + "/en-en/own.ifo");
+        require(QDir(root).mkdir("en-en") && own.open(QIODevice::WriteOnly),
+                "Create a custom dictionary");
+        own.close();
+        require(!DictionaryManager::installArchive(root, entry, archive, &error) && own.exists(),
+                "An installation replaced a custom dictionary");
+        require(QDir(root + "/en-en").removeRecursively(), "Remove the custom dictionary");
     }
     {
         const auto orderedRoot = temp.path() + "/ordered";

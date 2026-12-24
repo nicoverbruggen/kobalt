@@ -839,6 +839,18 @@ int main(int argc, char **argv)
                 "removed dictionary has no storage or default badge");
     }
     {
+        // Power can fail while a removal deletes files. The files that are left
+        // must not block a new installation.
+        require(DictionaryManager::installArchive(root, entry, archive, &error), qPrintable(error));
+        require(QFile::remove(root + "/en-en/installed.json"), "Interrupt the removal");
+        DictionaryManager manager(root, std::make_unique<Empty>());
+        require(!manager.installed("en-en"), "A partly removed dictionary counted as installed");
+        require(DictionaryManager::installArchive(root, entry, archive, &error)
+                        && manager.installed("en-en"),
+                "An interrupted removal blocked a new installation");
+        require(QDir(root + "/en-en").removeRecursively(), "Remove the dictionary fixture");
+    }
+    {
         const auto orderedRoot = temp.path() + "/ordered";
         const QStringList ids{ "en-en", "en-fr", "en-ar", "ar-en", "ar-ar" };
         for (const auto &id : ids) {

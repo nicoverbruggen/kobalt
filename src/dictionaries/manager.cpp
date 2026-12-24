@@ -223,7 +223,11 @@ public:
     void run() override
     {
         mainthread::blocking("dictionary removal");
-        removed = QDir(directory).removeRecursively();
+        // The marker goes first. If the removal stops halfway, the files that are
+        // left do not count as a dictionary, and a new installation replaces them.
+        const QString marker = directory + "/installed.json";
+        removed = (QFile::remove(marker) || !QFile::exists(marker))
+                && QDir(directory).removeRecursively();
     }
 };
 } // namespace
@@ -623,13 +627,25 @@ bool DictionaryManager::installArchive(const QString &directory, const DownloadD
 }
 
 namespace {
+// Makes room for an installation. A folder without its marker is what an
+// interrupted removal left. Anything else at this path stays.
+bool clearInterruptedRemoval(const QString &path)
+{
+    const QFileInfo info(path);
+    if (!info.exists() && !info.isSymLink())
+        return true;
+    if (info.isSymLink() || !info.isDir() || QFile::exists(path + "/installed.json"))
+        return false;
+    return QDir(path).removeRecursively();
+}
+
 bool installVerified(const QString &directory, const DownloadDictionary &entry, QFile &archive,
                      QString *error, const std::function<bool()> &cancelled,
                      const Progress &progress)
 {
     mainthread::blocking("dictionary archive installation");
     if (!validId(entry.id) || QFileInfo(directory).isSymLink() || !QDir().mkpath(directory)
-        || QFileInfo::exists(folder(directory, entry.id)))
+        || !clearInterruptedRemoval(folder(directory, entry.id)))
         return fail(error, strings::get("dictionaries.cannot_install_this_dictionary"));
     QTemporaryDir stage(folder(directory, ".install-XXXXXX"));
     if (!stage.isValid())

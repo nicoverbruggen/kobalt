@@ -428,18 +428,23 @@ public:
                 store.profileReset();
                 openBook(requestedBook);
             });
-            choice->dismissed = [this] { close(); };
-            addWidget(choice);
-            setCurrentWidget(choice);
+            showMessage(choice);
             return;
         }
         auto *notice =
                 new ui::NoticeModal(this, { message, strings::get("library.open_failed"), {} },
                                     { strings::get("reader.exit"), "pocketbookExit" });
         connect(notice->primaryButton(), &QPushButton::clicked, this, [this] { close(); });
-        notice->dismissed = [this] { close(); };
-        addWidget(notice);
-        setCurrentWidget(notice);
+        showMessage(notice);
+    }
+
+    void showMessage(ui::ModalOverlay *message)
+    {
+        message->dismissed = [this] { close(); };
+        // This window has no theme of its own.
+        ui::applyReaderPalette(message, start->palette());
+        addWidget(message);
+        setCurrentWidget(message);
     }
 
     ~Window() override
@@ -1374,6 +1379,7 @@ int main(int argc, char **argv)
     const auto launchError = [&app](const QString &message) {
         const pocketbook::ExitRequest request(app);
         QWidget background;
+        background.setPalette(ui::readerPalette(background.palette(), false));
         ui::NoticeModal notice(&background, { message, strings::get("library.open_failed"), {} },
                                { strings::get("reader.exit"), "pocketbookExit" });
         QObject::connect(notice.primaryButton(), &QPushButton::clicked, &app, &QApplication::quit);

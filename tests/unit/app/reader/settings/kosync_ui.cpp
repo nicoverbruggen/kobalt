@@ -1132,6 +1132,23 @@ int main(int argc, char **argv)
     back->click();
     require(settings->isVisible() && !back->isVisible(),
             "closing the schedule returns to the picker");
+    const auto wide = window.size();
+    window.resize(700, 1000);
+    QApplication::processEvents();
+    const auto fits = [&window](QWidget *overlay) {
+        return window.rect().contains(static_cast<ui::ModalOverlay *>(overlay)->card()->geometry());
+    };
+    require(fits(sheet), "the picker fits a window that became narrower");
+    settings->click();
+    window.resize(wide);
+    QApplication::processEvents();
+    window.resize(700, 1000);
+    QApplication::processEvents();
+    require(fits(window.findChildren<QWidget *>("kosyncSchedulePopup").last()),
+            "the schedule fits a window that became narrower");
+    back->click();
+    window.resize(wide);
+    QApplication::processEvents();
     manual->click();
     require(chosenMode == kosync::Mode::Manual && manual->isChecked() && !settings->isVisible()
                     && !details->isVisible() && autoApply->isChecked(),

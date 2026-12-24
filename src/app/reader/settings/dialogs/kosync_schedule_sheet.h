@@ -44,6 +44,9 @@ public:
     // The suffix of the interval's strings and object names.
     static QString intervalKey(int minutes);
 
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override;
+
 private:
     void showIntervals();
     void present();

@@ -604,6 +604,15 @@ void KosyncScheduleSheet::present()
         fit();
 }
 
+bool KosyncScheduleSheet::eventFilter(QObject *object, QEvent *event)
+{
+    const bool handled = ui::ModalOverlay::eventFilter(object, event);
+    // The overlay follows its parent, but the card keeps the size of the last fit.
+    if (object == parentWidget() && event->type() == QEvent::Resize && isVisible())
+        fit();
+    return handled;
+}
+
 void KosyncScheduleSheet::fit()
 {
     ui::ModalOverlay *sheet = scheduleSheet_ && !scheduleSheet_->isHidden() ? scheduleSheet_ : this;

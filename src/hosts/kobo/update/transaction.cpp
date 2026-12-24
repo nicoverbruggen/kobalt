@@ -73,6 +73,7 @@ struct Transaction
                 const std::function<bool()> &available);
     bool recover();
     bool migrateProfile();
+    bool copyProfile(const QByteArray &scratch);
     bool finishMigration();
     bool startReader();
     bool accept(const QByteArray &token);
@@ -466,6 +467,15 @@ bool Transaction::migrateProfile()
     const QByteArray scratch = releases + "/.legacy-profile";
     if (!discard(scratch) || mkdir(scratch.constData(), 0700))
         return false;
+    if (copyProfile(scratch))
+        return true;
+    // A partial copy would keep the space that a full drive needs.
+    discard(scratch);
+    return false;
+}
+
+bool Transaction::copyProfile(const QByteArray &scratch)
+{
     const auto base = parent(data);
     QList<QByteArray> names;
     if (!entries(base, names))

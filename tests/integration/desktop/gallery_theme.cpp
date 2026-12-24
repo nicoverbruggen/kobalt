@@ -292,8 +292,9 @@ void ScreenshotTests::standbySettings()
             pageVisible = visible && page;
         };
         services.hardware.battery = [] { return BatteryStatus{ 73, false, false }; };
-        services.hardware.turnOffWifi = [](QObject *, WifiPowerMoment,
-                                           std::function<void(bool)> done) { done(false); };
+        services.hardware.turnOffWifi = [](QObject *, std::function<void(bool)> done) {
+            done(false);
+        };
         services.diagnostics.batteryReport = [&] {
             ++reports;
             BatteryReport report;

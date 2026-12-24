@@ -168,7 +168,7 @@ void ReaderLifecycleTests::readerStandbySetting()
     QTRY_VERIFY(host.idle());
 }
 
-// Checks when opening a book asks the host to turn Wi-Fi off: each account and schedule, the saver setting and Bluetooth.
+// Opening never turns Wi-Fi off. Check which books suppress the wake reconnect.
 void ReaderLifecycleTests::wifiPowerSaver_data()
 {
     QTest::addColumn<QString>("account");
@@ -186,7 +186,6 @@ void ReaderLifecycleTests::wifiPowerSaver_data()
     QTest::newRow("bluetooth-on") << "none" << on << true << false;
 }
 
-// The first page takes input before the host receives the power-saving request.
 void ReaderLifecycleTests::wifiPowerSaver()
 {
     QFETCH(QString, account);
@@ -217,7 +216,6 @@ void ReaderLifecycleTests::wifiPowerSaver()
     }
     auto network = std::make_shared<SyncNetworkState>();
     int requests = 0;
-    std::function<void(bool)> answer;
     QPointer<QObject> holdOwner;
     std::function<bool()> holding;
     QList<bool> switches;
@@ -234,15 +232,9 @@ void ReaderLifecycleTests::wifiPowerSaver()
                     if (bluetooth)
                         changed({ true, false });
                 };
-        services.hardware.turnOffWifi = [&](QObject *, WifiPowerMoment moment,
-                                            std::function<void(bool)> done) {
-            if (moment == WifiPowerMoment::Sleep) {
-                done(true);
-                return;
-            }
+        services.hardware.turnOffWifi = [&](QObject *, std::function<void(bool)> done) {
             ++requests;
-            QCOMPARE(moment, WifiPowerMoment::Opening);
-            answer = std::move(done);
+            done(true);
         };
         services.hardware.holdWifiOff = [&](QObject *owner, std::function<bool()> decision) {
             holdOwner = owner;
@@ -280,29 +272,10 @@ void ReaderLifecycleTests::wifiPowerSaver()
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     QTRY_VERIFY(!host.session()->busy());
     QCOMPARE(holding(), expected);
-    if (expected) {
-        QPointer<QTimer> timer;
-        QTRY_VERIFY((timer = host.window()->findChild<QTimer *>("openingWifiTimer")));
-        QVERIFY(timer->isActive());
-        QTest::keyPress(host.window(), Qt::Key_Shift);
-        QVERIFY(!timer->isActive());
-        QCOMPARE(requests, 0);
-        QTest::keyRelease(host.window(), Qt::Key_Shift);
-        QVERIFY(timer->isActive());
-        if (account == "manual") {
-            host.window()->hide();
-            QVERIFY(!timer);
-            QCOMPARE(requests, 0);
-            return;
-        }
-        QTRY_COMPARE(requests, 1);
-        QVERIFY(host.window()->readyForPresentation());
-        QVERIFY(answer);
-        answer(true);
-    } else {
-        QCOMPARE(requests, 0);
-        QVERIFY(!host.window()->findChild<QTimer *>("openingWifiTimer"));
-    }
+    if (setting.isNull())
+        QTest::qWait(1200); // Past the former one-second shutdown timer.
+    QCOMPARE(requests, 0);
+    QVERIFY(host.window()->readyForPresentation());
     if (setting.isNull()) {
         auto *panel = openSettings(host);
         QVERIFY(panel);
@@ -665,10 +638,8 @@ void ReaderLifecycleTests::wifiPowerSaverAtSleep()
             return std::make_unique<TestSyncNetwork>(network);
         };
         services.integrations.kosyncSleepWake = services.integrations.kosyncWifiControl = true;
-        services.hardware.turnOffWifi = [&](QObject *request, WifiPowerMoment moment,
-                                            std::function<void(bool)>) {
+        services.hardware.turnOffWifi = [&](QObject *request, std::function<void(bool)>) {
             ++requests;
-            QCOMPARE(moment, WifiPowerMoment::Sleep);
             context = request;
         };
     };

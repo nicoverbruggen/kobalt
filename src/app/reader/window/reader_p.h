@@ -210,7 +210,6 @@ struct ReaderBookState
     QPalette themePalette;
     // The power saver's request at sleep. Wake deletes it, which drops a
     // Bluetooth answer that arrives after wake.
-    QPointer<QTimer> openingWifiTimer;
     QPointer<QObject> wifiSleepRequest;
     bool manualWifi = false;
     bool controlsStale = false;
@@ -701,7 +700,6 @@ private:
     // wait for the final sync.
     bool wifiPowerSaverVisible() const;
     bool wifiPowerSaverApplies(bool sleeping = false) const;
-    void scheduleWifiPowerSaving();
     void saveWifiPowerAtSleep();
     void cancelWifiPowerAtSleep();
     void prepareAnnotationPresentation(std::function<void(bool)> finished);

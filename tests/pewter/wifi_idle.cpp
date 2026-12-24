@@ -116,67 +116,27 @@ static void interruptedShutdown()
         check(!off, "interrupted request reported shutdown");
         ++replies;
     };
-    bool asleep = false;
+    bool asleep = true;
     const auto sleeping = [&] { return asleep; };
     auto *request = new WifiPowerRequest(&owner);
     request->bluetoothChanged(true);
-    request->start(api, WifiPowerMoment::Opening, BluetoothPower::Off, sleeping, done);
+    request->start(api, sleeping, done);
     check(!reply && replies == 1, "adapter power-on must invalidate an off snapshot");
-    asleep = true;
     request = new WifiPowerRequest(&owner);
-    request->start(api, WifiPowerMoment::Sleep, BluetoothPower::Off, sleeping, done);
+    request->start(api, sleeping, done);
     check(bool(reply), "sleep needs a fresh Bluetooth query");
     request->bluetoothChanged(true);
     std::exchange(reply, {})(BluetoothPower::Off);
     check(replies == 2, "stale Bluetooth replies must still complete the request");
     request = new WifiPowerRequest(&owner);
-    request->start(api, WifiPowerMoment::Sleep, BluetoothPower::Unknown, sleeping, done);
+    request->start(api, sleeping, done);
     request->wake();
     std::exchange(reply, {})(BluetoothPower::Off);
     check(replies == 3, "native resume must invalidate the outstanding sleep request");
     asleep = false;
     request = new WifiPowerRequest(&owner);
-    request->start(api, WifiPowerMoment::Sleep, BluetoothPower::Unknown, sleeping, done);
+    request->start(api, sleeping, done);
     check(!reply && replies == 4, "a final sync finishing behind the PIN must skip shutdown");
-}
-
-static void openingPower()
-{
-    QObject owner;
-    mainthread::Interaction reading([] { return true; });
-    int waits = 0;
-    mainthread::setViolationHandler([&](const char *name) {
-        check(QByteArray(name) == "wifi-off", "unexpected interactive wait");
-        ++waits;
-    });
-    bool busy = false, wifi = true;
-    NativeWifiPowerBindings api;
-    api.wifiOn = [&] { return wifi; };
-    api.busy = [&] { return busy; };
-    api.bluetooth = [](QObject *, std::function<void(BluetoothPower)>) {
-        check(false, "opening must not wait for Bluetooth");
-    };
-    api.turnOff = [&] { wifi = false; };
-    const auto open = [&](BluetoothPower power, bool expected) {
-        auto *request = new nickel_qt5::WifiPowerRequest(&owner);
-        int replies = 0;
-        request->start(api, WifiPowerMoment::Opening, power, {}, [&](bool off) {
-            ++replies;
-            check(off == expected, "wrong decision for observed Bluetooth state");
-        });
-        check(replies == 1, "the opening decision must finish synchronously");
-    };
-    open(BluetoothPower::Unknown, false);
-    open(BluetoothPower::On, false);
-    busy = true;
-    open(BluetoothPower::Off, false);
-    check(wifi, "busy Wi-Fi must stay up");
-    busy = false;
-    open(BluetoothPower::Off, true);
-    check(!wifi && waits == 1, "the visible reader must report Nickel's shutdown wait");
-    open(BluetoothPower::Off, false);
-    check(waits == 1, "a radio already off must not block the reader");
-    mainthread::setViolationHandler({});
 }
 
 static void wakeReconnect()
@@ -577,7 +537,6 @@ int main(int argc, char **argv)
         check(!w.wifi && w.attempts == 1, "idle correction resumes after the update");
     }
     interruptedShutdown();
-    openingPower();
     wakeReconnect();
     lateSleepWifi();
     setDiagnosticObserver({});

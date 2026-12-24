@@ -69,28 +69,17 @@ bool skipWakeReconnect(quintptr caller, quintptr verifiedReturn, BluetoothPower 
             && !api.busy();
 }
 
-void WifiPowerRequest::start(NativeWifiPowerBindings api, WifiPowerMoment moment,
-                             BluetoothPower openingPower, std::function<bool()> sleeping,
+void WifiPowerRequest::start(NativeWifiPowerBindings api, std::function<bool()> sleeping,
                              std::function<void(bool)> done)
 {
-    const bool sleep = moment == WifiPowerMoment::Sleep;
-    // Use the observed state while the reader accepts input.
-    // Unknown keeps Wi-Fi on. Sleep still makes its own fresh query.
-    if (!sleep) {
-        api.bluetooth = [openingPower](QObject *, std::function<void(BluetoothPower)> answer) {
-            answer(openingPower);
-        };
-    }
-    api.busy = [this, busy = api.busy, sleep, sleeping] {
-        return interrupted || (sleep && !sleeping()) || busy();
-    };
-    saveNativeWifiPower(this, api, moment, [this, done](bool off) {
+    api.busy = [this, busy = api.busy, sleeping] { return interrupted || !sleeping() || busy(); };
+    saveNativeWifiPower(this, api, [this, done](bool off) {
         deleteLater();
         done(off);
     });
 }
 
-void configureWifiPower(ReaderHostServices &services, QObject *lifecycle)
+void configureWifiPower(ReaderHostServices &services, QObject *)
 {
     if (NativeLifecycle::onboardSettingsAvailable())
         wifiOverride().refresh();
@@ -129,10 +118,8 @@ void configureWifiPower(ReaderHostServices &services, QObject *lifecycle)
     };
     api.bluetooth = queryNativeBluetoothPower;
     api.turnOff = [manager, turnOff] { turnOff(manager); };
-    const QPointer<QObject> observer(lifecycle);
-    services.hardware.turnOffWifi = [api, adapter, power,
-                                     observer](QObject *context, WifiPowerMoment moment,
-                                               std::function<void(bool)> done) {
+    services.hardware.turnOffWifi = [api, adapter, power](QObject *context,
+                                                          std::function<void(bool)> done) {
         auto *request = new WifiPowerRequest(context);
         if (!adapter || !power
             || !QObject::connect(adapter, SIGNAL(adapterPowered(bool)), request,
@@ -143,9 +130,7 @@ void configureWifiPower(ReaderHostServices &services, QObject *lifecycle)
             return;
         }
         request->start(
-                api, moment,
-                moment == WifiPowerMoment::Opening ? observedBluetoothPower(observer)
-                                                   : BluetoothPower::Unknown,
+                api,
                 [] {
                     // The native sleep flag can lag the synchronous aboutToSleep callback.
                     return NativeLifecycle::sleepSaveAllowed() || NativeLifecycle::deviceSleeping();

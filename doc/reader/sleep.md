@@ -100,8 +100,8 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - If neither folder has a usable PNG, tapping its preview explains where to add one. An existing PNG selection falls back to the dimmed reading page until an image is available.
 
 - Settings > System > Power Savings offers Smart Wi-Fi power saving on supported Kobo firmware 4 devices. It defaults to on.
-  - The saver checks Wi-Fi at book opening and after the final sleep sync. It can also skip Nickel's automatic reconnect on wake. See [Power mechanisms](../power-mechanisms.md) for the rules.
-  - After the first page paints, Kobalt waits for one second without input before asking Nickel to turn Wi-Fi off. Hiding the book or putting the device to sleep cancels this request. The book must be one that Kobalt would sync with KOSync, and automatic KOSync must be off or not set up.
+  - The saver checks Wi-Fi after the final sleep sync. It can also skip Nickel's automatic reconnect on wake. See [Power mechanisms](../power-mechanisms.md) for the rules.
+  - Opening a book leaves Wi-Fi on. Nickel can block a page turn while it shuts Wi-Fi down.
   - The saver leaves Wi-Fi alone for books that Nickel syncs, while Bluetooth is on or its state is unknown, while a connection or sync is active, and after the user turns Wi-Fi on in the current book.
   - Nickel turns Wi-Fi off by itself after about two minutes without network traffic. Firmware 4.x also waits until 15 minutes after its last Bluetooth activity signal.
   - Nickel sends one when it starts and when its own reader opens a book, even with Bluetooth off. Opening a book in Kobalt sends none. On [supported firmware 4 builds](../validation/kobo.md#pewter-the-fake-nickel), Kobalt can ask Nickel to retry its idle check while reading when Bluetooth is off. This works independently of the power saver.

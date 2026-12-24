@@ -79,33 +79,6 @@ bool Reader::wifiPowerSaverApplies(bool sleeping) const
     return sleeping || !progressSync->automaticAccount();
 }
 
-void Reader::scheduleWifiPowerSaving()
-{
-    // Reserve the connection before the daily check records today's date.
-    if (!takesInput() || !wifiPowerSaverApplies() || !automaticUpdateDueDate().isEmpty())
-        return;
-    // Nickel runs part of shutdown on the UI thread. Give the first tap
-    // priority, using the same quiet interval as the firmware 4 idle check.
-    auto *timer = new QTimer(bookContext.get());
-    timer->setObjectName("openingWifiTimer");
-    openingWifiTimer = timer;
-    timer->setSingleShot(true);
-    timer->setTimerType(Qt::PreciseTimer);
-    connect(timer, &QTimer::timeout, bookContext.get(), [this, timer] {
-        openingWifiTimer.clear();
-        timer->deleteLater();
-        if (!takesInput() || session->busy() || book->deviceTransition() || !wifiPowerSaverApplies()
-            || !automaticUpdateDueDate().isEmpty())
-            return;
-        services.hardware.turnOffWifi(
-                bookContext.get(), WifiPowerMoment::Opening, [](bool turnedOff) {
-                    diagnostic("wifi-power-saver",
-                               qt::object({ { "turned_off", turnedOff }, { "moment", "open" } }));
-                });
-    });
-    timer->start(1000);
-}
-
 // Nickel turns Wi-Fi off itself about 20 seconds after the sleep screen. With
 // the power saver on, Kobalt does it as soon as the sleep sync has ended.
 void Reader::saveWifiPowerAtSleep()
@@ -115,14 +88,12 @@ void Reader::saveWifiPowerAtSleep()
         return;
     auto *request = new QObject(this);
     wifiSleepRequest = request;
-    services.hardware.turnOffWifi(
-            request, WifiPowerMoment::Sleep,
-            [request = QPointer<QObject>(request)](bool turnedOff) {
-                diagnostic("wifi-power-saver",
-                           qt::object({ { "turned_off", turnedOff }, { "moment", "sleep" } }));
-                if (request)
-                    request->deleteLater();
-            });
+    services.hardware.turnOffWifi(request, [request = QPointer<QObject>(request)](bool turnedOff) {
+        diagnostic("wifi-power-saver",
+                   qt::object({ { "turned_off", turnedOff }, { "moment", "sleep" } }));
+        if (request)
+            request->deleteLater();
+    });
 }
 
 void Reader::cancelWifiPowerAtSleep()

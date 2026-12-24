@@ -98,8 +98,7 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
         services.hardware.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
             changed({ connected, connected, -1 });
         };
-        services.hardware.turnOffWifi = [&](QObject *, WifiPowerMoment,
-                                            std::function<void(bool)> done) {
+        services.hardware.turnOffWifi = [&](QObject *, std::function<void(bool)> done) {
             ++shutdowns;
             done(connected);
         };
@@ -126,10 +125,7 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     QTRY_VERIFY(acceptTrial);
     QCOMPARE(checks, 0);
-    if (!requests)
-        QTRY_COMPARE(shutdowns, 1);
-    else
-        QCOMPARE(shutdowns, 0);
+    QCOMPARE(shutdowns, 0);
     const QByteArray scenario(QTest::currentDataTag());
     const bool failWrite = scenario.startsWith("viewer-error-");
     if (failWrite)

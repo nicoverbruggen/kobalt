@@ -45,7 +45,6 @@ struct BatteryStatus
 
 // Desktop builds can pretend to be one of these hosts.
 enum class SimulatedRadios { None, Kobo4, Kobo4WithoutBluetooth, Kobo6 };
-enum class WifiPowerMoment { Opening, Sleep };
 
 // A notice in the reader's usual notice card. `name` is the card's object
 // name; its message and button add `Message` and `Confirm`.
@@ -196,13 +195,11 @@ struct ReaderHardware
     std::function<int(QKeyEvent *)> pageButtonDirection;
     std::function<bool()> lightAvailable;
     std::function<std::unique_ptr<LightControls>(QWidget *)> light;
-    // Optional: turns Wi-Fi off after the first page paints and input goes
-    // quiet, or while going to sleep. The host leaves Wi-Fi alone unless it is
-    // on, Bluetooth is known to be off and the host's own sync is idle, then
+    // At sleep only. The host leaves Wi-Fi alone unless it is still asleep,
+    // Wi-Fi is on, Bluetooth is known to be off and the host's own sync is idle, then
     // calls done with whether it turned Wi-Fi off. Deleting the context drops
-    // the request. For a sleep request, the host checks that sleep has not ended.
-    std::function<void(QObject *context, WifiPowerMoment moment, std::function<void(bool)> done)>
-            turnOffWifi;
+    // the request.
+    std::function<void(QObject *context, std::function<void(bool)> done)> turnOffWifi;
     // Optional: the host can skip its automatic reconnect after wake when
     // the current or returning reader agrees. Call `holding` on the GUI thread. Other
     // connection requests pass through. Deleting the owner ends the hold.

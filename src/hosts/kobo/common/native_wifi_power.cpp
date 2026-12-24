@@ -15,7 +15,7 @@
 
 namespace kobalt {
 void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindings,
-                         WifiPowerMoment moment, std::function<void(bool)> done)
+                         std::function<void(bool)> done)
 {
     if (!bindings.valid() || UpdateWifiUse::active() || !bindings.wifiOn() || bindings.busy()) {
         done(false);
@@ -23,7 +23,7 @@ void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindin
     }
     QPointer<QObject> guard(context);
     auto answered = std::make_shared<bool>(false);
-    const auto answer = [guard, bindings, moment, done, answered](BluetoothPower power) {
+    const auto answer = [guard, bindings, done, answered](BluetoothPower power) {
         if (!guard || std::exchange(*answered, true))
             return;
         // Wi-Fi or Nickel's sync may have changed while the query ran.
@@ -33,24 +33,16 @@ void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindin
             done(false);
             return;
         }
-        const auto turnOff = [&] {
+        {
+            mainthread::AllowBlocking allow("wifi-off at sleep");
             mainthread::BlockingOperation wait("wifi-off");
             bindings.turnOff();
-        };
-        if (moment == WifiPowerMoment::Sleep) {
-            mainthread::AllowBlocking allow("wifi-off at sleep");
-            turnOff();
-        } else {
-            // Nickel waits for child processes here. A quiet reader can
-            // still receive a tap, so report the wait as interactive.
-            turnOff();
         }
         // Nickel can notify listeners synchronously during shutdown.
         if (guard)
             done(true);
     };
     bindings.bluetooth(context, answer);
-    // Opening has a synchronous snapshot. Only pending queries need a deadline.
     if (guard && !*answered)
         qt::later(nativeWifiPowerDeadlineMs, context,
                   [answer] { answer(BluetoothPower::Unknown); });

@@ -4,18 +4,17 @@
 
 namespace kobalt {
 struct ReaderHostServices;
-enum class WifiPowerMoment;
 
 namespace nickel_qt5 {
 // An adapter notification can overtake a pending D-Bus reply. Keep the
-// invalidation local to this opening or sleep request.
+// invalidation local to this sleep request.
 class WifiPowerRequest final : public QObject
 {
     Q_OBJECT
 public:
     using QObject::QObject;
-    void start(NativeWifiPowerBindings api, WifiPowerMoment moment, BluetoothPower openingPower,
-               std::function<bool()> sleeping, std::function<void(bool)> done);
+    void start(NativeWifiPowerBindings api, std::function<bool()> sleeping,
+               std::function<void(bool)> done);
 
 public slots:
 

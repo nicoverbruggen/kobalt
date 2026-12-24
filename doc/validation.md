@@ -259,7 +259,7 @@ cmake -DPRESET=mac -P cmake/validation-record.cmake
   - This happens at the end of a sync while reading or of a wake sync, at Skip, and at the end of an opening sync that outlasts the loading screen.
   - The event log records `main-thread-blocked` once and a `main-thread-wait` with the duration of each call. A Clara BW measured about 87 ms, and the wait stays reported.
   - When such a sync ends at sleep, at wake before the reader is shown or at close, the wait runs under the `wifi-off at sleep` or `wifi-off while closing` scope below.
-- On supported firmware 4 devices the guard also reports `wifi-off` when Smart Wi-Fi power saving runs after the first page paints and one second without input. Nickel's `WirelessWorkflowManager::turnWifiOff()` waits for `killall dhcpcd` on firmware 4.46.23836. A tap during that call can still be delayed. Only the sleep request uses the `wifi-off at sleep` scope.
+- Smart Wi-Fi power saving can request shutdown only while the device sleeps. A page turn after opening must never trigger the saver.
 - On supported firmware 4 builds the guard also reports `nickel-wifi-idle` when Kobalt retries Nickel's watchdog while reading. The retry requires one second without touch. Its `main-thread-wait` measures the whole callback, including permission checks. A veto can produce a wait without a shutdown. Normal logs include waits of at least 50 ms. Enable detailed diagnostics to measure shorter waits.
 - The test executables check only work that runs inside event delivery, so a test can inspect saved data between events.
 

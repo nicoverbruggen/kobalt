@@ -3,7 +3,6 @@
 #include <functional>
 
 namespace kobalt {
-enum class WifiPowerMoment;
 // Bluetooth adapter state from an asynchronous query.
 enum class BluetoothPower { Off, On, Unknown };
 
@@ -23,11 +22,10 @@ struct NativeWifiPowerBindings
 
 // How long the sleep request waits for the Bluetooth answer.
 inline constexpr int nativeWifiPowerDeadlineMs = 1000;
-// The visible reader requests shutdown after input goes quiet. Only the
-// sleep request runs while the reader cannot take input. Calls done with
+// Request shutdown at sleep. Calls done with
 // whether Wi-Fi was turned off, unless the context was deleted first.
 void saveNativeWifiPower(QObject *context, const NativeWifiPowerBindings &bindings,
-                         WifiPowerMoment moment, std::function<void(bool)> done);
+                         std::function<void(bool)> done);
 // Nickel's WirelessWorkflowManager::connectWirelessSilently(), set by the hook.
 // Nickel calls it for its own background connections, for example a few
 // seconds after every wake. Kobalt's KOSync resolves the function itself and

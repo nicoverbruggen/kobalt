@@ -1234,7 +1234,7 @@
 "settings.section_sleep" = "Sleep and Power";
 "settings.section_power" = "Power Management";
 "settings.wifi_power_saver" = "Smart Wi-Fi power saving";
-"settings.wifi_power_saver_description" = "Turns Wi-Fi off when a book opens and when the device sleeps. Wi-Fi stays on while Bluetooth is on or a sync needs it.";
+"settings.wifi_power_saver_description" = "Turns Wi-Fi off when your device sleeps, unless Bluetooth is on or a sync needs Wi-Fi.";
 "settings.navigation_taps_and_swipes" = "Swipes and taps";
 "settings.navigation_taps_and_swipes_description" = "Default";
 "settings.navigation_taps_only" = "Taps only";

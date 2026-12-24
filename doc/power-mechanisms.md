@@ -9,7 +9,7 @@ Firmware 4.x runs the Qt 5 package (`src/hosts/kobo/nickel-qt5/`). Firmware 5.x 
 - **Signals before polls.** Kobalt reacts to Nickel's signals for sleep, wake, USB, sync, battery, Wi-Fi and Bluetooth. It does not poll them.
 - **No regular work while idle.** After background layout finishes, only a few timers run while a book sits idle. Each runs at most about once a minute.
 - **Timers stop with the reader.** Timers do not fire while the kernel is suspended. Most of Kobalt's timers also stop when the reader hides or sleeps.
-- **The page turn is sacred.** Keep storage and worker waits off the main thread while the user can turn a page. Nickel's Wi-Fi shutdown can briefly delay a tap when the power saver runs after the first page paints, [KOSync releases Wi-Fi](#when-kobalt-turns-wi-fi-off) or [the firmware 4 watchdog retries](#nickels-own-wi-fi-timeouts). The [main-thread guard](validation.md#main-thread-guard) reports all three waits.
+- **The page turn is sacred.** Keep storage and worker waits off the main thread while the user can turn a page. Nickel's Wi-Fi shutdown can briefly delay a tap when [KOSync releases Wi-Fi](#when-kobalt-turns-wi-fi-off) or [the firmware 4 watchdog retries](#nickels-own-wi-fi-timeouts). The [main-thread guard](validation.md#main-thread-guard) reports both waits.
 
 ## Timers that repeat while reading
 
@@ -49,7 +49,6 @@ KOSync while reading has no timer. When the reader shows a new position, after a
 | Light panel | 500 ms | The light panel is open |
 | [Hybrid engine pagination](reader/settings.md) | 15 or 60 s, once | After a layout edit. Text and Layout pause the timer. Quick uses no timer. Battery Efficient waits for any remaining turns without polling. |
 | Startup | 250 ms, at most 30 s | Kobalt waits for Nickel to finish starting |
-| Wi-Fi saver after opening | 1 s, once after the first page paints | Input postpones the check. Hiding the book or entering sleep cancels it. |
 | Wi-Fi saver deadline | 1 s, once | At sleep, the saver waits for the Bluetooth answer |
 | Late Wi-Fi activation (`SleepWifi`, firmware 4) | 20 s, once per activation | Wi-Fi turns on after sleep entry. Wake, radio shutdown or Nickel's own sleep permission check cancels it |
 | Save retries at sleep, USB and shutdown | 10 to 100 ms, bounded (2.5 s at sleep) | Saves drain at a lifecycle boundary |
@@ -122,9 +121,9 @@ Kobalt skips its own Wi-Fi shutdowns during OTA checks and downloads. Nickel doe
 
 1. **Wi-Fi that a KOSync sync turned on goes off when that sync ends.** This covers the opening sync, the first sync after wake and a sync while reading. It applies when the sync succeeds, fails, reaches its deadline or is cancelled by Skip, close or sleep. "Turned on" means that Kobalt's silent connection request found the radio off (`WirelessManager::up` false) and asked Nickel for it. A radio that was already on is not Kobalt's, even when Kobalt's request connects it.
 2. **At sleep, the Wi-Fi power saver turns Wi-Fi off at once,** after the sleep sync if KOSync syncs at sleep. Nickel would otherwise do it about 20 seconds after the sleep screen.
-3. **The power saver alone decides about a connection that Kobalt did not open:** when a book opens and at sleep. KOSync never turns it off.
+3. **The power saver alone decides about a connection that Kobalt did not open:** at sleep. KOSync never turns it off.
 4. **Syncs that the user asks for leave Wi-Fi as it is.** Sign in, Sync now and the manual toolbar button use Nickel's interactive `connectWireless`, and Kobalt does not turn that Wi-Fi off.
-5. **On firmware 4 the power saver can skip Nickel's automatic reconnect after wake.** The rules for opening a book apply. Other silent requests pass through.
+5. **On firmware 4 the power saver can skip Nickel's automatic reconnect after wake.** Other silent requests pass through.
 
 #### KOSync (rules 1, 3 and 4)
 
@@ -139,16 +138,14 @@ The sleep sync uses only a connection that is already up. If a sync that turned 
 
 #### The Wi-Fi power saver (rules 2 and 3)
 
-`Reader::scheduleWifiPowerSaving` runs after the first page paints and before starting any daily update check. A press pauses its one-shot timer and release starts a fresh second. Kobalt checks the current book, settings and radios again when the timer expires. If a turn is still busy or the book is leaving, it skips the request. `Reader::saveWifiPowerAtSleep` runs after `flushForSleep` finishes the last sync or immediately if there is none. The Kobo firmware 4 adapter provides `ReaderHardware::turnOffWifi` through `configureWifiPower` in `nickel-qt5/sleep_wifi.cpp`. It calls `saveNativeWifiPower` in `common/native_wifi_power.cpp` under these conditions.
+Opening a book leaves the connection alone. `Reader::saveWifiPowerAtSleep` runs after `flushForSleep` finishes the last sync or immediately if there is none. The Kobo firmware 4 adapter provides `ReaderHardware::turnOffWifi` through `configureWifiPower` in `nickel-qt5/sleep_wifi.cpp`. It calls `saveNativeWifiPower` in `common/native_wifi_power.cpp` under these conditions.
 
 - Smart Wi-Fi power saving is on in Settings → System → Power Savings (`turn_off_wifi_on_open`, default on). Turning Wi-Fi on in Connections suspends the saver for this book until the user switches it off or closes the book. Nickel's own timeouts still apply.
-- Kobalt's Bluetooth indicator is off. At opening, the firmware 4 observer must also report off. It listens from startup until Nickel exits. It discards replies older than the last change and clears its state on wake. Opening never waits for a reply. At sleep the saver requests a fresh reading with a 1 s deadline. A stopped Bluetooth stack counts as off. Unknown state keeps Wi-Fi on.
+- Kobalt's Bluetooth indicator is off. The saver requests a fresh reading with a 1 s deadline. A stopped Bluetooth stack counts as off. Unknown state keeps Wi-Fi on.
 - The book is not one that Nickel's sync carries (`ReadingBook::usesNativeCloudSync`).
-- When a book opens only: KOSync is signed out, or automatic sync is off. Automatic KOSync expects a connection while the book is open. At sleep its last sync has ended, so this condition does not apply.
-- At opening, a due automatic update check keeps the existing connection. It runs after the first page appears and cannot reconnect on its own.
 - Wi-Fi is up (`WirelessManager::up`). No connection or sync is in progress. Kobalt checks this again before shutdown. It leaves Wi-Fi on if storage is unavailable or the developer setting `ForceWifiOn` is set.
 
-It then calls Nickel's `WirelessWorkflowManager::turnWifiOff()`. Nickel does not check `ForceWifiOn` in this function on 4.46.23836. The call waits on the main thread for child processes. The guard reports this wait while the reader accepts input. Only the sleep request uses the `wifi-off at sleep` scope. A Bluetooth power-on signal or native resume invalidates the pending request. If the final sync finishes while a PIN screen delays the reader's return, the host checks that the device is still asleep before requesting shutdown.
+It then calls Nickel's `WirelessWorkflowManager::turnWifiOff()`. Nickel does not check `ForceWifiOn` in this function on 4.46.23836. The call waits on the main thread for child processes. The saver only runs at sleep and uses the `wifi-off at sleep` scope. A Bluetooth power-on signal or native resume invalidates the pending request. If the final sync finishes while a PIN screen delays the reader's return, the host checks that the device is still asleep before requesting shutdown.
 
 #### Nickel's background connections (rule 5)
 
@@ -160,7 +157,7 @@ The reader skips a verified reconnect and logs `wifi-power-saver` with `moment` 
 
 - The request runs on the GUI thread. The current reader accepts input or was visible and eligible at sleep entry. Nickel can request this reconnect before the reader takes input again.
 - Closing, a cancelled wake, storage handoff, PIN entry, a browser over the reader or an active updater leaves the reconnect to Nickel.
-- The opening rules apply, except that Wi-Fi must already be off. The reader's Bluetooth observer must confirm that Bluetooth is off.
+- Wi-Fi must already be off. The saver must be active for this book. Nickel must not sync the book and automatic KOSync must be off or signed out. The reader's Bluetooth observer must confirm that Bluetooth is off.
 - No connection or sync is pending. Sign in and Sync now can still connect.
 
 Kobalt's own silent requests resolve `connectWirelessSilently()` with `dlsym` and do not pass through the hook. Skipping the call turns nothing off, so nothing waits on the main thread. When the book closes, Nickel connects again the next time it needs to.
@@ -238,10 +235,10 @@ Kobalt can delay a suspend, never prevent it for long:
 
 ## Verification
 
-- `lifecycle.wifiPowerSaver` checks first paint before shutdown, postponement during a held key, cancellation on hide, default and saved choices, automatic sync, Bluetooth and a manual Wi-Fi switch.
+- `lifecycle.wifiPowerSaver` checks that opening leaves Wi-Fi on, as well as default and saved choices, automatic sync, Bluetooth and a manual Wi-Fi switch.
 - `pewter.wifi-idle` checks the verified wake address against other callers and unknown firmware, Bluetooth state and busy radios.
 - `lifecycle.wifiPowerSaverAtSleep`: the saver at sleep runs after the sleep sync, also with automatic KOSync, only when the setting is on, and wake drops its request.
-- `platform.native-sync-network`: connection handling, which Wi-Fi `release()` turns off (a radio that was already on, a cancelled, failed or running request, an interactive request) and the saver's Kobo side, including Bluetooth on, unknown and no answer, Nickel syncing, the interactive wait after opening and the declared wait at sleep. It also checks when the hook skips Nickel's background connections: the reader's hold, a waiting Kobalt request, the browser, another thread and a deleted reader.
+- `platform.native-sync-network`: connection handling, which Wi-Fi `release()` turns off (a radio that was already on, a cancelled, failed or running request, an interactive request) and the saver's Kobo side, including Bluetooth on, unknown and no answer, Nickel syncing, the declared wait at sleep. It also checks when the hook skips Nickel's background connections: the reader's hold, a waiting Kobalt request, the browser, another thread and a deleted reader.
 - `lifecycle.kosyncWifiRelease`: opening, wake and periodic syncs release Wi-Fi when they fail, reach their deadline, are skipped or are cancelled by close, and Sync now does not.
 - `lifecycle.kosyncBackgroundWifi` and `lifecycle.kosyncMoments`: when KOSync connects and releases Wi-Fi while reading, and which switch the opening and wake syncs follow.
 - `lifecycle.progressChoiceWaitsForSettings`: the signal-driven position check.

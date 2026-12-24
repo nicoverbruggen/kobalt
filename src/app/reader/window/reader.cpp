@@ -338,7 +338,6 @@ Qt::ScreenOrientation Reader::readingOrientation() const
 
 void Reader::sleepReader(bool externalScreenVisible)
 {
-    delete openingWifiTimer.data();
     // The device is going to sleep; no tap can turn the page until it wakes.
     mainthread::AllowBlocking allow("sleep");
     cancelRotation();
@@ -764,15 +763,6 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
             || type == QEvent::MouseButtonDblClick || type == QEvent::MouseMove
             || type == QEvent::TouchBegin || type == QEvent::TouchUpdate || type == QEvent::TouchEnd
             || type == QEvent::KeyPress || type == QEvent::KeyRelease || type == QEvent::Shortcut;
-    if (openingWifiTimer
-        && (controlInput || type == QEvent::TouchCancel || type == QEvent::Wheel)) {
-        // Never start the radio shutdown in the middle of a held gesture.
-        if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick
-            || type == QEvent::TouchBegin || type == QEvent::KeyPress)
-            openingWifiTimer->stop();
-        else if (type != QEvent::MouseMove && type != QEvent::TouchUpdate)
-            openingWifiTimer->start();
-    }
     if (applicationQuitting
         && (controlInput || type == QEvent::Wheel || type == QEvent::InputMethod)) {
         auto *target = qobject_cast<QWidget *>(watched);
@@ -1206,7 +1196,6 @@ void Reader::showEvent(QShowEvent *event)
                 return;
             reportShown();
             session->readerPresented();
-            scheduleWifiPowerSaving();
             // The first page takes priority. Start the optional lookup after its paint.
             qt::later(0, bookContext.get(), [this] {
                 if (recentBooksEnabled() && !recentPanel && canReload())
@@ -1266,7 +1255,6 @@ void Reader::hideEvent(QHideEvent *event)
 {
     if (!readerEventsEnabled)
         return QWidget::hideEvent(event);
-    delete openingWifiTimer.data();
     if (services.lifecycle.readerVisible)
         services.lifecycle.readerVisible(false, false);
     cancelRotation();

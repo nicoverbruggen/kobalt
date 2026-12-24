@@ -381,7 +381,11 @@ void Store::addFolder(const Folder &folder)
 
 void Store::addFolders(const QVector<Folder> &folders)
 {
-    if (!ready || folders.isEmpty())
+    if (!ready) {
+        waitingFolders += folders;
+        return;
+    }
+    if (folders.isEmpty())
         return;
     for (const auto &folder : folders)
         data.addFolder(folder);
@@ -585,6 +589,10 @@ void Store::profileReset()
 {
     if (!ready)
         ready = data.loadDatabase(directory);
+    if (ready) {
+        for (const auto &folder : std::exchange(waitingFolders, {}))
+            data.addFolder(folder);
+    }
     // Save every row again. The new database has none of them.
     ++revision;
     for (auto book = data.books.cbegin(); book != data.books.cend(); ++book)

@@ -230,6 +230,8 @@ void DesktopTests::damagedDatabaseStartsFresh()
     QCOMPARE(controller.problem(), Problem::Damaged);
     library::Store store(directory.path(), std::make_shared<library::LocalSource>());
     QVERIFY(!store.available());
+    // A device adds its book folder at every start.
+    store.addFolder({ directory.path(), "Books" });
     shell::StartScreen start(desktop::readerHostServices().display.presentation, store);
     start.resize(1072, 1448);
     start.show();
@@ -264,6 +266,7 @@ void DesktopTests::damagedDatabaseStartsFresh()
     QTRY_VERIFY(!button("libraryChoiceConfirm"));
     QCOMPARE(controller.problem(), Problem::None);
     QVERIFY(store.available());
+    QTRY_VERIFY(store.index().books.contains(directory.filePath("book.epub")));
     QFile backup(directory.filePath("backups/kobalt.sqlite.corrupted.bak"));
     QVERIFY(backup.open(QIODevice::ReadOnly));
     QCOMPARE(backup.readAll(), damaged);

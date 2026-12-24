@@ -110,6 +110,8 @@ private:
     bool inScope(const QString &key) const;
     bool canEdit(const QString &key) const;
     QSet<QString> editedBooks, removedFolders;
+    // Folders added while the database can't be used. profileReset() adds them.
+    QVector<Folder> waitingFolders;
     QHash<QString, quint64> obsoleteCovers;
     // A replacement write includes every edit since the last successful commit.
     QHash<QString, quint64> dirtyBooks;

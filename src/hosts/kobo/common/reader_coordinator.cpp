@@ -1110,22 +1110,27 @@ void ReaderCoordinator::prepareReaderControls()
     prepareControlPart(nullptr);
 }
 
+void ReaderCoordinator::prepareInterface(QJsonObject &preferences)
+{
+    ui::setDensity(currentScreenDensity());
+    ui::setLargeText(nativeFontScale());
+    appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
+    ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
+}
+
 void ReaderCoordinator::prepareControlPart(const QJsonObject *snapshot)
 {
     if (library || updating || busy || run.reader || lifecycle->blocked() || lifecycle->draining
         || NativeLifecycle::suspended() || !environment_.assetsAvailable() || !loadInterfaceFonts())
         return;
     NativeFontScaleScope building;
-    ui::setDensity(currentScreenDensity());
-    ui::setLargeText(nativeFontScale());
     // Read once per preparation. Nickel's text scale can change between parts.
     const auto request = ++controlRequest;
     const auto saved = snapshot
             ? *snapshot
             : storage::readPreferencesOnly(environment_.paths.preferences()).object;
     auto preferences = saved;
-    appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
-    ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
+    prepareInterface(preferences);
     auto services = readerHostServices();
     services.display.setSystemGrayscale = environment_.setSystemGrayscale;
     if (!preparedSession && !run.session && !preload.session) {

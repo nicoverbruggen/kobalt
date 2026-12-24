@@ -239,6 +239,7 @@ private:
     std::shared_ptr<kobalt::reader::PreparedControls> preparedControls;
     // A new preparation or storage handoff invalidates the queued part's preferences.
     unsigned controlRequest = 0;
+    void prepareInterface(QJsonObject &preferences);
     void prepareControlPart(const QJsonObject *snapshot);
     std::unique_ptr<ReaderSession> preparedSession;
     std::unique_ptr<ReaderSession> takePreparedSession();

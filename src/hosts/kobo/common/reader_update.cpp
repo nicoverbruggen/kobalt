@@ -100,6 +100,14 @@ void ReaderCoordinator::validateInstallation()
         }
         return;
     }
+    if (!loadInterfaceFonts()) {
+        environment_.installationFailed(strings::get("native_ui.missing_assets_message")
+                                                .arg(environment_.installation.version));
+        return;
+    }
+    NativeFontScaleScope building;
+    auto preferences = environment_.sampleSettings;
+    prepareInterface(preferences);
     environment_.validation = Validation::Rendering;
     auto *screen = QGuiApplication::primaryScreen();
     auto *window = new UpdateWindow(UpdateWindow::Mode::Validation);

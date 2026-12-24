@@ -2,10 +2,33 @@
 #include "app/library/sort_sheet.h"
 #include "library/library_index.h"
 #include "support/strings.h"
+#include "ui/style/look.h"
+#include "ui/style/metrics.h"
 #include "check.h"
+
+// The sort sheet of the cover grid fits a 6-inch screen in both orientations.
+static void checkSortSheetFits()
+{
+    using namespace kobalt;
+    library::Settings settings;
+    settings.view = library::View::Grid;
+    const int density = ui::density();
+    ui::setDensity(300);
+    for (const auto size : { QSize(1072, 1448), QSize(1448, 1072) }) {
+        QWidget host;
+        ui::styleRoot(&host);
+        host.resize(size);
+        library::SortSheet sheet(settings, &host);
+        host.show();
+        sheet.open();
+        require(host.rect().contains(sheet.geometry()), "The sort sheet runs off the screen");
+    }
+    ui::setDensity(density);
+}
 
 void checkCaptionDropdown()
 {
+    checkSortSheetFits();
     using namespace kobalt;
     ui::CaptionDropdown caption(nullptr);
     library::Settings settings;

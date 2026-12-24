@@ -103,7 +103,12 @@ void SortSheet::open()
     filters->setCurrent(current.hideFinished ? 1 : 0);
     covers->setCurrent(int(current.coverSize));
     const int top = chrome::actionHeight + chrome::toolStripHeight;
-    arrange(isShortHeight(parentWidget()->height(), ui::density()), current.view == View::Grid);
+    const bool grid = current.view == View::Grid;
+    const bool sideBySide = isShortHeight(parentWidget()->height(), ui::density());
+    arrange(sideBySide, grid);
+    // The cover sizes make the list longer than some landscape screens.
+    if (!sideBySide && top + sizeHint().height() > parentWidget()->height())
+        arrange(true, grid);
     setGeometry(0, top, parentWidget()->width(), sizeHint().height());
     show();
     raise();

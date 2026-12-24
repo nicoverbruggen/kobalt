@@ -98,6 +98,10 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening, LibraryOpening
     openingStarted.start();
     if (updating)
         return true;
+#ifdef KOBALT_PACKAGE_READER
+    if (environment_.validation != Validation::Ready)
+        return environment_.validation != Validation::Failed;
+#endif
     if (!available() || !environment_.interface() || !environment_.assetsAvailable())
         return false;
     if (lifecycle->blocked() || lifecycle->draining)
@@ -375,7 +379,6 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
     // Nickel initializes its own database and imports books during startup.
     // Wait until a reading request, after Nickel returns from its opener,
     // before opening our database or importing the profile's saved files.
-    // After an update, checkTrial() can have done this already.
     if (!profilePrepared || storage::profileNeedsCheck()) {
         if (!storage::tryStartWriterThread()) {
             std::function<void()> again;
@@ -388,13 +391,6 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
         }
         kobalt::storage::ProfileRecovery recovery;
         profilePrepared = storage::prepareProfile(environment_.paths, &recovery);
-#ifdef KOBALT_PACKAGE_READER
-        if (!environment_.presentationTrial.isEmpty()
-            && (!profilePrepared || recovery.recovered())) {
-            recoverFailedTrial();
-            return;
-        }
-#endif
         if (!profilePrepared) {
             using Problem = storage::ProfileRecovery::Problem;
             const bool backup = recovery.problem == Problem::Backup;

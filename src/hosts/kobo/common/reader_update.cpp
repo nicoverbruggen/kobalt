@@ -3,18 +3,13 @@
 #  include "native_lifecycle.h"
 #  include "native_progress.h"
 #  include "reader_environment.h"
-#  include "app/messages/recovery_message.h"
 #  include "app/reader_window.h"
-#  include "library_session.h"
 #  include "native_sync_network.h"
 #  include "support/diagnostics.h"
 #  include "support/qt_compat.h"
 #  include "reading/reader_session.h"
-#  include "storage/profile_database.h"
-#  include "storage/reader_storage.h"
-#  include "storage/record_writer.h"
 #  include "support/strings.h"
-#  include "trial_book.h"
+#  include "validation_book.h"
 #  include "update_window.h"
 #  include "update_wifi.h"
 #  include <QGuiApplication>
@@ -71,179 +66,101 @@ CheckForUpdate ReaderCoordinator::updateCheck()
     };
 }
 
-std::function<void(std::function<void()>)>
-ReaderCoordinator::firstPageAcceptance(std::function<bool()> readerOpen)
+std::function<void(std::function<void()>)> ReaderCoordinator::finishMigrationOnFirstPage()
 {
-    if (!environment_.presentationTrial.isEmpty()) {
-        const auto epoch = generation;
-        return [this, epoch, readerOpen](std::function<void()> afterAcceptance) {
-            if (generation != epoch || lifecycle->blocked() || !readerOpen())
-                return;
-            environment_.acceptTrial(this, [this, epoch, afterAcceptance](bool accepted) {
-                if (accepted) {
-                    environment_.recordSuccessfulLaunch(NativeLifecycle::stockStorageGeneration);
-                    environment_.finishProfileMigration();
-                    if (generation == epoch && !lifecycle->blocked())
-                        afterAcceptance();
-                } else if (generation == epoch && !lifecycle->blocked()) {
-                    recoverFailedTrial();
-                }
-            });
-        };
-    }
-    if (!environment_.profileMigrationFinished) {
-        // Without a trial, the first page from the migrated profile is enough.
-        return [this](std::function<void()> afterPage) {
-            environment_.finishProfileMigration();
-            afterPage();
-        };
-    }
-    return {};
+    if (environment_.profileMigrationFinished)
+        return {};
+    return [this](std::function<void()> afterPage) {
+        environment_.finishProfileMigration();
+        afterPage();
+    };
 }
 
-void ReaderCoordinator::checkTrial()
+void ReaderCoordinator::closeValidationWindow()
 {
-    if (environment_.presentationTrial.isEmpty() || updating || trialPassed)
-        return;
-    // Sleep, USB or an opening can interrupt the check. Look again until the
-    // version is accepted, here or by the first page of an opened book.
-    if (!trialCheckQueued) {
-        trialCheckQueued = true;
-        qt::later(10000, this, [this] {
-            trialCheckQueued = false;
-            checkTrial();
-        });
+    if (validationWindow) {
+        validationWindow->accept();
+        validationWindow.clear();
     }
-    if (trialPreparing || !canPreload() || !environment_.assetsAvailable())
+}
+
+void ReaderCoordinator::validateInstallation()
+{
+    if (environment_.validation != Validation::Pending)
         return;
-    if (!lastBook)
-        lastBook = std::make_unique<storage::RecordWriter>();
-
-    struct Prepared
-    {
-        storage::ProfileRecovery recovery;
-        TrialBook book;
-        bool profile = false, storage = false;
-    };
-
-    QPointer<ReaderCoordinator> guard(this);
-    trialPreparing = lastBook->tryPost([guard, paths = environment_.paths,
-                                        permit = NativeLifecycle::stockStorageGeneration()] {
-        const auto result = std::make_shared<Prepared>();
-        {
-            // USB revokes storage before draining this same lock.
-            std::lock_guard<std::mutex> storage(ReaderEnvironment::stockStorageWork());
-            const auto current = [permit] {
-                return permit && NativeLifecycle::stockStorageGeneration() == permit;
-            };
-            if (current()) {
-                result->profile = storage::prepareProfile(paths, &result->recovery)
-                        && storage::profileTransaction(paths.directory,
-                                                       [](QSqlDatabase &) { return true; });
-                result->book = prepareTrialBook(paths.directory + "/cache");
-                result->storage = current();
-            }
+    if (!canPreload() || !environment_.assetsAvailable()) {
+        // Resume an interrupted opening only after Nickel returns the screen
+        // and verification has finished on the current mount.
+        if (!validationQueued && !lifecycle->shuttingDown()) {
+            validationQueued = true;
+            qt::later(1000, this, [this] {
+                validationQueued = false;
+                validateInstallation();
+            });
         }
-        qt::invoke(
-                qApp,
-                [guard, result] {
-                    if (!guard)
-                        return;
+        return;
+    }
+    environment_.validation = Validation::Rendering;
+    auto *screen = QGuiApplication::primaryScreen();
+    auto *window = new UpdateWindow(UpdateWindow::Mode::Validation);
+    validationWindow = window;
+    connect(this, &QObject::destroyed, window, &QObject::deleteLater);
+    window->setFixedWidth(screen->availableGeometry().width() * 4 / 5);
+    window->show();
+    window->raise();
+
+    // A real book cannot claim this session. Keep building its controls
+    // behind the modal while the engine draws the sample in memory.
+    preload.session =
+            std::make_unique<ReaderSession>(environment_.fonts(), environment_.placeholderFamily());
+    preload.lease = std::make_shared<SourceLease>();
+    const auto lease = preload.lease;
+    const QPointer<ReaderCoordinator> guard(this);
+    openValidationBook(
+            *preload.session, screen->size(), environment_.sampleSettings, lease,
+            [guard, lease](ValidationResult outcome) {
+                if (!guard || guard->preload.lease != lease)
+                    return;
+                auto &self = *guard;
+                auto &environment = self.environment_;
+                const bool interrupted = self.lifecycle->blocked() || self.lifecycle->draining
+                        || NativeLifecycle::suspended() || outcome == ValidationResult::Interrupted;
+                diagnostic("installation-sample",
+                           { { "outcome", int(outcome) }, { "interrupted", interrupted } });
+                if (interrupted) {
+                    self.cancelPreload();
+                    return;
+                }
+                environment.validation = Validation::Saving;
+                self.cancelPreload();
+                if (outcome != ValidationResult::Opened) {
+                    self.closeValidationWindow();
+                    environment.installationFailed(
+                            strings::get("native_ui.validation_book_failed"));
+                    return;
+                }
+                environment.acceptInstallation(guard, [guard](bool accepted, bool current) {
                     auto &self = *guard;
-                    self.trialPreparing = false;
-                    if (!result->storage || self.environment_.presentationTrial.isEmpty()
-                        || !self.canPreload())
-                        return;
-                    const auto &recovery = result->recovery;
-                    if (!result->profile || recovery.recovered() || !result->book.source) {
-                        diagnostic("trial-check-failed",
-                                   { { "profile", result->profile },
-                                     { "recovered", recovery.recovered() },
-                                     { "book", bool(result->book.source) } },
-                                   DiagnosticSeverity::Error);
-                        self.recoverFailedTrial();
+                    auto &environment = self.environment_;
+                    self.closeValidationWindow();
+                    if (!accepted) {
+                        if (!current) {
+                            environment.validation = Validation::Pending;
+                            self.validateInstallation();
+                        } else {
+                            environment.installationFailed(
+                                    strings::get("native_ui.validation_save_failed"));
+                        }
                         return;
                     }
-                    if (recovery.needsNotice() && self.pendingNotice.message.isEmpty())
-                        self.pendingNotice = profileRecoveryNotice(recovery);
-                    self.profilePrepared = true;
-                    self.openTrial(result->book);
-                },
-                Qt::QueuedConnection);
-        return true;
-    });
-}
-
-void ReaderCoordinator::openTrial(const TrialBook &book)
-{
-    markMemoryBase();
-    preload.session = takePreparedSession();
-    preload.lease = std::make_shared<SourceLease>();
-    preload.started.start();
-    QPointer<ReaderCoordinator> guard(this);
-    const auto *session = preload.session.get();
-    openTrialBook(*preload.session, book, QGuiApplication::primaryScreen()->size(), preload.lease,
-                  [guard, session](TrialOpening outcome) {
-                      if (!guard || guard->preload.session.get() != session)
-                          return;
-                      auto &self = *guard;
-                      const bool current = !self.lifecycle->blocked() && !self.lifecycle->draining
-                              && !NativeLifecycle::suspended();
-                      diagnostic("trial-check-end",
-                                 { { "outcome", int(outcome) },
-                                   { "current", current },
-                                   { "elapsed_ms", double(self.preload.started.elapsed()) } });
-                      self.cancelPreload();
-                      if (!current || outcome == TrialOpening::Interrupted)
-                          return;
-                      if (outcome == TrialOpening::Failed) {
-                          self.recoverFailedTrial();
-                          return;
-                      }
-                      self.trialPassed = true;
-                      self.environment_.acceptTrial(guard, [guard](bool accepted) {
-                          // A refused acceptance keeps the trial. Opening a book asks again.
-                          if (!accepted) {
-                              diagnostic("trial-check-not-accepted", {},
-                                         DiagnosticSeverity::Warning);
-                              return;
-                          }
-                          // The first page of a real book still finishes the profile migration.
-                          guard->environment_.recordSuccessfulLaunch(
-                                  NativeLifecycle::stockStorageGeneration);
-                          guard->prepareReaderControls();
-                          guard->preloadLastBook();
-                      });
-                  });
-}
-
-void ReaderCoordinator::recoverFailedTrial()
-{
-    updating = true;
-    // A local trial book can be open in Kobalt Library. Close and
-    // save it first, as USB and shutdown do, so nothing takes input while
-    // the disposal below closes the profile.
-    if (library) {
-        library->finish([this] {
-            // deleteLater() leaves the pointer set. Clear it, so the call
-            // below takes the disposal path.
-            closeLibrary();
-            library.clear();
-            recoverFailedTrial();
-        });
-        return;
-    }
-    disposeForTransition([this] {
-        if (lifecycle->blocked()) {
-            updating = false;
-            return;
-        }
-        if (bindings_.goHome)
-            bindings_.goHome();
-        // Leave the attempt marker intact. The bootstrap restores both the
-        // package and the profile before loading any code on the next boot.
-        NativeLifecycle::restartForPackageUpdate();
-    });
+                    environment.sampleSettings = {};
+                    environment.validation = Validation::Ready;
+                    if (!current)
+                        return; // The remount verifies assets before resuming startup.
+                    self.prepareReaderControls();
+                    self.preloadLastBook();
+                });
+            });
 }
 
 void ReaderCoordinator::verifyUpdateRestart(UpdateWindow *dialog, PackagePermit permit)

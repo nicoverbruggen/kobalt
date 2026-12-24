@@ -847,6 +847,11 @@
 /* Arguments: %1 is the installed Kobalt version. */
 "native_ui.missing_assets_message" = "Some required assets were not copied correctly. Please reinstall Kobalt.\n\nInstalled version: %1";
 "native_ui.missing_assets_title" = "Kobalt can't start";
+"native_ui.validating" = "Validating Kobalt installation";
+"native_ui.validation_book_failed" = "Kobalt couldn't open the sample book or draw its first page.";
+"native_ui.validation_save_failed" = "Kobalt couldn't save the installation check. Check your Kobo's storage.";
+"native_ui.validation_restore" = "Your Kobo will restart and restore the previous version of Kobalt.";
+"native_ui.validation_reinstall" = "Restart your Kobo to try again. If the problem continues, reinstall Kobalt.";
 "native_ui.startup_message" = "Another mod may be interfering with Kobalt, or your Kobo's firmware may be incompatible.\n\nCheck that your version of Kobalt supports your firmware, then try disabling other mods and restarting your Kobo. If Kobalt still doesn't start, reinstall it. If your Kobo has Manage Mods in the More tab, you can also retry Kobalt there.";
 "native_ui.startup_storage_message" = "Kobalt couldn't save its startup files. Check that your Kobo has free space, then restart it.";
 "native_ui.could_not_save_reader_preference" = "Could not save reader preference.";

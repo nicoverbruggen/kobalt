@@ -43,7 +43,10 @@ protected:
 class UpdateWindow final : public QDialog
 {
 public:
-    UpdateWindow() : QDialog(nullptr, Qt::Dialog | Qt::FramelessWindowHint)
+    enum class Mode { Update, Validation };
+
+    explicit UpdateWindow(Mode mode = Mode::Update)
+        : QDialog(nullptr, Qt::Dialog | Qt::FramelessWindowHint)
     {
         setObjectName("kobaltUpdateWindow");
         // Firmware 4 sends this window touches only. Kobalt's touch input
@@ -65,7 +68,10 @@ public:
         const int margin = ui::metrics::spacing::gutter;
         layout->setContentsMargins(margin, margin, margin, margin);
         layout->setSpacing(ui::metrics::spacing::section);
-        auto *title = new ui::InterfaceLabel(strings::get("about.update_title"), this);
+        const bool validating = mode == Mode::Validation;
+        auto *title = new ui::InterfaceLabel(
+                strings::get(validating ? "native_ui.validating" : "about.update_title"), this);
+        title->setWordWrap(validating);
         title->setFont(ui::brandFont(ui::px(60)));
         auto *heading = new QHBoxLayout;
         heading->setSpacing(ui::metrics::spacing::row);
@@ -78,6 +84,8 @@ public:
         label->setFont(ui::interfaceFont(ui::metrics::chrome::descriptionText));
         label->setWordWrap(true);
         layout->addWidget(label);
+        if (validating)
+            label->hide();
         bar = new UpdateProgressBar(this);
         bar->setTextVisible(false);
         bar->setFixedHeight(ui::px(22));

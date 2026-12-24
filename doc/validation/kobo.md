@@ -18,7 +18,11 @@ The portable platform checks keep their original assertions with path and fixtur
 
 An unavailable authorization check at wake closes the hidden reader through local-only disposal. It must not write native progress or reading time without a confirmed account. Active Qt 5 account checks retry failed reads between event-loop turns with no SQLite busy wait.
 
-The [independent update tests](../building.md#kobo-update-verification) run the install worker against a local release feed. The test target can simulate storage errors without changing a real mount. Check that early failures leave the active package intact and that interrupted installations preserve the trial for recovery without requesting a restart.
+The [independent update tests](../building.md#kobo-update-verification) run the install worker against a local release feed. The test target can simulate storage errors without changing a real mount. Check that early failures leave the active package intact and that interrupted installations preserve the previous release and profile for rollback without requesting a restart. The bootstrap retry test starts the previous reader in the same process after a new library fails to load. It checks the restored settings and rejects a leftover activation token.
+
+`session.validation-book` checks new, repeat and upgraded starts, an unwritable validation record, and a pending OTA installation. It blocks the profile database and checks the rendered page, copied text settings, cancellation and a missing sample. `ui.updateWindowTakesTouch` checks that the validation dialog has no actions and ignores Escape.
+
+On both firmware families, install a fresh package, then upgrade it with saved settings and reading progress. Check that **Validating Kobalt installation** covers Nickel until the sample finishes. Try to open a book and the Library during the check. Interrupt the sample with sleep and USB, then check that it runs again. Open a book after the dialog closes. Check the settings and reading position, and restart to check that the dialog does not return. With a build that cannot render the sample, check the startup error and the previous version and profile after OTA rollback.
 
 ## System grayscale
 

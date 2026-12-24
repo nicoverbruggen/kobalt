@@ -37,7 +37,6 @@ class NativeProgress;
 class ReaderSession;
 class ReaderOrientation;
 class SourceLease;
-struct TrialBook;
 
 namespace nickel {
 class UpdateWindow;
@@ -150,9 +149,7 @@ private:
     std::shared_ptr<ReaderDevelopment::SleepOverride> scenarioSleep =
             std::make_shared<ReaderDevelopment::SleepOverride>();
 #endif
-#ifdef KOBALT_READER_HARDWARE
     bool startupReady = false;
-#endif
     ReaderEnvironment &environment_;
     CoordinatorBindings bindings_;
     kobalt::NativeLifecycle *lifecycle;
@@ -227,18 +224,12 @@ private:
     bool updateSaveFailed = false;
     CheckForUpdate updateCheck();
     void installUpdate(const QString &receipt, UpdateChannel channel);
-    void recoverFailedTrial();
-    // Prepares the profile and opens a small built-in book in the background.
-    // An update that passes is accepted, so no book of the reader is needed.
-    // One that fails is undone, as when a book fails to open during a trial.
-    void checkTrial();
-    void openTrial(const TrialBook &book);
-    bool trialCheckQueued = false, trialPreparing = false, trialPassed = false;
+    void validateInstallation();
+    void closeValidationWindow();
+    QPointer<UpdateWindow> validationWindow;
+    bool validationQueued = false;
     void verifyUpdateRestart(UpdateWindow *window, PackagePermit permit);
-    // Accepts a new package's trial, or finishes a profile migration, at the
-    // first page a reader paints. `readerOpen` tells whether it is still open.
-    std::function<void(std::function<void()>)>
-    firstPageAcceptance(std::function<bool()> readerOpen);
+    std::function<void(std::function<void()>)> finishMigrationOnFirstPage();
 #endif
     bool profilePrepared = false;
     // The interface fonts are registered; the Home sleep screen reuses them.

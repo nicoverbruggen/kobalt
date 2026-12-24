@@ -2,6 +2,9 @@
 #include "app/reader_interface.h"
 #ifdef KOBALT_PACKAGE_READER
 #  include "hosts/kobo/update/transaction.h"
+#  include "build_info.h"
+#  include "installation.h"
+#  include "native_fallback.h"
 #  include "native_lifecycle.h"
 #  include "update_wifi.h"
 #  include <QRunnable>
@@ -16,6 +19,7 @@
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
 #include "support/diagnostics.h"
+#include "support/strings.h"
 #include "support/main_thread.h"
 #include "engine/engine_worker.h"
 #include "support/qt_compat.h"
@@ -53,8 +57,30 @@ inline constexpr auto sessionReport = "/instance/artifacts/kobalt-session.json";
 struct ReaderEnvironment
 {
 #ifdef KOBALT_PACKAGE_READER
-    QString workerTrial = QString::fromLatin1(qgetenv("KOBALT_TRIAL_TOKEN"));
-    QString presentationTrial = workerTrial;
+    // The bootstrap protocol also has to work with previously installed versions.
+    const QString activationToken = QString::fromLatin1(qgetenv("KOBALT_TRIAL_TOKEN"));
+    const Installation installation{ QStringLiteral(KOBALT_CONFIG_DIR "/releases/current"),
+                                     QStringLiteral(KOBALT_VERSION),
+                                     QString::fromLatin1(kobaltCommit) };
+    Validation validation = Validation::CheckingAssets;
+    QJsonObject sampleSettings;
+
+    void installationFailed(const QString &message)
+    {
+        if (validation == Validation::Failed)
+            return;
+        validation = Validation::Failed;
+        sampleSettings = {};
+        const bool revert = !activationToken.isEmpty();
+        auto *alert = new NativeErrorAlert(qApp);
+        alert->request(message + QStringLiteral("\n\n")
+                               + strings::get(revert ? "native_ui.validation_restore"
+                                                     : "native_ui.validation_reinstall"),
+                       [revert] {
+                           if (revert && !NativeLifecycle::stockStorageBlocked())
+                               NativeLifecycle::restartForPackageUpdate();
+                       });
+    }
 
     const ReaderInterface *interface() const { return &readerInterface(); }
     explicit ReaderEnvironment(const QString &assetRoot = QStringLiteral(
@@ -94,7 +120,7 @@ struct ReaderEnvironment
     void recordSuccessfulLaunch(quint64 (*storageGeneration)())
     {
 #ifdef KOBALT_PACKAGE_READER
-        if (!presentationTrial.isEmpty())
+        if (validation != Validation::Ready)
             return;
 #endif
         const auto release = QStringLiteral(KOBALT_VERSION);
@@ -288,16 +314,18 @@ struct ReaderEnvironment
                     if (generation != assetGeneration.load())
                         return;
                     DiagnosticOperation operation("asset-verification");
+                    const bool valid = current() && assets.verify(current);
 #ifdef KOBALT_PACKAGE_READER
-                    const bool valid = current() && assets.verify(current);
-                    const bool restartRequired = !valid && current() && !workerTrial.isEmpty();
-#else
-                    const bool valid = current() && assets.verify(current);
+                    const bool validated = current() && installation.validated(activationToken);
 #endif
                     auto fonts = valid ? ui::readOpeningFonts(assets, current) : ui::OpeningFonts{};
                     // Home can be the first screen after boot or USB. Read the
                     // preference under the same storage permit as the assets.
-                    const auto preferences = valid && setSystemGrayscale && current()
+                    bool needSettings = bool(setSystemGrayscale);
+#ifdef KOBALT_PACKAGE_READER
+                    needSettings |= !validated;
+#endif
+                    const auto preferences = valid && needSettings && current()
                             ? storage::readPreferencesOnly(paths.preferences()).object
                             : QJsonObject{};
                     const bool grayscale =
@@ -309,7 +337,7 @@ struct ReaderEnvironment
                             [this, guard, generation, reason, valid, fonts, finished, grayscale,
                              confirmed,
 #ifdef KOBALT_PACKAGE_READER
-                             restartRequired,
+                             validated, preferences,
 #endif
                              storageGeneration, permit] {
                                 if (generation != assetGeneration.load())
@@ -331,8 +359,18 @@ struct ReaderEnvironment
                                     return;
                                 }
 #ifdef KOBALT_PACKAGE_READER
-                                if (restartRequired)
-                                    NativeLifecycle::restartForPackageUpdate();
+                                if (validation == Validation::CheckingAssets) {
+                                    validation =
+                                            validated ? Validation::Ready : Validation::Pending;
+                                }
+                                if (validation == Validation::Pending) {
+                                    if (valid)
+                                        sampleSettings = preferences;
+                                    else
+                                        installationFailed(
+                                                strings::get("native_ui.missing_assets_message")
+                                                        .arg(installation.version));
+                                }
 #endif
                                 if (guard && setSystemGrayscale) {
                                     grayscaleConfirmed = confirmed;
@@ -427,44 +465,32 @@ struct ReaderEnvironment
         QThreadPool::globalInstance()->start(job);
     }
 
-    void acceptTrial(QObject *context, std::function<void(bool)> done)
+    // Commit the installation only after a rendered sample. USB drains this
+    // worker and revokes its permit before the computer gets the filesystem.
+    void acceptInstallation(QObject *context, std::function<void(bool, bool)> done)
     {
-        if (presentationTrial.isEmpty()) {
-            done(true);
-            return;
-        }
         const QPointer<QObject> guard(context);
-        const auto token = presentationTrial;
         const auto permit = requestedStorage;
         const auto storage = stockStorage;
         qt::invoke(
                 engineWorker(),
-                [this, guard, token, permit, storage, done] {
+                [this, guard, permit, storage, done] {
                     std::lock_guard<std::mutex> lock(stockStorageWork());
-                    bool accepted = false;
                     const auto available = [storage, permit] {
                         return permit && (!storage || storage() == permit);
                     };
-                    if (workerTrial.isEmpty()) {
-                        // The background check and an opened book can both ask.
-                        // The first one accepted this version.
-                        accepted = true;
-                    } else if (token == workerTrial && available()) {
-                        mainthread::blocking("accept Kobo package trial");
-                        const auto result =
-                                update::transact(QStringLiteral(KOBALT_CONFIG_DIR),
-                                                 update::Operation::Accept, token, available);
+                    bool accepted = available() && installation.record();
+                    if (accepted && !activationToken.isEmpty()) {
+                        const auto result = update::transact(QStringLiteral(KOBALT_CONFIG_DIR),
+                                                             update::Operation::Accept,
+                                                             activationToken, available);
                         accepted = result.state == update::State::Done;
-                        if (accepted)
-                            workerTrial.clear();
                     }
                     qt::invoke(
                             qApp,
-                            [this, guard, token, accepted, done] {
-                                if (accepted && token == presentationTrial)
-                                    presentationTrial.clear();
+                            [guard, accepted, available, done] {
                                 if (guard)
-                                    done(accepted);
+                                    done(accepted, available());
                             },
                             Qt::QueuedConnection);
                 },

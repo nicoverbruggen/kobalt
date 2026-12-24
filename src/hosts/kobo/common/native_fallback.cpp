@@ -101,11 +101,12 @@ QDialog *showMissingAssetsAlert(const QString &installedVersion, bool filesystem
                              .arg(installedVersion));
 }
 
-void NativeErrorAlert::request(const QString &message)
+void NativeErrorAlert::request(const QString &message, std::function<void()> dismissed)
 {
     if (shown || !pending.isEmpty())
         return;
     pending = message;
+    onDismissed = std::move(dismissed);
     qApp->installEventFilter(this);
     queueCheck();
 }
@@ -113,6 +114,7 @@ void NativeErrorAlert::request(const QString &message)
 void NativeErrorAlert::cancel()
 {
     pending.clear();
+    onDismissed = {};
     qApp->removeEventFilter(this);
 }
 
@@ -139,8 +141,11 @@ void NativeErrorAlert::queueCheck()
                     return;
                 shown = true;
                 const QString message = pending;
+                const auto dismissed = std::move(onDismissed);
                 cancel();
-                if (showError(message)) {
+                if (auto *dialog = showError(message)) {
+                    if (dismissed)
+                        connect(dialog, &QDialog::finished, this, dismissed);
                     diagnostic("startup-alert", { { "native", true } });
                     return;
                 }
@@ -150,6 +155,8 @@ void NativeErrorAlert::queueCheck()
                                             QMessageBox::Ok, window);
                 box->setAttribute(Qt::WA_DeleteOnClose);
                 box->setWindowModality(Qt::ApplicationModal);
+                if (dismissed)
+                    connect(box, &QDialog::finished, this, dismissed);
                 box->show();
                 diagnostic("startup-alert", { { "native", false } });
             },

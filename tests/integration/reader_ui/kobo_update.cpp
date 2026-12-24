@@ -23,6 +23,27 @@ void ReaderUiTests::updateWindowTakesTouch()
     });
     QObject input;
     nickel_qt5::installTouchInput(&input);
+    {
+        QPointer<nickel::UpdateWindow> validation =
+                new nickel::UpdateWindow(nickel::UpdateWindow::Mode::Validation);
+        validation->setFixedWidth(1072 * 4 / 5);
+        validation->show();
+        QVERIFY(QTest::qWaitForWindowExposed(validation));
+        QCOMPARE(validation->windowModality(), Qt::ApplicationModal);
+        auto *bar = validation->findChild<QProgressBar *>();
+        QVERIFY(bar && bar->isVisible() && bar->value() < bar->minimum());
+        bool title = false;
+        for (auto *label : validation->findChildren<QLabel *>())
+            if (label->isVisible() && label->text() == strings::get("native_ui.validating"))
+                title = true;
+        QVERIFY(title);
+        for (auto *button : validation->findChildren<QPushButton *>())
+            QVERIFY(!button->isVisible());
+        QTest::keyClick(validation, Qt::Key_Escape);
+        QVERIFY(validation && validation->isVisible());
+        validation->accept();
+        QTRY_VERIFY(!validation);
+    }
     QPointer<nickel::UpdateWindow> window = new nickel::UpdateWindow;
     const auto cleanup = qScopeGuard([&window] { delete window; });
     window->setFixedWidth(1264 * 4 / 5);

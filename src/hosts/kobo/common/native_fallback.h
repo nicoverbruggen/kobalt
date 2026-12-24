@@ -20,13 +20,14 @@ class NativeErrorAlert final : public QObject
 {
 public:
     using QObject::QObject;
-    void request(const QString &message);
+    void request(const QString &message, std::function<void()> dismissed = {});
     void cancel();
 
 private:
     bool eventFilter(QObject *, QEvent *event) override;
     void queueCheck();
     QString pending;
+    std::function<void()> onDismissed;
     bool queued = false;
     bool shown = false;
 };

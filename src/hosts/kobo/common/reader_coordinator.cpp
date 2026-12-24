@@ -387,6 +387,11 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     lifecycle->sleep = [this] {
         if (lifecycle->shuttingDown())
             return;
+#ifdef KOBALT_PACKAGE_READER
+        if (environment_.validation == Validation::Rendering)
+            cancelPreload();
+        closeValidationWindow();
+#endif
         homeSleep->pauseBookUpdates(true);
         homeSleep->clearFrame();
         homeNavigation.cancel();
@@ -469,6 +474,9 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         }
     };
     lifecycle->prepareUsb = [this](std::function<void()> ready) {
+#ifdef KOBALT_PACKAGE_READER
+        closeValidationWindow();
+#endif
         if (batteryHistory)
             batteryHistory->pause();
         homeSleep->clear();
@@ -651,9 +659,15 @@ bool ReaderCoordinator::idle() const
 
 void ReaderCoordinator::finishStartup()
 {
+    if (startupReady)
+        return;
+#ifdef KOBALT_PACKAGE_READER
+    if (environment_.validation != Validation::Ready)
+        return;
+#endif
+    startupReady = true;
     homeSleep->observeBooks();
 #ifdef KOBALT_READER_HARDWARE
-    startupReady = true;
     environment_.recordSuccessfulLaunch(NativeLifecycle::stockStorageGeneration);
 #endif
     const auto directory = environment_.paths.previews();
@@ -792,7 +806,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.reader->recentBookUnavailable();
     };
 #ifdef KOBALT_PACKAGE_READER
-    services.lifecycle.firstPagePainted = firstPageAcceptance([this] { return bool(run.reader); });
+    services.lifecycle.firstPagePainted = finishMigrationOnFirstPage();
     services.integrations.checkForUpdate = updateCheck();
 #endif
     services.display.presentation = [this, identity = run.identity](QWidget *reader) {
@@ -1047,20 +1061,7 @@ void ReaderCoordinator::showReader()
     kobalt::qt::later(0, this, [guard, reader, epoch, present] {
         if (!guard || !reader || guard->generation != epoch || guard->run.reader != reader)
             return;
-#ifdef KOBALT_PACKAGE_READER
-        reader->preparePresentation([guard, reader, epoch, present](bool ready) {
-            if (!guard || !reader || guard->generation != epoch || guard->run.reader != reader)
-                return;
-            if (!ready && !guard->environment_.presentationTrial.isEmpty()
-                && !guard->lifecycle->blocked() && guard->sameBook()) {
-                guard->recoverFailedTrial();
-                return;
-            }
-            present(ready);
-        });
-#else
         reader->preparePresentation(present);
-#endif
     });
 }
 
@@ -1096,6 +1097,16 @@ std::unique_ptr<ReaderSession> ReaderCoordinator::takePreparedSession()
 
 void ReaderCoordinator::prepareReaderControls()
 {
+#ifdef KOBALT_PACKAGE_READER
+    // Asset verification can finish before or after Nickel starts.
+    validateInstallation();
+    if (environment_.validation != Validation::Ready) {
+        if (environment_.validation == Validation::Rendering)
+            prepareControlPart(&environment_.sampleSettings);
+        return;
+    }
+    finishStartup();
+#endif
     prepareControlPart(nullptr);
 }
 
@@ -1144,8 +1155,8 @@ bool ReaderCoordinator::canPreload() const
 void ReaderCoordinator::preloadLastBook()
 {
 #ifdef KOBALT_PACKAGE_READER
-    if (!environment_.presentationTrial.isEmpty()) {
-        checkTrial();
+    if (environment_.validation != Validation::Ready) {
+        validateInstallation();
         return;
     }
 #endif
@@ -1282,6 +1293,14 @@ void ReaderCoordinator::cancelPreload()
         preload.lease->cancel();
     preload.session.reset();
     preload.lease.reset();
+#ifdef KOBALT_PACKAGE_READER
+    if (environment_.validation == Validation::Rendering) {
+        closeValidationWindow();
+        environment_.validation = Validation::Pending;
+        qt::later(0, this, [this] { validateInstallation(); });
+        return;
+    }
+#endif
     diagnostic("book-preload-cancelled");
 }
 
@@ -1395,6 +1414,12 @@ void ReaderCoordinator::releaseIdleBook()
 
 void ReaderCoordinator::openLibrary()
 {
+    if (!bindings_.enabled())
+        return;
+#ifdef KOBALT_PACKAGE_READER
+    if (environment_.validation != Validation::Ready)
+        return;
+#endif
     if (updating || !libraryTab::requested() || lifecycle->blocked())
         return;
     if (!idle() || NativeLifecycle::suspended())
@@ -1422,8 +1447,7 @@ void ReaderCoordinator::openLibrary()
         };
 #ifdef KOBALT_PACKAGE_READER
         // A Library book can be the first reader shown after an update.
-        services.lifecycle.firstPagePainted =
-                firstPageAcceptance([this] { return library && library->reader(); });
+        services.lifecycle.firstPagePainted = finishMigrationOnFirstPage();
 #endif
         // The session holds Nickel's silent Wi-Fi connections off for as long
         // as it exists, so the reader must not replace that hold with its own.

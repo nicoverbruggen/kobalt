@@ -1,6 +1,6 @@
 # Opening books
 
-On Kobo, Kobalt requests a full-screen refresh for the first reading page, including a saved page. If the loading screen is visible, Kobalt paints the page behind it before dismissing it. This lets the page use the refresh without leaving a second refresh pending for a footer update.
+On Kobo, [installation validation](kobo-ota.md#first-boot-and-recovery) must finish before the Library or a book can open. Kobalt requests a full-screen refresh for the first reading page, including a saved page. If the loading screen is visible, Kobalt paints the page behind it before dismissing it. This lets the page use the refresh without leaving a second refresh pending for a footer update.
 
 - The default build opens unencrypted local EPUBs selected through Nickel, regardless of their folder.
   - This includes onboard and SD storage, hidden folders, Kobo's built-in Dropbox and Google Drive downloads, and folders used by third-party sync services.

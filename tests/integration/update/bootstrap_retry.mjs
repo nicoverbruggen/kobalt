@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const [probe, build, bootstrap, core, target] = process.argv.slice(2);
@@ -63,6 +63,19 @@ try {
     await writeFile(library, data);
     await writeFile(join(current, 'manifest.json'), manifest);
     await retry();
+
+    // An unreadable OTA image must return to the last release in this
+    // process, with its profile and no authority to accept the candidate.
+    const rollback = join(root, 'releases/rollback');
+    await cp(current, rollback, { recursive: true });
+    await cp(join(root, 'userdata'), join(rollback, 'userdata_backup'), { recursive: true });
+    await mkdir(join(root, 'releases/.trial'));
+    await writeFile(library, broken);
+    await writeFile(join(current, 'manifest.json'), JSON.stringify(changed));
+    start('retry', root, { KOBALT_TEST_RESTORED: '1' });
+    assert.deepEqual(await readFile(library), data);
+    assert.equal(await readFile(migrated, 'utf8'), '{"schema":1}');
+    await assert.rejects(readFile(join(root, 'releases/.trial/attempt')), { code: 'ENOENT' });
 
     // An explicit uninstall removes the bootstrap of a reader that no longer starts.
     await writeFile(join(root, '.initialized'), '');

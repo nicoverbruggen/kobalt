@@ -373,12 +373,12 @@ The book is checked in, so testing needs no download or another checkout. Screen
   - The desktop test copies it into its isolated profile, selects it through the real picker, changes optical size without changing text size and reopens the book to check persistence.
   - The engine test checks real weight-axis rendering, independent thickness, optical size, saved settings and invalid values with the same font.
 
-- `tests/fixtures/mixed-writing/` holds the pages that `engine.mixed-writing` checks, each as a whole book and in chapter mode.
+- CTest registers each XHTML page under `tests/fixtures/mixed-writing/` as `engine.mixed-writing.<folder>.<page>`. Each process checks the page as a whole book and in chapter mode. Use `ctest --preset mac -R '^engine\.mixed-writing\.'` to run them all.
   - The test taps over each page. Every letter must be found, inside the paper and on the page that its position opens, and words must not cover each other.
   - `book/` has a vertical and a horizontal chapter written for Kobalt. The `mixed-writing-vertical` and `mixed-writing-horizontal` screenshots show them.
   - `cases/` has small pages that lost, covered or misplaced text before a fix. Name a new page after what it holds.
   - `web-platform-tests/` has unmodified pages from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/css/css-writing-modes). Their 3-clause BSD license is beside them in `LICENSE.md`.
-  - To try other pages, pass their folders to `kobalt-mixed-writing-tests`.
+  - To try other pages, pass their files or folders to `kobalt-mixed-writing-tests`.
 
 The full screenshot gallery also uses the international chapters, the Gutenberg editions and the performance books documented in [Screenshots and gallery](validation/gallery.md).
 

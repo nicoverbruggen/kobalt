@@ -7,6 +7,7 @@
 #include "engine/blaze/adapter/engine_document.h"
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QXmlStreamReader>
@@ -143,14 +144,15 @@ QStringList check(const QString &name, const test::BookFiles &files, const Lette
     return faults;
 }
 
-// Checks each page of a folder, which can also hold the style sheets and images of its pages.
-// Returns the number of failures.
-int checkFolder(const QDir &directory)
+// A single page uses the same style sheets and images as a whole folder run.
+int checkPages(const QFileInfo &input)
 {
+    const QDir directory = input.isDir() ? QDir(input.filePath()) : input.dir();
     test::BookFiles resources;
     for (const auto &file : directory.entryList({ "*.css", "*.png", "*.svg" }, QDir::Files))
         resources[file] = readFile(directory.filePath(file));
-    const auto pages = directory.entryList({ "*.xhtml" }, QDir::Files, QDir::Name);
+    const auto pages = input.isDir() ? directory.entryList({ "*.xhtml" }, QDir::Files, QDir::Name)
+                                     : QStringList{ input.fileName() };
     require(!pages.isEmpty(), qPrintable("No pages in " + directory.path()));
     int failures = 0;
     for (const auto &page : pages) {
@@ -180,18 +182,18 @@ int checkFolder(const QDir &directory)
 }
 } // namespace
 
-// Folders on the command line replace the fixtures, to try new pages.
+// CTest passes one page. A manual run can also check whole folders.
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     const QString fixtures = QStringLiteral(KOBALT_TEST_FIXTURES) + "/mixed-writing/";
-    QStringList folders = app.arguments().mid(1);
-    if (folders.isEmpty())
-        folders = QStringList{ fixtures + "book", fixtures + "cases",
-                               fixtures + "web-platform-tests" };
+    QStringList inputs = app.arguments().mid(1);
+    if (inputs.isEmpty())
+        inputs = QStringList{ fixtures + "book", fixtures + "cases",
+                              fixtures + "web-platform-tests" };
     int failures = 0;
-    for (const auto &folder : std::as_const(folders))
-        failures += checkFolder(QDir(folder));
+    for (const auto &input : std::as_const(inputs))
+        failures += checkPages(QFileInfo(input));
     require(!failures, "A page that mixes writing directions lost or misplaced text");
     return 0;
 }

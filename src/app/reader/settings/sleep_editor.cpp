@@ -183,9 +183,18 @@ protected:
             painter.drawRect(box);
             const QString label = placeLabel(target.first);
             const int padding = ui::px(12);
-            const int labelWidth = qMin(box.width() - 2 * padding,
-                                        ui::interfaceTextWidth(label, font) + 2 * padding);
-            const int labelHeight = ui::interfaceLineHeight(font) + padding;
+            const int room = box.width() - 2 * padding;
+            const int lineHeight = ui::interfaceLineHeight(font);
+            // A small area, such as a corner in landscape, takes the name on two lines.
+            QStringList lines{ label };
+            if (ui::interfaceTextWidth(label, font) > room - padding
+                && 2 * lineHeight + padding <= box.height())
+                lines = label.split(' ');
+            int textWidth = 0;
+            for (const auto &line : lines)
+                textWidth = qMax(textWidth, ui::interfaceTextWidth(line, font));
+            const int labelWidth = qMin(room, textWidth + 2 * padding);
+            const int labelHeight = int(lines.size()) * lineHeight + padding;
             if (labelWidth <= 0 || labelHeight > box.height())
                 continue;
             // Corner areas can overlap, such as the card's. Each label keeps to
@@ -203,9 +212,16 @@ protected:
             painter.setPen(QPen(colors.ink, int(metrics::control::border)));
             painter.drawRect(tag.adjusted(0, 0, -1, -1));
             painter.setFont(font);
-            ui::drawSegmentPrivateText(painter, tag,
-                                       ui::elideInterfaceText(label, font, tag.width() - padding),
-                                       Qt::AlignCenter);
+            for (int index = 0; index < lines.size(); ++index) {
+                const QRect line = lines.size() == 1
+                        ? tag
+                        : QRect(tag.left(), tag.top() + padding / 2 + index * lineHeight,
+                                tag.width(), lineHeight);
+                ui::drawSegmentPrivateText(
+                        painter, line,
+                        ui::elideInterfaceText(lines[index], font, tag.width() - padding),
+                        Qt::AlignCenter);
+            }
         }
     }
 

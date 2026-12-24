@@ -3873,10 +3873,41 @@ static void spineSubscripts()
     check(QStringLiteral("/DocFragment[2"), 0, false);
 }
 
+// One chapter that cannot be read must not keep healthy chapters closed.
+void unreadableChapter()
+{
+    auto files = pagesBook();
+    const auto damaged = std::make_shared<QString>();
+    const auto sizes = kobalt::test::resourceSizes(files);
+    auto source = std::make_shared<ResourceCache>(
+            files.keys(),
+            ResourceCache::Loader([files, damaged](const QString &name,
+                                                   const ResourceCache::Sink &sink, QString *) {
+                const auto bytes = files.value(name);
+                return name != *damaged && sink(bytes.constData(), bytes.size());
+            }),
+            std::make_shared<std::atomic_bool>(false));
+    EngineDocument model(test::readerFonts());
+    // The reader opens chapters in slices, next to the shown document.
+    model.setChapterSlices(6);
+    QString error;
+    auto settings = pageSettings(true);
+    settings["koblaze_first_spine_item"] = 0;
+    settings["koblaze_last_spine_item"] = 0;
+    require(model.openResources(source, sizes, { 600, 800 }, settings, &error), qPrintable(error));
+    require(model.showSpineItems(0, 0, &error) && model.go(0), qPrintable(error));
+    *damaged = QStringLiteral("long.xhtml");
+    require(!model.showSpineItems(1, 1, &error), "The damaged chapter cannot open");
+    error.clear();
+    require(model.showSpineItems(2, 2, &error) && model.go(0),
+            qPrintable("A healthy chapter does not open after a failed read: " + error));
+}
+
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     spineSubscripts();
+    unreadableChapter();
     layoutProgressForward();
 #if __has_include(<koblaze.h>)
     if (argc > 2 && QByteArray(argv[1]) == "--chapter") {

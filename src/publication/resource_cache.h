@@ -211,6 +211,8 @@ public:
     // After advisory inspection, let the engine retry with its normal resource
     // budget. Transfer, cancellation and changed-byte failures remain fatal.
     bool resumeAfterInspection();
+    // A chapter that could not be read must not keep the others closed.
+    void retryAfterFailure();
     qint64 size(const QString &name);
     qint64 read(const QString &name, qint64 offset, void *buffer, qint64 count);
 

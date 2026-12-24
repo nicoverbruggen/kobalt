@@ -931,6 +931,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
             *error = detail.isEmpty() ? strings::get(reason) : detail;
         return false;
     };
+    // An earlier chapter that could not be read must not keep this one closed.
+    if (source->resources)
+        source->resources->retryAfterFailure();
 #if __has_include(<koblaze.h>)
     // The engine has room for 16 documents. A load makes its own and, one
     // at a time, short-lived ones for the package files. A document made

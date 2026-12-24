@@ -457,6 +457,14 @@ bool ResourceCache::resumeAfterInspection()
     return error_.isEmpty();
 }
 
+void ResourceCache::retryAfterFailure()
+{
+    if (failure_ != Failure::Transfer && failure_ != Failure::Limit)
+        return;
+    error_.clear();
+    failure_ = Failure::None;
+}
+
 ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, QImage *raster,
                                             const Transfer *request)
 {

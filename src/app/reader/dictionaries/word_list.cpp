@@ -61,15 +61,28 @@ private:
     bool columnDivider = false;
 };
 
+// Closes when the page it covers hides, so it never returns over another word.
+class WordRemoval final : public ui::ChoiceModal
+{
+public:
+    using ui::ChoiceModal::ChoiceModal;
+
+private:
+    void hideEvent(QHideEvent *event) override
+    {
+        ui::ChoiceModal::hideEvent(event);
+        deleteLater();
+    }
+};
+
 void confirmWordRemoval(QWidget *host, const SavedWord &word, std::function<void()> confirmed)
 {
-    auto *choice =
-            new ui::ChoiceModal(host,
-                                { strings::get("words.remove_detail").arg(word.word),
-                                  strings::get("words.remove_prompt"),
-                                  {} },
-                                { strings::get("common.cancel"), "keepWord" },
-                                { strings::get("words.remove_confirm"), "confirmRemoveWord" });
+    auto *choice = new WordRemoval(host,
+                                   { strings::get("words.remove_detail").arg(word.word),
+                                     strings::get("words.remove_prompt"),
+                                     {} },
+                                   { strings::get("common.cancel"), "keepWord" },
+                                   { strings::get("words.remove_confirm"), "confirmRemoveWord" });
     choice->setObjectName("removeWord");
     choice->setDimmed(true);
     choice->setGeometry(host->rect());
@@ -82,7 +95,6 @@ void confirmWordRemoval(QWidget *host, const SavedWord &word, std::function<void
         if (!guard)
             return;
         guard->hide();
-        guard->deleteLater();
         if (remove)
             confirmed();
         else if (returnFocus && returnFocus->isVisible() && returnFocus->isEnabled())

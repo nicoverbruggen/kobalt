@@ -729,6 +729,17 @@ void DesktopTests::libraryOnboarding()
     QVERIFY(remove->hasFocus());
     QTest::keyClick(remove, Qt::Key_Tab);
     QVERIFY(back->hasFocus());
+    // The question closes with the page it covers.
+    QTest::keyClick(remove, Qt::Key_Space);
+    QVERIFY(view->findChild<QWidget *>("removeWord"));
+    auto *wordPage = view->findChild<QWidget *>("wordPage");
+    wordPage->hide();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    largeWord->setFocus(Qt::TabFocusReason);
+    QTest::keyClick(largeWord, Qt::Key_Space);
+    QTRY_VERIFY(wordPage->isVisible());
+    QVERIFY2(!view->findChild<QWidget *>("removeWord"), "The old question returned with the page");
+    remove->setFocus(Qt::TabFocusReason);
     QTest::keyClick(back, Qt::Key_Space);
     QVERIFY(largeWord->hasFocus());
     layout->click();

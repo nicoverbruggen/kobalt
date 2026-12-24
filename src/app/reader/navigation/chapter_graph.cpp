@@ -110,18 +110,21 @@ protected:
             ui::drawInterfaceText(painter, number.second, number.first,
                                   Qt::AlignHCenter | Qt::AlignTop);
         }
-        // The first and last numbers are grey and give way to the current one.
+        // The first and last numbers are grey and give way to the current one. The last
+        // also gives way to the first, when the last page has only a few thin bars.
+        QRect start;
         painter.setPen(ui::noteColor(this));
         for (const int index : { first, first + visible - 1 }) {
             if (index == selection.current)
                 continue;
             const auto number = label(index);
-            if (!current.isNull()
-                && number.second.adjusted(-chapters::tickHeight, 0, chapters::tickHeight, 0)
-                           .intersects(current))
+            const auto space =
+                    number.second.adjusted(-chapters::tickHeight, 0, chapters::tickHeight, 0);
+            if (space.intersects(current) || space.intersects(start))
                 continue;
             ui::drawInterfaceText(painter, number.second, number.first,
                                   Qt::AlignHCenter | Qt::AlignTop);
+            start = number.second;
             if (visible == 1)
                 break;
         }

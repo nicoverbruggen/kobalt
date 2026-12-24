@@ -102,6 +102,15 @@ void StatsCell::arrange()
             && ui::interfaceTextWidth(detailValue, unitMetrics) > inner
             && ui::interfaceTextWidth(shortValue, unitMetrics) <= inner;
     const auto text = shorten ? shortValue : detailValue;
+    // A figure of four digits leaves no room for a whole word beside it on a
+    // phone. The unit then takes the first detail line.
+    if (extraValue.isEmpty() && QString(unitText).replace('\n', ' ') != unitValue
+        && ui::interfaceTextWidth(unitValue, unitMetrics) <= inner
+        && ui::interfaceTextWidth(text, unitMetrics) <= inner) {
+        unit->setText({});
+        detail->setText(text.isEmpty() ? unitValue : unitValue + '\n' + text);
+        return;
+    }
     detail->setText(extraValue.isEmpty() ? twoLines(unitMetrics, text, inner)
                                          : ui::elideInterfaceText(text, unitMetrics, inner) + '\n'
                                     + ui::elideInterfaceText(extraValue, unitMetrics, inner));

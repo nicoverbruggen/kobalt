@@ -14,6 +14,8 @@
 #include "app/reader/navigation/link_panel.h"
 #include "hosts/kobo/display/keyboard_refresh.h"
 #include "app/reader/navigation/chapter_graph.h"
+#include "app/reader/activity/stats_cell.h"
+#include "support/strings.h"
 #include "app/reader/navigation/chapter_contents.h"
 #include <QApplication>
 #include <QVariant>
@@ -21,8 +23,88 @@
 #include "check.h"
 #include "../../../ui/paint_observers.h"
 
+// On a phone, a unit that cannot stand beside a large figure moves below it
+// instead of shortening to one letter.
+static void checkNarrowStatsCell()
+{
+    using namespace kobalt;
+    namespace chapters = ui::metrics::chapters;
+    QWidget host;
+    ui::styleRoot(&host);
+    StatsCell cell(&host, "narrow", "Book");
+    host.show();
+    const auto unitFont = ui::interfaceFont(chapters::unitText);
+    const auto unit = strings::get("stats.pages_left");
+    const auto word = unit.section(' ', 0, 0);
+    const QString figure = "6725", detail = "14:28";
+    cell.set(figure, unit, detail);
+    cell.resize(2 * ui::metrics::chrome::inset + chapters::unitGap
+                        + ui::interfaceTextWidth(figure, ui::brandFont(chapters::figureText))
+                        + ui::interfaceTextWidth(word, unitFont) - ui::px(8),
+                chapters::cellHeight);
+    QApplication::processEvents();
+    require(cell.unit->text().isEmpty() && cell.detail->text() == unit + '\n' + detail,
+            "A narrow Stats cell shortened the unit of a large figure");
+    cell.resize(1000, chapters::cellHeight);
+    QApplication::processEvents();
+    require(cell.unit->text() == unit && cell.detail->text() == detail,
+            "A wide Stats cell moved the unit below its figure");
+}
+
+// On a last page with a few thin bars, the first and last numbers do not run together.
+static void checkFewLastBars()
+{
+    using namespace kobalt;
+    namespace chapters = ui::metrics::chapters;
+    QWidget host;
+    ui::styleRoot(&host);
+    host.setFont(ui::interfaceFont());
+    ChapterGraph graph(&host);
+    graph.resize(1072, chapters::graphHeight);
+    graph.setDense(true);
+    host.resize(graph.size());
+    host.show();
+    graph.open();
+    QVector<ChapterLink> many;
+    const auto add = [&](int count) {
+        for (int i = 0; i < count; ++i)
+            many.append({ QString::number(many.size()), QString::number(many.size()),
+                          int(many.size()), 0, 1000 });
+        graph.setData(many, {}, true, {});
+    };
+    while (graph.graphPages() < 2)
+        add(1);
+    add(6);
+    graph.findChild<QPushButton *>("graphNext")->click();
+    QApplication::processEvents();
+    auto *bars = graph.findChild<QWidget *>("chapterBars");
+    QImage image(bars->size(), QImage::Format_RGB32);
+    bars->render(&image);
+    const int below = int(chapters::barsHeight) + chapters::numberTop;
+    int first = -1, last = -1;
+    for (int x = 0; x < image.width(); ++x)
+        for (int y = below; y < image.height(); ++y)
+            if (qGray(image.pixel(x, y)) < 200) {
+                first = first < 0 ? x : first;
+                last = x;
+            }
+    const int digits = ui::interfaceTextWidth(QString::number(many.size()), ui::captionFont());
+    int widest = 0, gap = 0;
+    for (int x = first; first >= 0 && x <= last; ++x) {
+        bool ink = false;
+        for (int y = below; y < image.height(); ++y)
+            ink |= qGray(image.pixel(x, y)) < 200;
+        gap = ink ? 0 : gap + 1;
+        widest = qMax(widest, gap);
+    }
+    require(first >= 0 && (last - first < digits || widest >= int(chapters::tickHeight)),
+            "The first and last chapter numbers of a short page run together");
+}
+
 void checkChapterGraph()
 {
+    checkNarrowStatsCell();
+    checkFewLastBars();
     {
         namespace chapterMetrics = kobalt::ui::metrics::chapters;
         namespace chrome = kobalt::ui::metrics::chrome;
@@ -393,10 +475,11 @@ void checkChapterGraph()
         graph.setReading(23, 35706, 45 * 60000, (12 * 60 + 5) * 60000);
         graph.resize(758, chapterMetrics::graphHeight);
         QApplication::processEvents();
-        require(text("graphBookDetail")
+        // The units of these large figures take the line above the time.
+        require(text("graphBookDetail").section('\n', -1)
                                 == get("stats.time_left")
                                            .arg(get("stats.duration_clock").arg(12).arg("05"))
-                        && text("graphNextChapter")
+                        && text("graphNextChapter").section('\n', -1)
                                 == get("stats.time_left")
                                            .arg(get("stats.duration_minutes").arg(45)),
                 "A narrow cell did not use the clock format for hours only");

@@ -20,6 +20,9 @@ let noUpdates = false;
 let github = {source: 'github'};
 let payloadRequests = 0;
 let stall = false;
+// Send a package in this many pieces, and stop after `pausedAfter` of them.
+let pieces = 0;
+let pausedAfter = Infinity;
 let redirectTrial = false;
 const server = createServer((req, res) => {
     if (stall) return;
@@ -41,7 +44,18 @@ const server = createServer((req, res) => {
     payloadRequests++;
     const bytes = files.get(req.url);
     if (!bytes) res.writeHead(404);
-    res.end(bytes);
+    if (!bytes || !pieces) return res.end(bytes);
+    res.writeHead(200, { 'Content-Length': bytes.length });
+    const size = Math.ceil(bytes.length / pieces);
+    let sent = 0;
+    const timer = setInterval(() => {
+        if (sent >= pausedAfter) return;
+        res.write(bytes.subarray(sent * size, (sent + 1) * size));
+        if (++sent < pieces) return;
+        clearInterval(timer);
+        res.end();
+    }, 200);
+    res.on('close', () => clearInterval(timer));
 });
 try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -237,6 +251,14 @@ try {
     assert.equal((await image()).stdout.trim(), String(Buffer.byteLength('firmware lane 6')));
     await writeFile(join(installed, 'package/libraries/kobalt.so'), 'changed on SD');
     await assert.rejects(image(), /Invalid installed/);
+    // A slow download continues while data arrives. Only silence ends it.
+    process.env.KOBALT_TEST_SILENCE_LIMIT = '1500';
+    pieces = 15;
+    assert.equal(await check(6), tag + ' Kobalt-qt6.zip');
+    pausedAfter = 3;
+    await assert.rejects(check(6), /retry download: Update transfer timed out/);
+    pieces = 0;
+    delete process.env.KOBALT_TEST_SILENCE_LIMIT;
     stall = true;
     await assert.rejects(check(5, 'v1.0-beta.9', ['--revoke-storage']), /storage is no longer available/);
     stall = false;

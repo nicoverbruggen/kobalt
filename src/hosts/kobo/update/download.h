@@ -35,5 +35,6 @@ private:
     const int qtMajor;
     QUrl releases, assets;
     QUrl channelApi, selectedAsset;
+    int silenceLimit = 180000;
 };
 } // namespace kobalt::update

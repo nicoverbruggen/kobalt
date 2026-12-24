@@ -49,6 +49,9 @@ void Download::useFixture(quint16 port, bool trial)
         releases = QUrl(origin + "/releases");
     assets = QUrl(origin + "/download/");
     channelApi = QUrl(origin + (trial ? "/ota/trial/example" : "/ota"));
+    const int limit = qgetenv("KOBALT_TEST_SILENCE_LIMIT").toInt();
+    if (limit > 0)
+        silenceLimit = limit;
 }
 #endif
 
@@ -93,6 +96,8 @@ bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
                 const auto bytes = reply->read(65536);
                 if (bytes.isEmpty())
                     break;
+                // The limit is for silence. A slow download can take longer.
+                timer.start();
                 if (status != 200)
                     continue;
                 if (bytes.size() > limit - written || sink.write(bytes) != bytes.size()) {
@@ -124,7 +129,7 @@ bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
             });
             storage.start(250);
         }
-        timer.start(180000);
+        timer.start(silenceLimit);
         if (!reply->isFinished())
             loop.exec();
         if (error.isEmpty())

@@ -239,10 +239,18 @@ private:
         if (session->busy())
             return qt::later(50, this, [this] { verify(); });
         const auto row = plan.incoming.at(checked++);
+        const auto layout = session->layoutRevision();
         session->textRange(
-                row.start, row.end, [guard = QPointer<Exchange>(this), row](TextRange range) {
+                row.start, row.end,
+                [guard = QPointer<Exchange>(this), row, layout](TextRange range) {
                     if (!guard)
                         return;
+                    // The answer is empty when the page was laid out again
+                    // before it arrived. Ask about the same passage once more.
+                    if (guard->session && guard->session->layoutRevision() != layout) {
+                        --guard->checked;
+                        return guard->verify();
+                    }
                     auto &plan = guard->plan;
                     int replace = -1;
                     bool duplicate = false;

@@ -1446,6 +1446,80 @@ void ReaderLifecycleTests::kosyncCrosspointBooks()
     QCOMPARE(wire.value("end_offset").toInt(-1), end);
 }
 
+// Checks that a new layout during the check of an incoming passage does not skip the passage.
+void ReaderLifecycleTests::kosyncCrosspointLayoutChange()
+{
+    const auto paths = testPaths();
+    const auto path = paths.directory + "/layout.epub";
+    QVERIFY(test::writeBook(paths.directory, "layout.epub", test::lookupBook()));
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QVERIFY(storage::writeJson(
+            paths.syncAccount(),
+            { { "schema", 1 },
+              { "server", QString("http://127.0.0.1:%1").arg(server.serverPort()) },
+              { "username", "reader" },
+              { "key", QString(32, 'a') },
+              { "device_id", "layout" },
+              { "server_system", "crosspoint" },
+              { "crosspoint_sync_v2", true },
+              { "automatic", false } }));
+    int pulls = 0;
+    serve(server,
+          [&](const QByteArray &header, const QByteArray &, QTcpSocket *, QJsonObject &answer) {
+              QJsonArray rows;
+              if (header.contains("/clippings/"))
+                  rows.append(QJsonObject{ { "id", "layout" },
+                                           { "spine", 0 },
+                                           { "text", "world" },
+                                           { "created_at", 1700000000 },
+                                           { "color", "green" },
+                                           { "note", QJsonValue::Null },
+                                           { "deleted", 0 },
+                                           { "revision", 1 },
+                                           { "start_offset", 7 },
+                                           { "end_offset", 12 } });
+              const auto doc = header.split(' ').at(1).split('?').first().split('/').last();
+              answer = { { "sync_version", 2 },
+                         { "document", QString::fromLatin1(doc) },
+                         { "cursor", int(rows.size()) },
+                         { "more", false },
+                         { "items", rows } };
+              ++pulls;
+          });
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost close{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(path, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 15000);
+    auto *session = host.session();
+    QTRY_VERIFY(!session->busy());
+    reader::ReaderTestAccess access(host.window());
+    // The worker answers the passage check only after the layout has changed.
+    const auto gate = std::make_shared<QSemaphore>();
+    qt::invoke(engineWorker(), [gate] { gate->acquire(); }, Qt::QueuedConnection);
+    const auto release = qScopeGuard([gate] { gate->release(); });
+    bool done = false;
+    QString result;
+    QObject owner;
+    crosspoint::synchronize(
+            &owner, *access.sync().syncClient(), *session, *access.marks(), *access.pins(),
+            [&](QString error, kosync::AnnotationResult, QVector<crosspoint::Review>) {
+                result = error;
+                done = true;
+            });
+    QTRY_COMPARE(pulls, 2);
+    // Let the storage worker compare the passages, which nothing outside reports.
+    QTest::qWait(100);
+    const auto layout = session->layoutRevision();
+    session->resize(nativeSize - QSize(80, 80));
+    QVERIFY(session->layoutRevision() != layout);
+    gate->release();
+    QTRY_VERIFY_WITH_TIMEOUT(done, 15000);
+    QCOMPARE(result, QString());
+    QCOMPARE(access.marks()->highlights().size(), 1);
+}
+
 // Kill a reader after its first upload reaches the server but before the reply.
 // Delete offline after restart, close, reopen and check that deletion reaches the same ID.
 void ReaderLifecycleTests::kosyncCrosspointRestart()

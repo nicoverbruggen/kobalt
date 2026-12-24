@@ -16,6 +16,7 @@ private slots:
     void kosyncCrosspointClippings();
     void kosyncCrosspointBooks_data();
     void kosyncCrosspointBooks();
+    void kosyncCrosspointLayoutChange();
     void kosyncCrosspointRestart();
     void cleanup();
     void benchmarkChapterNavigation();

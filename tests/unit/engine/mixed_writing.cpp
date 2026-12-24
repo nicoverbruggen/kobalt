@@ -16,7 +16,8 @@
 using namespace kobalt;
 
 namespace {
-const QSize paper(600, 800);
+const QSize portrait(600, 800);
+const QSize spread(1200, 800);
 
 QByteArray readFile(const QString &path)
 {
@@ -63,7 +64,7 @@ struct Word
 };
 
 // All words that taps find on the open page, by their position in the book.
-QMap<QString, Word> wordsOnPage(EngineDocument &reader, QStringList &faults)
+QMap<QString, Word> wordsOnPage(EngineDocument &reader, const QSize &paper, QStringList &faults)
 {
     constexpr int step = 8;
     QMap<QString, Word> words;
@@ -96,13 +97,15 @@ bool overlaps(const Word &a, const Word &b)
     return false;
 }
 
-QStringList check(const QString &name, const test::BookFiles &files, const Letters &expected)
+QStringList check(const QString &name, const test::BookFiles &files, const Letters &expected,
+                  int columns)
 {
     QString error;
     QStringList faults;
+    const QSize paper = columns == 2 ? spread : portrait;
     EngineDocument reader(test::readerFonts());
     require(reader.openResources(test::memoryResources(files), test::resourceSizes(files), paper,
-                                 {}, &error),
+                                 { { "columns", columns } }, &error),
             qPrintable(name + ": " + error));
     QMap<QString, QString> found;
     for (int page = 0; page < reader.pages(); ++page) {
@@ -111,7 +114,7 @@ QStringList check(const QString &name, const test::BookFiles &files, const Lette
         if (reader.page() != page)
             faults += QString("the position of page %1 opens another page").arg(page + 1);
         reader.go(page);
-        const auto words = wordsOnPage(reader, faults);
+        const auto words = wordsOnPage(reader, paper, faults);
         for (auto it = words.cbegin(); it != words.cend(); ++it) {
             found.insert(it.key(), it->text);
             for (const auto &place : it->places)
@@ -159,13 +162,18 @@ int checkFolder(const QDir &directory)
         // As a whole book and one chapter at a time.
         for (const int chapters : { 0, 1 }) {
             setChapterModeOverride(chapters);
-            const auto faults = check(name, files, expected);
-            if (faults.isEmpty())
-                continue;
-            ++failures;
-            std::fprintf(stderr, "FAIL %s (%s): %s\n", qPrintable(name),
-                         chapters ? "chapter" : "whole book",
-                         qPrintable(faults.mid(0, 5).join("; ")));
+            // A row taller than a page can also break at the end of a second column.
+            for (const int columns : { 1, 2 }) {
+                if (columns == 2 && !page.contains("tall-row"))
+                    continue;
+                const auto faults = check(name, files, expected, columns);
+                if (faults.isEmpty())
+                    continue;
+                ++failures;
+                std::fprintf(stderr, "FAIL %s (%s, columns: %d): %s\n", qPrintable(name),
+                             chapters ? "chapter" : "whole book", columns,
+                             qPrintable(faults.mid(0, 5).join("; ")));
+            }
         }
     }
     return failures;

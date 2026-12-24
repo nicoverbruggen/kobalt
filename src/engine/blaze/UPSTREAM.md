@@ -994,7 +994,7 @@ Reproduced with the license box of a Wikisource book and a [synthetic page](../.
 
 **Summary:** a page break in the leading below the text leaves the bottom of the line box on the next page. `docToWindowPoint()` rejects that corner, so the line had no word, highlight or selection handle.
 
-Kobalt ends such a line box at the end of the page. Reproduced with [synthetic pages](../../../tests/fixtures/mixed-writing/cases/horizontal-chapter-tall-row-vertical-block.xhtml).
+Kobalt ends such a line box at the end of its page, in each column of a two-column view. Reproduced with [synthetic pages](../../../tests/fixtures/mixed-writing/cases/horizontal-chapter-tall-row-vertical-block.xhtml).
 
 **Code:** `lineBottomOnPage` in [reader_text.cpp](adapter/reader_text.cpp).
 

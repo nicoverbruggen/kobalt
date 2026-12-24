@@ -764,7 +764,7 @@ static void checkVerticalMargins()
     for (const auto &example : cases) {
         const auto expected = offset(example.body, false, example.settings);
         const auto actual = offset(example.body, true, example.settings);
-        require(expected.x() > (example.settings.isEmpty() ? line : proseLine) * 1.2
+        require((expected.x() > (example.settings.isEmpty() ? line : proseLine) * 1.2)
                                 == example.space
                         && (expected.y() > 10) == example.indent,
                 "The margin test has no margin to compare");

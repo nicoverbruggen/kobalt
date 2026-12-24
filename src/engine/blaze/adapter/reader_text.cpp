@@ -29,12 +29,12 @@ lString32 cre(const QString &s)
 
 // The bottom of a line for docToWindowPoint(). A page break in a tall table row can fall in
 // the leading below the text, so the line box of the last line can end on the next page.
-int lineBottomOnPage(LVDocView &view, int top, int bottom)
+int lineBottomOnPage(ColumnView &view, int top, int bottom)
 {
     const auto *pages = view.getPageList();
-    const int first = view.getCurPage(true);
-    for (int page = first; page < qMin(first + view.getVisiblePageCount(), pages->length());
-         ++page) {
+    const int screen = view.getCurPage();
+    const int first = view.firstColumn(screen);
+    for (int page = first; page < first + view.columnCount(screen); ++page) {
         const int end = pages->get(page)->start + pages->get(page)->height;
         if (top >= pages->get(page)->start && top < end)
             return qMin(bottom, end);

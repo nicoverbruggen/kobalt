@@ -234,10 +234,10 @@
 "crosspoint.keep_server" = "Keep server copy";
 "crosspoint.keep_local" = "Keep mine";
 "crosspoint.empty" = "(Empty)";
-/* Arguments: %1 is the local text and %2 is the server text. */
 "crosspoint.local" = "On this device";
 "crosspoint.server" = "On the server";
 "crosspoint.success" = "Reading progress and annotations are up to date.";
+/* Arguments: %1 is the reason why the annotations did not sync. */
 "crosspoint.partial" = "Reading progress synced. %1";
 "crosspoint.size" = "This annotation will only be saved here. Shorten the passage or note to sync it.";
 "crosspoint.name_size" = "Shorten this name to sync the bookmark. You can still save it here.";

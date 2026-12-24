@@ -9,6 +9,16 @@
 // The node being measured from outside, so that measuring it does not recurse.
 static thread_local ldomNode * orthogonalMeasured = NULL;
 
+// Restores the previous node also when a cancelled layout leaves with an exception.
+struct MeasuredScope
+{
+    ldomNode * outer;
+    explicit MeasuredScope( ldomNode * node ) : outer(orthogonalMeasured) { orthogonalMeasured = node; }
+    ~MeasuredScope() { orthogonalMeasured = outer; }
+    MeasuredScope( const MeasuredScope & ) = delete;
+    MeasuredScope & operator=( const MeasuredScope & ) = delete;
+};
+
 static bool isOrthogonalBox( ldomNode * node )
 {
     RenderRectAccessor fmt( node );
@@ -198,10 +208,8 @@ static bool layoutOrthogonalBox( ldomNode * node, int inline_room, int available
     const bool measured = natural && !isTooLongFor(node, available, inline_room) && !isNestedTooDeep(node);
     int length = natural ? 0 : lineLength(size);
     const auto measure = [&]( int & longest, int & minimum ) {
-        ldomNode * outer = orthogonalMeasured;
-        orthogonalMeasured = node;
+        MeasuredScope scope( node );
         getRenderedWidths(node, longest, minimum, direction, true, flags);
-        orthogonalMeasured = outer;
         // Spacing rules can make a line slightly longer than this measurement.
         const int extra = node->getFont()->getSize() / 2;
         longest += extra;
@@ -419,7 +427,7 @@ static bool layoutOrthogonalCaption( ldomNode * caption, int table_width, int di
 static int measureOrthogonalBox( ldomNode * node, bool ignore_margin, int direction, lUInt32 flags )
 {
     ldomNode * parent = node->getParentNode();
-    if ( node == orthogonalMeasured || !parent || isNestedTooDeep(node) )
+    if ( node == orthogonalMeasured || !parent )
         return -1;
     css_style_ref_t style = node->getStyle();
     if ( style.isNull() )
@@ -427,7 +435,7 @@ static int measureOrthogonalBox( ldomNode * node, bool ignore_margin, int direct
     ldomDocument * doc = node->getDocument();
     LVRendPageContext context( NULL, doc->getPageHeight(), 0, false );
     if ( style->display == css_d_table_cell ) {
-        if ( !crossesTableWritingMode(node) )
+        if ( !crossesTableWritingMode(node) || isNestedTooDeep(node) )
             return -1;
         // Leave half of the page to the other columns, when longer lines can do that.
         const int across = css_wm_is_vertical(blaze::resolveEffectiveWritingMode(node))
@@ -438,7 +446,7 @@ static int measureOrthogonalBox( ldomNode * node, bool ignore_margin, int direct
     if ( style->writing_mode == css_wm_inherit )
         return -1;
     const bool in_vertical = css_wm_is_vertical(blaze::resolveEffectiveWritingMode(parent));
-    if ( !crossesWritingMode(node, in_vertical) )
+    if ( !crossesWritingMode(node, in_vertical) || isNestedTooDeep(node) )
         return -1;
     CSSLogical outer(in_vertical ? css_wm_vertical_rl : css_wm_horizontal_tb);
     const int block_room = roomBetweenMargins(node, in_vertical ? doc->getPageWidth() : doc->getPageHeight(), outer, 0);

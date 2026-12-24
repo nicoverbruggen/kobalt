@@ -739,6 +739,42 @@ void ReaderLifecycleTests::kosyncOpening()
     QTRY_VERIFY(!host.session()->busy() && host.session()->page() > page);
 }
 
+// Sleep cancels a sign-in, so the page must not keep saying "Signing in".
+void ReaderLifecycleTests::kosyncSignInSleep()
+{
+    QTcpServer stalled;
+    QVERIFY(stalled.listen(QHostAddress::LocalHost));
+    auto paths = testPaths();
+    QVERIFY(storage::writeJson(
+            paths.syncAccount(),
+            { { "schema", 1 },
+              { "server", QString("https://127.0.0.1:%1").arg(stalled.serverPort()) },
+              { "username", "reader" },
+              { "key", QString() },
+              { "automatic", true },
+              { "device_id", "test-device" } }));
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QVERIFY(buildKosyncPage(host));
+    host.window()->findChild<QPushButton *>("kosyncPassword")->click();
+    auto *input = host.window()->findChild<QLineEdit *>("kosyncInput");
+    QVERIFY(input);
+    input->setText("test-password");
+    host.window()->findChild<QPushButton *>("kosyncEditSave")->click();
+    host.window()->findChild<QPushButton *>("kosyncLogin")->click();
+    auto *status = host.window()->findChild<QLabel *>("kosyncStatus");
+    QVERIFY(status);
+    QTRY_COMPARE(status->text(), strings::get("kosync.signing_in"));
+    host.window()->sleepReader();
+    host.window()->sleepViewReady();
+    QTRY_VERIFY(!host.window()->pendingNetworkSync());
+    QCOMPARE(status->text(), QString());
+    host.window()->wakeReader();
+}
+
 // Sleep dismisses a revealed editor and clears a saved draft before wake.
 void ReaderLifecycleTests::kosyncPasswordSleep()
 {

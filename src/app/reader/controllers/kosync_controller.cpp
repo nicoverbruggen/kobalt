@@ -359,6 +359,7 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                 switch (event.kind) {
                 case Coordinator::EventKind::Status:
                     setStatus(event.message);
+                    progressMessage = coordinator->busy() ? event.message : QString();
                     break;
                 case Coordinator::EventKind::InteractiveReady:
                     if (!inlineSync)
@@ -372,6 +373,8 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     openingGrace.stop();
                     presentationReady = {};
                     hideOpening();
+                    if (!progressMessage.isEmpty() && lastMessage == progressMessage)
+                        setStatus({});
                     break;
                 case Coordinator::EventKind::FinalStarted:
                     annotationDecision = {};

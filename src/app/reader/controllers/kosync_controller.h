@@ -147,6 +147,8 @@ private:
     bool waking = false;
     QPointer<ui::ModalOverlay> activeDialog;
     QString lastMessage;
+    // The last message about running work. It goes away when that work is cancelled.
+    QString progressMessage;
     quint64 choiceEpoch = 0;
     bool syncStarted = false;
     QString seenPosition;

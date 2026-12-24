@@ -210,6 +210,7 @@ private slots:
     void kosyncOpening_data();
     void kosyncOpening();
     void kosyncPasswordSleep();
+    void kosyncSignInSleep();
     void kosyncPause_data();
     void kosyncPause();
     void kosyncSleepSavesSyncTime_data();

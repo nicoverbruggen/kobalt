@@ -1,0 +1,31 @@
+# Shared Kobo code that differs per Qt version, checked by source-checks.cmake.
+# Each line is `path|function|reason`. Put new code that differs in both
+# src/hosts/kobo/nickel-qt5/ and nickel-qt6/. Remove a line when its switch goes.
+src/hosts/kobo/common/book_access.h|classifyBookAccess|Nickel exports one function with a different signature.
+src/hosts/kobo/common/book_menu.cpp|bookIdentity|Nickel exports one function with a different signature.
+src/hosts/kobo/common/book_menu.cpp|bookRoute|Firmware 5 and later know Adobe, LCP and Kobo cloud books.
+src/hosts/kobo/common/book_menu.cpp|isKoboCloudBook|Firmware 5 and later know Kobo cloud books.
+src/hosts/kobo/common/book_menu.cpp|readerChoice|The book menu hook has a different signature.
+src/hosts/kobo/common/book_menu.h|configureBookMenu|The book menu hook has a different signature.
+src/hosts/kobo/common/engine_positions.cpp|NickelPositionCodec::encode|Firmware 4 keeps its own bookmark format.
+src/hosts/kobo/common/engine_positions.cpp|positionCodec|Firmware 4 keeps its own bookmark format.
+src/hosts/kobo/common/kobalt_settings.cpp|(file scope)|Nickel exports one function with a different signature.
+src/hosts/kobo/common/kobalt_settings.cpp|separator|Nickel exports one function with a different signature.
+src/hosts/kobo/common/library_tab.cpp|drawMark|Qt changed this API. No difference for Nickel.
+src/hosts/kobo/common/library_tab.cpp|systemFonts|Qt changed this API. No difference for Nickel.
+src/hosts/kobo/common/native_battery.cpp|readBattery|The battery function has another place in the class.
+src/hosts/kobo/common/native_bluetooth.cpp|bluetoothServiceName|MTK devices on firmware 4 use another Bluetooth service.
+src/hosts/kobo/common/native_bluetooth.cpp|connectedDevices|Firmware 5 and later can tell a page button from a key.
+src/hosts/kobo/common/native_power_book.cpp|(file scope)|Includes the adapter's own Nickel types.
+src/hosts/kobo/common/native_power_book.cpp|nativePowerBook|Reads the size of the adapter's own Nickel type.
+src/hosts/kobo/common/native_radios.cpp|(file scope)|Bluetooth is a service on firmware 5 and later.
+src/hosts/kobo/common/native_radios.cpp|nativeRadios|Bluetooth is a service on firmware 5 and later.
+src/hosts/kobo/common/native_radios.cpp|switchRadio|Bluetooth is a service on firmware 5 and later.
+src/hosts/kobo/common/native_tile_cover.cpp|identity|Nickel exports one function with a different signature.
+src/hosts/kobo/common/reader_host_services.cpp|(file scope)|Includes the adapter's own screen refresh.
+src/hosts/kobo/common/reader_host_services.cpp|readerHostServices|Firmware 4 has a second screen flush function.
+src/hosts/kobo/common/reader_opening.cpp|ReaderCoordinator::loadResources|Only firmware 4 needs the package path.
+src/hosts/kobo/display/keyboard_refresh.h|partialEditorPolicies|Qt changed this API. No difference for Nickel.
+src/hosts/kobo/display/navigation_refresh.h|partialNavigationRefresh|Qt changed this API. No difference for Nickel.
+src/hosts/kobo/display/navigation_refresh.h|submitNavigationRefresh|Qt changed this API. No difference for Nickel.
+src/hosts/kobo/display/panel_damage.h|panelDamage|Qt changed this API. No difference for Nickel.

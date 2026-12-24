@@ -193,13 +193,67 @@ copyProperties(widget, { "reader_planted", "reader_dark" });
 copyProperties(widget, { "reader_planted", "reader_second_typo" });
 copyProperties(widget, { "reader_dark", "reader_native_colors" });
 ]=])
+file(WRITE "${scratch}/src/storage/files.cpp" [=[#include <QSaveFile>
+bool reportedWrite(const QString &path)
+{
+    mainthread::BlockingOperation wait("planted write");
+    QSaveFile file(path);
+    return ::fsync(descriptor) == 0;
+}
+
+bool hiddenWrite(const QString &path)
+{
+    QSaveFile file(path);
+    return true;
+}
+
+bool hiddenRename()
+{
+    return ::rename(from, to) == 0;
+}
+]=])
+file(WRITE "${scratch}/tests/unit/waits.cpp" [=[void waits()
+{
+    QTest::qWait(99);
+    QTest::qWait(100);
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    QThread::msleep(20);
+    child.waitForFinished(5000);
+}
+]=])
+file(WRITE "${scratch}/src/hosts/kobo/nickel-qt5/reader.cpp" "#include \"../nickel-qt6/reader.h\"\n")
+file(WRITE "${scratch}/src/hosts/kobo/nickel-qt6/reader.cpp" "using namespace kobalt::nickel_qt5;\n")
+file(WRITE "${scratch}/src/hosts/kobo/common/shared.cpp" [=[#include "../nickel-qt5/refresh.h"
+int target = QT_VERSION >> 16;
+void choose()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#endif
+}
+]=])
 set(empty "${scratch}/empty")
 foreach(list IN ITEMS storage-io blocking-reasons blocking-forwarders reader-properties short-timers
-        reading-leaf)
+        reading-leaf storage-reports test-waits adapter-switches)
     file(WRITE "${empty}/${list}.allow" "# Nothing is allowed.\n")
 endforeach()
 run_check("${scratch}" "${empty}" result output)
+foreach(accepted IN ITEMS "in reportedWrite" "waits.cpp:3 " "waits.cpp:7 " "waits.cpp:8 " "shared.cpp:2 ")
+    string(FIND "${output}" "${accepted}" position)
+    if(NOT position EQUAL -1)
+        message(FATAL_ERROR "The check reported allowed code `${accepted}`:\n${output}")
+    endif()
+endforeach()
 foreach(expected IN ITEMS
+        "writes storage without a main-thread report: src/storage/files.cpp:11 in hiddenWrite"
+        "writes storage without a main-thread report: src/storage/files.cpp:17 in hiddenRename"
+        "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:4 in waits"
+        "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:5 in waits"
+        "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:6 in waits"
+        "the Qt 5 adapter uses the Qt 6 adapter: src/hosts/kobo/nickel-qt5/reader.cpp:1"
+        "the Qt 6 adapter uses the Qt 5 adapter: src/hosts/kobo/nickel-qt6/reader.cpp:1"
+        "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:1 in (file scope)"
+        "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:5 in choose"
         "unlisted reader_ name: `reader_controls_opening` at src/ui/navigation.cpp:1"
         "unlisted reader_ name: `reader_navigation_bar` at src/ui/navigation.cpp:2"
         "unlisted reader_ name: `reader_navigation_dismissal` at src/ui/navigation.cpp:3"
@@ -421,6 +475,17 @@ file(WRITE "${lists}/blocking-forwarders.allow" "src/app/planted.cpp|Planted::wa
 file(WRITE "${lists}/blocking-reasons.allow" "planted wait\n")
 file(WRITE "${lists}/reader-properties.allow" "reader_planted|Fixture.\nreader_tool_probe|Fixture.\n")
 file(WRITE "${lists}/reading-leaf.allow" "reading/planted.h\n")
+file(WRITE "${lists}/storage-reports.allow"
+    "src/storage/files.cpp|hiddenWrite|Fixture.\nsrc/storage/files.cpp|hiddenRename|Fixture.\n")
+file(WRITE "${lists}/test-waits.allow" "tests/unit/waits.cpp|waits|Fixture.\n")
+file(WRITE "${lists}/adapter-switches.allow"
+    "src/hosts/kobo/common/shared.cpp|(file scope)|Fixture.\nsrc/hosts/kobo/common/shared.cpp|choose|Fixture.\n")
+# No allowlist can let one Kobo adapter use the other.
+run_check("${scratch}" "${lists}" result output)
+if(result EQUAL 0 OR NOT output MATCHES "Qt 5 adapter uses the Qt 6" OR NOT output MATCHES "Qt 6 adapter uses the Qt 5")
+    message(FATAL_ERROR "The adapters must stay separate whatever the lists say:\n${output}")
+endif()
+file(REMOVE_RECURSE "${scratch}/src/hosts/kobo/nickel-qt5" "${scratch}/src/hosts/kobo/nickel-qt6")
 # Even an allowlist entry cannot authorize a reverse dependency.
 run_check("${scratch}" "${lists}" result output)
 if(result EQUAL 0 OR NOT output MATCHES "engine includes undeclared module reading"
@@ -439,9 +504,13 @@ file(APPEND "${lists}/storage-io.allow" "src/app/planted.cpp|Planted::gone|Fixtu
 file(APPEND "${lists}/blocking-reasons.allow" "gone wait\n")
 file(APPEND "${lists}/reader-properties.allow" "reader_gone|Fixture.\n")
 file(APPEND "${lists}/reading-leaf.allow" "reading/gone.h\n")
+file(APPEND "${lists}/storage-reports.allow" "src/storage/files.cpp|gone|Fixture.\n")
+file(APPEND "${lists}/test-waits.allow" "tests/unit/waits.cpp|gone|Fixture.\n")
+file(APPEND "${lists}/adapter-switches.allow" "src/hosts/kobo/common/shared.cpp|gone|Fixture.\n")
 run_check("${scratch}" "${lists}" result output)
 foreach(expected IN ITEMS "remove it: src/app/planted.cpp|Planted::gone" "without a use, remove it: gone wait"
-        "remove it: reader_gone" "remove it: reading/gone.h")
+        "remove it: reader_gone" "remove it: reading/gone.h" "remove it: src/storage/files.cpp|gone"
+        "remove it: tests/unit/waits.cpp|gone" "remove it: src/hosts/kobo/common/shared.cpp|gone")
     string(FIND "${output}" "${expected}" position)
     if(result EQUAL 0 OR position EQUAL -1)
         message(FATAL_ERROR "Stale allowlist entry not reported as `${expected}`:\n${output}")

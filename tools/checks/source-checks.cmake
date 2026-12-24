@@ -8,6 +8,9 @@
 #   reader-properties.allow  "reader_*" names with their meaning
 #   short-timers.allow       app and UI timers shorter than 100 ms
 #   reading-leaf.allow       reading/ headers that the lower folders may include
+#   storage-reports.allow    storage helpers that write without a main-thread report
+#   test-waits.allow         tests that wait for a fixed time of 100 ms or more
+#   adapter-switches.allow   shared Kobo code that differs per Qt version
 #
 # A change to an allowlist is a decision for the user. Run:
 #
@@ -95,6 +98,55 @@ endforeach()
 kobalt_scan("${ROOT}" "${interface_sources}"
     "(singleShot|setInterval|[.>]start)[ \t]*\\([ \t]*([1-9][0-9]?)[ \t]*[,)]" hits)
 kobalt_check_sites("timer shorter than 100 ms" "${hits}" "${LISTS}/short-timers.allow" problems)
+
+# A storage helper that replaces or syncs a file waits for the storage. It must
+# report that to the main-thread guard in the same function, or be listed.
+kobalt_list_sources("${ROOT}" "src/storage" storage_sources)
+kobalt_scan("${ROOT}" "${storage_sources}"
+    "(QSaveFile[ \t]+[A-Za-z_]|::rename(at)?[ \t]*\\(|::f(data)?sync[ \t]*\\()" hits)
+kobalt_scan("${ROOT}" "${storage_sources}" "(mainthread::(BlockingOperation|blocking))[^A-Za-z]" reports)
+set(reported)
+foreach(report IN LISTS reports)
+    string(REGEX MATCH "^[^|]+\\|[^|]+" key "${report}")
+    list(APPEND reported "${key}")
+endforeach()
+set(unreported)
+foreach(hit IN LISTS hits)
+    string(REGEX MATCH "^[^|]+\\|[^|]+" key "${hit}")
+    if(NOT key IN_LIST reported)
+        list(APPEND unreported "${hit}")
+    endif()
+endforeach()
+kobalt_check_sites("writes storage without a main-thread report" "${unreported}"
+    "${LISTS}/storage-reports.allow" problems)
+
+# A fixed wait makes a test slow, and it fails on a busy machine. Wait for the
+# state instead. A listed test checks that nothing happens in that time, or
+# imitates a hold.
+kobalt_list_sources("${ROOT}" "tests" test_sources)
+kobalt_scan("${ROOT}" "${test_sources}"
+    "((qWait|msleep|sleep_for|drainEvents|runFor)[ \t]*\\([ \t]*((std::chrono::)?(milliseconds[ \t]*[({][ \t]*)?[1-9][0-9][0-9]+|(std::chrono::)?seconds[ \t]*[({][ \t]*[1-9][0-9]*))[ \t]*[)}]" hits)
+kobalt_check_sites("test waits for a fixed time of 100 ms or more" "${hits}"
+    "${LISTS}/test-waits.allow" problems)
+
+# The Kobo adapters for Qt 5 and Qt 6 stay separate. Neither uses the other,
+# and no allowlist can permit it. Shared Kobo code does not choose between them
+# either: the listed functions predate this check, and the list only shrinks.
+foreach(pair IN ITEMS "5;6" "6;5")
+    list(GET pair 0 own)
+    list(GET pair 1 other)
+    kobalt_list_sources("${ROOT}" "src/hosts/kobo/nickel-qt${own}" adapter_sources)
+    kobalt_scan("${ROOT}" "${adapter_sources}" "(nickel-qt${other}/|nickel_qt${other}([^A-Za-z0-9_]|$))" hits)
+    foreach(hit IN LISTS hits)
+        string(REGEX MATCH "^([^|]+)\\|([^|]+)\\|([0-9]+)" ignored "${hit}")
+        list(APPEND problems "the Qt ${own} adapter uses the Qt ${other} adapter: ${CMAKE_MATCH_1}:${CMAKE_MATCH_3}")
+    endforeach()
+endforeach()
+kobalt_list_sources("${ROOT}" "src/hosts/kobo/common;src/hosts/kobo/display" shared_kobo_sources)
+kobalt_scan("${ROOT}" "${shared_kobo_sources}"
+    "(QT_VERSION[ \t]*([<=!]|>[^>])|QT_VERSION_MAJOR|KOBALT_QT_MAJOR|nickel-qt[56]/)" hits)
+kobalt_check_sites("shared Kobo code differs per Qt version" "${hits}"
+    "${LISTS}/adapter-switches.allow" problems)
 
 # engine, storage, render, platform, ui, publication and support sit below
 # reading/. They may include only the listed reading/ headers, which hold

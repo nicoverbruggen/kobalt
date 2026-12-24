@@ -1,0 +1,27 @@
+# Tests that wait for a fixed time of 100 ms or more, checked by
+# source-checks.cmake. Each line is `path|function|reason`. Wait for the state
+# instead, for example with QTRY_VERIFY. Remove a line when its wait goes.
+tests/integration/desktop/annotation_gestures.cpp|DesktopTests::annotationTwoFingerTapConsumesWholeSequence|Holds a finger longer than the gesture allows.
+tests/integration/desktop/device_checks.cpp|checkImageViewer|Checks that no drag preview follows the release.
+tests/integration/desktop/fixture.h|textPresetsTour|Lets previews paint before a screenshot.
+tests/integration/desktop/fonts.cpp|DesktopTests::fontPagingClearsCaptions|Lets earlier paints end before it records new ones.
+tests/integration/desktop/hybrid.cpp|DesktopTests::hybridCountsPages|Checks that Fast mode never counts pages.
+tests/integration/desktop/reader_tour.cpp|tour|Lets previews paint before a screenshot.
+tests/integration/desktop/settings.cpp|DesktopTests::settingsZenPage|Checks that a hidden hold does not finish.
+tests/integration/desktop/viewport.cpp|DesktopTests::viewportChanges|Records frames, only when an output folder is set.
+tests/integration/kindle/input_checks.cpp|checkLibraryInput|Imitates a busy screen while a tap arrives.
+tests/integration/kindle/input_checks.cpp|checkReaderInput|Imitates a busy screen while a tap arrives.
+tests/integration/kindle/qpa/pointer_delivery_test.cpp|main|Imitates a busy screen past the hold time.
+tests/integration/lifecycle/checkpoints.cpp|ReaderLifecycleTests::clockStopsWhileReaderIsHidden|Checks that the hidden clock does not tick.
+tests/integration/lifecycle/crosspoint.cpp|ReaderLifecycleTests::kosyncCrosspointLayoutChange|Lets the storage worker compare passages, which nothing reports.
+tests/integration/lifecycle/page_turns.cpp|ReaderLifecycleTests::pageTurnTimingIgnoresNoopNavigation|Real idle time that the measurement must exclude.
+tests/integration/lifecycle/settings.cpp|ReaderLifecycleTests::idleTimers|Checks that no timer fires while the reader is idle.
+tests/integration/lifecycle/shutdown.cpp|ReaderLifecycleTests::shutdownFinalSave|Checks that a late engine reply changes nothing.
+tests/integration/lifecycle/status.cpp|ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader|Checks that no finish dialog appears.
+tests/integration/lifecycle/status.cpp|ReaderLifecycleTests::finishPromptPersistence|Checks that no finish dialog appears.
+tests/integration/lifecycle/sync_network.cpp|ReaderLifecycleTests::verifyKosyncManualHandoff|Checks that a cancelled sync shows no time.
+tests/integration/reader_ui/boox.cpp|ReaderUiTests::booxAppCanvases|Checks that no extra frame is submitted.
+tests/unit/hosts/kobo/nickel_reading_pace_cache.cpp|main|Checks that the cache does not refresh by itself.
+tests/unit/hosts/kobo/standby_input.cpp|settle|Waits out the standby guard interval, which reads the real clock.
+tests/unit/support/diagnostics.cpp|checkDiagnostics|Waits out the log delays, which read the real clock.
+tests/unit/sync/kosync.cpp|lookupChecks|Waits out the lookup deadlines, which read the real clock.

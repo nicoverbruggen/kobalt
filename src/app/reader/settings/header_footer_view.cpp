@@ -14,6 +14,14 @@ namespace kobalt::reader {
 namespace metrics = ui::metrics;
 namespace headerFooterMetrics = metrics::headerFooter;
 
+namespace {
+// The visible top inset, including the space above the preset miniatures.
+int visibleInset()
+{
+    return metrics::panel::contentMargins.top() + headerFooterMetrics::miniatureTop;
+}
+} // namespace
+
 HeaderFooterView::HeaderFooterView(QWidget *parent) : ui::Panel(parent)
 {
     setObjectName("headerFooterView");
@@ -40,9 +48,8 @@ HeaderFooterView::HeaderFooterView(QWidget *parent) : ui::Panel(parent)
     pager = new ui::PagerBar(this, "headerFooter");
     pager->onTurn(this, [this](int direction) { showPage(pager->turnTarget(direction)); });
     contentRows = new QVBoxLayout(content);
-    // Match the visible top inset, including the space above the preset miniatures.
     QMargins margins = metrics::panel::contentMargins;
-    margins.setBottom(margins.top() + headerFooterMetrics::miniatureTop);
+    margins.setBottom(visibleInset());
     contentRows->setContentsMargins(margins);
     hide();
 }
@@ -95,7 +102,6 @@ void HeaderFooterView::resizeEvent(QResizeEvent *)
     pages.append({ start, content->height() });
     pager->setGeometry(0, height() - metrics::chrome::actionHeight, width(),
                        metrics::chrome::actionHeight);
-    clip->setGeometry(0, header, width(), available);
     showPage(currentPage);
 }
 
@@ -105,11 +111,13 @@ void HeaderFooterView::showPage(int page)
         return;
     currentPage = qBound(0, page, int(pages.size()) - 1);
     const auto range = pages[currentPage];
-    clip->setFixedHeight(
-            qMax(1,
-                 qMin(height() - headingHeight(width())
-                              - (pages.size() > 1 ? int(metrics::chrome::actionHeight) : 0),
-                      range.second - range.first)));
+    const int header = headingHeight(width());
+    const int available = qMax(
+            1, height() - header - (pages.size() > 1 ? int(metrics::chrome::actionHeight) : 0));
+    const int shown = qMin(available, range.second - range.first);
+    // A later page keeps the first page's space above its rows, as far as it has room.
+    const int space = currentPage > 0 ? qMin(visibleInset(), available - shown) : 0;
+    clip->setGeometry(0, header + space, width(), shown);
     content->move(0, -range.first);
     pager->setPage(currentPage, pages.size());
     pager->setBlankArea({ metrics::chrome::inset, clip->geometry().bottom() + 1,

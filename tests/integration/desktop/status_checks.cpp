@@ -279,6 +279,13 @@ void checkHeaderFooterSizes(int preset, bool dark)
     auto *progress = fixture.widget("headerFooterProgressBar_bottom");
     QVERIFY(fixture.reveal(progress));
     QVERIFY(view->rect().contains(QRect(progress->mapTo(view, QPoint()), progress->size())));
+    // A six-inch screen in landscape shows this row first on its second page,
+    // with the first page's space above it.
+    if (preset == 4) {
+        QVERIFY(fixture.widget("headerFooterPrevious")->isEnabled());
+        auto *heading = fixture.widget("headerFooterTitle")->parentWidget();
+        QVERIFY(progress->mapTo(view, QPoint()).y() - heading->height() >= ui::px(48));
+    }
     QCOMPARE(header->mapTo(view, QPoint()).x(), footer->mapTo(view, QPoint()).x());
     QCOMPARE(header->width(), footer->width());
     auto *divider = fixture.widget("headerFooterSizeDivider");

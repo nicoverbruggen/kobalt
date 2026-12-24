@@ -976,7 +976,11 @@ void ReaderLifecycleTests::exitResumesWithTheApp()
         return storage::readBookState(paths, identity).object.value("position").toString();
     };
     const auto position = [&] { return host.session()->state().value("position").toString(); };
-    // The first turn is saved at once. The next turns wait for a later save.
+    // The first paint queues a checkpoint. Wait for it before turning so it
+    // cannot capture the position that the exit checkpoint must save.
+    QTRY_VERIFY(!position().isEmpty() && !host.window()->pendingStorageSave()
+                && stored() == position());
+    const auto opening = position();
     const int first = host.session()->page();
     for (int page = first + 1; page <= first + 2; ++page) {
         test::skipPageTurnWindow();
@@ -985,7 +989,9 @@ void ReaderLifecycleTests::exitResumesWithTheApp()
         QTRY_VERIFY(!host.window()->pendingStorageSave());
     }
     const auto read = position();
-    QVERIFY(!read.isEmpty() && stored() != read);
+    QVERIFY(!read.isEmpty());
+    QVERIFY(read != opening);
+    QCOMPARE(stored(), opening);
 
     // The exit waits for a page that is still being prepared.
     QVERIFY(host.session()->goToFraction(0.5));

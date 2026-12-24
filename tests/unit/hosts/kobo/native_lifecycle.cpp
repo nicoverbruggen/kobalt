@@ -1009,6 +1009,9 @@ int main(int argc, char **argv)
             [&](bool ok) { saved = ok ? 1 : 0; });
     const auto install = lifecycle.packagePermit();
     require(lifecycle.canRestartPackage(install), "A fresh update lost its restart permit");
+    kobalt::NativeLifecycle::disconnected();
+    require(lifecycle.canRestartPackage(install),
+            "Unplugging a cable without a USB request refused the update restart");
     const int beforeFailure = handoffs;
     kobalt::NativeLifecycle::interceptUsb(usb);
     drains.takeLast()();

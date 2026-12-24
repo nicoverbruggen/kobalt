@@ -913,7 +913,10 @@ void NativeLifecycle::disconnected()
         storage::reopenProfile();
     storage::blockSleepSnapshotWork(false);
     sessionStorageAvailable.store(true);
-    ++active->generation;
+    // Without a USB request there is no late answer to refuse. A cable that is
+    // only unplugged must not refuse the restart after an update.
+    if (preparing || released)
+        ++active->generation;
     active->usbPending = false;
     active->pendingGadget.clear();
     active->storageReady = false;

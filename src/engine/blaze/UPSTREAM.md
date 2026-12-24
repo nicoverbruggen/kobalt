@@ -842,6 +842,18 @@ Reproduced in stock KOReader: a minimal EPUB showed plain letters and logged a f
 
 **Upstream:** present upstream.
 
+### Obfuscated fonts with an encoded name do not load
+
+**Summary:** a font name with a space or another encoded character is not found in `encryption.xml`, so the font is read without removing the obfuscation.
+
+The `URI` of a `CipherReference` is percent-encoded, such as `my%20font.ttf`. The archive has `my font.ttf`. Upstream decodes the links in the package file but keeps this one as written, so the two names do not match. Blaze decodes both.
+
+Reproduced in Blaze: the page showed the fallback font. The regression is `checkObfuscatedFonts` in [tests/unit/engine/reader.cpp](../../../tests/unit/engine/reader.cpp).
+
+**Code:** `EncCallback::OnAttribute` in [epubfmt.cpp](crengine/src/epubfmt.cpp).
+
+**Upstream:** present upstream.
+
 ### EPUB head stylesheets can hide text on screen
 
 **Summary:** Blaze applies each linked or embedded stylesheet in source order when its media conditions match.

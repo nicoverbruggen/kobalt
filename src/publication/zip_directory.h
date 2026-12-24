@@ -71,6 +71,28 @@ bool matchesClassicEndField(T classic, quint64 extended)
     return classic == std::numeric_limits<T>::max() || classic == extended;
 }
 
+// Finds the end record in the last bytes of a file. Some downloads and copies leave
+// bytes after it, so a record without a file end is accepted when its directory
+// ends exactly at the record, or when a ZIP64 locator precedes it.
+inline int endRecordAt(const QByteArray &tail, qint64 start)
+{
+    int trailing = -1;
+    for (int at = tail.size() - 22; at >= 0; --at) {
+        if (field<quint32>(tail, at) != 0x06054b50)
+            continue;
+        const auto end = at + 22 + field<quint16>(tail, at + 20);
+        if (end == tail.size())
+            return at;
+        const quint64 directoryEnd =
+                quint64(field<quint32>(tail, at + 12)) + field<quint32>(tail, at + 16);
+        if (trailing < 0 && end < tail.size()
+            && (directoryEnd == quint64(start + at)
+                || (at >= 20 && field<quint32>(tail, at - 20) == 0x07064b50)))
+            trailing = at;
+    }
+    return trailing;
+}
+
 // EPUB archives use one disk. ZIP64 may be present even when all values fit in ZIP32.
 inline bool readDirectory(QIODevice &source, Directory &result)
 {
@@ -80,12 +102,10 @@ inline bool readDirectory(QIODevice &source, Directory &result)
     if (source.isSequential() || length < 22 || !source.seek(start))
         return false;
     const auto tail = source.read(length - start);
-    int end = tail.size() - 22;
-    for (; end >= 0; --end)
-        if (field<quint32>(tail, end) == 0x06054b50
-            && end + 22 + field<quint16>(tail, end + 20) == tail.size())
-            break;
-    if (end < 0 || tail.size() != length - start)
+    if (tail.size() != length - start)
+        return false;
+    const int end = endRecordAt(tail, start);
+    if (end < 0)
         return false;
     quint64 count = field<quint16>(tail, end + 10);
     quint64 size = field<quint32>(tail, end + 12);

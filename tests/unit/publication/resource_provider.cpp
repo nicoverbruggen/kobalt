@@ -465,7 +465,8 @@ int main(int argc, char **argv)
            { "font.otf", "book.opf" },
            { "font.otf", "missing.otf" },
            { "font.otf", "../font.otf" },
-           { "font.otf", "font%2eotf" },
+           { "font.otf", "font%2Fotf" },
+           { "font.otf", "%2e%2e/font.otf" },
            { "font.otf", "https://invalid.test/font.otf" },
            { "http://www.w3.org/2001/04/xmlenc#", "urn:wrong-namespace" },
            { "enc:CipherReference", "enc:CipherValue" } }) {
@@ -473,6 +474,28 @@ int main(int argc, char **argv)
         obfuscatedFiles["META-INF/encryption.xml"].replace(replacement.first, replacement.second);
         require(!inspection.inspect(zip(obfuscatedFiles), &reason),
                 "reject unsupported or ambiguous encryption metadata");
+    }
+    {
+        // Links are percent-encoded. The archive has the decoded names.
+        auto files = obfuscatedFiles;
+        files["my f.otf"] = files.take("font.otf");
+        files["chapter 1.xhtml"] = "<html/>";
+        files["book.opf"].replace("font.otf", "my%20f.otf");
+        files["book.opf"].replace("</manifest>",
+                                  "<item id='c' href='chapter%201.xhtml' "
+                                  "media-type='application/xhtml+xml'/></manifest>");
+        files["META-INF/encryption.xml"] = validMetadata;
+        files["META-INF/encryption.xml"].replace("font.otf", "my%20f.otf");
+        require(inspection.inspect(zip(files), &reason),
+                "accept percent-encoded links next to an obfuscated font");
+        files["book.opf"].replace("chapter%201.xhtml", "%2e%2e/chapter.xhtml");
+        require(!inspection.inspect(zip(files), &reason),
+                "reject an encoded link that leaves the publication");
+        files = obfuscatedFiles;
+        files["META-INF/encryption.xml"] = validMetadata;
+        files.remove("font.otf");
+        require(inspection.inspect(zip(files), &reason),
+                "accept a listed font that the archive does not have");
     }
     obfuscatedFiles["META-INF/encryption.xml"] =
             "<!DOCTYPE encryption [<!ENTITY target 'font.otf'>]>" + validMetadata;
@@ -507,6 +530,27 @@ int main(int argc, char **argv)
                     && inspection.protectedBook() && protectedResult.failure()
                     && protectedResult.failure()->kind == OpeningFailureKind::Protected,
             "font metadata must not bypass LCP detection");
+    {
+        const QMap<QString, QByteArray> plain{ { "mimetype", "application/epub+zip" },
+                                               { "META-INF/container.xml", "<container/>" },
+                                               { "chapter.xhtml", "<html/>" },
+                                               { "images/caf?.jpg", "image" } };
+        auto files = plain;
+        files.remove("mimetype");
+        require(inspection.inspect(zip(files), &reason) && !inspection.names().contains("mimetype"),
+                "accept a publication without a mimetype file");
+        auto latin1 = zip(plain);
+        latin1.replace("images/caf?.jpg", "images/caf\xe9.jpg");
+        require(inspection.inspect(latin1, &reason) && inspection.names().size() == 3
+                        && inspection.sizes().size() == 3,
+                "leave out a file whose name is not UTF-8");
+        require(inspection.inspect(zip(plain) + QByteArray(8192, '\0'), &reason),
+                "accept extra bytes after the archive");
+        // The end record of a stored archive inside a cut off file is not the end of that file.
+        const auto inner = zip(plain);
+        require(!inspection.inspect(QByteArray(100, 'x') + inner + QByteArray(100, 'x'), &reason),
+                "reject an archive that is only part of the file");
+    }
     QImage image(3, 2, QImage::Format_ARGB32);
     image.fill(Qt::black);
     QByteArray png;

@@ -790,7 +790,8 @@ public:
     virtual void OnAttribute( const lChar32 * nsname, const lChar32 * attrname, const lChar32 * attrvalue ) {
         CR_UNUSED2(nsname, attrvalue);
         if (!lStr_cmp(attrname, "URI") && insideCipherReference) {
-            uri = attrvalue;
+            // Blaze: the archive has the decoded name, as for manifest links.
+            uri = DecodeHTMLUrlString(attrvalue);
         }
         else if (!lStr_cmp(attrname, "Algorithm") && insideEncryptionMethod) {
             algorithm = attrvalue;

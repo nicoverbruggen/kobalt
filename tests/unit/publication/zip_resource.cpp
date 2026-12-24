@@ -426,6 +426,11 @@ int main(int argc, char **argv)
             || !stream.finished() || !stream.valid())
             qFatal("Empty resource at a zero limit rejected");
     }
+    // Some downloads and copies leave extra bytes after the archive.
+    save(path, makeZip("payload", true) + QByteArray(8192, '\0'));
+    if (ZipResource padded;
+        !padded.open(path, "image.png", index) || padded.next() != "payload" || !padded.valid())
+        qFatal("Extra bytes after the archive made it unreadable");
     // A stream can finish its original file after its path is replaced. The
     // next stream must use the replacement's directory, even at the same size.
     save(path, makeZip("before", false));

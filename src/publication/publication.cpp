@@ -204,12 +204,12 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
                    && package.name() == QStringLiteral("item")) {
             const auto attributes = package.attributes();
             const auto id = attributes.value("id").toString();
-            const auto href = attributes.value("href").toString();
-            const QUrl url(href);
+            const auto link = attributes.value("href").toString();
+            const QUrl url(link);
+            const auto href = QUrl::fromPercentEncoding(link.toUtf8());
             if (id.isEmpty() || ids.contains(id) || href.isEmpty() || !url.isValid()
                 || !url.scheme().isEmpty() || !url.authority().isEmpty() || url.hasQuery()
-                || url.hasFragment() || href.contains('%') || href.contains('\\')
-                || href.startsWith('/'))
+                || url.hasFragment() || href.contains('\\') || href.startsWith('/'))
                 return false;
             const auto path = QDir::cleanPath(QFileInfo(packagePath).path() + '/' + href);
             if (!safeName(path) || paths.contains(path))
@@ -275,7 +275,8 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
                         || xml.namespaceUri() != QStringLiteral("http://www.w3.org/2001/04/xmlenc#")
                         || ++references != 1)
                         return false;
-                    target = xml.attributes().value("URI").toString();
+                    target = QUrl::fromPercentEncoding(
+                            xml.attributes().value("URI").toString().toUtf8());
                     if (xml.readNextStartElement())
                         return false;
                 }
@@ -285,12 +286,16 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
         const bool idpf = algorithm == QStringLiteral("http://www.idpf.org/2008/embedding");
         const bool adobe = algorithm == QStringLiteral("http://ns.adobe.com/pdf/enc#RC")
                 && !adobeKey.isEmpty();
-        const auto size = sizes.value(target, -1);
         if (methods != 1 || cipherData != 1 || references != 1 || (!idpf && !adobe)
-            || !safeName(target) || target.contains('%') || !paths.contains(target)
-            || targets.contains(target) || size <= 0)
+            || !safeName(target) || !paths.contains(target) || targets.contains(target))
             return false;
         targets.insert(target);
+        // The book uses its fallback for a font that the archive does not have.
+        if (!sizes.contains(target))
+            continue;
+        const auto size = sizes.value(target);
+        if (size <= 0)
+            return false;
         fonts.append(Font{ target, size, idpf });
     }
     while (!xml.atEnd()) {
@@ -298,7 +303,7 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
         if (!cleanXml(xml))
             return false;
     }
-    if (xml.hasError() || fonts.isEmpty())
+    if (xml.hasError() || targets.isEmpty())
         return false;
 
     // Spend the validation budget on the smallest fonts first. This does not
@@ -434,9 +439,11 @@ bool Publication::inspect(QIODevice &source, QString *error, OpeningResult *resu
         }
         const auto encoded = directory.mid(at + 46, nameLength);
         auto name = QString::fromUtf8(encoded);
-        if (name.toUtf8() != encoded)
-            return inspectionFailure(error, result, OpeningFailureKind::InvalidContent,
-                                     strings::key("error.publication_member_name_is_not_utf_8"));
+        // A book can only refer to members by their UTF-8 names.
+        if (name.toUtf8() != encoded) {
+            at = int(next);
+            continue;
+        }
         const bool isDirectory = name.endsWith('/');
         if (isDirectory)
             name.chop(1);
@@ -469,8 +476,7 @@ bool Publication::inspect(QIODevice &source, QString *error, OpeningResult *resu
     if (!zip64_ && length > 1024LL * 1024 * 1024)
         return inspectionFailure(error, result, OpeningFailureKind::Unsupported,
                                  strings::key("error.unsupported_publication_size"));
-    if (at != int(directorySize) || !names_.contains("META-INF/container.xml")
-        || !names_.contains("mimetype"))
+    if (at != int(directorySize) || !names_.contains("META-INF/container.xml"))
         return inspectionFailure(error, result, OpeningFailureKind::InvalidContent,
                                  strings::key("error.missing_publication_container"));
     // Scan the whole directory before admitting supported font metadata, so an
@@ -490,8 +496,9 @@ bool Publication::inspect(QIODevice &source, QString *error, OpeningResult *resu
         names_.removeOne(font);
         sizes_.remove(font);
     }
-    names_.removeOne("mimetype");
-    names_.prepend("mimetype");
+    // Some tools leave out the mimetype file.
+    if (names_.removeOne("mimetype"))
+        names_.prepend("mimetype");
     QCryptographicHash hash(QCryptographicHash::Sha256);
     QByteArray size;
     u32(size, quint32(length));

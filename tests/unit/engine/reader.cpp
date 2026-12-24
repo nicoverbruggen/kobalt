@@ -1248,7 +1248,9 @@ static void checkObfuscatedFonts()
     const QByteArray adobeAlgorithm = "http://ns.adobe.com/pdf/enc#RC";
     auto book = [&](const QByteArray &fontBytes, const QByteArray &algorithm,
                     const QByteArray &identifier, const QByteArray &extraIdentifiers = QByteArray(),
-                    const QByteArray &mediaType = "font/ttf") {
+                    const QByteArray &mediaType = "font/ttf",
+                    const QByteArray &fontName = "font.ttf",
+                    const QByteArray &fontLink = "font.ttf") {
         QList<QPair<QByteArray, QByteArray>> members = {
             { "mimetype", "application/epub+zip" },
             { "META-INF/container.xml",
@@ -1256,19 +1258,21 @@ static void checkObfuscatedFonts()
             { "book.opf",
               "<package xmlns='http://www.idpf.org/2007/opf' version='3.0' unique-identifier='book-id'><metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:identifier id='book-id'>"
                       + identifier + "</dc:identifier>" + extraIdentifiers
-                      + "</metadata><manifest><item id='font' href='font.ttf' media-type='"
+                      + "</metadata><manifest><item id='font' href='" + fontLink + "' media-type='"
                       + mediaType
                       + "'/><item id='chapter' href='chapter.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='chapter'/></spine></package>" },
             { "chapter.xhtml",
-              "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>@font-face {font-family: Embedded; src: url(font.ttf);} body {font-family: Embedded;}</style></head><body><p>Embedded font glyphs should match the unobfuscated original.</p></body></html>" },
-            { "font.ttf", fontBytes }
+              "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>@font-face {font-family: Embedded; src: url("
+                      + fontLink
+                      + ");} body {font-family: Embedded;}</style></head><body><p>Embedded font glyphs should match the unobfuscated original.</p></body></html>" },
+            { fontName, fontBytes }
         };
         if (!algorithm.isEmpty()) {
             members.append(QPair<QByteArray, QByteArray>{
                     "META-INF/encryption.xml",
                     "<encryption xmlns='urn:oasis:names:tc:opendocument:xmlns:container' xmlns:enc='http://www.w3.org/2001/04/xmlenc#'><enc:EncryptedData><enc:EncryptionMethod Algorithm='"
-                            + algorithm
-                            + "'/><enc:CipherData><enc:CipherReference URI='font.ttf'/></enc:CipherData></enc:EncryptedData></encryption>" });
+                            + algorithm + "'/><enc:CipherData><enc:CipherReference URI='" + fontLink
+                            + "'/></enc:CipherData></enc:EncryptedData></encryption>" });
         }
         return storedEpub(members);
     };
@@ -1312,6 +1316,7 @@ static void checkObfuscatedFonts()
         QByteArray algorithm, identifier, extraIdentifiers, key;
         int prefixBytes;
         QByteArray mediaType = "font/ttf";
+        QByteArray name = "font.ttf", link = "font.ttf";
     };
 
     const auto idpfKey = QCryptographicHash::hash("test-identifier", QCryptographicHash::Sha1);
@@ -1360,6 +1365,14 @@ static void checkObfuscatedFonts()
          { FontCase{ idpfAlgorithm, "test-identifier", {}, idpfKey, 1040 },
            FontCase{ idpfAlgorithm, "test-identifier", {}, idpfKey, 1040, "font/sfnt" },
            FontCase{ idpfAlgorithm, "test-identifier", {}, idpfKey, 1040, "vendor/unknown" },
+           FontCase{ idpfAlgorithm,
+                     "test-identifier",
+                     {},
+                     idpfKey,
+                     1040,
+                     "font/ttf",
+                     "my f\xc3\xb6nt.ttf",
+                     "my%20f%C3%B6nt.ttf" },
            FontCase{ idpfAlgorithm, " test-\tiden\n tifier\r ", {}, idpfKey, 1040 },
            FontCase{ adobeAlgorithm,
                      "urn:uuid:01234567-89ab-cdef-0123-456789abcdef",
@@ -1380,8 +1393,9 @@ static void checkObfuscatedFonts()
         for (int i = 0; i < qMin(fixture.prefixBytes, int(obfuscated.size())); ++i) {
             obfuscated[i] = char(uchar(obfuscated[i]) ^ uchar(fixture.key[i % fixture.key.size()]));
         }
-        const auto bytes = book(obfuscated, fixture.algorithm, fixture.identifier,
-                                fixture.extraIdentifiers, fixture.mediaType);
+        const auto bytes =
+                book(obfuscated, fixture.algorithm, fixture.identifier, fixture.extraIdentifiers,
+                     fixture.mediaType, fixture.name, fixture.link);
         QTemporaryDir cache;
         require(cache.isValid(), "create obfuscated font cache");
         const auto fingerprint =
@@ -1403,6 +1417,30 @@ static void checkObfuscatedFonts()
             require(decoded.saveDocumentCache(), "save obfuscated font cache");
         }
     }
+}
+
+// Some tools leave out the mimetype file. The package still says what the book is.
+static void checkMissingMimetype()
+{
+    const auto open = [](const QByteArray &mimetype) {
+        QList<QPair<QByteArray, QByteArray>> members = {
+            { "META-INF/container.xml",
+              "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
+            { "book.opf",
+              "<package xmlns='http://www.idpf.org/2007/opf' version='3.0' unique-identifier='i'><metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:identifier id='i'>i</dc:identifier></metadata><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
+            { "c.xhtml",
+              "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Text.</p></body></html>" }
+        };
+        if (!mimetype.isEmpty())
+            members.prepend({ "mimetype", mimetype });
+        QString error;
+        kobalt::EngineDocument reader(kobalt::test::readerFonts());
+        return reader.open(storedEpub(members), QSize(800, 1000), {}, &error)
+                && !reader.image(0).isNull();
+    };
+    require(open("application/epub+zip"), "open a complete EPUB");
+    require(open({}), "open an EPUB without a mimetype file");
+    require(!open("application/zip"), "refuse a publication of another type");
 }
 
 static void checkDeferredPublisherStyles()
@@ -1790,6 +1828,7 @@ int main(int argc, char **argv)
     checkPageFormat();
     checkDeferredPublisherStyles();
     checkObfuscatedFonts();
+    checkMissingMimetype();
     const auto positions = kobalt::nickel::positionCodec();
     const QVector<kobalt::ReadingFont> axisFixture{ { "Variable fixture",
                                                       {},

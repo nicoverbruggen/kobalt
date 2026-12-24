@@ -958,17 +958,20 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
             return fail(OpeningFailureKind::Io, strings::key("error.cannot_read_the_publication"));
     } else {
         // Supplying a container skips format detection in the engine. Keep the
-        // EPUB media-type check at this boundary for every resource provider.
+        // EPUB media-type check at this boundary for every resource provider. Some
+        // tools leave out the file, so only another type is refused.
         const QByteArray expectedType("application/epub+zip");
         auto mime = source->container->OpenStream(U"mimetype", LVOM_READ);
         QByteArray mediaType(expectedType.size(), '\0');
         lvsize_t read = 0;
-        if (mime.isNull() || mime->GetSize() != lvsize_t(mediaType.size())
-            || mime->Read(mediaType.data(), mediaType.size(), &read) != LVERR_OK
-            || read != lvsize_t(mediaType.size()) || mediaType != expectedType) {
-            if (source->resources && !source->resources->error().isEmpty())
-                return fail(OpeningFailureKind::Io, "opening.resource-read",
-                            source->resources->error());
+        const bool otherType = !mime.isNull()
+                && (mime->GetSize() != lvsize_t(mediaType.size())
+                    || mime->Read(mediaType.data(), mediaType.size(), &read) != LVERR_OK
+                    || read != lvsize_t(mediaType.size()) || mediaType != expectedType);
+        if (source->resources && !source->resources->error().isEmpty())
+            return fail(OpeningFailureKind::Io, "opening.resource-read",
+                        source->resources->error());
+        if (otherType) {
             return fail(OpeningFailureKind::Unsupported,
                         strings::key("error.the_publication_is_not_an_epub"));
         }

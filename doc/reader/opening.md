@@ -9,6 +9,12 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - Kobalt checks obfuscated fonts with FreeType from smallest to largest, up to 64 MiB in total. It skips optional fonts declared as fonts in the EPUB manifest that exceed either limit. The book’s CSS still determines font preference.
   - Adobe font obfuscation requires a UUID in the book's metadata. These font embedding methods are not DRM. Other resource encryption and unsupported font obfuscation still use Nickel. Book previews, PDFs and protected books use Nickel's reader.
 
+- Kobalt opens some EPUBs that do not follow the specification.
+  - The `mimetype` file can be missing. A `mimetype` file with another type is refused.
+  - Bytes after the ZIP archive are ignored, up to about 64 KiB.
+  - A file whose name is not UTF-8 is left out, so an image with such a name does not show.
+  - A font that `encryption.xml` lists but the archive does not have is replaced by the book's font fallback.
+
 - When a spine item declares an unsupported format, Blaze follows its manifest fallback to an XHTML, SVG or DTBook chapter. WebP illustrations use the same deferred loading and image size limits as other raster images. Animated WebP shows its first composited frame. Embedded WOFF2 fonts are decoded by FreeType. Reconstructed fonts are limited to 16 MiB.
 
 - When Kobalt is the default reader, the long-press menu in My Books offers Read with Nickel for EPUBs, including protected books and books remembered as needing the native reader.

@@ -2,6 +2,7 @@
 #include "epub_fixture.h"
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/engine_document.h"
+#include "render/page_content.h"
 #include "support/qt_compat.h"
 #include <QBuffer>
 #include <QDir>
@@ -147,6 +148,25 @@ int main(int argc, char **argv)
                                                { "margin_pixels", 0 },
                                                { "top_margin_pixels", 0 },
                                                { "bottom_margin_pixels", 0 } });
+    // At 129 visible images the regions collapse to one full-page rectangle.
+    for (const int count : { 1, 129 }) {
+        auto data = base;
+        const auto icon = QByteArray("<img src='art.png' style='width:4px;height:4px'/>");
+        data["c.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>"
+                + icon.repeated(count) + "</p></body></html>";
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        QString error;
+        require(model.openResources(kobalt::test::memoryResources(data),
+                                    kobalt::test::resourceSizes(data), { 800, 1000 }, settings,
+                                    &error),
+                qPrintable(error));
+        const auto image = model.image(0);
+        const auto content = kobalt::pageContent(image);
+        require(content.placeholders.isEmpty() && content.images.rectangles.size() == 1
+                        && (count == 1 || content.images.rectangles.first() == image.rect()),
+                "The icon fixture did not reach the image region limit");
+        require(content.imageOnly == (count == 1), "Incorrect single illustration flag");
+    }
     const auto captureDirectory = qEnvironmentVariable("KOBALT_TEST_IMAGE_PROPORTIONS_CAPTURE_DIR");
     if (!captureDirectory.isEmpty())
         require(QDir().mkpath(captureDirectory),

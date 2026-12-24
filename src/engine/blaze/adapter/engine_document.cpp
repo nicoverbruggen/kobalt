@@ -2652,7 +2652,8 @@ QImage EngineDocument::image(int pageNumber)
     PageContent content;
     content.images = { true, buffer.imageRegions };
     content.placeholders = buffer.placeholders;
-    content.imageOnly = buffer.imageRegions.size() == 1 && !buffer.hasText;
+    // At the region limit one full-page rectangle represents many images.
+    content.imageOnly = buffer.visibleImages == 1 && !buffer.hasText;
     if (!buffer.hasTable && !buffer.hasText) {
         // A border or rule can draw visible content without glyphs or images.
         const auto paper = *reinterpret_cast<const quint32 *>(result.constScanLine(0));

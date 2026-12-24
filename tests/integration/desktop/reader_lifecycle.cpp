@@ -64,6 +64,72 @@ void DesktopTests::readerReusesEmbeddedControls()
     QVERIFY(!page && !settings && !reader);
 }
 
+void DesktopTests::reloadGivesWay_data()
+{
+    QTest::addColumn<bool>("replaced");
+    QTest::newRow("recent-book-after-cancelled-reload") << false;
+    QTest::newRow("another-book-during-reload") << true;
+}
+
+// A reload that was cancelled, or that another book replaces, must not open the old book again.
+void DesktopTests::reloadGivesWay()
+{
+    QFETCH(bool, replaced);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const storage::Paths paths{ directory.path() };
+    const auto first = directory.filePath("first.epub");
+    const auto other = directory.filePath("other.epub");
+    QVERIFY(writeBook(directory.path(), "first.epub", test::songbook(12)));
+    QVERIFY(writeBook(directory.path(), "other.epub", test::songbook(18)));
+    library::Store store(paths.directory, std::make_shared<library::LocalSource>());
+    QVERIFY(store.addBook(first) && store.addBook(other));
+    store.setOpened(other);
+    store.setOpened(first);
+    ReaderLifecycleController controller(
+            paths, fixtureFonts(), fixturePlaceholder(),
+            [] {
+                auto services = desktop::readerHostServices();
+                services.lifecycle.suspended = [] { return false; };
+                return services;
+            },
+            [](Qt::ScreenOrientation) {});
+    const auto drain = qScopeGuard([&] {
+        controller.closeForShutdown();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("Reload controller did not drain", __FILE__, __LINE__);
+    });
+    connect(&controller, &ReaderLifecycleController::opened, &controller,
+            [&] { controller.window()->show(); });
+    QSignalSpy opened(&controller, &ReaderLifecycleController::opened);
+    QSignalSpy closed(&controller, &ReaderLifecycleController::closed);
+    controller.open(first, { 600, 800 }, first);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(controller.window()->canReload());
+    controller.enableRecentBooks(store);
+    QVERIFY(controller.reload({ 700, 800 }));
+    if (replaced) {
+        // Android closes the window like this when Open With names another book.
+        controller.cancelReload();
+        controller.window()->close();
+    } else {
+        controller.window()->sleepReader();
+        QVERIFY(!controller.window()->reloadRequested());
+        controller.window()->prepareWake();
+        controller.window()->wakeReader();
+        QTRY_VERIFY(controller.window()->canReload());
+        QVector<ReaderWindow::RecentBook> choices;
+        controller.window()->recentBooks(5, [&](const auto &books) { choices = books; });
+        QTRY_COMPARE(choices.size(), 1);
+        QVERIFY(controller.window()->openRecentBook(other));
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(closed.count() || opened.count() > 1, 10000);
+    QCOMPARE(opened.count(), 1);
+    QCOMPARE(closed.count(), 1);
+    if (!replaced)
+        QCOMPARE(controller.takeRecentBook(store), other);
+}
+
 // Cancelling and replacing an opening keeps only the latest request's passage.
 void DesktopTests::readerOpeningPassageFollowsRequest()
 {

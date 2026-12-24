@@ -690,6 +690,8 @@ void ReaderLifecycleController::enableRecentBooks(
                     guard->window_->recentBookUnavailable();
                 return;
             }
+            // A reload that was stopped earlier must not win from this choice.
+            guard->cancelReload();
             // The interactive exit can still be cancelled at a save prompt.
             guard->recentTarget = target;
             guard->recentStore = shelf;
@@ -720,6 +722,11 @@ bool ReaderLifecycleController::reload(QSize pixels)
     // The window has reported the interruption already.
     pending = {};
     return false;
+}
+
+void ReaderLifecycleController::cancelReload()
+{
+    pending = {};
 }
 
 void ReaderLifecycleController::close()

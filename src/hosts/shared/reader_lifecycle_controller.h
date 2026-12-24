@@ -76,6 +76,8 @@ public:
     // opens at the same place without reading the book again. Returns false,
     // and does nothing, while the window cannot close at once.
     bool reload(QSize pixels);
+    // Forgets the book that a reload would open again. Another book replaces it.
+    void cancelReload();
     // Install on an opened Library reader. Once closed, let the host open
     // the chosen book through the same route as a tap in the Library.
     void enableRecentBooks(library::Store &store,

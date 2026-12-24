@@ -529,6 +529,8 @@ private:
         if (controller.reading() && !start->openingCanvas() && selection.key.isEmpty()) {
             android::setPageButtonsAvailable(false);
             replacementPath = path;
+            // A text size change can be closing the reader already.
+            controller.cancelReload();
             controller.window()->close();
             return;
         }

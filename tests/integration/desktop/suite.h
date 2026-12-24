@@ -368,6 +368,8 @@ private slots:
     void libraryOpeningDelay();
     void openingProgressStages_data();
     void openingProgressStages();
+    void reloadGivesWay_data();
+    void reloadGivesWay();
     void readerOpeningPassageFollowsRequest();
     void readerReusesEmbeddedControls();
     void readerCloseDuringSaveFailure_data();

@@ -824,6 +824,23 @@ int main(int argc, char **argv)
         require(!storage::prepareProfile(stuck, &result) && result.storageFailed && !result.settings
                         && bytes(stuck.preferences()) == "{",
                 "A failed backup was not reported, or moved the original");
+        // A folder that cannot be synced still holds the backup, so its name is reported.
+        QTemporaryDir unsynced;
+        const storage::Paths moved{ unsynced.path() };
+        const auto folder = unsynced.path() + "/backups";
+        write(moved.preferences(), "{");
+        require(QDir().mkpath(folder)
+                        && QFile::setPermissions(folder,
+                                                 QFileDevice::WriteOwner | QFileDevice::ExeOwner),
+                "Make the backup folder unreadable");
+        result = {};
+        const bool prepared = storage::prepareProfile(moved, &result);
+        QFile::setPermissions(
+                folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        storage::closeProfile();
+        require(prepared && result.settings && result.backups.size() == 1
+                        && bytes(unsynced.path() + '/' + result.backups.first()) == "{",
+                "Damaged settings were moved without naming the backup");
         // A file that cannot be read stops preparation without changes.
         QTemporaryDir unreadable;
         const storage::Paths locked{ unreadable.path() };

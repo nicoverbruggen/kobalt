@@ -770,8 +770,10 @@ QString moveToBackups(const QString &directory, const QString &name, bool corrup
         }
         moved.append(suffix);
     }
+    // The files have moved. Report the backup even if a power loss could still undo that.
     if (!syncDirectory(profile.filePath("backups")) || !syncDirectory(directory))
-        return {};
+        diagnostic("profile-backup-sync-failed", { { "backup", backup } },
+                   DiagnosticSeverity::Warning);
     return backup;
 }
 

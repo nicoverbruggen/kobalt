@@ -125,6 +125,50 @@ void checkBookSpellings(const QString &directory)
     check("curly", QString("don") + QChar(0x2019) + "t", { QString("don") + QChar(0x2019) + "t" });
 }
 
+// Dictionaries can list one word several times, for example once per part of speech.
+void checkRepeatedHeadwords(const QString &directory)
+{
+    require(QDir().mkpath(directory), "make repeated headword folder");
+    const auto prefix = directory + "/repeated";
+    const QByteArray animal("<p>animal</p>"), command("<p>command</p>"), other("<p>other</p>");
+    QByteArray index, synonyms;
+    const auto add = [&](const char *word, int offset, int size) {
+        index += word;
+        index += '\0';
+        be32(index, offset);
+        be32(index, size);
+    };
+    add("cat", 0, animal.size());
+    add("cat", animal.size(), command.size());
+    add("cats", animal.size() + command.size(), other.size());
+    for (const int entry : { 0, 1 }) {
+        synonyms += "kitty";
+        synonyms += '\0';
+        be32(synonyms, entry);
+    }
+    save(prefix + ".idx", index);
+    save(prefix + ".syn", synonyms);
+    save(prefix + ".dict", animal + command + other);
+    save(prefix + ".ifo",
+         "StarDict's dict ifo file\nversion=2.4.2\nwordcount=3\nsynwordcount=2\nidxfilesize="
+                 + QByteArray::number(index.size()) + "\nsametypesequence=h\n");
+    QString error;
+    require(StarDict::prepare(directory, "repeated", &error), qPrintable(error));
+    StarDict dictionary;
+    require(dictionary.open(directory, "repeated", &error), qPrintable(error));
+    const auto both = QString::fromUtf8(animal + "<hr/>" + command);
+    require(dictionary.lookup("cat").html == both && dictionary.lookup("Cat").html == both,
+            "Only one of the entries for a repeated headword was shown");
+    require(dictionary.lookup("kitty").html == both,
+            "Only one of the entries for an inflection was shown");
+    require(dictionary.lookup("cats").html.toUtf8() == other,
+            "A longer headword joined the entries before it");
+    require(QFile::resize(prefix + ".dict", animal.size()), "truncate repeated definitions");
+    require(dictionary.lookup("cat").html.toUtf8() == animal,
+            "A damaged later entry hid the first entry");
+    require(!dictionary.lookup("cats").error.isEmpty(), "A damaged definition gave no error");
+}
+
 void checkDictzip(const QString &directory, const QByteArray &body)
 {
     require(QDir().mkpath(directory), "make dictzip fixture directory");
@@ -620,6 +664,7 @@ int main(int argc, char **argv)
     checkDictzip(temp.path() + "/dictzip-validation", first + second);
     checkStarDict3(temp.path() + "/stardict3");
     checkBookSpellings(temp.path() + "/spellings");
+    checkRepeatedHeadwords(temp.path() + "/repeated");
     {
         const auto folder = temp.path() + "/phrase";
         const QByteArray definition("<p>A frozen dessert.</p>");

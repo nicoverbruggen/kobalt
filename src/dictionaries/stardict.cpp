@@ -105,6 +105,8 @@ QString bodyPath(const QString &prefix)
     return QFile::exists(compressed) ? compressed : prefix + ".dict";
 }
 
+constexpr int maxDefinitionBytes = 4 * 1024 * 1024;
+
 struct Body
 {
     QFile file;
@@ -184,7 +186,7 @@ struct Body
 
     QByteArray read(quint32 offset, quint32 size)
     {
-        if (!size || size > 4 * 1024 * 1024 || quint64(offset) + size > length)
+        if (!size || size > quint32(maxDefinitionBytes) || quint64(offset) + size > length)
             return {};
         if (chunks.isEmpty()) {
             if (!file.seek(offset))
@@ -321,6 +323,36 @@ qint64 find(Mapped &offsets, QFile &indexFile, const QByteArray &word)
     }
     return -1;
 }
+
+// The line of entry `number`: its word, a null byte and its numbers.
+QByteArray readEntry(Mapped &offsets, QFile &indexFile, qint64 number)
+{
+    if (number < 0 || number >= offsets.file.size() / 4
+        || !indexFile.seek(be32(reinterpret_cast<char *>(offsets.bytes) + number * 4)))
+        return {};
+    return indexFile.read(264);
+}
+
+// Every entry with the spelling that find() chooses. The index is sorted, so
+// they follow each other.
+QVector<qint64> findAll(Mapped &offsets, QFile &indexFile, const QByteArray &word)
+{
+    constexpr int maxEntries = 32;
+    QVector<qint64> entries;
+    const auto first = find(offsets, indexFile, word);
+    if (first < 0)
+        return entries;
+    const auto spelling = [&](qint64 number) {
+        const auto line = readEntry(offsets, indexFile, number);
+        return line.left(qMax(0, line.indexOf('\0')));
+    };
+    const auto chosen = spelling(first);
+    do {
+        entries.append(first + entries.size());
+    } while (entries.size() < maxEntries && !chosen.isEmpty()
+             && spelling(first + entries.size()) == chosen);
+    return entries;
+}
 } // namespace
 
 struct StarDict::Data
@@ -432,55 +464,62 @@ DictionaryResult StarDict::lookup(const QString &word)
     result.dictionary = data->name;
     result.dictionaryId = dictionaryIds::downloaded + data->id;
     result.source = data->source;
-    const auto resolve = [&](const QByteArray &query) -> qint64 {
-        const auto headword = find(*data->words, data->idx, query);
-        if (headword >= 0 || !data->synonyms)
-            return headword;
-        const auto synonym = find(*data->synonyms, data->syn, query);
-        if (synonym < 0
-            || !data->syn.seek(be32(reinterpret_cast<char *>(data->synonyms->bytes) + synonym * 4)))
-            return -1;
-        const auto entry = data->syn.read(260);
-        const int zero = entry.indexOf('\0');
-        if (zero <= 0 || zero + 5 > entry.size())
-            return -1;
-        return be32(entry.constData() + zero + 1);
+    // The entries for a word, or for the headwords an inflection points to.
+    const auto resolve = [&](const QByteArray &query) {
+        auto entries = findAll(*data->words, data->idx, query);
+        if (!entries.isEmpty() || !data->synonyms)
+            return entries;
+        for (const auto synonym : findAll(*data->synonyms, data->syn, query)) {
+            const auto line = readEntry(*data->synonyms, data->syn, synonym);
+            const int zero = line.indexOf('\0');
+            if (zero <= 0 || zero + 5 > line.size())
+                break;
+            const qint64 entry = be32(line.constData() + zero + 1);
+            if (!entries.contains(entry))
+                entries.append(entry);
+        }
+        return entries;
     };
     const auto query = word.toUtf8();
-    auto number = resolve(query);
-    if (number < 0) {
+    auto entries = resolve(query);
+    if (entries.isEmpty()) {
         // StarDict sorts with ASCII folding. Retry the query without changing the index order.
         const auto lower = word.toLower().toUtf8();
         if (lower != fold(query))
-            number = resolve(lower);
+            entries = resolve(lower);
     }
-    if (number < 0) {
+    if (entries.isEmpty()) {
         const auto plain = plainSpelling(word);
         if (plain != word) {
-            number = resolve(plain.toUtf8());
-            if (number < 0)
-                number = resolve(plain.toLower().toUtf8());
+            entries = resolve(plain.toUtf8());
+            if (entries.isEmpty())
+                entries = resolve(plain.toLower().toUtf8());
         }
     }
-    if (number < 0)
-        return result;
-    if (number >= data->words->file.size() / 4
-        || !data->idx.seek(be32(reinterpret_cast<char *>(data->words->bytes) + number * 4))) {
-        result.error = strings::get("dictionaries.dictionary_index_is_damaged");
-        return result;
+    QByteArray html;
+    for (const auto number : entries) {
+        const auto entry = readEntry(*data->words, data->idx, number);
+        const int zero = entry.indexOf('\0');
+        if (zero <= 0 || zero + 9 > entry.size()) {
+            result.error = strings::get("dictionaries.dictionary_index_is_damaged");
+            return result;
+        }
+        const auto body = data->body.read(be32(entry.constData() + zero + 1),
+                                          be32(entry.constData() + zero + 5));
+        if (html.isEmpty() && body.isEmpty()) {
+            result.error = strings::get("dictionaries.dictionary_definition_is_damaged");
+            return result;
+        }
+        if (!html.isEmpty()) {
+            // Keep the entries before a damaged one. Together they can take as
+            // much space as one definition.
+            if (body.isEmpty() || html.size() + body.size() > maxDefinitionBytes)
+                break;
+            html += "<hr/>";
+        }
+        html += body;
     }
-    const auto entry = data->idx.read(264);
-    const int zero = entry.indexOf('\0');
-    if (zero <= 0 || zero + 9 > entry.size()) {
-        result.error = strings::get("dictionaries.dictionary_index_is_damaged");
-        return result;
-    }
-    const auto html =
-            data->body.read(be32(entry.constData() + zero + 1), be32(entry.constData() + zero + 5));
-    if (html.isEmpty())
-        result.error = strings::get("dictionaries.dictionary_definition_is_damaged");
-    else
-        result.html = QString::fromUtf8(html);
+    result.html = QString::fromUtf8(html);
     return result;
 }
 

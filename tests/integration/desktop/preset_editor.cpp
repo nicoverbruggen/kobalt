@@ -3,6 +3,7 @@
 #include "ui/dialogs/modal_overlay.h"
 #include "suite.h"
 #include "platform/api/keyboard_state.h"
+#include "platform/api/reader_root.h"
 
 #include "fixture.h"
 
@@ -43,6 +44,29 @@ void DesktopTests::settingsTextPresetName()
         if (key->property("keyboard.character").toString().compare("b", Qt::CaseInsensitive) == 0)
             letter = key;
     QVERIFY(letter);
+    // Rotation places the keyboard again and keeps the card above it.
+    auto *dialog = fixture.widget("textPresetName");
+    const auto portrait = keyboard->geometry();
+    const auto size = dialog->size();
+    dialog->resize(size.height(), size.width());
+    QCoreApplication::processEvents();
+    QCOMPARE(keyboard->geometry().bottomRight(), dialog->rect().bottomRight());
+    QCOMPARE(keyboard->width(), dialog->width());
+    auto *saveName = fixture.widget("textPresetNameSave");
+    QVERIFY(saveName->mapTo(dialog, saveName->rect().bottomLeft()).y() < keyboard->y());
+    dialog->resize(size);
+    QCoreApplication::processEvents();
+    QCOMPARE(keyboard->geometry(), portrait);
+    // A system keyboard reports its size later, without a new size for the dialog.
+    auto *root = kobalt::platform::readerRoot(dialog);
+    const auto reported = kobalt::platform::keyboardBounds(root);
+    auto taller = reported;
+    taller.setTop(saveName->mapTo(root->window(), QPoint()).y());
+    kobalt::platform::setKeyboardBounds(root, taller);
+    QCoreApplication::processEvents();
+    QVERIFY(saveName->mapTo(root->window(), saveName->rect().bottomLeft()).y() < taller.y());
+    kobalt::platform::setKeyboardBounds(root, reported);
+    QCoreApplication::processEvents();
     QVERIFY(fixture.click(letter));
     QCOMPARE(input->text().toLower(), QString("b"));
     // Nickel deselects synchronously before it delivers the key event.

@@ -1,7 +1,6 @@
 #include "ui/controls/labels/interface_label.h"
 #include <QButtonGroup>
 #include "app/about/update_settings_modal.h"
-#include "platform/api/keyboard_state.h"
 #include "reading/header_footer.h"
 #include "settings/preferences.h"
 #include "app/reader/settings/sleep_editor.h"
@@ -1573,28 +1572,11 @@ void Reader::editSleepGreeting()
     dialog->raise();
     editor->setFocus();
     greetingKeyboard->show();
-    // Keep the card above the keyboard.
-    const auto bounds = platform::keyboardBounds(this);
-    if (!bounds.isEmpty()) {
-        const int bottom = dialog->mapFrom(window(), bounds.topLeft()).y();
-        if (card->height() > bottom && dialog->width() > dialog->height())
-            card->fitToWidth(dialog->width() - 2 * int(metrics::notice::sideClearance));
-        // Keep the input and actions above the keyboard on short landscapes.
-        // The placeholder still shows the default when the hint does not fit.
-        if (card->height() > bottom && dialog->descriptionLabel()) {
-            dialog->descriptionLabel()->hide();
-            inputLayout->setContentsMargins(metrics::notice::cardMargins.left(), 0,
-                                            metrics::notice::cardMargins.right(), 0);
-            card->fitToWidth(card->width());
-        }
-        const QRect area(0, 0, dialog->width(), qMax(1, bottom));
-        dialog->setCardArea(area);
-        // Hiding the hint invalidates nested layout constraints on the next turn.
-        qt::later(0, dialog, [dialog, area] {
-            dialog->card()->fitToWidth(dialog->card()->width());
-            dialog->setCardArea(area);
-        });
-    }
+    dialog->keepAboveKeyboard(inputLayout);
+    dialog->resized = [this] {
+        if (greetingKeyboard)
+            greetingKeyboard->place();
+    };
     for (auto *widget : dialog->findChildren<QWidget *>())
         textRefresh(widget);
 }

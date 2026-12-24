@@ -246,6 +246,8 @@ void TextPresetsController::detachPanels()
         for (auto *child : dialog->findChildren<QObject *>())
             QObject::disconnect(child, nullptr, this, nullptr);
     };
+    if (textPresetEditor)
+        textPresetEditor->resized = {};
     detach(textPresetEditor);
     detach(textPresetActions);
     detach(deleteDialog);
@@ -576,28 +578,11 @@ void TextPresetsController::editName(const QString &id)
     editor->setFocus();
     if (presetKeyboard)
         presetKeyboard->show();
-    // Keep the card above the keyboard.
-    const auto bounds = presetKeyboard ? platform::keyboardBounds(&surface) : QRect();
-    if (!bounds.isEmpty()) {
-        const int bottom = dialog->mapFrom(surface.window(), bounds.topLeft()).y();
-        // As for the Night greeting: a wider card on a short landscape.
-        if (card->height() > bottom && dialog->width() > dialog->height())
-            card->fitToWidth(dialog->width() - 2 * int(metrics::notice::sideClearance));
-        // On short landscapes, as for the Night greeting, the input row
-        // gives up its spacing so the name and actions stay above the keyboard.
-        if (card->height() > bottom) {
-            inputLayout->setContentsMargins(metrics::notice::cardMargins.left(), 0,
-                                            metrics::notice::cardMargins.right(), 0);
-            card->fitToWidth(card->width());
-        }
-        const QRect area(0, 0, dialog->width(), qMax(1, bottom));
-        dialog->setCardArea(area);
-        // Changed margins invalidate nested layout constraints on the next turn.
-        qt::later(0, dialog, [dialog, area] {
-            dialog->card()->fitToWidth(dialog->card()->width());
-            dialog->setCardArea(area);
-        });
-    }
+    dialog->keepAboveKeyboard(inputLayout);
+    dialog->resized = [this] {
+        if (presetKeyboard)
+            presetKeyboard->place();
+    };
     for (auto *widget : dialog->findChildren<QWidget *>())
         platform::textRefresh(widget);
 }

@@ -1,9 +1,12 @@
 #include "choice_modal.h"
 #include "ui/style/widget_theme.h"
 #include "platform/api/display_refresh.h"
+#include "platform/api/keyboard_state.h"
+#include "platform/api/reader_root.h"
 #include "ui/style/metrics.h"
 #include "ui/style/look.h"
 #include "ui/style/fonts.h"
+#include "support/qt_compat.h"
 #include "support/strings.h"
 #include <QGridLayout>
 #include <QLineEdit>
@@ -23,6 +26,60 @@ ChoiceModal::ChoiceModal(QWidget *parent, const ModalContent &content,
     primary = makeModalButton(card(), primaryAction, true);
     card()->adaptiveActions({ secondary, primary });
     setStandardModal(true);
+}
+
+void ChoiceModal::resizeEvent(QResizeEvent *event)
+{
+    ModalOverlay::resizeEvent(event);
+    if (resized)
+        resized();
+    fitInput();
+}
+
+bool ChoiceModal::eventFilter(QObject *object, QEvent *event)
+{
+    if (platform::RefreshHintChange::is(event, platform::RefreshHint::KeyboardBounds))
+        fitInput();
+    return ModalOverlay::eventFilter(object, event);
+}
+
+void ChoiceModal::keepAboveKeyboard(QBoxLayout *layout)
+{
+    input = layout;
+    fitInput();
+}
+
+void ChoiceModal::fitInput()
+{
+    const auto bounds = input ? platform::keyboardBounds(platform::readerRoot(this)) : QRect();
+    if (bounds.isEmpty())
+        return;
+    const int bottom = mapFrom(window(), bounds.topLeft()).y();
+    const auto &margins = metrics::notice::cardMargins;
+    const QRect area(0, 0, width(), qMax(1, bottom));
+    setCardArea(area);
+    // Undo what an earlier, shorter area needed.
+    input->setContentsMargins(margins.left(), margins.top(), margins.right(),
+                              metrics::notice::cardGap);
+    if (descriptionLabel())
+        descriptionLabel()->show();
+    fitCard();
+    if (card()->height() > bottom && width() > height())
+        card()->fitToWidth(width() - 2 * int(metrics::notice::sideClearance));
+    // Keep the input and actions above the keyboard on short landscapes.
+    // The placeholder still shows the default when the hint does not fit.
+    if (card()->height() > bottom) {
+        if (descriptionLabel())
+            descriptionLabel()->hide();
+        input->setContentsMargins(margins.left(), 0, margins.right(), 0);
+        card()->fitToWidth(card()->width());
+    }
+    setCardArea(area);
+    // Changed margins invalidate nested layout constraints on the next turn.
+    qt::later(0, this, [this, area] {
+        card()->fitToWidth(card()->width());
+        setCardArea(area);
+    });
 }
 
 QLineEdit *ChoiceModal::addPageKeypad(const QString &prefix, const QString &placeholder)

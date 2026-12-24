@@ -80,6 +80,11 @@ bool BookLifecycleController::checkpoint()
     mainthread::AllowBlocking allow("host checkpoint");
     if (exitPending() || closing()) {
         book->stopReading(true);
+        // An exit that still waits has saved nothing yet, and the app may not return.
+        if (attempt.phase == Phase::Pending && !closing()) {
+            QJsonObject state;
+            book->checkpoint(&state);
+        }
         return false;
     }
     // Hosts can checkpoint before our application-state callback. Freeze the

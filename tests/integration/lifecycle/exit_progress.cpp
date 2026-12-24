@@ -951,3 +951,54 @@ void ReaderLifecycleTests::nativeProgressWaitsForSleep()
         QCOMPARE(host.progress->current.location, expected);
     }
 }
+
+// Leaving the book and then the app saves the place, and the book closes when the app returns.
+void ReaderLifecycleTests::exitResumesWithTheApp()
+{
+    const auto paths = testPaths();
+    bool suspended = false;
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    host.configureServices = [&suspended](ReaderHostServices &services) {
+        services.lifecycle.suspended = [&suspended] { return suspended; };
+    };
+    CloseHost cleanup{ host };
+    const auto active = qScopeGuard([&suspended] { suspended = false; });
+    QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
+    host.open(textBook, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    const auto identity = host.book()->identity();
+    const auto stored = [&] {
+        return storage::readBookState(paths, identity).object.value("position").toString();
+    };
+    const auto position = [&] { return host.session()->state().value("position").toString(); };
+    // The first turn is saved at once. The next turns wait for a later save.
+    const int first = host.session()->page();
+    for (int page = first + 1; page <= first + 2; ++page) {
+        test::skipPageTurnWindow();
+        host.window()->pageButton(1);
+        QTRY_VERIFY(!host.session()->busy() && host.session()->page() == page);
+        QTRY_VERIFY(!host.window()->pendingStorageSave());
+    }
+    const auto read = position();
+    QVERIFY(!read.isEmpty() && stored() != read);
+
+    // The exit waits for a page that is still being prepared.
+    QVERIFY(host.session()->goToFraction(0.5));
+    QVERIFY(host.session()->busy());
+    QVERIFY(!host.window()->close());
+    suspended = true;
+    qApp->applicationStateChanged(Qt::ApplicationInactive);
+    host.window()->checkpoint();
+    QCOMPARE(stored(), read);
+    QTRY_VERIFY(!host.session()->busy());
+    QCOMPARE(closed.count(), 0);
+
+    suspended = false;
+    qApp->applicationStateChanged(Qt::ApplicationActive);
+    QTRY_COMPARE(closed.count(), 1);
+}

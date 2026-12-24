@@ -275,6 +275,7 @@ private slots:
     void closeWithoutWaitingForHost();
     void sleepCancelsPendingExit_data();
     void sleepCancelsPendingExit();
+    void exitResumesWithTheApp();
     void preSleepCloseAcknowledgedAfterWake();
     void retryFailedSaveAfterWake_data();
     void retryFailedSaveAfterWake();

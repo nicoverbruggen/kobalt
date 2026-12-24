@@ -489,6 +489,8 @@ void Reader::startDeviceObservers()
                 else if (state == Qt::ApplicationActive && services.hardware.menuRadios
                          && !lifecycleHidden && topControls->isVisible())
                     updateMenuStatus(true);
+                // An exit that became ready in the background waits for the app.
+                hostLifecycle->finishExit();
             });
 }
 

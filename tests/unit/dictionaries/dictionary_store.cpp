@@ -98,6 +98,33 @@ void checkStarDict3(const QString &directory)
             "Prefer the compressed body when both forms exist");
 }
 
+// Books and dictionaries can spell one word with different characters.
+void checkBookSpellings(const QString &directory)
+{
+    const QByteArray definition("<p>definition</p>");
+    const auto check = [&](const QString &id, const QString &headword,
+                           const QStringList &spellings) {
+        const auto folder = directory + '/' + id;
+        test::dictionary::singleEntry(folder, id, headword.toUtf8(), definition);
+        QString error;
+        require(StarDict::prepare(folder, id, &error), qPrintable(error));
+        StarDict dictionary;
+        require(dictionary.open(folder, id, &error), qPrintable(error));
+        for (const auto &spelling : spellings)
+            require(dictionary.lookup(spelling).html.toUtf8() == definition,
+                    qPrintable("No definition for " + spelling));
+    };
+    check("contraction", "don't",
+          { "don't", QString("don") + QChar(0x2019) + "t", QString("Don") + QChar(0x2019) + "t",
+            QString("don") + QChar(0x2018) + "t" });
+    check("accent", QString("caf") + QChar(0xe9),
+          { QString("cafe") + QChar(0x301), QString("Cafe") + QChar(0x301) });
+    check("ligature", "finding", { QString(QChar(0xfb01)) + "nding" });
+    check("joiner", "ordinary", { QString("ordi") + QChar(0x2060) + "nary" });
+    // The dictionary's own spelling still comes first.
+    check("curly", QString("don") + QChar(0x2019) + "t", { QString("don") + QChar(0x2019) + "t" });
+}
+
 void checkDictzip(const QString &directory, const QByteArray &body)
 {
     require(QDir().mkpath(directory), "make dictzip fixture directory");
@@ -592,6 +619,7 @@ int main(int argc, char **argv)
             second("<p>\xd9\x83\xd8\xaa\xd8\xa7\xd8\xa8</p>");
     checkDictzip(temp.path() + "/dictzip-validation", first + second);
     checkStarDict3(temp.path() + "/stardict3");
+    checkBookSpellings(temp.path() + "/spellings");
     {
         const auto folder = temp.path() + "/phrase";
         const QByteArray definition("<p>A frozen dessert.</p>");

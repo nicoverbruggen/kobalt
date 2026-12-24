@@ -277,6 +277,17 @@ bool index(const QString &path, int suffix, quint32 bodyLength, quint32 wordCoun
     return true;
 }
 
+// Books can use curly apostrophes, split accents, ligatures or invisible
+// characters in a word that a dictionary lists in its plain form.
+QString plainSpelling(const QString &word)
+{
+    auto plain = word.normalized(QString::NormalizationForm_KC);
+    plain.replace(QChar(0x2018), QLatin1Char('\'')).replace(QChar(0x2019), QLatin1Char('\''));
+    for (const ushort invisible : { 0x00ad, 0x200b, 0x2060, 0xfeff })
+        plain.remove(QChar(invisible));
+    return plain;
+}
+
 qint64 find(Mapped &offsets, QFile &indexFile, const QByteArray &word)
 {
     const auto wanted = fold(word);
@@ -442,6 +453,14 @@ DictionaryResult StarDict::lookup(const QString &word)
         const auto lower = word.toLower().toUtf8();
         if (lower != fold(query))
             number = resolve(lower);
+    }
+    if (number < 0) {
+        const auto plain = plainSpelling(word);
+        if (plain != word) {
+            number = resolve(plain.toUtf8());
+            if (number < 0)
+                number = resolve(plain.toLower().toUtf8());
+        }
     }
     if (number < 0)
         return result;

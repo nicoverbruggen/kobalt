@@ -334,8 +334,10 @@ void Window::sleepingChanged(bool sleeping)
         QEvent cancel(QEvent::UngrabMouse);
         QCoreApplication::sendEvent(windowHandle(), &cancel);
     }
+    // A book that is still opening goes to sleep when it is presented.
+    auto *reader = controller.reading() ? controller.window() : nullptr;
     if (sleeping) {
-        if (auto *reader = controller.window()) {
+        if (reader) {
             reader->sleepReader();
             reader->sleepViewReady();
             standby.start();
@@ -346,7 +348,7 @@ void Window::sleepingChanged(bool sleeping)
         if (windowHandle())
             ::kindle::wakeDisplay(*windowHandle());
         sleepView->hide();
-        if (auto *reader = controller.window()) {
+        if (reader) {
             reader->prepareWake();
             reader->wakeReader();
         }

@@ -38,6 +38,7 @@ private slots:
     void init();
     void cleanup();
     void finishedBookStartsAgain();
+    void sleepDuringOpening_data();
     void sleepDuringOpening();
 
 private:
@@ -127,9 +128,17 @@ void KindleWindowTests::finishedBookStartsAgain()
     QCOMPARE(state().value("page").toInt(), first);
 }
 
+void KindleWindowTests::sleepDuringOpening_data()
+{
+    QTest::addColumn<bool>("sync");
+    QTest::newRow("loading") << false;
+    QTest::newRow("sync") << true;
+}
+
 // A Kindle that falls asleep while a book opens shows the working book after it wakes.
 void KindleWindowTests::sleepDuringOpening()
 {
+    QFETCH(bool, sync);
     show();
     QSignalSpy opened(window.get(), &kindle::Window::bookOpened);
     // The first opening also waits until the device is ready.
@@ -138,13 +147,33 @@ void KindleWindowTests::sleepDuringOpening()
     QTRY_VERIFY(settled());
     window->closeBook();
     QTRY_VERIFY(window->idle());
+    if (sync)
+        QVERIFY(storage::writeJson(storage::Paths{ directory->filePath("profile") }.syncAccount(),
+                                   { { "schema", 1 },
+                                     { "server", "http://127.0.0.1:9" },
+                                     { "username", "reader" },
+                                     { "key", QString(32, 'a') },
+                                     { "device_id", "kindle" },
+                                     { "automatic", true } }));
     window->openBook(book);
     QVERIFY(!window->idle());
+    if (sync) {
+        // The new window starts its sync in the next pass, and the opening waits briefly for it.
+        while (!window->readerWindow())
+            QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
+        bool started = false;
+        QTimer::singleShot(0, window.get(), [&started] { started = true; });
+        while (!started)
+            QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
+    }
     QCOMPARE(opened.count(), 1);
     window->simulatePowerEvent("goingToScreenSaver");
-    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 5000);
-    QVERIFY(window->readerWindow()->asleep());
+    if (!sync) {
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 5000);
+        QVERIFY(window->readerWindow()->asleep());
+    }
     window->simulatePowerEvent("outOfScreenSaver");
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 5000);
     QTRY_VERIFY(settled());
 }
 

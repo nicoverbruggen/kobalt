@@ -273,7 +273,7 @@ void ReaderLifecycleTests::wifiPowerSaver()
     QTRY_VERIFY(!host.session()->busy());
     QCOMPARE(holding(), expected);
     if (setting.isNull())
-        QTest::qWait(1200); // Past the former one-second shutdown timer.
+        QVERIFY(!QTest::qWaitFor([&] { return requests != 0; }, 1200));
     QCOMPARE(requests, 0);
     QVERIFY(host.window()->readyForPresentation());
     if (setting.isNull()) {

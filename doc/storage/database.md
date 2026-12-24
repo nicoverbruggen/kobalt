@@ -192,7 +192,7 @@ The Stats caption reads recent days on the writer thread. It reads earlier days 
 
 Profile preparation checks saved data before anything uses it. On Kobo it runs when the first book opens. On Android and desktop it runs when the reader controller starts, and again before a book opens if the profile had a problem or the database showed damage since.
 
-- Invalid JSON, files over 16 KiB and unsupported schemas are unusable. Reader settings support schema 1. Settings without a schema are upgraded. KOSync accounts support schemas 1 and 2.
+- Invalid JSON, reader settings over 128 KiB, other files over 16 KiB and unsupported schemas are unusable. Reader settings support schema 1. Settings without a schema are upgraded. KOSync accounts support schemas 1 and 2.
 - `kobalt.sqlite` is unusable when it has Kobalt's application ID and an unsupported version, or is damaged, empty, foreign or in another encoding.
 - On a read failure Kobalt waits 200 ms, tries again, waits another 200 ms if needed and tries once more. A lock, USB export or failure to start the writer stops preparation without replacing the database.
 - Kobalt backs up an unusable database before it starts a fresh one. See [Damaged database](#damaged-database).

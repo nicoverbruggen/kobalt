@@ -2,6 +2,7 @@
 
 The reader saves global preferences in `reader-settings.json` by default. On packaged Kobo builds it uses `.adds/kobalt/userdata/settings.json`. Both use schema 1.
 
+- The file is at most 128 KiB. Builds up to 1.0 beta 12 treat a file over 16 KiB as damaged and move it to `backups/`. Kobalt writes compact JSON when the indented form is over 16 KiB, but a full list of 48 presets can still pass that size.
 - Settings without a `schema` are older settings. Kobalt upgrades them atomically.
 - Recognized retired keys are converted or removed. Invalid known values use their defaults. Unknown keys are kept.
 - A file with a newer schema blocks writes until profile preparation moves it aside. See [Unusable saved data](database.md#unusable-saved-data).
@@ -89,7 +90,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `normalize_blank_pages` | Boolean | `false` | Leaves out pages that would show only a margin or padding. Part of appearance and layout identity. |
 | `normalize_body_font_size` | Boolean | `true` | Scales the book so that its body text has the reading size. Part of appearance and layout identity. |
 | `book_normalization_preset` | `recommended`, `full`, `custom` | matching preset | Recommended turns on body text size and the two spacing rules. Full turns on every rule. A missing value selects the preset that matches the saved rules, or Custom. An explicit Custom stays Custom. |
-| `text_presets` | array, at most 8 | 4 bundled examples | See [Text presets](#text-presets). |
+| `text_presets` | array, at most 48 | 4 bundled examples | See [Text presets](#text-presets). |
 | `new_book_text` | `book`, `last` or a preset `id` | follows `inherit_text_layout` | Kobalt keeps writing `inherit_text_layout` for older builds. |
 | `text_presets_open` | Boolean | `false` | Whether the Text panel shows the preset cards. |
 
@@ -99,9 +100,10 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 - Sizes are in half points, so a preset looks the same at every screen density.
 - A preset never stores margins or Styling values.
 - The array order is the order in the Text panel. New custom presets go first. Loading puts custom presets before examples and keeps the order in each group. Use, rename and update do not change the order.
+- Builds up to 1.0 beta 12 keep only the first eight presets and drop the rest when they save settings.
 - A missing array means the built-in examples. An empty array means the user deleted all presets.
 - `id` is at most 64 characters and `name` at most 24. `font_face` is at most 512 characters, and empty means Publisher fonts. `half_points` is 12 to 96.
-- Reading settings writes the cleaned list back to disk when it changes. Cleanup drops entries that break these rules, duplicate IDs and entries after the eighth. Invalid optional values use their defaults. A preset keeps its font name even when that font is unavailable.
+- Reading settings writes the cleaned list back to disk when it changes. Cleanup drops entries that break these rules, duplicate IDs and entries after the 48th. Invalid optional values use their defaults. A preset keeps its font name even when that font is unavailable.
 - Books keep their own text values. Changing or deleting a preset never changes a book. The book-state field `text_preset` records the preset last applied; see [Book state](book-state.md).
 
 ## Headers, footers and progress

@@ -645,9 +645,11 @@ bool writeSettingsFile(const QString &path, const QJsonObject &object)
 {
     const QJsonDocument document(object);
     auto bytes = document.toJson();
+    // Older builds refuse settings over maxJsonBytes. The compact form keeps
+    // the file readable for them as long as possible.
     if (bytes.size() > maxJsonBytes)
         bytes = document.toJson(QJsonDocument::Compact);
-    return bytes.size() <= maxJsonBytes && writeFileAtomically(path, bytes, "json-write");
+    return bytes.size() <= maxSettingsBytes && writeFileAtomically(path, bytes, "json-write");
 }
 
 bool savePreferences(const QString &path, const QJsonObject &object)
@@ -663,12 +665,12 @@ bool savePreferences(const QString &path, const QJsonObject &object)
 
 JsonRead readPreferencesOnly(const QString &path)
 {
-    return normalizePreferences(readJsonFile(path));
+    return normalizePreferences(readJsonFile(path, maxSettingsBytes));
 }
 
 JsonRead readPreferences(const QString &path)
 {
-    const auto raw = readJsonFile(path);
+    const auto raw = readJsonFile(path, maxSettingsBytes);
     auto clean = normalizePreferences(raw);
     if (clean.status == ReadStatus::Ok && clean.object != raw.object) {
         // A different preference may have changed since this thread read the
@@ -688,7 +690,7 @@ bool writePreferences(const QString &path, const QJsonObject &object)
 {
     bool saved = false;
     runOnWriterThread([&] {
-        const auto old = normalizePreferences(readJsonFile(path));
+        const auto old = normalizePreferences(readJsonFile(path, maxSettingsBytes));
         if (old.status == ReadStatus::Ok || old.status == ReadStatus::Missing)
             saved = savePreferences(path, object);
     });
@@ -720,7 +722,7 @@ bool updatePreferences(const QString &path, const QJsonObject &before, const QJs
 {
     bool saved = false;
     runOnWriterThread([&] {
-        const auto raw = readJsonFile(path);
+        const auto raw = readJsonFile(path, maxSettingsBytes);
         const auto read = normalizePreferences(raw);
         if (read.status != ReadStatus::Ok && read.status != ReadStatus::Missing)
             return;
@@ -737,9 +739,9 @@ enum class Damage { None, Corrupt, Incompatible, Unreadable };
 
 // Settings without a schema are older settings that reading upgrades. Other
 // versioned files need their schema.
-Damage jsonDamage(const QString &path, bool schemaRequired, int newestSchema = 1)
+Damage jsonDamage(const QString &path, qint64 maxBytes, bool schemaRequired, int newestSchema = 1)
 {
-    const auto read = readJsonFile(path);
+    const auto read = readJsonFile(path, maxBytes);
     switch (read.status) {
     case ReadStatus::Ok:
         break;
@@ -887,7 +889,7 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
     if (profileDisabled(paths.directory) || present(profile::backupMarker(paths.directory)))
         return disable();
     const auto settings = QFileInfo(paths.preferences()).fileName();
-    switch (const auto damage = jsonDamage(paths.preferences(), false)) {
+    switch (const auto damage = jsonDamage(paths.preferences(), maxSettingsBytes, false)) {
     case Damage::None:
         break;
     case Damage::Unreadable:
@@ -898,7 +900,8 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
         recovery->settings = true;
     }
     const auto account = QFileInfo(paths.syncAccount()).fileName();
-    switch (const auto damage = jsonDamage(paths.syncAccount(), true, basicSyncAccountSchema)) {
+    switch (const auto damage =
+                    jsonDamage(paths.syncAccount(), maxJsonBytes, true, basicSyncAccountSchema)) {
     case Damage::None:
         break;
     case Damage::Unreadable:

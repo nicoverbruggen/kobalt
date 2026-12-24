@@ -56,7 +56,7 @@ New books start with the text style of the last book read.
   - It does not save margins or Styling. The built-in presets are Kobalt, Bookish, Modern, Classic and Editorial. Kobalt matches the book defaults. Editorial uses those settings with Amaron. Bookish uses NV Ancizar Serif at 11.5 pt, with 140% line spacing and two steps of extra thickness.
   - Modern is the text of Kobalt in NV Jost. Classic uses NV Garamond at 11.5 pt, with 145% line spacing and two steps of extra thickness. People can rename or delete them.
   - Settings > Defaults > Restore default presets asks first, then brings the examples back as they shipped, after the user's presets, when Settings closes.
-  - It keeps the user's own presets; when the list would pass the limit, only the examples that fit return. A profile that already has a saved list keeps it. Kobalt keeps up to eight presets. New presets go first.
+  - It keeps the user's own presets; when the list would pass the limit, only the examples that fit return. A profile that already has a saved list keeps it. Kobalt keeps up to 48 presets. New presets go first.
   - Using, updating or renaming a preset keeps its position. Custom presets appear before the bundled examples. Older saved lists keep their custom presets in their existing relative order.
 
 - The Text panel starts with a grey Text presets bar under its top rule.
@@ -78,7 +78,7 @@ New books start with the text style of the last book read.
 - The reader renders each sample in the background with the preset's font, size, line spacing and alignment. The grid scales the sample to the tile width, so the text can look larger or smaller than it does in the book. Portrait previews show a bold chapter heading above the paragraph. Landscape previews show only the paragraph.
   - A page renders each sample once and shows its samples together in one screen update.
   - Finished tiles stay in memory and in a disposable cache on storage, so they render once for a given screen size, theme, font set and sample settings, across books and restarts.
-- Opening a book draws no preset tiles. When you save a preset, the reader prepares missing previews for saved presets. An open grid prepares only its visible tiles.
+- Opening a book draws no preset tiles. When you save a preset, the reader prepares its preview. An open grid prepares only its visible tiles.
   - If all visible tiles are in memory, the grid shows them immediately. Otherwise it shows the grid first, then all the previews together in one screen update.
 - Tap a tile to apply it, or hold it for its actions: an edit cell in the menu header renames the preset, and the rows are Update from current text and Delete preset.
 - Save Current Text is always the first tile on the first page. It opens the name dialog, including when the text matches a saved preset. At the preset limit, it explains that a preset must be deleted first.

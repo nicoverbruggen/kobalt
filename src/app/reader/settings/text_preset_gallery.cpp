@@ -326,8 +326,9 @@ void TextPresetGallery::setHeading(const QString &text, const QString &instructi
 
 void TextPresetGallery::setPreviews(const QHash<QString, QImage> &images)
 {
-    for (auto it = images.cbegin(); it != images.cend(); ++it)
-        previews.insert(it.key(), it.value());
+    // Keep only the page on show. A full list has many pages, and the preview
+    // store returns an earlier page quickly.
+    previews = images;
     // Tests read how many previews the last handover brought.
     setProperty("previews_shown", int(images.size()));
     grid->update();

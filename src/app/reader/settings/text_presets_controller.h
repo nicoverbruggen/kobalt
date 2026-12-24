@@ -113,7 +113,8 @@ private:
     // Draws the sample on the engine worker, keeps it and calls `finished`
     // with it, or with a null image when it failed.
     void drawTile(const Preview &preview, std::function<void(const QImage &)> finished);
-    // Draws the missing tiles of the user's presets.
+    // Draws the missing tiles of the user's presets in the list. Memory holds
+    // only some tiles, so pass the presets that changed, not a full list.
     void drawTiles(const QVector<textpresets::Preset> &presets);
     storage::PreviewStore &tiles();
     std::unique_ptr<storage::PreviewStore> tileStore;

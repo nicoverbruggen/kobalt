@@ -2466,7 +2466,7 @@
 "text_presets.name" = "Preset name";
 "text_presets.name_taken" = "Another preset already has this name.";
 /* Arguments: %1 */
-"text_presets.limit" = "Kobalt keeps up to %1 presets. Delete one in Settings to save another.";
+"text_presets.limit" = "Kobalt stores up to %1 presets. Tap and hold on a preset in the list to open the menu to delete it. Afterwards, you can save a new one.";
 "text_presets.could_not_save" = "Could not save the text presets.";
 "text_presets.rename" = "Rename";
 "text_presets.update_from_current" = "Update from current text";

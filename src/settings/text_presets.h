@@ -14,7 +14,7 @@ inline constexpr auto rowKey = "text_presets_open";
 // Book state: the id of the preset last applied to this book.
 inline constexpr auto bookKey = "text_preset";
 
-inline constexpr int maximumCount = 8;
+inline constexpr int maximumCount = 48;
 inline constexpr int maximumName = 24;
 
 // A saved set of text choices. It holds only typography, never margins or

@@ -403,11 +403,16 @@ void TextPresetsController::applyPreset(const QString &id)
 void TextPresetsController::savePresets(QJsonObject next, const QVector<Preset> &presets,
                                         std::function<void()> saved)
 {
+    const auto previous = textpresets::load(preferences);
+    QVector<Preset> changed;
+    for (const auto &preset : presets)
+        if (!previous.contains(preset))
+            changed.append(preset);
     textpresets::store(next, presets);
     callbacks.applyPreferences(next);
     if (saved)
         saved();
-    drawTiles(presets);
+    drawTiles(changed);
     sync();
     if (general && general->isVisible()) {
         showSettings();

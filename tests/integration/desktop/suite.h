@@ -317,6 +317,7 @@ private slots:
     void settingsTextPresetLandscape();
     void settingsTextPresetTileCrop();
     void settingsTextPresetGallery();
+    void settingsTextPresetFullList();
     void advancedText_data();
     void advancedText();
     void fullWidthPanels_data();

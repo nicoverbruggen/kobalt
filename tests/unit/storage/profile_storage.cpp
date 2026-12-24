@@ -868,11 +868,11 @@ int main(int argc, char **argv)
             object["padding"] = QString::fromUtf8("é");
             const auto used = QJsonDocument(object).toJson(QJsonDocument::Compact).size();
             object["padding"] =
-                    object["padding"].toString() + QString(storage::maxJsonBytes - used, 'x');
+                    object["padding"].toString() + QString(storage::maxSettingsBytes - used, 'x');
             return QJsonDocument(object).toJson(QJsonDocument::Compact);
         };
         const auto exact = fill();
-        require(exact.size() == storage::maxJsonBytes && storage::writePreferences(path, object)
+        require(exact.size() == storage::maxSettingsBytes && storage::writePreferences(path, object)
                         && storage::readPreferencesOnly(path).object == object,
                 "A full compact settings file must survive reload");
         object["padding"] = object["padding"].toString() + 'x';

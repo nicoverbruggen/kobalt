@@ -2138,8 +2138,8 @@ void SettingsPanel::showDisabledFeatures()
     });
     const int width =
             qMin<int>(ui::px(1064), parentWidget()->width() - 2 * metrics::notice::sideClearance);
-    for (auto *option : options)
-        option->setFixedHeight(option->heightForWidth(width - 2 * metrics::control::border));
+    // The rows keep their own height for the width. A height fixed here is wrong
+    // once a short screen widens the card, and the first page count then uses it.
     card->fitToWidth(width);
     sheet->centerCard();
     presentSheet();

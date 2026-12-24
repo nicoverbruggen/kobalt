@@ -54,9 +54,41 @@ static void checkNarrowPresetCard()
             "A narrow header and footer preset card shortened its name");
 }
 
+// Hide unneeded features counts its pages the same before and after the first turn.
+static void checkFeaturePageCount(QApplication &app)
+{
+    using namespace kobalt;
+    const qreal scale = ui::textScale();
+    ui::setTextScale(1.25);
+    {
+        QWidget host;
+        ui::styleRoot(&host);
+        host.resize(1448, 1072);
+        host.show();
+        reader::SettingsPanel settings(&host, {});
+        settings.setGeometry(host.rect());
+        settings.show();
+        settings.findChild<QPushButton *>("settingsSystem")->click();
+        app.processEvents();
+        settings.findChild<QPushButton *>("settingsDisabledFeatures")->click();
+        app.processEvents();
+        const auto *counter =
+                settings.sheet->findChild<QLabel *>("settingsDisabledFeaturesPopupPage");
+        require(counter && counter->isVisible(), "Large text did not page the feature list");
+        const auto pages = [counter] { return counter->text().section(' ', -1); };
+        const auto opened = pages();
+        settings.sheet->findChild<QPushButton *>("settingsDisabledFeaturesPopupNext")->click();
+        app.processEvents();
+        require(pages() == opened, "The feature list changed its page count after a turn");
+        settings.dismissSheet();
+    }
+    ui::setTextScale(scale);
+}
+
 void checkSettingsPanel(QApplication &app, QWidget &reader)
 {
     checkNarrowPresetCard();
+    checkFeaturePageCount(app);
     {
         using namespace kobalt::reader;
         SettingsPanel settings(&reader, {});

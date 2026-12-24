@@ -1072,6 +1072,15 @@ void checkPrivateInterfaceText(const kobalt::AssetBundle &assets)
             "Chinese chapter row stayed on the native text path");
     require(row.titleLabel()->text() == chineseTitle && emptyRow != chineseRow,
             "Chinese chapter row did not paint its title");
+    // A long caption ends before a chevron, which is centered in the row.
+    ListRow linkRow(&readerHost);
+    linkRow.resize(600, 100);
+    linkRow.setTitle("Title");
+    linkRow.setCaption(QString("LICENSE ").repeated(20));
+    linkRow.setAccessory(ListRow::Chevron{});
+    require(linkRow.captionLabel()->geometry().right()
+                    < linkRow.width() - metrics::list::inset - metrics::chrome::cellIcon,
+            "A row's caption runs under its chevron");
     PrivateTextLabel label(&readerHost);
     label.setFont(font);
     label.resize(800, 80);

@@ -153,17 +153,18 @@ void PresetCard::paintEvent(QPaintEvent *)
     auto name = modified
             ? strings::get("header_footer.preset.modified").arg(headerfooter::presetLabel(value))
             : headerfooter::presetLabel(value);
-    const int room = qMax(0, width() - 2 * namePadding);
-    if (ui::interfaceTextWidth(name, label) > room)
-        name = ui::elideInterfaceText(name, label, room);
+    // A narrow card, as on a phone, gives the padding to the name first.
+    const int padding = qBound(qMin(int(ui::px(4)), namePadding),
+                               (width() - ui::interfaceTextWidth(name, label)) / 2, namePadding);
+    name = ui::elideInterfaceText(name, label, qMax(0, width() - 2 * padding));
     const int textWidth = ui::interfaceTextWidth(name, label);
-    const int nameWidth = textWidth + 2 * namePadding;
+    const int nameWidth = textWidth + 2 * padding;
     const QRect block((width() - nameWidth) / 2, page.bottom() + 1 + headerFooterMetrics::nameGap,
                       nameWidth, headerFooterMetrics::nameHeight);
     if (selected)
         painter.fillRect(block, ink);
     painter.setPen(selected ? paper : ink);
-    const QRect text(block.x() + namePadding, block.y(), textWidth, block.height());
+    const QRect text(block.x() + padding, block.y(), textWidth, block.height());
     ui::drawInterfaceText(painter, text, name, Qt::AlignLeft | Qt::AlignVCenter);
 }
 } // namespace kobalt::reader

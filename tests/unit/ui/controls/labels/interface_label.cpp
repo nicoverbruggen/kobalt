@@ -1,8 +1,11 @@
 #include "support/reading_density.h"
+#include "support/strings.h"
 #include "ui/controls/buttons/button.h"
 #include "ui/controls/buttons/back_button.h"
 #include "ui/controls/widget_traits.h"
 #include "ui/controls/labels/interface_label.h"
+#include "ui/controls/page_heading.h"
+#include "ui/style/private_text.h"
 #include "ui/controls/labels/whole_line_label.h"
 #include "ui/controls/labels/sample_label.h"
 #include "ui/controls/text.h"
@@ -33,8 +36,31 @@
 #include <cstdio>
 #include "check.h"
 
+// A page heading that does not fit ends in an ellipsis, not in half a word.
+static void checkShortenedPageHeading()
+{
+    const auto title = kobalt::strings::get("sleep.custom_title");
+    const auto draw = [](const QString &text, int width) {
+        kobalt::ui::PageHeading heading(text);
+        kobalt::ui::setTreeLook(&heading,
+                                kobalt::ui::looks::brand(kobalt::ui::metrics::chrome::titleText));
+        heading.resize(width, 80);
+        heading.ensurePolished();
+        QImage image(heading.size(), QImage::Format_RGB32);
+        image.fill(Qt::white);
+        heading.render(&image);
+        return std::pair{ image, heading.font() };
+    };
+    const auto [narrow, font] = draw(title, 200);
+    require(kobalt::ui::needsPrivateText(title, font), "The heading check needs the brand face");
+    const auto shortened = kobalt::ui::elideInterfaceText(title, font, 200);
+    require(shortened != title, "The heading check needs a title that does not fit");
+    require(narrow == draw(shortened, 200).first, "A long page heading was cut off mid-word");
+}
+
 void checkInterfaceLabel(QApplication &app)
 {
+    checkShortenedPageHeading();
     // Compare visible mixed-case ink across the bundled families, independent
     // of their claimed font metrics. Use the same sample sizing as the picker.
     QStringList readingFamilies;

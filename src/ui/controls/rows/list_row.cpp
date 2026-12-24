@@ -473,8 +473,11 @@ void ListRow::arrange()
             : accessory.kind() == Accessory::Kind::None ? 0
                                                         : int(metrics::chrome::cellIcon);
     const int start = contentsMargins().left() + metrics::list::inset + lead + indentation;
-    const int textWidth =
-            qMax(0, end - start - trail - (trail ? int(metrics::contents::pageGap) : 0));
+    const int accessorySpace = trail ? trail + int(metrics::contents::pageGap) : 0;
+    const int textWidth = qMax(0, end - start - accessorySpace);
+    // A trailing caption sits on the title's line only. A drawn accessory is
+    // centered in the row, so the lines below the title keep clear of it too.
+    const int lineWidth = trailingCaption ? qMax(0, end - start) : textWidth;
     // Note lines use the note's own line height, so a note does not open
     // gaps as tall as the excerpt's lines.
     const int noteBlock = ListRow::noteHeight(noteLines);
@@ -493,7 +496,7 @@ void ListRow::arrange()
             if (noteLines > 0) {
                 const int indent =
                         int(metrics::control::iconSize) / 2 + int(metrics::chrome::selectorGap);
-                note->setGeometry(start + indent, y + noteLead(), qMax(0, end - start - indent),
+                note->setGeometry(start + indent, y + noteLead(), qMax(0, lineWidth - indent),
                                   noteBlock - noteLead() - noteGap());
                 note->setText(noteText.simplified());
             }
@@ -503,7 +506,7 @@ void ListRow::arrange()
         if (item.second.isEmpty())
             continue;
         const int count = item.first == detail ? detailLines : 1;
-        item.first->setGeometry(start, y, qMax(0, end - start), count * lineHeight);
+        item.first->setGeometry(start, y, lineWidth, count * lineHeight);
         y += count * lineHeight;
         item.first->setText(count > 1 ? item.second
                                       : item.first->elidedText(item.second, item.first->width()));

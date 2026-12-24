@@ -21,6 +21,7 @@ AnnotationModeNotice::AnnotationModeNotice(QWidget *parent)
     state = new InterfaceLabel(this);
     state->setObjectName("annotationModeState");
     caption = new InterfaceLabel(strings::get("annotations.mode").toUpper(), this);
+    caption->setObjectName("annotationModeCaption");
     setTreeLook(state, looks::font(metrics::lightSwipe::percentText));
     setTreeLook(caption, looks::font(metrics::chrome::descriptionText).captionInk());
     setModeEnabled(false);
@@ -53,9 +54,11 @@ void AnnotationModeNotice::resizeEvent(QResizeEvent *event)
             / 2;
     const int w = qMax(0, width() - x - int(metrics::lightSwipe::inset));
     state->setGeometry(x, top, w, metrics::lightSwipe::percentText);
+    // In larger interface text, the caption needs part of the right margin.
     caption->setGeometry(x,
                          top + metrics::lightSwipe::percentText + metrics::lightSwipe::captionGap,
-                         w, metrics::lightSwipe::captionText);
+                         qMax(0, width() - x - int(metrics::spacing::section)),
+                         metrics::lightSwipe::captionText);
 }
 
 void AnnotationModeNotice::paintEvent(QPaintEvent *event)

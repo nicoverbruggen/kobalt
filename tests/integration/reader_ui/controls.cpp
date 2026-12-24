@@ -18,6 +18,7 @@
 #include <QDir>
 #include <QLabel>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QTest>
 
 using namespace kobalt;
@@ -52,6 +53,18 @@ void ReaderUiTests::annotationModeNotice()
     QVERIFY(enabled.copy(icon) != disabled.copy(icon));
     QCOMPARE(notice.size(), QSize(ui::metrics::lightSwipe::width, ui::metrics::lightSwipe::height));
     QVERIFY(notice.testAttribute(Qt::WA_TransparentForMouseEvents));
+    // The caption fits in the largest interface text.
+    {
+        const auto restore = qScopeGuard([] { ui::setInterfaceTextSize(100); });
+        ui::setInterfaceTextSize(ui::maximumInterfaceTextSize);
+        ui::AnnotationModeNotice large(&host);
+        large.centerIn(host.size());
+        large.show();
+        QCoreApplication::processEvents();
+        const auto *caption = large.findChild<QLabel *>("annotationModeCaption");
+        QVERIFY(caption);
+        QVERIFY(caption->width() >= caption->sizeHint().width());
+    }
     const auto captures = qEnvironmentVariable("KOBALT_CAPTURE_MODALS");
     if (!captures.isEmpty()) {
         QVERIFY(QDir().mkpath(captures));

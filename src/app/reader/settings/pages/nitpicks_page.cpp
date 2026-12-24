@@ -252,6 +252,9 @@ void NitpicksPage::build(QWidget *page, bool lightSupported, bool warmthSupporte
     openingCoverOption =
             settingsOption(page, "settingsHideOpeningCover", strings::get("settings.opening_cover"),
                            strings::get("settings.opening_cover_description"));
+    auto openingCoverStyle = openingCoverOption->presentation();
+    openingCoverStyle.wrapLabel = true;
+    openingCoverOption->setPresentation(openingCoverStyle);
     openingCoverOption->setLeadingIcon(ui::ControlIcon::Image);
     rows->addWidget(openingCoverOption);
     section(page, rows, "settingsNitpicksTypographyHeading",

@@ -9,6 +9,9 @@
 #include "ui/style/theme.h"
 #include "app/reader/settings/appearance_preview.h"
 #include "app/reader/settings/settings_panel.h"
+#include "app/reader/settings/controls/preset_card.h"
+#include "support/strings.h"
+#include "ui/style/private_text.h"
 #include "ui/style/qt_font.h"
 #include "support/percentage_text.h"
 #include "ui/style/fonts.h"
@@ -27,8 +30,33 @@
 #include <private/qeventpoint_p.h>
 #include "check.h"
 
+// The changed Custom layout keeps its whole name and star on a narrow phone card.
+static void checkNarrowPresetCard()
+{
+    using namespace kobalt;
+    const auto font = ui::interfaceFont(ui::metrics::text::secondary);
+    const int name =
+            ui::interfaceTextWidth(strings::get("header_footer.preset.modified")
+                                           .arg(strings::get("header_footer.preset.custom")),
+                                   font);
+    const auto draw = [name](int width) {
+        reader::PresetCard card(headerfooter::Preset::Custom, nullptr);
+        card.setModified(true);
+        // Short enough that the height, not the width, limits the page.
+        card.resize(width, card.sizeHint().height() - ui::px(80));
+        QImage image(card.size(), QImage::Format_RGB32);
+        card.render(&image);
+        const int height = ui::metrics::headerFooter::nameHeight;
+        return image.copy((width - name) / 2, image.height() - height, name, height);
+    };
+    const int narrow = name + 2 * ui::px(4);
+    require(draw(narrow) == draw(narrow + 2 * ui::px(40)),
+            "A narrow header and footer preset card shortened its name");
+}
+
 void checkSettingsPanel(QApplication &app, QWidget &reader)
 {
+    checkNarrowPresetCard();
     {
         using namespace kobalt::reader;
         SettingsPanel settings(&reader, {});
@@ -170,7 +198,7 @@ void checkSettingsPanel(QApplication &app, QWidget &reader)
                     auto *choice = settings.sheet->findChild<QAbstractButton *>(
                             QString("settingsDictionaryFontSize%1").arg(percent));
                     const auto name = kobalt::reader::ThemingPage::dictionaryFontSizeLabel(percent);
-                    const auto shown = phone ? shortNames[index] : name;
+                    const auto shown = phone || scale > 1 ? shortNames[index] : name;
                     require(choice && choice->text() == shown,
                             "Dictionary size label does not match the screen and interface text size");
                     require(choice->accessibleName() == name,

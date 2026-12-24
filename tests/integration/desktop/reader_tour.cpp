@@ -374,6 +374,10 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
                 QVERIFY(fixture.press("settingsColumnsSettings"));
                 QTRY_VERIFY(fixture.visible("settingsColumnsPopup"));
                 QVERIFY(fixture.press("settingsLandscapeColumns"));
+                const auto *spacing = fixture.widget("settingsColumnSpacingValue");
+                QVERIFY2(spacing->x() + spacing->sizeHint().width()
+                                 <= spacing->parentWidget()->width(),
+                         "The column spacing value is cut off");
                 capturePages(fixture, name + "-settings-columns", "settingsColumnsPopup");
                 QVERIFY(fixture.press("settingsColumnsCancel"));
             }

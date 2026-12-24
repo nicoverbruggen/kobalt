@@ -1354,7 +1354,10 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
 {
     if (sheet)
         return;
-    const bool compact = isPhoneScreen(parentWidget()->size(), ui::density());
+    // The largest sample leaves no room for "Extra large" on a phone, or once
+    // the interface text grows.
+    const bool compact =
+            isPhoneScreen(parentWidget()->size(), ui::density()) || ui::textScale() > 1;
     auto *choices = openChoiceSheet("settingsDictionaryFontSize",
                                     strings::get("settings.dictionary_font_size"), {}, {},
                                     { family, customFont, compact,
@@ -1634,6 +1637,8 @@ void SettingsPanel::showColumns(bool landscape, bool alignChapters, int spacing,
                               "settingsColumnSpacingLess", "settingsColumnSpacingMore", 100, 300,
                               50, {});
     gap->setMarkers({ 100, 150, 200, 250, 300 }, ui::SettingSlider::MarkerMode::Stops);
+    // With larger interface text, the prefix leaves no room for the default's value.
+    area->findChild<QLabel *>("settingsColumnSpacingSettingCurrentPrefix")->hide();
     const auto showValue = [gap](int value) {
         const auto label = columnSpacingLabel(value);
         gap->valueLabel()->setText(label);

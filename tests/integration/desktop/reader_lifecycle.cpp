@@ -236,8 +236,15 @@ void DesktopTests::damagedDatabaseStartsFresh()
     start.bindOpening(controller);
     auto *view = start.library();
     const auto button = [&](const char *name) { return view->findChild<QPushButton *>(name); };
-    // The Library says it at once, before a book is chosen.
-    QTRY_VERIFY(button("libraryChoiceConfirm") && button("libraryChoiceConfirm")->isVisible());
+    // The Library says it at once, before a book is chosen, and above the page of an empty Library.
+    const auto reachable = [&](const char *name) {
+        auto *target = button(name);
+        return target && target->isVisible()
+                && view->childAt(target->mapTo(view, target->rect().center())) == target;
+    };
+    QTRY_VERIFY(reachable("libraryChoiceConfirm"));
+    view->refresh(false, 0, true);
+    QVERIFY(reachable("libraryChoiceConfirm") && reachable("libraryChoiceCancel"));
     button("libraryChoiceCancel")->click();
     QTRY_VERIFY(!button("libraryChoiceConfirm"));
 

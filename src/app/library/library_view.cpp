@@ -535,8 +535,6 @@ void LibraryView::rebuild(bool keepPage)
     pager->setPage(pages->currentPage(), count, {}, true);
     arrange(count > 1);
     empty->setVisible(noLibrary);
-    if (noLibrary && !(about && about->isVisible()))
-        empty->raise();
     sort->setVisible(!noLibrary);
     for (auto *mode : modes)
         mode->setVisible(!noLibrary);

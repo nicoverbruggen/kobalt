@@ -23,6 +23,7 @@ Reading time pauses when Android puts the app to sleep or it becomes inactive. I
 - On Android, the Library stays inside the system safe area, below the status bar and above the navigation bar.
   - While a book is open, the system bars are hidden and a camera cutout at the top or bottom becomes the reader's safe area: the page paper fills the band, the text and the menu bars start inside it, and footer text keeps clear of the rounded screen corners that Android 12 and later report.
 - A cutout at the side stays outside the Library and reader as equal margins on both sides. Their content stays centred. The bands follow rotation and inset changes.
+- The Android keyboard does not change the layout of an open book. The page behind it keeps its text, and note and preset dialogs move above the keyboard.
 - On a bookmarked reading page, the ribbon continues through the top camera band to the screen edge. The text and controls keep their safe-area positions.
 
 ## Resource Folders

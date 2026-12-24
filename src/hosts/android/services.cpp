@@ -4,12 +4,15 @@
 #include "update_url.h"
 #include "updates.h"
 #include "dictionaries/stardict.h"
+#include "platform/api/keyboard_state.h"
+#include "platform/api/reader_root.h"
 #include <QStandardPaths>
 #include "runtime.h"
 #include "light.h"
 #include "ui/style/fonts.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QInputMethod>
 #include <QDesktopServices>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -22,7 +25,19 @@ namespace {
 class Keyboard final : public KeyboardController
 {
 public:
-    explicit Keyboard(QWidget *editor) : editor(editor) { }
+    explicit Keyboard(QWidget *editor) : editor(editor)
+    {
+        connection = QObject::connect(QGuiApplication::inputMethod(),
+                                      &QInputMethod::keyboardRectangleChanged, editor,
+                                      [this] { publishBounds(); });
+    }
+
+    ~Keyboard() override
+    {
+        QObject::disconnect(connection);
+        if (editor)
+            platform::clearWidgetKeyboard(platform::readerRoot(editor), editor);
+    }
 
     bool show() override
     {
@@ -38,7 +53,19 @@ public:
     void place() override { }
 
 private:
+    // Dialogs move their card above the keyboard that Android shows.
+    void publishBounds()
+    {
+        auto *window = platform::readerRoot(editor);
+        const QRect bounds = QGuiApplication::inputMethod()->keyboardRectangle().toAlignedRect();
+        if (bounds.isEmpty() || !editor->hasFocus())
+            platform::clearWidgetKeyboard(window, editor);
+        else
+            platform::publishWidgetKeyboard(window, editor, {}, bounds);
+    }
+
     QPointer<QWidget> editor;
+    QMetaObject::Connection connection;
 };
 
 class Presentation final : public WindowPresentation

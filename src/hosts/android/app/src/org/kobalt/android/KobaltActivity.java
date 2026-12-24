@@ -229,7 +229,11 @@ public class KobaltActivity extends QtActivity {
                     }
                 }
             }
-            if (picker.ready() && width > 0 && height > 0 && (width != surfaceWidth || height != surfaceHeight
+            // The keyboard brings back the navigation bar. Keep the bands of an open
+            // book, so that its pages are not laid out again behind the keyboard.
+            final boolean keyboardOverBook = Build.VERSION.SDK_INT >= 30 && reading && insets != null
+                && insets.isVisible(WindowInsets.Type.ime()) && width == surfaceWidth && height == surfaceHeight;
+            if (picker.ready() && !keyboardOverBook && width > 0 && height > 0 && (width != surfaceWidth || height != surfaceHeight
                     || left != surfaceLeft || top != surfaceTop || right != surfaceRight || bottom != surfaceBottom
                     || corner != surfaceCorner)) {
                 surfaceWidth = width; surfaceHeight = height;

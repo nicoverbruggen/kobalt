@@ -779,7 +779,8 @@ void closeProfile(bool keepClosed)
     };
     // USB can arrive before the first database operation. There is no handle
     // to close then, but a later first open must still see the export block.
-    if (drainWriterThread(blockIfRequested)) {
+    // A write that closes the profile cannot wait for itself. Nothing else runs on its thread.
+    if (onWriterThread() || drainWriterThread(blockIfRequested)) {
         runOnWriterThread([&] {
             Profile::instance().close();
             blockIfRequested();

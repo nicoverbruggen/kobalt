@@ -416,6 +416,23 @@ void damagedDatabase()
                 "The repaired database is damaged");
         storage::closeProfile();
     }
+    for (const bool repairable : { true, false }) {
+        // After a Kobo update, the thread that owns the database prepares the profile.
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        fill(paths);
+        breakPage(paths.database(), repairable ? "sqlite_autoindex_book_state_1" : "book_state");
+        storage::ProfileRecovery result;
+        bool prepared = !repairable;
+        storage::RecordWriter writer;
+        require(writer.tryPost([&] { return prepared = storage::prepareProfile(paths, &result); })
+                        && writer.flush(20000),
+                "The database's own thread waits for itself");
+        require(prepared == repairable && result.repaired == repairable
+                        && (result.problem == Problem::Damaged) != repairable,
+                "The database's own thread did not check a damaged database");
+        storage::closeProfile();
+    }
     {
         // Lost rows cannot come back, so the repair stops and changes nothing.
         QTemporaryDir root;

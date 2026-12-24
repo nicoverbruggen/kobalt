@@ -770,6 +770,10 @@ bool NativeLifecycle::interceptUsbWorkflow(QObject *manager)
         stockHandoff().begin(StockStorageHandoff::State::Preparing);
         return false;
     }
+    // Nickel can take a new connection while it still imports after the last one.
+    // Storage is still released, so its own workflow can run at once.
+    if (active->exported && active->remounting && !active->poweringOff)
+        return false;
     if (active->storageBlocked() || active->poweringOff || active->removalPending
         || active->pendingWorkflow) {
         return true;
@@ -851,6 +855,11 @@ bool NativeLifecycle::interceptUsb(QObject *manager)
 {
     if (!active || !active->prepareUsb || stockStorageBlocked()) {
         stockHandoff().begin(StockStorageHandoff::State::Exported);
+        return false;
+    }
+    if (active->exported && active->remounting && !active->poweringOff) {
+        // The end of the first import must not reopen the profile now.
+        active->remounting = false;
         return false;
     }
     if (active->exported || active->poweringOff)

@@ -942,6 +942,21 @@ int main(int argc, char **argv)
         remount();
     }
     require(handoffs == 2 && workflows == 1, "USB entry points did not complete");
+    // Nickel can take a new connection while it still imports after the last one.
+    // The profile is closed at that point, so the export can start again at once.
+    {
+        kobalt::NativeLifecycle::interceptUsb(usb);
+        drains.takeLast()();
+        emit usb->aboutToUnplug();
+        require(!kobalt::NativeLifecycle::interceptUsbWorkflow(usb),
+                "A new USB connection during the import was ignored");
+        require(!kobalt::NativeLifecycle::interceptUsb(usb),
+                "A new USB export during the import was ignored");
+        emit usb->doneProcessing();
+        require(!available() && lifecycle.storageBlocked(),
+                "The end of the first import reopened storage during the second export");
+        remount();
+    }
     // Cancel while the asynchronous reader drain is pending. Its late result
     // must not block storage again, including when a newer USB request exists.
     for (bool fullWorkflow : { false, true }) {

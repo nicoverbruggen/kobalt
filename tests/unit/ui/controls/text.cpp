@@ -40,14 +40,18 @@ QString referenceSearchExcerpt(QString before, const QString &match, QString aft
         else
             after.chop(after.back().isLowSurrogate() ? 2 : 1);
     }
+    const auto boundary = [](QChar ch) {
+        return ch.isSpace() || ch.script() == QChar::Script_Han
+                || ch.script() == QChar::Script_Hiragana || ch.script() == QChar::Script_Katakana;
+    };
     int start = 0;
-    while (start < before.size() && !before.at(start).isSpace())
+    while (start < before.size() && !boundary(before.at(start)))
         ++start;
     while (start < before.size() && before.at(start).isSpace())
         ++start;
     before = before.mid(start);
     int end = after.size();
-    while (end > 0 && !after.at(end - 1).isSpace())
+    while (end > 0 && !boundary(after.at(end - 1)))
         --end;
     while (end > 0 && after.at(end - 1).isSpace())
         --end;
@@ -117,6 +121,15 @@ void checkSearchExcerptFit(bool privateText)
         { "all the context is before the match ", "one side", {} },
         { "short ", QStringLiteral("unbroken-long-match").repeated(4), " end" },
     };
+    // Chinese and Japanese context stays, without the punctuation at its outer edges.
+    if (privateText) {
+        const auto excerpt = kobalt::ui::fitSearchExcerpt(
+                QStringLiteral("、下人が雨やみを"), QStringLiteral("待"),
+                QStringLiteral("っていた。広い門の"), font, QSize(1000, 105));
+        require(excerpt.contains(QStringLiteral("…下人が雨やみを<b>"))
+                        && excerpt.contains(QStringLiteral("っていた。広い門の…")),
+                "A Japanese search excerpt lost the text around the match");
+    }
     for (const auto &hit : hits) {
         for (const auto &bounds : { QSize(102, 34), QSize(175, 76), QSize(410, 105) }) {
             const auto expected =

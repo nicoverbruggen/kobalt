@@ -557,10 +557,16 @@ QString fitSearchExcerpt(const QString &before, const QString &match, const QStr
     QString left = before.trimmed().isEmpty() ? QString() : before;
     QString right = after.trimmed().isEmpty() ? QString() : after;
     const QString marked = "<b><u>" + match.toHtmlEscaped() + "</u></b>";
-    const auto isSpace = [](QChar ch) { return ch.isSpace(); };
+    // Chinese and Japanese have no spaces between words. A line can break at any
+    // of their characters, so an excerpt can start or end there too.
+    const auto isBoundary = [](QChar ch) {
+        const auto script = ch.script();
+        return ch.isSpace() || script == QChar::Script_Han || script == QChar::Script_Hiragana
+                || script == QChar::Script_Katakana;
+    };
     // Context without a word boundary always produces the marked match alone.
-    if (std::none_of(left.cbegin(), left.cend(), isSpace)
-        && std::none_of(right.cbegin(), right.cend(), isSpace))
+    if (std::none_of(left.cbegin(), left.cend(), isBoundary)
+        && std::none_of(right.cbegin(), right.cend(), isBoundary))
         return searchExcerptBlock(marked);
     const QChar ellipsis(0x2026);
     const auto html = [&] {
@@ -609,13 +615,13 @@ QString fitSearchExcerpt(const QString &before, const QString &match, const QStr
     // The engine can supply partial words even before we trim. Keep all
     // spacing and punctuation next to the match, and drop the outer words.
     int first = 0;
-    while (first < left.size() && !left.at(first).isSpace())
+    while (first < left.size() && !isBoundary(left.at(first)))
         ++first;
     while (first < left.size() && left.at(first).isSpace())
         ++first;
     left.remove(0, first);
     int end = right.size();
-    while (end > 0 && !right.at(end - 1).isSpace())
+    while (end > 0 && !isBoundary(right.at(end - 1)))
         --end;
     while (end > 0 && right.at(end - 1).isSpace())
         --end;

@@ -139,7 +139,7 @@ If one reader deletes a highlight while another moves it or edits its note, Koba
 
 The CrossPoint reader syncs highlighted passages without notes. You can edit notes in Kobalt and in the CrossPoint Sync web app. The server rejects a note edit if the passage changed since Kobalt last read it. Bookmark changes and highlight deletions have no such check on the server. If two devices change the same item during a sync, the last write can replace a newer edit.
 
-CrossPoint accepts up to 4,096 UTF-8 bytes per passage or note and 128 UTF-8 bytes per bookmark name. Some characters use several bytes. You can save longer items locally. Shorten them to include them in the next sync. Check Settings → Sync for skipped items or errors.
+CrossPoint accepts up to 4,096 UTF-8 bytes per passage or note and 128 UTF-8 bytes per bookmark name. Some characters use several bytes. You can save longer items locally. Shorten them to include them in the next sync. Check Settings → Sync for skipped items or errors. If items were skipped for different reasons, the message gives the count for each reason.
 
 ## Network connections and errors
 

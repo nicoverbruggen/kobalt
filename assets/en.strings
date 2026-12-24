@@ -234,6 +234,16 @@
 "crosspoint.diverged_one" = "Skipped 1 item because it moved or was deleted. Check this device and the server for unsynced edits.";
 /* Arguments: %1 is the number of skipped items. */
 "crosspoint.diverged" = "Skipped %1 items because they moved or were deleted. Check this device and the server for unsynced edits.";
+/* Items skipped for more than one reason. Arguments: %1 is the number of skipped items, %2 lists the count for each reason. */
+"crosspoint.mixed" = "Skipped %1 items: %2.";
+/* Follows crosspoint.mixed when Review changes has items. */
+"crosspoint.mixed_compare" = "Compare versions in Review changes.";
+/* Part of crosspoint.mixed. Arguments: %1 is a number of items. */
+"crosspoint.mixed_conflicts" = "%1 with conflicting edits";
+/* Part of crosspoint.mixed. Arguments: %1 is a number of items. */
+"crosspoint.mixed_diverged" = "%1 moved or deleted";
+/* Part of crosspoint.mixed. Arguments: %1 is a number of items. */
+"crosspoint.mixed_unsupported" = "%1 too long or not matching this book";
 "crosspoint.stale" = "This note changed on the server, so your edit wasn't overwritten. Tap Sync now to compare both versions.";
 "crosspoint.choose_note" = "Which note do you want to keep?";
 "crosspoint.choose_name" = "Which bookmark name do you want to keep?";
@@ -427,7 +437,6 @@
 "about.update_now" = "Update Now";
 "about.update_channel" = "Update channel";
 "about.ota_trial" = "OTA TRIAL";
-"about.automatic_updates_short" = "Automatic update checks";
 "about.channel_trial" = "Trial";
 "about.channel_stable" = "Stable";
 "about.channel_stable_detail" = "Releases that are considered stable.";
@@ -944,7 +953,6 @@
 "reader.fail_next_native_save" = "Fail next native save";
 "reader.font" = "Font";
 "reader.choose_typeface" = "Choose a typeface";
-"reader.edge_light_short" = "Adjust light with edge swipes";
 "reader.close_fonts" = "Close fonts";
 "reader.default_font" = "Default font";
 "reader.set_default_font" = "Set default font";

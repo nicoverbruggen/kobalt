@@ -415,13 +415,28 @@ private:
                                 for (auto &review : plan.reviews)
                                     review.scope = guard->scope.accountDocumentHash;
                                 const int count = plan.conflicts + plan.skipped;
+                                QStringList reasons;
+                                const auto reason = [&](const char *key, int items) {
+                                    if (items > 0)
+                                        reasons.append(get(key).arg(items));
+                                };
+                                reason("crosspoint.mixed_conflicts", plan.reviews.size());
+                                reason("crosspoint.mixed_diverged",
+                                       plan.conflicts - plan.reviews.size());
+                                reason("crosspoint.mixed_unsupported", plan.skipped);
                                 QString message;
                                 if (count == 1)
                                     message =
                                             get(!plan.reviews.isEmpty()  ? "crosspoint.conflict_one"
                                                         : plan.conflicts ? "crosspoint.diverged_one"
                                                                          : "crosspoint.result_one");
-                                else if (count > 1)
+                                else if (reasons.size() > 1) {
+                                    message = get("crosspoint.mixed")
+                                                      .arg(count)
+                                                      .arg(reasons.join(QStringLiteral(", ")));
+                                    if (!plan.reviews.isEmpty())
+                                        message += ' ' + get("crosspoint.mixed_compare");
+                                } else if (count > 1)
                                     message = get(!plan.reviews.isEmpty()  ? "crosspoint.conflict"
                                                           : plan.conflicts ? "crosspoint.diverged"
                                                                            : "crosspoint.result")

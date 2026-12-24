@@ -1294,6 +1294,24 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     QCOMPARE(freshRow.note, limit);
     QVERIFY(original.marks()->detail(sampleId, &freshRow));
     QCOMPARE(freshRow.note, limit + "x");
+    // The long note and a bookmark renamed on both readers count separately.
+    QVERIFY(importedPins->setPin(importedPins->bookmarks().first().localId, "Server name", "star"));
+    exchange(second);
+    QVERIFY(original.pins()->setPin(original.pins()->bookmarks().first().localId, "Local name",
+                                    "star"));
+    exchange(first,
+             "Skipped 2 items: 1 with conflicting edits, 1 too long or not matching this "
+             "book. Compare versions in Review changes.");
+    if (QTest::currentTestFailed())
+        return;
+    QCOMPARE(reviews.size(), 1);
+    auto renamed = reviews.first();
+    renamed.choice = Review::Local;
+    exchange(first, strings::get("crosspoint.result_one"), renamed);
+    exchange(second);
+    if (QTest::currentTestFailed())
+        return;
+    QCOMPARE(importedPins->bookmarks().first().name, QString("Local name"));
     const auto conflict = [](int count) {
         return count == 1 ? strings::get("crosspoint.conflict_one")
                           : strings::get("crosspoint.conflict").arg(count);

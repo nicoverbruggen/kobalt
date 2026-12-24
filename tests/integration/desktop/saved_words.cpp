@@ -514,6 +514,8 @@ void DesktopTests::savedWords()
     QVERIFY(!fixture.visible("bookmarkListEmpty"));
     QVERIFY(fixture.press("word0"));
     QTRY_VERIFY(fixture.visible("wordPage"));
+    // Only the keyboard moves focus, and its frame, to Back.
+    QVERIFY(!fixture.widget("wordPageBack")->hasFocus());
     auto *context = qobject_cast<QLabel *>(fixture.widget("wordPageContext"));
     QVERIFY(context && context->isVisible() && context->text().contains("<u>"));
     auto *passage = qobject_cast<QPushButton *>(fixture.widget("wordPagePassage"));

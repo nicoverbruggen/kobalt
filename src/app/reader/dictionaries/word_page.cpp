@@ -198,8 +198,11 @@ void WordPage::open(const SavedWord &word, const QString &action, const QString 
     arrange();
     show();
     raise();
+    // Word rows take focus only from the keyboard. After a tap, another control
+    // can still have it, and a focus frame on Back would come out of nowhere.
     if (returnFocus)
-        backButton->setFocus(Qt::TabFocusReason);
+        (returnFocus->focusPolicy() == Qt::TabFocus ? static_cast<QWidget *>(backButton) : this)
+                ->setFocus(Qt::TabFocusReason);
 }
 
 void WordPage::resizeEvent(QResizeEvent *)

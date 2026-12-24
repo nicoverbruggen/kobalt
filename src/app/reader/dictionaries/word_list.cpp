@@ -475,6 +475,8 @@ void WordList::redraw()
     while (buttons.size() < shown) {
         const int row = buttons.size();
         auto *button = new ui::ListRow(this);
+        // A tap leaves the keyboard focus alone, as on a large word. See WordPage::open().
+        button->setFocusPolicy(Qt::TabFocus);
         auto *remove = button->addAction({}, strings::get("words.remove"));
         remove->setParent(this);
         buttons.append(button);

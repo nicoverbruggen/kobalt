@@ -34,6 +34,10 @@ public:
     ~NoteEditor() override;
 
     QString text() const;
+    // The text with any word that the input method still holds.
+    QString committedText();
+    // Hides the card and calls closed, unless a save is running.
+    void close();
     // Shows a save error below the text box and keeps the text.
     void setError(const QString &message);
 
@@ -51,7 +55,6 @@ private:
     bool saving_ = false;
     void save();
     void place();
-    void close();
     QPointer<ui::ChoiceModal> dialog;
     QPointer<QTextEdit> editor;
     QPointer<QLabel> quote, error;

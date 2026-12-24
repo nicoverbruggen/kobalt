@@ -66,7 +66,7 @@ public:
         HighlightSession &highlights;
         PreferencesStore &preferences;
         DictionaryWordController &words;
-        const AnnotationController &annotation;
+        AnnotationController &annotation;
         const std::unique_ptr<AnnotationExporter> &exporter;
     };
 

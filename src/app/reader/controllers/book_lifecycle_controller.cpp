@@ -321,6 +321,7 @@ void BookLifecycleController::prepareTransition(std::function<void()> finished, 
         releasingForUsb = closeWithoutSaving = true;
         disposal = {};
     } else {
+        writes.annotation.saveOpenNote();
         writes.preferences.drainDraft();
         book->retryFailedReadingSave();
     }
@@ -535,6 +536,8 @@ bool BookLifecycleController::requestExit()
         return false;
     }
     kobalt::diagnostic("exit-requested");
+    // Before the exit is pending, because the refresh after this save would finish it.
+    writes.annotation.saveOpenNote();
     if (!attempt.timing.started.isValid())
         attempt.timing.started.start();
     attempt.phase = Phase::Pending;
@@ -971,6 +974,8 @@ void BookLifecycleController::finishStorageSave(std::function<void(bool)> finish
     session->pauseHybridTurnPreparation(true);
     disposal = { std::move(finished), nativeAllowed, false };
     callbacks.closeImage();
+    if (!closeWithoutSaving)
+        writes.annotation.saveOpenNote();
     beginTransition();
     commitTransition();
     if (!closeWithoutSaving)

@@ -204,6 +204,9 @@ public:
                   const NotePassage &passage, std::function<void()> closed);
     // True when the editor handled this write and owns a possible retry.
     bool finishNote(bool saved);
+    // The reader is closing. Saves the text of an open note and closes its editor.
+    // A failed write is retried with the other annotations.
+    void saveOpenNote();
 
 private:
     QVector<BookmarkRow> rows(bool publisherPages) const;
@@ -239,6 +242,7 @@ private:
     Appearance selected, current;
     bool colorChosen = false, styleChosen = false;
     QPointer<NoteEditor> editor;
+    std::function<bool(const QString &)> saveOnExit;
 };
 } // namespace reader
 } // namespace kobalt

@@ -4,6 +4,8 @@
 #include "platform/api/annotation_export.h"
 #include "reading/highlight_session.h"
 #include "reading/reader_session.h"
+#include "storage/profile_database.h"
+#include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include "support/save_wait.h"
 #include "support/strings.h"
@@ -824,8 +826,11 @@ void AnnotationController::openNote(QWidget *parent, const KeyboardFactory &keyb
                                 passage, detail.note, highlights.syncPolicy);
     editor = note;
     QPointer<AnnotationController> guard(this);
-    note->saveRequested = [guard, note, detail,
-                           generation = highlights.generation()](const QString &text) {
+    const auto generation = highlights.generation();
+    saveOnExit = [this, detail, generation](const QString &text) {
+        return highlights.setEditorNote(detail, generation, text, false);
+    };
+    note->saveRequested = [guard, note, detail, generation](const QString &text) {
         if (!guard || guard->editor != note)
             return;
         if (text.size() > HighlightStore::maxNoteUnits) {
@@ -847,6 +852,18 @@ void AnnotationController::openNote(QWidget *parent, const KeyboardFactory &keyb
         guard->editor.clear();
         closed();
     };
+}
+
+void AnnotationController::saveOpenNote()
+{
+    // A save that is running already has the text.
+    if (!editor || editor->saving())
+        return;
+    // Nobody can shorten the note any more, so keep what fits.
+    const auto text = storage::boundedText(editor->committedText(), HighlightStore::maxNoteUnits);
+    if (!saveOnExit(text))
+        diagnostic("note-exit-save-failed", {}, DiagnosticSeverity::Error);
+    editor->close();
 }
 
 bool AnnotationController::finishNote(bool saved)

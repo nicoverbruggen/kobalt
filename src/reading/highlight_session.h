@@ -74,7 +74,8 @@ public:
     bool updateAppearance(const QString &id, const QString &color, const QString &style);
     // Replaces the passage's note. A note of only whitespace removes it.
     bool setNote(const QString &id, const QString &note);
-    bool setEditorNote(const Highlight &original, quint64 generation, const QString &note);
+    bool setEditorNote(const Highlight &original, quint64 generation, const QString &note,
+                       bool editorOwnsRetry = true);
     bool remove(const QString &id);
     AnnotationSyncPolicy syncPolicy;
 

@@ -204,18 +204,24 @@ QString NoteEditor::text() const
     return editor ? editor->toPlainText() : QString();
 }
 
+QString NoteEditor::committedText()
+{
+    // The last word can still be visible only as input method preedit text.
+    // Making the editor read-only first can discard it.
+    QGuiApplication::inputMethod()->commit();
+    return text();
+}
+
 void NoteEditor::save()
 {
     if (!dialog || !dialog->isVisible() || saving_ || !saveRequested)
         return;
     saving_ = true;
-    // The last word can still be visible only as input method preedit text.
-    // Making the editor read-only first can discard it.
-    QGuiApplication::inputMethod()->commit();
+    const auto note = committedText();
     editor->setReadOnly(true);
     dialog->primaryButton()->setEnabled(false);
     dialog->secondaryButton()->setEnabled(false);
-    saveRequested(text());
+    saveRequested(note);
 }
 
 void NoteEditor::saved()
@@ -239,7 +245,8 @@ void NoteEditor::setError(const QString &message)
 
 void NoteEditor::close()
 {
-    if (saving_ || !dialog || !dialog->isVisible())
+    // The host can hide the whole reader before it closes the editor.
+    if (saving_ || !dialog || dialog->isHidden())
         return;
     if (keyboard)
         keyboard->hide();

@@ -248,6 +248,54 @@ void DesktopTests::annotationNotes()
     }
 }
 
+// Checks that closing the reader or connecting USB saves the text of an open note.
+void DesktopTests::annotationNoteSurvivesExit()
+{
+    Fixture fixture(false);
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    const auto openEditor = [&](const char *action) {
+        const auto count = opened.count();
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), count + 1, 10000);
+        QTRY_VERIFY(fixture.readingReady());
+        if (!count)
+            openPrologueBody(fixture);
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        const auto word = fixture.wordPoint(3);
+        QVERIFY(word.x() >= 0);
+        QVERIFY(fixture.startAnnotation(page, word));
+        QTRY_VERIFY(fixture.visible(action));
+        QVERIFY(fixture.press(action));
+        QTRY_VERIFY(fixture.visible("noteEditor"));
+    };
+    const auto type = [&](const QString &text) {
+        qobject_cast<QTextEdit *>(fixture.widget("noteText"))->setPlainText(text);
+    };
+    const auto storedNote = [&] {
+        const auto rows = fixture.stored("highlights.json", "highlights");
+        return rows.size() == 1 ? rows.first().toObject().value("note").toString() : QString();
+    };
+    openEditor("annotationAddNote");
+    if (QTest::currentTestFailed())
+        return;
+    type("Typed before closing");
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    QCOMPARE(storedNote(), QStringLiteral("Typed before closing"));
+
+    openEditor("annotationEditNote");
+    if (QTest::currentTestFailed())
+        return;
+    // The end of a note over the limit is cut, because nobody can answer a question here.
+    const QString longNote(HighlightStore::maxNoteUnits + 1, 'n');
+    type(longNote);
+    bool released = false;
+    fixture.window.readerWindow()->prepareUsb([&] { released = true; }, true);
+    QTRY_VERIFY_WITH_TIMEOUT(released, 10000);
+    QCOMPARE(storedNote(), longNote.left(HighlightStore::maxNoteUnits));
+}
+
 void DesktopTests::quickAnnotations_data()
 {
     QTest::addColumn<bool>("zen");

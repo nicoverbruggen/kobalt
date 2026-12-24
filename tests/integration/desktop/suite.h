@@ -147,6 +147,7 @@ private slots:
     void lookupEndsWithItsPage_data();
     void lookupEndsWithItsPage();
     void annotationNotes();
+    void annotationNoteSurvivesExit();
     void quickAnnotations_data();
     void quickAnnotations();
     void annotationImmediatelySaveHighlight_data();

@@ -611,12 +611,12 @@ bool HighlightSession::setNote(const QString &id, const QString &note)
 }
 
 bool HighlightSession::setEditorNote(const Highlight &original, quint64 generation,
-                                     const QString &note)
+                                     const QString &note, bool editorOwnsRetry)
 {
     if (!original.detailsLoaded || !writable())
         return false;
     if (generation == generation_)
-        return updateNote(original, note, true);
+        return updateNote(original, note, editorOwnsRetry);
     // A failed write can restore the same passage under a new generation.
     // Retry only if the editor still describes the stored passage and note.
     Highlight current;
@@ -626,7 +626,7 @@ bool HighlightSession::setEditorNote(const Highlight &original, quint64 generati
         || current.created.toMSecsSinceEpoch() / 1000 != original.created.toMSecsSinceEpoch() / 1000
         || current.text != original.text || current.note != original.note)
         return false;
-    return updateNote(current, note, true);
+    return updateNote(current, note, editorOwnsRetry);
 }
 
 bool HighlightSession::updateNote(const Highlight &full, const QString &note, bool editorOwnsRetry)

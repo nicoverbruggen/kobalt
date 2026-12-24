@@ -511,8 +511,12 @@ private:
         // operation can open the file once it is writable.
         check(QFileInfo(path).isWritable(), "database-read-only");
         // SQLite can delete a log when it sees a non-database. Keep the whole
-        // set for backup. A hot rollback journal may restore the header.
-        if (QFileInfo::exists(path + "-wal") && !QFileInfo::exists(path + "-journal")) {
+        // set for backup. Only a rollback journal larger than its 512-byte
+        // header can contain a page that restores the database header.
+        const QFileInfo journal(path + "-journal");
+        if ((journal.exists() || QFileInfo::exists(path + "-wal")
+             || QFileInfo::exists(path + "-shm"))
+            && journal.size() <= 512) {
             QFile mainFile(path);
             check(mainFile.open(QIODevice::ReadOnly), "database-open");
             const auto signature = mainFile.read(16);

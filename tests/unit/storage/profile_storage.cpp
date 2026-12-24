@@ -319,7 +319,9 @@ void profileReadError(const QString &logs, int failures)
     setDiagnosticFileWrites(writes);
     storage::closeProfile();
     require(broken > 0, "Break the profile's descriptor");
-    require(prepared && attempts >= 3 && retry.elapsed() >= 395 && !result.failed(),
+    const int reads = std::min(failures + 1, 3);
+    require(prepared && attempts >= reads && retry.elapsed() >= (reads - 1) * 200 - 5
+                    && !result.failed(),
             "Retry the failed reads twice at 200 ms intervals");
     if (failures == 3) {
         require(result.database && result.needsNotice()
@@ -327,7 +329,7 @@ void profileReadError(const QString &logs, int failures)
                 "Back up the unreadable file before opening an empty database");
         return;
     }
-    require(attempts == 3 && !result.database && !QFileInfo::exists(root.path() + "/backups"),
+    require(attempts == reads && !result.database && !QFileInfo::exists(root.path() + "/backups"),
             "A read error was taken for a damaged database");
     result = {};
     require(storage::prepareProfile(paths, &result) && !result.recovered()
@@ -429,6 +431,26 @@ void damagedDatabase()
                         && complete(paths) == current,
                 "An unfinished repair replaced the current profile or was installed");
         storage::closeProfile();
+    }
+    {
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        const auto folder = root.filePath("backups");
+        fill(paths);
+        breakPage(paths.database(), "book_state");
+        const auto damaged = bytes(paths.database());
+        require(QDir().mkpath(folder)
+                        && QFile::setPermissions(folder,
+                                                 QFileDevice::WriteOwner | QFileDevice::ExeOwner),
+                "Prevent opening the backup directory for sync");
+        storage::ProfileRecovery result;
+        const bool prepared = storage::prepareProfile(paths, &result);
+        QFile::setPermissions(
+                folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        require(!prepared && result.problem == Problem::Backup
+                        && storage::profileDisabled(paths.directory)
+                        && bytes(paths.database()) == damaged && !QFileInfo::exists(backup(paths)),
+                "A directory that cannot be synced allowed a fresh database");
     }
     for (bool interrupted : { false, true }) {
         QTemporaryDir root;
@@ -588,6 +610,7 @@ int main(int argc, char **argv)
     readWhileSaving();
     profileBookSwitch();
     profileIntegrityChecks(root.path());
+    profileReadError(root.path(), 1);
     profileReadError(root.path(), 2);
     profileReadError(root.path(), 3);
     movedBook();
@@ -1083,13 +1106,17 @@ int main(int argc, char **argv)
         write(recover.preferences(), "[]");
         write(recover.database(), QByteArray(4096, 'x'));
         write(recover.database() + "-wal", "log");
+        write(recover.database() + "-journal", "journal");
+        write(recover.database() + "-shm", "shared");
         result = {};
         require(storage::prepareProfile(recover, &result) && result.settings && result.database
                         && bytes(backups + "reader-settings.json.corrupted.bak") == settingsBytes
                         && bytes(backups + "reader-settings.json.corrupted.2.bak") == "[]",
                 "A second backup replaced the first");
         require(bytes(backups + "kobalt.sqlite.corrupted.bak") == QByteArray(4096, 'x')
-                        && bytes(backups + "kobalt.sqlite.corrupted.bak-wal") == "log",
+                        && bytes(backups + "kobalt.sqlite.corrupted.bak-wal") == "log"
+                        && bytes(backups + "kobalt.sqlite.corrupted.bak-journal") == "journal"
+                        && bytes(backups + "kobalt.sqlite.corrupted.bak-shm") == "shared",
                 "A damaged database was not moved aside");
         storage::closeProfile();
         // Settings without a schema are older settings, not damaged ones.

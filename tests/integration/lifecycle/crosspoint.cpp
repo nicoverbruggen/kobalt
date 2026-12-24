@@ -706,10 +706,22 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     access.hideSync(false);
     QVERIFY(marks->syncPolicy.syncColors && pins->syncPolicy.syncBookmarks);
     Bookmark pin{ row.start, "Intro", "world", QDateTime::currentDateTimeUtc(), "First", "star" };
+    // After the page lookup times out, leave new bookmarks unpaired for the next sync.
+    crosspoint::ClippingPlan unresolved;
+    crosspoint::planBookmarks(unresolved, { pin }, {}, {});
+    QCOMPARE(unresolved.bookmarks.size(), 1);
+    QCOMPARE(unresolved.skipped, 1);
+    QVERIFY(unresolved.bookmarkUploads.isEmpty() && unresolved.pending.isEmpty()
+            && unresolved.state.isEmpty());
     crosspoint::ClippingPlan outgoing;
-    crosspoint::planBookmarks(outgoing, { pin }, {}, {});
+    crosspoint::planBookmarks(outgoing, unresolved.bookmarks, {}, { { pin.position, 0.75 } });
     QCOMPARE(outgoing.bookmarkUploads.size(), 1);
     auto live = outgoing.bookmarkUploads.first().toObject();
+    QCOMPARE(live["percentage"].toDouble(), 0.75);
+    crosspoint::ClippingPlan firstPage;
+    crosspoint::planBookmarks(firstPage, { pin }, {}, { { pin.position, 0. } });
+    QCOMPARE(firstPage.bookmarkUploads.size(), 1);
+    QCOMPARE(firstPage.bookmarkUploads.first().toObject()["percentage"].toDouble(-1), 0.);
     {
         auto longPin = pin;
         longPin.name = QString(65, QChar(0xe9));

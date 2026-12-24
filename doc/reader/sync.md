@@ -127,7 +127,9 @@ Enable sync to share edits and deletions. Kobalt keeps solid and dotted underlin
 
 If you selected **CrossPoint Sync** manually, Kobalt switches to **Standard KOSync** and shows a warning when progress sync succeeds but the server lacks a compatible annotation API. Temporary server failures and rejected note edits leave annotation sync enabled. Local annotations remain available. To try again, open Settings → Sync → Account → Server type, choose CrossPoint Sync and enable annotation sync. An offline pause, a cancelled request, a skipped passage or a local save error does not change the server type.
 
-Each book exchanges highlights, notes, bookmark positions and bookmark names with progress. Use the same file and document matching setting on each device. Pin icons stay on the device. Unpinning a synced bookmark keeps its name. If several local bookmarks share one sync position, Kobalt skips them until you remove the duplicates. Manual mode waits for Sync now. Automatic mode follows the progress schedule. Local edits remain in the book if the network is unavailable. Reopen the book or use Sync now to retry.
+Each book exchanges highlights, notes, bookmark positions and bookmark names with progress. Use the same file and document matching setting on each device. Pin icons stay on the device. Unpinning a synced bookmark keeps its name. If several local bookmarks share one sync position, Kobalt skips them until you remove the duplicates. If the page number of a new bookmark is still unknown, Kobalt leaves it on the device and tries again at the next sync.
+
+Manual mode waits for Sync now. Automatic mode follows the progress schedule. Local edits remain in the book if the network is unavailable. Reopen the book or use Sync now to retry.
 
 Kobalt checks incoming passages against the book. If both copies of a note or bookmark name changed, Kobalt keeps the local edit and reports a conflict. This also applies when the first sync finds different text for an existing note or named bookmark. An automatic retry does not replace either copy. The toolbar reports conflicts without interrupting reading.
 

@@ -554,7 +554,8 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
             plan.state[key] = deletion(id);
             continue;
         }
-        if (position.size() > 512) {
+        // Only a new row needs a page. An existing row keeps its server percentage.
+        if (position.size() > 512 || (row.isEmpty() && !percent.contains(mark.position))) {
             plan.bookmarks.append(mark);
             ++plan.skipped;
             continue;

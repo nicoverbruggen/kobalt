@@ -194,10 +194,12 @@ private:
             return qt::later(50, this, [this] { preparePlan(); });
         }
         QHash<QString, double> percent;
-        for (int i = 0; i < marks.size(); ++i)
-            percent.insert(
-                    marks[i].position,
-                    qBound(0., double(bookmarks->bookPage(i)) / qMax(1, session->bookPages()), 1.));
+        const int pages = session->bookPages();
+        for (int i = 0; pages > 0 && i < marks.size(); ++i) {
+            const int page = bookmarks->bookPage(i);
+            if (page >= 0)
+                percent.insert(marks[i].position, qMin(1., double(page) / pages));
+        }
         auto result = std::make_shared<ClippingPlan>();
         auto state = std::make_shared<QJsonObject>();
         if (decision.scope != scope.accountDocumentHash)
@@ -411,9 +413,10 @@ private:
                                 const int count = plan.conflicts + plan.skipped;
                                 QString message;
                                 if (count == 1)
-                                    message = get(!plan.reviews.isEmpty()  ? "crosspoint.conflict_one"
-                                                          : plan.conflicts ? "crosspoint.diverged_one"
-                                                                           : "crosspoint.result_one");
+                                    message =
+                                            get(!plan.reviews.isEmpty()  ? "crosspoint.conflict_one"
+                                                        : plan.conflicts ? "crosspoint.diverged_one"
+                                                                         : "crosspoint.result_one");
                                 else if (count > 1)
                                     message = get(!plan.reviews.isEmpty()  ? "crosspoint.conflict"
                                                           : plan.conflicts ? "crosspoint.diverged"

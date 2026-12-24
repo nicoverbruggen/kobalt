@@ -338,6 +338,61 @@ void ReaderLifecycleTests::sleepSettingsShowWhereToAddPngs()
             QJsonValue(true));
 }
 
+void ReaderLifecycleTests::openSettingsSavedBeforeLeaving_data()
+{
+    QTest::addColumn<bool>("asleep");
+    QTest::newRow("sleep") << true;
+    QTest::newRow("background") << false;
+}
+
+// Sleep and the background save choices that already took effect while Settings is open.
+void ReaderLifecycleTests::openSettingsSavedBeforeLeaving()
+{
+    QFETCH(bool, asleep);
+    const auto paths = testPaths();
+    const auto state = std::make_shared<test::SleepPresentationState>();
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    host.configureServices = [state](ReaderHostServices &services) {
+        services.display.presentation = [state](QWidget *) {
+            return std::make_unique<test::HostPresentation>(state);
+        };
+    };
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(textBook, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(host.window()->readyForPresentation());
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("readingMenuSettings")));
+    QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("settingsSystem")));
+    QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("settingsSleepScreen")));
+    auto *follow = host.window()->findChild<QPushButton *>("sleepFollowOrientation");
+    QTRY_VERIFY(follow && follow->isVisible());
+    const bool before = follow->isChecked();
+    QVERIFY(click(canvas, follow));
+    QCOMPARE(follow->isChecked(), !before);
+    const auto stored = [&] {
+        return storage::readPreferences(paths.preferences())
+                .object.value(sleep::followOrientationKey);
+    };
+    QVERIFY(stored() != QJsonValue(!before));
+    if (asleep) {
+        host.window()->sleepReader();
+        host.window()->sleepViewReady();
+        QTRY_COMPARE(stored(), QJsonValue(!before));
+        host.window()->wakeReader();
+    } else {
+        bool saved = false;
+        host.window()->checkpointForBackground([&](bool ok) { saved = ok; });
+        QTRY_VERIFY(saved);
+        QCOMPARE(stored(), QJsonValue(!before));
+    }
+}
+
 // Activity must recheck the book before returning a cached cover.
 void ReaderLifecycleTests::activityCoverReplacement()
 {

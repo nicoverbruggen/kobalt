@@ -1,6 +1,6 @@
 # Settings
 
-Closing Settings saves the draft, including choices confirmed in a popup. Some controls, such as dark mode, also update the reader immediately. Outside Settings, Kobalt saves confirmed changes in the background. If a save fails, Kobalt shows an error and keeps the changes for retry.
+Closing Settings saves the draft, including choices confirmed in a popup. Some controls, such as dark mode, also update the reader immediately. Outside Settings, Kobalt saves confirmed changes in the background. While Settings is open, it saves changes that already took effect when the device goes to sleep or the app goes to the background. The rest of the draft stays unsaved until you close Settings. If a save fails, Kobalt shows an error and keeps the changes for retry.
 
 On Kobo, Tolino and PocketBook, System starts with System Integration. You can choose your default reader and show or hide Kobalt's Library independently.
 

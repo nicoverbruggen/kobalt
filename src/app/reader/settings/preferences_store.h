@@ -25,6 +25,8 @@ public:
                    std::function<void(const QJsonObject &, bool)> done);
     void apply(const QJsonObject &next, const QJsonObject &state);
     void retryApplied();
+    // Writes choices that already took effect, also while Settings is open.
+    void saveApplied();
 
     bool hasFailedApplied() const { return failedApplied; }
 

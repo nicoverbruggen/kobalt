@@ -175,6 +175,8 @@ private slots:
     void sleepPngOverlaysUseEitherFolder();
     void sleepNativePreviewFollowsSettings();
     void sleepSettingsShowWhereToAddPngs();
+    void openSettingsSavedBeforeLeaving_data();
+    void openSettingsSavedBeforeLeaving();
     void activityCoverReplacement();
     void sleepCustomEditorShowsTheCover_data();
     void sleepCustomEditorShowsTheCover();

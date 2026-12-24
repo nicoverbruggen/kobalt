@@ -245,6 +245,8 @@ void Reader::checkpoint()
 void Reader::checkpointForBackground(std::function<void(bool)> done)
 {
     homeSyncDue = true;
+    // The writer keeps its order, so the checkpoint also waits for these.
+    preferenceStore->saveApplied();
     hostLifecycle->checkpointForBackground(std::move(done));
 }
 
@@ -348,7 +350,7 @@ void Reader::sleepReader(bool externalScreenVisible)
     if (viewingImage)
         imageViewer->closeImage(false); // The sleep frame will clear the image.
     book->retryFailedReadingSave();
-    preferenceStore->retryApplied();
+    preferenceStore->saveApplied();
     if (orientation) {
         orientation->freeze();
     }

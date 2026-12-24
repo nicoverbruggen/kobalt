@@ -237,16 +237,21 @@ void PreferencesStore::retryApplied()
         submit();
 }
 
-void PreferencesStore::drainDraft()
+void PreferencesStore::saveApplied()
 {
-    drainingDraft = true;
-    // A saving handoff can arrive while Settings is still open. Only
-    // confirmed changes have reached deferred. The panel owns its draft.
+    // Only confirmed changes have reached deferred. The panel owns its draft.
     if (!draftDone) {
         queued.add(deferred.before, deferred.after);
         deferred = {};
         submit();
     }
+}
+
+void PreferencesStore::drainDraft()
+{
+    drainingDraft = true;
+    // A saving handoff can arrive while Settings is still open.
+    saveApplied();
 }
 
 void PreferencesStore::retryFailedDraft()

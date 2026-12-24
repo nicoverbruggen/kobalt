@@ -77,18 +77,23 @@ void SettingSlider::paintEvent(QPaintEvent *)
     const int center = (height() + labelHeight) / 2;
     painter.setFont(interfaceFont(metrics::control::captionValueText));
     painter.setPen(palette().color(QPalette::WindowText));
-    int labelRight = -int(metrics::control::captionGap);
+    int labelRight = -int(metrics::control::captionGap), drawn = 0;
     for (int index = 0; index < markers.size() && index < markerLabels.size(); ++index) {
         const int labelWidth = interfaceTextWidth(markerLabels[index], painter.font());
         const int left = qBound(0, positionForValue(markers[index]) - labelWidth / 2,
                                 qMax(0, width() - labelWidth));
         // Keep the first label, including Publisher, when a narrow panel cannot
         // fit every label. The ticks and current value remain available.
-        if (left < labelRight + int(metrics::control::captionGap))
+        // A number close after Publisher would read as part of it, so the second
+        // label needs a wider gap.
+        const int gap =
+                drawn == 1 ? int(metrics::control::itemGap) : int(metrics::control::captionGap);
+        if (left < labelRight + gap)
             continue;
         drawInterfaceText(painter, QRect(left, 0, labelWidth, labelHeight), markerLabels[index],
                           Qt::AlignCenter);
         labelRight = left + labelWidth;
+        ++drawn;
     }
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(

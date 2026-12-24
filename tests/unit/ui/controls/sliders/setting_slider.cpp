@@ -17,8 +17,33 @@
 #include <QtMath>
 #include "check.h"
 
+// A number that would stand close after Publisher is left out, so the two do not read as one label.
+static void checkFirstMarkerLabel()
+{
+    using namespace kobalt::ui;
+    const QString first = "Publisher", number = "0";
+    const auto font = interfaceFont(metrics::control::captionValueText);
+    const int firstWidth = interfaceTextWidth(first, font),
+              numberWidth = interfaceTextWidth(number, font);
+    const auto draw = [&](int gap, const QString &second) {
+        SettingSlider slider(nullptr, 0, 5);
+        slider.setMarkers({ 0, 1, 5 }, SettingSlider::MarkerMode::Stops);
+        slider.setMarkerLabels({ first, second });
+        // Places the second marker, halfway along the track, at this gap after the first label.
+        const int middle = firstWidth + gap + numberWidth / 2;
+        slider.resize(2 * middle, slider.sizeHint().height());
+        QImage image(slider.size(), QImage::Format_RGB32);
+        slider.render(&image);
+        return image;
+    };
+    const int close = px(12), clear = px(24);
+    require(draw(close, number) == draw(close, {}), "A slider number touches the word before it");
+    require(draw(clear, number) != draw(clear, {}), "A slider left out a number with enough space");
+}
+
 void checkSettingSlider(QApplication &app, QWidget &panel, const QPalette &originalPalette)
 {
+    checkFirstMarkerLabel();
     kobalt::ui::SettingSlider slider(&panel, 0, 100);
     slider.resize(300, 72);
     slider.show();

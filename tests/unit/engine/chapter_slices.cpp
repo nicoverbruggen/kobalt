@@ -170,6 +170,42 @@ int main(int argc, char **argv)
                               options);
     }
     {
+        // A forced page break above a negative margin still starts a page, at the
+        // start of a chapter and inside one.
+        const auto book = [](const QByteArray &top) {
+            const auto css = "h1, h2 { margin:" + top
+                    + " 0 1em } h2 { page-break-before:always } p { margin:0 }";
+            const auto body = [](int chapter) {
+                return "<h1>Part</h1><p>" + prose(chapter, 40) + "</p><h2>Section</h2><p>"
+                        + prose(chapter + 5, 40) + "</p>";
+            };
+            test::BookFiles files;
+            QByteArray spine;
+            for (int i = 1; i < 4; ++i) {
+                const auto name = "part" + QByteArray::number(i) + ".xhtml";
+                auto text = test::publisherHtml(body(i));
+                text.replace("</head>", "<link rel=\"stylesheet\" href=\"style.css\"/></head>");
+                files[QString::fromLatin1(name)] = text;
+                spine += "<itemref idref=\"" + name + "\"/>";
+            }
+            return styledBook(css, body(0), files, spine);
+        };
+        const auto records = [](const test::BookFiles &files) {
+            EngineDocument model(test::readerFonts());
+            open(model, files);
+            QStringList pages;
+            for (int page = 0; page < model.pages(); ++page) {
+                require(model.go(page), "Cannot go to a page of the heading book");
+                pages.append(pageRecord(model));
+            }
+            return pages;
+        };
+        const auto negative = book("-0.5em");
+        require(records(negative) == records(book("0")),
+                "A negative margin moved a chapter across its page break");
+        requireWholeBookPages(negative, 3, "A negative margin moved a chapter's pages");
+    }
+    {
         const auto files = styledBook(
                 "p { margin:0; text-indent:0 } .float { float:left; width:6em; height:5em }",
                 "<p class='float'>Sidebar</p><p>Passage beside the note.</p>");

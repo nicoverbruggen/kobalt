@@ -966,6 +966,18 @@ Reproduced with synthetic pages in horizontal and vertical text. The [mixed writ
 
 **Upstream:** present upstream.
 
+### A negative margin removes a forced page break
+
+**Summary:** a heading with `page-break-before: always` and a negative top margin stays on the page before it.
+
+When negative margins are allowed in the main flow and the collapsed margin is below zero, `FlowState::pushVerticalMargin()` moves back and adds an empty line that avoids a break on both sides. It did this before it looked at the pending break, so the break was lost. The start of each spine item has such a break, so a chapter whose first heading has a negative top margin started below the end of the chapter before it. With a forced break pending, Blaze now takes the margin as zero. Rendering policy version 49 repaginates cached layouts.
+
+Reproduced in Blaze with chapters that start with such a heading and with a heading in the middle of a chapter ([chapter slices test](../../../tests/unit/engine/chapter_slices.cpp)).
+
+**Code:** `FlowState::pushVerticalMargin` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** present in `4ce1aed1`, the revision that Blaze started from.
+
 ### A page of a tall table row has no position of its own
 
 **Summary:** the position of a page is the first text along its left edge. In a table row or flex box taller than a page, that is the first cell, which can end on an earlier page. Every later page of the row then gets a position on that earlier page.

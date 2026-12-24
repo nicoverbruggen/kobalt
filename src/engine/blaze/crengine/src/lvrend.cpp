@@ -7387,6 +7387,11 @@ public:
         // Compute the single margin to add along our flow y and to pages context.
         int margin = getCurrentVerticalMargin();
         vm_back_usable_as_margin = 0;
+        // Blaze: A forced page break separates the boxes on both sides, so a
+        // negative margin has nothing to pull closer. The branch for negative
+        // margins below would drop the break.
+        if ( is_main_flow && margin < 0 && vm_active_pb_flag == RN_SPLIT_ALWAYS )
+            margin = 0;
         // printf("pushing vertical margin %d (%x %d)\n", margin, vm_target_node, vm_target_level);
 
         // A nested child may have produced a carried initial after an outer

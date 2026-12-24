@@ -816,6 +816,8 @@ int main(int argc, char **argv)
         public:
             bool complete = true;
             bool lostDuringRead = false;
+            // A device error ends every read of this file early.
+            QString damagedRead;
 
             bool available(const QString &) const override { return !lostDuringRead; }
 
@@ -835,6 +837,12 @@ int main(int argc, char **argv)
                     auto empty = std::make_unique<QBuffer>();
                     empty->open(QIODevice::ReadOnly);
                     return empty;
+                }
+                if (!damagedRead.isEmpty() && entry.name == damagedRead) {
+                    auto part = std::make_unique<QBuffer>();
+                    part->setData(local.open(entry)->read(entry.size / 2));
+                    part->open(QIODevice::ReadOnly);
+                    return part;
                 }
                 return local.open(entry);
             }
@@ -881,6 +889,16 @@ int main(int argc, char **argv)
         require(read == 2 && index.visibleCount() == 3
                         && index.books.value(one.key).title == "One revised",
                 "Reinserting the card did not retry both books");
+        read = 0;
+        write(folder + "/three.epub", epub("Three", "", true));
+        source->damagedRead = "three.epub";
+        run();
+        require(read == 0 && !index.books.contains(folder + "/three.epub"),
+                "A book that could not be read to its end was saved as unreadable");
+        source->damagedRead.clear();
+        run();
+        require(read == 1 && index.books.value(folder + "/three.epub").title == "Three",
+                "A book did not return after a read error");
         read = 0;
         QFile::remove(folder + "/sub/two.EPUB");
         source->complete = false;

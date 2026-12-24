@@ -330,6 +330,8 @@ public:
 
     int brightness() const override { return state->brightness; }
 
+    int brightnessStep() const override { return state->brightnessStep; }
+
     bool gesturing() const override { return state->active; }
 
 private:

@@ -113,6 +113,7 @@ LightPanel::LightPanel(LightControls &light, QWidget *parent)
                                      strings::get("light_panel.brightness"), "brightnessLess",
                                      "brightnessMore", 0, 100, 1, {}, {}, "%");
     brightnessSlider->setMarkers({ 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 });
+    brightnessSlider->setDragStep(1);
     const bool fineWarmth = light.hasFineWarmthAdjustment();
     warmthSlider =
             ui::sliderRow(this, rows, "warmth", "warmthValue", strings::get("light_panel.warmth"),
@@ -222,6 +223,8 @@ bool LightPanel::open()
 {
     if (!light || !light->initialize())
         return false;
+    // A tap must change a light that has fewer levels than percentages.
+    brightnessSlider->setSingleStep(light->brightnessStep());
     refreshValues();
     show();
     layoutPanel();

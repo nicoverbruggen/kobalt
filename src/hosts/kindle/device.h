@@ -56,6 +56,8 @@ public:
     static DeviceState decode(const QMap<QString, PropertyReply> &values);
     static int percentToLevel(int percent, int maximum);
     static int levelToPercent(int level, int maximum);
+    // The smallest change in percent that always reaches another level.
+    static int percentStep(int maximum);
 signals:
     void changed();
     void batteryChanged();

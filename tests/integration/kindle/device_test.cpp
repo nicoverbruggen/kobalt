@@ -97,6 +97,13 @@ int main(int argc, char **argv)
     for (int level = 0; level <= 24; ++level)
         check(Device::percentToLevel(Device::levelToPercent(level, 24), 24) == level,
               "Brightness round-trip loses native step");
+    for (int level = 0; level < 24; ++level) {
+        const int step = Device::percentStep(24);
+        check(Device::percentToLevel(Device::levelToPercent(level, 24) + step, 24) == level + 1
+                      && Device::percentToLevel(Device::levelToPercent(level + 1, 24) - step, 24)
+                              == level,
+              "A brightness step does not reach the next native level");
+    }
     check(Device::levelToPercent(-1, 24) == -1 && Device::percentToLevel(20, 0) == -1,
           "Invalid light state");
 

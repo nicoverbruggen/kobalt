@@ -183,6 +183,17 @@ void DesktopTests::lightSwipeLimits()
     light->brightness = 40;
     QCOMPARE(swipe(false, -37.0 / 150.0), 4);
     QCOMPARE(swipe(false, -1), 0);
+    // One tap on a button of the Light panel reaches the next coarse level.
+    light->brightness = 40;
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationLight"));
+    QTRY_VERIFY(fixture.visible("lightPanel"));
+    QVERIFY(fixture.press("brightnessMore"));
+    QCOMPARE(light->savedBrightness, 44);
+    QVERIFY(fixture.press("brightnessLess"));
+    QCOMPARE(light->savedBrightness, 40);
+    QVERIFY(fixture.press("navigationLight"));
+    QVERIFY(fixture.press("readingPage"));
     light->brightnessStep = 1;
     // Warmth, in steps of 10%, stops at its own lowest level and has no highest.
     QCOMPARE(swipe(true, -1), 10);

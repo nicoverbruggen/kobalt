@@ -88,6 +88,11 @@ public:
                                       device->state().maximumBrightness);
     }
 
+    int brightnessStep() const override
+    {
+        return Device::percentStep(device->state().maximumBrightness);
+    }
+
     bool gesturing() const override { return active; }
 
 private:
@@ -119,6 +124,11 @@ int Device::percentToLevel(int percent, int maximum)
 int Device::levelToPercent(int level, int maximum)
 {
     return maximum > 0 && level >= 0 && level <= maximum ? qRound(level * 100.0 / maximum) : -1;
+}
+
+int Device::percentStep(int maximum)
+{
+    return maximum > 0 ? qMax(1, qCeil(100.0 / maximum)) : 1;
 }
 
 DeviceState Device::decode(const QMap<QString, PropertyReply> &values)

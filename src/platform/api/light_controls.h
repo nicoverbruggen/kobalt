@@ -41,6 +41,10 @@ public:
     virtual int setGestureLevel(int percent) = 0;
     virtual void finishGesture(bool save) = 0;
     virtual int brightness() const = 0;
+
+    // The smallest change in percent that always reaches another native level.
+    virtual int brightnessStep() const { return 1; }
+
     virtual bool gesturing() const = 0;
 };
 } // namespace kobalt

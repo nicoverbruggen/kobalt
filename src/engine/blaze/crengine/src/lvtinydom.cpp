@@ -19258,22 +19258,26 @@ bool ldomDocument::loadCacheFileContent(CacheLoadingCallback * formatCallback, L
         }
 
         if (progressCallback) progressCallback->OnLoadFileProgress(15);
-        CRLog::trace("ldomDocument::loadCacheFileContent() - page data");
-        SerialBuf pagebuf(0, true);
-        if ( !_cacheFile->read( CBT_PAGE_DATA, pagebuf ) ) {
-            CRLog::error("Error while reading pages data");
-            return false;
+        // Blaze: the page record layout can change without changing the parsed DOM.
+        // The reader rebuilds skipped pages before drawing or saving this document.
+        _pagesData.reset();
+        if ( !progressCallback || progressCallback->CanReuseCachedPages(getProps()) ) {
+            CRLog::trace("ldomDocument::loadCacheFileContent() - page data");
+            SerialBuf pagebuf(0, true);
+            if ( !_cacheFile->read( CBT_PAGE_DATA, pagebuf ) ) {
+                CRLog::error("Error while reading pages data");
+                return false;
+            }
+            pagebuf.swap( _pagesData );
+            _pagesData.setPos( 0 );
+            LVRendPageList pages;
+            // Blaze: reject damaged lists when restoring the layout.
+            if ( !pages.deserialize(_pagesData) ) {
+                CRLog::error("Page data deserialization is failed");
+                return false;
+            }
+            CRLog::info("%d pages read from cache file", pages.length());
         }
-        pagebuf.swap( _pagesData );
-        _pagesData.setPos( 0 );
-        LVRendPageList pages;
-        // Blaze: use the result of deserialize(), which now fails on a damaged page list.
-        if ( !pages.deserialize(_pagesData) ) {
-            CRLog::error("Page data deserialization is failed");
-            return false;
-        }
-        CRLog::info("%d pages read from cache file", pages.length());
-        //_pagesData.setPos( 0 );
 
         if (progressCallback) progressCallback->OnLoadFileProgress(20);
         CRLog::trace("ldomDocument::loadCacheFileContent() - embedded font data");

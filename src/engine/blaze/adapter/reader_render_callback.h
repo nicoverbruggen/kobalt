@@ -37,6 +37,8 @@ public:
 
     void OnLoadFileProgress(int percent) override { report(OpeningStage::Text, percent); }
 
+    bool CanReuseCachedPages(CRPropRef props) override;
+
     void OnNodeStylesUpdateStart() override { report(OpeningStage::Styles, 0); }
 
     void OnNodeStylesUpdateProgress(int percent) override { report(OpeningStage::Styles, percent); }

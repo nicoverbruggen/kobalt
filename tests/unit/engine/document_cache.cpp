@@ -2,6 +2,7 @@
 #include "check.h"
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/engine_document.h"
+#include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/document_cache.h"
 #include "publication/book_provider.h"
 #include "publication/local_resources.h"
@@ -39,6 +40,29 @@ namespace kobalt {
 // rendering policy or contents. The engine still has to find it in the index.
 struct DocumentCacheProbe
 {
+    // Write the last page format before columnShift. Let the usual cache writer
+    // compress and checksum the block alongside a real parsed document.
+    static void legacyPages(EngineDocument &book)
+    {
+        struct PageBuffer : lxmlDocBase
+        {
+            static auto member() { return &PageBuffer::_pagesData; }
+        };
+
+        auto *doc = book.engine_->getDocument();
+        doc->getProps()->setString("kobalt.rendering.policy", lString32(U"old"));
+        auto &buf = doc->*PageBuffer::member();
+        buf.reset();
+        buf.putMagic("PageList");
+        const int start = buf.pos();
+        buf << lUInt32(1) << lUInt32(0) << lUInt16(100) << lUInt8(0) << lUInt16(0) << lUInt8(0);
+        for (int i = 0; i < 6; ++i)
+            buf << lUInt16(0);
+        buf.putMagic("PageList");
+        buf.putCRC(buf.pos() - start);
+        require(!buf.error(), "Cannot write legacy pages");
+    }
+
     lString32 name;
     lUInt32 checksum;
 
@@ -878,23 +902,29 @@ int main(int argc, char **argv)
             require(!uncached.openedFromCache() && !uncached.saveDocumentCache(),
                     "A book without a cache directory used the cache");
         }
-        // The intermediate shared format stored the same EPUB under 27.
-        {
+        // Both the original EPUB key and the intermediate shared key can hold old pages.
+        for (int format : { 26, 27 }) {
             QTemporaryDir directory;
             require(directory.isValid(), "Cannot create an upgrade cache directory");
             const auto sharedKey = [&] {
                 kobalt::EngineDocument book(kobalt::test::readerFonts());
                 book.setDocumentCache(directory.path(), fingerprint, policy, cachedBytes);
                 require(book.open(bytes, QSize(1072, 1328), settings, &error), qPrintable(error));
+                kobalt::DocumentCacheProbe::legacyPages(book);
                 require(book.saveDocumentCache(), "Could not cache the upgrade fixture");
                 return kobalt::DocumentCacheProbe(book, 27);
             }();
-            sharedKey.rekey(directory.path());
+            if (format == 27)
+                sharedKey.rekey(directory.path());
             kobalt::EngineDocument upgraded(kobalt::test::readerFonts());
             upgraded.setDocumentCache(directory.path(), fingerprint, policy, cachedBytes);
             require(upgraded.open(bytes, QSize(1072, 1328), settings, &error)
                             && upgraded.openedFromCache(),
-                    "The shared format 27 EPUB cache must remain readable");
+                    "The old page format discarded the parsed EPUB");
+            require(upgraded.resourceStats()["model_layout_reused"] == false
+                            && upgraded.pages() > 1,
+                    "The old page list was used without repagination");
+            require(upgraded.saveDocumentCache(), "Could not save the upgraded layout");
         }
         kobalt::EngineDocument parsed(kobalt::test::readerFonts());
         opened(parsed, fingerprint, policy, settings);

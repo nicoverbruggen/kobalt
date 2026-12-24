@@ -42,6 +42,12 @@
 #endif
 
 namespace kobalt {
+bool OpeningCallback::CanReuseCachedPages(CRPropRef props)
+{
+    return props->getStringDef("kobalt.rendering.policy", "")
+            == Utf8ToUnicode(lString8(KOBALT_RENDERING_POLICY));
+}
+
 namespace {
 QString qstring(const lString32 &s)
 {
@@ -1169,9 +1175,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     source_->embeddedFonts = source_->parent ? source_->parent->embeddedFonts : embeddedFontCount();
     applyPublisherFontFallbacks();
     auto *document = engine_->getDocument();
-    const auto renderingPolicy = Utf8ToUnicode(lString8(KOBALT_RENDERING_POLICY));
-    const bool sameRenderingPolicy =
-            document->getProps()->getStringDef("kobalt.rendering.policy", "") == renderingPolicy;
+    const bool sameRenderingPolicy = callback.CanReuseCachedPages(document->getProps());
     // A compatible engine update keeps the parsed DOM and Kobalt's markers.
     // Rebuild only its layout when shaping or hyphenation rules have changed.
     if (openedFromCache_ && !sameRenderingPolicy) {
@@ -1179,7 +1183,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         engine_->requestRender();
         document->setCacheFileStale(true);
     }
-    document->getProps()->setString("kobalt.rendering.policy", renderingPolicy);
+    document->getProps()->setString("kobalt.rendering.policy",
+                                    Utf8ToUnicode(lString8(KOBALT_RENDERING_POLICY)));
     document->getProps()->setInt("kobalt.bionic.mode", bionic_ == "bold" ? 1 : 0);
     openingTimes_["model_parse_ms"] = double(phase.restart());
     // The package language selects hyphenation patterns and line-breaking

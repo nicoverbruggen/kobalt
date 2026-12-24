@@ -297,6 +297,8 @@ public:
     virtual void OnLoadFileStart( lString32 filename ) { CR_UNUSED(filename); }
     /// format detection finished
     virtual void OnLoadFileFormatDetected( doc_format_t /*fileFormat*/) { }
+    // Blaze: a reader that will repaginate the cached DOM can skip obsolete page records.
+    virtual bool CanReuseCachedPages( CRPropRef /*props*/ ) { return true; }
     /// file loading is finished successfully - drawCoveTo() may be called there
     virtual void OnLoadFileEnd() { }
     /// first page is loaded from file an can be formatted for preview

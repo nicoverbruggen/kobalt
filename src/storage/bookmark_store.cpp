@@ -1,5 +1,6 @@
 #include "bookmark_store.h"
 #include "support/main_thread.h"
+#include "profile_database.h"
 #include "reader_storage.h"
 #include <QDir>
 #include <QCryptographicHash>
@@ -224,8 +225,8 @@ bool bookmarkFromJson(const QJsonObject &object, Bookmark *bookmark)
     if (position.isEmpty() || position.size() > 4096)
         return false;
     bookmark->position = position;
-    bookmark->chapter = object.value("chapter").toString().left(512);
-    bookmark->excerpt = object.value("excerpt").toString().left(512);
+    bookmark->chapter = storage::boundedText(object.value("chapter").toString(), 512);
+    bookmark->excerpt = storage::boundedText(object.value("excerpt").toString(), 512);
     bookmark->created =
             QDateTime::fromString(object.value("created").toString(), Qt::ISODate).toUTC();
     for (const auto &key : { "name", "icon" })

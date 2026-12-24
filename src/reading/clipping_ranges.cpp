@@ -1,6 +1,7 @@
 #include "crosspoint.h"
 #include "publication/publication.h"
 #include "publication/zip_resource.h"
+#include "storage/profile_database.h"
 #include "sync/kosync_progress.h"
 #include <QFile>
 #include <QRegularExpression>
@@ -575,11 +576,12 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
             rename = choice == Review::Local;
         }
         if (row.isEmpty() || rename) {
-            auto item = row.isEmpty() ? qt::object({ { "id", id },
-                                                     { "xpath", position },
-                                                     { "percentage", percent.value(mark.position) },
-                                                     { "summary", mark.excerpt.left(256) } })
-                                      : row;
+            auto item = row.isEmpty()
+                    ? qt::object({ { "id", id },
+                                   { "xpath", position },
+                                   { "percentage", percent.value(mark.position) },
+                                   { "summary", storage::boundedText(mark.excerpt, 256) } })
+                    : row;
             item["name"] = mark.name;
             plan.bookmarkUploads.append(item);
         } else
@@ -629,7 +631,7 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
         }
         remember({ position,
                    {},
-                   row["summary"].toString().left(256),
+                   storage::boundedText(row["summary"].toString(), 256),
                    QDateTime::currentDateTimeUtc(),
                    row["name"].toString(),
                    {} },

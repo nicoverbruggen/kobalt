@@ -552,7 +552,7 @@ void HighlightSession::savePrepared(const TextRange &range, quint64 revision, qu
                             }
                             const auto chapter = locations.chapters.value(0);
                             if (!chapter.isEmpty())
-                                h.chapter = chapter.left(512);
+                                h.chapter = storage::boundedText(chapter, 512);
                             if (index < 0) {
                                 list.append(h);
                             } else {

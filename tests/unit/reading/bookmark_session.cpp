@@ -465,6 +465,60 @@ void bookmarkAfterPreparation()
     renderingMode::setBuildQuietMilliseconds(quietMilliseconds);
     renderingMode::setOverride(0);
 }
+
+// Adds a bookmark on the first page of a generated book and reopens the list.
+Bookmark reopenedBookmark(const QByteArray &body, const QByteArray &chapter)
+{
+    QTemporaryDir directory, annotations;
+    require(directory.isValid() && annotations.isValid(), "Cannot create bookmark text fixture");
+    auto files = test::columnPairsBook(1, 1);
+    files["first.xhtml"] = test::publisherHtml(body);
+    files["toc.ncx"].replace("<text>First</text>", "<text>" + chapter + "</text>");
+    require(test::writeBook(directory.path(), "text.epub", files),
+            "Cannot write bookmark text fixture");
+    const auto path = directory.filePath("text.epub");
+    const auto identity = QUrl::fromLocalFile(path).toString();
+    ReaderSession reader(test::readerFonts(), test::readerPlaceholder());
+    auto lease = std::make_shared<SourceLease>();
+    bool ready = false;
+    OpenRequest request{
+        identity, path, { 600, 800 }, {}, {}, lease, localResourceFactory(path, lease)
+    };
+    request.appearanceDefaults = { { "font_pixels", 16 } };
+    reader.open(std::move(request), [&](OpeningResult result) {
+        require(result.ready(), "Cannot open bookmark text fixture");
+        ready = true;
+    });
+    waitUntil([&] { return ready && !reader.busy() && !reader.preparingNeighbours(); });
+    const auto layout = [&] {
+        return bookmarkLayoutKey(reader.pages(), reader.state(), { 600, 800 });
+    };
+    BookmarkSession bookmarks(reader, layout, annotations.path(), identity, reader.sourceHash(),
+                              reader.title());
+    waitUntil([&] { return bookmarks.sync(); });
+    require(bookmarks.toggle(reader.page()) == BookmarkSession::Toggle::Adding,
+            "Cannot add the text bookmark");
+    drain(reader);
+    bookmarks.flush();
+    BookmarkStore reopened(annotations.path(), identity, reader.sourceHash(), reader.title());
+    require(reopened.load(), "A saved text bookmark stopped the list from loading");
+    require(reopened.bookmarks().size() == 1, "The text bookmark is missing after reopening");
+    return reopened.bookmarks().first();
+}
+
+void bookmarkTextLimits()
+{
+    // An emoji takes two UTF-16 units. With and without the letter, one of the
+    // excerpts reaches its limit in the middle of an emoji.
+    for (const QByteArray start : { "", "A" }) {
+        const auto cut = reopenedBookmark(
+                "<p>" + start + QByteArray("\xf0\x9f\x98\x80").repeated(150) + "</p>", "First");
+        require(cut.excerpt.size() > 190 && QString::fromUtf8(cut.excerpt.toUtf8()) == cut.excerpt
+                        && !cut.excerpt.contains(QChar::ReplacementCharacter)
+                        && !cut.excerpt.endsWith(QLatin1Char('?')),
+                "The excerpt kept half an emoji");
+    }
+}
 } // namespace
 
 // Checks bookmark editing, merging, reflow and reopening on the JSON and SQLite backends, including failed writes.
@@ -495,6 +549,7 @@ int main(int argc, char **argv)
     qt::later(0, &app, [&] {
         bookmarkAcrossSliceSwitch();
         bookmarkAfterPreparation();
+        bookmarkTextLimits();
         if (sqlite)
             twoColumnAnnotationPages();
         auto owned =

@@ -404,7 +404,11 @@ QString EngineDocument::pageExcerpt(int page) const
 {
     if (!engine_ || page < 0 || page >= pages())
         return {};
-    return qstring(engine_->getPageText(false, page)).simplified().left(200);
+    auto excerpt = qstring(engine_->getPageText(false, page)).simplified().left(200);
+    // Half a surrogate pair cannot be stored.
+    if (!excerpt.isEmpty() && excerpt.at(excerpt.size() - 1).isHighSurrogate())
+        excerpt.chop(1);
+    return excerpt;
 }
 
 namespace {

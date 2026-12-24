@@ -808,7 +808,9 @@ void BookmarkList::resizeEvent(QResizeEvent *)
 
 void BookmarkList::hideEvent(QHideEvent *event)
 {
-    closePin();
+    // Sleep hides the whole reader. Keep the pin editor and its text for the wake.
+    if (isHidden())
+        closePin();
     closeSort();
     visibleDetailIds.clear();
     visibleDetails.clear();

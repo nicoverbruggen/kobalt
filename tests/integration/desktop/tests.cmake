@@ -86,7 +86,7 @@ register_desktop_tests(fast
 register_desktop_tests(integration
     features stylesheet bookmarks pinnedBookmarks customPinnedBookmarks resourceFolders
     bookmarkMerge bookmarkActionsOnReopen bookmarkSaveRetry annotations annotationImmediatelySaveHighlight annotationModeFeedback
-    annotationSelection annotationNotes annotationNoteSurvivesExit quickAnnotations coordinateProbeSerialization
+    annotationSelection annotationNotes annotationNoteSurvivesExit bookmarkPinEditorSurvivesSleep quickAnnotations coordinateProbeSerialization
     annotationGripMenus annotationPageEndMenu annotationCrossPageDrag selectionCrossPageDrag
     annotationCrossPageOverlap annotationOverlap touchCursor touchCursorOutsideReader links
     inpageFootnotes)

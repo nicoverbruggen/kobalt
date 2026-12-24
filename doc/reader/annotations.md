@@ -55,6 +55,7 @@
 - The bar appears when the reading menu is open and no panel is open.
   - Stats also shows shortcuts in the space above its chart. On short screens they use one column beside Stats instead. Both layouts show as many pins as fit at the usual button size, in book order.
   - Open Bookmarks to reach any pins that do not fit. This also applies when Stats is the default menu view.
+  - If the device sleeps while the editor is open, the name and icon are still there after waking. Closing the book closes the editor without saving.
 - Each book permits up to eight pins. Pinned rows show a pin icon beside the name. The shortcut tray uses each bookmark’s assigned icon and orders shortcuts by their position in the book.
 - Tap a shortcut to jump to its saved passage. Moving between pinned shortcuts keeps the return destination at the reading location before the first shortcut. Return takes you back there; the next shortcut starts a new return point. Ordinary bookmark and link jumps keep their normal return history.
 - For pinned bookmarks, the first action is Modify pinned bookmark. Use it to rename the bookmark or change its icon. Choose Unpin bookmark in the same menu to remove its shortcut and keep the bookmark. Choose Remove this bookmark to delete it after confirmation.

@@ -353,3 +353,47 @@ void DesktopTests::bookmarkReturn()
              strings::get("reader.return_page").arg("I"));
     QVERIFY(used != strings::get("reader.return_page").arg("I"));
 }
+
+// Checks that a pin name typed before sleep is still in the editor after waking, and can be saved.
+void DesktopTests::bookmarkPinEditorSurvivesSleep()
+{
+    Fixture fixture(false);
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(fixture.readingReady());
+    openPrologueBody(fixture);
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+    QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), 1);
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuBookmarks"));
+    QVERIFY(fixture.bookmarkAction("bookmarkPin"));
+    QTRY_VERIFY(fixture.visible("pinName"));
+    const QPointer<QLineEdit> input = qobject_cast<QLineEdit *>(fixture.widget("pinName"));
+    input->setText("Typed before sleep");
+    auto *reader = fixture.window.readerWindow();
+    reader->sleepReader();
+    reader->sleepViewReady();
+    QTRY_VERIFY(!reader->isVisible());
+    reader->prepareWake();
+    reader->wakeReader();
+    QTRY_VERIFY(fixture.visible("bookmarkList"));
+    QVERIFY(fixture.visible("pinEditor"));
+    QVERIFY(input);
+    QCOMPARE(input->text(), QStringLiteral("Typed before sleep"));
+    QVERIFY(fixture.press("pinSave"));
+    QTRY_VERIFY(!fixture.visible("pinEditor"));
+    QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks")
+                         .first()
+                         .toObject()
+                         .value("name")
+                         .toString(),
+                 QStringLiteral("Typed before sleep"));
+    // Leaving Bookmarks still closes an editor that is open.
+    QVERIFY(fixture.bookmarkAction("bookmarkPin"));
+    QTRY_VERIFY(fixture.visible("pinEditor"));
+    fixture.widget("bookmarkList")->hide();
+    QVERIFY(!fixture.visible("pinEditor"));
+}

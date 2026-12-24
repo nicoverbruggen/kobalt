@@ -148,6 +148,7 @@ private slots:
     void lookupEndsWithItsPage();
     void annotationNotes();
     void annotationNoteSurvivesExit();
+    void bookmarkPinEditorSurvivesSleep();
     void quickAnnotations_data();
     void quickAnnotations();
     void annotationImmediatelySaveHighlight_data();

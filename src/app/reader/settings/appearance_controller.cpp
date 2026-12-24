@@ -211,7 +211,9 @@ void AppearanceController::resize(QSize viewport)
             mutate([viewport](ReaderSession &preview) { preview.resize(viewport); });
             resizedPreview = true;
         }
-    } else
+    }
+    // A running apply drops the preview when it ends, so the book needs the size too.
+    if (!panelOpen() || applyState_ == ApplyState::Running)
         session->resize(viewport);
     applyingText_ = session->busy();
     if (!resizedPreview)

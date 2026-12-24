@@ -176,6 +176,44 @@ void DesktopTests::viewportChanges()
     QCOMPARE(fixture.state().value("position"), position);
 }
 
+// Checks that a resize while a Text change is applied reaches the book.
+void DesktopTests::viewportDuringApply()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+    auto *reader = fixture.window.readerWindow();
+    auto *page = dynamic_cast<ReadingPage *>(fixture.widget("readingPage"));
+    auto *resize = reader->findChild<QTimer *>("viewportResizeTimer");
+    QVERIFY(page && resize);
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(0);
+    QTRY_VERIFY(reader->readyForPresentation());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationText"));
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(previewSettled(fixture));
+    QVERIFY(fixture.press("appearanceLarger"));
+    QTRY_VERIFY(previewSettled(fixture));
+    const auto release = std::make_shared<QSemaphore>();
+    qt::invoke(engineWorker(), [release] { release->acquire(); }, Qt::QueuedConnection);
+    const auto unblock = qScopeGuard([release] { release->release(); });
+    // Leaving the panel applies the change to the whole book.
+    QVERIFY(fixture.press("navigationSeek"));
+    QTRY_VERIFY(fixture.state().value("busy").toBool());
+    QSignalSpy resized(resize, &QTimer::timeout);
+    fixture.window.resize(900, 700);
+    QTRY_COMPARE(resized.count(), 1);
+    release->release();
+    QTRY_VERIFY(fixture.visible("pageScrubber") && !fixture.state().value("busy").toBool());
+    QTRY_VERIFY(!page->viewportTransition());
+    QTRY_COMPARE(page->image.size(),
+                 QSize(page->width(), page->height() - page->topHeight() - page->bottomHeight()));
+}
+
 // Checks the image viewer from Zoom image and a cover hold: zoom, pan, Fit, touch gestures, dismissal and kept zoom and pan.
 void DesktopTests::settingsTextPreviewPages()
 {

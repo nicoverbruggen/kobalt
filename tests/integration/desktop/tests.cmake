@@ -58,7 +58,8 @@ function(register_desktop_tests lane)
 endfunction()
 
 register_desktop_tests(fast
-    illustratedNavigation printedPageNavigation viewportTransition viewportChanges)
+    illustratedNavigation printedPageNavigation viewportTransition viewportChanges
+    viewportDuringApply)
 register_desktop_tests(integration
     imageViewer pageAnimationCompatibility pageAnimationDarkMode lightGestureFeedback
     lightGestureUnavailable lightDarkModeShortcut)

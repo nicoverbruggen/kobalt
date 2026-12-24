@@ -38,6 +38,7 @@ private slots:
     void chapterGroups();
     void viewportTransition();
     void viewportChanges();
+    void viewportDuringApply();
     void settingsTextPreviewPages();
     void imageViewer_data();
     void imageViewer();

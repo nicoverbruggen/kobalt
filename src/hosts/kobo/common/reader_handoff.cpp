@@ -32,8 +32,13 @@ void ReaderCoordinator::disposeForTransition(std::function<void()> finished, boo
     preparedSession.reset();
     cancelPreload();
     authorization->end();
-    if (run.fallbackAlert)
+    if (run.fallbackAlert) {
+        // The card's own handler would open the Library behind this transition.
+        ++generation;
         run.fallbackAlert->reject();
+        run.fallbackAlert.clear();
+        busy = false;
+    }
     cleanupCallbacks.append(std::move(finished));
     if (lifecycle->draining) {
         if (usb && !disposingForUsb && run.reader) {

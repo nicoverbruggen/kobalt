@@ -169,6 +169,39 @@ void checkRepeatedHeadwords(const QString &directory)
     require(!dictionary.lookup("cats").error.isEmpty(), "A damaged definition gave no error");
 }
 
+// An inflection with the spelling in the book comes before a headword in another case.
+void checkInflectionBeforeCase(const QString &directory)
+{
+    require(QDir().mkpath(directory), "make inflection order folder");
+    const auto prefix = directory + "/order";
+    const QByteArray help("<p>help</p>"), illness("<p>illness</p>");
+    QByteArray index("aid\0", 4), synonym("aids\0", 5);
+    be32(index, 0);
+    be32(index, help.size());
+    index += QByteArray("AIDS\0", 5);
+    be32(index, help.size());
+    be32(index, illness.size());
+    be32(synonym, 0);
+    save(prefix + ".idx", index);
+    save(prefix + ".syn", synonym);
+    save(prefix + ".dict", help + illness);
+    save(prefix + ".ifo",
+         "StarDict's dict ifo file\nversion=2.4.2\nwordcount=2\nsynwordcount=1\nidxfilesize="
+                 + QByteArray::number(index.size()) + "\nsametypesequence=h\n");
+    QString error;
+    require(StarDict::prepare(directory, "order", &error), qPrintable(error));
+    StarDict dictionary;
+    require(dictionary.open(directory, "order", &error), qPrintable(error));
+    const auto finds = [&](const char *word, const QByteArray &html) {
+        return dictionary.lookup(word).html.toUtf8() == html;
+    };
+    require(finds("aids", help), "A headword in another case hid the exact inflection");
+    require(finds("AIDS", illness), "The exact headword did not come first");
+    require(finds("Aid", help), "A headword in another case was not found");
+    require(finds("Aids", illness),
+            "A headword in another case did not come before an inflection in another case");
+}
+
 void checkDictzip(const QString &directory, const QByteArray &body)
 {
     require(QDir().mkpath(directory), "make dictzip fixture directory");
@@ -665,6 +698,7 @@ int main(int argc, char **argv)
     checkStarDict3(temp.path() + "/stardict3");
     checkBookSpellings(temp.path() + "/spellings");
     checkRepeatedHeadwords(temp.path() + "/repeated");
+    checkInflectionBeforeCase(temp.path() + "/inflection-order");
     {
         const auto folder = temp.path() + "/phrase";
         const QByteArray definition("<p>A frozen dessert.</p>");

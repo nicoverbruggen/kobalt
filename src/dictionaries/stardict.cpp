@@ -290,38 +290,37 @@ QString plainSpelling(const QString &word)
     return plain;
 }
 
-qint64 find(Mapped &offsets, QFile &indexFile, const QByteArray &word)
+// The first entry with this spelling, or the first one that differs only in ASCII case.
+enum class Case { Exact, Folded };
+
+qint64 find(Mapped &offsets, QFile &indexFile, const QByteArray &word, Case match)
 {
+    const bool exact = match == Case::Exact;
     const auto wanted = fold(word);
-    // Prefer the spelling in the book before folding case, so “set” does not resolve to “SET”.
-    for (bool exact : { true, false }) {
-        qint64 low = 0, high = offsets.file.size() / 4;
-        while (low < high) {
-            const auto middle = low + (high - low) / 2;
-            if (!indexFile.seek(be32(reinterpret_cast<char *>(offsets.bytes) + middle * 4)))
-                return -1;
-            const auto line = indexFile.read(264);
-            const int zero = line.indexOf('\0');
-            if (zero <= 0)
-                return -1;
-            const auto candidate = line.left(zero);
-            const int order = exact ? compare(candidate, word)
-                                    : std::strcmp(fold(candidate).constData(), wanted.constData());
-            if (order < 0)
-                low = middle + 1;
-            else
-                high = middle;
-        }
-        if (low >= offsets.file.size() / 4)
-            continue;
-        if (!indexFile.seek(be32(reinterpret_cast<char *>(offsets.bytes) + low * 4)))
+    qint64 low = 0, high = offsets.file.size() / 4;
+    while (low < high) {
+        const auto middle = low + (high - low) / 2;
+        if (!indexFile.seek(be32(reinterpret_cast<char *>(offsets.bytes) + middle * 4)))
             return -1;
         const auto line = indexFile.read(264);
         const int zero = line.indexOf('\0');
-        if (zero > 0 && (exact ? line.left(zero) == word : fold(line.left(zero)) == wanted))
-            return low;
+        if (zero <= 0)
+            return -1;
+        const auto candidate = line.left(zero);
+        const int order = exact ? compare(candidate, word)
+                                : std::strcmp(fold(candidate).constData(), wanted.constData());
+        if (order < 0)
+            low = middle + 1;
+        else
+            high = middle;
     }
-    return -1;
+    if (low >= offsets.file.size() / 4
+        || !indexFile.seek(be32(reinterpret_cast<char *>(offsets.bytes) + low * 4)))
+        return -1;
+    const auto line = indexFile.read(264);
+    const int zero = line.indexOf('\0');
+    return zero > 0 && (exact ? line.left(zero) == word : fold(line.left(zero)) == wanted) ? low
+                                                                                           : -1;
 }
 
 // The line of entry `number`: its word, a null byte and its numbers.
@@ -335,11 +334,11 @@ QByteArray readEntry(Mapped &offsets, QFile &indexFile, qint64 number)
 
 // Every entry with the spelling that find() chooses. The index is sorted, so
 // they follow each other.
-QVector<qint64> findAll(Mapped &offsets, QFile &indexFile, const QByteArray &word)
+QVector<qint64> findAll(Mapped &offsets, QFile &indexFile, const QByteArray &word, Case match)
 {
     constexpr int maxEntries = 32;
     QVector<qint64> entries;
-    const auto first = find(offsets, indexFile, word);
+    const auto first = find(offsets, indexFile, word, match);
     if (first < 0)
         return entries;
     const auto spelling = [&](qint64 number) {
@@ -464,12 +463,14 @@ DictionaryResult StarDict::lookup(const QString &word)
     result.dictionary = data->name;
     result.dictionaryId = dictionaryIds::downloaded + data->id;
     result.source = data->source;
-    // The entries for a word, or for the headwords an inflection points to.
-    const auto resolve = [&](const QByteArray &query) {
-        auto entries = findAll(*data->words, data->idx, query);
+    // The entries for a word, or for the headwords an inflection points to. The
+    // spelling in the book comes first in both, so “set” does not resolve to
+    // “SET”, and the inflection “aids” of “aid” does not resolve to “AIDS”.
+    const auto matching = [&](const QByteArray &query, Case match) {
+        auto entries = findAll(*data->words, data->idx, query, match);
         if (!entries.isEmpty() || !data->synonyms)
             return entries;
-        for (const auto synonym : findAll(*data->synonyms, data->syn, query)) {
+        for (const auto synonym : findAll(*data->synonyms, data->syn, query, match)) {
             const auto line = readEntry(*data->synonyms, data->syn, synonym);
             const int zero = line.indexOf('\0');
             if (zero <= 0 || zero + 5 > line.size())
@@ -479,6 +480,10 @@ DictionaryResult StarDict::lookup(const QString &word)
                 entries.append(entry);
         }
         return entries;
+    };
+    const auto resolve = [&](const QByteArray &query) {
+        const auto entries = matching(query, Case::Exact);
+        return entries.isEmpty() ? matching(query, Case::Folded) : entries;
     };
     const auto query = word.toUtf8();
     auto entries = resolve(query);

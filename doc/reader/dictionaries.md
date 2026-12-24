@@ -60,7 +60,7 @@
 - The dictionary chooser uses compact rows in two columns with a vertical divider when the screen is wide enough.
   - Narrow screens keep one column. Language headings span both columns, and the chooser opens at the selected dictionary. Choosing another dictionary applies to that book. The choice is saved with the book and restored on reopening.
   - If the dictionary is unavailable, lookup uses automatic selection. Removing the chosen dictionary restores automatic selection. The StarDict reader uses the supplied inflection index and reads definitions as needed.
-  - StarDict lookup prefers exact spelling and then ignores ASCII case. If neither the headword nor an inflection matches, Kobalt retries both in Unicode lowercase. For example, `Ściana` can match `ściana` while `Łódź` and `łódź` keep their separate definitions. If that also fails, Kobalt retries with straight apostrophes, combined accents and ligatures, and without invisible characters, so `don’t` can match `don't`.
+  - StarDict lookup first looks for a headword and then for an inflection with the exact spelling. After that it tries both again and ignores ASCII case. So `aids` opens `aid` in a dictionary that lists it as an inflection, and `AIDS` opens `AIDS`. If nothing matches, Kobalt retries both in Unicode lowercase. For example, `Ściana` can match `ściana` while `Łódź` and `łódź` keep their separate definitions. If that also fails, Kobalt retries with straight apostrophes, combined accents and ligatures, and without invisible characters, so `don’t` can match `don't`.
 
 - My Words saves lookups that have a definition when automatic saving is enabled.
   - The book and checkbox button shows whether the current word is saved. Tap it to save or remove the word.

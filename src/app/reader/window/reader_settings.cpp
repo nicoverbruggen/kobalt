@@ -757,7 +757,6 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
 {
     if (!saved) {
         showSettingsWriteError();
-        general->showMessage(strings::get("reader.could_not_save_reader_settings"));
         appearanceEdit->cancelSettingsSave();
         if (exitPending())
             hostLifecycle->cancelExit();

@@ -924,7 +924,6 @@
 /* Arguments: %1, %2 */
 "reader.chapter_position" = "%1 · %2";
 "reader.could_not_change_dark_mode" = "Could not change dark mode";
-"reader.could_not_save_reader_settings" = "Could not save reader settings";
 "reader.settings_write_error" = "Disk Write Error";
 "reader.settings_write_error_description" = "Kobalt could not save your reader settings. Check the available storage space and try again.";
 "reader.could_not_save_reading_position" = "Could not save reading position";

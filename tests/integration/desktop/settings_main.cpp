@@ -152,8 +152,13 @@ void DesktopTests::settings()
         QVERIFY(blocked.active());
         QVERIFY(fixture.press("settingsHideNonlinearFragments"));
         QCOMPARE(nonlinear->isChecked(), !previous);
+        // The dialog reports the error alone. The panel behind it does not move.
+        const auto *options = fixture.widget("settingsPages")->parentWidget();
+        const auto place = options->geometry();
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(fixture.visible("settingsWriteError"));
+        QCoreApplication::processEvents();
+        QCOMPARE(options->geometry(), place);
         QVERIFY(blocked.restore());
     }
     QCOMPARE(storage::readJson(fixture.paths.preferences()), saved);

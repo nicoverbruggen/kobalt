@@ -637,6 +637,44 @@ void tamperedQuota()
     require(!marks.load() && !marks.save(), "Bookmark row accepted hidden highlight-only payload");
 }
 
+// Older builds counted half an emoji at the end of an excerpt differently from
+// the text they stored. The row and the total then have the same wrong size.
+void wrongBookmarkSizes()
+{
+    QTemporaryDir root;
+    BookmarkStore marks(root.path(), identity, fingerprint, "Book");
+    require(marks.load(), "Cannot open bookmark size fixture");
+    auto second = bookmark();
+    second.position = "/body/p[3]/text().0";
+    marks.setBookmarks({ bookmark(), second });
+    require(marks.save(), "Cannot seed bookmark size fixture");
+    const auto size = [&] {
+        return sql(root.path(), "SELECT bytes FROM lists WHERE kind=0").toLongLong();
+    };
+    const auto rows = [&] {
+        return sql(root.path(), "SELECT sum(bytes) FROM entries WHERE kind=0").toLongLong();
+    };
+    const auto rightSize = size(), rightRows = rows();
+
+    sql(root.path(),
+        "UPDATE entries SET bytes=bytes+2 WHERE rowid=(SELECT min(rowid) FROM entries WHERE kind=0)");
+    BookmarkStore refused(root.path(), identity, fingerprint, "Book");
+    require(!refused.load() && !refused.save(),
+            "A row size that disagrees with the stored total was accepted");
+
+    sql(root.path(), "UPDATE lists SET bytes=bytes+2 WHERE kind=0");
+    BookmarkStore repaired(root.path(), identity, fingerprint, "Book");
+    require(repaired.load(), "A wrong row size kept the bookmarks from loading");
+    require(repaired.bookmarks().size() == 2
+                    && repaired.bookmarks().first().excerpt == bookmark().excerpt,
+            "Repairing a row size changed the bookmarks");
+    require(size() == rightSize && rows() == rightRows, "The wrong sizes stayed in the database");
+    BookmarkStore edited(root.path(), identity, fingerprint, "Book");
+    require(edited.load(), "Repaired bookmarks do not load again");
+    edited.setBookmarks({ second });
+    require(edited.save(), "Repaired bookmarks cannot be edited");
+}
+
 void disabledProvenance()
 {
     QTemporaryDir root;
@@ -1551,6 +1589,7 @@ int main(int argc, char **argv)
     adoption();
     quotas();
     tamperedQuota();
+    wrongBookmarkSizes();
     compactHighlights();
     compactBounds();
     compactCapacity();

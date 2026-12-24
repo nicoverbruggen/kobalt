@@ -267,8 +267,12 @@ Highlight readHighlight(const QSqlQuery &q, bool compact = false)
     return h;
 }
 
+// Older builds saved a bookmark whose text ended in half an emoji with the wrong
+// size. `corrected` receives the real sizes of such rows. Their stored sizes must
+// still add up to the stored total, so other damage is refused.
 QVector<Highlight> readRows(Connection &c, const QString &key, int kind,
-                            AnnotationDatabaseState *state, bool compact = false)
+                            AnnotationDatabaseState *state, bool compact = false,
+                            QHash<QString, int> *corrected = nullptr)
 {
     QSqlQuery list(c.db);
     list.setForwardOnly(true);
@@ -348,10 +352,11 @@ QVector<Highlight> readRows(Connection &c, const QString &key, int kind,
     QVector<Highlight> rows;
     qint64 lastOrdinal = -1;
     qint64 actualBytes = documentBase(kind);
+    QHash<QString, int> storedSizes;
     while (q.next()) {
         check(rows.size() < 2000, "storage-limit");
         auto h = readHighlight(q, compact);
-        const int size = q.value(13).toInt();
+        int size = q.value(13).toInt();
         const qint64 ordinal = q.value(14).toLongLong();
         check(size > 0 && size <= limit(kind) && q.value(15).toString() == QStringLiteral("integer")
                       && ordinal >= 0 && ordinal > lastOrdinal,
@@ -364,8 +369,14 @@ QVector<Highlight> readRows(Connection &c, const QString &key, int kind,
             check(!h.start.isEmpty() && h.start.size() <= 4096 && h.chapter.size() <= 512
                           && h.text.size() <= 512,
                   "invalid-bookmark");
-        check(!loaded.rowBytes.contains(h.id) && (compact || rowBytes(h, kind) == size),
-              "invalid-database");
+        check(!loaded.rowBytes.contains(h.id), "invalid-database");
+        storedSizes.insert(h.id, size);
+        if (const int actual = compact ? size : rowBytes(h, kind); actual != size) {
+            check(kind == bookmarkKind, "invalid-database");
+            size = actual;
+            if (corrected)
+                corrected->insert(h.id, size);
+        }
         actualBytes += size;
         check(actualBytes <= limit(kind), "storage-limit");
         loaded.rowBytes.insert(h.id, size);
@@ -373,7 +384,7 @@ QVector<Highlight> readRows(Connection &c, const QString &key, int kind,
     }
     check(!q.lastError().isValid(), "invalid-database");
     check(rows.size() == expected && loaded.rowBytes.size() == rows.size()
-                  && totalBytes(loaded.rowBytes, kind) == bytes,
+                  && totalBytes(storedSizes, kind) == bytes,
           "invalid-database");
     if (kind == bookmarkKind) {
         const auto pins = readPins(c, key);
@@ -431,6 +442,32 @@ void revision(Connection &c, const QString &key, int kind, qint64 expected)
     q.addBindValue(kind);
     check(q.exec() && q.next() && expected >= 0 && q.value(0).toLongLong() == expected,
           "stale-annotations");
+}
+
+void saveCorrectedSizes(Connection &c, const QString &key, const AnnotationDatabaseState &state,
+                        const QHash<QString, int> &corrected)
+{
+    c.begin();
+    revision(c, key, bookmarkKind, state.revision);
+    QSqlQuery row(c.db);
+    check(row.prepare("UPDATE entries SET bytes=? WHERE book=? AND kind=? AND id=CAST(? AS TEXT)"),
+          "database-write");
+    for (auto it = corrected.cbegin(); it != corrected.cend(); ++it) {
+        const QVariantList values{ it.value(), key, bookmarkKind, profileBytes(it.key()) };
+        for (int i = 0; i < values.size(); ++i)
+            row.bindValue(i, values[i]);
+        execute(row);
+        check(row.numRowsAffected() == 1, "database-write");
+    }
+    QSqlQuery list(c.db);
+    check(list.prepare("UPDATE lists SET bytes=? WHERE book=? AND kind=?"), "database-write");
+    list.addBindValue(totalBytes(state.rowBytes, bookmarkKind));
+    list.addBindValue(key);
+    list.addBindValue(bookmarkKind);
+    execute(list);
+    c.commit();
+    diagnostic("bookmark-sizes-repaired", { { "rows", int(corrected.size()) } },
+               DiagnosticSeverity::Warning);
 }
 
 void prepareDetail(QSqlQuery &q)
@@ -895,8 +932,11 @@ bool AnnotationDatabase::loadRows(const AnnotationBook &book, int requestedKind,
         });
         AnnotationDatabaseState loaded;
         c.beginRead();
-        auto result = readRows(c, book.key, requestedKind, &loaded, compact);
+        QHash<QString, int> corrected;
+        auto result = readRows(c, book.key, requestedKind, &loaded, compact, &corrected);
         c.commit();
+        if (!corrected.isEmpty())
+            saveCorrectedSizes(c, book.key, loaded, corrected);
         *rows = std::move(result);
         *state = loaded;
     });

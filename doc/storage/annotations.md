@@ -22,6 +22,7 @@
 - Bookmark lists are at most 1 MiB encoded. Highlight lists are at most 8 MiB.
 - An excerpt is at most 262,144 UTF-16 code units. A note is at most 65,536.
 - Malformed, oversized or unsupported lists block later saves. They are never replaced with an empty list.
+- Older builds stored a wrong size for a bookmark whose text ended in half an emoji. When the stored sizes still add up to the stored total, loading the list corrects them. Any other size difference blocks the list.
 
 ## Order and revisions
 

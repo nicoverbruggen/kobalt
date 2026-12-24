@@ -188,6 +188,39 @@ const Book *Index::recentBook(const QString &key) const
     return it != entries.cend() && isRecent(*it) ? &it.value() : nullptr;
 }
 
+namespace {
+constexpr qint64 maxDismissedBytes = 6144;
+}
+
+void Index::dismissRecent(const QString &key, qint64 opened)
+{
+    auto &dismissed = settings.dismissedRecent;
+    dismissed.insert(key, opened);
+    // The list shares the settings file, which has a size limit. A native book
+    // is listed twice there, with its opening time.
+    const auto cost = [](const QString &name, qint64 time) {
+        return (time > 0 ? 2 : 1) * (name.toUtf8().size() + 16);
+    };
+    qint64 size = 0;
+    for (auto it = dismissed.cbegin(); it != dismissed.cend(); ++it)
+        size += cost(it.key(), it.value());
+    // Forget books that left the Library first, then the least recently opened.
+    while (size > maxDismissedBytes && dismissed.size() > 1) {
+        QString oldest;
+        qint64 oldestOpened = 0;
+        for (auto it = dismissed.cbegin(); it != dismissed.cend(); ++it) {
+            if (it.key() == key)
+                continue;
+            const auto lastOpened = qMax(it.value(), books.value(it.key()).opened);
+            if (oldest.isEmpty() || lastOpened < oldestOpened) {
+                oldest = it.key();
+                oldestOpened = lastOpened;
+            }
+        }
+        size -= cost(oldest, dismissed.take(oldest));
+    }
+}
+
 bool Index::isRecent(const Book &book) const
 {
     return !book.hidden && !book.key.isEmpty() && !settings.dismissedRecent.contains(book.key)

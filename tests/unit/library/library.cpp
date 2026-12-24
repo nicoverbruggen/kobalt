@@ -1029,6 +1029,33 @@ int main(int argc, char **argv)
                 "Retry lost a book change or restored a removed book");
     }
     {
+        // The settings file has a size limit. Books removed from Recent share it.
+        const auto directory = root.filePath("full-settings");
+        Index index;
+        require(index.loadDatabase(directory), "Could not create the catalogue");
+        for (int i = 0; i < 400; ++i) {
+            const auto key = QString("/books/a folder with a long name/book %1.epub").arg(i);
+            index.books.insert(key, book(key, "Read", "Author", 1, 1000 + i));
+            index.dismissRecent(key);
+        }
+        require(index.saveDatabase(directory), "Removing many recent books stopped every save");
+        Index saved;
+        require(saved.loadDatabase(directory)
+                        && !saved.isRecent(index.books.value(
+                                "/books/a folder with a long name/book 399.epub")),
+                "The last book removed from Recent came back");
+        CatalogueChanges changes;
+        const auto added = book("/books/new.epub", "New", "Author", 2);
+        changes.books.insert(added.key, added);
+        changes.settingsChanged = true;
+        for (int i = 0; i < 400; ++i)
+            changes.settings.dismissedRecent.insert(
+                    QString("/books/a folder with a long name/book %1.epub").arg(i), 0);
+        changes.saveDatabase(directory);
+        require(saved.loadDatabase(directory) && saved.books.contains(added.key),
+                "Settings that could not be saved also lost a new book");
+    }
+    {
         const auto directory = root.filePath("bound-fields");
         const auto path = directory + "/reader-settings.json";
         write(path, R"({"schema":1,"library":{"extra":42,"view":"future","sort":"future",

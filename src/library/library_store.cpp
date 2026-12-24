@@ -513,9 +513,9 @@ void Store::removeFromRecent(const QString &key)
     if (!it)
         return;
     const auto opened = it->nativeId.isEmpty() ? 0 : it->opened;
-    data.settings.dismissedRecent.insert(key, opened);
+    data.dismissRecent(key, opened);
     if (fixed)
-        fixed->settings.dismissedRecent.insert(key, opened);
+        fixed->settings.dismissedRecent = data.settings.dismissedRecent;
     settingsRevision = ++revision;
     saving.start();
 }

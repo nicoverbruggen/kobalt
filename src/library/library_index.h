@@ -111,6 +111,8 @@ public:
     QMap<QString, Book> recentOnly;
     const Book *recentBook(const QString &key) const;
     int visibleCount() const;
+    // Hides a book from Recent until it is opened again.
+    void dismissRecent(const QString &key, qint64 opened = 0);
     bool isRecent(const Book &book) const;
     QVector<const Book *> recentBooks(const QString &currentKey, int capacity,
                                       const std::function<bool(const Book &)> &available) const;

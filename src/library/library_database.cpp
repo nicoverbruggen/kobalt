@@ -286,24 +286,28 @@ bool supportedCatalogue(QSqlDatabase &db)
 
 bool Index::saveDatabase(const QString &directory) const
 {
-    return saveSettings(directory, settings)
-            && storage::profileTransaction(directory, [&](QSqlDatabase &db) {
-                   return supportedCatalogue(db) && saveRows(db, *this);
-               });
+    const bool savedSettings = saveSettings(directory, settings);
+    return storage::profileTransaction(
+                   directory,
+                   [&](QSqlDatabase &db) { return supportedCatalogue(db) && saveRows(db, *this); })
+            && savedSettings;
 }
 
 bool CatalogueChanges::saveDatabase(const QString &directory) const
 {
-    if (settingsChanged && !saveSettings(directory, settings))
-        return false;
+    // The books do not depend on the settings file. Save them even if it fails.
+    const bool savedSettings = !settingsChanged || saveSettings(directory, settings);
     if (books.isEmpty() && removedBooks.isEmpty() && !foldersChanged)
-        return true;
-    return storage::profileTransaction(directory, [&](QSqlDatabase &db) {
-        QList<QByteArray> removed;
-        for (const auto &key : removedBooks)
-            removed.append(storage::profileBytes(key));
-        return supportedCatalogue(db) && saveBooks(db, books, removed)
-                && (!foldersChanged || saveFolders(db, folders));
-    });
+        return savedSettings;
+    return storage::profileTransaction(directory,
+                                       [&](QSqlDatabase &db) {
+                                           QList<QByteArray> removed;
+                                           for (const auto &key : removedBooks)
+                                               removed.append(storage::profileBytes(key));
+                                           return supportedCatalogue(db)
+                                                   && saveBooks(db, books, removed)
+                                                   && (!foldersChanged || saveFolders(db, folders));
+                                       })
+            && savedSettings;
 }
 } // namespace kobalt::library

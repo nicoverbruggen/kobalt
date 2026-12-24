@@ -339,8 +339,13 @@ void PopupCard::fitToHeight(int height, int fallbackWidth)
     contentRows->insertWidget(actionsAt < 0 ? contentRows->count() : actionsAt, rowPager);
     const int textWidth = width() - contentRows->contentsMargins().left()
             - contentRows->contentsMargins().right();
-    const auto rowHeight = [textWidth](QWidget *row) {
-        return row->hasHeightForWidth() ? row->heightForWidth(textWidth) : row->sizeHint().height();
+    // Ask the layout, as measure() does, so both use the same heights. Qt 6.5
+    // on Kobo reports no height for width for a row with a fixed height, and
+    // the row's own size hint ignores that height.
+    const auto rowHeight = [this, textWidth](QWidget *row) {
+        auto *item = contentRows->itemAt(contentRows->indexOf(row));
+        return item->hasHeightForWidth() ? item->heightForWidth(textWidth)
+                                         : item->sizeHint().height();
     };
     QVector<QWidget *> rows;
     int pagedHeight = 0, tallest = 0;

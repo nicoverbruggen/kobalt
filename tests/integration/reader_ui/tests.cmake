@@ -42,6 +42,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         modalFitsCompletedContentsOnShow
         connectedModalFooter
         modalListDividers
+        modalFillsPages
         libraryActionButtons
         libraryPressKeepsBookIdentity
         libraryAbout libraryTrialUpdates libraryUpdateSettings updateWindowTakesTouch updateWindowKeepsLargePrintOut

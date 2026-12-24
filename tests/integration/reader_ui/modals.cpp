@@ -11,6 +11,7 @@
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
 #include "ui/style/widget_theme.h"
+#include <QCheckBox>
 #include <QDir>
 #include <QLabel>
 #include <QPushButton>
@@ -88,6 +89,43 @@ void ReaderUiTests::choiceSheetListFillsCard()
     QCOMPARE(sheet.list->x(), int(ui::metrics::notice::cardBorder));
     QCOMPARE(sheet.list->width(), card->width() - 2 * int(ui::metrics::notice::cardBorder));
     QCOMPARE(sheet.list->height(), sheet.list->heightForWidth(sheet.list->width()));
+}
+
+// Checks that a card that pages its rows fills each page when a row's fixed height differs from its size hint.
+void ReaderUiTests::modalFillsPages()
+{
+    ui::setDensity(300);
+    QWidget host;
+    ui::styleRoot(&host);
+    host.resize(ui::px(1072), ui::px(1448));
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    ui::ModalOverlay overlay(&host);
+    overlay.setObjectName("modalPagesProbe");
+    overlay.setGeometry(host.rect());
+    auto *card = overlay.card();
+    card->heading("Probe title");
+    const int rowHeight = ui::px(154);
+    QVector<QWidget *> rows;
+    for (int i = 0; i < 12; ++i) {
+        auto *row = new QCheckBox("Option", card);
+        row->setFixedHeight(rowHeight);
+        card->rows()->addWidget(row);
+        rows.append(row);
+    }
+    card->fitToWidth(ui::px(1008));
+    overlay.centerCard();
+    overlay.show();
+    QCoreApplication::processEvents();
+    auto *next = overlay.findChild<QPushButton *>("modalPagesProbeNext");
+    QVERIFY(next && next->isVisible() && next->isEnabled());
+    int shown = 0;
+    for (auto *row : rows)
+        shown += row->isVisible();
+    QVERIFY(shown > 0);
+    const int room = host.height() - 2 * int(ui::metrics::notice::sideClearance);
+    QVERIFY(card->height() <= room);
+    QVERIFY2(card->height() + rowHeight > room, qPrintable(QString("%1 rows").arg(shown)));
 }
 
 void ReaderUiTests::modalListDividers_data()

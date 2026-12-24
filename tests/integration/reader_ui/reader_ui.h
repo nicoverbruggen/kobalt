@@ -84,6 +84,7 @@ private slots:
     void choiceSheetListFillsCard();
     void modalListDividers_data();
     void modalListDividers();
+    void modalFillsPages();
     void modalFitsCompletedContentsOnShow();
     void connectedModalFooter_data();
     void connectedModalFooter();

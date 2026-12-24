@@ -23,7 +23,7 @@ QLabel *makeZenMark(QWidget *parent, const char *name);
 // look's ink. Plain and rich text only, without mnemonics or selection.
 void paintLabelText(QPainter &painter, const QLabel *label);
 
-// Elides only the title in a combined chapter field.
+// Elides only the name in a field with a chapter or title and its page.
 QString headerFooterText(const headerfooter::Content &content, const QFont &font, int width);
 
 // Balances each short paragraph without adding lines or changing its words.

@@ -222,7 +222,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
 - In Hybrid mode, a correction to an existing chapter pages left count can wait for the next strip redraw if only that footer field changes. Navigation uses the new count immediately.
 - When a chapter heading and its first subsection start on the same screen, the countdown includes that screen in the subsection. Both entries keep their own destinations in Chapters.
 - Pages left in book counts the current page and uses the same main-text total as Page in book. Back matter shows zero. An estimate has a ~ until the exact count is ready. With publisher page numbers enabled, the field counts screens.
-- The combined chapter and page field keeps the page count visible when its title is too long. Only the chapter title ends with an ellipsis. If no title fits beside the count, the field shows the count alone.
+- The chapter with its page and the title with the book page keep the page count visible when the name is too long. Only the name ends with an ellipsis. If no name fits beside the count, the field shows the count alone. Beside an Arabic or Hebrew name, the count keeps its own order.
 
 - Time left uses the same estimate as Stats.
   - On Kobo, it uses Nickel's reading pace as soon as source word counts are ready. Android and desktop use saved word-based reading history. They show a rough estimate with `≈` while history is limited.

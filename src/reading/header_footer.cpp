@@ -2,6 +2,7 @@
 #include "remaining_time.h"
 #include "reading_progress.h"
 #include "support/percentage_text.h"
+#include <algorithm>
 
 namespace kobalt::headerfooter {
 QString pageTotal(int pages, bool estimated)
@@ -115,6 +116,18 @@ QString bookStatus(const Values &values)
                  layout);
 }
 
+// Keeps a page count in its own order beside an Arabic or Hebrew name.
+QString besideName(const QString &name, const QString &position)
+{
+    const bool rightToLeft = std::any_of(name.cbegin(), name.cend(), [](QChar ch) {
+        return ch.direction() == QChar::DirR || ch.direction() == QChar::DirAL;
+    });
+    if (!rightToLeft || position.isEmpty())
+        return position;
+    // Qt 5.2 has no isolates, so this embeds the count from left to right.
+    return QChar(0x202A) + position + QChar(0x202C);
+}
+
 QString joined(const QString &name, const QString &position)
 {
     if (name.isEmpty() || position.isEmpty())
@@ -167,19 +180,23 @@ Content content(Field field, const Values &values, bool uppercase)
         }
         break;
     case Field::ChapterAndPage:
-        result.chapterTitle = values.chapter;
-        result.chapterPosition = values.percentTenths >= 0 || values.chapterPagesPending
-                ? calculating()
-                : pageOf(values.chapterPage, values.chapterPages, values.chapterPagesEstimated,
-                         values.useScreens);
-        result.text = joined(result.chapterTitle, result.chapterPosition);
+        result.name = values.chapter;
+        result.position =
+                besideName(values.chapter,
+                           values.percentTenths >= 0 || values.chapterPagesPending
+                                   ? calculating()
+                                   : pageOf(values.chapterPage, values.chapterPages,
+                                            values.chapterPagesEstimated, values.useScreens));
+        result.text = joined(result.name, result.position);
         break;
     case Field::TitleAndPage:
-        result.text = joined(values.title,
-                             values.percentTenths >= 0
-                                     ? calculating()
-                                     : pageOf(values.page, values.pages, values.pagesEstimated,
-                                              values.useScreens));
+        result.name = values.title;
+        result.position = besideName(values.title,
+                                     values.percentTenths >= 0
+                                             ? calculating()
+                                             : pageOf(values.page, values.pages,
+                                                      values.pagesEstimated, values.useScreens));
+        result.text = joined(result.name, result.position);
         break;
     case Field::BatteryPercentOnly:
     case Field::BatteryPercent:
@@ -236,15 +253,20 @@ Content content(Field field, const Values &values, bool uppercase)
             ? screenLabel(values.matterPage, values.useScreens)
             : values.printedPage;
     if (!label.isEmpty() && (field == Field::BookPage || field == Field::TitleAndPage)) {
-        result.text = field == Field::BookPage
-                ? label
-                : joined(uppercase ? values.title.toUpper() : values.title, label);
+        if (field == Field::BookPage) {
+            result.text = label;
+            return result;
+        }
+        // A printed page label keeps its own case.
+        result.name = uppercase ? values.title.toUpper() : values.title;
+        result.position = besideName(values.title, label);
+        result.text = joined(result.name, result.position);
         return result;
     }
     if (uppercase) {
         result.text = result.text.toUpper();
-        result.chapterTitle = result.chapterTitle.toUpper();
-        result.chapterPosition = result.chapterPosition.toUpper();
+        result.name = result.name.toUpper();
+        result.position = result.position.toUpper();
     }
     return result;
 }

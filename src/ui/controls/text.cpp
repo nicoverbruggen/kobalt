@@ -141,16 +141,16 @@ QString headerFooterText(const headerfooter::Content &content, const QFont &font
     constexpr auto digits = TextDigits::Tabular;
     if (interfaceTextWidth(content.text, font, digits) <= width)
         return content.text;
-    if (content.chapterPosition.isEmpty())
+    if (content.position.isEmpty())
         return elideInterfaceText(content.text, font, width, digits);
     const QString ellipsis(QChar(0x2026));
     const auto joined = [&](const QString &title) {
-        return strings::get("reader.chapter_position").arg(title, content.chapterPosition);
+        return strings::get("reader.chapter_position").arg(title, content.position);
     };
     QString best = joined(ellipsis);
     if (interfaceTextWidth(best, font, digits) > width)
-        return content.chapterPosition;
-    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, content.chapterTitle);
+        return content.position;
+    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, content.name);
     QVector<int> boundaries;
     finder.toStart();
     for (int end = finder.toNextBoundary(); end >= 0; end = finder.toNextBoundary())
@@ -159,7 +159,7 @@ QString headerFooterText(const headerfooter::Content &content, const QFont &font
     int first = 0, last = boundaries.size() - 1;
     while (first <= last) {
         const int middle = first + (last - first) / 2;
-        const auto text = joined(content.chapterTitle.left(boundaries[middle]) + ellipsis);
+        const auto text = joined(content.name.left(boundaries[middle]) + ellipsis);
         if (interfaceTextWidth(text, font, digits) <= width) {
             best = text;
             first = middle + 1;

@@ -463,15 +463,14 @@ void ReaderUiTests::chapterPageSurvivesLongTitles()
             const auto width = [&font](const QString &text) {
                 return ui::interfaceTextWidth(text, font, ui::TextDigits::Tabular);
             };
-            QVERIFY(fitted.endsWith(content.chapterPosition));
+            QVERIFY(fitted.endsWith(content.position));
             QVERIFY(fitted.contains(QChar(0x2026)));
             QVERIFY(width(fitted) <= room);
-            const auto ellipsisAndPage =
-                    strings::get("reader.chapter_position")
-                            .arg(QString(QChar(0x2026)), content.chapterPosition);
+            const auto ellipsisAndPage = strings::get("reader.chapter_position")
+                                                 .arg(QString(QChar(0x2026)), content.position);
             QCOMPARE(ui::headerFooterText(content, font, width(ellipsisAndPage)), ellipsisAndPage);
-            QCOMPARE(ui::headerFooterText(content, font, width(content.chapterPosition)),
-                     content.chapterPosition);
+            QCOMPARE(ui::headerFooterText(content, font, width(content.position)),
+                     content.position);
             QCOMPARE(ui::headerFooterText(content, font, width(content.text)), content.text);
             page.refreshContent();
             const auto actual = page.snapshot();
@@ -503,7 +502,7 @@ void ReaderUiTests::chapterPageSurvivesLongTitles()
             const auto previewImage = cell->grab().toImage();
             contents[slot] = {};
             contents[slot].text = ui::headerFooterText(content, font, previewRoom);
-            QVERIFY(contents[slot].text.endsWith(content.chapterPosition));
+            QVERIFY(contents[slot].text.endsWith(content.position));
             preview.setSlots(page.chrome, contents);
             QCOMPARE(previewImage, cell->grab().toImage());
         }
@@ -516,7 +515,7 @@ void ReaderUiTests::chapterPageSurvivesLongTitles()
         const auto content =
                 headerfooter::content(headerfooter::Field::ChapterAndPage, values, false);
         const auto fitted = ui::headerFooterText(content, font, ui::px(250));
-        QVERIFY(fitted.endsWith(content.chapterPosition));
+        QVERIFY(fitted.endsWith(content.position));
         QVERIFY(ui::interfaceTextWidth(fitted, font) <= ui::px(250));
     }
 }

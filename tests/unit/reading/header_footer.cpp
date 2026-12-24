@@ -244,8 +244,8 @@ int main()
                                     strings::get("header_footer.page_of").arg(6).arg(20)),
             "Chapter and page is wrong");
     const auto combined = content(Field::ChapterAndPage, values, true);
-    require(combined.chapterTitle == values.chapter.toUpper()
-                    && combined.chapterPosition
+    require(combined.name == values.chapter.toUpper()
+                    && combined.position
                             == strings::get("header_footer.page_of").arg(6).arg(20).toUpper(),
             "Combined chapter parts lost their case or page count");
     auto missingChapter = values;
@@ -356,7 +356,7 @@ int main()
             "An estimated total beside a name needs its mark");
     auto missingTotal = values;
     missingTotal.chapterPages = 0;
-    require(content(Field::ChapterAndPage, missingTotal, false).chapterPosition.isEmpty()
+    require(content(Field::ChapterAndPage, missingTotal, false).position.isEmpty()
                     && content(Field::ChapterAndPage, missingTotal, false).text == values.chapter,
             "An unknown chapter total left a page suffix");
     require(content(Field::TitleAndPage, values, false).text
@@ -364,6 +364,18 @@ int main()
                                .arg(values.title,
                                     strings::get("header_footer.page_of").arg(6).arg(193)),
             "Title and page is wrong");
+    const auto titled = content(Field::TitleAndPage, values, false);
+    require(titled.name == values.title
+                    && titled.position == strings::get("header_footer.page_of").arg(6).arg(193),
+            "Title and page lost its parts, so a long title hides the page count");
+    // The count is embedded from left to right beside a right-to-left name.
+    auto arabic = values;
+    arabic.title = arabic.chapter = QString::fromUtf8("ألف ليلة وليلة");
+    for (const auto field : { Field::TitleAndPage, Field::ChapterAndPage }) {
+        const auto position = content(field, arabic, false).position;
+        require(position.startsWith(QChar(0x202A)) && position.endsWith(QChar(0x202C)),
+                "A page count beside an Arabic name is out of order");
+    }
     require(pageCount(Field::ChapterPage) && pageCount(Field::BookPage)
                     && !pageCount(Field::ChapterAndPage),
             "Only lone page counts keep half spaces");

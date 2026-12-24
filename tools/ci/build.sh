@@ -141,12 +141,18 @@ else
     if [[ $KOBALT_BUILD_BACKEND == container ]]; then
         docker pull "$image"
         directory=build/kobo-$1
+        KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash cmake/kobo/build.sh "$1" --check
+        KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash cmake/kobo/build.sh "$1"
     else
         command -v qemu-arm >/dev/null || { echo "Install qemu-user for Kobo adapter tests" >&2; exit 1; }
-        directory=$out/$1
+        load_build_config "$root" KOBALT_UPDATE_API_URL ON
+        # kobuild test appends /tests to the build root. Keep the same Ninja
+        # tree for packaging so the ZIP uses the objects we just tested.
+        directory=$out/tests/$1
+        lock_kobuild_output "tests/$1"
+        bash "$KOBUILD_HOME/kobuild" test "$1"
+        KOBUILD_BUILD_ROOT="$KOBUILD_BUILD_ROOT/tests" bash "$KOBUILD_HOME/kobuild" build "$1"
     fi
-    KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash cmake/kobo/build.sh "$1" --check
-    KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash cmake/kobo/build.sh "$1"
     suffix=
     [[ $verbose != ON ]] || suffix=-diagnostic
     package="$directory/Kobalt-nickel-$1$suffix.zip"

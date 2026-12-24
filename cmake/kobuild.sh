@@ -59,6 +59,13 @@ prepare_kobuild() {
     fi
 }
 
+lock_kobuild_output() {
+    exec 3< <(cmake "-DROOT=$root" "-DOWNER=$$" "-DOUTPUT_DIRECTORY=$KOBUILD_BUILD_ROOT/$1" \
+        "-DLOAD_LOCK_HELD=${KOBALT_LOAD_LOCK_HELD:-}" -P cmake/load-lock.cmake)
+    local registered
+    read -r registered <&3 && [[ $registered == registered ]] || { echo 'Cannot lock the native build output' >&2; exit 1; }
+}
+
 # Use one lock for both halves of a universal ZIP. The SDK builds into its
 # own tree so no CMake cache can switch between Clang and a container SDK.
 build_kobuild() {
@@ -73,10 +80,7 @@ build_kobuild() {
     local lock=$family
     if [[ $family == qt* ]]; then lock=${family%%-*}; fi
     if [[ $variant == --check ]]; then lock=tests/$lock; fi
-    exec 3< <(cmake "-DROOT=$root" "-DOWNER=$$" "-DOUTPUT_DIRECTORY=$KOBUILD_BUILD_ROOT/$lock" \
-        "-DLOAD_LOCK_HELD=${KOBALT_LOAD_LOCK_HELD:-}" -P cmake/load-lock.cmake)
-    local registered
-    read -r registered <&3 && [[ $registered == registered ]] || { echo 'Cannot lock the native build output' >&2; exit 1; }
+    lock_kobuild_output "$lock"
     if [[ $variant == --check ]]; then
         bash "$KOBUILD_HOME/kobuild" test "$family"
         return

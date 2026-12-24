@@ -86,7 +86,7 @@ cat > "$scratch/ci/cmake/kobo/build.sh" <<'SH'
 #!/bin/bash
 set -eu
 directory=build/kobo-$1
-if [[ $KOBALT_BUILD_BACKEND == native ]]; then directory=build/kobuild/$1; fi
+[[ $KOBALT_BUILD_BACKEND == container ]]
 mkdir -p "$directory"
 suffix=
 [[ $KOBALT_VERBOSE_DIAGNOSTICS != ON ]] || suffix=-diagnostic
@@ -173,10 +173,24 @@ CMAKE
     mkdir -p sdk
     touch table
     cp "$scratch/ci-bin/docker" "$scratch/ci-bin/qemu-arm"
-    echo 'load_build_config() { :; }' > cmake/build-container.sh
+    echo 'load_build_config() { export FIXTURE_OTA="$*"; }' > cmake/build-container.sh
+    echo 'execute_process(COMMAND "${CMAKE_COMMAND}" -E echo registered)' > cmake/load-lock.cmake
     echo 'execute_process(COMMAND "${CMAKE_COMMAND}" -E echo native-sdk)' > cmake/install-kobuild.cmake
     cat > sdk/kobuild <<'SH'
 set -eu
+if [[ $2 == qt* ]]; then
+    [[ $FIXTURE_OTA == "$PWD KOBALT_UPDATE_API_URL ON" ]]
+    [[ $CMAKE_C_COMPILER_LAUNCHER == "$PWD/build/ci-bin/ccache" && $CMAKE_CXX_COMPILER_LAUNCHER == "$CMAKE_C_COMPILER_LAUNCHER" ]]
+    if [[ $1 == test ]]; then
+        [[ ${FAIL_ADAPTER:-0} == 0 ]] || exit 17
+        mkdir -p "$KOBUILD_BUILD_ROOT/tests/$2"
+        touch "$KOBUILD_BUILD_ROOT/tests/$2/tested"
+    else
+        [[ $1 == build && -f $KOBUILD_BUILD_ROOT/$2/tested ]]
+        echo tested > "$KOBUILD_BUILD_ROOT/$2/Kobalt-nickel-$2-diagnostic.zip"
+    fi
+    exit 0
+fi
 [[ $1 == build ]]
 mkdir -p "$KOBUILD_BUILD_ROOT/$2/package/bin"
 printf 'kobaltCommit = "%s"\nkobaltBuildNumber = "42001"\n' "$(git rev-parse --short HEAD)" > "$KOBUILD_BUILD_ROOT/$2/build_info.h"
@@ -193,8 +207,15 @@ SH
     if KOBALT_BUILD_BACKEND=container bash tools/ci/build.sh kindle --assemble; then
         echo 'Accepted a runtime from a different SDK' >&2; exit 1
     fi
-    GITHUB_REF=refs/heads/develop bash tools/ci/build.sh qt5
-    jq -e '.sdk == "native-sdk"' build/release/build-qt5.json >/dev/null
+    export KOBALT_PLATFORM_CCACHE=1
+    for target in qt5 qt6; do
+        GITHUB_REF=refs/heads/develop bash tools/ci/build.sh "$target"
+        [[ $(cat "build/release/Kobalt-$target.zip") == tested ]]
+        jq -e '.sdk == "native-sdk"' "build/release/build-$target.json" >/dev/null
+    done
+    if FAIL_ADAPTER=1 GITHUB_REF=refs/heads/develop bash tools/ci/build.sh qt5; then
+        echo 'A failed adapter test did not block packaging' >&2; exit 1
+    fi
     GITHUB_REF=refs/tags/v1.0-beta.6 bash tools/ci/build.sh qt5
     jq -e '.sdk == "fixture-qt5"' build/release/build-qt5.json >/dev/null
 )

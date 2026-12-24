@@ -4,6 +4,9 @@ inputs:
   target:
     description: SDK target including the ABI
     required: true
+  native:
+    description: Use the native host archive digest for the cache key
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -11,6 +14,7 @@ runs:
       shell: bash
       env:
         TARGET: ${{ inputs.target }}
+        NATIVE: ${{ inputs.native }}
       run: |
         set -euo pipefail
         mkdir -p build/ci-bin
@@ -19,10 +23,10 @@ runs:
         echo '630c34ec94d451b200f5b14a6a25580d6a45bc80c394b7e0b93e33556eee5d32  build/ccache.tar.xz' | sha256sum -c -
         tar -xJf build/ccache.tar.xz -C build/ci-bin --strip-components=1 "$name/ccache"
         build/ci-bin/ccache --version
-        if [[ $TARGET == android || $TARGET == qt* ]]; then
-          sdk=$(sh cmake/sdk-image.sh "$TARGET")
-        else
+        if [[ $NATIVE == true ]]; then
           sdk=$(cmake -DPRINT_KOBUILD_ID=ON -P cmake/install-kobuild.cmake)
+        else
+          sdk=$(sh cmake/sdk-image.sh "$TARGET")
         fi
         echo "prefix=platform-v1-$TARGET-${sdk##*:}-" >> "$GITHUB_OUTPUT"
         echo "KOBALT_PLATFORM_CCACHE=1" >> "$GITHUB_ENV"

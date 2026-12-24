@@ -216,11 +216,10 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends qemu-user
           fi
-      # The native Kobo SDK sets its own compiler launchers.
       - uses: ./.github/actions/compiler-cache
-        if: steps.kobo.outputs.diagnostics != 'ON'
         with:
           target: ${{ matrix.target }}
+          native: ${{ !startsWith(matrix.target, 'qt') || steps.kobo.outputs.diagnostics == 'ON' }}
       - name: Build and verify Kobo package or compiled runtime
         env:
           KOBALT_BUILD_BACKEND: native
@@ -232,9 +231,7 @@ jobs:
             qt*) bash tools/ci/build.sh "$TARGET" ;;
             *) bash tools/ci/build.sh "$TARGET" --runtime ;;
           esac
-          if [[ ${KOBALT_PLATFORM_CCACHE:-0} == 1 ]]; then
-            CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
-          fi
+          CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
       - uses: actions/upload-artifact@v7
         if: startsWith(matrix.target, 'qt')
         with:

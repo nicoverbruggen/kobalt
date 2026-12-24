@@ -176,6 +176,37 @@ void DesktopTests::viewportChanges()
     QCOMPARE(fixture.state().value("position"), position);
 }
 
+// Checks that a resize while the app is suspended is laid out when the app returns.
+void DesktopTests::viewportWhileSuspended()
+{
+    bool suspended = false;
+    Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.lifecycle.suspended = [&suspended] { return suspended; };
+    });
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    auto *reader = fixture.window.readerWindow();
+    QTRY_VERIFY(reader->readyForPresentation());
+    auto *page = dynamic_cast<ReadingPage *>(fixture.widget("readingPage"));
+    auto *resize = reader->findChild<QTimer *>("viewportResizeTimer");
+    QVERIFY(page && resize);
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(0);
+    QTRY_VERIFY(reader->readyForPresentation());
+    QSignalSpy skipped(resize, &QTimer::timeout);
+    suspended = true;
+    fixture.window.resize(900, 700);
+    QTRY_COMPARE(skipped.count(), 1);
+    QVERIFY(page->viewportTransition());
+    suspended = false;
+    emit qGuiApp->applicationStateChanged(Qt::ApplicationActive);
+    QTRY_VERIFY(reader->readyForPresentation());
+    QVERIFY(!page->viewportTransition());
+    QCOMPARE(page->image.size(),
+             QSize(page->width(), page->height() - page->topHeight() - page->bottomHeight()));
+}
+
 // Checks that a resize while a Text change is applied reaches the book.
 void DesktopTests::viewportDuringApply()
 {

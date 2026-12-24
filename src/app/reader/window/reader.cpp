@@ -1303,7 +1303,7 @@ void Reader::hideEvent(QHideEvent *event)
     presentation->resumeBackground();
     resizeTimer.stop();
     page->setViewportTransition(false);
-    resizePending = false;
+    resizePending = resizeDeferred = false;
     setUpdatesEnabled(true);
     QWidget::hideEvent(event);
 }
@@ -3182,6 +3182,7 @@ void Reader::dismissFinishChoice()
 void Reader::resumeReading()
 {
     observeReading();
+    resumeResize();
     refresh();
 }
 

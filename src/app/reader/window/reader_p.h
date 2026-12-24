@@ -294,6 +294,8 @@ struct ReaderBookState
     kobalt::ui::SettingSlider *bookSlider = nullptr;
     QStringList pickerNativeFamilies;
     bool resizePending = false;
+    // The settled size still needs a layout. An exit or the background held it up.
+    bool resizeDeferred = false;
     bool choosingTypography = false, dismissingFontTouch = false, dismissingFontMouse = false;
     QString navigationFontFace;
     QPointer<kobalt::ui::ModalOverlay> fontDefaultDialog, settingsSheet;
@@ -889,6 +891,9 @@ private:
     void rememberReadingCardSize(bool expanded);
     std::unique_ptr<ActivityController> activityController;
     void resizeText(QSize viewport = {});
+    // Lays out the settled window size, or waits until reading can continue.
+    void layoutResize();
+    void resumeResize();
     // The host's cutout and corner bands for the requested screen size.
     kobalt::SafeArea safeArea(QSize screen = {}) const;
     // The book's text area: the window without the safe area, header and footer.

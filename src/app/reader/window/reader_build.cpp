@@ -491,6 +491,7 @@ void Reader::startDeviceObservers()
                     updateMenuStatus(true);
                 // An exit that became ready in the background waits for the app.
                 hostLifecycle->finishExit();
+                resumeResize();
             });
 }
 
@@ -2028,10 +2029,7 @@ void Reader::buildNoticeTimers()
     resizeTimer.setObjectName("viewportResizeTimer");
     resizeTimer.setSingleShot(true);
     resizeTimer.setInterval(100);
-    connect(&resizeTimer, &QTimer::timeout, this, [this] {
-        if (!lifecycleHidden && !services.lifecycle.suspended() && !exitPending())
-            resizeText();
-    });
+    connect(&resizeTimer, &QTimer::timeout, this, [this] { layoutResize(); });
     cachedCountShown.setSingleShot(true);
     connect(&cachedCountShown, &QTimer::timeout, this, [this] {
         if (menuSession && topControls->isVisible())

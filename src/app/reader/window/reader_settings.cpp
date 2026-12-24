@@ -1121,10 +1121,24 @@ void Reader::registerPickerFonts(const QString &family)
     }
 }
 
+void Reader::layoutResize()
+{
+    resizeDeferred = lifecycleHidden || services.lifecycle.suspended() || exitPending();
+    if (!resizeDeferred)
+        resizeText();
+}
+
+void Reader::resumeResize()
+{
+    if (resizeDeferred)
+        layoutResize();
+}
+
 void Reader::resizeText(QSize viewport)
 {
     if (!isVisible() || closing())
         return;
+    resizeDeferred = false;
     if (viewport.isEmpty())
         viewport = bodySize();
     kobalt::diagnostic(

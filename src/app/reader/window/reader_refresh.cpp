@@ -168,7 +168,7 @@ void Reader::refresh()
     showChapterText();
     // Publish only the final viewport. A cancelled intermediate layout must
     // not replace the placeholder while the window is still being resized.
-    if (resizePending && !resizeTimer.isActive() && !session->busy()
+    if (resizePending && !resizeTimer.isActive() && !resizeDeferred && !session->busy()
         && (!appearanceEdit->preview() || !appearanceEdit->preview()->busy()))
         page->setViewportTransition(false);
     const auto nextImage = session->image();
@@ -686,7 +686,7 @@ void Reader::publishResize()
                              { "updates_enabled", updatesEnabled() } },
                            false);
     }
-    if (resizePending && !resizeTimer.isActive() && !session->busy()
+    if (resizePending && !resizeTimer.isActive() && !resizeDeferred && !session->busy()
         && (!appearanceEdit->edited() || !appearanceEdit->preview()->busy())) {
         // refreshContent already queued the reflowed page. Do not repaint it
         // again after that flush, which would add a second refresh.

@@ -927,8 +927,10 @@ void ReaderLifecycleTests::slowCloseSave_data()
 {
     QTest::addColumn<bool>("keepReading");
     QTest::addColumn<bool>("tolino");
-    QTest::newRow("return-after-wake") << true << false;
-    QTest::newRow("retry-while-writing") << false << true;
+    QTest::addColumn<bool>("resized");
+    QTest::newRow("return-after-wake") << true << false << false;
+    QTest::newRow("return-after-resize") << true << false << true;
+    QTest::newRow("retry-while-writing") << false << true << false;
 }
 
 // A pending close save offers recovery without replaying a native reading interval.
@@ -936,6 +938,7 @@ void ReaderLifecycleTests::slowCloseSave()
 {
     QFETCH(bool, keepReading);
     QFETCH(bool, tolino);
+    QFETCH(bool, resized);
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     host.configureServices = [tolino](ReaderHostServices &services) {
         services.hardware.brand = tolino ? ReaderBrand::Tolino : ReaderBrand::Kobo;
@@ -984,11 +987,24 @@ void ReaderLifecycleTests::slowCloseSave()
              strings::get("closing.timeout_detail") + "\n\n"
                      + strings::get(tolino ? "closing.close_now_detail_tolino"
                                            : "closing.close_now_detail_kobo"));
-    const int page = host.session()->page();
+    int page = host.session()->page();
     const int positionWrites = host.progress->writes;
     auto *choice = host.window()->findChild<QPushButton *>(keepReading ? "closeSaveReturn"
                                                                        : "closeSaveRetry");
+    const int height = host.session()->image().height();
+    if (resized) {
+        auto *resize = host.window()->findChild<QTimer *>("viewportResizeTimer");
+        QSignalSpy skipped(resize, &QTimer::timeout);
+        host.window()->setFixedSize(nativeSize.width(), nativeSize.height() - 200);
+        QTRY_COMPARE(skipped.count(), 1);
+        QCOMPARE(host.session()->image().height(), height);
+    }
     QVERIFY(click(canvas, choice));
+    if (resized) {
+        QTRY_COMPARE(host.session()->image().height(), height - 200);
+        QTRY_VERIFY(!host.session()->busy());
+        page = host.session()->page();
+    }
     if (keepReading) {
         host.window()->pageButton(1);
         QTRY_VERIFY(host.session()->page() != page);

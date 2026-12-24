@@ -15,6 +15,7 @@ In chapter mode only the slice on the screen has a layout. The rough page number
    - A change of settings that changes the pages forgets the observations. Dark mode, the text colors and the outline thickness keep them.
 5. Show. The page number is the pages before its spine item, plus the pages before its slice in the spine item, plus the page in the slice, plus one.
    - Spine items and slices with a layout count with their real pages, the others with the estimate. Only the stretches of a spine item without a layout add the empty ends of their slices.
+   - A spine item without text, images or rules counts no pages in the estimate, as in a layout.
    - When everything before the page had a layout, the page number is the real page. The last page of a book read from the start is the real total.
    - Every layout counts once, also the one at the open and the layout of a spine item without text, such as a cover image.
 6. Hold. The map changes when a spine item before the page gets its real pages later, for example after a jump.

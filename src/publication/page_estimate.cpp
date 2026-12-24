@@ -486,6 +486,11 @@ double PageMap::estimate(int index, double fraction) const
     const auto &item = items_[index];
     const auto key = qint64(index) << 32;
     auto it = observed_.lowerBound(key);
+    // A spine item without text, images or rules has no page in a layout.
+    if (it == observed_.end() || it.key() >> 32 != index) {
+        if (item.measurement.parsed && item.measurement.blocks.isEmpty())
+            return 0;
+    }
     // The observed parts count with their real pages, and only the stretches
     // between them count with the model. Where the observed parts reach the
     // result is exact: a stretch without a gap adds nothing.

@@ -769,6 +769,30 @@ void unmeasured(const PageEstimateLayout &layout)
     consistent();
 }
 
+// A measured chapter without content counts no pages before it has a layout.
+// One that could not be read to its end keeps at least one page.
+void emptyMeasured(const PageEstimateLayout &layout)
+{
+    const auto measured = [](const QByteArray &xhtml) {
+        PageEstimateMeasurer measurer;
+        measurer.feed(xhtml, true);
+        return measurer.item();
+    };
+    PageMap map;
+    map.reset({ 100, 100, 100, 100 });
+    map.setMeasured(0, measured("<html><body><p>Text</p></body></html>"));
+    map.setMeasured(1, measured("<html><body><p></p></body></html>"));
+    map.setMeasured(2, measured("<html><body><img src=\"a.png\"/></body></html>"));
+    map.setMeasured(3, measured("<html><body><p>"));
+    for (const int slice : { 0, 6000 }) {
+        map.setLayout(layout, slice);
+        require(map.complete() && !map.counted(), "The pages must be an estimate");
+        require(map.itemPages(1) == 0, "An empty chapter counts no pages in the estimate");
+        require(map.itemPages(0) >= 1 && map.itemPages(2) >= 1 && map.itemPages(3) >= 1,
+                "Text, an image or an unread chapter counts at least one page");
+    }
+}
+
 // The saved record: a round trip keeps it, and records that are not valid
 // are refused or lose only their invalid parts.
 void record()
@@ -4032,6 +4056,7 @@ int main(int argc, char **argv)
         require(item.parsed, "Every spine item of the fixture must parse");
     map(book, page.layout());
     unmeasured(page.layout());
+    emptyMeasured(page.layout());
     record();
 #if __has_include(<koblaze.h>)
     pageFormattingWarnings();

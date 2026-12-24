@@ -63,6 +63,7 @@ public:
         if (!snapshot || bookmarks->saving())
             return qt::later(50, this, [this] { prepare(); });
         generation = highlights->generation();
+        editedNote = highlights->editedNote();
         bookmarkGeneration = bookmarks->editGeneration();
         pull(0, false);
     }
@@ -80,6 +81,7 @@ private:
     QByteArray document;
     AnnotationScope scope;
     std::shared_ptr<HighlightStore> snapshot;
+    QString editedNote;
     quint64 generation = 0, bookmarkGeneration = 0;
     QJsonArray remote, remoteBookmarks;
     QSet<QString> ids;
@@ -108,7 +110,8 @@ private:
     {
         return parent() && !parent()->property("cancelled").toBool() && sameAccount() && session
                 && highlights && bookmarks && highlights->generation() == generation
-                && bookmarks->editGeneration() == bookmarkGeneration;
+                && bookmarks->editGeneration() == bookmarkGeneration
+                && (highlights->editedNote().isEmpty() || highlights->editedNote() == editedNote);
     }
 
     void requestFailed(const QString &error)
@@ -207,7 +210,7 @@ private:
         exchangeWriter().post(
                 [path = session->syncPath(), digest = session->syncDigest(), store = snapshot,
                  items = remote, pins = remoteBookmarks, marks, percent, result, state,
-                 decision = decision, scope = scope] {
+                 decision = decision, scope = scope, editedNote = editedNote] {
                     QVector<Highlight> local;
                     QStringList ids;
                     for (const auto &h : store->highlights())
@@ -216,7 +219,8 @@ private:
                         || !AnnotationDatabase::exchangeState(store->syncBook(), scope, state.get(),
                                                               false))
                         return false;
-                    *result = planClippings(path, digest, local, items, *state, decision);
+                    *result =
+                            planClippings(path, digest, local, items, *state, decision, editedNote);
                     planBookmarks(*result, marks, pins, percent, decision);
                     // Keep the sent values before the network can lose an acknowledgement.
                     auto &pending = result->pending;

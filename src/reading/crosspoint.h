@@ -45,7 +45,8 @@ struct ClippingPlan
 };
 
 ClippingPlan planClippings(const QString &, const QByteArray &, QVector<Highlight>,
-                           const QJsonArray &, QJsonObject state = {}, const Review &decision = {});
+                           const QJsonArray &, QJsonObject state = {}, const Review &decision = {},
+                           const QString &editedNote = {});
 void planBookmarks(ClippingPlan &, QVector<Bookmark>, const QJsonArray &,
                    const QHash<QString, double> &, const Review &decision = {});
 using Done = std::function<void(QString, kosync::AnnotationResult, QVector<Review>)>;

@@ -5,6 +5,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QRect>
 #include <atomic>
 #include <functional>
@@ -74,6 +75,17 @@ public:
     bool updateAppearance(const QString &id, const QString &color, const QString &style);
     // Replaces the passage's note. A note of only whitespace removes it.
     bool setNote(const QString &id, const QString &note);
+
+    // The draft lives in the editor until Save or a host exit. Keep incoming
+    // edits to this passage on the server until the next exchange.
+    void setNoteEditor(QObject *editor, const QString &id)
+    {
+        noteEditor_ = editor;
+        editedId_ = id;
+    }
+
+    QString editedNote() const { return noteEditor_ ? editedId_ : QString(); }
+
     bool setEditorNote(const Highlight &original, quint64 generation, const QString &note,
                        bool editorOwnsRetry = true);
     bool remove(const QString &id);
@@ -121,6 +133,8 @@ private:
     void indexHighlights();
     bool updateNote(const Highlight &full, const QString &note, bool editorOwnsRetry);
     ReaderSession &session_;
+    QPointer<QObject> noteEditor_;
+    QString editedId_;
     std::function<QString()> layout;
     std::unique_ptr<HighlightStore> store_;
     QString layout_, lookup_, error_;

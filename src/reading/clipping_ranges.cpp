@@ -231,7 +231,8 @@ QJsonObject deletion(const QString &id)
 } // namespace
 
 ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVector<Highlight> local,
-                           const QJsonArray &remote, QJsonObject state, const Review &decision)
+                           const QJsonArray &remote, QJsonObject state, const Review &decision,
+                           const QString &editedNote)
 {
     ClippingPlan plan;
     plan.state = state;
@@ -255,6 +256,12 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
     for (auto h : local) {
         const auto id = wireId(h.id), key = "h" + id;
         const auto match = existing.take(id);
+        // Consume the server row without acknowledging it. After the editor
+        // closes, compare both notes with the last common version as usual.
+        if (!editedNote.isEmpty() && h.id == editedNote) {
+            plan.local.append(h);
+            continue;
+        }
         const auto old = state.value(key).toObject();
         // A server limit must never truncate or delete a local-only annotation.
         if (id.isEmpty() || id.size() > maxItemIdLength || !policy.acceptsPassage(h.text)

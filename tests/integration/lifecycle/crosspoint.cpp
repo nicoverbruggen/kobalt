@@ -987,12 +987,23 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
             QVERIFY(client->syncAnnotations());
         }
         rows[0] = originalRow;
-        QVERIFY(marks->setNote("cp:second", "Offline edit"));
+        Highlight original;
+        QVERIFY(marks->detail("cp:second", &original));
+        const auto editGeneration = marks->generation();
+        QObject editor;
+        marks->setNoteEditor(&editor, original.id);
         auto changed = rows.first().toObject();
         changed["note"] = QStringLiteral("Changed elsewhere\n").repeated(55);
         changed["revision"] = 2;
         changed["color"] = "pink";
         rows[0] = changed;
+        // A pull during typing must leave the exit save and the conflict baseline intact.
+        run();
+        Highlight untouched;
+        QVERIFY(marks->detail(original.id, &untouched));
+        QCOMPARE(untouched.note, original.note);
+        QVERIFY(marks->setEditorNote(original, editGeneration, "Offline edit", false));
+        marks->setNoteEditor(nullptr, {});
         run(strings::get("crosspoint.partial").arg(strings::get("crosspoint.conflict_one")));
         Highlight received;
         QVERIFY(marks->detail("cp:second", &received));
@@ -1084,7 +1095,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         readServer(true);
         QCOMPARE(remoteItem.value("deleted").toInt(), 1);
     } else {
-        QCOMPARE(reads, 24);
+        QCOMPARE(reads, 26); // The exchange during editing also pulls both lists.
         QCOMPARE(rows.at(1).toObject().value("deleted").toInt(), 1);
         // Delete during the import callback, before the first save can report success.
         clipping["id"] = "instant";

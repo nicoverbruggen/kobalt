@@ -825,6 +825,7 @@ void AnnotationController::openNote(QWidget *parent, const KeyboardFactory &keyb
                                                                    : "annotations.edit_note_title"),
                                 passage, detail.note, highlights.syncPolicy);
     editor = note;
+    highlights.setNoteEditor(note, detail.id);
     QPointer<AnnotationController> guard(this);
     const auto generation = highlights.generation();
     saveOnExit = [this, detail, generation](const QString &text) {
@@ -850,6 +851,7 @@ void AnnotationController::openNote(QWidget *parent, const KeyboardFactory &keyb
             return;
         note->deleteLater();
         guard->editor.clear();
+        guard->highlights.setNoteEditor(nullptr, {});
         closed();
     };
 }

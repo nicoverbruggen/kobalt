@@ -131,7 +131,7 @@ Each book exchanges highlights, notes, bookmark positions and bookmark names wit
 
 Manual mode waits for Sync now. Automatic mode follows the progress schedule. Local edits remain in the book if the network is unavailable. Reopen the book or use Sync now to retry.
 
-Kobalt checks incoming passages against the book. If both copies of a note or bookmark name changed, Kobalt keeps the local edit and reports a conflict. This also applies when the first sync finds different text for an existing note or named bookmark. An automatic retry does not replace either copy. The toolbar reports conflicts without interrupting reading.
+Kobalt checks incoming passages against the book. While you edit a note, Kobalt leaves that passage for the next sync after the editor closes. If both copies of a note or bookmark name changed, Kobalt keeps the local edit and reports a conflict. This also applies when the first sync finds different text for an existing note or named bookmark. An automatic retry does not replace either copy. The toolbar reports conflicts without interrupting reading.
 
 Open Settings → Sync → Review changes. If several items need review, select one by its passage or bookmark excerpt. If a version is too long to fit, tap Compare full versions. Switch between On this device and On the server to compare the full text. Each tab remembers its page until you dismiss the comparison. Close the reader to return to the comparison. Tap Keep beside the version you want, or tap Decide later. Kobalt checks both versions again before it applies the choice. If you close the book or a request fails, tap Sync now to refresh the list.
 

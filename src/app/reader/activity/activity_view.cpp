@@ -245,16 +245,17 @@ void ActivityView::updateCopies(bool firstPage)
         labels.insert(source, source.mid(start));
     }
     copiesPage->copyCaptions.clear();
+    copiesPage->copyDates.clear();
     copiesPage->copyDescriptions.clear();
     for (int i = 0; i < copies.books.size(); ++i) {
         const auto &copy = copies.books[i];
         const auto date =
                 english().toString(activity::localDate(copy.last), QStringLiteral("d MMM yyyy"));
         const auto number = QString::number(i + 1) + QStringLiteral(" · ");
-        auto caption = labels.value(sources[i]);
-        if (!caption.isEmpty())
-            caption += QStringLiteral(" · ");
-        copiesPage->copyCaptions.insert(copy.book, number + caption + date);
+        const auto source = labels.value(sources[i]);
+        copiesPage->copyCaptions.insert(
+                copy.book, source.isEmpty() ? QString::number(i + 1) : number + source);
+        copiesPage->copyDates.insert(copy.book, QStringLiteral(" · ") + date);
         copiesPage->copyDescriptions.insert(copy.book,
                                             number + sources[i] + QStringLiteral(" · ") + date);
     }

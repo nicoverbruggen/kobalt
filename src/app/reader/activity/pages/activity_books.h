@@ -27,7 +27,8 @@ public:
     // hidden books' own list.
     void setGroups(const QVector<activity::MonthBooks> &groups, int hidden, bool firstPage = false);
 
-    QHash<QString, QString> copyCaptions, copyDescriptions;
+    // A copy's number and source, the date that follows them, and the whole text.
+    QHash<QString, QString> copyCaptions, copyDates, copyDescriptions;
     bool showCopySource = false;
     std::function<void(QDate, const QString &)> chosen;
     std::function<void()> hiddenRequested;

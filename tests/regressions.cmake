@@ -350,6 +350,7 @@ target_sources(kobalt-ui-tests PRIVATE
     "${KOBALT_ROOT}/tests/unit/app/reader/light/light_gesture_controller.cpp"
     "${KOBALT_ROOT}/tests/unit/ui/controls/buttons/back_button.cpp"
     "${KOBALT_ROOT}/tests/unit/app/library/library_view.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/activity/activity_books.cpp"
     "${KOBALT_ROOT}/tests/unit/app/reader/controllers/overlay_manager.cpp"
     "${KOBALT_ROOT}/tests/unit/app/reader/dictionaries/dictionary_layout.cpp"
     "${KOBALT_ROOT}/tests/unit/app/reader/dictionaries/dictionary_panel.cpp"

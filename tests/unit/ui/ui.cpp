@@ -38,6 +38,7 @@ void checkIcons();
 void checkLinkPanel();
 void checkChapterContents();
 void checkChapterGraph();
+void checkActivityCopies();
 void checkChoiceScreen(QApplication &app);
 void checkInterfaceLabel(QApplication &app);
 void checkStepButton(QApplication &app);
@@ -169,6 +170,7 @@ int main(int argc, char **argv)
     checkLinkPanel();
     checkChapterContents();
     checkChapterGraph();
+    checkActivityCopies();
     checkChoiceScreen(app);
     checkInterfaceLabel(app);
     checkStepButton(app);

@@ -63,10 +63,12 @@ public:
         return { height * 2 / 3, height };
     }
 
-    void setBook(const activity::BookTotal &value, const QString &caption = {})
+    // A long caption is shortened before its date, which stays whole.
+    void setBook(const activity::BookTotal &value, const QString &caption, const QString &date = {})
     {
         book = value;
         copyCaption = caption;
+        copyDate = date;
         author = authorCaption(book.author);
         setAccessibleName(book.title);
         setAccessibleDescription(caption);
@@ -81,7 +83,7 @@ public:
     }
 
     activity::BookTotal book;
-    QString copyCaption;
+    QString copyCaption, copyDate;
     QDate month;
     QImage cover;
     bool missing = false;
@@ -160,7 +162,10 @@ protected:
         y += captionHeight + ui::px(18);
         if (!copyCaption.isEmpty()) {
             drawCaption(painter, QRect(left, y, textRight - left, captionHeight),
-                        ui::elideInterfaceText(copyCaption, caption, textRight - left),
+                        ui::elideInterfaceText(copyCaption, caption,
+                                               textRight - left
+                                                       - ui::interfaceTextWidth(copyDate, caption))
+                                + copyDate,
                         Qt::AlignLeft | Qt::AlignTop, ink);
         } else if (book.finished) {
             drawCaption(painter, QRect(left, y, textRight - left, captionHeight),
@@ -216,6 +221,7 @@ void ActivityBooks::reset()
     hiddenCount = page = 0;
     pages.clear();
     copyCaptions.clear();
+    copyDates.clear();
     copyDescriptions.clear();
     clearCovers();
     for (auto *row : rows) {
@@ -337,12 +343,14 @@ void ActivityBooks::showPage(int target)
             const auto &book = month.books[item.book];
             const int copies = month.copies.value(book.book).size();
             row->month = month.month;
-            QString caption;
+            QString caption, date;
             if (copies)
                 caption = strings::get("activity.copies_count").arg(copies);
-            else if (showCopySource)
+            else if (showCopySource) {
                 caption = copyCaptions.value(book.book);
-            row->setBook(book, caption);
+                date = copyDates.value(book.book);
+            }
+            row->setBook(book, caption, date);
             if (showCopySource)
                 row->setAccessibleDescription(copyDescriptions.value(book.book));
             row->setCover(covers.value(month.books[item.book].book),

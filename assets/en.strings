@@ -427,6 +427,7 @@
 "about.manage_updates" = "Manage updates";
 "about.update_save_failed" = "Could not save update settings. Try again.";
 "about.automatic_updates" = "Automatically check for updates";
+"about.automatic_updates_short" = "Automatic update checks";
 "about.daily" = "Daily";
 "about.automatic_updates_off_detail" = "Only check when you tap “Check for updates now”.";
 "about.automatic_updates_detail" = "Check once a day when you open a book while Wi-Fi is already on. Kobalt never turns on Wi-Fi for this check.";
@@ -943,6 +944,7 @@
 "settings.light_gesture_feedback" = "Show frontlight gesture pop-up";
 "settings.light_gesture_feedback_description" = "Shows the level when you pause swiping. Turn this off to adjust the light without a pop-up or an extra screen refresh.";
 "reader.edge_light" = "Swipe along edges to adjust frontlight";
+"reader.edge_light_short" = "Adjust light with edge swipes";
 "reader.edge_brightness" = "Swipe along the left edge to adjust brightness";
 "reader.edge_brightness_and_warmth" = "Adjust light with edge swipes";
 "settings.brightness_gesture_feedback" = "Show brightness gesture pop-up";

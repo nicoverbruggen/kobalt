@@ -102,8 +102,12 @@ struct ProfileRecovery
     bool storageFailed = false;
     // Files from an early beta that could not be imported. They stay in place.
     QStringList skipped;
+    // Reading data was skipped, and the reader has not been told before.
+    bool importFailed = false;
 
     bool recovered() const { return settings || syncAccount || database; }
+
+    bool needsNotice() const { return recovered() || importFailed; }
 };
 
 // Kobo opening worker only. A failed migration leaves cache use disabled.

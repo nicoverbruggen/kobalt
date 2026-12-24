@@ -6,7 +6,8 @@
 
 namespace kobalt {
 // What the reader tells the user after profile preparation reset unusable
-// saved data. `folder` is the backups folder as the user can find it.
+// saved data or could not import old reading data. `folder` is the backups
+// folder as the user can find it.
 inline ReaderNotice profileRecoveryNotice(const storage::ProfileRecovery &recovery,
                                           const QString &folder)
 {
@@ -17,8 +18,11 @@ inline ReaderNotice profileRecoveryNotice(const storage::ProfileRecovery &recove
         parts.append(strings::get("recovery.sync_account"));
     if (recovery.database)
         parts.append(strings::get("recovery.database"));
-    parts.append(strings::get("recovery.backups").arg(folder));
-    return { strings::get("recovery.title"), parts.join(QStringLiteral("\n\n")),
-             QStringLiteral("recoveryNotice") };
+    if (recovery.recovered())
+        parts.append(strings::get("recovery.backups").arg(folder));
+    if (recovery.importFailed)
+        parts.append(strings::get("recovery.import"));
+    return { strings::get(recovery.recovered() ? "recovery.title" : "recovery.import_title"),
+             parts.join(QStringLiteral("\n\n")), QStringLiteral("recoveryNotice") };
 }
 } // namespace kobalt

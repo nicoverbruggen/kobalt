@@ -860,7 +860,9 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
     migratePreviews(paths.previews());
     const QDir directory(paths.directory);
     // One damaged old file must not keep the other books closed.
-    const auto skip = [&](const QString &path) {
+    bool readingDataSkipped = false;
+    const auto skip = [&](const QString &path, bool readingData = true) {
+        readingDataSkipped |= readingData;
         const auto file = directory.relativeFilePath(path);
         recovered.skipped.append(file);
         diagnostic("profile-import-skipped", { { "file", file } }, DiagnosticSeverity::Warning);
@@ -942,7 +944,7 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
         if (QFileInfo::exists(index) && !QFileInfo(index).isSymLink()) {
             const auto backup = paths.directory + "/migration-backup/annotations";
             if (!QDir().mkpath(backup) || !QDir().rename(index, backup + "/.index"))
-                skip(index);
+                skip(index, false);
         }
         QDir().rmdir(paths.annotations());
     }
@@ -960,9 +962,14 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
         if (QFileInfo::exists(source) && !QFileInfo(source).isSymLink()) {
             if (!QDir().mkpath(diagnostics)
                 || !QFile::rename(source, diagnostics + '/' + QString::fromLatin1(name)))
-                skip(source);
+                skip(source, false);
         }
     }
+    // Skipped files stay in place, so later openings skip them again.
+    const auto told = QStringLiteral("import-notice");
+    recovered.importFailed = readingDataSkipped
+            && readRecord(paths.directory, told, {}).status == ReadStatus::Missing
+            && writeRecord(paths.directory, told, {}, { { "shown", true } });
     if (recovery)
         *recovery = std::move(recovered);
     return true;

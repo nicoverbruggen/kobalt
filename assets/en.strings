@@ -1827,6 +1827,8 @@
 "recovery.sync_account" = "Kobalt couldn't read your sync account details. Sign in again to resume syncing.";
 "recovery.database" = "Kobalt couldn't read its database of reading positions, bookmarks and annotations, so it started fresh with an empty database.";
 "recovery.backups" = "The original files are in %1.";
+"recovery.import_title" = "Some Data Not Imported";
+"recovery.import" = "Some reading data from an early beta is damaged and could not be imported. Your other books are not affected.";
 
 "reader.international_supplemental_fonts" = "Supplemental Fonts (International)";
 "reader.supplemental_fonts" = "Kobalt Collection";

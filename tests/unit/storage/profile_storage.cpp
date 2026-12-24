@@ -753,6 +753,10 @@ int main(int argc, char **argv)
                     && storage::readBookState(oldPaths, "native-beta3").object.value("position")
                             == mark.position,
             "A damaged old file was lost, not reported, or changed a healthy book");
+    storage::ProfileRecovery again;
+    require(partial.importFailed && storage::prepareProfile(oldPaths, &again)
+                    && again.skipped.size() == 1 && !again.importFailed,
+            "The notice about a damaged old file is missing or returns at each start");
     require(QDir(damaged).removeRecursively(), "Remove the interrupted folder");
     QTemporaryDir editions;
     const storage::Paths editionPaths{ editions.path() };

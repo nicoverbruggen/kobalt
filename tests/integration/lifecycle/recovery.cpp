@@ -218,6 +218,11 @@ void ReaderLifecycleTests::recoveryNoticeAfterFirstPage()
     recovery.settings = true;
     const auto startup = profileRecoveryNotice(recovery, ".adds/kobalt/backups");
     const auto message = startup.message;
+    storage::ProfileRecovery skipped;
+    skipped.importFailed = true;
+    const auto notImported = profileRecoveryNotice(skipped, "backups");
+    QCOMPARE(notImported.title, strings::get("recovery.import_title"));
+    QCOMPARE(notImported.message, strings::get("recovery.import"));
     host.configureServices = [startup](ReaderHostServices &services) {
         services.lifecycle.startupNotice = startup;
     };

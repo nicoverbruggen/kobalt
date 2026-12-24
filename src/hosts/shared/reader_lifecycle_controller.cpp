@@ -82,7 +82,7 @@ void ReaderLifecycleController::prepareProfile()
     storage::ProfileRecovery recovery;
     storage::prepareProfile(paths, &recovery);
     storageFailed = recovery.storageFailed;
-    if (recovery.recovered())
+    if (recovery.needsNotice())
         recoveryNotice = profileRecoveryNotice(recovery, paths.directory + "/backups");
 }
 

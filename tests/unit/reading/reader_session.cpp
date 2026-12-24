@@ -847,6 +847,22 @@ static void appearancePageEnds(const QString &path)
     settle();
     require(pages == 0 && finished == 1 && dropped == 3,
             "An invalid page preview failed to supersede the appearance preview");
+
+    // A neighbour without a picture still answers, so Navigate can ask for the next page.
+    session.updated = [&] {
+        if (!session.busy())
+            loop.quit();
+    };
+    require(session.go(0), "Cannot return to the first page");
+    loop.exec();
+    session.updated = {};
+    int empty = 0;
+    session.previewAdjacentPage(-1, bounds, {}, [&](QImage image, bool) {
+        require(image.isNull(), "The first page had a page before it");
+        ++empty;
+    });
+    settle();
+    require(empty == 1, "A neighbour without a picture gave no answer");
 }
 
 // A cover-only chapter needs its neighbour before the first turn. Preparing

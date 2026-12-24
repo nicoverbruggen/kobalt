@@ -1104,12 +1104,15 @@ void ReaderSession::previewAdjacentPage(int direction, QSize bounds, QStringList
             ranges.append(qMakePair(range.start, range.end));
         auto preview = engine->previewTurn(direction, ranges, current, bookmarkPositions,
                                            adoptingFullDocument);
-        if (!current() || preview.image.isNull())
+        if (!current())
             return;
-        if (!markup.saved.isEmpty())
-            render::paintPreviewHighlights(preview.image, preview.ranges, markup.saved, dark);
-        const auto image =
-                preview.image.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        // A page without a picture still answers, so the caller can ask for the next one.
+        QImage image;
+        if (!preview.image.isNull()) {
+            if (!markup.saved.isEmpty())
+                render::paintPreviewHighlights(preview.image, preview.ranges, markup.saved, dark);
+            image = preview.image.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        }
         slowdown.checkpoint();
         if (!current())
             return;

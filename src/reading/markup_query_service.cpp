@@ -241,8 +241,13 @@ void ReaderSession::MarkupQueryService::imageAt(QPoint point, std::function<void
 {
     if (session.running)
         return;
-    screenQuery<QImage>(
+    // The worker reads the image before it lays out another size, so the image
+    // stays valid when the page changes before the answer arrives.
+    session.scheduler.query<QImage>(
             [point, resource](Engine &engine) { return engine.imageAt(point, resource); },
+            [lease = session.scheduler.lease()](ReaderSession &owner) {
+                return owner.scheduler.active(lease);
+            },
             std::move(finished));
 }
 

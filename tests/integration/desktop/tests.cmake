@@ -61,7 +61,7 @@ register_desktop_tests(fast
     illustratedNavigation printedPageNavigation viewportTransition viewportChanges
     viewportWhileSuspended viewportDuringApply)
 register_desktop_tests(integration
-    imageViewer pageAnimationCompatibility pageAnimationDarkMode lightGestureFeedback
+    imageViewer imageViewerDuringResize pageAnimationCompatibility pageAnimationDarkMode lightGestureFeedback
     lightGestureUnavailable lightDarkModeShortcut)
 register_desktop_tests(fast settingsDisableWarmthSwipes)
 register_desktop_tests(integration

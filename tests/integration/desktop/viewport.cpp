@@ -263,6 +263,32 @@ void DesktopTests::imageViewer()
     checkImageViewer(preset, dark, false);
 }
 
+// Checks that a resize while the viewer loads an image does not lose the image.
+void DesktopTests::imageViewerDuringResize()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    auto *reader = fixture.window.readerWindow();
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(0);
+    QTRY_VERIFY(reader->readyForPresentation());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("scrubberImage"));
+    const auto gate = holdEngine();
+    const auto release = qScopeGuard([gate] { gate->release.release(); });
+    QVERIFY(fixture.press("scrubberImage"));
+    QTRY_VERIFY(fixture.visible("imageViewer"));
+    QSignalSpy resized(reader->findChild<QTimer *>("viewportResizeTimer"), &QTimer::timeout);
+    fixture.window.resize(900, 700);
+    QTRY_COMPARE(resized.count(), 1);
+    gate->release.release();
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.visible("imageViewer"));
+    QTRY_VERIFY(fixture.widget("imageCanvas")->property("imageReady").toBool());
+}
+
 // Checks the page-animation setting for each support value: availability, explanation, toggle and typography.
 void DesktopTests::pageAnimationCompatibility_data()
 {

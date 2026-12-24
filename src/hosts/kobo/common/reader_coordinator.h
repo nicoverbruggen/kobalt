@@ -37,6 +37,7 @@ class NativeProgress;
 class ReaderSession;
 class ReaderOrientation;
 class SourceLease;
+struct TrialBook;
 
 namespace nickel {
 class UpdateWindow;
@@ -227,6 +228,12 @@ private:
     CheckForUpdate updateCheck();
     void installUpdate(const QString &receipt, UpdateChannel channel);
     void recoverFailedTrial();
+    // Prepares the profile and opens a small built-in book in the background.
+    // An update that passes is accepted, so no book of the reader is needed.
+    // One that fails is undone, as when a book fails to open during a trial.
+    void checkTrial();
+    void openTrial(const TrialBook &book);
+    bool trialCheckQueued = false, trialPreparing = false, trialPassed = false;
     void verifyUpdateRestart(UpdateWindow *window, PackagePermit permit);
     // Accepts a new package's trial, or finishes a profile migration, at the
     // first page a reader paints. `readerOpen` tells whether it is still open.
@@ -316,6 +323,7 @@ private:
     void rememberLastBook();
     void startPreload(const QString &identity, const QString &path, QJsonObject saved,
                       const QJsonObject &preferences, const native::PublicationEndpoint &source);
+    bool canPreload() const;
     void cancelPreload();
     void releaseIdleBook();
     quint64 preloadRequest = 0;

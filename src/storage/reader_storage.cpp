@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cerrno>
 #include <dirent.h>
+#include <mutex>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -891,6 +892,9 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
 {
     if (paths.directory.isEmpty())
         return false;
+    // After a Kobo update, a background check and an opening can both prepare it.
+    static std::mutex preparing;
+    std::lock_guard<std::mutex> lock(preparing);
     ProfileRecovery recovered;
     const bool usable = recoverSavedData(paths, &recovered);
     if (!usable) {

@@ -1134,11 +1134,22 @@ void ReaderCoordinator::prepareControlPart(const QJsonObject *snapshot)
         });
 }
 
+bool ReaderCoordinator::canPreload() const
+{
+    return !library && !updating && bindings_.enabled() && !busy && !run.reader && !run.session
+            && !preload.session && !lifecycle->blocked() && !lifecycle->draining
+            && !NativeLifecycle::suspended();
+}
+
 void ReaderCoordinator::preloadLastBook()
 {
-    if (library || updating || !bindings_.enabled() || busy || run.reader || run.session
-        || preload.session || lifecycle->blocked() || lifecycle->draining
-        || NativeLifecycle::suspended() || !environment_.assetsAvailable())
+#ifdef KOBALT_PACKAGE_READER
+    if (!environment_.presentationTrial.isEmpty()) {
+        checkTrial();
+        return;
+    }
+#endif
+    if (!canPreload() || !environment_.assetsAvailable())
         return;
     if (!lastBook)
         lastBook = std::make_unique<storage::RecordWriter>();
@@ -1192,9 +1203,7 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                                      QJsonObject saved, const QJsonObject &stored,
                                      const native::PublicationEndpoint &source)
 {
-    if (library || updating || !bindings_.enabled() || busy || run.reader || run.session
-        || preload.session || lifecycle->blocked() || lifecycle->draining
-        || NativeLifecycle::suspended())
+    if (!canPreload())
         return;
     if (saved.value("book").toString() != identity)
         saved = {};

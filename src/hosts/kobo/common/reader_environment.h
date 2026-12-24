@@ -445,7 +445,11 @@ struct ReaderEnvironment
                     const auto available = [storage, permit] {
                         return permit && (!storage || storage() == permit);
                     };
-                    if (token == workerTrial && available()) {
+                    if (workerTrial.isEmpty()) {
+                        // The background check and an opened book can both ask.
+                        // The first one accepted this version.
+                        accepted = true;
+                    } else if (token == workerTrial && available()) {
                         mainthread::blocking("accept Kobo package trial");
                         const auto result =
                                 update::transact(QStringLiteral(KOBALT_CONFIG_DIR),
@@ -528,14 +532,15 @@ struct ReaderEnvironment
         return placeholder;
     }
 
-private:
-    static std::mutex &batteryStorageWork()
+    // Work on the storage that USB has to wait for.
+    static std::mutex &stockStorageWork()
     {
         static std::mutex mutex;
         return mutex;
     }
 
-    static std::mutex &stockStorageWork()
+private:
+    static std::mutex &batteryStorageWork()
     {
         static std::mutex mutex;
         return mutex;

@@ -3,12 +3,18 @@
 #  include "native_lifecycle.h"
 #  include "native_progress.h"
 #  include "reader_environment.h"
+#  include "app/messages/recovery_message.h"
 #  include "app/reader_window.h"
 #  include "library_session.h"
 #  include "native_sync_network.h"
 #  include "support/diagnostics.h"
 #  include "support/qt_compat.h"
+#  include "reading/reader_session.h"
+#  include "storage/profile_database.h"
+#  include "storage/reader_storage.h"
+#  include "storage/record_writer.h"
 #  include "support/strings.h"
+#  include "trial_book.h"
 #  include "update_window.h"
 #  include "update_wifi.h"
 #  include <QGuiApplication>
@@ -93,6 +99,123 @@ ReaderCoordinator::firstPageAcceptance(std::function<bool()> readerOpen)
         };
     }
     return {};
+}
+
+void ReaderCoordinator::checkTrial()
+{
+    if (environment_.presentationTrial.isEmpty() || updating || trialPassed)
+        return;
+    // Sleep, USB or an opening can interrupt the check. Look again until the
+    // version is accepted, here or by the first page of an opened book.
+    if (!trialCheckQueued) {
+        trialCheckQueued = true;
+        qt::later(10000, this, [this] {
+            trialCheckQueued = false;
+            checkTrial();
+        });
+    }
+    if (trialPreparing || !canPreload() || !environment_.assetsAvailable())
+        return;
+    if (!lastBook)
+        lastBook = std::make_unique<storage::RecordWriter>();
+
+    struct Prepared
+    {
+        storage::ProfileRecovery recovery;
+        TrialBook book;
+        bool profile = false, storage = false;
+    };
+
+    QPointer<ReaderCoordinator> guard(this);
+    trialPreparing = lastBook->tryPost([guard, paths = environment_.paths,
+                                        permit = NativeLifecycle::stockStorageGeneration()] {
+        const auto result = std::make_shared<Prepared>();
+        {
+            // USB revokes storage before draining this same lock.
+            std::lock_guard<std::mutex> storage(ReaderEnvironment::stockStorageWork());
+            const auto current = [permit] {
+                return permit && NativeLifecycle::stockStorageGeneration() == permit;
+            };
+            if (current()) {
+                result->profile = storage::prepareProfile(paths, &result->recovery)
+                        && storage::profileTransaction(paths.directory,
+                                                       [](QSqlDatabase &) { return true; });
+                result->book = prepareTrialBook(paths.directory + "/cache");
+                result->storage = current();
+            }
+        }
+        qt::invoke(
+                qApp,
+                [guard, result] {
+                    if (!guard)
+                        return;
+                    auto &self = *guard;
+                    self.trialPreparing = false;
+                    if (!result->storage || self.environment_.presentationTrial.isEmpty()
+                        || !self.canPreload())
+                        return;
+                    const auto &recovery = result->recovery;
+                    if (!result->profile || recovery.recovered() || !result->book.source) {
+                        diagnostic("trial-check-failed",
+                                   { { "profile", result->profile },
+                                     { "recovered", recovery.recovered() },
+                                     { "book", bool(result->book.source) } },
+                                   DiagnosticSeverity::Error);
+                        self.recoverFailedTrial();
+                        return;
+                    }
+                    if (recovery.needsNotice() && self.pendingNotice.isEmpty())
+                        self.pendingNotice = profileRecoveryNotice(
+                                recovery, usbPath(self.environment_.paths.directory + "/backups"));
+                    self.profilePrepared = true;
+                    self.openTrial(result->book);
+                },
+                Qt::QueuedConnection);
+        return true;
+    });
+}
+
+void ReaderCoordinator::openTrial(const TrialBook &book)
+{
+    markMemoryBase();
+    preload.session = takePreparedSession();
+    preload.lease = std::make_shared<SourceLease>();
+    preload.started.start();
+    QPointer<ReaderCoordinator> guard(this);
+    const auto *session = preload.session.get();
+    openTrialBook(*preload.session, book, QGuiApplication::primaryScreen()->size(), preload.lease,
+                  [guard, session](TrialOpening outcome) {
+                      if (!guard || guard->preload.session.get() != session)
+                          return;
+                      auto &self = *guard;
+                      const bool current = !self.lifecycle->blocked() && !self.lifecycle->draining
+                              && !NativeLifecycle::suspended();
+                      diagnostic("trial-check-end",
+                                 { { "outcome", int(outcome) },
+                                   { "current", current },
+                                   { "elapsed_ms", double(self.preload.started.elapsed()) } });
+                      self.cancelPreload();
+                      if (!current || outcome == TrialOpening::Interrupted)
+                          return;
+                      if (outcome == TrialOpening::Failed) {
+                          self.recoverFailedTrial();
+                          return;
+                      }
+                      self.trialPassed = true;
+                      self.environment_.acceptTrial(guard, [guard](bool accepted) {
+                          // A refused acceptance keeps the trial. Opening a book asks again.
+                          if (!accepted) {
+                              diagnostic("trial-check-not-accepted", {},
+                                         DiagnosticSeverity::Warning);
+                              return;
+                          }
+                          // The first page of a real book still finishes the profile migration.
+                          guard->environment_.recordSuccessfulLaunch(
+                                  NativeLifecycle::stockStorageGeneration);
+                          guard->prepareReaderControls();
+                          guard->preloadLastBook();
+                      });
+                  });
 }
 
 void ReaderCoordinator::recoverFailedTrial()

@@ -201,6 +201,12 @@ function(kobalt_regressions group)
             # dladdr names the crashing test function only when it is exported.
             set_target_properties(kobalt-${name}-tests PROPERTIES ENABLE_EXPORTS ON)
         endif()
+        if(check STREQUAL "trial_book")
+            target_sources(kobalt-${name}-tests PRIVATE "${source}/hosts/kobo/common/trial_book.cpp")
+            target_include_directories(kobalt-${name}-tests PRIVATE "${source}")
+            qt_add_resources(kobalt-${name}-tests trial_book_resource PREFIX "/kobalt"
+                BASE "${source}/hosts/kobo/resources" FILES "${source}/hosts/kobo/resources/trial-book")
+        endif()
         if(check STREQUAL "reader")
             target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/src/hosts/kobo/common/engine_positions.cpp"
                 "${KOBALT_ROOT}/src/hosts/pocketbook/positions.cpp")
@@ -371,7 +377,8 @@ target_sources(kobalt-ui-tests PRIVATE
 target_link_libraries(kobalt-ui-tests PRIVATE Qt6::GuiPrivate)
 target_link_libraries(kobalt-kosync-ui-tests PRIVATE Qt6::Test)
 kobalt_regressions(session
-    reading/reading_book reading/bookmark_session reading/highlight_session reading/reader_session)
+    reading/reading_book reading/bookmark_session reading/highlight_session reading/reader_session
+    hosts/kobo/trial_book)
 kobalt_regressions(resource
     publication/image_policy publication/resource_provider)
 kobalt_regressions(corpus

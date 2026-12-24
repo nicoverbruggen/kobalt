@@ -374,6 +374,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
     // Nickel initializes its own database and imports books during startup.
     // Wait until a reading request, after Nickel returns from its opener,
     // before opening our database or importing the profile's saved files.
+    // After an update, checkTrial() can have done this already.
     if (!profilePrepared) {
         if (!storage::tryStartWriterThread()) {
             std::function<void()> again;

@@ -51,6 +51,35 @@ static void checkNarrowStatsCell()
             "A wide Stats cell moved the unit below its figure");
 }
 
+// At 125% text, a unit on two lines does not reach the caption above it.
+static void checkLargeTextStatsCell()
+{
+    using namespace kobalt;
+    namespace chapters = ui::metrics::chapters;
+    const qreal scale = ui::textScale();
+    ui::setTextScale(1.25);
+    {
+        QWidget host;
+        ui::styleRoot(&host);
+        StatsCell cell(&host, "large", "Time read");
+        host.show();
+        // Book Activity on a six-inch screen in landscape. Its detail needs both lines below.
+        cell.resize(ui::px(241), chapters::cellHeight);
+        cell.set("28", strings::get("activity.hours_minutes_unit").arg(32), "Started 12 Oct 2026");
+        require(cell.unit->text().contains('\n')
+                        && cell.unit->y() > cell.caption->geometry().bottom()
+                        && cell.unit->geometry().bottom() < cell.detail->y(),
+                "The time read touches its caption or the line below");
+        // Stats for a long book in portrait.
+        cell.resize(ui::px(301), chapters::cellHeight);
+        const auto unit = strings::get("stats.pages_left");
+        cell.set("4855", unit, "14:28");
+        require(cell.unit->text().isEmpty() && cell.detail->text() == unit + "\n14:28",
+                "The pages left break into two lines that touch the percentage");
+    }
+    ui::setTextScale(scale);
+}
+
 // On a last page with a few thin bars, the first and last numbers do not run together.
 static void checkFewLastBars()
 {
@@ -104,6 +133,7 @@ static void checkFewLastBars()
 void checkChapterGraph()
 {
     checkNarrowStatsCell();
+    checkLargeTextStatsCell();
     checkFewLastBars();
     {
         namespace chapterMetrics = kobalt::ui::metrics::chapters;

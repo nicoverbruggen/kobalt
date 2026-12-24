@@ -87,12 +87,15 @@ void StatsCell::arrange()
     // cell on a phone; only then does it shorten.
     const int unitWidth = qMax(1, width() - ui::metrics::chrome::inset - unitLeft);
     const auto unitText = twoLines(unitMetrics, unitValue, unitWidth);
-    const int unitLines = unitText.count('\n') + 1;
     const int lineHeight = ui::interfaceLineHeight(unitMetrics);
-    unit->setGeometry(unitLeft,
-                      baseline - ui::interfaceLineAscent(unitMetrics)
-                              - (unitLines - 1) * lineHeight,
-                      unitWidth, unitLines * lineHeight);
+    const int unitLines = unitText.count('\n') + 1;
+    const int unitTop =
+            baseline - ui::interfaceLineAscent(unitMetrics) - (unitLines - 1) * lineHeight;
+    // At large text, two lines beside the figure would reach up into the caption.
+    const int captionBottom = caption->geometry().bottom() + 1;
+    const bool touches = unitLines > 1 && unitTop < captionBottom;
+    unit->setGeometry(unitLeft, touches ? captionBottom : unitTop, unitWidth,
+                      unitLines * lineHeight);
     unit->setText(unitText);
     detail->setGeometry(ui::metrics::chrome::inset, ui::metrics::chapters::detailTop - shift, inner,
                         ui::interfaceLineHeight(unitMetrics)
@@ -103,8 +106,9 @@ void StatsCell::arrange()
             && ui::interfaceTextWidth(shortValue, unitMetrics) <= inner;
     const auto text = shorten ? shortValue : detailValue;
     // A figure of four digits leaves no room for a whole word beside it on a
-    // phone. The unit then takes the first detail line.
-    if (extraValue.isEmpty() && QString(unitText).replace('\n', ' ') != unitValue
+    // phone. The unit then takes the first detail line, also when its two lines
+    // do not fit under the caption.
+    if (extraValue.isEmpty() && (touches || QString(unitText).replace('\n', ' ') != unitValue)
         && ui::interfaceTextWidth(unitValue, unitMetrics) <= inner
         && ui::interfaceTextWidth(text, unitMetrics) <= inner) {
         unit->setText({});

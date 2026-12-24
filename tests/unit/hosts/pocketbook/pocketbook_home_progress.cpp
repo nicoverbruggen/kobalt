@@ -1,4 +1,5 @@
 #include "open_descriptor.h"
+#include "hosts/pocketbook/exit_request.h"
 #include "hosts/pocketbook/home_progress.h"
 #include "hosts/pocketbook/home_return.h"
 #include <QCoreApplication>
@@ -8,6 +9,7 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
+#include <QTimer>
 
 using kobalt::pocketbook::HomeProgress;
 
@@ -15,6 +17,15 @@ static void check(bool ok, const char *why)
 {
     if (!ok)
         qFatal("%s", why);
+}
+
+// A notice shown before the reader window exists must not keep the task alive.
+static void checkExitRequest(QCoreApplication &app)
+{
+    const kobalt::pocketbook::ExitRequest request(app);
+    QTimer::singleShot(1000, &app, [] { QCoreApplication::exit(1); });
+    QCoreApplication::postEvent(&app, new QEvent(QEvent::Close));
+    check(app.exec() == 0, "The firmware can end the task while a start notice is shown");
 }
 
 static void checkHomeReturn()
@@ -167,6 +178,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     checkHomeReturn();
+    checkExitRequest(app);
     QTemporaryDir directory;
     const auto path = directory.filePath("explorer-3.db");
     const auto book = directory.filePath("books/Test.epub");

@@ -2,6 +2,7 @@
 #ifdef KOBALT_DEVICE_EVAL
 #  include "tools/scenario/device.h"
 #endif
+#include "exit_request.h"
 #include "launch_frame.h"
 #include "tap_trace.h"
 #include <time.h>
@@ -1347,6 +1348,7 @@ int main(int argc, char **argv)
     const auto interfaceFont = ui::interfaceFont();
     app.setFont(interfaceFont);
     const auto launchError = [&app](const QString &message) {
+        const pocketbook::ExitRequest request(app);
         QWidget background;
         ui::NoticeModal notice(&background, { message, strings::get("library.open_failed"), {} },
                                { strings::get("reader.exit"), "pocketbookExit" });

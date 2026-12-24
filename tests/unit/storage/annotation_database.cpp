@@ -637,8 +637,38 @@ void tamperedQuota()
     require(!marks.load() && !marks.save(), "Bookmark row accepted hidden highlight-only payload");
 }
 
-// Older builds counted half an emoji at the end of an excerpt differently from
-// the text they stored. The row and the total then have the same wrong size.
+// Reproduce the old cut before JSON sizing and UTF-8 storage take different paths.
+void legacyBookmarkSizes()
+{
+    for (const int limit : { 200, 256, 512 }) {
+        QTemporaryDir root;
+        BookmarkStore marks(root.path(), identity, fingerprint, "Book");
+        require(marks.load(), "Cannot open legacy size fixture");
+        auto mark = bookmark();
+        const auto cut = [](int length) {
+            return (QString(length - 1, QLatin1Char('a')) + QString::fromUtf8("😀")).left(length);
+        };
+        mark.excerpt = cut(limit);
+        if (limit == 512)
+            mark.chapter = cut(512);
+        marks.setBookmarks({ mark });
+        require(marks.save(), "Cannot seed split surrogate");
+        const auto size = [&] {
+            return sql(root.path(), "SELECT bytes FROM lists WHERE kind=0").toLongLong();
+        };
+        const auto before = size();
+        BookmarkStore repaired(root.path(), identity, fingerprint, "Book");
+        require(repaired.load() && repaired.bookmarks().size() == 1
+                        && repaired.bookmarks().first().excerpt
+                                == QString::fromUtf8(mark.excerpt.toUtf8()),
+                "Could not load a legacy bookmark with split text");
+        require(size() < before, "Legacy bookmark size was not corrected");
+        BookmarkStore again(root.path(), identity, fingerprint, "Book");
+        require(again.load() && again.save(), "Corrected bookmark cannot be edited");
+    }
+}
+
+// Matching row and list totals alone do not identify a split surrogate.
 void wrongBookmarkSizes()
 {
     QTemporaryDir root;
@@ -663,16 +693,15 @@ void wrongBookmarkSizes()
             "A row size that disagrees with the stored total was accepted");
 
     sql(root.path(), "UPDATE lists SET bytes=bytes+2 WHERE kind=0");
-    BookmarkStore repaired(root.path(), identity, fingerprint, "Book");
-    require(repaired.load(), "A wrong row size kept the bookmarks from loading");
-    require(repaired.bookmarks().size() == 2
-                    && repaired.bookmarks().first().excerpt == bookmark().excerpt,
-            "Repairing a row size changed the bookmarks");
-    require(size() == rightSize && rows() == rightRows, "The wrong sizes stayed in the database");
-    BookmarkStore edited(root.path(), identity, fingerprint, "Book");
-    require(edited.load(), "Repaired bookmarks do not load again");
-    edited.setBookmarks({ second });
-    require(edited.save(), "Repaired bookmarks cannot be edited");
+    BookmarkStore invalid(root.path(), identity, fingerprint, "Book");
+    require(!invalid.load() && !invalid.save(), "An unexplained size mismatch was accepted");
+    sql(root.path(), "UPDATE lists SET bytes=bytes-2 WHERE kind=0");
+    sql(root.path(),
+        "UPDATE entries SET bytes=bytes-2,start=substr(start,1,length(start)-5) "
+        "WHERE rowid=(SELECT min(rowid) FROM entries WHERE kind=0)");
+    BookmarkStore truncated(root.path(), identity, fingerprint, "Book");
+    require(!truncated.load() && !truncated.save(), "A truncated position was accepted");
+    require(size() == rightSize && rows() == rightRows, "Damaged bookmark sizes were rewritten");
 }
 
 void disabledProvenance()
@@ -1589,6 +1618,7 @@ int main(int argc, char **argv)
     adoption();
     quotas();
     tamperedQuota();
+    legacyBookmarkSizes();
     wrongBookmarkSizes();
     compactHighlights();
     compactBounds();

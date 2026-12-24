@@ -267,9 +267,26 @@ Highlight readHighlight(const QSqlQuery &q, bool compact = false)
     return h;
 }
 
-// Older builds saved a bookmark whose text ended in half an emoji with the wrong
-// size. `corrected` receives the real sizes of such rows. Their stored sizes must
-// still add up to the stored total, so other damage is refused.
+// The old writer counted a lone high surrogate as a six-byte JSON escape.
+// UTF-8 conversion dropped or replaced it at the old truncation limit.
+bool legacyBookmarkSize(const Highlight &h, int excess)
+{
+    const auto difference = [](const QString &field, int limit) {
+        if (field.size() == limit - 1)
+            return 6;
+        if (field.size() != limit)
+            return 0;
+        if (field.endsWith(QLatin1Char('?')))
+            return 6 - 1;
+        if (field.endsWith(QChar::ReplacementCharacter))
+            return 6 - 3;
+        return 0;
+    };
+    const int excerpt = difference(h.text, 200) + difference(h.text, 256) + difference(h.text, 512);
+    const int chapter = difference(h.chapter, 512);
+    return excess > 0 && (excess == excerpt || excess == chapter || excess == excerpt + chapter);
+}
+
 QVector<Highlight> readRows(Connection &c, const QString &key, int kind,
                             AnnotationDatabaseState *state, bool compact = false,
                             QHash<QString, int> *corrected = nullptr)
@@ -372,7 +389,7 @@ QVector<Highlight> readRows(Connection &c, const QString &key, int kind,
         check(!loaded.rowBytes.contains(h.id), "invalid-database");
         storedSizes.insert(h.id, size);
         if (const int actual = compact ? size : rowBytes(h, kind); actual != size) {
-            check(kind == bookmarkKind, "invalid-database");
+            check(kind == bookmarkKind && legacyBookmarkSize(h, size - actual), "invalid-database");
             size = actual;
             if (corrected)
                 corrected->insert(h.id, size);

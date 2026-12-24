@@ -104,6 +104,8 @@ set(kobo_custom_pins_test_definitions
     KOBALT_TEST_CUSTOM_PIN_SVG=\"${KOBALT_ROOT}/tests/fixtures/custom-pins/cat.svg\")
 # The firmware's Qt can break shared containers in ways that native Qt does not.
 set(kobo_save_wait_test_sources "${KOBALT_ROOT}/tests/unit/support/save_wait.cpp")
+# Firmware 4's SQLite driver binds a QByteArray or a bool as text.
+set(kobo_saved_words_test_sources "${KOBALT_ROOT}/tests/unit/storage/saved_words.cpp")
 set(kobo_wifi_idle_test_sources "")
 if(KOBALT_QT_MAJOR EQUAL 5)
     set(kobo_wifi_idle_test_sources "${kobo_pewter}/wifi_idle.cpp")
@@ -112,7 +114,7 @@ set(kobo_test_sources ${kobo_wifi_idle_test_sources} ${kobo_progress_test_source
     ${kobo_native_ui_test_sources} ${kobo_tile_cover_test_sources} ${kobo_event_history_test_sources}
     ${kobo_radios_test_sources} ${kobo_library_tab_test_sources} ${kobo_nickel_page_test_sources}
     ${kobo_settings_screen_test_sources} ${kobo_grayscale_test_sources}
-    ${kobo_custom_pins_test_sources} ${kobo_save_wait_test_sources})
+    ${kobo_custom_pins_test_sources} ${kobo_save_wait_test_sources} ${kobo_saved_words_test_sources})
 # The Qt5 refresh test fakes the display driver call itself. It compiles its
 # own copy of two adapter sources and does not use pewter's Nickel.
 set(kobo_sdk_test_sources "")

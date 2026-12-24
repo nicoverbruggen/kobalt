@@ -367,6 +367,15 @@ if(KOBALT_BUILD_TESTS)
     set_tests_properties(model.save-wait PROPERTIES LABELS "storage;kobo;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 60)
     list(APPEND tests kobalt-save-wait-tests)
+    add_executable(kobalt-saved-words-tests ${kobo_saved_words_test_sources})
+    set_target_properties(kobalt-saved-words-tests PROPERTIES AUTOMOC OFF)
+    target_include_directories(kobalt-saved-words-tests PRIVATE "${source}")
+    target_compile_options(kobalt-saved-words-tests PRIVATE ${kobo_warning_options})
+    target_link_libraries(kobalt-saved-words-tests PRIVATE kobalt-test-code ${kobalt_libraries})
+    add_test(NAME model.saved-words COMMAND kobalt-saved-words-tests)
+    set_tests_properties(model.saved-words PROPERTIES LABELS "dictionary;kobo;qt${KOBALT_QT_MAJOR}"
+        ENVIRONMENT "${test_environment}" TIMEOUT 60)
+    list(APPEND tests kobalt-saved-words-tests)
     set_tests_properties(pewter.progress PROPERTIES LABELS "pewter;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 120)
 

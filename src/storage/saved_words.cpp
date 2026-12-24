@@ -160,7 +160,8 @@ void SavedWords::record(SavedWord word, std::function<void(bool)> finished)
                         "title=CAST(? AS TEXT),author=CAST(? AS TEXT) "
                         "WHERE book=CAST(? AS TEXT) AND word_key=CAST(? AS TEXT)");
                 // A word saved without a dictionary entry keeps an entry it had.
-                const bool defined = !word.definition.isEmpty();
+                // Firmware 4's driver binds a bool as text, which SQL reads as false.
+                const int defined = word.definition.isEmpty() ? 0 : 1;
                 update.addBindValue(word.lookedUp);
                 update.addBindValue(defined);
                 update.addBindValue(profileBytes(word.dictionary));
@@ -259,7 +260,8 @@ void SavedWords::load(const QString &book, Loaded loaded, Fields fields,
                 if (!sourceFolder.isEmpty()) {
                     // Match a literal path prefix without loading paths into every list row.
                     sql += book.isEmpty() ? " WHERE " : " AND ";
-                    sql += "substr(CAST(source_key AS BLOB),1,?)=?";
+                    // Firmware 4's driver binds a QByteArray as text, which never equals a BLOB.
+                    sql += "substr(CAST(source_key AS BLOB),1,?)=CAST(? AS BLOB)";
                 }
                 query.prepare(sql + " ORDER BY looked_up DESC,word_key");
                 if (!book.isEmpty())

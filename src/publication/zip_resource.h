@@ -20,6 +20,8 @@ public:
     bool empty() const { return !data_; }
 
     bool matches(QIODevice &source) const;
+    // A batch keeps the descriptor open, even if a parent directory moves.
+    bool matchesPath(const QString &path) const;
 
 private:
     friend class ZipResource;

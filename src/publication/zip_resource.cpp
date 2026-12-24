@@ -51,6 +51,13 @@ struct ZipResourceIndex::Data
     }
 };
 
+bool ZipResourceIndex::matchesPath(const QString &path) const
+{
+    struct stat info{};
+    return data_ && data_->hasIdentity && ::stat(QFile::encodeName(path).constData(), &info) == 0
+            && info.st_dev == data_->file.device && info.st_ino == data_->file.inode;
+}
+
 bool ZipResourceIndex::matches(QIODevice &source) const
 {
     if (!data_)

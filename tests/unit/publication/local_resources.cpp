@@ -8,6 +8,7 @@
 
 #include <QBuffer>
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtEndian>
@@ -193,6 +194,23 @@ int main(int argc, char **argv)
         require(QFile::remove(path + ".original"), "remove original test file");
     }
     write();
+    {
+        // Moving the parent leaves the open file's change time untouched.
+        QDir root(directory.path());
+        const auto nested = root.filePath("shelf/book.epub");
+        require(root.mkdir("shelf") && QFile::copy(path, nested), "Create nested EPUB");
+        auto source = epub->open({ nested, "nested" }, nullptr, nullptr);
+        require(bool(source), "Inspect nested EPUB");
+        auto cache = source->resources(std::make_shared<SourceLease>())(sizes(), {}, rejected);
+        ResourceCache::ReadBatch batch;
+        require(cache->readOptional("mimetype", 100, &batch) == files["mimetype"],
+                "Open nested archive");
+        require(root.rename("shelf", "previous") && root.mkdir("shelf")
+                        && QFile::copy(path, nested),
+                "Replace parent with an identical book");
+        require(cache->readOptional("book.opf", 100, &batch).isNull(),
+                "Batch kept reading a book under a renamed parent");
+    }
     {
         auto lease = std::make_shared<SourceLease>();
         lease->cancel();

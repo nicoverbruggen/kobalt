@@ -75,7 +75,8 @@ private:
         ZipResource stream;
         if (request && request->batch) {
             auto &file = request->batch->archive;
-            if (!file.isOpen()) {
+            const bool reused = file.isOpen();
+            if (!reused) {
                 file.setFileName(path);
                 if (!file.open(QIODevice::ReadOnly)) {
                     reportDescriptorExhaustion("book-open");
@@ -85,7 +86,8 @@ private:
             // ZipResource still checks the inspected file identity and
             // validates each member's local header, size and CRC.
             if (file.fileName() != path
-                || !stream.open(file, name, index, ResourceCache::budgetBytes))
+                || !stream.open(file, name, index, ResourceCache::budgetBytes)
+                || (reused && !index.matchesPath(path)))
                 return fail("error.could_not_load_a_book_resource");
         } else if (!stream.open(path, name, index, ResourceCache::budgetBytes)) {
             return fail("error.could_not_load_a_book_resource");

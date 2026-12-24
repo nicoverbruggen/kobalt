@@ -127,6 +127,7 @@ private slots:
     void dictionaryDownloadWithoutWifi();
     void searchScopeAfterNavigation_data();
     void searchScopeAfterNavigation();
+    void searchPagesFollowLayout();
     void dictionaryBookSearch_data();
     void dictionaryBookSearch();
     void savedWordsLayout();

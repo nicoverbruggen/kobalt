@@ -122,6 +122,53 @@ void DesktopTests::searchScopeAfterNavigation()
     }
 }
 
+// Checks that reopened search results show the page numbers of a new layout.
+void DesktopTests::searchPagesFollowLayout()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    auto *reader = fixture.window.readerWindow();
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(0);
+    QTRY_VERIFY(reader->readyForPresentation());
+    const auto openSearch = [&] {
+        if (!fixture.visible("readingMenuSearchOpen"))
+            QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSearchOpen"));
+        QTRY_VERIFY(fixture.visible("searchQuery"));
+    };
+    openSearch();
+    auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
+    auto *status = qobject_cast<QLabel *>(fixture.widget("searchStatus"));
+    QVERIFY(query && status);
+    const auto search = [&] {
+        query->setText("direction");
+        QVERIFY(fixture.press("searchSubmit"));
+        QTRY_VERIFY(status->text() != strings::get("search_panel.searching"));
+        QTRY_VERIFY(fixture.visible("searchResult1") && fixture.searchResultsReady());
+    };
+    const auto shown = [&] { return fixture.widget("searchResult1")->accessibleName(); };
+    search();
+    const auto before = shown();
+    QVERIFY(fixture.press("searchBack"));
+    QTRY_VERIFY(!fixture.visible("search"));
+    openSearch();
+    QVERIFY(fixture.press("searchPreviousResults"));
+    QTRY_VERIFY(fixture.visible("searchResult1") && fixture.searchResultsReady());
+    QCOMPARE(shown(), before);
+    fixture.window.resize(700, 600);
+    QTRY_VERIFY(reader->readyForPresentation());
+    QTRY_VERIFY(fixture.searchResultsReady());
+    QTRY_VERIFY(shown() != before);
+    const auto updated = shown();
+    // A new search gives the same numbers.
+    query->setText({});
+    search();
+    QCOMPARE(shown(), updated);
+}
+
 // Checks held links: the selection menu, the footnote panel and its refresh, a passage jump and return, and the website prompt.
 void DesktopTests::links_data()
 {

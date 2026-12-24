@@ -108,6 +108,10 @@ void Reader::refresh()
                 navigationController->refreshSearchPagination(*panel);
         }
     }
+    // A finished search keeps its matches, but their page numbers follow the layout.
+    if (searchPanel.shown() && !session->busy() && !session->paginationPending()
+        && std::exchange(searchLayout, session->layoutRevision()) != session->layoutRevision())
+        navigationController->refreshSearchPagination(*searchPanel.built());
     // Apply a waiting KOSync result once the visible reader has settled.
     if (isVisible() && !services.lifecycle.suspended())
         progressSync->resume();

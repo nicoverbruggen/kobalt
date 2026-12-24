@@ -146,7 +146,7 @@ register_desktop_tests(fast dictionaryReadingCards)
 register_desktop_tests(integration
     dictionaryRedraw dictionaryAppearance dictionaryEditing dictionaryVerticalJapaneseLookup
     dictionaryNestedLookup dictionaryRemoval dictionaryDownloadWithoutWifi)
-register_desktop_tests(fast searchScopeAfterNavigation)
+register_desktop_tests(fast searchScopeAfterNavigation searchPagesFollowLayout)
 register_desktop_tests(integration
     dictionaryBookSearch dictionaryBookSearchUnicode savedWords savedWordsLayout
     savedWordsRotation dictionaryDismissal lookupEndsWithItsPage)

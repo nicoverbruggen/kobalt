@@ -285,6 +285,8 @@ struct ReaderBookState
             fieldChooserEdit;
     QElapsedTimer paginationClock;
     bool paginationSeen = false;
+    // The layout whose page numbers the open search results show.
+    quint64 searchLayout = 0;
     bool provisionalChapterCount = false;
     QTimer *statusTimer = nullptr;
     // How long the whole book took after the session's layout start that

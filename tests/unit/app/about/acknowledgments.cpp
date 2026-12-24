@@ -165,6 +165,30 @@ int main(int argc, char **argv)
     require(title->text() == "xxHash" && !button("acknowledgmentsNext")->isVisibleTo(&panel),
             "A one-page notice shows a pager");
     click("acknowledgmentsBack");
+    // On a narrow screen, a version and license too long for one line are not cut off.
+    panel.resize(758, 1024);
+    app.processEvents();
+    index = 0;
+    while (entries.at(index).toObject().value("name").toString() != "Qt")
+        ++index;
+    const auto qtName = QString("acknowledgment%1").arg(index).toUtf8();
+    for (int turns = 0; !(panel.findChild<QPushButton *>(qtName.constData())
+                          && panel.findChild<QPushButton *>(qtName.constData())->isVisible())
+         && turns < 20;
+         ++turns)
+        click("acknowledgmentsNext");
+    click(qtName.constData());
+    for (const char *part : { "licenseVersion", "licenseName" }) {
+        auto *label = panel.findChild<QLabel *>(part);
+        require(label && label->isVisibleTo(&panel) && label->wordWrap() && !label->text().isEmpty()
+                        && label->height() >= label->heightForWidth(label->width()),
+                "A long version or license is cut off on a narrow screen");
+    }
+    require(!panel.findChild<QLabel *>("licenseVersion")
+                     ->geometry()
+                     .intersects(panel.findChild<QLabel *>("licenseName")->geometry()),
+            "The version and license overlap on a narrow screen");
+    click("acknowledgmentsBack");
     bool finished = false;
     panel.finished = [&] { finished = true; };
     click("acknowledgmentsBack");

@@ -111,6 +111,8 @@ Acknowledgments::Acknowledgments(QWidget *parent) : QFrame(parent)
     license = new ui::InterfaceLabel(this);
     license->setObjectName("licenseName");
     ui::captionLabel(license);
+    version->setWordWrap(true);
+    license->setWordWrap(true);
     url = new ui::InterfaceLabel(this);
     url->setObjectName("licenseUrl");
     url->setTextFormat(Qt::PlainText);
@@ -231,15 +233,29 @@ void Acknowledgments::redraw(bool paging)
                                  description->heightForWidth(textWidth));
         y = description->geometry().bottom() + 1 + chrome::textGap;
         const int captionLine = ui::interfaceLineHeight(ui::captionFont()) + chrome::textGap;
-        const int versionWidth = version->text().isEmpty()
-                ? 0
-                : qMin(textWidth / 2, ui::interfaceTextWidth(version->text(), ui::captionFont()));
-        version->setGeometry(chrome::inset, y, versionWidth, captionLine);
-        const int licenseLeft = chrome::inset
-                + (versionWidth ? versionWidth + metrics::acknowledgments::captionGap : 0);
-        license->setGeometry(licenseLeft, y, qMax(1, width() - chrome::inset - licenseLeft),
-                             captionLine);
-        y += captionLine;
+        const auto captionWidth = [](const QLabel *label) {
+            return label->text().isEmpty()
+                    ? 0
+                    : ui::interfaceTextWidth(label->text(), ui::captionFont());
+        };
+        const int versionWidth = captionWidth(version);
+        const int licenseLeft =
+                versionWidth ? versionWidth + metrics::acknowledgments::captionGap : 0;
+        if (licenseLeft + captionWidth(license) <= textWidth) {
+            version->setGeometry(chrome::inset, y, versionWidth, captionLine);
+            license->setGeometry(chrome::inset + licenseLeft, y, textWidth - licenseLeft,
+                                 captionLine);
+            y += captionLine;
+        } else {
+            // On a narrow screen, a long version and license each get their own lines.
+            for (auto *label : { version, license }) {
+                const int height = label->text().isEmpty()
+                        ? 0
+                        : label->heightForWidth(textWidth) + chrome::textGap;
+                label->setGeometry(chrome::inset, y, textWidth, height);
+                y += height;
+            }
+        }
         url->setGeometry(chrome::inset, y, textWidth,
                          ui::interfaceLineHeight(ui::chromeFont(chrome::numberText))
                                  + chrome::textGap);

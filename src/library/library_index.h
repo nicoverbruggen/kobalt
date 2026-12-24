@@ -102,8 +102,9 @@ public:
     bool hasFolder(const QString &key) const;
     // Adds or relabels a folder. Returns false when it was already present.
     bool addFolder(const Folder &folder);
-    // Removes the folder and its books. Returns their cover file names.
-    QStringList removeFolder(const QString &key, QStringList *removedBooks = nullptr);
+    // Removes the folder and its books. Books that another folder contains move
+    // to that folder. Returns the cover file names of the removed books.
+    QStringList removeFolder(const QString &key, QStringList *changedBooks = nullptr);
     // Removes one book. Returns its cover file name, if any.
     QString removeBook(const QString &key);
     // Transient host entries that can only open in the system reader.

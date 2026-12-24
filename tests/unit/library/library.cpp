@@ -703,6 +703,23 @@ int main(int argc, char **argv)
                 "A deleted file stayed in the library");
         require(!plan.removed.contains(loose.key), "A book outside the folder was removed");
 
+        {
+            // Another chosen folder can contain some of the removed books.
+            auto shared = loaded;
+            shared.addFolder({ "/", "Everything" });
+            QStringList changed;
+            require(shared.removeFolder("/books", &changed).isEmpty()
+                            && shared.books.size() == loaded.books.size() && !changed.isEmpty(),
+                    "Removing a folder also removed books that another folder contains");
+            for (const auto &key : changed)
+                require(shared.books.value(key).folder == "/",
+                        "A book kept the folder that was removed");
+            auto beside = loaded;
+            beside.addFolder({ "/book", "Similar name" });
+            beside.removeFolder("/books");
+            require(beside.books.size() < loaded.books.size(),
+                    "A folder with a similar name kept the books of a removed folder");
+        }
         require(loaded.removeFolder("/books") == QStringList{ "abc.png" },
                 "Removing a folder lost its covers");
         require(loaded.folders.isEmpty() && loaded.books.size() == 1,

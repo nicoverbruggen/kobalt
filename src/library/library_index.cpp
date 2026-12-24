@@ -155,7 +155,7 @@ bool Index::addFolder(const Folder &folder)
     return true;
 }
 
-QStringList Index::removeFolder(const QString &key, QStringList *removedBooks)
+QStringList Index::removeFolder(const QString &key, QStringList *changedBooks)
 {
     QStringList covers;
     for (int i = folders.size() - 1; i >= 0; --i)
@@ -163,8 +163,20 @@ QStringList Index::removeFolder(const QString &key, QStringList *removedBooks)
             folders.removeAt(i);
     for (auto it = books.begin(); it != books.end();) {
         if (it->folder == key) {
-            if (removedBooks)
-                removedBooks->append(it.key());
+            if (changedBooks)
+                changedBooks->append(it.key());
+            // A book belongs to one folder. Another folder that contains it
+            // takes it over with its cover, mark and opening time.
+            const auto other =
+                    std::find_if(folders.cbegin(), folders.cend(), [&](const Folder &folder) {
+                        return it.key().startsWith(folder.key.endsWith('/') ? folder.key
+                                                                            : folder.key + '/');
+                    });
+            if (other != folders.cend()) {
+                it->folder = other->key;
+                ++it;
+                continue;
+            }
             if (!it->cover.isEmpty())
                 covers.append(it->cover);
             it = books.erase(it);

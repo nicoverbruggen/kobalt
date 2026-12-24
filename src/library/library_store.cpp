@@ -402,12 +402,13 @@ void Store::removeFolder(const QString &key)
         return;
     if (scanning())
         removedFolders.insert(key);
-    QStringList removed;
-    for (const auto &cover : data.removeFolder(key, &removed))
+    QStringList changed;
+    for (const auto &cover : data.removeFolder(key, &changed))
         retireCover(cover);
     folderRevision = ++revision;
-    for (const auto &book : removed) {
-        restoreRecent(book);
+    for (const auto &book : changed) {
+        if (!data.books.contains(book))
+            restoreRecent(book);
         dirtyBooks.insert(book, revision);
     }
     touch();

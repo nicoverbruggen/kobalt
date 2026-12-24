@@ -295,7 +295,7 @@ void DesktopTests::publisherFontDefault()
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     const auto other = fixture.directory.path() + "/publisher-default.epub";
-    QVERIFY(QFile::copy(book, other));
+    QVERIFY(copyAsOtherBook(book, other));
     fixture.window.openBook(other);
     QTRY_COMPARE(opened.count(), 2);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());

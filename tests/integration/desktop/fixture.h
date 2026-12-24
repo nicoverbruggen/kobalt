@@ -211,6 +211,9 @@ bool createBook(const QString &directory, const QString &filename = "text.epub")
 
 // Gallery rows named "-large" capture the light theme with 150% interface
 // text, as Large Print or a system font size sets it.
+// Copies an EPUB as a different book with the same pages. An exact copy would start
+// with the saved record of the original.
+bool copyAsOtherBook(const QString &from, const QString &to);
 bool largeTextVariant();
 
 // Exercise the reader's production light handlers without platform hardware.

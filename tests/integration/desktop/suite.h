@@ -363,6 +363,7 @@ private slots:
     void sameProcessReadersDoNotRecoverEachOther();
     void liveBackgroundCheckpoints();
     void readerInspection();
+    void readerFindsMovedBook();
     void readerReopensParsedBook();
     void readerReleasesClosedBook();
     void readerInterruptedProgress();

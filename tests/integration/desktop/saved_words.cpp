@@ -421,7 +421,7 @@ void DesktopTests::savedWords()
 
         // A fresh lookup restores this book's choice without changing another book's default.
         const auto other = fixture.directory.filePath("other.epub");
-        QVERIFY(QFile::copy(book, other));
+        QVERIFY(copyAsOtherBook(book, other));
         for (const auto &path : { book, other }) {
             QVERIFY(fixture.dismissDictionary());
             QTRY_VERIFY(!fixture.visible("dictionary"));

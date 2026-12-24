@@ -198,7 +198,7 @@ void DesktopTests::settingsTextPresetActions()
     QTRY_VERIFY(fixture.readingReady());
     QCOMPARE(textpresets::capture(fixture.state()).halfPoints, 31);
     const auto next = fixture.directory.filePath("new.epub");
-    QVERIFY(QFile::copy(book, next));
+    QVERIFY(copyAsOtherBook(book, next));
     fixture.window.openBook(next);
     QTRY_COMPARE(opened.count(), 2);
     QTRY_VERIFY(fixture.readingReady());

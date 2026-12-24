@@ -289,6 +289,10 @@ private:
     void missingAssets(bool assetsReady);
     void load(const QJsonObject &globalPreferences, const BookProvider &provider,
               std::shared_ptr<InspectedSource> inspected);
+    // A file without saved state can be a moved or copied book. Looks for the record
+    // of the other copy on the profile writer, then loads the resources.
+    void findMovedBook(const QJsonObject &globalPreferences, bool mayRetry,
+                       std::shared_ptr<const InspectedSource> inspected);
     void loadResources(const QJsonObject &globalPreferences, bool mayRetry,
                        std::shared_ptr<const InspectedSource> inspected);
 

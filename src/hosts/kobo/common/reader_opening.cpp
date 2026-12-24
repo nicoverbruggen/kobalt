@@ -673,7 +673,54 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences, const BookPro
     inspected->leaseGeneration = run.sourceLease->generation();
     inspected->providerCacheKey = provider.cacheKey();
     inspected->allowDocumentCache = provider.allowsDiskCache();
-    loadResources(globalPreferences, true, std::move(inspected));
+    findMovedBook(globalPreferences, true, std::move(inspected));
+}
+
+void ReaderCoordinator::findMovedBook(const QJsonObject &globalPreferences, bool mayRetry,
+                                      std::shared_ptr<const InspectedSource> inspected)
+{
+    if (!mayRetry && !sameBook()) {
+        fail(strings::get("reader_controller.native_publication_service_closed"));
+        return;
+    }
+    const auto stored = storage::readBookState(environment_.paths, run.identity, run.statePath);
+    if (stored.status != storage::ReadStatus::Missing) {
+        loadResources(globalPreferences, true, std::move(inspected));
+        return;
+    }
+    if (!lastBook)
+        lastBook = std::make_unique<storage::RecordWriter>();
+    QPointer<ReaderCoordinator> guard(this);
+    const auto epoch = generation;
+    const bool queued = lastBook->tryPost([guard, epoch, globalPreferences, inspected,
+                                           paths = environment_.paths, identity = run.identity] {
+        // A failure leaves the record missing or unreadable. Loading checks it again.
+        storage::readOpeningBookState(paths, identity, inspected->publication.fingerprint());
+        qt::invoke(
+                qApp,
+                [guard, epoch, globalPreferences, inspected] {
+                    if (!guard || epoch != guard->generation || !guard->busy || !guard->run.opening
+                        || !guard->run.loading || guard->run.reader)
+                        return;
+                    if (guard->lifecycle->blocked() || guard->lifecycle->draining
+                        || NativeLifecycle::suspended()) {
+                        guard->cancelOpening();
+                        return;
+                    }
+                    guard->run.openingStep("moved-book");
+                    guard->loadResources(globalPreferences, true, inspected);
+                },
+                Qt::QueuedConnection);
+        return true;
+    });
+    if (!queued) {
+        std::function<void()> again;
+        if (mayRetry)
+            again = [this, globalPreferences, inspected] {
+                findMovedBook(globalPreferences, false, inspected);
+            };
+        retryOpeningWorker("moved-book", std::move(again));
+    }
 }
 
 void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool mayRetry,

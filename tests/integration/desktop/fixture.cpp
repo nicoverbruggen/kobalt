@@ -165,6 +165,22 @@ bool createBook(const QString &directory, const QString &filename)
     return writeBook(directory, filename, files);
 }
 
+bool copyAsOtherBook(const QString &from, const QString &to)
+{
+    QFile source(from), target(to);
+    if (!source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly))
+        return false;
+    // The file name as a comment at the end of the archive changes its fingerprint.
+    auto bytes = source.readAll();
+    const int end = bytes.lastIndexOf("PK\5\6");
+    const auto name = QFileInfo(to).fileName().toUtf8();
+    if (end < 0 || bytes.size() != end + 22 || name.size() > 127)
+        return false;
+    bytes[end + 20] = char(name.size());
+    bytes += name;
+    return target.write(bytes) == bytes.size();
+}
+
 bool largeTextVariant()
 {
     const char *tag = QTest::currentDataTag();

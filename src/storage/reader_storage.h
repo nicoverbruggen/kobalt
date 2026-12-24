@@ -65,6 +65,11 @@ JsonRead readRecord(const QString &directory, const QString &name, const QString
 bool writeRecord(const QString &directory, const QString &name, const QString &legacy,
                  const QJsonObject &value, qint64 maxBytes = maxJsonBytes);
 JsonRead readBookState(const Paths &, const QString &identity, const QString &legacy = {});
+// Reads the record of a book that is being opened. A file without a record can
+// be a moved or copied one: it then starts with a copy of the last read record
+// of the same content. This looks through every record, so stay off the main thread.
+JsonRead readOpeningBookState(const Paths &, const QString &identity,
+                              const QByteArray &fingerprint);
 bool writeBookState(const Paths &, const QString &identity, const QJsonObject &,
                     const QString &legacy = {});
 // Reading checkpoints preserve the stored dictionary choice, even when a

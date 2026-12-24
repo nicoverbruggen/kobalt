@@ -214,7 +214,7 @@ struct ReaderLifecycleController::InspectedBook
 };
 
 static storage::JsonRead openingState(const storage::Paths &paths, const QString &identity,
-                                      const QString &path)
+                                      const QString &path, const QByteArray &fingerprint)
 {
     QDir().mkpath(paths.directory);
     auto stored = storage::readBookState(paths, identity);
@@ -229,8 +229,9 @@ static storage::JsonRead openingState(const storage::Paths &paths, const QString
         stored = storage::readBookState(paths, identity, previous);
         if (stored.status == storage::ReadStatus::Missing)
             stored.status = storage::ReadStatus::Invalid;
+        return stored;
     }
-    return stored;
+    return storage::readOpeningBookState(paths, identity, fingerprint);
 }
 
 void ReaderLifecycleController::begin(BookOpen book)
@@ -281,7 +282,8 @@ void ReaderLifecycleController::begin(BookOpen book)
              id](std::shared_ptr<const InspectedSource> source) {
                 InspectedBook input{ id, std::move(source), {}, {} };
                 if (input.source && !lease->revoked()) {
-                    input.state = openingState(paths, id, book.path);
+                    input.state = openingState(paths, id, book.path,
+                                               input.source->publication.fingerprint());
                     if (!lease->revoked()
                         && (input.state.status == storage::ReadStatus::Ok
                             || input.state.status == storage::ReadStatus::Missing))

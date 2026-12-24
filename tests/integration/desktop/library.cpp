@@ -858,7 +858,7 @@ void DesktopTests::libraryTextInheritance()
     const auto first = fixture.state();
     QVERIFY(first.value("font_pixels").toInt() > original.value("font_pixels").toInt());
     const auto other = fixture.directory.path() + "/unopened-book.epub";
-    QVERIFY(QFile::copy(book, other));
+    QVERIFY(copyAsOtherBook(book, other));
     fixture.window.openBook(other);
     QTRY_COMPARE(opened.count(), 2);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
@@ -917,7 +917,7 @@ void DesktopTests::libraryTextInheritance()
     prefs[textpresets::newBookKey] = "kobalt";
     QVERIFY(storage::writeJson(fixture.paths.preferences(), prefs));
     const auto fresh = fixture.directory.path() + "/preset-book.epub";
-    QVERIFY(QFile::copy(book, fresh));
+    QVERIFY(copyAsOtherBook(book, fresh));
     for (const int opening : { 4, 5 }) {
         fixture.window.openBook(fresh);
         QTRY_COMPARE(opened.count(), opening);

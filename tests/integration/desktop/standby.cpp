@@ -240,7 +240,7 @@ void DesktopTests::settingsSleepPrivacy()
     QVERIFY(fixture.prepared);
     selectPreview(fixture, 1);
     const QString otherBook = fixture.paths.directory + "/other.epub";
-    QVERIFY(QFile::copy(book, otherBook));
+    QVERIFY(copyAsOtherBook(book, otherBook));
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     const auto open = [&](const QString &path) {
         const int before = opened.count();

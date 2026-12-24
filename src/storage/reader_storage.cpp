@@ -518,6 +518,47 @@ JsonRead readBookState(const Paths &paths, const QString &identity, const QStrin
     return result;
 }
 
+JsonRead readOpeningBookState(const Paths &paths, const QString &identity,
+                              const QByteArray &fingerprint)
+{
+    auto stored = readBookState(paths, identity);
+    // Other identities belong to an account and do not change with the file.
+    if (stored.status != ReadStatus::Missing || !identity.startsWith("file://")
+        || fingerprint.isEmpty())
+        return stored;
+    const bool ok = storage::profileTransaction(paths.directory, [&](QSqlDatabase &db) {
+        QSqlQuery query(db);
+        // The reading history knows which copy was read last. Without it, take
+        // the record that was added last.
+        if (!query.prepare(
+                    "SELECT CAST(payload AS BLOB) FROM book_state WHERE format=1 "
+                    "AND identity LIKE 'file://%' AND instr(payload,CAST(? AS TEXT))>0 "
+                    "ORDER BY (SELECT MAX(observed) FROM reading_sessions WHERE "
+                    "reading_sessions.identity=book_state.identity AND book=CAST(? AS TEXT)) "
+                    "DESC,rowid DESC"))
+            return false;
+        query.addBindValue(fingerprint);
+        query.addBindValue(BookmarkStore::bookKey(identity, fingerprint).toUtf8());
+        if (!query.exec())
+            return false;
+        while (query.next()) {
+            const auto parsed = parseJsonObject(query.value(0).toByteArray());
+            auto moved = parsed.object;
+            if (parsed.status != ReadStatus::Ok || moved.value("schema").toDouble(-1) != 1
+                || moved.value("fingerprint").toString().toLatin1() != fingerprint)
+                continue;
+            query.finish();
+            moved["book"] = identity;
+            return recordTransaction(paths.directory, "book:" + identity, {}, maxJsonBytes, &stored,
+                                     &moved, &db);
+        }
+        return !query.lastError().isValid();
+    });
+    if (!ok)
+        return { {}, ReadStatus::DatabaseError };
+    return stored;
+}
+
 bool writeBookState(const Paths &paths, const QString &identity, const QJsonObject &value,
                     const QString &legacy)
 {

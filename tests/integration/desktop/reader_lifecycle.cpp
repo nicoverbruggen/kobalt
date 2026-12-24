@@ -176,7 +176,7 @@ void DesktopTests::readerOpeningPassageFollowsRequest()
     const auto skipped = directory.filePath("skipped.epub");
     const auto replacement = directory.filePath("replacement.epub");
     QVERIFY(QFile::copy(original, first));
-    QVERIFY(QFile::copy(original, skipped));
+    QVERIFY(copyAsOtherBook(original, skipped));
     QVERIFY(QFile::copy(original, replacement));
     // The Library need not read a whole document to offer My Words. Verify
     // the edition on the inspected file before moving to a saved passage.

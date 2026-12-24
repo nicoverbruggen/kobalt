@@ -323,6 +323,78 @@ void profileReadError(const QString &logs)
     storage::closeProfile();
 }
 
+// A file at a new path starts with the record of the copy that was read last.
+void movedBook()
+{
+    QTemporaryDir root;
+    require(root.isValid(), "Temporary profile for moved books");
+    const storage::Paths paths{ root.path() };
+    const QByteArray content(64, 'a'), other(64, 'b');
+    const auto record = [&](const QString &identity, const QByteArray &fingerprint,
+                            const QString &position) {
+        require(storage::writeBookState(paths, identity,
+                                        { { "schema", 1 },
+                                          { "book", identity },
+                                          { "fingerprint", QString::fromLatin1(fingerprint) },
+                                          { "position", position },
+                                          { "dictionary_id", "words" },
+                                          { "hide_book_on_sleep_screen", true } }),
+                "Write a book record");
+    };
+    const auto session = [&](const QString &identity, qint64 observed) {
+        require(storage::profileTransaction(
+                        root.path(),
+                        [&](QSqlDatabase &db) {
+                            QSqlQuery query(db);
+                            query.prepare("INSERT INTO reading_sessions VALUES(?,?,?,?,'','','',"
+                                          "0,?,1,'','','completed')");
+                            query.addBindValue(identity);
+                            query.addBindValue("file-" + QString::fromLatin1(content));
+                            query.addBindValue(identity);
+                            query.addBindValue(QString::fromLatin1(content));
+                            query.addBindValue(observed);
+                            return query.exec();
+                        }),
+                "Write a reading session");
+    };
+    record("file:///old.epub", content, "old");
+    record("file:///other.epub", other, "other");
+    record("account-id", content, "account");
+    auto moved = storage::readOpeningBookState(paths, "file:///moved.epub", content);
+    require(moved.status == storage::ReadStatus::Ok
+                    && moved.object.value("book") == "file:///moved.epub"
+                    && moved.object.value("position") == "old"
+                    && moved.object.value("dictionary_id") == "words"
+                    && moved.object.value("hide_book_on_sleep_screen").toBool(),
+            "A moved book did not keep its record");
+    record("file:///moved.epub", content, "later");
+    require(storage::readBookState(paths, "file:///old.epub").object.value("position") == "old",
+            "Two copies share one record");
+    require(storage::readOpeningBookState(paths, "file:///third.epub", content)
+                            .object.value("position")
+                    == "later",
+            "A copy without reading history did not start from the newest record");
+    session("file:///moved.epub", 10);
+    session("file:///old.epub", 20);
+    require(storage::readOpeningBookState(paths, "file:///fourth.epub", content)
+                            .object.value("position")
+                    == "old",
+            "A copy did not start from the one that was read last");
+    // Reset book leaves a short record, which has to stay.
+    require(storage::writeBookState(paths, "file:///old.epub", { { "book", "file:///old.epub" } }),
+            "Reset a book");
+    require(!storage::readOpeningBookState(paths, "file:///old.epub", content)
+                     .object.contains("position"),
+            "A reset book took the place of another copy");
+    require(storage::readOpeningBookState(paths, "new-account-id", content).status
+                            == storage::ReadStatus::Missing
+                    && storage::readOpeningBookState(paths, "file:///new.epub", QByteArray(64, 'c'))
+                                    .status
+                            == storage::ReadStatus::Missing,
+            "Another book took a record that is not its own");
+    storage::closeProfile();
+}
+
 } // namespace
 
 // Checks the SQLite profile: batched commits and rollback, JSON and beta 3 import, schema checks, backups of unusable files and the catalogue.
@@ -355,6 +427,7 @@ int main(int argc, char **argv)
     profileBookSwitch();
     profileIntegrityChecks(root.path());
     profileReadError(root.path());
+    movedBook();
     {
         QTemporaryDir batchRoot;
         const storage::Paths batch{ batchRoot.path() };

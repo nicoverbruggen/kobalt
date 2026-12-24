@@ -359,8 +359,10 @@ void DesktopTests::readerReleasesClosedBook()
     QCOMPARE(position(), next);
     QVERIFY(leave());
 
-    // Same bytes under a different identity must not inherit the previous position.
-    QVERIFY(open(book));
+    // Another book with the same pages must not inherit the previous position.
+    const auto other = directory.filePath("other.epub");
+    QVERIFY(copyAsOtherBook(book, other));
+    QVERIFY(open(other));
     QCOMPARE(position(), start);
     QVERIFY(leave());
     QVERIFY(open(copy));
@@ -396,6 +398,44 @@ void DesktopTests::readerReleasesClosedBook()
 // when the reader closes and that the next opening builds the whole book
 // from there. The menu shows the hourglass while the book is laid out,
 // but not for a quick load from the cache.
+// A renamed book opens where the reader stopped, and the old path keeps its own place.
+void DesktopTests::readerFindsMovedBook()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const storage::Paths paths{ directory.path() };
+    const auto renamed = directory.filePath("Renamed.epub");
+    QVERIFY(QFile::copy(book, renamed));
+    // Opens a book, turns some pages, closes it and returns the saved place.
+    const auto read = [&](const QString &path, int turns) {
+        ReaderLifecycleController controller(
+                paths, fixtureFonts(), fixturePlaceholder(),
+                [] { return desktop::readerHostServices(); }, [](Qt::ScreenOrientation) {});
+        connect(&controller, &ReaderLifecycleController::opened, &controller,
+                [&] { controller.window()->show(); });
+        controller.open(path, QSize(600, 800));
+        const auto ready = [&] {
+            return controller.reading() && controller.window()->readyForPresentation();
+        };
+        bool turned = QTest::qWaitFor(ready, 30000);
+        for (int turn = 0; turned && turn < turns; ++turn) {
+            test::skipPageTurnWindow();
+            controller.window()->pageButton(1);
+            turned = QTest::qWaitFor(ready, 10000);
+        }
+        controller.close();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000) || !turned)
+            return QString();
+        const auto identity = QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toString();
+        return storage::readBookState(paths, identity).object.value("position").toString();
+    };
+    const auto start = read(book, 0), place = read(book, 3);
+    QVERIFY(!start.isEmpty() && !place.isEmpty() && place != start);
+    QCOMPARE(read(renamed, 0), place);
+    QVERIFY(read(renamed, 2) != place);
+    QCOMPARE(read(book, 0), place);
+}
+
 void DesktopTests::readerReopensParsedBook()
 {
     QTemporaryDir directory;

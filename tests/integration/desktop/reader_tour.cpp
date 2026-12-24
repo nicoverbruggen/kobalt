@@ -100,7 +100,11 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
     QTRY_VERIFY(fixture.visible("readingMenuSettings"));
     const bool devicePreview =
             fixture.window.findChild<QComboBox *>("desktopScreenPicker")->currentIndex() != 0;
-    QCOMPARE(fixture.visible("menuClock"), devicePreview);
+    // On narrow screens, Recent books moves the actions to a second row and hides the clock.
+    const bool twoRows = fixture.visible("readingMenuRecentBooks")
+            && fixture.widget("readingMenuRecentBooks")->y()
+                    > fixture.widget("readingMenuReturn")->y();
+    QCOMPARE(fixture.visible("menuClock"), devicePreview && !twoRows);
     QCOMPARE(fixture.visible("menuBattery"), devicePreview);
     QVERIFY(scene("menu"));
     QVERIFY(fixture.press("navigationSeek"));

@@ -569,7 +569,9 @@ void marginPreviewTour(Fixture &fixture, const std::function<bool(const QString 
                  fixture.state().value("appearance_preview_fits").toBool());
     QVERIFY(fixture.press("navigationStats"));
     QTRY_VERIFY(fixture.visible("chapterGraph") && !fixture.visible("appearancePreview"));
-    // Each paint is a visible e-ink update, so the preview adds none to opening the tab.
+    // Each paint is a visible e-ink update, so the preview adds none to opening the tab. On a
+    // phone, the toolbar's second row goes with the Recent books button, and the preview moves once.
+    const int toolbarHeight = fixture.widget("readingMenuControlsTop")->height();
     PreviewPaints paints, panelPaints;
     fixture.widget("appearancePreview")->installEventFilter(&paints);
     fixture.widget("headerFooter")->installEventFilter(&panelPaints);
@@ -577,7 +579,8 @@ void marginPreviewTour(Fixture &fixture, const std::function<bool(const QString 
     QTRY_VERIFY(fixture.visible("headerFooter"));
     QTRY_VERIFY(previewSettled(fixture) && fixture.visible("appearancePreview") == fits);
     QTest::qWait(50);
-    QVERIFY2(paints.count <= panelPaints.count,
+    const int moves = fixture.widget("readingMenuControlsTop")->height() != toolbarHeight;
+    QVERIFY2(paints.count <= panelPaints.count + moves,
              qPrintable(QString("%1 > %2").arg(paints.count).arg(panelPaints.count)));
     fixture.widget("appearancePreview")->removeEventFilter(&paints);
     fixture.widget("headerFooter")->removeEventFilter(&panelPaints);

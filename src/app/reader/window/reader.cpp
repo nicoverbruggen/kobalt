@@ -2411,7 +2411,8 @@ void Reader::syncNavigation()
                   searchPanel.shown(), showProgress ? session->mainPercent() : -1,
                   progressCaption.toUpper(), showProgress ? session->mainProgress() : 0,
                   showProgress ? session->chapterTicks() : QVector<double>{},
-                  recentBooksEnabled() && !appearanceEdit->panelOpen() && !choosingTypography,
+                  recentBooksEnabled() && !appearanceEdit->panelOpen()
+                          && !(choosingTypography && choices.shown()),
                   !zen && bool(services.hardware.menuRadios) });
         // The Zen menu leaves the page visible beside its groups, so the
         // header and footer hide while it is open. The page does not reflow.

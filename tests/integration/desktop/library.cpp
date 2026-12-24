@@ -161,6 +161,19 @@ void DesktopTests::libraryRecentBooks()
     QTRY_VERIFY(fixture.visible("recentBooksPanel"));
     QVERIFY(fixture.press("readingMenuRecentBooks"));
     QTRY_VERIFY(!fixture.visible("recentBooksPanel"));
+    // Settings closes the typeface list, and the button returns with the menu.
+    QVERIFY(fixture.press("navigationText"));
+    QVERIFY(fixture.press("appearanceFont"));
+    QTRY_VERIFY(fixture.visible("choices"));
+    QVERIFY(!fixture.visible("readingMenuRecentBooks"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QTRY_VERIFY(fixture.visible("settingsPanel"));
+    QVERIFY(!fixture.visible("choices"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    if (!fixture.visible("readingMenuSettings"))
+        QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuRecentBooks"));
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(recent(reader->recentBooks).isEmpty());
     QVERIFY(!reader->openRecentBook(first));

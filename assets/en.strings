@@ -427,6 +427,7 @@
 "about.update_now" = "Update Now";
 "about.update_channel" = "Update channel";
 "about.ota_trial" = "OTA TRIAL";
+"about.automatic_updates_short" = "Automatic update checks";
 "about.channel_trial" = "Trial";
 "about.channel_stable" = "Stable";
 "about.channel_stable_detail" = "Releases that are considered stable.";
@@ -727,7 +728,7 @@
 "header_footer.slot_options" = "Slot Options";
 "header_footer.align_to_margin" = "Align to margin";
 "header_footer.align_to_margin_description" = "Line up this slot with the book's text margin.";
-"header_footer.greyscale" = "Greyscale";
+"header_footer.greyscale" = "Grayscale";
 "header_footer.greyscale_description" = "Lower the contrast of text and icons.";
 "header_footer.progress_bar" = "Progress bar";
 "header_footer.progress_bar_detail" = "% of book";
@@ -943,6 +944,7 @@
 "reader.fail_next_native_save" = "Fail next native save";
 "reader.font" = "Font";
 "reader.choose_typeface" = "Choose a typeface";
+"reader.edge_light_short" = "Adjust light with edge swipes";
 "reader.close_fonts" = "Close fonts";
 "reader.default_font" = "Default font";
 "reader.set_default_font" = "Set default font";
@@ -1190,7 +1192,7 @@
 "settings.justification_tracking_subtle" = "Subtle";
 "settings.justification_tracking_more" = "More";
 "settings.widows_orphans" = "Widows and orphans";
-"settings.widows_orphans_description" = "Prevents single lines of a paragraph from sitting alone at the top or bottom of a page, which may leave extra space at the bottom of the previous page.";
+"settings.widows_orphans_description" = "A single line of a paragraph can end up alone at the top or bottom of a page. Avoiding this can leave extra space at the bottom of the previous page.";
 "settings.widows_orphans_publisher" = "Publisher";
 "settings.widows_orphans_avoid" = "Avoid both";
 "settings.widows_orphans_allow" = "Allow both";
@@ -1335,7 +1337,7 @@
 "sleep.design_page" = "Reading page";
 "sleep.design_overlay" = "PNG over text";
 "sleep.design_custom" = "Custom";
-"sleep.custom_title" = "Customize Lock and Sleep Screen";
+"sleep.custom_title" = "Customization";
 "sleep.custom_editing" = "Screen";
 "sleep.custom_background" = "Background";
 "sleep.custom_status" = "Status";
@@ -1738,7 +1740,7 @@
 /* The date the book may be finished at the recent pace. Arguments: %1 */
 "activity.around" = "≈ by %1";
 "activity.estimate" = "≈ at your pace";
-"activity.finish_needs_reading" = "read more for an estimate";
+"activity.finish_needs_reading" = "Read more to estimate a finish date";
 "activity.progress" = "Progress";
 /* Arguments: %1 */
 "activity.started" = "Started %1";
@@ -2247,7 +2249,7 @@
 "settings.annotation_interaction_toggle_description" = "Turn on Annotate in the reading menu, then hold text to highlight it. Outside the mode, holding text looks it up in a dictionary of your choice.";
 "settings.annotation_interaction_quick" = "Quick annotation mode";
 "settings.annotation_interaction_quick_description" = "Hold text to highlight it, add a note or look it up. The Annotate button is hidden.";
-"settings.vertical_spacing" = "Vertical page spacing";
+"settings.vertical_spacing" = "Page spacing";
 "settings.vertical_spacing_mode" = "Page spacing";
 "settings.vertical_spacing_description" = "Adjust blank space on nearly full pages.";
 "settings.vertical_spacing_off" = "Normal";
@@ -2425,7 +2427,7 @@
 
 "settings.hidden_features" = "Hidden features";
 "settings.hidden_features_none" = "None";
-"settings.disable_features" = "Hide unneeded features";
+"settings.disable_features" = "Hidden features";
 "settings.disable_features_description" = "Maybe you find yourself not needing some of the features Kobalt offers. You can hide what you don't need.";
 "features.navigate" = "Navigation";
 "features.navigate_description" = "Hides the Navigate tab and its options. If Navigate Mode is your default menu style, it will switch back to Minimal.";

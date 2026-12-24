@@ -88,11 +88,13 @@ void ControlsPage::build(QWidget *controlsPage, bool lightSupported, bool screen
             strings::get(screenWarmth               ? "reader.brightness_and_warmth"
                                  : screenBrightness ? "light_panel.brightness"
                                                     : "settings.section_frontlight"));
+    // The full label does not fit a six-inch screen once the interface text grows.
+    const char *edgeLight = ui::textScale() > 1 ? "reader.edge_light_short" : "reader.edge_light";
     edgeLightOption = settingsOption(
             controlsPage, "settingsEdgeLight",
             strings::get(screenWarmth               ? "reader.edge_brightness_and_warmth"
                                  : screenBrightness ? "reader.edge_brightness"
-                                                    : "reader.edge_light"),
+                                                    : edgeLight),
             !lightSupported           ? strings::get("settings.unsupported_description")
                     : warmthSupported ? strings::get("settings.edge_light_description")
                                       : strings::get("settings.edge_brightness_description"));

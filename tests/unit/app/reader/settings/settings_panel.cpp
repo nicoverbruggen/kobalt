@@ -54,7 +54,7 @@ static void checkNarrowPresetCard()
             "A narrow header and footer preset card shortened its name");
 }
 
-// Hide unneeded features counts its pages the same before and after the first turn.
+// Hidden features counts its pages the same before and after the first turn.
 static void checkFeaturePageCount(QApplication &app)
 {
     using namespace kobalt;

@@ -142,10 +142,10 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
   - With One decimal place, Kobalt's sleep and power-off screens show the same decimal. Kobo's own sleep screen keeps whole percentages. Closing Settings applies and saves the choice for book and chapter progress in the header, footer and their previews.
   - It does not change page counts, saved positions, Stats or sync prompts.
 
-## Hide unneeded features
+## Hidden features
 
 - System > Feature Visibility > Hidden features follows System Integration.
-  - It shows the hidden feature names, or None. It opens the Hide unneeded features checklist. Navigation and Stats come first. Activity sits under Stats. Reading menu progress hides the strip above the reading menu tabs. Next are the toolbar features KOSync, Annotations and Bookmarks, followed by Highlight links and My Words.
+  - It shows the hidden feature names, or None. It opens the Hidden features checklist. Navigation and Stats come first. Activity sits under Stats. Reading menu progress hides the strip above the reading menu tabs. Next are the toolbar features KOSync, Annotations and Bookmarks, followed by Highlight links and My Words.
   - Hiding Stats also hides Activity. Showing Stats again restores the separate Activity choice. Reading history continues in either case. Each row shows the feature icon on the left and its checkbox on the right. Tapping anywhere on the row toggles the checkbox.
   - Done accepts the checklist; Cancel or tapping outside discards its changes. Accepted items are hidden when Settings closes. The remaining toolbar actions and tabs fill the available space. Navigate and Stats choices also disappear from the default menu view selector.
   - In Controls, hiding Navigate hides the Navigate Panel section. Minimal and Standard stay available under Default menu style. An incompatible default menu view resets to Minimal. Related feature options return to their defaults. Unchecking an item restores its UI.
@@ -195,7 +195,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
   - A popover with a three-pixel border at 300 ppi, scaled to the screen density, on every side shows the percentage and a bulb for brightness or a sun for warmth. The bulb fill follows brightness, with rays added at 30%, 50% and 80%. The warmth rays grow from dots at zero and become thicker at 80%.
   - After release, the final percentage stays visible for at least 1.5 seconds. Its removal requests one full-screen refresh to clear the frame from the page. Cancelling restores the original level and clears the frame with the same refresh.
   - Brightness and warmth swipes each require support for their respective control. To use either swipe while highlighting, first [turn off highlight mode](annotations.md#annotations).
-  - Settings > Controls > Swipe along edges to adjust frontlight turns both swipes off; they are on by default. Its description names only the swipes that the device supports.
+  - Settings > Controls > Swipe along edges to adjust frontlight turns both swipes off; they are on by default. With larger interface text the switch is called Adjust light with edge swipes. Its description names only the swipes that the device supports.
   - Settings > System > Nitpicks > Controls > Disable warmth swipes turns off the right-edge swipe on its own. It is off by default. The Warmth slider and device schedule remain available where supported.
   - Settings > System > Nitpicks > Controls > Edge swipe limits sets the minimum and maximum level that one swipe reaches, for brightness and, where supported, for warmth. The row appears on devices with a frontlight and reads Off while every limit is at 0% and 100%.
     - A swipe stops at a limit unless it starts at or past that limit. With a minimum brightness of 1%, one swipe down stops at 1% so the light stays on, and a second swipe down can turn it off.

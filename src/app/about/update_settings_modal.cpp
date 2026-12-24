@@ -125,7 +125,9 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
         };
         return row;
     };
-    const auto automaticTitle = strings::get("about.automatic_updates");
+    // The full title does not fit a six-inch screen once the interface text grows.
+    const auto automaticTitle = strings::get(ui::textScale() > 1 ? "about.automatic_updates_short"
+                                                                 : "about.automatic_updates");
     const auto schedule = ui::makeChoiceSheet(this, "automaticUpdateSchedule", automaticTitle);
     auto *automatic =
             addPickerRow(schedule, "automaticUpdateChecks", automaticTitle, ui::ControlIcon::Clock);

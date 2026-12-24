@@ -39,7 +39,7 @@
 // A page heading that does not fit ends in an ellipsis, not in half a word.
 static void checkShortenedPageHeading()
 {
-    const auto title = kobalt::strings::get("sleep.custom_title");
+    const auto title = QStringLiteral("A page heading that does not fit");
     const auto draw = [](const QString &text, int width) {
         kobalt::ui::PageHeading heading(text);
         kobalt::ui::setTreeLook(&heading,

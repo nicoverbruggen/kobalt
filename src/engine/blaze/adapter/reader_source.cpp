@@ -2840,6 +2840,7 @@ bool EngineDocument::showPreviousUnit()
 {
     DiagnosticOperation turning("chapter-turn", engineCancellationRequested);
     EngineSlowdownScope slowdown;
+    const int first = windowFirst_;
     const int item = adjacentSpineItem(-1);
     if (item < 0)
         return false;
@@ -2851,6 +2852,13 @@ bool EngineDocument::showPreviousUnit()
     emptyUnitDirection_ = 1;
     if (!shown)
         return false;
+    // The book has no pages before this unit. The window then holds the
+    // spine item that was shown too: stay on its first page.
+    if (windowLast_ >= first) {
+        if (!slices() || sliceFirst_ == 0 || showSliceAt(0))
+            go(0);
+        return false;
+    }
     // A spine item with slices opens with its first slice. Its last page
     // is in its last slice.
     if (slices()) {

@@ -1268,6 +1268,46 @@ void emptyItem()
     }
 }
 
+// The book starts with spine items without pages. A turn back from the first
+// page after them has nowhere to go: it must not show a later page.
+void emptyFirstItems()
+{
+    const auto chapter = [](const QByteArray &body) {
+        return "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Part</title></head>"
+               "<body>"
+                + body + "</body></html>";
+    };
+    const QByteArray text = "<p>"
+            + QByteArray("The reader turns the page and the text goes on. ").repeated(6) + "</p>";
+    test::BookFiles files;
+    files["none.xhtml"] = chapter("");
+    files["blank.xhtml"] = chapter("<div style=\"display: none\">Not shown</div>");
+    files["one.xhtml"] = chapter(text.repeated(120));
+    files["two.xhtml"] = chapter(text.repeated(120));
+    files = test::publisherPackage("en", "Empty start", files,
+                                   "<itemref idref=\"none.xhtml\"/><itemref idref=\"blank.xhtml\"/>"
+                                   "<itemref idref=\"one.xhtml\"/><itemref idref=\"two.xhtml\"/>");
+    for (const int slicePages : { 6, 1000 }) {
+        EngineDocument model(test::readerFonts());
+        model.setChapterSlices(slicePages);
+        openResources(model, files, {});
+        QString error;
+        require(model.showSpineItems(2, 2, &error), qPrintable(error));
+        const auto start = model.position();
+        const auto page = model.image(model.page());
+        const auto same = [&](const char *message) {
+            require(model.position() == start && model.image(model.page()) == page, message);
+        };
+        require(model.previewTurn(-1, {}, {}).image.isNull(),
+                "The preview before the first page shows a page");
+        same("A preview moved the page");
+        require(!model.turnInWindow(-1), "A turn back found a page before the first one");
+        same("A turn back from the first page moved");
+        require(model.turnInWindow(1) && model.turnInWindow(-1), "The book must still turn");
+        same("Turning on and back did not return to the first page");
+    }
+}
+
 void exactPagesAfterAppearanceChange()
 {
     const auto files = test::engineBook(false, 1, 220);
@@ -4095,6 +4135,7 @@ int main(int argc, char **argv)
     reopen(bytes);
     observations();
     emptyItem();
+    emptyFirstItems();
     laterSlice();
     exactPagesAfterAppearanceChange();
     normalizedSearchRanges();

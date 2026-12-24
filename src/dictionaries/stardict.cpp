@@ -636,6 +636,10 @@ DictionaryResult FolderDictionaries::lookup(const QString &book, const QString &
     const auto id = selected.value(book, available.isEmpty() ? QString() : available.first().id);
     if (fallback && !dictionaryIds::has(id, dictionaryIds::folder))
         return fallback->lookup(book, word);
+    if (available.isEmpty()) {
+        result.error = strings::get("dictionaries.no_dictionary_installed");
+        return result;
+    }
     if (!select(book, id, &error)) {
         result.error = error;
         return result;

@@ -781,6 +781,9 @@ int main(int argc, char **argv)
         require(QFile::remove(folder + "/phrase.ifo"), "Remove selected dictionary fixture");
         FolderDictionaries removed(folder);
         require(removed.choices().isEmpty(), "Removed dictionary remained selectable");
+        require(removed.lookup("book", "ice cream").error
+                        == strings::get("dictionaries.no_dictionary_installed"),
+                "A lookup without dictionaries does not say that none is installed");
     }
     QByteArray idx("CAT\0", 4);
     be32(idx, first.size());

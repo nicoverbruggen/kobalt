@@ -503,6 +503,8 @@ private slots:
     void loadingScreens();
     void saving_data();
     void saving();
+    void savedDataProblems_data();
+    void savedDataProblems();
     void finish_data();
     void finish();
     void myWords_data();

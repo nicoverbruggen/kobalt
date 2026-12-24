@@ -664,6 +664,7 @@
 "error.position_has_no_source_path" = "Position has no source path";
 "error.profile_already_in_use" = "This profile is open in another Kobalt app. Close it there and try again.";
 "error.database_backup" = "Kobalt couldn't back up your reading data. Kobalt is disabled until you restart. Check your storage before restarting.";
+"error.database_fresh" = "Kobalt backed up your reading data but couldn't open a new database. Check your storage and try again.";
 "error.profile_storage_failed" = "Kobalt couldn't read its saved data or move it to a backup. The storage may be failing. Repair the file system or reset the device.";
 "error.publication_exceeds_the_memory_limit" = "Publication exceeds the memory limit";
 "error.publication_package_xml_is_invalid" = "The EPUB package contains invalid XML.";

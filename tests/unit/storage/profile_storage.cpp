@@ -19,6 +19,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QLockFile>
 #include <QJsonArray>
 #include <QSqlQuery>
 #include <QSqlDatabase>
@@ -451,6 +452,19 @@ void damagedDatabase()
                         && storage::profileDisabled(paths.directory)
                         && bytes(paths.database()) == damaged && !QFileInfo::exists(backup(paths)),
                 "A directory that cannot be synced allowed a fresh database");
+    }
+    {
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        QLockFile lock(root.filePath(".kobalt-db-init.lock"));
+        require(lock.tryLock(), "Prevent a fresh database after backup");
+        const QByteArray damaged(4096, 'x');
+        write(paths.database(), damaged);
+        storage::ProfileRecovery result;
+        require(!storage::prepareProfile(paths, &result) && result.problem == Problem::FreshDatabase
+                        && !result.database && bytes(backup(paths)) == damaged
+                        && !storage::profileDisabled(root.path()),
+                "Failure after backup was reported as a failed backup or a fresh database");
     }
     for (bool interrupted : { false, true }) {
         QTemporaryDir root;

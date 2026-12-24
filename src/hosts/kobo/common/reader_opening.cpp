@@ -393,11 +393,14 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
         profilePrepared = storage::prepareProfile(environment_.paths, &recovery);
         if (!profilePrepared) {
             using Problem = storage::ProfileRecovery::Problem;
-            const bool backup = recovery.problem == Problem::Backup;
-            fail(strings::get(backup ? "error.database_backup" : "opening.storage_failed_detail"),
-                 backup ? OpeningFallback::Backup : OpeningFallback::Storage);
+            const auto fallback = recovery.problem == Problem::Backup ? OpeningFallback::Backup
+                    : recovery.problem == Problem::FreshDatabase ? OpeningFallback::FreshDatabase
+                                                                 : OpeningFallback::Storage;
+            fail(profileProblemMessage(recovery.problem), fallback);
             return;
         }
+        if (recovery.database)
+            historyProfile.reset();
         // Profile preparation can replace damaged settings with defaults.
         preferences = kobalt::storage::readPreferences(environment_.paths.preferences()).object;
         if (recovery.needsNotice())

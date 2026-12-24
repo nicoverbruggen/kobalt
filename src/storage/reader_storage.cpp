@@ -959,11 +959,10 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
         || !backedUp)
         return disable();
     if (replace || missing) {
+        if (!profileTransaction(paths.directory, [](QSqlDatabase &) { return true; })
+            || inspectProfileDatabase(paths.directory) != ProfileDatabaseState::Ready)
+            return failed(database, Problem::FreshDatabase);
         recovery->database = true;
-        if (!profileTransaction(paths.directory, [](QSqlDatabase &) { return true; }))
-            return failed(database);
-        return inspectProfileDatabase(paths.directory) == ProfileDatabaseState::Ready
-                || failed(database);
     }
     return true;
 }

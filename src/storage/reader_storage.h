@@ -103,7 +103,7 @@ struct ProfileRecovery
     // The backups, relative to the profile directory.
     QStringList backups;
     // A failed backup disables this profile until restart.
-    enum class Problem { None, Storage, Backup } problem = Problem::None;
+    enum class Problem { None, Storage, Backup, FreshDatabase } problem = Problem::None;
     // Files from an early beta that could not be imported. They stay in place.
     QStringList skipped;
     // Reading data was skipped, and the reader has not been told before.

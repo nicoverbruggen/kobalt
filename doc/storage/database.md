@@ -205,7 +205,7 @@ Profile preparation checks saved data before anything uses it. On Kobo it runs w
 
 ### Damaged database
 
-Kobalt does not repair databases. It moves the unusable database and its SQLite files to one numbered backup in `backups/`. It syncs both directories before it opens a fresh database. The reader shows the backup notice after the first page. A failed operation during reading triggers a new check before the next book opens.
+Kobalt does not repair databases. It moves the unusable database and its SQLite files to one numbered backup in `backups/`. It syncs both directories before it opens a fresh database. The reader shows the backup notice after the first page. A failed operation during reading triggers a new check before the next book opens. If Kobalt replaces the database while the Library is open, it saves the books and folders still in memory to the new catalogue. If the backup succeeds but the new database cannot open, the error message confirms that the backup exists.
 
 An older build can leave a `kobalt.sqlite.repaired` file. Kobalt backs it up separately. A usable current database takes precedence. If the current database is missing, Kobalt starts fresh after the backup.
 

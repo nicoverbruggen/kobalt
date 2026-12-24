@@ -9,6 +9,8 @@ namespace kobalt {
 inline QString profileProblemMessage(storage::ProfileRecovery::Problem problem)
 {
     using Problem = storage::ProfileRecovery::Problem;
+    if (problem == Problem::FreshDatabase)
+        return strings::get("error.database_fresh");
     return strings::get(problem == Problem::Backup ? "error.database_backup"
                                                    : "error.profile_storage_failed");
 }

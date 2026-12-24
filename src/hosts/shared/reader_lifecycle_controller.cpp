@@ -82,8 +82,10 @@ void ReaderLifecycleController::prepareProfile()
 {
     storage::ProfileRecovery recovery;
     storage::prepareProfile(paths, &recovery);
+    if (profileProblem == storage::ProfileRecovery::Problem::FreshDatabase && !recovery.failed())
+        recovery.database = true;
     profileProblem = recovery.problem;
-    if (recovery.database && !recovery.failed()) {
+    if (recovery.database) {
         historyProfile.reset();
         emit databaseReplaced();
     }

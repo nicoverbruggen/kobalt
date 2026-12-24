@@ -443,10 +443,12 @@ ui::ChoiceModal *OpeningDialog::failure(OpeningFallback state, const QString &br
 {
     if (failureDialog)
         return failureDialog;
-    const bool storageFailure =
-            state == OpeningFallback::Storage || state == OpeningFallback::Backup;
+    const bool storageFailure = state == OpeningFallback::Storage
+            || state == OpeningFallback::Backup || state == OpeningFallback::FreshDatabase;
     const auto storageDetail = state == OpeningFallback::Backup
             ? strings::get("error.database_backup")
+            : state == OpeningFallback::FreshDatabase
+            ? strings::get("error.database_fresh")
             : strings::get("opening.storage_failed_detail");
     const auto detail = state == OpeningFallback::Resources
             ? strings::get("opening.resources_detail")

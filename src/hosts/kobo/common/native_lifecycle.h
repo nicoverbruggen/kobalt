@@ -58,6 +58,9 @@ public:
     PackagePermit packagePermit() const { return { stockStorageGeneration(), generation }; }
 
     bool canRestartPackage(PackagePermit permit) const;
+    // Reports whether the installed package may restart the device. During
+    // sleep the answer waits for the wake.
+    void whenPackageCanRestart(PackagePermit permit, std::function<void(bool)> ready);
     void holdChangedPackage();
 #ifdef KOBALT_PACKAGE_READER
     static void restartForPackageUpdate();
@@ -185,6 +188,8 @@ private:
     quint64 generation = 0;
     UsbRemoval usbRemoval;
     bool removalPending = false;
+    std::function<void()> packageRestart;
+    bool permitCurrent(PackagePermit permit) const;
     bool packageChanged = false;
     bool restartAfterRemoval();
 };

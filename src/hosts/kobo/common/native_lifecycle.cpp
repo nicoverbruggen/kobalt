@@ -553,6 +553,11 @@ void NativeLifecycle::finishWake()
         wakeChecks = 0;
     }
     asleep = false;
+    if (auto restart = std::exchange(packageRestart, {})) {
+        restart();
+        if (removalPending)
+            return;
+    }
     if (storageBlocked()) {
         return;
     }
@@ -991,12 +996,26 @@ void NativeLifecycle::holdChangedPackage()
     storage::blockProfile();
 }
 
-bool NativeLifecycle::canRestartPackage(PackagePermit permit) const
+bool NativeLifecycle::permitCurrent(PackagePermit permit) const
 {
     // An active reader handles USB itself. A full export and remount can leave
     // the stock storage generation unchanged while advancing the active one.
-    return permit.stock && permit.stock == stockStorageGeneration() && permit.active == generation
-            && !blocked() && !draining;
+    return permit.stock && permit.stock == stockStorageGeneration() && permit.active == generation;
+}
+
+bool NativeLifecycle::canRestartPackage(PackagePermit permit) const
+{
+    return permitCurrent(permit) && !blocked() && !draining;
+}
+
+void NativeLifecycle::whenPackageCanRestart(PackagePermit permit, std::function<void(bool)> ready)
+{
+    const bool onlyAsleep = asleep && !storageBlocked() && !poweringOff && !removalPending;
+    if (onlyAsleep && permitCurrent(permit)) {
+        packageRestart = [this, permit, ready] { whenPackageCanRestart(permit, ready); };
+        return;
+    }
+    ready(canRestartPackage(permit));
 }
 
 #ifdef KOBALT_PACKAGE_READER

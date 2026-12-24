@@ -132,18 +132,34 @@ void ReaderCoordinator::verifyUpdateRestart(UpdateWindow *dialog, PackagePermit 
     qt::later(3000, this, [this, window = QPointer<UpdateWindow>(dialog), permit] {
         if (!window)
             return;
-        if (!lifecycle->canRestartPackage(permit)) {
+        const auto stopped = [window] {
             window->finish(strings::get("about.update_recovery"), true);
-            return;
-        }
-        environment_.updatePackage(this, update::Operation::VerifyRestart, {},
-                                   [this, window, permit](update::Result checked) {
-                                       if (window
-                                           && (checked.state != update::State::Done
-                                               || !lifecycle->restartInstalledPackage(permit)))
-                                           window->finish(strings::get("about.update_recovery"),
-                                                          true);
-                                   });
+        };
+        const auto restart = [this, window, permit, stopped](bool allowed) {
+            if (window && (!allowed || !lifecycle->restartInstalledPackage(permit)))
+                stopped();
+        };
+        const auto verify = [this, window, permit, stopped, restart](bool allowed) {
+            if (!window)
+                return;
+            if (!allowed) {
+                stopped();
+                return;
+            }
+            environment_.updatePackage(
+                    this, update::Operation::VerifyRestart, {},
+                    [this, window, permit, stopped, restart](update::Result checked) {
+                        if (!window)
+                            return;
+                        if (checked.state == update::State::Done)
+                            lifecycle->whenPackageCanRestart(permit, restart);
+                        else
+                            stopped();
+                    });
+        };
+        // The device can go to sleep before either check. The restart then
+        // continues after the wake.
+        lifecycle->whenPackageCanRestart(permit, verify);
     });
 }
 

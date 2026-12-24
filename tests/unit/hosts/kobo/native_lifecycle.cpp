@@ -1012,6 +1012,23 @@ int main(int argc, char **argv)
     kobalt::NativeLifecycle::disconnected();
     require(lifecycle.canRestartPackage(install),
             "Unplugging a cable without a USB request refused the update restart");
+    // An update can finish behind the sleep screen. Its restart waits for the wake.
+    {
+        int answers = 0;
+        bool allowed = false;
+        const auto ready = std::exchange(lifecycle.sleepViewReady, {});
+        power->asleep = power->visible = true;
+        emit power->aboutToSleep();
+        QCoreApplication::processEvents();
+        lifecycle.whenPackageCanRestart(install, [&](bool value) {
+            ++answers;
+            allowed = value;
+        });
+        require(answers == 0, "Sleep refused the restart of a finished update");
+        wake();
+        require(answers == 1 && allowed, "Waking did not continue the update restart");
+        lifecycle.sleepViewReady = ready;
+    }
     const int beforeFailure = handoffs;
     kobalt::NativeLifecycle::interceptUsb(usb);
     drains.takeLast()();
@@ -1019,6 +1036,9 @@ int main(int argc, char **argv)
     remount();
     require(!lifecycle.canRestartPackage(install),
             "An update restart survived a complete USB export and remount");
+    bool refused = false;
+    lifecycle.whenPackageCanRestart(install, [&](bool allowed) { refused = !allowed; });
+    require(refused, "A stale update restart was left waiting");
     // Power-off supersedes a pending USB drain. A cable disconnect cannot
     // release the shutdown's storage barrier.
     QSemaphore enteredSnapshot, releaseSnapshot;

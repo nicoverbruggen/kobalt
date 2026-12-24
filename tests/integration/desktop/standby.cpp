@@ -85,6 +85,78 @@ void DesktopTests::standbyWaitsForQueuedWrites()
     }
 }
 
+void DesktopTests::settingsViewsFollowResize_data()
+{
+    QTest::addColumn<QByteArray>("view");
+    for (const char *view : { "sleepGallery", "sleepEditor", "newBookPresets", "allPresets" })
+        QTest::newRow(view) << QByteArray(view);
+}
+
+// Checks that a full-screen settings view stays inside a window that becomes narrower.
+void DesktopTests::settingsViewsFollowResize()
+{
+    QFETCH(QByteArray, view);
+    const auto state = std::make_shared<test::SleepPresentationState>();
+    Fixture fixture(false, false, false, true, false, false, [state](ReaderHostServices &services) {
+        services.display.presentation = [state](QWidget *) {
+            return std::make_unique<test::HostPresentation>(state);
+        };
+    });
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    auto *reader = fixture.window.readerWindow();
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(0);
+    fixture.window.resize(1600, 900);
+    QTRY_VERIFY(reader->readyForPresentation());
+    QVERIFY(fixture.press("readingPage"));
+    const char *name = "textPresetGallery", *close = "textPresetGalleryClose";
+    if (view == "allPresets") {
+        QTRY_VERIFY(fixture.visible("navigationText"));
+        QVERIFY(fixture.press("navigationText"));
+        QTRY_VERIFY(fixture.visible("textPresetToggle"));
+        QVERIFY(fixture.press("textPresetToggle"));
+        QTRY_VERIFY(fixture.visible("textPresetAll"));
+        QVERIFY(fixture.press("textPresetAll"));
+    } else {
+        QVERIFY(fixture.press("readingMenuSettings"));
+        if (view == "newBookPresets") {
+            QVERIFY(fixture.press("settingsDefaults"));
+            QVERIFY(revealSettingsOption(fixture, "settingsTextForNewBooks"));
+            QVERIFY(fixture.press("settingsTextForNewBooks"));
+        } else {
+            QVERIFY(fixture.press("settingsSystem"));
+            QVERIFY(revealSettingsOption(fixture, "settingsSleepScreen"));
+            QVERIFY(fixture.press("settingsSleepScreen"));
+            QTRY_VERIFY(fixture.visible("sleepGallery"));
+            name = "sleepGallery";
+            close = "sleepGalleryClose";
+            if (view == "sleepEditor") {
+                while (fixture.widget("sleepGalleryPrevious")->isEnabled())
+                    QVERIFY(fixture.press("sleepGalleryPrevious"));
+                auto *grid = fixture.widget("sleepGalleryGrid");
+                QVERIFY(fixture.click(grid, QPoint(grid->width() * 3 / 4, grid->height() / 4)));
+                name = "sleepEditor";
+                close = "sleepEditorDone";
+            }
+        }
+    }
+    QTRY_VERIFY(fixture.visible(name));
+    const int width = reader->width();
+    fixture.window.resize(fixture.window.minimumWidth(), 900);
+    QTRY_VERIFY(reader->width() < width);
+    QTRY_VERIFY(reader->readyForPresentation());
+    auto *panel = fixture.widget(name);
+    QVERIFY(panel && panel->isVisible());
+    QCOMPARE(panel->width(), reader->width());
+    const auto *button = fixture.widget(close);
+    QVERIFY(button && button->isVisible());
+    QVERIFY(reader->rect().contains(QRect(button->mapTo(reader, QPoint()), button->size())));
+    QVERIFY(fixture.press(close));
+    QTRY_VERIFY(!fixture.visible(name));
+}
+
 void DesktopTests::sleepRandomStatusSelection()
 {
     const auto state = std::make_shared<test::SleepPresentationState>();

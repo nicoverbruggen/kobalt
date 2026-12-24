@@ -38,7 +38,6 @@ class SettingsPanel;
 class TextPresetsController final : public QObject
 {
 public:
-
     struct Callbacks
     {
         std::function<void(const QJsonObject &)> applyPreferences;
@@ -58,6 +57,8 @@ public:
     void sync();
     void showSettings();
     void openNewBookText();
+    // Fits an open grid to the reader's current size.
+    void placeGallery();
     void addOverlays(OverlayManager::Inventory &inventory) const;
 
     bool ownsPageButtons(const QWidget *view) const { return view == textPresetGallery.data(); }

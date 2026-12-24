@@ -1483,6 +1483,11 @@ void Reader::placeOverlays()
     fitAppearance();
     placePieces();
     fitSettings();
+    if (sleepGallery)
+        sleepGallery->setGeometry(general ? general->geometry() : rect());
+    if (sleepEditor && sleepGallery)
+        sleepEditor->setGeometry(sleepGallery->geometry());
+    textPresets->placeGallery();
     // Full-screen views start below the camera band, as the menu does.
     const auto safeRect = rect().adjusted(0, safe.top, 0, -safe.bottom);
     if (acknowledgments)

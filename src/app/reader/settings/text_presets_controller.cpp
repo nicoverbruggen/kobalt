@@ -709,12 +709,22 @@ void TextPresetsController::confirmDelete(const QString &id)
     dialog->raise();
 }
 
+void TextPresetsController::placeGallery()
+{
+    if (!textPresetGallery)
+        return;
+    // Text for new books covers Settings. All presets covers the reading panels.
+    textPresetGallery->setGeometry(!choosingNewBook  ? callbacks.galleryBounds()
+                                           : general ? general->geometry()
+                                                     : surface.rect());
+}
+
 void TextPresetsController::openGallery()
 {
     if (textPresetGallery)
         return;
     textPresetGallery = new TextPresetGallery(&surface);
-    textPresetGallery->setGeometry(callbacks.galleryBounds());
+    placeGallery();
     textPresetGallery->closed = [this] { closeGallery(); };
     textPresetGallery->chosen = [this](const QString &id) {
         // The release that ends a long press can arrive as a tap. The open
@@ -936,7 +946,7 @@ void TextPresetsController::openNewBookText()
     textPresetGallery = new TextPresetGallery(&surface);
     textPresetGallery->setHeading(strings::get("settings.text_for_new_books_title"),
                                   strings::get("settings.new_book_text_heading"));
-    textPresetGallery->setGeometry(general ? general->geometry() : surface.rect());
+    placeGallery();
     textPresetGallery->setPresets(views, textpresets::newBookChoice(preferences), false, {});
     textPresetGallery->closed = [this] { closeGallery(); };
     textPresetGallery->chosen = [this](const QString &value) {

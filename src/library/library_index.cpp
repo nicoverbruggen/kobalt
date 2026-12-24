@@ -169,8 +169,12 @@ QStringList Index::removeFolder(const QString &key, QStringList *changedBooks)
             // takes it over with its cover, mark and opening time.
             const auto other =
                     std::find_if(folders.cbegin(), folders.cend(), [&](const Folder &folder) {
-                        return it.key().startsWith(folder.key.endsWith('/') ? folder.key
-                                                                            : folder.key + '/');
+                        // LocalSource skips dot folders below a selected root.
+                        // The selected root itself may be hidden.
+                        const auto prefix =
+                                folder.key.endsWith('/') ? folder.key : folder.key + '/';
+                        return it.key().startsWith(prefix)
+                                && it.key().indexOf(QStringLiteral("/."), prefix.size() - 1) < 0;
                     });
             if (other != folders.cend()) {
                 it->folder = other->key;

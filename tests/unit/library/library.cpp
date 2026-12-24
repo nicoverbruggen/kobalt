@@ -714,6 +714,27 @@ int main(int argc, char **argv)
             for (const auto &key : changed)
                 require(shared.books.value(key).folder == "/",
                         "A book kept the folder that was removed");
+            // Only a selected hidden root can own books below it.
+            Index hidden;
+            const auto saved = root.filePath("hidden-child");
+            require(hidden.loadDatabase(saved), "Cannot create nested Library");
+            hidden.addFolder({ "/books", "Books" });
+            hidden.books.insert(first.key, first);
+            hidden.addFolder({ "/books/.private", "Private" });
+            auto inside = book("/books/.private/sub/b.epub", "B", "Ann Author", 12);
+            inside.folder = "/books/.private";
+            inside.cover = "private.png";
+            hidden.books.insert(inside.key, inside);
+            require(hidden.saveDatabase(saved), "Cannot save hidden folder");
+            require(hidden.removeFolder(inside.folder) == QStringList{ inside.cover }
+                            && !hidden.books.contains(inside.key)
+                            && hidden.books.contains(first.key),
+                    "A parent inherited books below a hidden folder");
+            Index reopened;
+            require(hidden.saveDatabase(saved) && reopened.loadDatabase(saved)
+                            && !reopened.books.contains(inside.key)
+                            && reopened.books.contains(first.key),
+                    "Removing the hidden folder did not survive a reload");
             auto beside = loaded;
             beside.addFolder({ "/book", "Similar name" });
             beside.removeFolder("/books");

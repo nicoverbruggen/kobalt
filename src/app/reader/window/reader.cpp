@@ -1198,8 +1198,12 @@ void Reader::showEvent(QShowEvent *event)
             session->prepareFirstTurn();
         if (!showing.isValid())
             showing.start();
+    }
+    // Sleep can hide the window before its first paint. Watch again at the next show.
+    if (!pagePainted) {
         kobalt::ui::afterNextPaint(page, [this] {
-            pagePainted = true;
+            if (std::exchange(pagePainted, true))
+                return;
             reportShown();
             session->readerPresented();
             scheduleWifiPowerSaving();

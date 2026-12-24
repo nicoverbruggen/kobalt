@@ -13,6 +13,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/scale.h"
 #include <QApplication>
+#include <QFile>
 #include <QFileInfo>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -37,12 +38,14 @@ private slots:
     void init();
     void cleanup();
     void finishedBookStartsAgain();
+    void sleepDuringOpening();
 
 private:
     std::unique_ptr<QTemporaryDir> directory;
     std::unique_ptr<kindle::Window> window;
     QString book;
 
+    QByteArray script(const QString &name, const QByteArray &body) const;
     void show();
 
     bool settled() const
@@ -62,6 +65,22 @@ void KindleWindowTests::init()
     QVERIFY(QDir().mkpath(library));
     QVERIFY(test::writeBook(library, "text.epub", test::engineBook()));
     book = library + "/text.epub";
+    // The device is awake and its radio is on, but no connection arrives.
+    const auto properties =
+            script("lipc-get", "case \"$*\" in *powerd*state*) echo active;; *) echo 1;; esac");
+    const auto bridge = script("power-bridge", "echo ready; exec cat > /dev/null");
+    QVERIFY(!properties.isEmpty() && !bridge.isEmpty());
+    qputenv("KOBALT_KINDLE_TEST_LIPC_GET", properties);
+    qputenv("KOBALT_KINDLE_POWER_BRIDGE", bridge);
+}
+
+QByteArray KindleWindowTests::script(const QString &name, const QByteArray &body) const
+{
+    QFile file(directory->filePath(name));
+    if (!file.open(QIODevice::WriteOnly) || file.write("#!/bin/sh\n" + body + '\n') < 0
+        || !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner))
+        return {};
+    return file.fileName().toUtf8();
 }
 
 void KindleWindowTests::cleanup()
@@ -81,6 +100,7 @@ void KindleWindowTests::show()
                                               directory->filePath("documents"));
     window->resize(1072, 1448);
     window->show();
+    window->startDeviceLifecycle();
     QVERIFY(QTest::qWaitForWindowExposed(window.get()));
 }
 
@@ -105,6 +125,27 @@ void KindleWindowTests::finishedBookStartsAgain()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     QTRY_VERIFY(settled());
     QCOMPARE(state().value("page").toInt(), first);
+}
+
+// A Kindle that falls asleep while a book opens shows the working book after it wakes.
+void KindleWindowTests::sleepDuringOpening()
+{
+    show();
+    QSignalSpy opened(window.get(), &kindle::Window::bookOpened);
+    // The first opening also waits until the device is ready.
+    window->openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(settled());
+    window->closeBook();
+    QTRY_VERIFY(window->idle());
+    window->openBook(book);
+    QVERIFY(!window->idle());
+    QCOMPARE(opened.count(), 1);
+    window->simulatePowerEvent("goingToScreenSaver");
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 5000);
+    QVERIFY(window->readerWindow()->asleep());
+    window->simulatePowerEvent("outOfScreenSaver");
+    QTRY_VERIFY(settled());
 }
 
 int main(int argc, char **argv)

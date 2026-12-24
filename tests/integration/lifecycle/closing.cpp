@@ -817,13 +817,16 @@ void ReaderLifecycleTests::quitAfterFailedLocalSaveRetry()
 void ReaderLifecycleTests::progressExitDuringSync_data()
 {
     QTest::addColumn<QString>("action");
-    for (const auto *action : { "wait", "conflict", "cancel", "local", "cancel-then-close" })
+    for (const auto *action : { "wait", "conflict", "conflict-while-highlighting", "cancel",
+                                "local", "cancel-then-close" })
         QTest::newRow(action) << QString::fromLatin1(action);
 }
 
 void ReaderLifecycleTests::progressExitDuringSync()
 {
     QFETCH(QString, action);
+    const bool highlighting = action == "conflict-while-highlighting";
+    const bool conflict = highlighting || action == "conflict";
     bool syncing = true;
     int cancellations = 0;
     const auto paths = testPaths();
@@ -848,6 +851,15 @@ void ReaderLifecycleTests::progressExitDuringSync()
     QVERIFY(host.session()->go(1));
     QTRY_VERIFY(!host.session()->busy());
     const auto position = host.session()->state().value("position");
+    if (highlighting) {
+        QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+        auto *annotate = host.window()->findChild<QPushButton *>("readingMenuAnnotate");
+        QVERIFY(annotate && annotate->isVisible());
+        QVERIFY(click(canvas, annotate));
+        QTRY_VERIFY(!annotate->isVisible());
+        QVERIFY(annotate->isChecked());
+        test::skipPageTurnWindow();
+    }
     QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
     auto *exit = host.window()->findChild<QPushButton *>("readingMenuReturn");
     QVERIFY(exit && exit->isVisible());
@@ -863,7 +875,7 @@ void ReaderLifecycleTests::progressExitDuringSync()
     QCOMPARE(host.window()->findChildren<QPushButton *>("exitWaitForSync").size(), 1);
     QCOMPARE(cancellations, 0);
     const int writes = host.progress->writes;
-    if (action != "conflict") {
+    if (!conflict) {
         QVERIFY(click(canvas, wait));
         QVERIFY(!wait->isEnabled());
         QCOMPARE(wait->text(), strings::get("closing.waiting_for_sync"));
@@ -894,10 +906,10 @@ void ReaderLifecycleTests::progressExitDuringSync()
         QCOMPARE(cancellations, 1);
         return;
     } else {
-        if (action == "conflict")
+        if (conflict)
             host.progress->publish({ identity, "OEBPS/c3.xhtml#kobo.8.1:7", 200, 1, true });
         syncing = false;
-        if (action == "conflict") {
+        if (conflict) {
             QPushButton *here = nullptr;
             QTRY_VERIFY((here = host.window()->findChild<QPushButton *>("keepPosition"))
                         && here->isVisible());

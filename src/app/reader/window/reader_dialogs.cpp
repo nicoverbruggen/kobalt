@@ -304,12 +304,14 @@ bool Reader::progressBlocked() const
 {
     // The sync prompt is the choice itself, so positionPromptOpen() does not
     // apply here.
+    // An exit waits for this choice, and nothing can leave highlight mode anymore.
     return lifecycleHidden || closeSaveError || hostLifecycle->progressBlocked()
             || bool(debugDialog) || bool(finishDialog) || bool(progressSync->dialog())
             || hasWarningOrErrorDialog() || book->deviceTransition()
             || services.lifecycle.suspended() || !isVisible() || session->busy() || sheetOpen()
             || readingToolOpen() || appearanceEdit->applying() || imageViewer.shown()
-            || annotation->mode() || bookmarkList.shown() || topControls->isVisible();
+            || (annotation->mode() && !exitPending()) || bookmarkList.shown()
+            || topControls->isVisible();
 }
 
 void Reader::recoverSleepSave()

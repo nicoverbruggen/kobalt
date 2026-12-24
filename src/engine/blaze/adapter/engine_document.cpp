@@ -2846,6 +2846,17 @@ quint64 EngineDocument::layoutSignature() const
     return hash ? hash : 1;
 }
 
+// White space after a final line break is placed below its paragraph, which can
+// be the next page. Skip it to find where the text before `position` ends.
+static bool previousShownCharacter(ldomXPointerEx &position)
+{
+    while (position.prevVisibleChar()) {
+        if (!QChar::isSpace(position.getNode()->getText()[position.getOffset()]))
+            return true;
+    }
+    return false;
+}
+
 ldomXPointerEx EngineDocument::chapterOpeningHeading(const ChapterLink &link,
                                                      const ldomXPointerEx &target) const
 {
@@ -2874,9 +2885,9 @@ ldomXPointerEx EngineDocument::chapterOpeningHeading(const ChapterLink &link,
             if (!first.isNull() && heading.isPathPrefixOf(first)) {
                 // A line crossing the column top can precede its first bookmark.
                 auto previous = heading;
-                if (previous.prevVisibleText()
-                    && lastCharacterExtendsBelow(previous,
-                                                 engine_->getPageList()->get(column)->start))
+                lvRect rect;
+                if (previousShownCharacter(previous) && previous.getRect(rect)
+                    && rect.bottom > engine_->getPageList()->get(column)->start)
                     break;
                 return heading;
             }
@@ -3250,9 +3261,9 @@ int EngineDocument::chapterEndPage(const QVector<ChapterLink> &links, int next) 
     const int screen = engine_->screenOfColumn(column);
     // A chapter starting in the second column or below earlier text
     // shares its first screen with the preceding chapter.
-    const bool shared = engine_->firstColumn(screen) != column
-            || (position.prevVisibleChar() && engine_->placedColumn(position) == column);
-    return screen + shared;
+    if (engine_->firstColumn(screen) != column)
+        return screen + 1;
+    return screen + (previousShownCharacter(position) && engine_->placedColumn(position) == column);
 }
 
 ChapterSelection EngineDocument::chapterSelection(const QVector<ChapterLink> &links) const

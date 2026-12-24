@@ -330,7 +330,9 @@ void chapterOpeningBeforeContentsTarget()
         files["b.xhtml"] =
                 "<html xmlns='http://www.w3.org/1999/xhtml'><head>"
                 "<style>p,h2{margin:0;text-indent:0}.new{page-break-before:always}</style>"
-                "</head><body><h2 id='old'>Short chapter</h2><p>Old chapter text.</p>"
+                "</head><body><h2 id='old'>Short chapter</h2>"
+                // The line break leaves white space below the last line of the chapter.
+                "<p>Old chapter text.<br/>\n</p>"
                 + earlier + (shared ? "<h2>" : "<h2 class='new'>")
                 + "<span>Next</span> chapter</h2>\n"
                   "<p id='next'>Opening paragraph.</p>"

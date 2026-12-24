@@ -327,6 +327,7 @@ protected:
             target = content->childAt(position);
             if (!target)
                 target = content;
+            focusTextField();
         }
         if (target) {
             const bool release = type == QEvent::TouchEnd;
@@ -353,6 +354,21 @@ private:
     QPointer<QWidget> target;
     bool nativeTouch = false;
     bool updatingInputGeometry = false;
+
+    // Qt gives click focus only for a spontaneous press, and the canvas sends its
+    // own. Without this, a tapped text field opens the system keyboard but does
+    // not receive its text.
+    void focusTextField()
+    {
+        for (QWidget *widget = target; widget && widget != content;
+             widget = widget->parentWidget()) {
+            if (widget->isEnabled() && widget->testAttribute(Qt::WA_InputMethodEnabled)
+                && (widget->focusPolicy() & Qt::ClickFocus)) {
+                widget->setFocus(Qt::MouseFocusReason);
+                return;
+            }
+        }
+    }
 
     void updateInputGeometry()
     {

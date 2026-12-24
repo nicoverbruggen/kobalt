@@ -31,6 +31,7 @@ private slots:
     void fontHoldCancellation();
     void holdCallbackCanDeleteReader();
     void canvasPreservesTouchTime();
+    void canvasTouchFocusesTextField();
     void widgetKeyboardEntry_data();
     void widgetKeyboardEntry();
     void widgetKeyboardAccents_data();

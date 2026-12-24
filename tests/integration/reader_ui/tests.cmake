@@ -32,7 +32,7 @@ add_dependencies(kobalt-tests kobalt-reader-ui-tests)
 foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts widgetKeyboardCase widgetKeyboardLifetime
         pagedListSwipes pagedChapterGroups pagedSwipesRespectControls pagedFontSwipesKeepHolds
         pageTurnTapFilter pageTurnFilterSeparatesInputClocks holdSourceTime holdInvalidatedTarget holdInvalidationStopsTimer holdTimerDoesNotRepeatOnRelease fontHoldCancellation fontSelectionDoesNotToggle
-        holdCallbackCanDeleteReader canvasPreservesTouchTime cancelledCanvasTouchRestoresSlider
+        holdCallbackCanDeleteReader canvasPreservesTouchTime canvasTouchFocusesTextField cancelledCanvasTouchRestoresSlider
         canvasCancellationCanDeleteTarget
         canvasCancellationKeepsReentrantGesture
         canvasReleaseCanDeleteWidgets

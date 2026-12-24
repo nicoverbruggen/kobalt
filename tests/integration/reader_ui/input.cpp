@@ -13,6 +13,8 @@
 #include "ui/style/scale.h"
 #include "ui/style/theme.h"
 #include "ui/style/widget_theme.h"
+#include <QVBoxLayout>
+#include <QTextEdit>
 #include <QApplication>
 #include <QLabel>
 #include <QLineEdit>
@@ -511,6 +513,43 @@ void ReaderUiTests::holdInvalidationStopsTimer()
     pointerEvent(&page, QEvent::MouseButtonRelease, 2030, { 300, 400 });
     QCOMPARE(taps, 1);
     QCOMPARE(holds, 0);
+}
+
+// Checks that touching a text field gives it focus, and that touching a button leaves it there.
+void ReaderUiTests::canvasTouchFocusesTextField()
+{
+    auto *surface = new QWidget;
+    auto *layout = new QVBoxLayout(surface);
+    auto *line = new QLineEdit(surface);
+    auto *text = new QTextEdit(surface);
+    auto *button = new QPushButton("Icon", surface);
+    for (QWidget *widget : { static_cast<QWidget *>(line), static_cast<QWidget *>(text),
+                             static_cast<QWidget *>(button) })
+        layout->addWidget(widget);
+    Canvas canvas(surface, { 400, 400 });
+    canvas.resize(400, 400);
+    canvas.show();
+    canvas.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&canvas));
+    button->setFocus();
+    auto *device = QTest::createTouchDevice();
+    const auto touch = [&](QWidget *widget) {
+        const QPoint point = canvas.mapFromScene(widget->mapTo(surface, widget->rect().center()));
+        for (const auto type : { QEvent::TouchBegin, QEvent::TouchEnd }) {
+            QEventPoint contact(
+                    0, type == QEvent::TouchBegin ? QEventPoint::Pressed : QEventPoint::Released,
+                    point, canvas.viewport()->mapToGlobal(point));
+            QMutableEventPoint::setPosition(contact, point);
+            QTouchEvent event(type, device, Qt::NoModifier, { contact });
+            QApplication::sendEvent(canvas.viewport(), &event);
+        }
+    };
+    touch(line);
+    QVERIFY(line->hasFocus());
+    touch(text);
+    QVERIFY(text->hasFocus());
+    touch(button);
+    QVERIFY(text->hasFocus());
 }
 
 void ReaderUiTests::holdTimerDoesNotRepeatOnRelease()

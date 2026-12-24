@@ -35,3 +35,6 @@ runs:
         path: build/compiler-cache
         key: ${{ steps.compiler.outputs.prefix }}${{ github.sha }}
         restore-keys: ${{ steps.compiler.outputs.prefix }}
+    - name: Count compiler cache hits for this job
+      shell: bash
+      run: CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --zero-stats

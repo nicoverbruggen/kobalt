@@ -23,6 +23,14 @@ case $1 in
     *) family=${1%%-*}; verbose=ON ;;
 esac
 out=build
+# Only a matching workflow cache can skip the Linux font generator.
+table="$root/build/font-metadata/bundled_font_data.inc"
+if [[ ${CI:-} == true && ${KOBALT_CI_FONT_CACHE_HIT:-} == true && -s $table ]]; then
+    export KOBALT_FONT_TABLE="$table"
+    echo "Using cached font table"
+else
+    unset KOBALT_CI_FONT_CACHE_HIT
+fi
 if [[ $family != android && $verbose == ON ]] && use_kobuild "$family"; then
     export KOBALT_BUILD_BACKEND=native
     image=$(cmake -DPRINT_KOBUILD_ID=ON -P cmake/install-kobuild.cmake)
@@ -41,7 +49,7 @@ if [[ $family != android && $verbose == ON ]] && use_kobuild "$family"; then
             mkdir -p "$cache"
             docker pull "$(sh cmake/sdk-image.sh linux)"
             prepare_font_metadata
-            export KOBALT_FONT_TABLE="$root/build/font-metadata/bundled_font_data.inc"
+            export KOBALT_FONT_TABLE="$table"
         fi
         if [[ ${KOBALT_PLATFORM_CCACHE:-0} == 1 ]]; then
             export CMAKE_C_COMPILER_LAUNCHER="$root/build/ci-bin/ccache"
@@ -51,7 +59,9 @@ if [[ $family != android && $verbose == ON ]] && use_kobuild "$family"; then
     fi
 else
     export KOBALT_BUILD_BACKEND=container
-    if [[ $mode != assemble ]]; then docker pull "$(sh cmake/sdk-image.sh linux)"; fi
+    if [[ $mode != assemble && ${KOBALT_CI_FONT_CACHE_HIT:-} != true ]]; then
+        docker pull "$(sh cmake/sdk-image.sh linux)"
+    fi
     image=$(sh cmake/sdk-image.sh "$1")
 fi
 if [[ $mode == runtime ]]; then

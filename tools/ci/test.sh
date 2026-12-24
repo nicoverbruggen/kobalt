@@ -213,6 +213,12 @@ SH
         [[ $(cat "build/release/Kobalt-$target.zip") == tested ]]
         jq -e '.sdk == "native-sdk"' "build/release/build-$target.json" >/dev/null
     done
+    # A restored table skips the Linux SDK pull and the font generator.
+    mkdir -p build/font-metadata
+    echo cached > build/font-metadata/bundled_font_data.inc
+    env -u KOBALT_FONT_TABLE CI=true KOBALT_CI_FONT_CACHE_HIT=true GITHUB_REF=refs/heads/develop \
+        bash tools/ci/build.sh qt5 > "$scratch/restore-fonts.log"
+    grep -Fxq 'Using cached font table' "$scratch/restore-fonts.log"
     if FAIL_ADAPTER=1 GITHUB_REF=refs/heads/develop bash tools/ci/build.sh qt5; then
         echo 'A failed adapter test did not block packaging' >&2; exit 1
     fi
@@ -381,6 +387,19 @@ grep -Fx 'https://kobo.example.org/ota' "$scratch/export-engine.log" > /dev/null
 [[ $(grep -cF -- "-DKOBALT_DEPENDENCY_CACHE=/dependency-cache" "$scratch/export-engine.log") == 4 ]]
 grep -Fx 'v9.8.7-beta.6' "$scratch/export-engine.log" > /dev/null
 grep -F 'fffffff OFF' "$scratch/export-engine.log" > /dev/null
+
+# A missing or empty cache entry must still generate the table on device builds.
+mkdir -p "$exported/build/font-metadata"
+for state in empty restored; do
+    table="$exported/build/font-metadata/bundled_font_data.inc"
+    : > "$table"
+    if [[ $state == restored ]]; then echo cached > "$table"; fi
+    env -u KOBALT_RELEASE_VERSION CI=true KOBALT_CI_FONT_CACHE_HIT=true CONTAINER_ENGINE="$scratch/container-engine" \
+        KOBALT_TEST_ENGINE_LOG="$scratch/$state.log" bash "$exported/cmake/android/build.sh"
+    grep -Fq 'cmake --preset android' "$scratch/$state.log"
+done
+grep -Fq -- '--target kobalt-font-metadata' "$scratch/empty.log"
+if grep -Fq -- '--target kobalt-font-metadata' "$scratch/restored.log"; then exit 1; fi
 
 # Local configuration is mandatory even when the URL is already exported.
 if env -u GITHUB_ACTIONS -u KOBALT_CONTAINER_BUILD_ORIGIN KOBALT_UPDATE_API_URL=https://kobo.example.org/ota \

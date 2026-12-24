@@ -185,25 +185,19 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Cache compiled dependencies
-        uses: actions/cache@v5
+      - &restore-font-table
+        name: Restore shared font table
+        id: fonts
+        uses: actions/cache/restore@v5
         with:
-          path: build/dependency-cache
+          path: build/font-metadata/bundled_font_data.inc
           key: >-
-            deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{
-              hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake',
-                'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt',
-                'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake',
-                'cmake/build-container.sh', 'cmake/install-kobuild.cmake', 'cmake/kobuild.sh', 'tools/ci/build.sh') }}-${{
-              startsWith(matrix.target, 'qt') &&
-                hashFiles('cmake/targets/kobo.cmake', 'cmake/kobo/build.sh', 'cmake/kobo/sources.cmake',
-                  'platforms/kobo/CMakeLists.txt', format('platforms/kobo/toolchains/{0}.cmake', matrix.target),
-                  'tools/ci/diagnostics.sh') ||
-              startsWith(matrix.target, 'kindle') &&
-                hashFiles('cmake/targets/kindle.cmake', 'cmake/reader_device.cmake',
-                  'cmake/kindle/build*.sh', 'cmake/kindle/target.sh') ||
-                hashFiles('cmake/targets/pocketbook.cmake', 'cmake/reader_device.cmake',
-                  'cmake/pocketbook/build*.sh') }}
+            fonts-v1-${{ runner.os }}-${{ runner.arch }}-${{
+              hashFiles('assets/manifest.json', 'assets/fonts/**', 'assets/CMakeLists.txt',
+                'tools/fonts/**', 'src/assets/font*', 'src/engine/blaze/**',
+                'CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/desktop.cmake',
+                'cmake/sdk-image.sh', 'cmake/dependencies.cmake', 'cmake/build-container.sh',
+                'dependencies/**') }}
       - name: Prepare ARM test runner for diagnostic Kobo builds
         id: kobo
         if: startsWith(matrix.target, 'qt')
@@ -216,6 +210,15 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends qemu-user
           fi
+      - name: Cache compiled dependencies
+        uses: actions/cache@v5
+        with:
+          path: build/dependency-cache
+          key: >-
+            deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{
+              steps.kobo.outputs.diagnostics == 'OFF' && 'container' || 'native' }}-${{
+              hashFiles('cmake/dependencies.cmake', 'cmake/install-kobuild.cmake',
+                'cmake/sdk-image.sh', 'dependencies/**', 'CMakePresets.json') }}
       - uses: ./.github/actions/compiler-cache
         with:
           target: ${{ matrix.target }}
@@ -223,6 +226,7 @@ jobs:
       - name: Build and verify Kobo package or compiled runtime
         env:
           KOBALT_BUILD_BACKEND: native
+          KOBALT_CI_FONT_CACHE_HIT: ${{ steps.fonts.outputs.cache-hit }}
           TARGET: ${{ matrix.target }}
           KOBALT_UPDATE_API_URL: ${{ vars.KOBALT_UPDATE_API_URL }}
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
@@ -232,6 +236,13 @@ jobs:
             *) bash tools/ci/build.sh "$TARGET" --runtime ;;
           esac
           CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
+      # One writer for the table shared by all device jobs.
+      - name: Save shared font table
+        if: matrix.target == 'qt5' && steps.fonts.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: build/font-metadata/bundled_font_data.inc
+          key: ${{ steps.fonts.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7
         if: startsWith(matrix.target, 'qt')
         with:
@@ -319,7 +330,8 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/dependency-cache
-          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-android-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake', 'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt', 'cmake/targets/android.cmake', 'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake', 'tools/ci/build.sh', 'cmake/android/build.sh') }}
+          key: deps-v3-${{ runner.os }}-${{ runner.arch }}-android-${{ hashFiles('cmake/dependencies.cmake', 'cmake/sdk-image.sh', 'dependencies/**', 'CMakePresets.json') }}
+      - *restore-font-table
       - name: Cache Gradle packages
         uses: actions/cache@v5
         with:
@@ -335,6 +347,7 @@ jobs:
         id: unsigned
         env:
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
+          KOBALT_CI_FONT_CACHE_HIT: ${{ steps.fonts.outputs.cache-hit }}
           KOBALT_ANDROID_UPDATE_API_URL: ${{ vars.KOBALT_ANDROID_UPDATE_API_URL }}
         run: |
           bash tools/ci/build.sh android --unsigned

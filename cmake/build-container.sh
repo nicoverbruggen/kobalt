@@ -44,6 +44,10 @@ own_build_container() {
 # A device SDK cannot run its ARM binaries on the builder. Share a native
 # Blaze build across device targets, including parallel builds of both ABIs.
 prepare_font_metadata() (
+    if [[ ${CI:-} == true && ${KOBALT_CI_FONT_CACHE_HIT:-} == true &&
+          -s $root/build/font-metadata/bundled_font_data.inc ]]; then
+        return 0
+    fi
     local image sdk_id
     image=${KOBALT_LINUX_IMAGE:-$(sh "$root/cmake/sdk-image.sh" linux)}
     sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}') || {

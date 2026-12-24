@@ -37,5 +37,5 @@ Like the installation, the easiest way is via [the website](https://kobalt.nicov
 #### Manual removal
 
 1. Connect your Kobo over USB. Delete only `.adds/kobalt/releases/uninstall`. Older builds use `.adds/kobalt/uninstall`.
-2. Eject the Kobo safely and disconnect it. Restart it if it does not restart automatically. During the restart, Kobalt undoes its change to Nickel's library scan settings unless you changed them later. Your books and reading data stay on the drive.
+2. Eject the Kobo safely and disconnect it. Restart it if it does not restart automatically. Your books and reading data stay on the drive. Nickel keeps skipping the `.adds/kobalt` folder. To read books from `.adds/kobalt/books` in Nickel, move them to another folder on the drive.
 3. If you also want to remove Kobalt's data, reconnect over USB. Back up anything you want to keep, including books in `.adds/kobalt/books/`. Delete `.adds/kobalt/` and eject the Kobo safely.

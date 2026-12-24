@@ -536,7 +536,7 @@ void ReaderLifecycleTests::sleepPowerOffWithoutCoverKeepsDesign()
 }
 
 // Kobalt's folder joins Nickel's scan exclusion without losing the
-// reader's own, and leaves it as it was on removal.
+// reader's own.
 void ReaderLifecycleTests::sleepKobaltFolderStaysOutOfNickelLibrary()
 {
     using namespace kobalt::nickel;
@@ -557,21 +557,20 @@ void ReaderLifecycleTests::sleepKobaltFolderStaysOutOfNickelLibrary()
     const QString key = QStringLiteral("FeatureSettings/ExcludeSyncFolders");
     const QString original = QStringLiteral(R"((books)/\1)");
     settings.setValue(key, original);
-    QVERIFY(excludeKobaltFolder(settings, true));
-    const QRegularExpression expression(settings.value(key).toString());
+    // An earlier build's record of the previous value goes away.
+    const QString receipt = QStringLiteral("Kobalt/InstalledSyncExclusion");
+    settings.setValue(receipt, QStringList{ original });
+    QVERIFY(excludeKobaltFolder(settings));
+    QVERIFY(!settings.contains(receipt));
+    const auto added = settings.value(key).toString();
+    const QRegularExpression expression(added);
     QVERIFY(expression.match("books/books").hasMatch());
-    QVERIFY(excludeKobaltFolder(settings, true));
-    QVERIFY(excludeKobaltFolder(settings, false));
-    QCOMPARE(settings.value(key).toString(), original);
-    settings.setValue(key, both);
-    QVERIFY(excludeKobaltFolder(settings, true));
-    QVERIFY(excludeKobaltFolder(settings, false));
-    QCOMPARE(settings.value(key).toString(), both);
+    QVERIFY(expression.match(".adds/kobalt/userdata/library-covers").hasMatch());
+    QVERIFY(excludeKobaltFolder(settings));
+    QCOMPARE(settings.value(key).toString(), added);
     settings.remove(key);
-    QVERIFY(excludeKobaltFolder(settings, true));
-    settings.setValue(key, "custom");
-    QVERIFY(excludeKobaltFolder(settings, false));
-    QCOMPARE(settings.value(key).toString(), QStringLiteral("custom"));
+    QVERIFY(excludeKobaltFolder(settings));
+    QCOMPARE(settings.value(key).toString(), QString::fromLatin1(kobaltFolderPattern));
     // The installer's dot-folder rule already covers Kobalt's folder.
     const QString dots = QStringLiteral(R"((\.(?!kobo|adobe).+|([^.][^/]*/)+\..+))");
     // As Nickel reads it, after QSettings unescapes the file.

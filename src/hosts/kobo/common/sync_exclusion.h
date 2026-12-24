@@ -8,7 +8,7 @@ namespace kobalt::nickel {
 // Nickel imports every image and book it finds on user storage, also below
 // `.adds`. Its `ExcludeSyncFolders` setting holds one regular expression for
 // folder paths relative to the storage root. Kobalt adds its own folder to it,
-// so wallpapers and PNGs in `.adds/kobalt` stay out of My Books.
+// so covers, wallpapers and PNGs in `.adds/kobalt` stay out of My Books.
 inline constexpr auto kobaltFolderPattern = R"(\.adds/kobalt(?:/.*)?)";
 
 // Whether `value` already keeps Kobalt's folder and its subfolders out.
@@ -41,8 +41,8 @@ inline QString withKobaltFolder(const QString &value)
     return QStringLiteral("(?:") + value + QStringLiteral("|") + own + QStringLiteral(")");
 }
 
-// Adds or removes Kobalt's folder in Nickel's configuration file. Returns
-// false when the file could not be written.
-bool excludeKobaltFolder(QSettings &settings, bool exclude);
-bool excludeKobaltFolder(bool exclude);
+// Adds Kobalt's folder in Nickel's configuration file. It stays there after
+// an uninstall. Returns false when the file could not be written.
+bool excludeKobaltFolder(QSettings &settings);
+bool excludeKobaltFolder();
 } // namespace kobalt::nickel

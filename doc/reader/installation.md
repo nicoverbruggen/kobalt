@@ -21,4 +21,4 @@ To update directly on a Kobo with OTA support, open **Settings → About → Man
 
 ## Uninstall
 
-Delete `.adds/kobalt/releases/uninstall` from the Kobo drive. Older builds use `.adds/kobalt/uninstall`. Eject the Kobo and restart it if it does not restart automatically. Nickel resumes opening books. Your Kobalt settings and reading data stay on the drive.
+Delete `.adds/kobalt/releases/uninstall` from the Kobo drive. Older builds use `.adds/kobalt/uninstall`. Eject the Kobo and restart it if it does not restart automatically. Nickel resumes opening books. Your Kobalt settings and reading data stay on the drive. Nickel keeps skipping the `.adds/kobalt` folder, so Kobalt's covers and images do not show up as books. To read books from `.adds/kobalt/books` in Nickel, move them to another folder on the drive.

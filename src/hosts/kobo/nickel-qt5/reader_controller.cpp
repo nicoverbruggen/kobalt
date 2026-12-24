@@ -249,8 +249,8 @@ bool uninstall()
     const auto remove = [](const char *path) { return ::unlink(path) == 0 || errno == ENOENT; };
     const bool active = remove(activePath);
     const bool startup = remove(startupPath);
-    // Give Kobalt's folder back to Nickel's library scan.
-    kobalt::nickel::excludeKobaltFolder(false);
+    // Nickel keeps skipping Kobalt's folder. The covers and images that stay
+    // there would otherwise show up as books.
     return remove(KOBALT_CONFIG_DIR "/" KOBALT_UNINSTALL_MARKER) && active && startup;
 }
 #endif
@@ -632,7 +632,7 @@ int initialize()
 #endif
     // Only on supported firmware: keep wallpapers and PNGs in Kobalt's folder
     // out of My Books.
-    if (!kobalt::nickel::excludeKobaltFolder(true))
+    if (!kobalt::nickel::excludeKobaltFolder())
         kobalt::diagnostic("sync-exclusion-failed", {}, kobalt::DiagnosticSeverity::Warning);
     kobalt::initializeNativeTileCoverProbe();
     if (kobalt::colorKoboPanel(qgetenv("PRODUCT"), kobalt::framebufferDriver())) {

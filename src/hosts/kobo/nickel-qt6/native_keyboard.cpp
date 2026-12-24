@@ -152,7 +152,9 @@ bool NativeKeyboard::show()
     // Redraw the theme only when opening, not for queued focus events.
     if (opening && frame->graphicsEffect())
         frame->graphicsEffect()->update();
-    editor->setFocus();
+    // A focus event leads here again, so do not repeat it.
+    if (!editor->hasFocus())
+        editor->setFocus();
     return bool(guard);
 }
 
@@ -207,10 +209,12 @@ bool NativeKeyboard::eventFilter(QObject *object, QEvent *event)
         return false;
     const bool viewport = qobject_cast<QTextEdit *>(editor)
             && object == static_cast<QTextEdit *>(editor.data())->viewport();
-    if (((object == editor && event->type() == QEvent::FocusIn)
-         || ((object == editor || viewport) && event->type() == QEvent::MouseButtonRelease)))
-        kobalt::qt::later(0, this, [this] {
-            if (host && host->isVisible() && editor && editor->hasFocus())
+    // A tap asks for the keyboard even when Qt has lost track of the editor's focus.
+    const bool tapped =
+            (object == editor || viewport) && event->type() == QEvent::MouseButtonRelease;
+    if (tapped || (object == editor && event->type() == QEvent::FocusIn))
+        kobalt::qt::later(0, this, [this, tapped] {
+            if (host && host->isVisible() && editor && (tapped || editor->hasFocus()))
                 show();
         });
     return QObject::eventFilter(object, event);

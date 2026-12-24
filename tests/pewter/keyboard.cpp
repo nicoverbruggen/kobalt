@@ -328,6 +328,14 @@ int main(int argc, char **argv)
         QApplication::sendEvent(query, &release);
         QCoreApplication::processEvents();
         require(frame->isVisible(), "tapping the submitted query must reopen the keyboard");
+        // After sleep, Qt can report no focus for the field that the reader taps.
+        emit controller->commitRequested();
+        query->clearFocus();
+        QCoreApplication::processEvents();
+        require(!frame->isVisible(), "the submitted query must keep the keyboard hidden");
+        QApplication::sendEvent(query, &release);
+        QCoreApplication::processEvents();
+        require(frame->isVisible(), "tapping a query without focus must open the keyboard");
         view->findChild<QPushButton *>("librarySort")->click();
         require(!frame->isVisible() && query->text() == "book",
                 "sort must preserve the query and hide the keyboard");

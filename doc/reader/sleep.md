@@ -4,6 +4,8 @@ On PocketBook, the firmware controls the lock screen and the power-off logo. Use
 
 Saving a highlight immediately before sleep finishes the accepted save before hardware suspend. The engine pauses after the save's text queries finish, and a write that completes after the initial sleep checkpoint requests another checkpoint before suspend. Sleep alone does not save an unconfirmed selection.
 
+- Search in a book closes when the device sleeps. After wake the page shows. Show previous search results brings submitted results back, but text that was typed and not submitted is lost.
+
 - If sleep interrupts a book opening and the final checkpoint fails three times, Kobalt keeps the unsaved position in memory.
   - The device can suspend once active writes finish. After wake and PIN unlock, Kobalt tries the checkpoint again. If that attempt fails, Retry saves the retained position after storage recovers. Quit discards it.
   - Power-off and reboot try the checkpoint again within their ten-second limit. Low-battery power-off leaves it unsaved.

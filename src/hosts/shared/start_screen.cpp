@@ -472,6 +472,8 @@ void StartScreen::bindOpening(ReaderLifecycleController &controller, std::functi
     // The Library can be on screen before the host has a controller for it.
     if (libraryShown())
         showProfileProblem();
+    connect(&controller, &ReaderLifecycleController::databaseReplaced, &store,
+            &library::Store::profileReset, Qt::UniqueConnection);
     connect(&controller, &ReaderLifecycleController::openingProgress, this,
             &StartScreen::setProgress);
     connect(&controller, &ReaderLifecycleController::openingCover, this, &StartScreen::setCover);

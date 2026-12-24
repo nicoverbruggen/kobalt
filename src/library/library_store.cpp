@@ -581,6 +581,22 @@ void Store::save()
     writer.flush();
 }
 
+void Store::profileReset()
+{
+    // Initialize the new catalogue before sending incremental saves. Keep
+    // the books, folders and preferences that this Library still knows.
+    Index empty;
+    ready = (ready ? empty : data).loadDatabase(directory);
+    if (!ready)
+        return;
+    ++revision;
+    for (auto book = data.books.cbegin(); book != data.books.cend(); ++book)
+        dirtyBooks.insert(book.key(), revision);
+    folderRevision = settingsRevision = revision;
+    touch();
+    scan();
+}
+
 void Store::retireCover(const QString &name)
 {
     if (!name.isEmpty() && QFileInfo(name).fileName() == name)

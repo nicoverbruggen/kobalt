@@ -89,6 +89,7 @@ public:
     void setProgress(const QString &key, int percent, bool finished);
     void setSettings(const Settings &settings);
     void save();
+    void profileReset();
     // Scan progress can wait for the next redraw. A removal, shelf switch or
     // user edit must replace the visible rows before the next tap.
     enum class Change { Scan, Books, Settings };

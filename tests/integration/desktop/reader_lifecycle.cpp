@@ -2,6 +2,8 @@
 
 #include "fixture.h"
 #include "hosts/shared/canvas.h"
+#include "hosts/shared/start_screen.h"
+#include "storage/profile_connection.h"
 #include <QCheckBox>
 #include <QSemaphore>
 
@@ -235,8 +237,30 @@ void DesktopTests::damagedDatabaseStartsFresh()
     QFile backup(directory.filePath("backups/kobalt.sqlite.corrupted.bak"));
     QVERIFY(backup.open(QIODevice::ReadOnly));
     QCOMPARE(backup.readAll(), damaged);
+
+    // A second failure happens while the Library already owns a catalogue.
+    shell::StartScreen start(desktop::readerHostServices().display.presentation, store);
+    start.bindOpening(controller);
+    store.finishScan();
+    store.save();
+    QVERIFY(!storage::profileTransaction(directory.path(), [](QSqlDatabase &) -> bool {
+        throw storage::profile::Failure{ QStringLiteral("invalid-database") };
+    }));
+    storage::closeProfile();
+    QVERIFY(database.open(QIODevice::WriteOnly) && database.write(damaged) == damaged.size());
+    database.close();
     controller.open(directory.filePath("book.epub"), QSize(600, 800));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    store.save();
+    library::Index reloaded;
+    QVERIFY(reloaded.loadDatabase(directory.path()));
+    QVERIFY(reloaded.hasFolder(directory.path()));
+    QTemporaryDir other;
+    QVERIFY(other.isValid());
+    store.addFolder({ other.path(), "Other" });
+    store.save();
+    QVERIFY(reloaded.loadDatabase(directory.path()));
+    QVERIFY(reloaded.hasFolder(other.path()));
 }
 
 void DesktopTests::readerCloseDuringSaveFailure_data()

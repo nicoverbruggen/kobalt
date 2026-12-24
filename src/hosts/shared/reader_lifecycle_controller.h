@@ -117,6 +117,7 @@ public:
     }
 
 signals:
+    void databaseReplaced();
     void opened();
     void openingProgress(int percent, OpeningStage stage);
     void openingCover(QImage image);

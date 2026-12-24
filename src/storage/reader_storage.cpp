@@ -829,7 +829,8 @@ QString moveToBackups(const QString &directory, const QString &name, bool corrup
         return {};
     const auto marker = storage::profile::backupMarker(directory);
     if (database
-        && (!writeJson(marker, qt::object({ { "backup", backup } })) || !syncDirectory(directory)))
+        && (!writeJson(marker, qt::object({ { "file", name }, { "backup", backup } }))
+            || !syncDirectory(directory)))
         return {};
     const auto rollback = [&] {
         bool restored = true;
@@ -854,6 +855,23 @@ QString moveToBackups(const QString &directory, const QString &name, bool corrup
     if (database && (!QFile::remove(marker) || !syncDirectory(directory)))
         return {};
     return backup;
+}
+
+// Whether the marker of an interrupted backup can go, because every file is
+// still in its place. A set that moved in part keeps its marker.
+bool clearUnusedBackupMarker(const QString &directory, const QStringList &companions)
+{
+    const QDir profile(directory);
+    const auto marker = profile::backupMarker(directory);
+    const auto record = readJson(marker);
+    const auto file = record.value("file").toString();
+    const auto backup = record.value("backup").toString();
+    if (file.isEmpty() || backup.isEmpty() || !present(profile.filePath(file)))
+        return false;
+    for (const auto &suffix : QStringList{ QString() } + companions)
+        if (present(profile.filePath(backup + suffix)))
+            return false;
+    return QFile::remove(marker) && syncDirectory(directory);
 }
 
 // Only a foreground opening or the Library prepares saved data.
@@ -886,7 +904,10 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
         }
         return failed(database, Problem::Backup);
     };
-    if (profileDisabled(paths.directory) || present(profile::backupMarker(paths.directory)))
+    const QStringList logs{ "-wal", "-journal", "-shm" };
+    if (profileDisabled(paths.directory)
+        || (present(profile::backupMarker(paths.directory))
+            && !clearUnusedBackupMarker(paths.directory, logs)))
         return disable();
     const auto settings = QFileInfo(paths.preferences()).fileName();
     switch (const auto damage = jsonDamage(paths.preferences(), maxSettingsBytes, false)) {
@@ -927,7 +948,6 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
         || error == QLatin1String("profile-writer-unavailable"))
         return failed(database);
 
-    const QStringList logs{ "-wal", "-journal", "-shm" };
     const auto hasFiles = [&](const QString &file) {
         for (const auto &suffix : QStringList{ QString() } + logs)
             if (present(file + suffix))

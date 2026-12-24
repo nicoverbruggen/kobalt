@@ -487,6 +487,34 @@ void damagedDatabase()
                         && !storage::writeBookState(paths, "early", { { "book", "early" } }),
                 "A disabled profile reopened after USB");
     }
+    for (bool moved : { false, true }) {
+        // Power failed before or after the database itself moved.
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        const QByteArray damaged(4096, 'x');
+        write(paths.database(), damaged);
+        write(paths.database() + "-wal", "log");
+        const auto file = QFileInfo(paths.database()).fileName();
+        const auto name = QDir(root.path()).relativeFilePath(backup(paths));
+        const auto marker = storage::profile::backupMarker(root.path());
+        require(QDir(root.path()).mkpath("backups")
+                        && storage::writeJson(marker, { { "file", file }, { "backup", name } }),
+                "Write the marker of an interrupted backup");
+        if (moved)
+            require(QFile::rename(paths.database(), backup(paths)), "Move only the database");
+        storage::ProfileRecovery result;
+        const bool prepared = storage::prepareProfile(paths, &result);
+        if (moved)
+            require(!prepared && result.problem == Problem::Backup && QFileInfo::exists(marker)
+                            && bytes(backup(paths)) == damaged
+                            && bytes(paths.database() + "-wal") == "log",
+                    "A backup that moved in part was accepted");
+        else
+            require(prepared && result.database && !QFileInfo::exists(marker)
+                            && bytes(backup(paths)) == damaged,
+                    "A backup that moved nothing kept the profile disabled");
+        storage::closeProfile();
+    }
     {
         // Damage that shows while a book is open is checked at the next opening.
         QTemporaryDir root;

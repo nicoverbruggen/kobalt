@@ -376,6 +376,7 @@ private slots:
     void reloadGivesWay();
     void readerOpeningPassageFollowsRequest();
     void readerReusesEmbeddedControls();
+    void damagedDatabaseStartsFresh();
     void readerCloseDuringSaveFailure_data();
     void readerCloseDuringSaveFailure();
     void readerReadingClock();

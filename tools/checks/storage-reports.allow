@@ -2,7 +2,6 @@
 # by source-checks.cmake. Each line is `path|function|reason`. Report the wait
 # with mainthread::BlockingOperation instead. Remove a line when its write
 # reports or goes.
-src/storage/profile_database.cpp|createDatabase|Creates the database at the first opening, before pages can turn.
 src/storage/reader_storage.cpp|archiveSource|Moves an imported beta file while a book opens, before pages can turn.
 src/storage/reader_storage.cpp|moveToBackups|Sets damaged data aside while the profile is prepared, before pages can turn.
 src/storage/reader_storage.cpp|prepareProfile|Moves old diagnostics once while the profile is prepared, before pages can turn.

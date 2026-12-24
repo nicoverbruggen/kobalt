@@ -190,14 +190,37 @@ The Stats caption reads recent days on the writer thread. It reads earlier days 
 
 ## Unusable saved data
 
-Profile preparation checks saved data before anything uses it. On Kobo it runs when the first book opens. On Android and desktop it runs when the reader controller starts, and again before a book opens if storage failed.
+Profile preparation checks saved data before anything uses it. On Kobo it runs when the first book opens. On Android and desktop it runs when the reader controller starts, and again before a book opens if the profile had a problem or the database showed damage since.
 
 - Invalid JSON, files over 16 KiB and unsupported schemas are unusable. Reader settings support schema 1. Settings without a schema are upgraded. KOSync accounts support schemas 1 and 2.
 - `kobalt.sqlite` is unusable when it has Kobalt's application ID and an unsupported version, or is damaged, empty, foreign or in another encoding.
-- A lock or an I/O error does not make a file unusable.
-- Kobalt renames an unusable file into `backups/` in the profile directory, so the bytes stay the same. A newer file gets `.bak`. A damaged file gets `.corrupted.bak`. A number keeps backups from replacing each other, for example `reader-settings.json.corrupted.2.bak`.
+- A lock does not make a file unusable. Kobalt checks a database that fails to open twice more, with a new connection each time, before it treats it as damaged.
+- A damaged database stays in place unless Kobalt can repair it completely. See [Damaged database](#damaged-database).
+- Kobalt renames any other unusable file into `backups/` in the profile directory, so the bytes stay the same. A newer file gets `.bak`. A damaged file gets `.corrupted.bak`. A number keeps backups from replacing each other, for example `reader-settings.json.corrupted.2.bak`.
 - The database's `-wal`, `-journal` and `-shm` files move with it. A readable database first folds in a log left by a crash. A file that is not a database loses its log when SQLite opens it.
 - `backups/` holds these recovery copies and, on Kobo, `legacy-profile/` with the profile files of beta 10 and earlier ([Kobo updates](../reader/kobo-ota.md)). `migration-backup/` holds import snapshots.
-- Settings then start from defaults, the sync account is signed out and the database starts empty. The next reader shows a notice after its first page. It names what was reset and where the backups are.
-- When a file cannot be read or moved, Kobalt does not use the profile. Kobo shows an alert that recommends a file system repair or a reset, and offers Kobo's own reader. Android and desktop refuse to open the book with the same advice. The next opening checks again.
+- Settings then start from defaults, the sync account is signed out and a database from a newer version is replaced by an empty one. The next reader shows a notice after its first page. It names what was reset and where the backups are.
+- When a file cannot be read or moved, or a test file cannot be written, Kobalt does not use the profile. Kobo shows an alert that recommends a file system repair or a reset, and offers Kobo's own reader. The other hosts refuse to open the book with the same advice. The next opening checks again.
 - Settings that become damaged, too large or newer while a book is open stay in place. Close and synchronous checkpoints then skip layout memory and still save the position. A read error still fails those saves, so closing offers Retry.
+
+### Damaged database
+
+Kobalt repairs a damaged database only when nothing gets lost. `src/storage/profile_repair.cpp` copies every table into a new database and never writes to the damaged one. The repair fails unless all of these checks pass:
+
+- Every table reads to its end, with its rows in order.
+- No index that can still be read has more rows than its table.
+- Every row meets the rules of the new table, saved records are valid JSON objects, and every list has the number of entries that it stores.
+- The new database passes the integrity and foreign key checks.
+
+SQLite has no checksums. A changed value that is still valid in its column cannot be found this way.
+
+A complete copy is synced and named `kobalt.sqlite.repaired`. Then the damaged file and its logs move to `backups/`, and the copy takes the name `kobalt.sqlite`. If power is lost in between, the next start finishes these steps. Until then Kobalt does not create an empty database. A repaired profile opens without a notice.
+
+When the repair fails, books do not open and the damaged file stays in place:
+
+- If the storage can be written, the message offers **Start fresh**. This moves the damaged file to `backups/` and creates an empty database. The next reader shows the notice with the location of the backup.
+- If there is not enough free space for the copy, the message asks to free some up.
+- If the storage cannot be written, the message recommends a file system repair or a reset, and does not offer to start fresh.
+- Kobo shows these messages when a book opens, and always offer Kobo's own reader. The Library shows them when it opens and when a book is chosen.
+
+An operation that meets damage while a book is open fails as before. Kobalt checks the database again before the next book opens. During an update trial on Kobo, a complete repair does not undo the update. Any other problem does.

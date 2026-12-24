@@ -443,22 +443,34 @@ ui::ChoiceModal *OpeningDialog::failure(OpeningFallback state, const QString &br
 {
     if (failureDialog)
         return failureDialog;
-    const bool storageFailure = state == OpeningFallback::Storage;
+    const bool damaged = state == OpeningFallback::Damaged;
+    const bool storageFailure =
+            state == OpeningFallback::Storage || state == OpeningFallback::Space || damaged;
+    const auto storageDetail = damaged        ? strings::get("opening.database_damaged_detail")
+            : state == OpeningFallback::Space ? strings::get("opening.database_space_detail")
+                                              : strings::get("opening.storage_failed_detail");
     const auto detail = state == OpeningFallback::Resources
             ? strings::get("opening.resources_detail")
             : brand.isEmpty() ? strings::get("opening.failed_detail")
                               : strings::get("opening.failed_detail_brand").arg(brand);
     failureDialog = new ui::ChoiceModal(
             this,
-            { storageFailure ? strings::get("opening.storage_failed_detail") : detail,
+            { storageFailure ? storageDetail : detail,
               storageFailure ? strings::get("opening.storage_failed")
                              : strings::get("opening.failed"),
               {} },
-            { strings::get("opening.go_back"), "openingBack" },
+            damaged ? ui::ModalAction{ strings::get("recovery.start_fresh"), "openingStartFresh" }
+                    : ui::ModalAction{ strings::get("opening.go_back"), "openingBack" },
             { strings::get("opening.try_native"), "openingNative" });
     failureDialog->setObjectName("openingFailure");
     connect(failureDialog->primaryButton(), &QPushButton::clicked, this, &QDialog::accept);
-    connect(failureDialog->secondaryButton(), &QPushButton::clicked, this, &QDialog::reject);
+    if (damaged) {
+        connect(failureDialog->secondaryButton(), &QPushButton::clicked, this,
+                [this] { done(startFreshResult); });
+        // Both buttons act. Going back needs a way out too.
+        failureDialog->dismissed = [this] { reject(); };
+    } else
+        connect(failureDialog->secondaryButton(), &QPushButton::clicked, this, &QDialog::reject);
     for (auto *widget : failureDialog->findChildren<QWidget *>())
         platform::textRefresh(widget);
     platform::textRefresh(failureDialog);

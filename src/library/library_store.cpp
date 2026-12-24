@@ -581,6 +581,19 @@ void Store::save()
     writer.flush();
 }
 
+void Store::profileReset()
+{
+    if (!ready)
+        ready = data.loadDatabase(directory);
+    // Save every row again. The new database has none of them.
+    ++revision;
+    for (auto book = data.books.cbegin(); book != data.books.cend(); ++book)
+        dirtyBooks.insert(book.key(), revision);
+    folderRevision = settingsRevision = revision;
+    touch();
+    scan();
+}
+
 void Store::retireCover(const QString &name)
 {
     if (!name.isEmpty() && QFileInfo(name).fileName() == name)

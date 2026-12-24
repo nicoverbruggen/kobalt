@@ -8,6 +8,7 @@ add_library(kobalt_storage STATIC
     highlight_store.cpp
     preview_store.cpp
     profile_database.cpp
+    profile_repair.cpp
     reader_storage.cpp
     reading_history.cpp
     record_writer.cpp

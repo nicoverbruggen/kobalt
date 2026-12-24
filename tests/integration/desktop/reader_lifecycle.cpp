@@ -207,6 +207,63 @@ void DesktopTests::readerOpeningPassageFollowsRequest()
     QTRY_COMPARE(position(), beginning);
 }
 
+// Books stay closed over a damaged database until the reader starts fresh in the Library.
+void DesktopTests::damagedDatabaseStartsFresh()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const storage::Paths paths{ directory.path() };
+    QVERIFY(writeBook(directory.path(), "book.epub", test::songbook(4)));
+    QFile database(paths.database());
+    const QByteArray damaged(8192, 'x');
+    QVERIFY(database.open(QIODevice::WriteOnly) && database.write(damaged) == damaged.size());
+    database.close();
+    ReaderLifecycleController controller(
+            paths, fixtureFonts(), fixturePlaceholder(),
+            [] { return desktop::readerHostServices(); }, [](Qt::ScreenOrientation) {});
+    const auto drain = qScopeGuard([&] {
+        controller.close();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("Opening controller did not drain", __FILE__, __LINE__);
+    });
+    using Problem = storage::ProfileRecovery::Problem;
+    QCOMPARE(controller.problem(), Problem::Damaged);
+    library::Store store(directory.path(), std::make_shared<library::LocalSource>());
+    QVERIFY(!store.available());
+    shell::StartScreen start(desktop::readerHostServices().display.presentation, store);
+    start.resize(1072, 1448);
+    start.show();
+    start.bindOpening(controller);
+    auto *view = start.library();
+    const auto button = [&](const char *name) { return view->findChild<QPushButton *>(name); };
+    // The Library says it at once, before a book is chosen.
+    QTRY_VERIFY(button("libraryChoiceConfirm") && button("libraryChoiceConfirm")->isVisible());
+    button("libraryChoiceCancel")->click();
+    QTRY_VERIFY(!button("libraryChoiceConfirm"));
+
+    connect(&controller, &ReaderLifecycleController::failed, &start,
+            &shell::StartScreen::showLibraryError);
+    QSignalSpy failed(&controller, &ReaderLifecycleController::failed);
+    QSignalSpy opened(&controller, &ReaderLifecycleController::opened);
+    controller.open(directory.filePath("book.epub"), QSize(600, 800));
+    QTRY_VERIFY(controller.idle());
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(opened.count(), 0);
+    QVERIFY(database.open(QIODevice::ReadOnly));
+    QCOMPARE(database.readAll(), damaged);
+    database.close();
+    QTRY_VERIFY(button("libraryChoiceConfirm") && button("libraryChoiceConfirm")->isVisible());
+    button("libraryChoiceConfirm")->click();
+    QTRY_VERIFY(!button("libraryChoiceConfirm"));
+    QCOMPARE(controller.problem(), Problem::None);
+    QVERIFY(store.available());
+    QFile backup(directory.filePath("backups/kobalt.sqlite.corrupted.bak"));
+    QVERIFY(backup.open(QIODevice::ReadOnly));
+    QCOMPARE(backup.readAll(), damaged);
+    controller.open(directory.filePath("book.epub"), QSize(600, 800));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+}
+
 void DesktopTests::readerCloseDuringSaveFailure_data()
 {
     QTest::addColumn<QString>("action");

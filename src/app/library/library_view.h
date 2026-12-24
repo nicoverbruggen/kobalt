@@ -55,6 +55,9 @@ public:
     void setDark(bool dark);
     void setKeyboardFactory(KeyboardFactory factory);
     void showNotice(const QString &title, const QString &message);
+    // Offers one action, or leaving things as they are.
+    void showChoice(const QString &title, const QString &message, const QString &action,
+                    std::function<void()> chosen);
     // The system back action: closes the topmost layer. False when only the
     // library itself is left.
     bool dismiss();
@@ -143,6 +146,7 @@ private:
     void showResourceFolders();
     void showAbout();
     void closeOverlay();
+    void showOverlay(ui::ModalOverlay *modal);
     QWidget *buildEmpty();
     void setSearching(bool value);
     void hideSearchKeyboard();

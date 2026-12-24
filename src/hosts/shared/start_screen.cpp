@@ -20,6 +20,7 @@
 #include "ui/style/theme.h"
 #include "ui/style/widget_theme.h"
 #include "support/strings.h"
+#include "app/messages/recovery_message.h"
 #include "storage/reader_storage.h"
 #include "storage/saved_words.h"
 #include "storage/record_writer.h"
@@ -284,15 +285,38 @@ void StartScreen::showLibrary()
     releaseOpening();
     fitLibrary();
     view->refresh(store.scanning(), store.found(), false);
-    if (!store.available())
+    if (!showProfileProblem() && !store.available())
         view->showNotice(strings::get("library.open_failed"),
                          strings::get("error.saved_data_unavailable"));
+}
+
+bool StartScreen::showProfileProblem()
+{
+    using Problem = storage::ProfileRecovery::Problem;
+    if (!controller || controller->problem() == Problem::None)
+        return false;
+    const auto title = strings::get("opening.storage_failed");
+    const auto message = profileProblemMessage(controller->problem());
+    if (controller->problem() != Problem::Damaged) {
+        view->showNotice(title, message);
+        return true;
+    }
+    view->showChoice(title, message, strings::get("recovery.start_fresh"), [this] {
+        if (!controller)
+            return;
+        if (controller->startFresh())
+            store.profileReset();
+        else
+            showProfileProblem();
+    });
+    return true;
 }
 
 void StartScreen::showLibraryError(const QString &error)
 {
     showLibrary();
-    view->showNotice(strings::get("library.open_failed"), error);
+    if (!controller || controller->problem() == storage::ProfileRecovery::Problem::None)
+        view->showNotice(strings::get("library.open_failed"), error);
 }
 
 void StartScreen::setSingleBooksAreCopies(bool value)
@@ -455,6 +479,10 @@ QWidget *openingContent(bool dark, const QVariant &palette)
 
 void StartScreen::bindOpening(ReaderLifecycleController &controller, std::function<void()> cancel)
 {
+    this->controller = &controller;
+    // The Library can be on screen before the host has a controller for it.
+    if (libraryShown())
+        showProfileProblem();
     connect(&controller, &ReaderLifecycleController::openingProgress, this,
             &StartScreen::setProgress);
     connect(&controller, &ReaderLifecycleController::openingCover, this, &StartScreen::setCover);

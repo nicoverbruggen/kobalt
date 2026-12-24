@@ -9,6 +9,7 @@
 #include "app/reader_interface.h"
 #include "app/messages/opening_message.h"
 #include "app/messages/recovery_message.h"
+#include "storage/profile_database.h"
 #include "reading/reading_book.h"
 #include "storage/annotation_database.h"
 #include "publication/native_resources.h"
@@ -77,13 +78,21 @@ ReaderLifecycleController::ReaderLifecycleController(
                 });
 }
 
-void ReaderLifecycleController::prepareProfile()
+void ReaderLifecycleController::prepareProfile(storage::DamagedDatabase damaged)
 {
     storage::ProfileRecovery recovery;
-    storage::prepareProfile(paths, &recovery);
-    storageFailed = recovery.storageFailed;
+    storage::prepareProfile(paths, &recovery, damaged);
+    profileProblem = recovery.problem;
     if (recovery.needsNotice())
         recoveryNotice = profileRecoveryNotice(recovery, paths.directory + "/backups");
+}
+
+bool ReaderLifecycleController::startFresh()
+{
+    // Only with no book open, so no page turn waits for this.
+    if (idle())
+        prepareProfile(storage::DamagedDatabase::StartFresh);
+    return profileProblem == storage::ProfileRecovery::Problem::None;
 }
 
 ReaderLifecycleController::~ReaderLifecycleController()
@@ -256,10 +265,10 @@ void ReaderLifecycleController::begin(BookOpen book)
         retire();
         return;
     }
-    if (storageFailed)
+    if (profileProblem != storage::ProfileRecovery::Problem::None || storage::profileNeedsCheck())
         prepareProfile();
-    if (storageFailed) {
-        emit failed(strings::get("error.profile_storage_failed"));
+    if (profileProblem != storage::ProfileRecovery::Problem::None) {
+        emit failed(profileProblemMessage(profileProblem));
         retire();
         return;
     }

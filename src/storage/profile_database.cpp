@@ -219,15 +219,11 @@ void profileSchema(QSqlDatabase &db)
         "CREATE TABLE library_folders(key TEXT PRIMARY KEY,label TEXT NOT NULL,ordinal INTEGER NOT NULL)");
 }
 
-// Publish only a complete owned schema. An interruption before the rename
-// leaves no canonical database, so the next open can retry. The
-// initialization lock serializes publication between processes.
-void createDatabase(const QString &path, const QString &directory)
+} // namespace
+
+namespace storage::profile {
+void createSchema(const QString &stagingPath)
 {
-    QTemporaryFile stage(directory + "/.kobalt-db-init-XXXXXX");
-    check(stage.open(), "database-open");
-    const auto stagingPath = stage.fileName();
-    stage.close();
     const QString name = "kobalt-profile-init-" + QUuid::createUuid().toString();
     {
         auto db = QSqlDatabase::addDatabase("QSQLITE", name);
@@ -270,20 +266,69 @@ void createDatabase(const QString &path, const QString &directory)
         db.close();
     }
     QSqlDatabase::removeDatabase(name);
-    check(::rename(QFile::encodeName(stagingPath).constData(), QFile::encodeName(path).constData())
-                  == 0,
+}
+
+void publishDatabase(const QString &staged, const QString &path)
+{
+    mainthread::BlockingOperation blockingOperation("profile-publish");
+    check(::rename(QFile::encodeName(staged).constData(), QFile::encodeName(path).constData()) == 0,
           "database-publish");
-    const int parent = ::open(QFile::encodeName(directory).constData(), O_RDONLY | O_CLOEXEC);
+    const int parent = ::open(QFile::encodeName(QFileInfo(path).absolutePath()).constData(),
+                              O_RDONLY | O_CLOEXEC);
     check(parent >= 0, "database-publish");
     const bool synced = ::fsync(parent) == 0;
     ::close(parent);
     check(synced, "database-publish");
 }
 
+QStringList profileTables(QSqlDatabase &db)
+{
+    const int application = scalar(db, "PRAGMA application_id").toInt();
+    const int version = scalar(db, "PRAGMA user_version").toInt();
+    check(application == applicationId && version >= 2 && version <= schemaVersion,
+          "unsupported-database-version");
+    validateSchema(db, version);
+    // Parents come before the tables that refer to them.
+    QStringList tables{ "books",      "lists",         "entries",       "imports",
+                        "book_state", "profile_state", "library_books", "library_folders" };
+    if (version >= 3)
+        tables.append("reading_sessions");
+    if (version >= 4)
+        tables.append("saved_words");
+    return tables;
+}
+
+void verifyDatabase(QSqlDatabase &db)
+{
+    checkIntegrity(db);
+}
+
+const char *failureCode(const QSqlError &error)
+{
+    return kobalt::failureCode(error);
+}
+} // namespace storage::profile
+
+namespace {
+// Publish only a complete owned schema. An interruption before the rename
+// leaves no canonical database, so the next open can retry. The
+// initialization lock serializes publication between processes.
+void createDatabase(const QString &path, const QString &directory)
+{
+    QTemporaryFile stage(directory + "/.kobalt-db-init-XXXXXX");
+    check(stage.open(), "database-open");
+    const auto stagingPath = stage.fileName();
+    stage.close();
+    storage::profile::createSchema(stagingPath);
+    storage::profile::publishDatabase(stagingPath, path);
+}
+
 // Profile state other threads read: whether routine commits wait for a sync,
 // when the log was last synced, and whether the file may be opened at all.
 std::atomic_bool profileUnsynced{ false }, profileBlocked{ false },
         profileCheckpointRunning{ false };
+// An operation met damage in the open file. The next book opening checks it.
+std::atomic_bool profileSuspect{ false };
 // A failed checkpoint makes standby wait a while before asking for another,
 // so a full or failing card cannot keep the device awake.
 std::atomic<qint64> profileCheckpointFailed{ -1 };
@@ -477,8 +522,13 @@ private:
         QLockFile initialization(directory + "/.kobalt-db-init.lock");
         if (!QFileInfo::exists(path))
             check(initialization.tryLock(1500), "database-busy");
-        if (!QFileInfo::exists(path))
+        if (!QFileInfo::exists(path)) {
+            // A power loss interrupted a repair. Never start empty next to the
+            // repaired copy; profile preparation puts it in place.
+            check(!QFileInfo::exists(storage::profile::repairedPath(path)),
+                  "database-repair-pending");
             createDatabase(path, directory);
+        }
         initialization.unlock();
         // SQLite would open a read-only file read-only, and that connection
         // would stay open and fail every write. Refuse it, so a later
@@ -669,6 +719,8 @@ bool guarded(QString *error, const std::function<void()> &operation)
             ok = true;
         } catch (const Failure &failure) {
             Profile::instance().forgetIntegrityCheck();
+            if (failure.code == QLatin1String("invalid-database"))
+                profileSuspect = true;
             if (error)
                 *error = failure.code;
         }
@@ -780,14 +832,19 @@ ProfileDatabaseState inspectProfileDatabase(const QString &directory, QString *e
     const auto path = Paths{ directory }.database();
     if (error)
         error->clear();
+    // Checks run when the file is opened, so close a connection that met damage.
+    if (profileSuspect)
+        closeProfile();
     if (!QFileInfo(path).exists() && !QFileInfo(path).isSymLink())
         return ProfileDatabaseState::Missing;
     QString code;
     if (profile::guarded(&code, [&] {
             profile::Connection connection;
             connection.open(directory, path);
-        }))
+        })) {
+        profileSuspect = false;
         return ProfileDatabaseState::Ready;
+    }
     if (error)
         *error = code;
     // Our application ID with a version this build does not know.
@@ -804,6 +861,11 @@ ProfileDatabaseState inspectProfileDatabase(const QString &directory, QString *e
         || code == QLatin1String("storage-unavailable"))
         return ProfileDatabaseState::InUse;
     return ProfileDatabaseState::Unavailable;
+}
+
+bool profileNeedsCheck()
+{
+    return profileSuspect;
 }
 
 void checkpointProfile()

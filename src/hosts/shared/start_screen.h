@@ -5,6 +5,7 @@
 #include <QGraphicsItem>
 #include <QHash>
 #include <QJsonValue>
+#include <QPointer>
 #include <QStackedWidget>
 #include <functional>
 
@@ -176,6 +177,10 @@ private:
         int topInset = 0;
     } scale;
 
+    // The controller of the last bindOpening().
+    QPointer<ReaderLifecycleController> controller;
+    // Says why saved data cannot be used. False without a problem.
+    bool showProfileProblem();
     void buildLibrary();
     void fitLibrary();
     void fitOpening();

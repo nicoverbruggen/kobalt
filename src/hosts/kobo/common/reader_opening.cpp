@@ -17,6 +17,7 @@
 #include "reader_host_services.h"
 #include "app/messages/opening_message.h"
 #include "app/messages/recovery_message.h"
+#include "storage/profile_database.h"
 #include "hosts/kobo/display/screen_density.h"
 #include "platform/api/reader_orientation.h"
 #include "publication/book_provider.h"
@@ -375,7 +376,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
     // Wait until a reading request, after Nickel returns from its opener,
     // before opening our database or importing the profile's saved files.
     // After an update, checkTrial() can have done this already.
-    if (!profilePrepared) {
+    if (!profilePrepared || storage::profileNeedsCheck()) {
         if (!storage::tryStartWriterThread()) {
             std::function<void()> again;
             if (retry)
@@ -386,16 +387,24 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
             return;
         }
         kobalt::storage::ProfileRecovery recovery;
-        profilePrepared = kobalt::storage::prepareProfile(environment_.paths, &recovery);
+        profilePrepared =
+                kobalt::storage::prepareProfile(environment_.paths, &recovery,
+                                                std::exchange(run.libraryOpening.startFresh, false)
+                                                        ? storage::DamagedDatabase::StartFresh
+                                                        : storage::DamagedDatabase::Refuse);
 #ifdef KOBALT_PACKAGE_READER
         if (!environment_.presentationTrial.isEmpty()
-            && (recovery.storageFailed || !profilePrepared || recovery.recovered())) {
+            && (!profilePrepared || recovery.recovered())) {
             recoverFailedTrial();
             return;
         }
 #endif
-        if (recovery.storageFailed) {
-            fail(strings::get("opening.storage_failed_detail"), kobalt::OpeningFallback::Storage);
+        if (!profilePrepared) {
+            using Problem = storage::ProfileRecovery::Problem;
+            fail(strings::get("opening.storage_failed_detail"),
+                 recovery.problem == Problem::Damaged         ? OpeningFallback::Damaged
+                         : recovery.problem == Problem::Space ? OpeningFallback::Space
+                                                              : OpeningFallback::Storage);
             return;
         }
         // Profile preparation can replace damaged settings with defaults.
@@ -594,7 +603,8 @@ void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback stat
     if (fallback && run.loading && !lifecycle->blocked() && !lifecycle->draining
         && !kobalt::NativeLifecycle::suspended()) {
         const auto epoch = generation;
-        const std::shared_ptr<kobalt::NativeOpening> retained(std::move(fallback));
+        const auto retained =
+                std::make_shared<std::unique_ptr<kobalt::NativeOpening>>(std::move(fallback));
         busy = true;
         watch();
         if (!run.loading->window()->isVisible()) {
@@ -617,21 +627,31 @@ void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback stat
                     if (allowed) {
                         if (publicationRejected)
                             kobalt::rememberNativeBook(run.identity, run.filePath, false);
-                        retained->openStock();
+                        (*retained)->openStock();
                     }
                 },
                 automatic ? 3000 : -1);
         if (run.fallbackAlert)
-            connect(run.fallbackAlert.data(), &QDialog::finished, this, [this, epoch](int result) {
-                if (epoch == generation) {
-                    busy = false;
-                    run.fallbackAlert.clear();
-                    hideLoading();
-                    authorization->end();
-                    if (result == QDialog::Rejected && run.libraryOpening.fromLibrary)
-                        openLibrary();
-                }
-            });
+            connect(run.fallbackAlert.data(), &QDialog::finished, this,
+                    [this, epoch, retained](int result) {
+                        if (epoch == generation) {
+                            busy = false;
+                            run.fallbackAlert.clear();
+                            hideLoading();
+                            authorization->end();
+                            if (result == startFreshResult) {
+                                auto opening = run.libraryOpening;
+                                opening.startFresh = true;
+                                // Leave the finished dialog before opening the book again.
+                                qt::later(0, this, [this, epoch, retained, opening] {
+                                    if (epoch == generation)
+                                        begin([retained] { return std::move(*retained); }, opening);
+                                });
+                            } else if (result == QDialog::Rejected
+                                       && run.libraryOpening.fromLibrary)
+                                openLibrary();
+                        }
+                    });
     } else {
         hideLoading();
         authorization->end();

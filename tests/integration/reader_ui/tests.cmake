@@ -76,6 +76,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         openingLogoLayout
         openingCoverFirstFrame
         openingMessages
+        openingDamagedDatabase
         openingHandoffLayout
         openingFirstPaintCallback
         openingLogoSplash

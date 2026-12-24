@@ -5,6 +5,15 @@
 #include <QStringList>
 
 namespace kobalt {
+// Why Kobalt cannot use the profile, for the Library and hosts without one.
+inline QString profileProblemMessage(storage::ProfileRecovery::Problem problem)
+{
+    using Problem = storage::ProfileRecovery::Problem;
+    return strings::get(problem == Problem::Damaged         ? "error.database_damaged"
+                                : problem == Problem::Space ? "error.database_space"
+                                                            : "error.profile_storage_failed");
+}
+
 // What the reader tells the user after profile preparation reset unusable
 // saved data or could not import old reading data. `folder` is the backups
 // folder as the user can find it.

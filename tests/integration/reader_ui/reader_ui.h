@@ -121,6 +121,7 @@ private slots:
     void openingLogoLayout();
     void openingHandoffLayout_data();
     void openingHandoffLayout();
+    void openingDamagedDatabase();
     void openingMessages_data();
     void openingMessages();
     void openingCoverFirstFrame();

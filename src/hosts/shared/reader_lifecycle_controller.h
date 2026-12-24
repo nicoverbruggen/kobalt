@@ -98,6 +98,13 @@ public:
 
     ReaderWindow *window() const { return window_; }
 
+    // Why books cannot open now.
+    storage::ProfileRecovery::Problem problem() const { return profileProblem; }
+
+    // The reader chose an empty database over a damaged one, which moves to
+    // the backups. False if the storage failed.
+    bool startFresh();
+
     bool reading() const { return phase == Phase::Reading; }
 
     bool idle() const { return phase == Phase::Idle; }
@@ -183,9 +190,9 @@ private:
     bool controlPartQueued = false;
     void prepareControlPart();
     ReaderHostServices windowServices(QSize pixels) const;
-    // Moves unusable saved data aside. Until the storage works, books do not open.
-    void prepareProfile();
-    bool storageFailed = false;
+    // Repairs saved data or moves it aside. While there is a problem, books do not open.
+    void prepareProfile(storage::DamagedDatabase damaged = storage::DamagedDatabase::Refuse);
+    storage::ProfileRecovery::Problem profileProblem = storage::ProfileRecovery::Problem::None;
     // Shown by the next reader after saved data was reset.
     ReaderNotice recoveryNotice;
     bool retirementNotified = false;

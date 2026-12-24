@@ -71,8 +71,7 @@ void openProfile(const QJsonObject &expected, int schema, const QString &identit
 
     storage::ProfileRecovery recovery;
     require(storage::prepareProfile(paths, &recovery), "Profile preparation failed");
-    require(!recovery.recovered() && !recovery.storageFailed,
-            "Profile preparation reset saved data");
+    require(!recovery.recovered() && !recovery.failed(), "Profile preparation reset saved data");
     require(storage::readPreferences(paths.preferences()).status == storage::ReadStatus::Ok,
             "Settings unreadable");
     require(databaseVersion(paths.directory) == schema, "Database is not at the current schema");

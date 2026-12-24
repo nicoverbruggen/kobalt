@@ -315,6 +315,35 @@ void ReaderUiTests::openingHandoffLayout()
     }
 }
 
+// A damaged database offers a fresh start and the built-in reader, and Escape goes back.
+void ReaderUiTests::openingDamagedDatabase()
+{
+    for (const auto *action : { "openingStartFresh", "openingNative", "escape" }) {
+        QWidget owner;
+        auto opening = createOpening(&owner, {}, test::makeHostPresentation);
+        auto *view = opening->window();
+        view->resize(1072, 1448);
+        view->show();
+        opening->showFallback(OpeningFallback::Damaged, {});
+        auto *failure =
+                dynamic_cast<ui::ChoiceModal *>(view->findChild<QWidget *>("openingFailure"));
+        QVERIFY(failure && failure->isVisible());
+        QCOMPARE(failure->descriptionLabel()->text(),
+                 strings::get("opening.database_damaged_detail"));
+        QVERIFY(view->rect().contains(failure->card()->geometry()));
+        QSignalSpy finished(view, &QDialog::finished);
+        if (qstrcmp(action, "escape") == 0)
+            QTest::keyClick(failure, Qt::Key_Escape);
+        else
+            view->findChild<QPushButton *>(action)->click();
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.first().first().toInt(),
+                 qstrcmp(action, "openingStartFresh") == 0       ? startFreshResult
+                         : qstrcmp(action, "openingNative") == 0 ? int(QDialog::Accepted)
+                                                                 : int(QDialog::Rejected));
+    }
+}
+
 void ReaderUiTests::openingMessages_data()
 {
     QTest::addColumn<bool>("reopening");

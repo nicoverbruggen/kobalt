@@ -1,5 +1,6 @@
 #include "open_descriptor.h"
 #include "storage/reader_storage.h"
+#include "storage/profile_connection.h"
 #include "storage/profile_database.h"
 #include "storage/record_writer.h"
 #include "storage/reading_history.h"
@@ -313,7 +314,8 @@ void profileReadError(const QString &logs)
     setDiagnosticFileWrites(writes);
     storage::closeProfile();
     require(broken > 0, "Break the profile's descriptor");
-    require(!prepared && result.storageFailed && !result.database
+    require(!prepared && result.problem == storage::ProfileRecovery::Problem::Damaged
+                    && !result.database && !QFileInfo::exists(root.path() + "/backups")
                     && bytes(paths.database()) == original,
             "A read error was taken for a damaged database");
     result = {};
@@ -321,6 +323,191 @@ void profileReadError(const QString &logs)
                     && storage::readBookState(paths, "kept").object.value("book") == "kept",
             "The profile did not open after the read error");
     storage::closeProfile();
+}
+
+// Runs statements on a connection of its own, one at a time.
+void rawStatements(const QString &path, const QStringList &statements)
+{
+    const auto connection = QStringLiteral("raw-statements");
+    {
+        auto db = QSqlDatabase::addDatabase("QSQLITE", connection);
+        db.setDatabaseName(path);
+        require(db.open(), "Open the database to change");
+        for (const auto &statement : statements) {
+            QSqlQuery query(db);
+            require(query.exec(statement), "Change the database");
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+}
+
+// Overwrites the first page of a table or an index.
+void breakPage(const QString &path, const QString &name)
+{
+    int page = 0, size = 0;
+    const auto connection = QStringLiteral("break-page");
+    {
+        auto db = QSqlDatabase::addDatabase("QSQLITE", connection);
+        db.setDatabaseName(path);
+        require(db.open(), "Open the database to damage");
+        QSqlQuery query(db);
+        require(query.exec("SELECT rootpage FROM sqlite_master WHERE name='" + name + "'")
+                        && query.next(),
+                "Find the page to damage");
+        page = query.value(0).toInt();
+        require(query.exec("PRAGMA page_size") && query.next(), "Read the page size");
+        size = query.value(0).toInt();
+    }
+    QSqlDatabase::removeDatabase(connection);
+    QFile file(path);
+    require(file.open(QIODevice::ReadWrite) && file.seek(qint64(page - 1) * size)
+                    && file.write(QByteArray(size, 'x')) == size,
+            "Damage the page");
+}
+
+// A damaged database is repaired only if nothing gets lost. Otherwise it stays in place until the
+// reader chooses to start fresh.
+void damagedDatabase()
+{
+    using Problem = storage::ProfileRecovery::Problem;
+    QTemporaryDir master;
+    const storage::Paths filled{ master.path() };
+    for (int i = 0; i < 300; ++i) {
+        const auto book = QStringLiteral("book-%1").arg(i);
+        require(storage::writeBookState(filled, book, { { "book", book }, { "page", i } }),
+                "Write a book record");
+    }
+    storage::closeProfile();
+    const auto fill = [&filled](const storage::Paths &paths) {
+        require(QFile::copy(filled.database(), paths.database()), "Copy the filled database");
+    };
+    const auto complete = [](const storage::Paths &paths) {
+        for (int i = 0; i < 300; ++i) {
+            const auto read = storage::readBookState(paths, QStringLiteral("book-%1").arg(i));
+            if (read.status != storage::ReadStatus::Ok || read.object.value("page").toInt() != i)
+                return false;
+        }
+        return true;
+    };
+    const auto backup = [](const storage::Paths &paths) {
+        return paths.directory + "/backups/kobalt.sqlite.corrupted.bak";
+    };
+    const auto pending = [](const storage::Paths &paths) {
+        return QFileInfo::exists(paths.database() + ".repaired");
+    };
+    {
+        // A damaged index holds nothing of its own.
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        fill(paths);
+        breakPage(paths.database(), "sqlite_autoindex_book_state_1");
+        const auto damaged = bytes(paths.database());
+        storage::ProfileRecovery result;
+        require(storage::prepareProfile(paths, &result) && result.repaired && !result.recovered()
+                        && !result.needsNotice(),
+                "A damaged index was not repaired");
+        require(complete(paths) && bytes(backup(paths)) == damaged && !pending(paths),
+                "The repair lost a record or the original");
+        storage::closeProfile();
+        result = {};
+        require(storage::prepareProfile(paths, &result) && !result.repaired,
+                "The repaired database is damaged");
+        storage::closeProfile();
+    }
+    {
+        // Lost rows cannot come back, so the repair stops and changes nothing.
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        fill(paths);
+        breakPage(paths.database(), "book_state");
+        const auto damaged = bytes(paths.database());
+        storage::ProfileRecovery result;
+        require(!storage::prepareProfile(paths, &result) && result.problem == Problem::Damaged
+                        && !result.repaired && !result.recovered(),
+                "A database with lost records was accepted");
+        require(bytes(paths.database()) == damaged && !pending(paths)
+                        && !QFileInfo::exists(root.path() + "/backups"),
+                "A failed repair changed the profile");
+        result = {};
+        require(storage::prepareProfile(paths, &result, storage::DamagedDatabase::StartFresh)
+                        && result.database && bytes(backup(paths)) == damaged
+                        && storage::writeBookState(paths, "fresh", { { "book", "fresh" } }),
+                "Starting fresh lost the damaged file or did not start");
+        storage::closeProfile();
+    }
+    {
+        // The table reads without an error, but an index knows a row that the table lost.
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        fill(paths);
+        rawStatements(
+                paths.database(),
+                { "CREATE INDEX state_format ON book_state(format)",
+                  "CREATE TABLE kept AS SELECT * FROM sqlite_master WHERE name='state_format'",
+                  "PRAGMA writable_schema=ON",
+                  "DELETE FROM sqlite_master WHERE name='state_format'" });
+        rawStatements(paths.database(),
+                      { "DELETE FROM book_state WHERE identity='book-7'",
+                        "PRAGMA writable_schema=ON",
+                        "INSERT INTO sqlite_master SELECT * FROM kept" });
+        breakPage(paths.database(), "sqlite_autoindex_library_books_1");
+        storage::ProfileRecovery result;
+        require(!storage::prepareProfile(paths, &result) && result.problem == Problem::Damaged
+                        && !result.repaired,
+                "A table that lost a row passed as complete");
+        storage::closeProfile();
+    }
+    for (const bool moved : { false, true }) {
+        // Power was lost after the copy was complete, before or after the damaged file moved.
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        fill(paths);
+        require(QFile::copy(paths.database(), paths.database() + ".repaired"), "Plant a copy");
+        if (moved) {
+            require(QFile::remove(paths.database()), "Remove the damaged file");
+            require(!storage::writeBookState(paths, "early", { { "book", "early" } })
+                            && !QFileInfo::exists(paths.database()),
+                    "An empty database replaced a repaired one");
+        } else
+            write(paths.database(), QByteArray(8192, 'x'));
+        storage::ProfileRecovery result;
+        require(storage::prepareProfile(paths, &result) && !result.recovered() && complete(paths)
+                        && !pending(paths) && QFileInfo::exists(backup(paths)) != moved,
+                "An interrupted repair did not finish");
+        storage::closeProfile();
+    }
+    {
+        // Damage that shows while a book is open is checked at the next opening.
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        fill(paths);
+        require(storage::prepareProfile(paths) && !storage::profileNeedsCheck(), "Open a profile");
+        require(!storage::profileTransaction(root.path(),
+                                             [](QSqlDatabase &) -> bool {
+                                                 throw storage::profile::Failure{ QStringLiteral(
+                                                         "invalid-database") };
+                                             })
+                        && storage::profileNeedsCheck(),
+                "Damage during reading was forgotten");
+        require(storage::prepareProfile(paths) && !storage::profileNeedsCheck() && complete(paths),
+                "A healthy file stayed suspect");
+        storage::closeProfile();
+    }
+    {
+        // Without a writable storage, starting fresh cannot help.
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        fill(paths);
+        breakPage(paths.database(), "book_state");
+        const auto folder = QFile::permissions(root.path());
+        QFile::setPermissions(root.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+        storage::ProfileRecovery result;
+        const bool prepared = storage::prepareProfile(paths, &result);
+        QFile::setPermissions(root.path(), folder);
+        require(!prepared && result.problem == Problem::Storage,
+                "Storage that cannot be written was taken for damaged data");
+        storage::closeProfile();
+    }
 }
 
 // A file at a new path starts with the record of the copy that was read last.
@@ -428,6 +615,7 @@ int main(int argc, char **argv)
     profileIntegrityChecks(root.path());
     profileReadError(root.path());
     movedBook();
+    damagedDatabase();
     {
         QTemporaryDir batchRoot;
         const storage::Paths batch{ batchRoot.path() };
@@ -821,7 +1009,7 @@ int main(int argc, char **argv)
     storage::ProfileRecovery partial;
     require(storage::prepareProfile(oldPaths, &partial),
             "One damaged old file blocked the profile");
-    require(!partial.storageFailed && !partial.recovered() && partial.skipped.size() == 1
+    require(!partial.failed() && !partial.recovered() && partial.skipped.size() == 1
                     && partial.skipped.first().endsWith("interrupted") && QDir(damaged).exists()
                     && storage::readBookState(oldPaths, "native-beta3").object.value("position")
                             == mark.position,
@@ -890,7 +1078,7 @@ int main(int argc, char **argv)
         const auto databaseBytes = bytes(recover.database());
         storage::ProfileRecovery result;
         require(storage::prepareProfile(recover, &result) && result.settings && result.syncAccount
-                        && result.database && !result.storageFailed && result.backups.size() == 3,
+                        && result.database && !result.failed() && result.backups.size() == 3,
                 "Unusable saved data was not moved aside");
         require(bytes(backups + "reader-settings.json.corrupted.bak") == settingsBytes
                         && bytes(backups + "kosync.json.bak") == accountBytes
@@ -922,7 +1110,15 @@ int main(int argc, char **argv)
         write(recover.database(), QByteArray(4096, 'x'));
         write(recover.database() + "-wal", "log");
         result = {};
-        require(storage::prepareProfile(recover, &result) && result.settings && result.database
+        require(!storage::prepareProfile(recover, &result) && result.settings
+                        && result.problem == storage::ProfileRecovery::Problem::Damaged
+                        && !QFile::exists(backups + "kobalt.sqlite.corrupted.bak"),
+                "A damaged database was replaced without asking");
+        write(recover.preferences(), "[]");
+        QFile::remove(backups + "reader-settings.json.corrupted.2.bak");
+        result = {};
+        require(storage::prepareProfile(recover, &result, storage::DamagedDatabase::StartFresh)
+                        && result.settings && result.database
                         && bytes(backups + "reader-settings.json.corrupted.bak") == settingsBytes
                         && bytes(backups + "reader-settings.json.corrupted.2.bak") == "[]",
                 "A second backup replaced the first");
@@ -944,8 +1140,9 @@ int main(int argc, char **argv)
         write(blocked.path() + "/backups", "not a folder");
         write(stuck.preferences(), "{");
         result = {};
-        require(!storage::prepareProfile(stuck, &result) && result.storageFailed && !result.settings
-                        && bytes(stuck.preferences()) == "{",
+        require(!storage::prepareProfile(stuck, &result)
+                        && result.problem == storage::ProfileRecovery::Problem::Storage
+                        && !result.settings && bytes(stuck.preferences()) == "{",
                 "A failed backup was not reported, or moved the original");
         // A folder that cannot be synced still holds the backup, so its name is reported.
         QTemporaryDir unsynced;
@@ -971,7 +1168,8 @@ int main(int argc, char **argv)
         require(QFile::setPermissions(locked.preferences(), QFileDevice::WriteOwner),
                 "Make settings unreadable");
         result = {};
-        require(!storage::prepareProfile(locked, &result) && result.storageFailed
+        require(!storage::prepareProfile(locked, &result)
+                        && result.problem == storage::ProfileRecovery::Problem::Storage
                         && !QFileInfo::exists(unreadable.path() + "/backups"),
                 "Unreadable settings were not reported, or were moved");
         QFile::setPermissions(locked.preferences(),

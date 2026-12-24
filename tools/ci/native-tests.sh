@@ -69,7 +69,7 @@ fi
     -e KOBALT_CONTAINER_BUILD_ORIGIN="${KOBALT_CONTAINER_BUILD_ORIGIN:-}" \
     -e GITHUB_REF="${GITHUB_REF:-}" \
     -e KOBALT_BENCHMARK_LINKERS="${KOBALT_BENCHMARK_LINKERS:-0}" \
-    -e "CCACHE_DIR=$work/build/ccache" -e CCACHE_MAXSIZE=500M -e CCACHE_COMPILERCHECK=content \
+    -e "CCACHE_DIR=$work/build/ccache" -e CCACHE_MAXSIZE=1500M -e CCACHE_COMPILERCHECK=content \
     --volume "$root:$work" "${mounts[@]}" \
     --workdir "$work" "$image" bash -euc '
         jobs=$1; sdk_id=$2; mode=$3; compiler_cache=$4; linker=$5; autogen=$6; shard=$7; shards=$8

@@ -315,6 +315,7 @@ GITHUB_REF=refs/heads/develop JOBS=2 \
 [[ ! -e "$scratch/native/ctest-args" ]]
 [[ $(cat "$scratch/native/configure-preset") == linux ]]
 [[ $(cat "$scratch/native/build-preset") == linux-tests ]]
+grep -Fxq 'CCACHE_MAXSIZE=1500M' "$scratch/native/container-args"
 KOBALT_NATIVE_SANITIZE=1 JOBS=2 \
     CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \
     PATH="$scratch/native-bin:$PATH" bash "$scratch/native/tools/ci/native-tests.sh"

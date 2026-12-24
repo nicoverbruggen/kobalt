@@ -711,6 +711,14 @@ void DesktopTests::libraryOnboarding()
             dynamic_cast<ui::PagedText *>(view->findChild<QWidget *>("wordPageDefinition"));
     QVERIFY(definition && definition->isVisible());
     QCOMPARE(definition->textFont().family(), QString("Amaron"));
+    // My Words and the open word fill the Library after a rotation or a resize.
+    const auto windowSize = start.size();
+    start.resize(windowSize.width() - 100, windowSize.height() - 150);
+    QCoreApplication::processEvents();
+    QCOMPARE(view->findChild<QWidget *>("myWords")->geometry(), view->rect());
+    QCOMPARE(view->findChild<QWidget *>("wordPage")->geometry(), view->rect());
+    start.resize(windowSize);
+    QCoreApplication::processEvents();
     auto *remove = view->findChild<QPushButton *>("wordPageRemove");
     auto *back = view->findChild<QPushButton *>("wordPageBack");
     QVERIFY(remove && remove->isVisible() && back && back->hasFocus());

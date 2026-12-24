@@ -561,6 +561,10 @@ void LibraryView::arrange(bool showPager)
         folderPage->setGeometry(rect());
     if (about)
         about->setGeometry(rect());
+    if (wordList) {
+        wordList->setGeometry(rect());
+        wordPage->setGeometry(rect());
+    }
     if (overlay)
         overlay->setGeometry(rect());
 }

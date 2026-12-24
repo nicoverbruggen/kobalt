@@ -297,22 +297,34 @@ GITHUB_REF=refs/heads/develop JOBS=2 KOBALT_TEST_SHARD=2 KOBALT_TEST_SHARDS=3 \
     CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \
     PATH="$scratch/native-bin:$PATH" bash "$scratch/native/tools/ci/native-tests.sh" test
 [[ $(cat "$scratch/native/ctest-args") == '--preset linux --parallel 2 -I 2,,3' ]]
-mkdir -p "$scratch/native/build/desktop-linux"
-printf '0,0,1,2,7\n' > "$scratch/native/build/desktop-linux/shard-2"
+# CTest must start expensive tests first even when their indices come last.
+(
+    cd "$scratch/native"
+    mkdir -p build/desktop-linux
+    for i in {1..9}; do
+        echo "add_test(case$i cmake -E true)" >> build/desktop-linux/CTestTestfile.cmake
+        echo "case$i 1 $i" >> "build/costs-$((1 + i % 3)).txt"
+    done
+    ctest --test-dir build/desktop-linux --show-only=json-v1 > build/native-inventory.json
+    GITHUB_OUTPUT="$PWD/matrix" KOBALT_TEST_SHARDS=3 node "$root/tools/ci/native-shards.cjs"
+    grep -Fxq 'shards=[1,2,3]' matrix
+)
 run_planned_shard() {
-    KOBALT_USE_SHARD_PLAN=1 KOBALT_TEST_SHARD=2 KOBALT_TEST_SHARDS=2 JOBS=2 \
+    KOBALT_USE_SHARD_PLAN=1 KOBALT_TEST_SHARD=3 KOBALT_TEST_SHARDS=3 JOBS=2 \
         CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \
         PATH="$scratch/native-bin:$PATH" bash "$scratch/native/tools/ci/native-tests.sh" test
 }
 run_planned_shard
-[[ $(cat "$scratch/native/ctest-args") == '--preset linux --parallel 2 -I 0,0,1,2,7' ]]
-: > "$scratch/native/build/desktop-linux/shard-2"
+[[ $(cat "$scratch/native/ctest-args") == '--preset linux --parallel 2 -I 0,0,1,1,6,7' ]]
+ctest --test-dir "$scratch/native/build/desktop-linux" --parallel 2 -I 0,0,1,1,6,7 > "$scratch/shard.log"
+[[ $(awk '/Start +[0-9]+:/ {print $NF}' "$scratch/shard.log") == $'case7\ncase6\ncase1' ]]
+: > "$scratch/native/build/desktop-linux/shard-3"
 if run_planned_shard; then echo 'Accepted an empty shard plan' >&2; exit 1; fi
 rm "$scratch/native/ctest-args"
 GITHUB_REF=refs/heads/develop JOBS=2 \
     CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \
     PATH="$scratch/native-bin:$PATH" bash "$scratch/native/tools/ci/native-tests.sh" build
-[[ ! -e "$scratch/native/ctest-args" ]]
+[[ $(cat "$scratch/native/ctest-args") == '--preset linux --show-only=json-v1' ]]
 [[ $(cat "$scratch/native/configure-preset") == linux ]]
 [[ $(cat "$scratch/native/build-preset") == linux-tests ]]
 grep -Fxq 'CCACHE_MAXSIZE=1500M' "$scratch/native/container-args"

@@ -109,7 +109,7 @@ fi
                 cmake --build --preset linux-tests --parallel "$jobs"
             fi
         fi
-        if [[ "$mode" == build && "$shards" == 2 ]]; then
+        if [[ "$mode" == build && "$configure" == linux ]]; then
             ctest --preset linux --show-only=json-v1 > build/native-inventory.json
         fi
         if [[ "$mode" != build ]]; then
@@ -120,9 +120,13 @@ fi
                 ctest --preset "$configure"
             else
                 indices="$shard,,$shards"
-                if [[ "$mode" == test && "$shards" == 2 && "$use_plan" == 1 ]]; then
-                    indices=$(<"build/desktop-linux/shard-$shard")
+                if [[ "$mode" == test && "$use_plan" == 1 ]]; then
+                    plan="build/desktop-linux/shard-$shard"
+                    indices=$(<"$plan")
                     [[ "$indices" =~ ^0,0,1,[1-9][0-9]*(,[1-9][0-9]*)*$ ]] || exit 2
+                    timings=build/desktop-linux/Testing/Temporary
+                    mkdir -p "$timings"
+                    cp "$plan.costs" "$timings/CTestCostData.txt"
                 fi
                 ctest --preset "$configure" --parallel "$jobs" -I "$indices"
             fi

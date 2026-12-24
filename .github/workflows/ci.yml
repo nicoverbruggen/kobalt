@@ -23,8 +23,8 @@ on:
       native_shards:
         description: Native test runners (one shared compilation)
         type: choice
-        options: ['2', '1']
-        default: '2'
+        options: ['3', '2', '1']
+        default: '3'
 
 permissions:
   contents: read
@@ -84,6 +84,10 @@ jobs:
     needs: validation
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      KOBALT_TEST_SHARDS: ${{ inputs.native_shards || '3' }}
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -102,26 +106,28 @@ jobs:
           restore-keys: objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/sdk-image.sh') }}-
       - name: Build native tests
         env:
-          KOBALT_TEST_SHARDS: ${{ inputs.native_shards || '2' }}
           KOBALT_COMPILER_CACHE: '1'
           KOBALT_BENCHMARK_LINKERS: ${{ inputs.benchmark_linkers && '1' || '0' }}
           KOBALT_NATIVE_LINKER: ${{ inputs.native_linker || 'lld' }}
           KOBALT_NATIVE_AUTOGEN_DEPENDS: ${{ inputs.native_autogen_depends || 'ON' }}
         run: bash tools/ci/native-tests.sh build
       - uses: actions/cache/restore@v5
-        if: inputs.native_shards != '1'
         with:
           path: build/costs-1.txt
           key: costs-v1-1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: costs-v1-1-
       - uses: actions/cache/restore@v5
-        if: inputs.native_shards != '1'
         with:
           path: build/costs-2.txt
           key: costs-v1-2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: costs-v1-2-
+      - uses: actions/cache/restore@v5
+        with:
+          path: build/costs-3.txt
+          key: costs-v1-3-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: costs-v1-3-
       - name: Balance test shards from previous CTest timings
-        if: inputs.native_shards != '1'
+        id: plan
         run: node tools/ci/native-shards.cjs
       - name: Pack test executables and CTest configuration
         shell: bash
@@ -146,7 +152,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.native_shards == '1' && '[1]' || '[1,2]') }}
+        shard: ${{ fromJSON(needs.native-build.outputs.shards) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -161,13 +167,13 @@ jobs:
         env:
           KOBALT_USE_SHARD_PLAN: '1'
           KOBALT_TEST_SHARD: ${{ matrix.shard }}
-          KOBALT_TEST_SHARDS: ${{ inputs.native_shards || '2' }}
+          KOBALT_TEST_SHARDS: ${{ strategy.job-total }}
         run: bash tools/ci/native-tests.sh test
       - name: Collect successful shard timings
-        if: inputs.native_shards != '1'
+        if: strategy.job-total == 3
         run: cp build/desktop-linux/Testing/Temporary/CTestCostData.txt build/costs-${{ matrix.shard }}.txt
       - uses: actions/cache/save@v5
-        if: inputs.native_shards != '1'
+        if: strategy.job-total == 3
         with:
           path: build/costs-${{ matrix.shard }}.txt
           key: costs-v1-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}

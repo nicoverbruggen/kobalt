@@ -192,6 +192,8 @@ struct ReaderBookState
     bool annotationShowActionsPending = false;
     bool annotationPageActionFailed = false;
     QString annotationFrame;
+    // The layout and position of the page that the current draft belongs to.
+    QString annotationPlace;
     AnnotationMenu annotationMenu = AnnotationMenu::Selection;
     QRect annotationActionAnchor;
     QVector<QRect> savedHighlightRects;

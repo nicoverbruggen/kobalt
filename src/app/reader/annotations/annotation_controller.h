@@ -153,6 +153,9 @@ public:
     void beginDrag(QPoint point, AnnotationDrag::Boundary boundary, bool saveOnRelease);
     void moveDrag(QPoint point);
     void finishDrag(bool cancelled);
+    // The shown page got another number. Its text did not move, so ask again
+    // for the word of a new press whose answer no longer counts.
+    void repeatHit();
     void moveEndToAdjacentPage(int direction);
     void frameReady();
     // Update the book and its open preview before resolving selection geometry.

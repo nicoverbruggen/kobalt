@@ -452,6 +452,17 @@ void AnnotationController::finishDrag(bool cancelled)
     requestDrag();
 }
 
+void AnnotationController::repeatHit()
+{
+    // Handles and turns to an adjacent page ask for their own words.
+    if (!drag.active() || !drag.requestPending || drag.handle || drag.pageAction || drag.turn)
+        return;
+    drag.requestPending = false;
+    if (draft.range().start.isEmpty())
+        drag.boundary = AnnotationDrag::Boundary::None;
+    requestDrag();
+}
+
 void AnnotationController::moveEndToAdjacentPage(int direction)
 {
     draft.invalidate();

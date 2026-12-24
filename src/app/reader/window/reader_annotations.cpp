@@ -975,6 +975,10 @@ void Reader::syncAnnotations()
     if (annotation->draft.setViewport(frame)) {
         annotationActionAnchor = {};
         annotationOverlays.popover.hideIfBuilt();
+        const auto place = QString::number(session->layoutRevision()) + ':'
+                + session->state().value("position").toString();
+        if (std::exchange(annotationPlace, place) == place)
+            annotation->repeatHit();
     }
     annotation->frameReady();
     const auto &annotationRequest = annotation->syncMarkup();

@@ -90,6 +90,7 @@ private slots:
     void pageFrameDuringHold();
     void pageImageDuringHold_data();
     void pageImageDuringHold();
+    void pageNumberDuringHold();
     void pageGestureBurstIgnoresRapidTurns();
     void exitThroughReaderAndReopen();
     void closeGuardUsesTapTime();

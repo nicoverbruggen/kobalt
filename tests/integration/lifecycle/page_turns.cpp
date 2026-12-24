@@ -3,6 +3,7 @@
 #include "app/reader/navigation/menu_progress_strip.h"
 #include "app/reader/navigation/zen_stats_panel.h"
 #include "platform/api/reader_refresh.h"
+#include "reader_access.h"
 #include "suite.h"
 #include "fixture.h"
 
@@ -936,6 +937,47 @@ void ReaderLifecycleTests::pageImageDuringHold()
         QCOMPARE(page->annotationHandleRect(false), lastHandle);
     }
     QCOMPARE(host.session()->state().value("position"), position);
+}
+
+// Checks that a held word still opens the dictionary when idle layout renumbers the page.
+void ReaderLifecycleTests::pageNumberDuringHold()
+{
+    const auto paths = testPaths();
+    QVERIFY(storage::writeJson(paths.preferences(), { { "highlight_help_seen", true } }));
+    QVERIFY(test::writeBook(profile, "hold.epub", test::lookupBook()));
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(profile + "/hold.epub", nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    auto *dictionary = host.window()->findChild<QWidget *>("dictionary");
+    QVERIFY(page && dictionary);
+    QPoint point;
+    for (int y = 10; point.isNull() && y < page->height() / 2; y += 20) {
+        bool answered = false;
+        host.session()->annotationTokenAt({ 150, y }, [&](AnnotationToken token) {
+            if (!token.rectangles.isEmpty())
+                point = token.rectangles.first().center();
+            answered = true;
+        });
+        QTRY_VERIFY(answered);
+    }
+    QVERIFY(!point.isNull());
+    const auto gate = std::make_shared<QSemaphore>();
+    qt::invoke(engineWorker(), [gate] { gate->acquire(); }, Qt::QueuedConnection);
+    const auto release = qScopeGuard([gate] { gate->release(); });
+    QVERIFY(page->annotationDragStarted(point, -1));
+    page->annotationDragFinished(false);
+    reader::ReaderTestAccess(host.window()).renumberPage();
+    QVERIFY(!dictionary->isVisible());
+    gate->release();
+    QTRY_VERIFY(dictionary->isVisible());
 }
 
 void ReaderLifecycleTests::pageGestureBurstIgnoresRapidTurns()

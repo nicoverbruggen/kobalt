@@ -1,6 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
-#include "app/reader/window/reader_p.h"
+#include "reader_access.h"
 #include "reading/crosspoint.h"
 #include "reading/highlight_session.h"
 #include "reading/bookmark_session.h"
@@ -12,29 +12,6 @@
 #include <QTcpSocket>
 
 using namespace lifecycle;
-
-namespace kobalt::reader {
-struct ReaderTestAccess
-{
-    explicit ReaderTestAccess(ReaderWindow *window) : reader(*static_cast<Reader *>(window)) { }
-
-    Reader &reader;
-
-    void hideMenu() { reader.topControls->hide(); }
-
-    void hideSync(bool hidden)
-    {
-        reader.preferences[features::keys[features::Kosync]] = hidden;
-        sync().applyFeaturePreference();
-    }
-
-    HighlightSession *marks() const { return reader.highlights.get(); }
-
-    BookmarkSession *pins() const { return reader.bookmarks.get(); }
-
-    KosyncController &sync() const { return *reader.progressSync; }
-};
-} // namespace kobalt::reader
 
 namespace {
 using HandleRequest =

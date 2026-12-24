@@ -926,6 +926,63 @@ int main(int argc, char **argv)
         require(removed.size() == 1 && removed.first().endsWith("two.EPUB"),
                 "A deleted book was not reported");
     }
+    // Cancel during the first fallback read after metadata inspection fails.
+    {
+        struct InterruptedSource final : Source
+        {
+            const std::atomic<bool> *stop = nullptr;
+            QSemaphore reading;
+            int opens = 0, chunks = 0;
+
+            bool list(const Folder &folder, QVector<Entry> &files,
+                      const std::atomic<bool> &cancelled) override
+            {
+                stop = &cancelled;
+                files.append({ "/books/broken.epub", folder.key, "broken.epub", 131072, 1 });
+                return true;
+            }
+
+            std::unique_ptr<QIODevice> open(const Entry &) override
+            {
+                if (++opens == 1) {
+                    auto empty = std::make_unique<QBuffer>();
+                    empty->open(QIODevice::ReadOnly);
+                    return empty;
+                }
+
+                struct Buffer final : QBuffer
+                {
+                    explicit Buffer(InterruptedSource &source) : source(source) { }
+
+                    InterruptedSource &source;
+
+                    qint64 readData(char *data, qint64 length) override
+                    {
+                        if (++source.chunks == 1) {
+                            source.reading.release();
+                            while (!source.stop->load())
+                                QThread::yieldCurrentThread();
+                        }
+                        return QBuffer::readData(data, length);
+                    }
+                };
+
+                auto input = std::make_unique<Buffer>(*this);
+                input->setData(QByteArray(131072, 'x'));
+                input->open(QIODevice::ReadOnly);
+                return input;
+            }
+        };
+
+        auto source = std::make_shared<InterruptedSource>();
+        Scanner scanner(source, root.filePath("covers"));
+        bool published = false;
+        scanner.read = [&](const Book &) { published = true; };
+        scanner.start({}, { { "/books", "Books" } });
+        require(source->reading.tryAcquire(1, 5000), "Fallback read did not start");
+        scanner.finish();
+        require(source->chunks == 1 && !published, "Cancelled scan read on or hid the book");
+    }
     // An in-flight scan must not put back a folder the user removed.
     {
         const auto profile = root.filePath("removed-during-scan");

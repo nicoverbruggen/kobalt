@@ -33,8 +33,10 @@ private:
 
 // A device error looks the same as a broken book. Only a file that can be read to
 // its end is remembered as unreadable, so the next scan tries the others again.
-bool readsToEnd(Source &source, const Entry &entry)
+bool readsToEnd(Source &source, const Entry &entry, const std::atomic<bool> &cancelled)
 {
+    if (cancelled.load())
+        return false;
     const auto device = source.open(entry);
     if (!device)
         return false;
@@ -42,7 +44,7 @@ bool readsToEnd(Source &source, const Entry &entry)
     qint64 total = 0;
     for (qint64 count = 1; count > 0; total += count) {
         count = device->read(block.data(), block.size());
-        if (count < 0)
+        if (count < 0 || cancelled.load())
             return false;
     }
     return total >= entry.size;
@@ -248,7 +250,7 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
             book.hidden = metadata.result != BookMetadata::Result::Ok;
             if (book.hidden
                 && (entry.folder.isEmpty() || !reader.available(entry.folder)
-                    || !readsToEnd(reader, entry)))
+                    || !readsToEnd(reader, entry, *stop)))
                 return;
             book.title = metadata.title;
             book.author = metadata.author;

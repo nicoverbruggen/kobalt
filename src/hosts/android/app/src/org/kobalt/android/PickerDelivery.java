@@ -37,8 +37,9 @@ final class PickerDelivery {
 
     // A direct import remains cancellable until Qt accepts the result, even
     // if the provider already finished and the callback is waiting for Qt.
-    synchronized boolean takeBook(long request) {
+    synchronized boolean finishBook(long request, boolean accepted) {
         if (!current(request)) return false;
+        if (!accepted) return cancelImport();
         if (accept != null) accept.run();
         accept = discard = null;
         importing = false;

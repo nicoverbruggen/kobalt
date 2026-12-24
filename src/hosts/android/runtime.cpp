@@ -15,7 +15,7 @@
 
 namespace {
 QPointer<QObject> owner;
-std::function<void(QString, qint64)> bookOpened;
+kobalt::android::BookOpened bookOpened;
 std::function<void(int, int)> volumeButton;
 std::function<void(QString, QString)> chosenFolder;
 std::function<void(QSize, QMargins, int)> resizedSurface;
@@ -23,8 +23,7 @@ std::atomic<bool> pageButtonsAvailable{ false };
 } // namespace
 
 namespace kobalt::android {
-void setCallbacks(QObject *receiver, std::function<void(QString, qint64)> openBook,
-                  std::function<void(int, int)> turnPage,
+void setCallbacks(QObject *receiver, BookOpened openBook, std::function<void(int, int)> turnPage,
                   std::function<void(QString, QString)> folderChosen,
                   std::function<void(QSize, QMargins, int)> surfaceResized)
 {
@@ -247,8 +246,17 @@ extern "C" JNIEXPORT void JNICALL Java_org_kobalt_android_KobaltActivity_openBoo
         return;
     const auto path = QJniObject(value).toString();
     QMetaObject::invokeMethod(qApp, [path, request, generation, activity = QJniObject(activity)] {
-        if (owner && bookOpened && activity.callMethod<jboolean>("takeBookRequest", generation))
-            bookOpened(path, request);
+        if (!owner || !bookOpened
+            || !activity.callMethod<jboolean>("currentBookRequest", generation))
+            return;
+        auto finish = [activity, generation](bool accept) {
+            return bool(activity.callMethod<jboolean>("finishBookRequest", generation,
+                                                      jboolean(accept)));
+        };
+        if (!request && !path.isEmpty())
+            bookOpened(path, request, finish);
+        else if (finish(true))
+            bookOpened(path, request, {});
     });
 }
 

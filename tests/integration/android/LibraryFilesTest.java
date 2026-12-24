@@ -93,13 +93,20 @@ public final class LibraryFilesTest {
         picker.markReady();
         check(imported.isFile() && syncName[0].equals("book.epub"), "Back changed the existing book");
         check(picker.stageImport(picker.beginImport(), null, created::discard), "Stage new import");
+        long deferred = picker.beginImport();
+        boolean[] discarded = { false };
+        check(picker.stageImport(deferred, null, () -> discarded[0] = true), "Stage replacement");
+        picker.book(deferred, () -> check(picker.current(deferred), "Replacement lost before close"));
+        check(!discarded[0] && picker.finishBook(deferred, false) && discarded[0],
+                "Keep Reading left a delivered copy behind");
         long latestImport = picker.beginImport();
+        check(!picker.finishBook(deferred, false), "Old cancellation consumed newer import");
         check(!epub3.exists(), "Superseded private copy leaked");
-        check(!picker.takeBook(direct) && picker.cancelImport(), "Stale delivery consumed a newer request");
-        check(!picker.takeBook(latestImport), "Cancelled import reached Qt");
+        check(!picker.finishBook(direct, true) && picker.cancelImport(), "Stale delivery consumed a newer request");
+        check(!picker.finishBook(latestImport, true), "Cancelled import reached Qt");
         long accepted = picker.beginImport();
         check(picker.stageImport(accepted, () -> syncName[0] = "book.epub3", reused::discard), "Stage delivery");
-        check(picker.takeBook(accepted) && !picker.cancelImport(), "Back swallowed after delivery");
+        check(picker.finishBook(accepted, true) && !picker.cancelImport(), "Back swallowed after delivery");
         check(syncName[0].equals("book.epub3"), "Accepted filename was lost");
         long denied = picker.beginBook();
         check(!picker.cancelImport(), "Direct import cancellation consumed a folder request");

@@ -57,7 +57,7 @@ public:
                   [this] {
                       auto services = android::readerHostServices();
                       services.lifecycle.exitCancelled = [this] {
-                          replacementPath.clear();
+                          discardReplacement();
                           syncPageButtons();
                       };
                       services.integrations.annotationExporter = [this](QWidget *reader) {
@@ -219,14 +219,14 @@ public:
         qApp->installEventFilter(this);
         android::setCallbacks(
                 this,
-                [this](const QString &path, qint64 request) {
+                [this](const QString &path, qint64 request, android::FinishImport finish) {
                     if (!request) {
                         if (path.isEmpty()) {
                             cancelSupersededCopy();
                             return;
                         }
                         libraryOpen.cancel();
-                        openBook(path);
+                        openBook(path, {}, shell::StartScreen::Origin::Direct, std::move(finish));
                         return;
                     }
                     const auto selection = libraryOpen.complete(request);
@@ -328,6 +328,12 @@ public:
             // frame. Restore the Library only on exit, cancellation or failure.
             const auto recent = controller.takeRecentBook(store);
             if (!replacementPath.isEmpty()) {
+                auto finish = std::exchange(replacementImport, {});
+                if (finish && !finish(true)) {
+                    replacementPath.clear();
+                    returnToLibrary();
+                    return;
+                }
                 openBook(std::exchange(replacementPath, {}), {},
                          shell::StartScreen::Origin::HeldFrame);
                 return;
@@ -350,6 +356,7 @@ public:
 
     ~Window() override
     {
+        discardReplacement();
         android::setCallbacks(nullptr, {}, {});
         qApp->removeEventFilter(this);
         // The Library disconnects its store callback while the store is still alive.
@@ -367,6 +374,7 @@ private:
     QString openingPath;
     // Open With waits for an interactive save before replacing the reader.
     QString replacementPath;
+    android::FinishImport replacementImport;
     shell::WidgetCanvas *canvas;
     shell::SurfaceHandoff surfaceHandoff{ *this };
     android::CanvasRefresh *libraryRefresh = nullptr;
@@ -507,33 +515,45 @@ private:
     }
 
     void openBook(const QString &path, const android::LibraryOpen::Selection &selection = {},
-                  shell::StartScreen::Origin origin = shell::StartScreen::Origin::Direct)
+                  shell::StartScreen::Origin origin = shell::StartScreen::Origin::Direct,
+                  android::FinishImport finish = {})
     {
-        if (closing)
+        if (closing) {
+            if (finish)
+                finish(false);
             return;
+        }
         if (path.isEmpty()) {
             // The activity could not copy a library book; it said why.
             abandonCopy();
             return;
         }
         if (controller.reading() && controller.path() == path) {
+            if (finish)
+                finish(true);
             cancelReplacement();
             return;
         }
         // Open With can arrive again after the old window retires. Let closed()
         // start only the latest request once the old engine has drained.
         if (!replacementPath.isEmpty()) {
+            discardReplacement();
+            replacementImport = std::move(finish);
             replacementPath = path;
             return;
         }
         if (controller.reading() && !start->openingCanvas() && selection.key.isEmpty()) {
             android::setPageButtonsAvailable(false);
+            discardReplacement();
+            replacementImport = std::move(finish);
             replacementPath = path;
             // A text size change can be closing the reader already.
             controller.cancelReload();
             controller.window()->close();
             return;
         }
+        if (finish && !finish(true))
+            return;
         QString key = selection.key;
         const bool openingPrepared = !key.isEmpty();
         if (!openingPrepared) {
@@ -627,11 +647,18 @@ private:
         return QWidget::eventFilter(object, event);
     }
 
+    void discardReplacement()
+    {
+        replacementPath.clear();
+        if (auto finish = std::exchange(replacementImport, {}))
+            finish(false);
+    }
+
     bool cancelReplacement()
     {
         if (replacementPath.isEmpty())
             return false;
-        replacementPath.clear();
+        discardReplacement();
         if (controller.reading())
             controller.window()->cancelSwitchExit();
         return true;
@@ -656,6 +683,7 @@ private:
         if (closing)
             return;
         if (android::cancelPendingImport()) {
+            cancelReplacement();
             // An Open With request may have superseded a folder copy.
             cancelSupersededCopy();
             return;

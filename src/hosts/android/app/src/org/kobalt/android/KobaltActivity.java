@@ -84,7 +84,10 @@ public class KobaltActivity extends QtActivity {
     private native void openBook(String path, long request, long generation);
 
     // Qt checks the generation again when its queued open reaches the reader.
-    public boolean takeBookRequest(long generation) { return picker.takeBook(generation); }
+    public boolean currentBookRequest(long generation) { return picker.current(generation); }
+    public boolean finishBookRequest(long generation, boolean accept) {
+        return picker.finishBook(generation, accept);
+    }
     public boolean cancelPendingImport() { return picker.cancelImport(); }
     public void supersedeBookRequest() { picker.beginBook(); }
     private native boolean turnPage(int direction, int volumeKey);

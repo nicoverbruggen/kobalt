@@ -10,9 +10,10 @@ const root = await mkdtemp(join(build, 'bootstrap-'));
 const plugin = join(root, 'firmware/imageformats/libkobalt.so');
 const parked = join(root, 'firmware/libkobalt.so.failsafe');
 const current = join(root, 'releases/current');
-const start = (mode, tmp = root) => execFileSync(probe, ['bootstrap', mode], {
-    cwd: root, env: { ...process.env, TMPDIR: tmp }
+const start = (mode, tmp = root, env = {}) => execFileSync(probe, ['bootstrap', mode], {
+    cwd: root, env: { ...process.env, TMPDIR: tmp, ...env }
 });
+const refuses = { KOBALT_TEST_CORE_REFUSES: '1' };
 const retry = async () => {
     await assert.rejects(readFile(plugin), { code: 'ENOENT' });
     assert.deepEqual(await readFile(parked), await readFile(bootstrap));
@@ -46,9 +47,32 @@ try {
     start('failed', migrated);
     await retry();
 
+    // A reader that loads but refuses to start, such as on unsupported firmware, can be retried too.
+    start('refused', root, refuses);
+    await retry();
+
+    // The same for a reader that cannot be loaded at all.
+    const library = join(current, 'package/libraries/kobalt.so');
+    const manifest = await readFile(join(current, 'manifest.json'), 'utf8');
+    const broken = Buffer.from('not a library');
+    await writeFile(library, broken);
+    const changed = JSON.parse(manifest);
+    changed.files['libraries/kobalt.so'] = entry(broken);
+    await writeFile(join(current, 'manifest.json'), JSON.stringify(changed));
+    start('failed');
+    await writeFile(library, data);
+    await writeFile(join(current, 'manifest.json'), manifest);
+    await retry();
+
+    // An explicit uninstall removes the bootstrap of a reader that no longer starts.
+    await writeFile(join(root, '.initialized'), '');
+    start('refused', root, refuses);
+    await assert.rejects(readFile(plugin), { code: 'ENOENT' });
+    await assert.rejects(readFile(parked), { code: 'ENOENT' });
+    await copyFile(bootstrap, plugin);
+
     // An explicit uninstall still removes the bootstrap even if the copy fails.
     // An unfinished update must not keep the installers from installing Kobalt again.
-    await writeFile(join(root, '.initialized'), '');
     await mkdir(join(root, 'releases/.trial'));
     await writeFile(join(root, 'releases/.trial/attempt'), 'token');
     start('failed', migrated);

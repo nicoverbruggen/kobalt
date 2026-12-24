@@ -17,9 +17,11 @@ namespace {
 #ifdef KOBALT_BOOTSTRAP_FIXTURE
 #  define KOBALT_FIRMWARE "./firmware"
 #  define KOBALT_REBOOT "./no-reboot"
+#  define KOBALT_READY_INTERVAL 5
 #else
 #  define KOBALT_FIRMWARE "/usr/local/Kobo"
 #  define KOBALT_REBOOT "/sbin/reboot"
+#  define KOBALT_READY_INTERVAL 1000
 #endif
 constexpr char plugin[] = KOBALT_FIRMWARE "/imageformats/libkobalt.so";
 constexpr char failsafe[] = KOBALT_FIRMWARE "/libkobalt.so.failsafe";
@@ -98,7 +100,7 @@ struct Startup
             using Ready = bool (*)();
             const auto ready = reinterpret_cast<Ready>(core.resolve("kobaltCoreReady"));
             if (ready) {
-                QObject::connect(&check, &QTimer::timeout, [this, ready, watchingTrial] {
+                QObject::connect(&check, &QTimer::timeout, [this, ready, watchingTrial, uninstall] {
                     if (ready() && QFile::exists(core.fileName())) {
                         if (!watchingTrial && ::rename(failsafe, plugin) == 0)
                             syncPluginDirectories();
@@ -107,11 +109,13 @@ struct Startup
                         check.stop();
                         if (watchingTrial)
                             QProcess::startDetached(QStringLiteral(KOBALT_REBOOT), QStringList());
-                        else
+                        else if (uninstall)
                             removeFailsafe();
+                        // Otherwise the reader refused to start. Leave the
+                        // plugin parked, so Manage Mods can retry it.
                     }
                 });
-                check.start(1000);
+                check.start(KOBALT_READY_INTERVAL);
                 return;
             }
             error = core.errorString();
@@ -119,8 +123,8 @@ struct Startup
         std::fprintf(stderr, "Kobalt core startup failed: %s\n", qPrintable(error));
         if (watchingTrial)
             QProcess::startDetached(QStringLiteral(KOBALT_REBOOT), QStringList());
-        // A failed private copy also precedes any reader code. Keep Retry available.
-        else if (uninstall || copy)
+        // Keep Retry available for a package that cannot be copied or loaded.
+        else if (uninstall)
             removeFailsafe();
     }
 

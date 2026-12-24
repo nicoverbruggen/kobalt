@@ -1424,10 +1424,25 @@ int main(int argc, char **argv)
         }
         Store reopened(folder, std::make_shared<LocalSource>());
         require(reopened.index().books.size() == 1, "The store did not save its books");
-        QFile::remove(bookPath);
+        // A book on a USB stick that is not connected waits for its return.
+        const auto single = QFileInfo(bookPath).absoluteFilePath();
+        const auto original = reopened.index().books.value(single);
+        const auto stick = folder + "/disconnected.epub";
+        int updates = 0;
+        reopened.changed = [&](Store::Change change) { updates += change == Store::Change::Books; };
+        require(QFile::rename(bookPath, stick), "Disconnect the book");
         reopened.scan();
-        require(reopened.index().books.isEmpty(),
-                "A single book whose file is gone stayed in the library");
+        const auto away = reopened.index().books.value(single);
+        require(away.unavailable && away.opened == original.opened && away.cover == original.cover
+                        && updates == 1,
+                "A single book whose file is gone did not stay in the library as unavailable");
+        reopened.scan();
+        require(updates == 1, "An unchanged scan updated the library view");
+        require(QFile::rename(stick, bookPath), "Connect the book");
+        reopened.scan();
+        require(!reopened.index().books.value(single).unavailable && updates == 2,
+                "A single book whose file came back stayed unavailable");
+        reopened.changed = {};
         const auto progress = savedProgress(
                 QJsonObject{ { "percent", 42 }, { "finished_position", "/body/p[3]" } });
         require(progress.percent == 42 && progress.finished, "Saved reader progress was not read");

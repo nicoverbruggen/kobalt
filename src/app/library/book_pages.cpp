@@ -73,6 +73,17 @@ QString seriesText(const Book &book)
 }
 
 // Plain caption text as the reader's list headers draw it.
+// The line below the author: whether the file is there, and the series.
+QString detailText(const Book &book)
+{
+    QStringList parts;
+    if (book.unavailable)
+        parts.append(strings::get("library.status_unavailable"));
+    if (!book.series.isEmpty())
+        parts.append(seriesText(book));
+    return parts.join(QStringLiteral(" · "));
+}
+
 void drawCaption(QPainter &painter, const QRect &rect, const QString &text, Qt::Alignment alignment,
                  const QColor &color, int pixels = chrome::captionText)
 {
@@ -172,8 +183,9 @@ ui::ActionMenuHeader BookPages::menuHeader(const Book &book, QImage image, const
     header.title = book.displayTitle();
     header.detail = book.author;
     QStringList caption{ statusText(book) };
-    if (!book.series.isEmpty())
-        caption.append(seriesText(book));
+    const auto detail = detailText(book);
+    if (!detail.isEmpty())
+        caption.append(detail);
     header.caption = caption.join(QStringLiteral(" · "));
     return header;
 }
@@ -561,7 +573,7 @@ void BookPages::paintList(QPainter &painter, const QColor &ink, const QRect &dir
                   right = area.right() - metrics::progressWidth;
         const int textWidth = qMax(1, right - left);
         // Center the lines the row has: title, then author and caption when present.
-        const auto caption_ = seriesText(book);
+        const auto caption_ = detailText(book);
         const int linesHeight = titleHeight + (book.author.isEmpty() ? 0 : gap + authorHeight)
                 + (caption_.isEmpty() ? 0 : gap + captionHeight);
         int y = area.center().y() - linesHeight / 2;
@@ -613,6 +625,18 @@ void BookPages::paintGrid(QPainter &painter, const QColor &ink, const QColor &pa
             continue;
         const auto &book = hit.book;
         paintCover(painter, hit.cover, book, ink, paper, true);
+        // The grid has no text, so the label covers the bottom of the cover.
+        if (book.unavailable) {
+            const int height = percentHeight() + 2 * metrics::gridBarGap;
+            const QRect label(hit.cover.left(), hit.cover.bottom() + 1 - height, hit.cover.width(),
+                              height);
+            painter.fillRect(label, paper);
+            ui::paintEdges(painter, label,
+                           ui::Edges(Qt::LeftEdge) | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge,
+                           ink, qMax(1, ui::px(2)));
+            drawCaption(painter, label, strings::get("library.status_unavailable"),
+                        Qt::AlignHCenter, ink, chrome::numberText);
+        }
         // A pressed cover gets a heavy frame along its own edge, clear of the
         // progress bar and the neighbouring covers.
         if (isHighlighted(hit))

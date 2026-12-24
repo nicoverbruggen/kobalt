@@ -47,6 +47,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         libraryAbout libraryTrialUpdates libraryUpdateSettings updateWindowTakesTouch updateWindowKeepsLargePrintOut
         libraryFolderPicker
         libraryScanCaption
+        libraryUnavailableBook
         libraryThemeSurface
         libraryCanvasChildUpdates
         libraryCanvasFollowsViewport

@@ -51,6 +51,9 @@ struct Book
     // A native catalogue owns this opening. Recheck membership on every
     // scan, including cached scans. Never persist the association.
     QString nativeId{};
+    // A book opened on its own whose file was gone at the last scan, for example
+    // on a USB stick that is not connected. Checked on every scan, never saved.
+    bool unavailable = false;
     QString displayTitle() const;
     Status status() const;
     const char *storedMark() const;

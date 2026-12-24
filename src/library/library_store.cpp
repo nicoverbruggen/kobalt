@@ -356,23 +356,17 @@ void Store::scan(bool onOpen)
             changed(retireShelf ? Change::Books : Change::Scan);
         return;
     }
-    bool removed = false;
+    bool marked = false;
     QStringList outdated;
-    for (auto it = data.books.begin(); it != data.books.end();) {
-        if (it->folder.isEmpty() && !QFileInfo(it->key).isFile()) {
-            retireCover(it->cover);
-            dirtyBooks.insert(it.key(), ++revision);
-            restoreRecent(it.key());
-            it = data.books.erase(it);
-            removed = true;
-        } else {
-            if (it->folder.isEmpty() && it->metadata < metadataVersion)
-                outdated.append(it->key);
-            ++it;
-        }
+    for (auto &book : data.books) {
+        const bool unavailable = book.folder.isEmpty() && !QFileInfo(book.key).isFile();
+        marked = marked || book.unavailable != unavailable;
+        book.unavailable = unavailable;
+        if (book.folder.isEmpty() && !unavailable && book.metadata < metadataVersion)
+            outdated.append(book.key);
     }
-    if (removed)
-        touch();
+    if (marked && changed)
+        changed(Change::Books);
     if (data.folders.isEmpty() && outdated.isEmpty())
         return;
     scanner.start(data, data.folders, outdated);
@@ -446,6 +440,7 @@ bool Store::addBook(const QString &path, const QString &sourceName)
     book.seriesIndex = metadata.seriesIndex;
     book.metadata = metadataVersion;
     book.hidden = false;
+    book.unavailable = false;
     if (!known)
         book.added = now();
     if (scanning())
@@ -537,6 +532,7 @@ void Store::setOpened(const QString &key)
     auto &book = data.books[key];
     restoreRecent(key);
     book.opened = now();
+    book.unavailable = false;
     book.mark = Book::Mark::None;
     book.finished = false;
     touchBook(key);

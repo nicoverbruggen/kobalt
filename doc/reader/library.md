@@ -72,6 +72,8 @@ The reader checks the selected book again before closing. If it is unavailable o
   - On Kobo, marking a book unread in Nickel also clears Kobalt’s saved settings and position when it is next opened. Removal asks first.
   - It does not delete a book file in a folder, and the book comes back when the folder is scanned again. On Android, removing a book opened on its own deletes Kobalt's copy of it. Reading progress stays on the device.
 
+- A book that was opened on its own stays in the Library when its file is gone, for example on a USB stick that is not connected. It keeps its progress and gets the label Unavailable. Kobalt checks this on every scan and removes the label when the file is back. Books in Library folders follow the folder scan instead.
+
 - A book is Reading after it was opened, and Finished when the reader saved it as finished or it was marked as finished.
   - Progress comes from the reader's saved page when the book closes. The Library shows main-text progress. It counts the page on screen and rounds the percentage down.
   - For example, page 1 of 83 shows 1%, page 82 shows 98%, and page 83 shows 100%. A one-page book shows 100%. When the book has main-text boundaries, progress is 0% before the main text and stays at 100% after it.

@@ -3,6 +3,7 @@
 #include "input_helpers.h"
 #include "app/about/about_page.h"
 #include "app/about/update_settings_modal.h"
+#include "app/library/book_pages.h"
 #include "app/library/library_view.h"
 #include "app/about/acknowledgments.h"
 #include "library/arrangement.h"
@@ -1007,6 +1008,44 @@ void ReaderUiTests::libraryOnboardingLayout()
                                                .arg(size.height())));
         }
     }
+}
+
+// A book whose file is gone is labelled in both views and can still be opened or removed.
+void ReaderUiTests::libraryUnavailableBook()
+{
+    ui::setDensity(300);
+    library::Index index;
+    library::Book book;
+    book.key = "/stick/book.epub";
+    book.title = "Invented River";
+    book.author = "A. Writer";
+    book.opened = 1;
+    book.percent = 40;
+    index.books.insert(book.key, book);
+    const auto capture = qEnvironmentVariable("KOBALT_CAPTURE_MODALS");
+    for (const auto mode : { library::View::List, library::View::Grid }) {
+        index.settings.view = mode;
+        QImage images[2];
+        for (const bool unavailable : { false, true }) {
+            index.books[book.key].unavailable = unavailable;
+            library::LibraryView view(index, {});
+            view.resize(ui::px(1072), ui::px(1448));
+            view.show();
+            auto *pages = view.findChild<QWidget *>("libraryPages");
+            QVERIFY(pages && pages->isVisible());
+            images[unavailable] = pages->grab().toImage();
+            if (unavailable && !capture.isEmpty())
+                QVERIFY(view.grab().save(capture
+                                         + (mode == library::View::List
+                                                    ? "/library-unavailable-list.png"
+                                                    : "/library-unavailable-grid.png")));
+        }
+        QVERIFY(images[0] != images[1]);
+    }
+    index.books[book.key].unavailable = true;
+    const QWidget theme;
+    const auto header = library::BookPages::menuHeader(index.books[book.key], {}, &theme);
+    QVERIFY(header.caption.contains(strings::get("library.status_unavailable")));
 }
 
 // Checks that the scan caption never overlaps the six-square indicator or its trailing gap.

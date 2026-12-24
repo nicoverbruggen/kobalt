@@ -75,6 +75,7 @@ private slots:
     void booxLibraryHandoff();
     void libraryOnboardingLayout_data();
     void libraryOnboardingLayout();
+    void libraryUnavailableBook();
     void libraryScanCaption_data();
     void libraryScanCaption();
     void modalClosesOnBackdropOnly();

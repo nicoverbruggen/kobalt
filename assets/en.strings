@@ -346,6 +346,7 @@
 "library.title_heading" = "Title";
 "library.status_new" = "New";
 "library.status_done" = "Done";
+"library.status_unavailable" = "Unavailable";
 /* Arguments: %1 */
 "library.scanning" = "Scanning · %1 found";
 "library.no_matches" = "No books match your search.";

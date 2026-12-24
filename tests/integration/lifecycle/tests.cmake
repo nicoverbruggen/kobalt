@@ -111,6 +111,8 @@ kobalt_add_regression(lifecycle.kosyncCrosspointFallback "$<TARGET_FILE:kobalt-r
     "kosyncCrosspointFallback" 60 "lifecycle;integration;kosync")
 kobalt_add_regression(lifecycle.kosyncCrosspointClippings "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
     "kosyncCrosspointClippings" 60 "lifecycle;integration;kosync")
+kobalt_add_regression(lifecycle.kosyncCrosspointBookmarkPlace "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
+    "kosyncCrosspointBookmarkPlace" 60 "lifecycle;integration;kosync")
 kobalt_add_regression(lifecycle.kosyncCrosspointBooks "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
     "kosyncCrosspointBooks" 60 "lifecycle;integration;kosync")
 kobalt_add_regression(lifecycle.kosyncCrosspointLayoutChange "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"

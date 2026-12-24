@@ -86,6 +86,9 @@ private:
     QJsonObject previous, delta;
     ClippingPlan plan;
     int checked = 0, patched = 0, sent = 0, sentBookmarks = 0;
+    // Two seconds at most, so that an unusual book does not stop the exchange.
+    static constexpr int maxPageWaits = 40;
+    int pageWaits = 0;
 
     void finish(const QString &error, AnnotationResult result = AnnotationResult::Failed)
     {
@@ -181,11 +184,20 @@ private:
 
     void preparePlan()
     {
+        if (!current())
+            return finish(get("crosspoint.busy"));
         auto marks = bookmarks->bookmarks();
+        // Whole-book pages follow shortly after opening or a layout change.
+        if (!marks.isEmpty() && pageWaits < maxPageWaits
+            && (session->bookPages() <= 0 || !bookmarks->sync())) {
+            ++pageWaits;
+            return qt::later(50, this, [this] { preparePlan(); });
+        }
         QHash<QString, double> percent;
         for (int i = 0; i < marks.size(); ++i)
-            percent.insert(marks[i].position,
-                           qBound(0., double(bookmarks->page(i)) / qMax(1, session->pages()), 1.));
+            percent.insert(
+                    marks[i].position,
+                    qBound(0., double(bookmarks->bookPage(i)) / qMax(1, session->bookPages()), 1.));
         auto result = std::make_shared<ClippingPlan>();
         auto state = std::make_shared<QJsonObject>();
         if (decision.scope != scope.accountDocumentHash)

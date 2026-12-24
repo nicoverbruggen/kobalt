@@ -14,6 +14,7 @@ private slots:
     void kosyncCrosspointUpgrade();
     void kosyncCrosspointFallback();
     void kosyncCrosspointClippings();
+    void kosyncCrosspointBookmarkPlace();
     void kosyncCrosspointBooks_data();
     void kosyncCrosspointBooks();
     void kosyncCrosspointLayoutChange();

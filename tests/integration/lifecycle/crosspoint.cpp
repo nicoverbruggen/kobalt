@@ -4,6 +4,7 @@
 #include "reading/crosspoint.h"
 #include "reading/highlight_session.h"
 #include "reading/bookmark_session.h"
+#include "support/column_pairs_book.h"
 #include "ui/dialogs/choice_modal.h"
 #include "ui/controls/panel.h"
 #include <QCheckBox>
@@ -1371,6 +1372,106 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
 }
 
 // Verify published EPUB anchors with the reader engine, then export them back to the same offsets.
+// Before Hybrid shows the whole book, a bookmark is sent with its place in the
+// whole book and not in the loaded chapter.
+void ReaderLifecycleTests::kosyncCrosspointBookmarkPlace()
+{
+    renderingMode::setOverride(2);
+    const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
+    auto paths = testPaths();
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QVERIFY(storage::writeJson(
+            paths.syncAccount(),
+            { { "schema", 1 },
+              { "server", QString("http://127.0.0.1:%1").arg(server.serverPort()) },
+              { "username", "reader" },
+              { "key", QString(32, 'a') },
+              { "device_id", "mac" },
+              { "server_system", "crosspoint" },
+              { "crosspoint_sync_v2", true },
+              { "automatic", false } }));
+    const auto path = profile + "/places.epub";
+    QVERIFY(test::writeBook(profile, "places.epub", test::columnPairsBook(3, 8)));
+    const auto identity = QUrl::fromLocalFile(path).toString();
+    const auto open = [&](ReaderSession &reader, const QJsonObject &saved) {
+        auto lease = std::make_shared<SourceLease>();
+        bool ready = false;
+        reader.open({ identity,
+                      path,
+                      { 600, 800 },
+                      saved,
+                      {},
+                      lease,
+                      localResourceFactory(path, lease) },
+                    [&](OpeningResult result) { ready = result.ready(); });
+        QTRY_VERIFY(ready && !reader.busy() && !reader.preparingNeighbours());
+        QTRY_VERIFY(reader.bookPages() > 0);
+    };
+    QJsonObject saved;
+    {
+        ReaderSession first(testFonts, testPlaceholder);
+        open(first, {});
+        if (QTest::currentTestFailed())
+            return;
+        saved = { { "fingerprint", QString::fromLatin1(first.sourceHash()) },
+                  { "page_estimate", first.state().value("page_estimate") },
+                  { "position", "/body/DocFragment[2]/body/p[1]/text().0" } };
+    }
+    ReaderSession session(testFonts, testPlaceholder);
+    open(session, saved);
+    if (QTest::currentTestFailed())
+        return;
+    QVERIFY(session.state().contains("book_fraction")
+            && !session.state().value("whole_book_ready").toBool());
+    QCOMPARE(session.pages(), 8);
+    QCOMPARE(session.bookPages(), 11);
+    const auto layout = [&] {
+        return bookmarkLayoutKey(session.pages(), session.state(), { 600, 800 });
+    };
+    HighlightSession marks(session, layout, paths.annotations(), identity, session.sourceHash(),
+                           session.title(), paths.database());
+    BookmarkSession pins(session, layout, paths.annotations(), identity, session.sourceHash(),
+                         session.title(), paths.database());
+    marks.syncPolicy = pins.syncPolicy = crosspoint::policy;
+    const auto now = QDateTime::currentDateTimeUtc();
+    QVERIFY(pins.applySync(
+            { { "/body/DocFragment[1]/body/p[3]/text().0", "First", "First 2", now },
+              { "/body/DocFragment[2]/body/p[7]/text().0", "Second", "Second 6", now } }));
+    QTRY_VERIFY(!pins.saving() && !marks.saving());
+    QMap<QString, double> sent;
+    serve(server,
+          [&](const QByteArray &header, const QByteArray &body, QTcpSocket *, QJsonObject &answer) {
+              if (header.startsWith("get ")) {
+                  answer = { { "sync_version", 2 },
+                             { "document", QString::fromLatin1(session.syncDigest()) },
+                             { "cursor", 0 },
+                             { "more", false },
+                             { "items", QJsonArray() } };
+                  return;
+              }
+              const auto items = QJsonDocument::fromJson(body).object()["items"].toArray();
+              for (const auto &item : items)
+                  sent.insert(item.toObject()["summary"].toString(),
+                              item.toObject()["percentage"].toDouble(-1));
+              answer = { { "accepted", items.size() } };
+          });
+    kosync::Client client(paths.syncAccount());
+    QObject owner;
+    bool finished = false;
+    crosspoint::synchronize(&owner, client, session, marks, pins,
+                            [&](QString error, kosync::AnnotationResult result, auto) {
+                                QCOMPARE(error, QString());
+                                QCOMPARE(int(result), int(kosync::AnnotationResult::Committed));
+                                finished = true;
+                            });
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 15000);
+    QCOMPARE(sent.size(), 2);
+    // The page in a chapter without a layout is an estimate from its text.
+    QVERIFY(sent.value("First 2") >= 1. / 11 && sent.value("First 2") <= 3. / 11);
+    QCOMPARE(sent.value("Second 6"), 9. / 11);
+}
+
 void ReaderLifecycleTests::kosyncCrosspointBooks_data()
 {
     QTest::addColumn<QString>("book");

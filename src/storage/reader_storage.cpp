@@ -969,7 +969,7 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
     const auto told = QStringLiteral("import-notice");
     recovered.importFailed = readingDataSkipped
             && readRecord(paths.directory, told, {}).status == ReadStatus::Missing
-            && writeRecord(paths.directory, told, {}, { { "shown", true } });
+            && writeRecord(paths.directory, told, {}, qt::object({ { "shown", true } }));
     if (recovery)
         *recovery = std::move(recovered);
     return true;

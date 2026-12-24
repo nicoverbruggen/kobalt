@@ -1162,14 +1162,19 @@ bool EngineDocument::earlierContentOnPage(ldomNode *block, int page) const
          node = node->getParentNode()) {
         for (int i = node->getNodeIndex() - 1; i >= 0; --i) {
             auto *sibling = node->getParentNode()->getChildNode(i);
-            if (document->koblazeTextLength(sibling) > 0)
-                return false;
-            if (!sibling->isElement() || sibling->getRendMethod() == erm_invisible)
+            if (!sibling->isElement() || sibling->getRendMethod() == erm_invisible) {
+                if (document->koblazeTextLength(sibling) > 0)
+                    return false;
                 continue;
+            }
             lvRect rect;
             sibling->getAbsRect(rect);
             if (rect.height() > 0 && rect.bottom > top)
                 return true;
+            // Nothing before a block with text can be on this page. Its box
+            // can still reach here below its text, with a CSS height.
+            if (document->koblazeTextLength(sibling) > 0)
+                return false;
         }
     }
 #endif

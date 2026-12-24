@@ -206,6 +206,17 @@ int main(int argc, char **argv)
         requireWholeBookPages(negative, 3, "A negative margin moved a chapter's pages");
     }
     {
+        // A box taller than its text can still reach onto a page whose first
+        // text is the paragraph after it. A slice cannot start there.
+        QByteArray body;
+        for (int i = 0; i < 60; ++i) {
+            const auto text = "<p>" + prose(i, 5) + "</p>";
+            body += i % 5 ? text : "<div class='note'>" + text + "</div>";
+        }
+        requireWholeBookPages(styledBook(".note { height:20em }", body), 3,
+                              "A slice started beside the empty part of a tall box");
+    }
+    {
         const auto files = styledBook(
                 "p { margin:0; text-indent:0 } .float { float:left; width:6em; height:5em }",
                 "<p class='float'>Sidebar</p><p>Passage beside the note.</p>");

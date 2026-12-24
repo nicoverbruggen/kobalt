@@ -1326,7 +1326,7 @@ void Reader::removeAnnotation(const QString &id)
         const int start = index * 2;
         const bool publisher = publisherPagesEnabled();
         const auto printed = publisher ? locations.printedPages.value(start) : QString();
-        label = locationPageLabel(locations.bookPages.value(start, -1), printed);
+        label = locationPageLabel(locations.bookPages.value(start, -1), printed, pageLabel());
         screen = publisher && printed.isEmpty();
     }
     if (excerpt.isEmpty())

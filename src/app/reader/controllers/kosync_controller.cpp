@@ -1338,9 +1338,15 @@ void KosyncController::openChoice(const kosync::Progress &remote,
         jump.here = session->bookPage();
         jump.synced = compared && info.page < jump.pages ? info.page : -1;
         jump.useScreens = callbacks.publisherPagesEnabled();
-        jump.hereLabel = jump.useScreens ? session->currentPrintedPage() : QString();
-        if (compared && jump.useScreens)
-            jump.syncedLabel = info.printedPage;
+        const auto pageText = [&](int page, const QString &publisherLabel) {
+            const auto printed = jump.useScreens ? publisherLabel : QString();
+            return strings::get(jump.useScreens && printed.isEmpty() ? "reader.screen_number"
+                                                                     : "kosync.page_number")
+                    .arg(locationPageLabel(page, printed, callbacks.pageLabel));
+        };
+        jump.hereText = pageText(jump.here, session->currentPrintedPage());
+        if (jump.synced >= 0)
+            jump.syncedText = pageText(jump.synced, info.printedPage);
         jump.starts = syncChapterStarts(links);
         jump.nested = std::any_of(links.cbegin(), links.cend(),
                                   [](const ChapterLink &link) { return link.depth > 0; });

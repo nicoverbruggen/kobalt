@@ -170,6 +170,32 @@ void DesktopTests::navigationPageLabels()
              strings::get("reader.return_page").arg(1));
     QVERIFY(fixture.press("scrubberReturn"));
     QTRY_COMPARE(fixture.state().value("position"), origin);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+
+    // Bookmarks and the removal dialog name the page in the same way.
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    if (fixture.visible("readingMenuBookmarks"))
+        QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+    QTRY_COMPARE(fixture.state().value("bookmark_count").toInt(), 1);
+    if (!fixture.visible("readingMenuBookmarks"))
+        QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuBookmarks"));
+    QVERIFY(fixture.press("readingMenuBookmarks"));
+    const auto pageOne = strings::get("search_panel.page_number").arg(1);
+    QTRY_VERIFY(fixture.visible("bookmark0"));
+    QTRY_VERIFY(fixture.widget("bookmark0")->accessibleName().startsWith(pageOne + ","));
+    QVERIFY(fixture.press("bookmarkMore0"));
+    QTRY_VERIFY(fixture.visible("bookmarkDelete"));
+    QVERIFY(fixture.press("bookmarkDelete"));
+    const auto described = [&] {
+        for (auto *label : fixture.window.readerWindow()->findChildren<QLabel *>())
+            if (label->isVisible() && label->text().contains(pageOne + " ·"))
+                return true;
+        return false;
+    };
+    QTRY_VERIFY(described());
+    QVERIFY(fixture.press("keepBookmark"));
 }
 
 // Drives the real reader's last TOC page without allocating one widget per song.

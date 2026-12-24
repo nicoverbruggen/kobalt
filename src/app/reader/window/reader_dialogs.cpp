@@ -771,7 +771,8 @@ void Reader::askRemoveBookmark(const QString &localId)
     const auto excerpt =
             elideBookmarkExcerpt(excerptAfterChapter(list[index].excerpt, chapter), 40, 80);
     const auto label = locationPageLabel(
-            number, publisherPagesEnabled() ? bookmarks->printedPage(position) : QString());
+            number, publisherPagesEnabled() ? bookmarks->printedPage(position) : QString(),
+            pageLabel());
     const auto detail = !label.isEmpty()
             ? strings::get(publisherPagesEnabled() && bookmarks->printedPage(position).isEmpty()
                                    ? "bookmarks.remove_screen_detail"

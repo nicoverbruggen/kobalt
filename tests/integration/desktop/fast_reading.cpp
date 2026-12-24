@@ -765,6 +765,10 @@ void DesktopTests::fastKosyncChoice()
     QCOMPARE(view->jump().pages, local.value("rough_pages").toInt());
     QCOMPARE(view->jump().here, local.value("rough_page").toInt() - 1);
     QVERIFY(view->jump().drawable() && view->jump().synced > view->jump().here);
+    // The graph counts from the main text, as the menu does. The reader is on its first page.
+    QCOMPARE(view->jump().hereText, strings::get("kosync.page_number").arg(1));
+    QCOMPARE(view->jump().syncedText,
+             strings::get("kosync.page_number").arg(view->jump().synced - view->jump().here + 1));
     QCOMPARE(fixture.state().value("position"), local.value("position"));
 }
 

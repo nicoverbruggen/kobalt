@@ -301,14 +301,8 @@ int SyncChoiceView::pagesGraph(int width, QPainter *painter) const
               head * 1.1, ink);
     painter->setRenderHint(QPainter::Antialiasing, false);
     paintJumpLabel(*painter, (xh + xs) / 2, 0, width);
-    // Page numbers count from one. Neighbouring pages push their numbers apart.
-    const auto number = [this](int page, const QString &printed) {
-        return strings::get(value.useScreens && printed.isEmpty() ? "reader.screen_number"
-                                                                  : "kosync.page_number")
-                .arg(locationPageLabel(page, printed));
-    };
-    const auto hereText = number(value.here, value.hereLabel);
-    const auto syncedText = number(value.synced, value.syncedLabel);
+    // Neighbouring pages push their numbers apart.
+    const auto &hereText = value.hereText, &syncedText = value.syncedText;
     auto hereArea = centeredText(hereText, labelFont(), xh, numbers, width);
     auto syncedArea = centeredText(syncedText, labelFont(true), xs, numbers, width);
     if (hereArea.intersects(syncedArea.adjusted(-metrics::labelGap, 0, metrics::labelGap, 0))) {

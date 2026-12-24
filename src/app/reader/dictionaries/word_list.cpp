@@ -204,10 +204,10 @@ void WordList::setWords(QVector<SavedWord> words, SavedWords *detailsSource)
     redraw();
 }
 
-QString WordList::pageLabel(const QString &position) const
+QString WordList::locationLabel(const QString &position) const
 {
     const auto printed = printedLabels.value(position);
-    return screenLabel(locationPageLabel(pageOf(position), printed),
+    return screenLabel(locationPageLabel(pageOf(position), printed, pageLabel),
                        useScreens && printed.isEmpty());
 }
 
@@ -497,7 +497,7 @@ void WordList::redraw()
     if (scope == Scope::Book)
         for (int i = first; i < first + shown; ++i)
             numberWidth = qMax(numberWidth,
-                               ui::interfaceTextWidth(pageLabel(items[i].position),
+                               ui::interfaceTextWidth(locationLabel(items[i].position),
                                                       ui::interfaceFont(chrome::captionText)));
     int y = top();
     // The book's face unless Settings chose a dictionary font, as in the sheet.
@@ -541,7 +541,7 @@ void WordList::redraw()
             item->setCaption(gloss.isEmpty() ? strings::get("words.no_entry") : gloss);
         }
         item->setAccessibleName(word.word);
-        const auto label = scope == Scope::Book ? pageLabel(word.position) : QString();
+        const auto label = scope == Scope::Book ? locationLabel(word.position) : QString();
         item->setAccessory(ui::ListRow::Caption{ label, numberWidth });
         item->show();
         removes[row]->show();

@@ -12,6 +12,7 @@ class CaptionDropdown;
 #include "storage/saved_words.h"
 #include <QHash>
 #include <QPointer>
+#include "support/page_labels.h"
 #include <functional>
 #include "word_layout_button.h"
 
@@ -30,6 +31,7 @@ class WordList : public ui::Panel
 {
 public:
     bool useScreens = false;
+    PageLabel pageLabel;
     enum class Scope { Book, Library };
     WordList(QWidget *parent, Scope scope);
     void showLoading();
@@ -83,7 +85,7 @@ private:
     QVector<int> pageStarts;
     QHash<QString, int> pages;
     QHash<QString, QString> printedLabels;
-    QString pageLabel(const QString &position) const;
+    QString locationLabel(const QString &position) const;
     ui::CellButton *backButton = nullptr, *sortButton = nullptr;
     WordLayoutButton *layoutButton = nullptr;
     QLabel *title = nullptr, *count = nullptr, *empty, *emptyHint;

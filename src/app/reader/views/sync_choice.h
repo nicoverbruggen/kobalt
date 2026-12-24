@@ -27,7 +27,8 @@ struct SyncJump
     // From 0 to 100, or negative when unknown.
     double fromPercent = -1, toPercent = -1;
     QString device, time;
-    QString hereLabel, syncedLabel;
+    // Names both pages in the graph, such as "p. 2".
+    QString hereText, syncedText;
     bool useScreens = false;
 
     // Both pages are known and differ, so the graph can show the jump.

@@ -29,6 +29,7 @@
 #include "app/reader/settings/settings_draft.h"
 #include "app/reader/settings/pages/system_page.h"
 #include "settings/features.h"
+#include "support/page_labels.h"
 #include "support/strings.h"
 // Private to the reader window: its declaration and the widgets only it uses.
 // Include it only from the reader's own translation units.
@@ -843,6 +844,12 @@ private:
         const auto printed = currentPrintedPage();
         return printed.isEmpty() ? session->displayBookPosition(secondaryNumberStyle())
                                  : strings::get("search_panel.page_number").arg(printed);
+    }
+
+    // Names a page of the open book in the same way everywhere.
+    PageLabel pageLabel() const
+    {
+        return [this](int page) { return session->displayPageLabel(page, secondaryNumberStyle()); };
     }
 
     QString secondaryNumberStyle() const

@@ -782,9 +782,7 @@ QWidget *Reader::buildSearchPanel()
 {
     searchPanel.adopt(takeControl(services.display.preparedControls->search, this,
                                   services.integrations.keyboard));
-    searchPanel.built()->pageLabel = [this](int page) {
-        return session->displayPageLabel(page, secondaryNumberStyle());
-    };
+    searchPanel->pageLabel = pageLabel();
     navigationController->attachSearch(
             *searchPanel.built(), [this] { closeSearch(); }, [this] { return lifecycleHidden; });
     syncLocationUnits();
@@ -1434,6 +1432,7 @@ QWidget *Reader::buildBookmarkList()
     installEventFilter(bookmarkList.built());
     bookmarkList->setCustomPins(session->customPins());
     bookmarkList->setCustomPinDirectory(book->paths().customPins());
+    bookmarkList->pageLabel = pageLabel();
     bookmarkList->canSyncPinName = [this](const QString &name) {
         return bookmarks->syncPolicy.acceptsName(name);
     };
@@ -1486,6 +1485,7 @@ QWidget *Reader::buildBookmarkList()
     };
     if (dictionaryWords->hasStore()) {
         auto &prepared = *services.display.preparedControls;
+        prepared.words->pageLabel = pageLabel();
         dictionaryWords->attachWords(
                 *bookmarkList.built(), *std::exchange(prepared.words, nullptr),
                 *std::exchange(prepared.allWords, nullptr),

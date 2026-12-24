@@ -1164,8 +1164,8 @@ void BookmarkList::redraw()
                 QString(annotations ? "annotationRemove%1" : "bookmarkMore%1").arg(index));
         const auto title = item.pinName.isEmpty() ? chapter : item.pinName;
         QStringList description;
-        const auto start = locationPageLabel(item.page, item.printedPage);
-        const auto end = locationPageLabel(item.endPage, item.printedEnd);
+        const auto start = locationPageLabel(item.page, item.printedPage, pageLabel);
+        const auto end = locationPageLabel(item.endPage, item.printedEnd, pageLabel);
         const bool startScreen = useScreens && item.printedPage.isEmpty();
         const bool endScreen = useScreens && item.printedEnd.isEmpty();
         const bool range = annotations && !start.isEmpty() && !end.isEmpty()

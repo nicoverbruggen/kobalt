@@ -27,6 +27,7 @@ void Reader::buildKosync()
     };
     callbacks.progressBlocked = [this] { return progressBlocked(); };
     callbacks.publisherPagesEnabled = [this] { return publisherPagesEnabled(); };
+    callbacks.pageLabel = pageLabel();
     callbacks.fitSettings = [this] { fitSettings(); };
     callbacks.updateToolbar = [this] { updateKosyncToolbar(); };
     callbacks.showZenSettings = [this] { showZenSettings(); };

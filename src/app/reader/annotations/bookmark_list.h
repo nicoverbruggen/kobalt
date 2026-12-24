@@ -15,6 +15,7 @@ class CaptionDropdown;
 #include "ui/dialogs/modal_overlay.h"
 #include <functional>
 #include "platform/api/keyboard_controller.h"
+#include "support/page_labels.h"
 #include "storage/custom_pins.h"
 
 namespace kobalt {
@@ -48,6 +49,7 @@ class BookmarkList : public ui::Panel
 {
 public:
     bool useScreens = false;
+    PageLabel pageLabel;
     explicit BookmarkList(QWidget *parent, KeyboardFactory keyboard = {});
     ~BookmarkList() override;
 

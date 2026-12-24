@@ -399,7 +399,7 @@ void SearchPanel::choosePage()
 
 QString SearchPanel::locationLabel(int page, const QString &printed) const
 {
-    return printed.isEmpty() && pageLabel ? pageLabel(page) : locationPageLabel(page, printed);
+    return locationPageLabel(page, printed, pageLabel);
 }
 
 void SearchPanel::setOrigin(bool returnAvailable, int originalPage, const QString &printedPage)

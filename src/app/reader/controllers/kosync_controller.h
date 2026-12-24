@@ -6,6 +6,7 @@
 #include "sync/sync_coordinator.h"
 #include <QPointer>
 #include <QTimer>
+#include "support/page_labels.h"
 #include <functional>
 #include <memory>
 
@@ -52,6 +53,7 @@ public:
         std::function<bool()> choiceBlocked;
         std::function<bool()> progressBlocked;
         std::function<bool()> publisherPagesEnabled;
+        PageLabel pageLabel;
         std::function<void()> fitSettings;
         std::function<void()> updateToolbar;
         std::function<void()> showZenSettings;

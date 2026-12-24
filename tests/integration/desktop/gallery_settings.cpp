@@ -203,6 +203,8 @@ void ScreenshotTests::syncChoiceView()
                            const QString &label) {
         jump.here = here;
         jump.synced = synced;
+        jump.hereText = strings::get("kosync.page_number").arg(here + 1);
+        jump.syncedText = strings::get("kosync.page_number").arg(synced + 1);
         view.setJump(jump);
         QCOMPARE(view.scale(), scale);
         QCOMPARE(view.jumpLabel(), label);

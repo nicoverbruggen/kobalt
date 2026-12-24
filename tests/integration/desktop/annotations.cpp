@@ -551,6 +551,16 @@ void DesktopTests::annotations()
     auto *removeDetail = qobject_cast<QLabel *>(fixture.widget("removeAnnotationDetail"));
     QVERIFY(removeDetail);
     QVERIFY(removeDetail->text().contains(savedPassage.left(40)));
+    // The list and the dialog count from the main text, which starts on the fourth page.
+    const auto shown = fixture.state();
+    const auto savedPage =
+            strings::get("search_panel.page_number")
+                    .arg((shown.contains("book_fraction") ? shown.value("rough_page").toInt()
+                                                          : shown.value("page").toInt() + 1)
+                         - 3);
+    QVERIFY2(removeDetail->text().startsWith(savedPage + " "), qPrintable(removeDetail->text()));
+    QVERIFY2(fixture.widget("annotation0")->accessibleName().startsWith(savedPage + ","),
+             qPrintable(fixture.widget("annotation0")->accessibleName()));
     QVERIFY(!removeDetail->text().contains("will be removed"));
     QVERIFY(fixture.press("keepAnnotation"));
     QTRY_VERIFY(!fixture.visible("removeAnnotation"));

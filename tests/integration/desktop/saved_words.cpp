@@ -519,8 +519,10 @@ void DesktopTests::savedWords()
     auto *passage = qobject_cast<QPushButton *>(fixture.widget("wordPagePassage"));
     QVERIFY(passage && passage->isVisible());
     const auto shown = fixture.state();
-    const int savedWordPage = shown.contains("book_fraction") ? shown.value("rough_page").toInt()
-                                                              : shown.value("page").toInt() + 1;
+    // Three pages come before the main text, where page 1 is.
+    const int savedWordPage = (shown.contains("book_fraction") ? shown.value("rough_page").toInt()
+                                                               : shown.value("page").toInt() + 1)
+            - 3;
     QVERIFY(savedWordPage > 0);
     QCOMPARE(passage->text(), strings::get("words.go_to_page").arg(savedWordPage));
     QVERIFY(fixture.press("wordPageBack"));

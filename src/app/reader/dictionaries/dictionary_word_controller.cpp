@@ -429,6 +429,7 @@ void DictionaryWordController::detach()
     }
     if (wordList) {
         wordList->cancelPendingSelection();
+        wordList->pageLabel = {};
         wordList->selected = {};
         wordList->removeRequested = {};
     }
@@ -685,7 +686,10 @@ void DictionaryWordController::openWord(WordList &source, const SavedWord &word)
                         strings::get(useScreens && printed.isEmpty() ? "words.go_to_screen"
                                                                      : "words.go_to_page");
                 guard->wordPage->open(
-                        word, page >= 0 ? action.arg(locationPageLabel(page, printed)) : QString(),
+                        word,
+                        page >= 0 ? action.arg(locationPageLabel(page, printed,
+                                                                 guard->wordList->pageLabel))
+                                  : QString(),
                         page >= 0 ? QString() : strings::get("words.passage_missing"));
             });
 }

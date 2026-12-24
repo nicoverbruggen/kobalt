@@ -82,8 +82,13 @@ void ReaderLifecycleController::prepareProfile()
 {
     storage::ProfileRecovery recovery;
     storage::prepareProfile(paths, &recovery);
-    if (profileProblem == storage::ProfileRecovery::Problem::FreshDatabase && !recovery.failed())
+    if (profileProblem == storage::ProfileRecovery::Problem::FreshDatabase && !recovery.failed()) {
+        // Preparation allows a missing file on first use. After a backup,
+        // keep the error until the Library can actually use a replacement.
+        if (!storage::profileTransaction(paths.directory, [](QSqlDatabase &) { return true; }))
+            return;
         recovery.database = true;
+    }
     profileProblem = recovery.problem;
     if (recovery.database) {
         historyProfile.reset();

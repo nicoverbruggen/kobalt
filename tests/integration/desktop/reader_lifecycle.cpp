@@ -6,6 +6,7 @@
 #include "storage/profile_connection.h"
 #include <QCheckBox>
 #include <QSemaphore>
+#include <QLockFile>
 
 using namespace desktop_tests;
 
@@ -249,8 +250,21 @@ void DesktopTests::damagedDatabaseStartsFresh()
     storage::closeProfile();
     QVERIFY(database.open(QIODevice::WriteOnly) && database.write(damaged) == damaged.size());
     database.close();
+    QLockFile lock(directory.filePath(".kobalt-db-init.lock"));
+    QVERIFY(lock.tryLock());
+    QSignalSpy replaced(&controller, &ReaderLifecycleController::databaseReplaced);
+    QSignalSpy failed(&controller, &ReaderLifecycleController::failed);
+    for (int attempt = 1; attempt <= 2; ++attempt) {
+        controller.open(directory.filePath("book.epub"), QSize(600, 800));
+        QTRY_COMPARE(failed.count(), attempt);
+        QTRY_VERIFY(controller.idle());
+        QCOMPARE(controller.problem(), Problem::FreshDatabase);
+        QCOMPARE(replaced.count(), 0);
+    }
+    lock.unlock();
     controller.open(directory.filePath("book.epub"), QSize(600, 800));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QCOMPARE(replaced.count(), 1);
     store.save();
     library::Index reloaded;
     QVERIFY(reloaded.loadDatabase(directory.path()));

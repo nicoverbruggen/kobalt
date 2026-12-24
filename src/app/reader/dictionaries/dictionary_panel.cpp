@@ -773,17 +773,13 @@ void DictionaryPanel::redrawChoices(bool atCurrent)
         QVector<int> indices;
     };
 
-    QVector<Page> pages(1);
+    QVector<Page> pages;
     const int edge = cardBorder();
     const int listWidth = width() - 2 * edge;
     const int columns = listWidth >= ui::px(900) ? 2 : 1;
     const int rowHeight = metrics::lookup::choiceHeight;
-    int used = 0, column = 0;
-    QString previous;
     const int available =
             contentBottom() - rowTop() - chrome::actionHeight - 2 * metrics::control::border;
-    const int usable =
-            qMax(int(metrics::list::headerHeight) + rowHeight, available - chrome::actionHeight);
     const auto heading = [this](const DictionaryChoice &choice) {
         // The download manager also treats user-supplied StarDict files as fallbacks.
         if (choice.fallback && !dictionaryIds::has(choice.id, dictionaryIds::folder))
@@ -795,32 +791,41 @@ void DictionaryPanel::redrawChoices(bool atCurrent)
         return strings::get("dictionary_panel.for_language")
                 .arg(DictionaryManager::languageName(language));
     };
-    for (int i = 0; i < options.size(); ++i) {
-        const QString caption = heading(options[i]);
-        if (previous != caption)
-            column = 0;
-        int header = previous != caption ? int(metrics::list::headerHeight) : 0;
-        if (used && column == 0 && used + header + rowHeight > usable) {
-            pages.append(Page{});
-            used = 0;
-            previous.clear();
-            header = metrics::list::headerHeight;
+    const auto split = [&](int height) {
+        const int usable = qMax(int(metrics::list::headerHeight) + rowHeight, height);
+        pages = { Page{} };
+        int used = 0, column = 0;
+        QString previous;
+        for (int i = 0; i < options.size(); ++i) {
+            const QString caption = heading(options[i]);
+            if (previous != caption)
+                column = 0;
+            int header = previous != caption ? int(metrics::list::headerHeight) : 0;
+            if (used && column == 0 && used + header + rowHeight > usable) {
+                pages.append(Page{});
+                used = 0;
+                previous.clear();
+                header = metrics::list::headerHeight;
+            }
+            if (column == 0)
+                used += header + rowHeight;
+            previous = caption;
+            pages.last().indices.append(i);
+            column = (column + 1) % columns;
         }
-        if (column == 0)
-            used += header + rowHeight;
-        previous = caption;
-        pages.last().indices.append(i);
-        column = (column + 1) % columns;
-    }
+    };
+    // Only a list that needs several pages gives up room for the pager.
+    split(available);
+    if (pages.size() > 1)
+        split(available - chrome::actionHeight);
     if (atCurrent)
         for (int p = 0; p < pages.size(); ++p)
             for (int index : pages[p].indices)
                 if (options[index].id == currentId)
                     optionsPage = p;
     optionsPage = qBound(0, optionsPage, int(pages.size()) - 1);
-    int y = 0;
-    column = 0;
-    previous.clear();
+    int y = 0, column = 0;
+    QString previous;
     for (int index : pages[optionsPage].indices) {
         const auto &option = options[index];
         const auto caption = heading(option);

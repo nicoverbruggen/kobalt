@@ -141,6 +141,23 @@ void checkDictionaryPanel(QApplication &app, QWidget &reader)
             selector->click();
         }
     }
+    // Choices that fit without a pager stay on one page.
+    {
+        reader.resize(1448, 1072);
+        kobalt::DictionaryPanel panel(&reader);
+        panel.setChoices({ { "en", "English", "en", true }, { "folder:en", "StarDict", "en" } });
+        kobalt::DictionaryResult entry;
+        entry.received = true;
+        entry.dictionaryId = "en";
+        entry.html = "<p>A definition.</p>";
+        panel.open("word", entry, QRect(100, 100, 40, 40));
+        panel.findChild<QPushButton *>("dictionarySelect")->click();
+        auto *choices = panel.findChild<QWidget *>("dictionaryChoices");
+        require(choices->findChild<QPushButton *>("dictionaryChoice1")
+                        && panel.rect().contains(choices->geometry()),
+                "Two dictionaries that fit were split over two pages");
+        reader.resize(1072, 1448);
+    }
     kobalt::DictionaryPanel dictionary(&reader);
     QVector<kobalt::DictionaryChoice> dictionaries;
     for (int i = 0; i < 31; ++i)

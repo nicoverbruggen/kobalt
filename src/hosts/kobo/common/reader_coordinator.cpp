@@ -912,9 +912,14 @@ void ReaderCoordinator::showReader()
             const bool returning = libraryTab::requested() && !homeNavigation.pending();
             const bool switching =
                     (returning || !recentTarget.isEmpty()) && readerPage->holdForSwitch();
-            auto next = switching ? nullptr : std::make_unique<NickelPage>();
-            auto *host = switching ? readerPage->heldPage() : next->prepare();
+            const bool keep = !switching && bindings_.keepReaderPage && readerPage->canRetire();
+            auto next = switching || keep ? nullptr : std::make_unique<NickelPage>();
+            auto *host = switching ? readerPage->heldPage()
+                    : keep         ? run.reader->parentWidget()
+                                   : next->prepare();
             if (auto controls = run.reader->park(host)) {
+                if (keep)
+                    next = readerPage->retire();
                 preparedPage = std::move(next);
                 preparedControls = std::move(controls);
                 parked = run.reader;

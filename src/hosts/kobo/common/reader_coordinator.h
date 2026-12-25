@@ -76,6 +76,9 @@ struct CoordinatorBindings
     void (*beginOpeningFeedback)(QDialog *, const QElapsedTimer &) = nullptr;
     void (*readerPageAppearing)() = nullptr;
     void (*endOpeningFeedback)(bool presented) = nullptr;
+    // Keep the closed reader in its page for the next book. Set it where a
+    // move to another page makes Qt style every widget of the reader again.
+    bool keepReaderPage = false;
 };
 
 // Called by Nickel's Home key filter before it clears native navigation.

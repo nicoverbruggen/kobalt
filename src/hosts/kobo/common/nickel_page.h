@@ -17,9 +17,10 @@ class PageController;
 //
 // Nickel owns the page from the push on. It deletes the page, and the
 // controller with it, when Kobalt pops it and when Nickel clears its stack,
-// as it does at USB connect. The page is a plain container: the content
-// widget that Kobalt pushes stays Kobalt's. It leaves the page, hidden and
-// without a parent, before the page goes.
+// as it does at USB connect. After retire(), Kobalt owns the page again. The
+// page is a plain container: the content widget that Kobalt pushes stays
+// Kobalt's. It leaves the page, hidden and without a parent, before the page
+// goes.
 class NickelPage final
 {
 public:
@@ -30,8 +31,9 @@ public:
         std::function<void()> appearing;
         // A view of Nickel's own covers the page, or the page is leaving.
         std::function<void()> disappearing;
-        // Nickel removes the page: Kobalt popped it, or Nickel clears its
-        // stack. The content has already left the page.
+        // Nickel clears its stack, or Kobalt pops the page while it is not the
+        // top one. A pop of the top page only calls `disappearing`. The content
+        // has already left the page.
         std::function<void()> leaving;
     };
 
@@ -75,6 +77,12 @@ public:
     // A parked reader can stay here until the next place() or a stack clear.
     bool holdForSwitch();
 
+    // Pops the page but keeps it, with its hidden content, as the prepared page
+    // of the returned object. The content keeps its parent, so Qt does not
+    // style all of its widgets again. Only when canRetire().
+    bool canRetire() const;
+    std::unique_ptr<NickelPage> retire();
+
     // On cancellation, move the reset reader off the page Nickel will delete.
     std::unique_ptr<NickelPage> parkHeldReader();
 
@@ -82,8 +90,8 @@ public:
 
     void reveal();
     // Takes the content out and removes the page from Nickel's stack. Nickel
-    // calls `disappearing` and `leaving`, deletes the page, and shows its
-    // view underneath again.
+    // calls `disappearing`, deletes the page, and shows its view underneath
+    // again.
     void pop();
 
     // The content, while it is in the page.

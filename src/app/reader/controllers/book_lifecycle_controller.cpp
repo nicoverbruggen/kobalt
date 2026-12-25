@@ -17,6 +17,8 @@
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include "storage/reader_storage.h"
+#include <QCoreApplication>
+#include <QEvent>
 #include <QFile>
 #include <QPointer>
 #include <QTimer>
@@ -722,11 +724,27 @@ void BookLifecycleController::pauseExit(Phase next)
     window.setEnabled(true);
 }
 
+// Qt repaints a widget when it is disabled. The page looks the same, and on
+// e-ink that extra screen update can hold up the close.
+static void disableInputQuietly(QWidget &window)
+{
+    struct Filter : QObject
+    {
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            return event->type() == QEvent::EnabledChange;
+        }
+    } filter;
+
+    qApp->installEventFilter(&filter);
+    window.setEnabled(false);
+}
+
 void BookLifecycleController::saveAndClose(quint64 request)
 {
     book->stopReading(true);
     writes.preferences.retryApplied();
-    window.setEnabled(false);
+    disableInputQuietly(window);
     attempt.stage.start();
     attempt.checkpointSaved = false;
     attempt.busySince.invalidate();

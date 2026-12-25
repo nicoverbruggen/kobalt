@@ -449,6 +449,7 @@ public:
         }
         CoordinatorBindings bindings{ readerAvailable };
         bindings.holdLibraryWifi = holdLibraryWifi;
+        bindings.keepReaderPage = true;
         bindings.automaticBookOpening = alternativeEnabled;
         // Show the switch only on firmware that supports the tab.
         if (kobalt::libraryTab::supported()) {

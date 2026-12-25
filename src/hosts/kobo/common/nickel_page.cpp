@@ -138,6 +138,29 @@ void release(QWidget *content, QWidget *page)
 }
 } // namespace
 
+namespace {
+const char keptProperty[] = "kobaltKeptPage";
+
+// Nickel's request does not delete a page that was kept before. Delete such a
+// page when that request would have run.
+void deleteKeptPage(QWidget *page)
+{
+    if (!page || !page->property(keptProperty).toBool())
+        return;
+
+    struct Deleter : QObject
+    {
+        QPointer<QWidget> page;
+
+        ~Deleter() override { delete page.data(); }
+    };
+
+    auto *deleter = new Deleter;
+    deleter->page = page;
+    deleter->deleteLater();
+}
+} // namespace
+
 bool NickelPage::push(QWidget *content, Events events, Bars bars)
 {
     if (!content || controller || !available()) {
@@ -226,6 +249,7 @@ QWidget *NickelPage::open(Events events, Bars bars)
     auto leaving = std::move(events.leaving);
     events.leaving = [shownPage, held, leaving] {
         release(*held, shownPage);
+        deleteKeptPage(shownPage);
         if (leaving)
             leaving();
     };
@@ -299,6 +323,40 @@ std::unique_ptr<NickelPage> NickelPage::parkHeldReader()
     return next;
 }
 
+bool NickelPage::canRetire() const
+{
+    return !QCoreApplication::closingDown() && shown() && !controller->removing && placed
+            && !heldFrame && content() && page->parentWidget() == stackParent();
+}
+
+std::unique_ptr<NickelPage> NickelPage::retire()
+{
+    if (!canRetire())
+        return {};
+    auto next = std::make_unique<NickelPage>();
+    content_->hide();
+    page->layout()->removeWidget(content_);
+    content_.clear();
+    // Nickel's removal of the page must leave the content in it.
+    placed->clear();
+    auto *old = controller.data();
+    controller.clear();
+    page->setProperty(keptProperty, false);
+    stack().pop(stack().instance(), old);
+    // Nickel hides the page, takes it off its stack and queues its deletion.
+    // Take that back before the event loop runs. The controller goes alone.
+    QCoreApplication::removePostedEvents(page, QEvent::DeferredDelete);
+    delete old;
+    delete page->layout();
+    page->setObjectName(QString());
+    page->setProperty(keptProperty, true);
+    next->pending = page;
+    page.clear();
+    placed.reset();
+    diagnostic("nickel-page-kept");
+    return next;
+}
+
 void NickelPage::reveal()
 {
     heldReader.clear();
@@ -316,6 +374,9 @@ void NickelPage::pop()
     AbstractController *pushed = controller.data();
     controller.clear();
     stack().pop(stack().instance(), pushed);
+    // Nickel does not announce the removal of its top view, so no leaving
+    // event has done this.
+    deleteKeptPage(page);
     diagnostic("nickel-page-popped");
 }
 

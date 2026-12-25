@@ -82,7 +82,7 @@ Mangled names that a mod resolves with `dlsym`:
 3. `popView(viewOf(c))`, which hides the view and deletes it later.
 4. `prepareView(topController())`. This is how the bars return after a close: Nickel prepares the controller underneath again.
 
-Nickel deletes the controller after a pop. A controller that a mod pushed is destroyed with its view, so the mod must hold it in a `QPointer` and must not delete it.
+Nickel deletes the controller after a pop. A controller that a mod pushed is destroyed with its view, so the mod must hold it in a `QPointer` and must not delete it. The exception is `NickelPage::retire()`: it cancels the deletion of the view and then deletes the controller itself.
 
 `prepareView(c)` returns at once while a `ScopedMainWindowHide` is active. Otherwise it runs:
 
@@ -152,7 +152,7 @@ class PageController : public QObject, public AbstractController { /* ... */ };
 - Nickel's constructor only stores the vtable pointer and clears `m_view`, on fw4 and fw6, so a default constructor matches it and the plugin needs no symbol from libnickel for the class.
 - If one virtual function is declared but not defined, it becomes the key function and the plugin references libnickel's typeinfo. That works on fw4, but on fw6 the plugin then fails to load, because fw6 does not export the typeinfo.
 - On fw6, `push` calls `viewWillAppear` before `loadView`, so the view does not exist yet in that first `viewWillAppear`. On fw4, `loadView` runs first.
-- Nickel deletes the controller with its view. Hold the controller in a `QPointer`, never delete it after a pop, and keep the `destroyed` handlers of the view and its children small: the widget tree is half destroyed when they run.
+- Nickel deletes the controller with its view. Hold the controller in a `QPointer`, never delete it after a pop that also deletes the view, and keep the `destroyed` handlers of the view and its children small: the widget tree is half destroyed when they run.
 - The meaning of `push`'s `bool` argument is not known. `false` works.
 
 ## Status bar and nav footer

@@ -63,7 +63,8 @@ void SettingSlider::nudge(int steps)
         return;
     if (adjusting)
         adjusting();
-    setValue(qBound(minimum(), value() + steps * singleStep(), maximum()));
+    const int next = stepped ? stepped(value(), steps) : value() + steps * singleStep();
+    setValue(qBound(minimum(), next, maximum()));
     if (committed)
         committed(value());
 }

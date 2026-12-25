@@ -16,6 +16,10 @@ public:
     // Runs before a drag or a plus or minus press changes the value.
     std::function<void()> adjusting;
 
+    // Chooses the value after a plus (1) or minus (-1) press on sliders whose
+    // steps vary. Without it, a press moves by singleStep().
+    std::function<int(int value, int direction)> stepped;
+
     bool interacting() const { return tracking; }
     enum class MarkerMode { Positions, Stops, Checkpoints };
 

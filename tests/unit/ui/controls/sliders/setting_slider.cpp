@@ -188,6 +188,14 @@ void checkSettingSlider(QApplication &app, QWidget &panel, const QPalette &origi
         require(qGray(image.pixel(inset + 20, markerY)) == (dark ? 0 : 255),
                 "Nonlinear slider drew a marker between its stops");
     }
+    // A slider can choose its own steps. The range still limits them.
+    slider.setValue(151);
+    slider.stepped = [](int value, int direction) { return value + 100 * direction; };
+    slider.nudge(1);
+    require(slider.value() == 251, "A press ignored the slider's own step");
+    slider.nudge(1);
+    require(slider.value() == 300, "A custom step left the slider's range");
+    slider.stepped = {};
     slider.setValue(151);
     const int beforeSnap = commits;
     slide(QEvent::MouseButtonPress, inset + 240);

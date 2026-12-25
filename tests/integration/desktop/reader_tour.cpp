@@ -471,7 +471,8 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
                 QVERIFY(scene("styling-ruled-lines-solid"));
                 for (const auto *choice :
                      { "settingsRuledLines_dotted", "settingsRuledLinesShade_dark",
-                       "settingsRuledLinesWidth_page" })
+                       "settingsRuledLinesWidth_page", "settingsRuledLinesOffsetMore",
+                       "settingsRuledLinesOffsetMore", "settingsRuledLinesOffsetMore" })
                     QVERIFY(fixture.press(choice));
                 QTRY_VERIFY_WITH_TIMEOUT(
                         fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(),
@@ -479,7 +480,8 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
                 QVERIFY(scene("styling-ruled-lines-dotted"));
                 for (const auto *choice :
                      { "settingsRuledLinesShade_medium", "settingsRuledLinesWidth_column",
-                       "settingsRuledLines_off" })
+                       "settingsRuledLinesOffsetLess", "settingsRuledLinesOffsetLess",
+                       "settingsRuledLinesOffsetLess", "settingsRuledLines_off" })
                     QVERIFY(fixture.press(choice));
             }
             if (QString(row) == "settingsWidowsOrphans") {

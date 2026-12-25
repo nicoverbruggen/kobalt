@@ -419,17 +419,42 @@ void DesktopTests::ruledLines()
             image = fixture.widget("settingsStylingPreview")->grab().toImage();
         return image;
     };
-    // Shade and width have no effect without lines.
+    // Shade, width and position have no effect without lines.
     QVERIFY(!fixture.widget("settingsRuledLinesShade_dark")->isEnabled());
     QVERIFY(!fixture.widget("settingsRuledLinesWidth_page")->isEnabled());
+    QVERIFY(!fixture.widget("settingsRuledLinesOffset")->isEnabled());
     QVector<QImage> previews{ preview() };
     for (const auto *choice : { "settingsRuledLines_solid", "settingsRuledLines_dotted",
-                                "settingsRuledLinesShade_light", "settingsRuledLinesShade_dark",
+                                "settingsRuledLinesShade_lightest", "settingsRuledLinesShade_light",
+                                "settingsRuledLinesShade_black", "settingsRuledLinesShade_dark",
                                 "settingsRuledLinesWidth_text", "settingsRuledLinesWidth_page" }) {
         QVERIFY(fixture.press(choice));
-        QVERIFY(qobject_cast<QPushButton *>(fixture.widget(choice))->isChecked());
+        QVERIFY(qobject_cast<QAbstractButton *>(fixture.widget(choice))->isChecked());
         const auto image = preview();
         QVERIFY2(!image.isNull() && !previews.contains(image), choice);
+        previews.append(image);
+    }
+    // The check mark is black on the light grays and white on the dark ones.
+    for (const auto *shade : { "lightest", "light", "medium", "black", "dark" }) {
+        const QString name = QStringLiteral("settingsRuledLinesShade_") + shade;
+        QVERIFY(fixture.press(name.toUtf8().constData()));
+        auto swatch = fixture.widget(name.toUtf8().constData())->grab().toImage();
+        swatch = swatch.copy(swatch.rect().adjusted(swatch.width() / 4, swatch.height() / 4,
+                                                    -swatch.width() / 4, -swatch.height() / 4));
+        const bool dark = QByteArray(shade) == "dark" || QByteArray(shade) == "black";
+        int marked = 0;
+        for (int y = 0; y < swatch.height(); ++y)
+            for (int x = 0; x < swatch.width(); ++x)
+                marked += qGray(swatch.pixel(x, y)) == (dark ? 255 : 0);
+        QVERIFY2(marked > 0, shade);
+    }
+    auto *offset = qobject_cast<QSlider *>(fixture.widget("settingsRuledLinesOffset"));
+    QVERIFY(offset);
+    for (int points = 1; points <= 3; ++points) {
+        QVERIFY(fixture.press("settingsRuledLinesOffsetMore"));
+        QCOMPARE(offset->value(), points);
+        const auto image = preview();
+        QVERIFY2(!image.isNull() && !previews.contains(image), qPrintable(QString::number(points)));
         previews.append(image);
     }
     QVERIFY(fixture.press("settingsRuledLinesClose"));
@@ -444,7 +469,8 @@ void DesktopTests::ruledLines()
     QTRY_VERIFY(fixture.visible("settingsRuledLinesPopup"));
     for (const auto *choice : { "settingsRuledLines_dotted", "settingsRuledLinesShade_dark",
                                 "settingsRuledLinesWidth_page" })
-        QVERIFY2(qobject_cast<QPushButton *>(fixture.widget(choice))->isChecked(), choice);
+        QVERIFY2(qobject_cast<QAbstractButton *>(fixture.widget(choice))->isChecked(), choice);
+    QCOMPARE(qobject_cast<QSlider *>(fixture.widget("settingsRuledLinesOffset"))->value(), 3);
     QVERIFY(fixture.press("settingsRuledLines_solid"));
     QVERIFY(fixture.press("settingsRuledLinesClose"));
     QTRY_VERIFY(!fixture.visible("settingsRuledLinesPopup"));
@@ -457,12 +483,14 @@ void DesktopTests::ruledLines()
     const auto after = fixture.state();
     QCOMPARE(after.value("ruled_lines_shade").toString(), "dark");
     QCOMPARE(after.value("ruled_lines_width").toString(), "page");
+    QCOMPARE(after.value("ruled_lines_offset").toInt(), 3);
     for (const auto *key : { "page", "pages", "position" })
         QCOMPARE(after.value(key), before.value(key));
     const auto saved = storage::readJson(fixture.paths.preferences());
     QCOMPARE(saved.value("ruled_lines").toString(), "solid");
     QCOMPARE(saved.value("ruled_lines_shade").toString(), "dark");
     QCOMPARE(saved.value("ruled_lines_width").toString(), "page");
+    QCOMPARE(saved.value("ruled_lines_offset").toInt(), 3);
 }
 
 // Checks that panels and toolbars span a wide Mac window, Styling sheets keep their width, and toolbars follow narrower sizes.

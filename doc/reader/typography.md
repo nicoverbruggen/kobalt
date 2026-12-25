@@ -225,13 +225,14 @@ New books start with the text style of the last book read.
 
 Lines below text draws a line, or rule, below each line of text, like on ruled paper. It is off by default and applies to all books when Settings closes. Settings > Display and Settings > Styling both have the row.
 
-- The sheet has three choices, and its preview uses the book's current typography.
+- The sheet has four choices. Its preview shows up to three lines in the book's current typography, on a page as wide as the sheet. The other choices are disabled while the style is Off.
   - The style is Off, Solid or Dotted.
-  - Shade is Light, Medium or Dark. Medium is the default. The dots use a darker gray than a solid line of the same shade, because they cover a quarter of its length. Dark mode inverts the shade.
-  - Width is Text only, Within margins or Full page. Within margins is the default. Full page runs to the edges of the screen.
+  - Shade is one of five grays, from very light to black. The middle one is the default. The dots use a darker gray than a solid line of the same shade, because they cover a quarter of its length. Dark mode inverts the shade.
+  - Width is Text, Margins or Page. Margins is the default. Text stops where the words stop, and Page runs to the edges of the screen.
+  - Move down is None, +1 pt, +2 pt or +3 pt. None is the default. It moves the lines away from the text by that distance, which is 4, 8 or 13 pixels at 300 ppi. In vertical text the lines move left.
 - The lines are part of the page image. They change no line break, page break or position, and the reader keeps the layout when you change them.
 - A line is 2 pixels thick at 300 ppi and 1 pixel at 212 ppi. The grays are steps of a 16-level panel.
-- A rule sits where the font draws an underline. A link or underlined word covers the rule instead of getting a second line next to it. Larger or smaller words inside a line do not move the rule.
+- Without Move down, a rule sits where the font draws an underline. A link or underlined word then covers the rule instead of getting a second line next to it. Larger or smaller words inside a line do not move the rule.
 
 These rules decide which lines get a rule:
 
@@ -239,8 +240,8 @@ These rules decide which lines get a rule:
 - Blank lines, the space between paragraphs and the bottom of a page have none. The spacing in books varies, so rules there would not line up with the text.
 - A line with only an image has none. A line with text and an image has one, behind the image.
 - Tables have none, because cells can have borders of their own. Ruby text and floats, such as drop caps and side notes, have none.
-- Text beside a float has a rule that stops at the float. Text in a box with a border or background has a rule inside the box.
-- In two columns, each column has its own rules. Full page adds the outer margins but not the space between the columns, because lines in the two columns can be at different heights.
+- Text beside a float has a rule that stops at the float. Text in a box with a border or background has a rule inside the box. Move down can put the last rule on or below the border.
+- In two columns, each column has its own rules. Page adds the outer margins but not the space between the columns, because lines in the two columns can be at different heights.
 - In vertical text, the rule is at the left of the column of characters. Ruby of the next column can overlap it.
 - Highlights and selections are drawn over the rules.
 

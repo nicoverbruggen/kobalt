@@ -95,7 +95,9 @@ void renderTextSample(EngineFontInputs fonts, TextSampleRequest request, QObject
 // The height that ends a crop halfway through the gap below its last whole
 // line, found from the rendered pixels. Rows that differ from the paper
 // colour hold ink.
-int wholeLineHeight(const QImage &crop);
+// With `wholeGap` it ends just above the next line instead, which leaves room
+// for a rule that is moved down.
+int wholeLineHeight(const QImage &crop, bool wholeGap = false);
 
 // Render the fixed Text panel passage on the engine worker in an isolated document.
 QImage drawReadingTextSample(const EngineFontInputs &fonts, QSize page, const QJsonObject &state);

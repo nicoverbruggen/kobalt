@@ -414,7 +414,7 @@ StyleSample renderSample(const EngineFontInputs &fonts, const StyleSampleRequest
                 render::clearPartialLine(crop, visible, result.cropGaps[index]);
             }
         } else {
-            const int height = wholeLineHeight(result.crops.first());
+            const int height = wholeLineHeight(result.crops.first(), request.key == "ruled_lines");
             for (auto &crop : result.crops) {
                 crop = crop.copy(0, 0, crop.width(), height);
                 if (crop.isNull())
@@ -429,7 +429,7 @@ StyleSample renderSample(const EngineFontInputs &fonts, const StyleSampleRequest
 }
 } // namespace
 
-int wholeLineHeight(const QImage &crop)
+int wholeLineHeight(const QImage &crop, bool wholeGap)
 {
     const auto paper = qGray(crop.pixel(0, 0));
     const auto inked = [&crop, paper](int y) {
@@ -456,7 +456,7 @@ int wholeLineHeight(const QImage &crop)
             --y;
         // The cut line can leave only the dots of its letters.
         if (bottom > 0 && bottom - y >= tallest / 3)
-            return bottom + 1 + (gapBottom - bottom) / 2;
+            return wholeGap ? gapBottom + 1 : bottom + 1 + (gapBottom - bottom) / 2;
     }
     return crop.height();
 }

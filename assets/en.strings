@@ -2427,21 +2427,25 @@
 
 "settings.ruled_lines" = "Lines below text";
 "settings.ruled_lines_summary" = "Draw a line below each line of text, like on ruled paper.";
+"settings.ruled_lines_style" = "Style";
 "settings.ruled_lines_off" = "Off";
 "settings.ruled_lines_solid" = "Solid";
 "settings.ruled_lines_dotted" = "Dotted";
-"settings.ruled_lines_off_description" = "Show the text without lines.";
-"settings.ruled_lines_solid_description" = "Draw a thin line below each line of text.";
-"settings.ruled_lines_dotted_description" = "Draw small dots below each line of text.";
-"settings.ruled_lines_description" = "Tables and images have no lines. The page layout stays the same.";
 "settings.ruled_lines_shade" = "Shade";
+"settings.ruled_lines_shade_lightest" = "Lightest";
 "settings.ruled_lines_shade_light" = "Light";
 "settings.ruled_lines_shade_medium" = "Medium";
 "settings.ruled_lines_shade_dark" = "Dark";
+"settings.ruled_lines_shade_black" = "Black";
 "settings.ruled_lines_width" = "Width";
-"settings.ruled_lines_width_text" = "Text only";
-"settings.ruled_lines_width_column" = "Within margins";
-"settings.ruled_lines_width_page" = "Full page";
+"settings.ruled_lines_width_text" = "Text";
+"settings.ruled_lines_width_column" = "Margins";
+"settings.ruled_lines_width_page" = "Page";
+"settings.ruled_lines_offset" = "Move down";
+"settings.ruled_lines_offset_0" = "None";
+"settings.ruled_lines_offset_1" = "+1 pt";
+"settings.ruled_lines_offset_2" = "+2 pt";
+"settings.ruled_lines_offset_3" = "+3 pt";
 
 /* Physical button controls */
 "buttons.title" = "Button controls";

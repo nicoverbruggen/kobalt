@@ -1,9 +1,11 @@
 #include "styling_samples.h"
+#include "dialogs/ruled_lines_sheet.h"
 #include "settings_panel.h"
 #include "style_illustrations.h"
 #include "model/appearance.h"
 #include "reading/reader_session.h"
 #include "support/reading_density.h"
+#include "ui/style/metrics.h"
 #include "ui/style/scale.h"
 #include <QPointer>
 
@@ -19,18 +21,13 @@ StyleSampleRequest sampleRequest(SettingsPanel &panel, Feature feature, QSize pa
     StyleSampleRequest request;
     switch (feature) {
     case Feature::WordSpacing:
-    case Feature::Tracking:
-    case Feature::RuledLines: {
+    case Feature::Tracking: {
         // Use the book's typography. Tracking only affects justified lines.
         request.settings = settings;
         if (feature == Feature::Tracking) {
             request.key = "justification_tracking";
             request.values = { 0, 5, 15 };
             request.settings["text_alignment"] = QStringLiteral("justify");
-        } else if (feature == Feature::RuledLines) {
-            request.key = "ruled_lines";
-            request.values = { QStringLiteral("off"), QStringLiteral("solid"),
-                               QStringLiteral("dotted") };
         } else {
             request.key = "word_spacing";
             request.values = { draft.wordSpacing };
@@ -46,6 +43,24 @@ StyleSampleRequest sampleRequest(SettingsPanel &panel, Feature feature, QSize pa
         const int side = qMin(margin, int(ui::px(16)));
         request.cropOrigin = { margin - side, 0 };
         request.crop = { qMin(request.page.width(), crop.width() + 2 * side), crop.height() };
+        break;
+    }
+    case Feature::RuledLines: {
+        // Use the book's typography on a page as wide as the sheet, so the
+        // lines can run to its edges. The sample drops the half line at
+        // the end.
+        request.key = "ruled_lines";
+        request.values = { QStringLiteral("off"), QStringLiteral("solid"),
+                           QStringLiteral("dotted") };
+        request.settings = settings;
+        request.settings["margin_pixels"] = int(ui::metrics::chrome::inset);
+        request.settings["top_margin_pixels"] = 0;
+        request.settings["bottom_margin_pixels"] = 0;
+        request.page = { RuledLinesSheet::previewWidth(panel.parentWidget()), page.height() };
+        const int pitch = settings.value("font_pixels").toInt()
+                * settings.value("line_spacing").toInt() / 100;
+        request.crop = { request.page.width(),
+                         qMin(page.height(), RuledLinesSheet::previewLines * pitch + pitch / 2) };
         break;
     }
     case Feature::HangingPunctuation: {
@@ -101,7 +116,7 @@ StyleSampleRequest sampleRequest(SettingsPanel &panel, Feature feature, QSize pa
         }
         break;
     }
-    if (feature != Feature::Tracking)
+    if (feature != Feature::Tracking && feature != Feature::RuledLines)
         request.thumbnail =
                 panel.stylingPageSize(request.page, feature == Feature::VerticalSpacing);
     return request;

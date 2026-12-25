@@ -1,4 +1,5 @@
 #include "app/reader/settings/dialogs/settings_font_sheet.h"
+#include "app/reader/settings/dialogs/ruled_lines_sheet.h"
 #include "app/reader/settings/dialogs/styling_sheet.h"
 #include "ui/controls/paging.h"
 #include "reading/reading_progress.h"
@@ -1685,7 +1686,7 @@ namespace {
 int stylingSampleWidth(const QWidget *parent)
 {
     return qMax(1,
-                StylingSheet::sheetWidth(parent) - 2 * int(metrics::control::border)
+                StyleSampleSheet::sheetWidth(parent) - 2 * int(metrics::control::border)
                         - 2 * int(ui::px(24)));
 }
 
@@ -1752,23 +1753,22 @@ void SettingsPanel::showAdvancedTextChoices(AdvancedText feature, int current,
     showStylingChoices(feature, current, std::move(chosen), alignment, -1, {});
 }
 
-void SettingsPanel::showRuledLines(int style, int shade, int width,
-                                   std::function<void(int)> styleChosen,
-                                   std::function<void(int)> shadeChosen,
-                                   std::function<void(int)> widthChosen)
+void SettingsPanel::showRuledLines(const StylingPage::RuledLines &choice,
+                                   std::function<void(const StylingPage::RuledLines &)> chosen)
 {
-    showStylingChoices(AdvancedText::RuledLines, style, std::move(styleChosen), {}, -1, {}, true,
-                       {},
-                       { { "settingsRuledLinesShade",
-                           "settings.ruled_lines_shade",
-                           { "light", "medium", "dark" },
-                           shade,
-                           std::move(shadeChosen) },
-                         { "settingsRuledLinesWidth",
-                           "settings.ruled_lines_width",
-                           { "text", "column", "page" },
-                           width,
-                           std::move(widthChosen) } });
+    if (sheet)
+        return;
+    // A dismissed sheet is deleted later. Its controls must not change anything.
+    auto open = std::make_shared<QPointer<QWidget>>();
+    auto *popup = new RuledLinesSheet(
+            parentWidget(), choice,
+            [this, open, chosen = std::move(chosen)](const StylingPage::RuledLines &next) {
+                if (*open && sheet.data() == open->data())
+                    chosen(next);
+            });
+    *open = popup;
+    openStyleSample(popup);
+    presentStyleSample();
 }
 
 void SettingsPanel::showPageSpacingChoices(int mode, int scope,
@@ -1788,23 +1788,34 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
                                        std::function<void(int)> chosen, const QString &alignment,
                                        int secondary, std::function<void(int, int)> pairChosen,
                                        bool skipOpening,
-                                       std::function<void(int, int, bool)> paragraphChosen,
-                                       const QVector<StylingSheet::Detail> &details)
+                                       std::function<void(int, int, bool)> paragraphChosen)
 {
     if (sheet)
         return;
     auto *popup = new StylingSheet(parentWidget());
+    openStyleSample(popup);
+    popup->configure(*this, feature, current, std::move(chosen), alignment, secondary,
+                     std::move(pairChosen), skipOpening, std::move(paragraphChosen));
+    presentStyleSample();
+}
+
+void SettingsPanel::openStyleSample(StyleSampleSheet *popup)
+{
     sheet = popup;
     stylingSheet = popup;
     popup->dismissed = [panel = QPointer<SettingsPanel>(this), popup] {
         if (panel && panel->sheet == popup)
             panel->dismissSheet();
     };
-    popup->configure(*this, feature, current, std::move(chosen), alignment, secondary,
-                     std::move(pairChosen), skipOpening, std::move(paragraphChosen), details);
+}
+
+void SettingsPanel::presentStyleSample()
+{
+    const auto popup = stylingSheet;
     presentSheet();
-    if (!stylingSheet || stylingSheet.data() != popup)
+    if (!stylingSheet || stylingSheet != popup)
         return;
+    const auto feature = popup->feature();
     const auto sample = stylingSamples.value(int(feature));
     popup->setSample(sample);
     if (!sample.valid() && stylingRequested)

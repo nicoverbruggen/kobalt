@@ -71,13 +71,8 @@ public:
         edge = sample.details.value(choice);
         edgeArea = sample.detailArea;
         spare = sample.spare.value(choice);
-        plain = sample.crops.value(0);
         update();
     }
-
-    // Shows fewer lines at their own size where the sheet is short. Scaling
-    // would drop thin rules.
-    void keepLineScale() { fixedScale = true; }
 
     // Logical height of the magnified edge, below the spread.
     void setEdgeHeight(int pixels) { edgeHeight = pixels; }
@@ -116,19 +111,10 @@ protected:
             // Show the sample at its own scale, unless the reading line is wider than
             // the sheet. Book samples then match the reading page. Paper in the
             // page's colour keeps the lines clear of the frame.
-            int paperHeight = ui::px(24);
-            const int room = height() - 2 * padding;
-            auto lines = this->lines;
-            if (fixedScale && lines.height() / linesRatio > room - 2 * paperHeight) {
-                paperHeight = ui::px(8);
-                // The first option has no rules, so its rows show where a line ends.
-                const int limit = qRound(qMax(1, room - 2 * paperHeight) * linesRatio);
-                const int visible = wholeLineHeight(plain.copy(0, 0, plain.width(), limit));
-                lines = lines.copy(0, 0, lines.width(), visible);
-            }
+            const int paperHeight = ui::px(24);
             QSize size(qRound(lines.width() / linesRatio), qRound(lines.height() / linesRatio));
             const QSize space(qMax(1, width() - 2 * int(ui::px(24))),
-                              qMax(1, room - 2 * paperHeight));
+                              qMax(1, height() - 2 * padding - 2 * paperHeight));
             if (size.width() > space.width() || size.height() > space.height()) {
                 size.scale(space, Qt::KeepAspectRatio);
                 painter.setRenderHint(QPainter::SmoothPixmapTransform);
@@ -212,8 +198,7 @@ protected:
 
 private:
     QVector<QImage> pages;
-    QImage lines, plain, edge;
-    bool fixedScale = false;
+    QImage lines, edge;
     qreal linesRatio = 1;
     QRect cropReadingArea;
     QRectF readingArea;
@@ -224,21 +209,12 @@ private:
 };
 } // namespace
 
-// The styling sheet is wider than other choices so its sample pages are large
-// enough to read. It leaves the usual clearance at the screen edges.
-int StylingSheet::sheetWidth(const QWidget *parent)
-{
-    return qMax(1,
-                qMin(int(ui::px(1264)), parent->width() - 2 * int(metrics::notice::sideClearance)));
-}
-
-StylingSheet::StylingSheet(QWidget *parent) : ui::ModalOverlay(parent) { }
+StylingSheet::StylingSheet(QWidget *parent) : StyleSampleSheet(parent) { }
 
 void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int current,
                              std::function<void(int)> chosen, const QString &alignment,
                              int secondary, std::function<void(int, int)> pairChosen,
-                             bool skipOpening, std::function<void(int, int, bool)> paragraphChosen,
-                             const QVector<Detail> &details)
+                             bool skipOpening, std::function<void(int, int, bool)> paragraphChosen)
 {
     // The host keeps the controls alive until deferred deletion. Reject edits
     // after dismissal, even if a replacement sheet has already opened.
@@ -260,8 +236,7 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
     const bool tracking = feature == AdvancedText::Tracking;
     const bool paragraph = feature == AdvancedText::ParagraphSpacing;
     const bool wordSpacing = feature == AdvancedText::WordSpacing;
-    const bool spacing = wordSpacing || tracking || feature == AdvancedText::HangingPunctuation
-            || feature == AdvancedText::RuledLines;
+    const bool spacing = wordSpacing || tracking || feature == AdvancedText::HangingPunctuation;
     const bool vertical = feature == AdvancedText::VerticalSpacing;
     QString key, prefix;
     QStringList values;
@@ -285,10 +260,8 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
         values = { "off", "on" };
         break;
     case AdvancedText::RuledLines:
-        key = "settings.ruled_lines";
-        prefix = "settingsRuledLines";
-        values = { "off", "solid", "dotted" };
-        break;
+        // RuledLinesSheet has these choices.
+        return;
     case AdvancedText::Pagination:
         key = "settings.widows_orphans";
         prefix = "settingsWidowsOrphans";
@@ -304,38 +277,9 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
     const auto text = [key](const QString &suffix) {
         return strings::get((key + suffix).toUtf8().constData());
     };
-    this->setObjectName(prefix + "Popup");
-    this->setDimmed(true);
-    this->setGeometry(parentWidget()->rect());
+    openCard(prefix, text(""));
     auto *card = this->card();
     auto *rows = card->rows();
-    rows->setContentsMargins(metrics::control::border, metrics::control::border,
-                             metrics::control::border, metrics::control::border);
-    rows->setSpacing(0);
-
-    // The sheet stays open while choosing. Close is the only way out besides
-    // tapping outside, so it sits where Settings keeps its own close button.
-    auto *header = new ui::Panel(card, Qt::BottomEdge);
-    header->setFixedHeight(chrome::actionHeight);
-    auto *headerRow = new QHBoxLayout(header);
-    headerRow->setContentsMargins(0, 0, 0, 0);
-    headerRow->setSpacing(0);
-    auto *title = new ui::InterfaceLabel(text(""), header);
-    title->setObjectName("settingsAdvancedTextTitle");
-    title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    ui::setTreeLook(title, ui::looks::font(chrome::labelText, true));
-    headerRow->addWidget(title, 1);
-    auto *close = new ui::CellButton(ui::ControlIcon::Close, header);
-    close->setObjectName(prefix + "Close");
-    close->setAccessibleName(strings::get("settings.close"));
-    close->setRule(Qt::LeftEdge);
-    close->setFixedWidth(chrome::cellWidth);
-    headerRow->addWidget(close);
-    connect(close, &QPushButton::clicked, this, [this] {
-        if (dismissed)
-            dismissed();
-    });
-    rows->addWidget(header);
 
     QBoxLayout *previewRows = rows;
     if (paragraph) {
@@ -360,7 +304,6 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
     preview->setProperty("preferred_height", preview->height());
     previewRows->addWidget(preview);
     stylingPreview = preview;
-    detailRows.clear();
     stylingFeature = feature;
     stylingChoice = paragraph || wordSpacing ? 0 : current;
     stylingSampleReady = [timing, preview = QPointer<QWidget>(preview)]() mutable {
@@ -580,43 +523,6 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
             pairChosen(value, selection->second);
         };
     }
-    if (!details.isEmpty()) {
-        preview->keepLineScale();
-        auto *groups = new QWidget(card);
-        detailRows = new QBoxLayout(QBoxLayout::TopToBottom, groups);
-        detailRows->setContentsMargins(0, 0, 0, 0);
-        detailRows->setSpacing(0);
-        card->rows()->addWidget(groups);
-    }
-    for (const auto &detail : details) {
-        auto *area = new QWidget(card);
-        area->setObjectName(detail.name + "Controls");
-        auto *rows = new QVBoxLayout(area);
-        rows->setContentsMargins(chrome::inset, 0, chrome::inset, ui::px(24));
-        rows->setSpacing(ui::px(16));
-        auto *label = new ui::InterfaceLabel(strings::get(detail.key), area);
-        ui::setTreeLook(label, ui::looks::font(chrome::labelText));
-        rows->addWidget(label);
-        auto *segments = new QHBoxLayout;
-        segments->setSpacing(0);
-        rows->addLayout(segments);
-        auto *group = new QButtonGroup(area);
-        const auto picked = whileOpen(detail.chosen);
-        for (int index = 0; index < detail.values.size(); ++index) {
-            const QString key = detail.key + ('_' + detail.values[index]);
-            auto *button =
-                    segmentButton(area, segments, group, detail.name + '_' + detail.values[index],
-                                  strings::get(key.toUtf8().constData()));
-            button->setChecked(index == detail.current);
-            connect(button, &QPushButton::clicked, this, [picked, index] { picked(index); });
-        }
-        area->setEnabled(current != 0);
-        detailRows->addWidget(area, 1);
-        chosen = [area, chosen](int value) {
-            area->setEnabled(value != 0);
-            chosen(value);
-        };
-    }
     for (int index = 0; index < buttons.size(); ++index)
         connect(buttons[index], &QPushButton::clicked, this, [this, index, describe, chosen] {
             stylingChoice = index;
@@ -677,24 +583,10 @@ void StylingSheet::fitStylingCard()
         paragraphLayout->setStretch(0, 0);
         paragraphLayout->setStretch(1, 0);
     }
-    auto *hint = card->findChild<QWidget *>("settingsAdvancedTextHint");
-    if (detailRows) {
-        detailRows->setDirection(QBoxLayout::TopToBottom);
-        hint->show();
-    }
     preview->setFixedHeight(preview->property("preferred_height").toInt());
     card->fitToWidth(card->width());
     const int available = parentWidget()->height() - 2 * metrics::notice::sideClearance;
-    int reducedHeight = preview->height() - qMax(0, card->height() - available);
-    if (detailRows && reducedHeight < ui::px(250)
-        && parentWidget()->width() > parentWidget()->height()) {
-        // Put the extra choices next to each other on a short landscape screen,
-        // and leave out the note. That leaves more height for the preview.
-        detailRows->setDirection(QBoxLayout::LeftToRight);
-        hint->hide();
-        card->fitToWidth(card->width());
-        reducedHeight = preview->height() - qMax(0, card->height() - available);
-    }
+    const int reducedHeight = preview->height() - qMax(0, card->height() - available);
     if (paragraphLayout && reducedHeight < ui::px(250) && card->width() >= ui::px(1180)
         && parentWidget()->width() > parentWidget()->height()) {
         // Use the width of a short landscape screen for a readable preview.
@@ -745,7 +637,6 @@ void StylingSheet::retire()
     if (stylingPreview)
         stylingPreview->setObjectName({});
     stylingPreview.clear();
-    detailRows.clear();
     stylingSampleReady = {};
     dismissed = {};
 }

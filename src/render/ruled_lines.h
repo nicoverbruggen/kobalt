@@ -60,7 +60,7 @@ struct RuledLines
 
 // Paints one rule into 32-bit pixels. `rule` lies inside them. Dots are
 // counted from the edge of the page, so the dots of all lines are aligned.
-inline void paintRule(uchar *bits, qsizetype stride, const QRect &rule, bool vertical,
+inline void paintRule(uchar *bits, qptrdiff stride, const QRect &rule, bool vertical,
                       const RuledLines &lines, QRgb ink)
 {
     const bool dotted = lines.style == RuledLines::Style::Dotted;

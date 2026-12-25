@@ -1,4 +1,5 @@
 #pragma once
+#include "render/ruled_lines.h"
 #include <QJsonObject>
 #include <QString>
 #include <functional>
@@ -31,6 +32,15 @@ public:
         ParagraphSpacing
     };
 
+    // The values of the ruled lines settings. The offset is in points.
+    struct RuledLines
+    {
+        render::RuledLines::Style style;
+        render::RuledLines::Shade shade;
+        render::RuledLines::Width width;
+        int offset;
+    };
+
     struct Values
     {
         QString preset;
@@ -48,6 +58,7 @@ public:
         int tracking = 0;
         bool hangingPunctuation = false;
         QString ruledLines = "off", ruledShade = "medium", ruledWidth = "column";
+        int ruledOffset = 0;
         QString widowsOrphans = "publisher";
         QString verticalSpacing = "off", verticalSpacingScope = "all";
 

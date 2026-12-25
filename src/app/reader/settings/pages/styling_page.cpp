@@ -21,6 +21,7 @@ StylingPage::Draft StylingPage::Draft::load(const QJsonObject &state,
     draft.ruledLines = appearance::ruledLines(state.value("ruled_lines"));
     draft.ruledShade = appearance::ruledLinesShade(state.value("ruled_lines_shade"));
     draft.ruledWidth = appearance::ruledLinesWidth(state.value("ruled_lines_width"));
+    draft.ruledOffset = appearance::ruledLinesOffset(state.value("ruled_lines_offset"));
     draft.widowsOrphans = state.value("widows_orphans").toString("publisher");
     draft.verticalSpacing = appearance::verticalSpacingMode(state.value("vertical_justification"));
     draft.verticalSpacingScope =
@@ -44,6 +45,7 @@ void StylingPage::Draft::restoreDefaults()
     ruledLines = "off";
     ruledShade = "medium";
     ruledWidth = "column";
+    ruledOffset = 0;
     normalization = appearance::normalizationPresetSettings("recommended");
 }
 
@@ -92,6 +94,7 @@ void StylingPage::Draft::applyText(QJsonObject &settings) const
     settings["ruled_lines"] = ruledLines;
     settings["ruled_lines_shade"] = ruledShade;
     settings["ruled_lines_width"] = ruledWidth;
+    settings["ruled_lines_offset"] = ruledOffset;
     settings["widows_orphans"] = widowsOrphans;
 }
 
@@ -164,24 +167,26 @@ void StylingPage::openChoice(SettingsPanel &panel, Feature feature, const QStrin
         });
         break;
     case Feature::RuledLines: {
-        const QStringList shades{ "light", "medium", "dark" };
+        const auto shades = appearance::ruledLinesShades();
         const QStringList widths{ "text", "column", "page" };
-        // The samples show each style in the current shade and width.
-        panel.showRuledLines(
-                current.choice(feature), shades.indexOf(current.ruledShade),
-                widths.indexOf(current.ruledWidth),
-                [this](int style) {
-                    current.ruledLines = style == 2 ? "dotted" : style == 1 ? "solid" : "off";
-                    refreshSamples(int(Feature::RuledLines));
-                },
-                [this, shades](int shade) {
-                    current.ruledShade = shades[shade];
-                    refreshSamples();
-                },
-                [this, widths](int width) {
-                    current.ruledWidth = widths[width];
-                    refreshSamples();
-                });
+        const RuledLines choice{ render::RuledLines::Style(current.choice(feature)),
+                                 render::RuledLines::Shade(shades.indexOf(current.ruledShade)),
+                                 render::RuledLines::Width(widths.indexOf(current.ruledWidth)),
+                                 current.ruledOffset };
+        panel.showRuledLines(choice, [this, shades, widths](const RuledLines &next) {
+            const auto shade = shades[int(next.shade)], width = widths[int(next.width)];
+            // The samples show each style in the current shade, width and position.
+            const bool sampled = shade == current.ruledShade && width == current.ruledWidth
+                    && next.offset == current.ruledOffset;
+            current.ruledLines = QStringList{ "off", "solid", "dotted" }.at(int(next.style));
+            current.ruledShade = shade;
+            current.ruledWidth = width;
+            current.ruledOffset = next.offset;
+            if (sampled)
+                refreshSamples(int(Feature::RuledLines));
+            else
+                refreshSamples();
+        });
         break;
     }
     case Feature::Pagination:

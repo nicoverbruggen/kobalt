@@ -1,4 +1,5 @@
 #include "check.h"
+#include "page_checksum.h"
 #include "epub_fixture.h"
 #include "engine_fixtures.h"
 #include "reader_inputs.h"
@@ -18,11 +19,7 @@ const QSize portrait(800, 1136), landscape(1136, 800);
 
 QByteArray pixels(const QImage &image)
 {
-    require(!image.isNull(), "Missing page image");
-    return QCryptographicHash::hash(
-            QByteArray::fromRawData(reinterpret_cast<const char *>(image.constBits()),
-                                    image.sizeInBytes()),
-            QCryptographicHash::Sha256);
+    return kobalt::test::pageDigest(image);
 }
 
 void open(EngineDocument &model, const kobalt::test::BookFiles &files, QJsonObject settings = {},

@@ -16,6 +16,7 @@
 #include "publication/page_estimate.h"
 #include "publication/resource_server.h"
 #include "plain_archive.h"
+#include "page_checksum.h"
 #include <QDir>
 #include <QEventLoop>
 #include <QTemporaryDir>
@@ -866,13 +867,7 @@ Shown shown(Reader &reader, const QString &detail)
     result.position = model.pageStart(page);
     result.location = locationText(model, result.position);
     const QImage image = model.image(page);
-    result.checksum = QString::fromLatin1(
-            QCryptographicHash::hash(
-                    QByteArray::fromRawData(reinterpret_cast<const char *>(image.constBits()),
-                                            int(image.sizeInBytes())),
-                    QCryptographicHash::Md5)
-                    .toHex()
-                    .left(8));
+    result.checksum = test::pageChecksum(image);
     const auto end = page + 1 < model.pages() ? model.pageStart(page + 1) : QString();
     if (!end.isEmpty())
         result.words = model.textRange(result.position, end).text.simplified().left(40);
@@ -1720,17 +1715,11 @@ Action adjacentPagePreviews()
                             && preview.ranges.value(0)
                                     != model.rangeRects(ranges[0].first, ranges[0].second))
                             complete = false;
-                        const auto checksum =
-                                QCryptographicHash::hash(
-                                        QByteArray::fromRawData(reinterpret_cast<const char *>(
-                                                                        preview.image.constBits()),
-                                                                int(preview.image.sizeInBytes())),
-                                        QCryptographicHash::Md5)
-                                        .toHex();
+                        const auto checksum = test::pageChecksum(preview.image);
                         rows.append(QString("%1/%2 %3 %4")
                                             .arg(step)
                                             .arg(direction)
-                                            .arg(preview.position, QString::fromLatin1(checksum)));
+                                            .arg(preview.position, checksum));
                     }
                 };
                 record(0);
@@ -2286,18 +2275,6 @@ void mainTextPagesAfterMarginChange()
             "Adoption changed the exact main-text page boundaries");
 }
 
-// Compare all four bytes per pixel, excluding any padding at the end of a row.
-QByteArray pageDigest(const QImage &image)
-{
-    require(!image.isNull() && image.depth() == 32, "Expected a rendered 32-bit page");
-    QCryptographicHash hash(QCryptographicHash::Blake2b_256);
-    for (int row = 0; row < image.height(); ++row)
-        hash.addData(QByteArrayView(image.constScanLine(row), image.width() * 4));
-    const auto digest = hash.result();
-    require(digest.size() == 32, "Cannot hash the rendered page");
-    return digest;
-}
-
 // At the largest text sizes a heading can be taller than a page, so a page,
 // and a slice, can start on the paragraph after it. The margin between them
 // is not discarded at a page break, because a heading avoids a break after
@@ -2311,8 +2288,7 @@ void headingMarginsAtSliceStarts()
     large["font_pixels"] = 200;
     const auto signature = [](EngineDocument &reader) {
         const QImage image = reader.image(reader.page()).convertToFormat(QImage::Format_RGB32);
-        return reader.pageStart(reader.page()) + ' '
-                + QString::fromLatin1(pageDigest(image).toHex());
+        return reader.pageStart(reader.page()) + ' ' + test::pageChecksum(image);
     };
     // The pages of spine item `item`, from its first page forward, then
     // from its last page backward.
@@ -2401,7 +2377,7 @@ void reversePreparedGroups()
             readFile(QStringLiteral(KOBALT_TEST_FIXTURES) + "/trevelyans-type-tester.kepub.epub");
     const auto signature = [](EngineDocument &reader) {
         const QImage image = reader.image(reader.page()).convertToFormat(QImage::Format_RGBA8888);
-        return qMakePair(reader.pageStart(reader.page()), pageDigest(image));
+        return qMakePair(reader.pageStart(reader.page()), test::pageChecksum(image));
     };
     for (int columns : { 1, 2 }) {
         EngineDocument reader(test::readerFonts());
@@ -2415,7 +2391,7 @@ void reversePreparedGroups()
                               { "line_spacing_version", 1 } },
                             &error),
                 qPrintable(error));
-        QVector<QPair<QString, QByteArray>> visited;
+        QVector<QPair<QString, QString>> visited;
         do {
             reader.prepareAhead([] { return true; });
             visited.append(signature(reader));

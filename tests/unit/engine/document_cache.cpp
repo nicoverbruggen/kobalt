@@ -1,5 +1,6 @@
 #include "book_fixtures.h"
 #include "check.h"
+#include "page_checksum.h"
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "engine/blaze/adapter/column_view.h"
@@ -27,13 +28,7 @@
 #include <new>
 #include <utility>
 
-static QByteArray hash(const QImage &image)
-{
-    return QCryptographicHash::hash(
-            QByteArray::fromRawData(reinterpret_cast<const char *>(image.constBits()),
-                                    image.bytesPerLine() * image.height()),
-            QCryptographicHash::Sha256);
-}
+using kobalt::test::samePixels;
 
 namespace kobalt {
 // Give a saved document another parser key without changing the publication,
@@ -457,7 +452,7 @@ static void nodeSaveYields()
         require(document.open(bytes, QSize(1072, 1328), {}, &error), qPrintable(error));
     };
 
-    QByteArray savedPage;
+    QImage savedPage;
     int pages = 0;
     {
         kobalt::EngineDocument document(kobalt::test::readerFonts());
@@ -486,14 +481,14 @@ static void nodeSaveYields()
         require(finished && turned && trace.nodeSteps >= 4,
                 "The finite save did not resume across multiple node blocks");
         require(document.page() == pages - 1, "The queued turn did not move to the last page");
-        savedPage = hash(document.image(pages - 1));
+        savedPage = document.image(pages - 1);
     }
 
     kobalt::EngineDocument restored(kobalt::test::readerFonts());
     open(restored);
     require(restored.openedFromCache() && restored.pages() == pages,
             "The resumed node save did not reopen from the cache");
-    require(restored.go(pages - 1) && hash(restored.image(pages - 1)) == savedPage,
+    require(restored.go(pages - 1) && samePixels(restored.image(pages - 1), savedPage),
             "The resumed cache changed the final page");
 }
 
@@ -597,7 +592,7 @@ static void checkCompatibility(const QByteArray &bytes, const QString &root, boo
                 for (int page = 0; page < fresh.pages(); ++page) {
                     require(fresh.go(page) && cached.go(page), "Cannot select compatibility page");
                     const auto freshImage = fresh.image(page), cachedImage = cached.image(page);
-                    require(hash(freshImage) == hash(cachedImage),
+                    require(samePixels(freshImage, cachedImage),
                             "Previous-engine cached page differs from a fresh upgraded parse");
                 }
                 const int middle = fresh.pages() / 2;
@@ -956,7 +951,7 @@ int main(int argc, char **argv)
                 "A restored book changed its pages or title");
         for (int i = 0; i < parsed.pages(); ++i)
             require(parsed.go(i) && restored.go(i)
-                            && hash(parsed.image(i)) == hash(restored.image(i)),
+                            && samePixels(parsed.image(i), restored.image(i)),
                     "A restored page differs from the parsed page");
         const auto parsedChapters = parsed.chapters(), restoredChapters = restored.chapters();
         require(parsedChapters.size() == restoredChapters.size(), "A restored book lost chapters");
@@ -975,10 +970,11 @@ int main(int argc, char **argv)
                 plainAgain(kobalt::test::readerFonts());
         opened(emphasized, fingerprint, policy, prefixSettings);
         require(!emphasized.openedFromCache(), "Bionic reading reused cached normal pagination");
-        const auto prefixImage = hash(emphasized.image(0));
+        const auto prefixImage = emphasized.image(0);
         require(emphasized.saveDocumentCache(), "Cannot cache Bionic reading");
         opened(emphasizedAgain, fingerprint, policy, prefixSettings);
-        require(emphasizedAgain.openedFromCache() && hash(emphasizedAgain.image(0)) == prefixImage,
+        require(emphasizedAgain.openedFromCache()
+                        && samePixels(emphasizedAgain.image(0), prefixImage),
                 "Cached Bionic reading changed its rendering");
         require(emphasizedAgain.applyAppearance(kobalt::appearance::Patch(settings))
                         && emphasizedAgain.saveDocumentCache(),
@@ -986,7 +982,7 @@ int main(int argc, char **argv)
         opened(plainAgain, fingerprint, policy, settings);
         require(plainAgain.openedFromCache(),
                 "A mode change saved the wrong document cache identity");
-        require(hash(plainAgain.image(0)) == hash(parsed.image(0)),
+        require(samePixels(plainAgain.image(0), parsed.image(0)),
                 "A mode change saved different cached pages");
         // A different typography reuses the parsed book but lays it out again.
         const auto larger =
@@ -1002,7 +998,7 @@ int main(int argc, char **argv)
                 "Changed typography reported cached pages");
         for (int i = 0; i < parsedLarger.pages(); i += 3)
             require(parsedLarger.go(i) && restoredLarger.go(i)
-                            && hash(parsedLarger.image(i)) == hash(restoredLarger.image(i)),
+                            && samePixels(parsedLarger.image(i), restoredLarger.image(i)),
                     "A cached book drew different pages with new typography");
         require(restoredLarger.saveDocumentCache(),
                 "Cannot save changed typography to the existing cache");
@@ -1013,7 +1009,7 @@ int main(int argc, char **argv)
         require(largerAgain.resourceStats()["model_layout_reused"] == true,
                 "Reopening with the saved typography repeated pagination");
         for (int i = 0; i < parsedLarger.pages(); i += 3)
-            require(largerAgain.go(i) && hash(largerAgain.image(i)) == hash(parsedLarger.image(i)),
+            require(largerAgain.go(i) && samePixels(largerAgain.image(i), parsedLarger.image(i)),
                     "A saved typography change restored different pages");
         kobalt::EngineDocument otherPolicy(kobalt::test::readerFonts()),
                 otherBook(kobalt::test::readerFonts());

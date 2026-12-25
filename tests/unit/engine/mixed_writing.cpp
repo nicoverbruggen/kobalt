@@ -74,7 +74,7 @@ QMap<QString, Word> wordsOnPage(EngineDocument &reader, const QSize &paper, QStr
             const auto word = reader.wordAt({ x, y });
             if (word.text.isEmpty())
                 continue;
-            const QVector<QRect> places(word.rectangles.begin(), word.rectangles.end());
+            const auto &places = word.rectangles;
             const bool near = std::any_of(places.begin(), places.end(), [&](const QRect &place) {
                 return place.adjusted(-6, -6, 6, 6).contains(x, y);
             });
@@ -123,8 +123,8 @@ QStringList check(const QString &name, const test::BookFiles &files, const Lette
                     faults += it->text + " is cut off by the paper";
             for (auto other = std::next(it); other != words.cend(); ++other)
                 // Ruby text uses the space between two lines.
-                if (!it.key().contains("/ruby") && !other.key().contains("/ruby")
-                    && overlaps(*it, *other))
+                if (overlaps(*it, *other) && !it.key().contains("/ruby")
+                    && !other.key().contains("/ruby"))
                     faults += it->text + " and " + other->text + " overlap";
             reader.goTo(it.key());
             if (reader.page() != page)

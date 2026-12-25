@@ -1,4 +1,5 @@
 #include "check.h"
+#include "page_checksum.h"
 #include "epub_fixture.h"
 #include "book_fixtures.h"
 #include "engine_fixtures.h"
@@ -2524,14 +2525,7 @@ void parkedFullDocument(const std::function<void(EngineDocument &)> &openWhole, 
 {
     const auto record = [](EngineDocument &model, int page) {
         const QImage image = model.image(page);
-        return model.pageStart(page) + ' '
-                + QString::fromLatin1(
-                        QCryptographicHash::hash(
-                                QByteArray::fromRawData(
-                                        reinterpret_cast<const char *>(image.constBits()),
-                                        int(image.sizeInBytes())),
-                                QCryptographicHash::Md5)
-                                .toHex());
+        return model.pageStart(page) + ' ' + test::pageChecksum(image);
     };
     QStringList reference;
     QJsonValue referenceRead;
@@ -2600,12 +2594,6 @@ void parkedFullDocument(const std::function<void(EngineDocument &)> &openWhole, 
 void handoffWalk(const QByteArray &text, int slicePages = 0, QSize viewport = { 600, 800 },
                  QJsonObject settings = { { "font_pixels", 28 }, { "line_spacing_version", 1 } })
 {
-    const auto pixels = [](const QImage &image) {
-        return QCryptographicHash::hash(
-                QByteArray::fromRawData(reinterpret_cast<const char *>(image.constBits()),
-                                        int(image.sizeInBytes())),
-                QCryptographicHash::Md5);
-    };
     QString error;
     EngineDocument whole(test::readerFonts());
     require(whole.open(text, viewport, settings, &error), qPrintable(error));
@@ -2653,7 +2641,7 @@ void handoffWalk(const QByteArray &text, int slicePages = 0, QSize viewport = { 
             if (slicePages > 0 || qEnvironmentVariableIsSet("KOBALT_HANDOFF_ALL_PAGES")
                 || pages % 5 == 0) {
                 ++compared;
-                if (pixels(whole.image(whole.page())) != pixels(model.image(model.page()))
+                if (!test::samePixels(whole.image(whole.page()), model.image(model.page()))
                     && ++otherPixels <= 5) {
                     std::printf("other pixels at chapter page %d: %s\n", pages, qPrintable(place));
                     const auto folder = qEnvironmentVariable("KOBALT_HANDOFF_CAPTURE_DIR");

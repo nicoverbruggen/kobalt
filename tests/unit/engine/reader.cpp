@@ -1,6 +1,7 @@
 #include "hosts/kobo/common/engine_positions.h"
 #include "hosts/pocketbook/positions.h"
 #include "reader_inputs.h"
+#include "page_checksum.h"
 #include "engine_fixtures.h"
 #include "reader_source_index_probe.h"
 #include "support/qt_compat.h"
@@ -720,10 +721,7 @@ static void checkPageFormat()
 
 static QByteArray hash(const QImage &image)
 {
-    return QCryptographicHash::hash(
-            QByteArray::fromRawData(reinterpret_cast<const char *>(image.constBits()),
-                                    image.bytesPerLine() * image.height()),
-            QCryptographicHash::Sha256);
+    return kobalt::test::pageDigest(image);
 }
 
 // Dictionary hyphenation breaks only where a line would otherwise be loose, so
@@ -1579,16 +1577,10 @@ static void checkVerticalJustification()
         require(model.pageLinks().last().rectangles.last().top()
                         >= links.last().rectangles.last().top(),
                 "link geometry did not follow text");
-        auto imageHash = [](const QImage &image) {
-            return QCryptographicHash::hash(
-                    QByteArray(reinterpret_cast<const char *>(image.constBits()),
-                               image.sizeInBytes()),
-                    QCryptographicHash::Sha256);
-        };
         if (cached)
-            require(imageHash(after) == expected, "cache reload changed vertical fill");
+            require(hash(after) == expected, "cache reload changed vertical fill");
         else
-            expected = imageHash(after);
+            expected = hash(after);
         require(model.go(pages - 1), "open ending page");
         const auto ending = model.image(pages - 1);
         require(model.applyAppearance(

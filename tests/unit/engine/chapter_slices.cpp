@@ -3,7 +3,7 @@
 #include "engine_fixtures.h"
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/engine_document.h"
-#include <QCryptographicHash>
+#include "page_checksum.h"
 #include <QFile>
 #include <QGuiApplication>
 #include <cstdio>
@@ -36,13 +36,7 @@ void open(EngineDocument &model, const test::BookFiles &files, QSize viewport = 
 QString pageRecord(EngineDocument &model)
 {
     const QImage image = model.image(model.page());
-    return model.pageStart(model.page()) + ' '
-            + QString::fromLatin1(
-                    QCryptographicHash::hash(QByteArray::fromRawData(reinterpret_cast<const char *>(
-                                                                             image.constBits()),
-                                                                     int(image.sizeInBytes())),
-                                             QCryptographicHash::Md5)
-                            .toHex());
+    return model.pageStart(model.page()) + ' ' + test::pageChecksum(image);
 }
 
 // Chapter mode must give the pages of the whole book, pixel for pixel.

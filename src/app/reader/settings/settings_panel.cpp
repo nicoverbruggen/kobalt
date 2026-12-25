@@ -276,13 +276,13 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     optionsRows->setSpacing(0);
     optionsRows->setSizeConstraint(QLayout::SetNoConstraint);
     sectionRows->addWidget(optionsColumn, 1);
-    optionsViewport = new ui::Panel(optionsColumn, Qt::LeftEdge);
+    optionsViewport = new ui::Panel(optionsColumn);
     optionsViewport->setObjectName("settingsViewport");
     optionsRows->addWidget(optionsViewport, 1);
     optionsClip = new QWidget(optionsViewport);
     optionsClip->setObjectName("settingsPageClip");
     optionsPager = new ui::PagerBar(optionsColumn, "settingsOptions");
-    optionsPager->previous->setRule(ui::Edges(Qt::LeftEdge) | Qt::RightEdge);
+    optionsPager->previous->setRule(Qt::RightEdge);
     optionsPager->next->setRule(ui::Edges(Qt::LeftEdge) | Qt::RightEdge);
     optionsRows->addWidget(optionsPager);
     optionsPager->hide();
@@ -292,9 +292,10 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsPages->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     settingsPages->layout()->setSizeConstraint(QLayout::SetNoConstraint);
     settingsPages->setObjectName("settingsPages");
-    // The rule beside the rail; see the railless look in fitSettings().
-    ui::setLook(settingsPages,
-                ui::Look().edged(QMargins(metrics::control::border, 0, 0, 0), ui::Tone::Ink));
+    // The rule beside the rail; see styleRailEdge().
+    ui::setLook(
+            settingsPages,
+            ui::Look().edged(QMargins(metrics::control::border, 0, 0, 0), ui::Tone::Transparent));
     auto *tabGroup = new QButtonGroup(this);
     const char *tabNames[] = { "settingsDisplay", "settingsControls",     "settingsDefaults",
                                "settingsStyling", "settingsDictionaries", "settingsSystem",
@@ -849,16 +850,21 @@ void SettingsPanel::styleTabs(bool list)
     const int current = settingsPages->currentIndex();
     if (!list && current >= 0 && current < settingsTabButtons.size())
         settingsTabButtons[current]->setChecked(true);
-    // Without the rail beside it, as in a list or Zen mode, the page has no
-    // left rule.
-    const bool railless = list || zen;
+}
+
+void SettingsPanel::styleRailEdge(bool rail)
+{
+    if (railEdge == rail)
+        return;
+    railEdge = rail;
     // Without the rail the rule goes, but the pages keep its inset, as they
     // did when a sheet property hid the rule.
     ui::setLook(settingsPages,
                 ui::Look().edged(QMargins(metrics::control::border, 0, 0, 0),
-                                 railless ? ui::Tone::Transparent : ui::Tone::Ink));
-    static_cast<ui::Panel *>(optionsViewport)
-            ->setEdges(railless ? ui::Edges() : ui::Edges(Qt::LeftEdge));
+                                 rail ? ui::Tone::Ink : ui::Tone::Transparent));
+    const auto left = rail ? ui::Edges(Qt::LeftEdge) : ui::Edges();
+    static_cast<ui::Panel *>(optionsViewport)->setEdges(left);
+    optionsPager->previous->setRule(left | Qt::RightEdge);
 }
 
 int SettingsPanel::fitContent(QSize availableSize)
@@ -890,6 +896,7 @@ int SettingsPanel::fitContent(QSize availableSize)
     const bool showList = !subpage && !zen && listMode && !sectionOpen;
     const bool rail = !subpage && !zen && !listMode;
     tabRail->setVisible(rail || showList);
+    styleRailEdge(rail);
     optionsColumn->setVisible(!showList);
     backButton->setVisible(sectionShown || subpage);
     closeButton->setVisible(!sectionShown || subpage);

@@ -408,6 +408,9 @@ private:
     // eight sections fit its height.
     bool shortRail = false;
     void styleTabs(bool list);
+    // The rule and insets beside the rail, drawn only while it shows.
+    void styleRailEdge(bool rail);
+    bool railEdge = false;
     QWidget *optionsViewport = nullptr, *optionsClip = nullptr;
     ui::PagerBar *optionsPager = nullptr;
     QVector<QPair<int, int>> optionPages;

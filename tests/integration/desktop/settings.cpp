@@ -93,8 +93,17 @@ void DesktopTests::settingsSearch()
     QTRY_VERIFY(onPage("settingsHeaderFooterWeight"));
     QCOMPARE(fixture.widget("settingsSearchMark")->parentWidget(),
              fixture.widget("settingsHeaderFooterWeight"));
+    // Only the rail puts a rule on the left edge of the page.
+    const auto edgeRule = [&] {
+        auto *viewport = fixture.widget("settingsViewport");
+        const auto image = viewport->grab().toImage();
+        return image.pixelColor(0, image.height() - 1)
+                != viewport->palette().color(QPalette::Window);
+    };
+    QVERIFY(!fixture.visible("settingsRail") && !edgeRule());
     QVERIFY(fixture.press("settingsBack"));
     QTRY_VERIFY(onPage("settingsTheming"));
+    QCOMPARE(edgeRule(), fixture.visible("settingsRail"));
     QVERIFY(fixture.press("settingsSearch"));
     query->setText("dakr mode");
     QCOMPARE(first->text(), strings::get("settings.dark_mode"));

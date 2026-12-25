@@ -301,6 +301,7 @@ guard(0 "export KOBALT_GALLERY_SCENE=one && cmake --build --preset mac-screensho
 file(COPY "${CMAKE_CURRENT_LIST_DIR}/../../cmake/source-info.cmake" "${CMAKE_CURRENT_LIST_DIR}/../../cmake/release-version.cmake"
     "${CMAKE_CURRENT_LIST_DIR}/../../cmake/build-config.cmake"
     "${CMAKE_CURRENT_LIST_DIR}/../../cmake/kobuild.sh" DESTINATION "${root}/cmake")
+file(WRITE "${root}/cmake/install-kobuild.cmake" "set(commit abc123)\n")
 foreach(name KOBUILD_HOME KOBALT_FONT_TABLE CONTAINER_ENGINE KOBALT_BUILD_BACKEND KOBALT_UPDATE_TEST_SERVER)
     unset(ENV{${name}})
 endforeach()
@@ -326,7 +327,8 @@ set(sdk "${root}/build/reader-sdk")
 file(MAKE_DIRECTORY "${sdk}/current/host" "${root}/build/kobuild/font-metadata")
 execute_process(COMMAND uname -m OUTPUT_VARIABLE arch OUTPUT_STRIP_TRAILING_WHITESPACE)
 file(WRITE "${sdk}/current/host/platform" "${CMAKE_HOST_SYSTEM_NAME}-${arch}")
-file(WRITE "${sdk}/current/version" "1.0.0")
+file(WRITE "${sdk}/current/version" "1.0.0-rc")
+file(WRITE "${sdk}/current/commit" "abc123")
 file(WRITE "${root}/build/kobuild/font-metadata/bundled_font_data.inc" "fonts")
 file(TOUCH "${sdk}/kobuild")
 guard(0 "bash cmake/kobo/build.sh qt5" FALSE)

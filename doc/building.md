@@ -20,7 +20,7 @@ Application builds do not use Python, compile Qt or read prepared libraries or a
 
 ### Native SDK
 
-Use [kobuild v1.0.0](https://github.com/nicoverbruggen/kobuild/releases/tag/v1.0.0) on Apple Silicon or on Linux x86-64 or ARM64. Install the [Mac](#mac) or [Linux](#linux) desktop prerequisites for the font generator. Linux needs glibc 2.38 or newer, libstdc++, zlib, PCRE2-16, binutils and GNU tar. The Mac archive includes GNU tar. Use a checkout without spaces on a filesystem that supports hard links.
+Use [kobuild v1.0.0-rc](https://github.com/nicoverbruggen/kobuild/releases/tag/v1.0.0-rc) on Apple Silicon or on Linux x86-64 or ARM64. Install the [Mac](#mac) or [Linux](#linux) desktop prerequisites for the font generator. Linux needs glibc 2.38 or newer, libstdc++, zlib, PCRE2-16, binutils and GNU tar. The Mac archive includes GNU tar. Use a checkout without spaces on a filesystem that supports hard links.
 
 ```sh
 bash platforms/prepare-dependencies.sh --native
@@ -30,7 +30,11 @@ bash cmake/kindle/build.sh
 bash cmake/pocketbook/build.sh
 ```
 
-Setup downloads one host archive and checks its SHA-256 against `cmake/install-kobuild.cmake` before extraction. Set `KOBUILD_ARCHIVE` to a downloaded host tar to use the same check offline. The installer reuses the SDK in `build/reader-sdk/`. To share the SDK, set `KOBUILD_HOME` to a dedicated absolute path without spaces for setup and builds. Setup also prepares library sources and generates the font table. It uses the desktop build's Qt when available. Set `CMAKE_PREFIX_PATH` to the Qt prefix to select it explicitly. Repeat setup after changing the fonts or the generator.
+Run setup again if you installed the withdrawn kobuild 1.0.0 SDK. A Kobo Qt 5 package built with that SDK crashed Nickel on firmware 4. The build scripts treat that SDK as missing.
+
+Setup checks the host archive's SHA-256 against `cmake/install-kobuild.cmake` before extraction. Set `KOBUILD_ARCHIVE` to a downloaded host tar to use the same check offline. The installer checks `current/version` and `current/commit` against the pins after installation and before reusing a cached SDK. If the installed files disagree with the archive stamp, run setup with a fresh `KOBUILD_HOME`. The default is `build/reader-sdk/`. To share the SDK, use the same dedicated absolute path without spaces for setup and builds.
+
+Setup also prepares library sources and generates the font table. It uses the desktop build's Qt when available. Set `CMAKE_PREFIX_PATH` to the Qt prefix to select it explicitly. Repeat setup after changing the fonts or the generator.
 
 The platform scripts and launcher prefer the prepared native SDK. They keep separate outputs under `build/kobuild/<target>/` and use the same [local exports](#local-package-exports). Set `KOBALT_BUILD_BACKEND=container` to use the pinned images or `KOBALT_BUILD_BACKEND=native` to require the SDK for a supported build. In the default `auto` mode, an explicit container engine or target image selects the container. A failed native build reports the error without retrying in Docker.
 
@@ -40,7 +44,7 @@ For Android debug builds, set `JAVA_HOME` to JDK 21, `ANDROID_HOME` to the Andro
 
 ### Container SDKs
 
-The fallback images come from kobuild v0.7.0 and the PocketBook Rockchip image from v0.8.0. The v1.0.0 release supplies native archives.
+The fallback images come from kobuild v0.7.0 and the PocketBook Rockchip image from v0.8.0. The v1.0.0-rc release supplies native archives.
 
 From this checkout, run `bash platforms/prepare-dependencies.sh` to pull the pinned Kobo Qt 5, Kobo Qt 6, Android, Linux desktop, Kindle and PocketBook SDK images. Start Docker first, or set `CONTAINER_ENGINE=podman` to use Podman. The script prints the target count and streams the engine’s layer progress. It then verifies and caches the pinned library and runtime font archives in the shared [dependency cache](#dependency-cache). Rerun it after an interruption or a pin change. Cached layers and verified archives can be reused. The first build still compiles libraries for its target. Android Gradle downloads and device validation fixtures are separate.
 

@@ -15,6 +15,25 @@ trap 'rm -rf "$scratch"' EXIT
     mkdir -p "$root/build/kobuild"
     if use_kobuild kobo; then exit 1; fi
     KOBALT_BUILD_BACKEND=native use_kobuild kobo
+    # An SDK is ready only if both its version and its commit match the pins.
+    mkdir -p "$root/cmake" "$root/build/reader-sdk/current/host" "$root/build/kobuild/font-metadata"
+    echo 'set(commit abc123)' > "$root/cmake/install-kobuild.cmake"
+    echo fonts > "$root/build/kobuild/font-metadata/bundled_font_data.inc"
+    touch "$root/build/reader-sdk/kobuild"
+    echo 1.0.0-rc > "$root/build/reader-sdk/current/version"
+    echo "$(uname -s)-$(uname -m)" > "$root/build/reader-sdk/current/host/platform"
+    if kobuild_ready; then exit 1; fi
+    for commit in def456 abc123-modified; do
+        echo "$commit" > "$root/build/reader-sdk/current/commit"
+        if kobuild_ready; then exit 1; fi
+    done
+    echo abc123 > "$root/build/reader-sdk/current/commit"
+    kobuild_ready
+    echo 1.0.0 > "$root/build/reader-sdk/current/version"
+    if kobuild_ready; then exit 1; fi
+    echo 1.0.0-rc > "$root/build/reader-sdk/current/version"
+    echo 'set(commit PENDING)' > "$root/cmake/install-kobuild.cmake"
+    if kobuild_ready; then exit 1; fi
     kobuild_ready() { return 0; }
     export ANDROID_HOME="$scratch/android" QT_HOST_PATH="$scratch/qt" JAVA_HOME="$scratch/jdk"
     export QT_ANDROID_ARM64_PATH="$scratch/android-qt"
@@ -33,13 +52,34 @@ trap 'rm -rf "$scratch"' EXIT
     use_kobuild android
     if KOBALT_ANDROID_IMAGE=test use_kobuild android; then exit 1; fi
     # Reject an altered host archive before unpacking or installing it.
-    mkdir -p "$root/cmake"
     cp cmake/install-kobuild.cmake "$root/cmake/"
     echo bad > "$scratch/invalid.tar"
     if KOBUILD_HOME="$scratch/uninstalled" KOBUILD_ARCHIVE="$scratch/invalid.tar" \
         cmake -P "$root/cmake/install-kobuild.cmake" > "$scratch/error" 2>&1; then exit 1; fi
     grep -Eq 'SHA-256 mismatch|No kobuild .* SDK for' "$scratch/error"
     [[ ! -e $scratch/uninstalled ]]
+
+    # A matching archive stamp must not hide a stale version or commit.
+    installer="$root/cmake/install-kobuild.cmake"
+    if id=$(cmake -DPRINT_KOBUILD_ID=ON -P "$installer" 2>/dev/null); then
+        export KOBUILD_HOME="$root/build/reader-sdk"
+        unset KOBUILD_ARCHIVE
+        sdk="$KOBUILD_HOME/current"
+        touch "$KOBUILD_HOME/install.cmake"
+        printf '%s %s' "${id##*:}" "$(cd "$sdk" && pwd -P)" > "$KOBUILD_HOME/kobalt-sdk.sha256"
+        for field in version commit; do
+            sed -n "s/^set($field \\(.*\\))$/\\1/p" "$installer" > "$sdk/$field"
+        done
+        cmake -P "$installer" > "$scratch/installed"
+        grep -q 'Using installed kobuild' "$scratch/installed"
+        for field in version commit; do
+            mv "$sdk/$field" "$sdk/original"
+            echo stale > "$sdk/$field"
+            if cmake -P "$installer" > "$scratch/error" 2>&1; then exit 1; fi
+            grep -q "Unexpected kobuild $field" "$scratch/error"
+            mv "$sdk/original" "$sdk/$field"
+        done
+    fi
 )
 # The workspace calls the setup entry point from outside the checkout.
 mkdir -p "$scratch/setup/platforms" "$scratch/setup/cmake"

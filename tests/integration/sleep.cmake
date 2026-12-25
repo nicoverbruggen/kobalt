@@ -36,6 +36,7 @@ add_test(NAME platform.shutdown COMMAND "${CMAKE_COMMAND}"
     "-DTEST_TIMEOUT=120" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
     -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
 set_tests_properties(platform.shutdown PROPERTIES ENVIRONMENT "${headless_environment}"
+    ENVIRONMENT_MODIFICATION "KOBALT_TEST_SLEEP_ONLY=unset:"
     LABELS "platform;integration" TIMEOUT 125)
 add_test(NAME platform.shutdown-sleep-only COMMAND "${CMAKE_COMMAND}"
     "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-shutdown-tests>"

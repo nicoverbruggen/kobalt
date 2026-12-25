@@ -126,13 +126,18 @@ void paintMedallion(QPainter &painter, const Frame &frame, const Content &conten
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(colors.ink);
-    for (int index = 0; index < 36; ++index) {
-        const qreal angle = index / 36.0 * 2 * M_PI;
-        painter.drawEllipse(centre + QPointF(std::cos(angle), std::sin(angle)) * 92 * s, 8.6 * s,
-                            8.6 * s);
-    }
-    painter.drawEllipse(centre, 92 * s, 92 * s);
+    const auto scallops = [&](const QColor &color, qreal edge) {
+        painter.setBrush(color);
+        for (int index = 0; index < 36; ++index) {
+            const qreal angle = index / 36.0 * 2 * M_PI;
+            painter.drawEllipse(centre + QPointF(std::cos(angle), std::sin(angle)) * 92 * s,
+                                (8.6 + edge) * s, (8.6 + edge) * s);
+        }
+        painter.drawEllipse(centre, 92 * s, 92 * s);
+    };
+    // The outline keeps the stamp's shape on a dark cover or an ink backdrop.
+    scallops(colors.paper, 1.4);
+    scallops(colors.ink, 0);
     painter.setBrush(Qt::NoBrush);
     painter.setPen(QPen(colors.paper, 1.4 * s));
     painter.drawEllipse(centre, 82 * s, 82 * s);

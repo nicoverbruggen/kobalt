@@ -1,5 +1,6 @@
 #pragma once
 #include "model/appearance.h"
+#include <QStringList>
 
 namespace kobalt::appearance {
 inline constexpr std::array<const char *, 3> beautifierKeys{ "beautifier_initials",
@@ -49,10 +50,16 @@ inline QString ruledLines(const QJsonValue &value)
     return style == "solid" || style == "dotted" ? style : QStringLiteral("off");
 }
 
+// From light to dark, in the order of render::RuledLines::Shade.
+inline QStringList ruledLinesShades()
+{
+    return { "lightest", "light", "medium", "dark", "black" };
+}
+
 inline QString ruledLinesShade(const QJsonValue &value)
 {
     const auto shade = value.toString();
-    return shade == "light" || shade == "dark" ? shade : QStringLiteral("medium");
+    return ruledLinesShades().contains(shade) ? shade : QStringLiteral("medium");
 }
 
 // The words of each line, the column between the margins, or the whole page.

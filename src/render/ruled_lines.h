@@ -2,13 +2,15 @@
 #include <QImage>
 #include <QRect>
 #include <QString>
+#include <QStringList>
+#include <array>
 
 namespace kobalt::render {
 // Lines below the text, like those of a notebook.
 struct RuledLines
 {
     enum class Style { Off, Solid, Dotted };
-    enum class Shade { Light, Medium, Dark };
+    enum class Shade { Lightest, Light, Medium, Dark, Black };
     // From the first to the last word, between the margins, or up to the page edges.
     enum class Width { Text, Column, Page };
 
@@ -27,9 +29,11 @@ struct RuledLines
         result.style = style == QLatin1String("solid") ? Style::Solid
                 : style == QLatin1String("dotted")     ? Style::Dotted
                                                        : Style::Off;
-        result.shade = shade == QLatin1String("light") ? Shade::Light
-                : shade == QLatin1String("dark")       ? Shade::Dark
-                                                       : Shade::Medium;
+        const int index = QStringList{ QStringLiteral("lightest"), QStringLiteral("light"),
+                                       QStringLiteral("medium"), QStringLiteral("dark"),
+                                       QStringLiteral("black") }
+                                  .indexOf(shade);
+        result.shade = index < 0 ? Shade::Medium : Shade(index);
         result.width = width == QLatin1String("text") ? Width::Text
                 : width == QLatin1String("page")      ? Width::Page
                                                       : Width::Column;
@@ -42,9 +46,9 @@ struct RuledLines
     // quarter of the rule, so they need a darker gray to be as visible.
     QRgb ink() const
     {
-        if (style == Style::Dotted)
-            return shade == Shade::Light ? 0x777777U : shade == Shade::Dark ? 0x000000U : 0x444444U;
-        return shade == Shade::Light ? 0xbbbbbbU : shade == Shade::Dark ? 0x555555U : 0x999999U;
+        constexpr std::array<QRgb, 5> solid{ 0xddddddU, 0xbbbbbbU, 0x999999U, 0x555555U, 0 };
+        constexpr std::array<QRgb, 5> dotted{ 0x999999U, 0x777777U, 0x444444U, 0x222222U, 0 };
+        return (style == Style::Dotted ? dotted : solid)[size_t(shade)];
     }
 
     // The distance from the start of one dot to the next.

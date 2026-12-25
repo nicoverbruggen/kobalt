@@ -176,7 +176,7 @@ void inkAndDarkMode()
             const auto plain = model.image(0);
             rule(model, style);
             int previous = 256;
-            for (const auto *shade : { "light", "medium", "dark" }) {
+            for (const auto *shade : { "lightest", "light", "medium", "dark", "black" }) {
                 change(model, "ruled_lines_shade", shade);
                 const auto ruled = model.image(0);
                 const auto bands = changes(plain, ruled, plain.rect());

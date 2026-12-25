@@ -2091,6 +2091,7 @@
 
 "settings.section_default_global_font" = "Default Global Font";
 "settings.section_user_interface" = "User Interface";
+"settings.section_accessibility" = "Accessibility";
 "settings.section_dictionary_ui" = "Dictionary";
 "settings.section_dictionary_and_footnotes" = "Dictionary and Footnotes";
 "settings.section_advanced" = "Advanced";

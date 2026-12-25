@@ -70,6 +70,8 @@ void DisplayPage::build(QWidget *displayPage, PageAnimationSupport animationSupp
                                strings::get("settings.landscape_column_layout"), [] { });
     columnsButton->setIconVisible(true);
     ui::buttonIcon(columnsButton, ui::ControlIcon::TwoColumns);
+    section(displayPage, generalOptions, "settingsDisplayAccessibilityHeading",
+            strings::get("settings.section_accessibility"));
     ruledLinesButton = listAction(displayPage, generalOptions, "settingsDisplayRuledLines",
                                   strings::get("settings.ruled_lines"), [] { });
     ruledLinesButton->setIconVisible(true);

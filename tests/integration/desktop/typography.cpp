@@ -404,6 +404,7 @@ void DesktopTests::ruledLines()
     };
     const auto label = [](const char *key) { return strings::get(key).toUpper(); };
     QVERIFY(revealSettingsOption(fixture, "settingsDisplayRuledLines"));
+    QVERIFY(fixture.visible("settingsDisplayAccessibilityHeading"));
     QCOMPARE(caption("settingsDisplayRuledLines"), label("settings.ruled_lines_off"));
     QVERIFY(fixture.press("settingsDisplayRuledLines"));
     QTRY_VERIFY(fixture.visible("settingsRuledLinesPopup"));

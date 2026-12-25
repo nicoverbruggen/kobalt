@@ -340,8 +340,13 @@ void checkEmptyField()
     field.setText("a");
     field.clear();
     require(drawn(&field) == hint, "Clearing the field does not bring the placeholder back");
-    field.setPlaceholderText({});
+    field.setAlignment(Qt::AlignCenter);
+    require(drawn(&field) != empty, "A centered field draws no placeholder");
     QApplication::sendEvent(&field, &in);
+    const auto focused = drawn(&field);
+    field.setPlaceholderText({});
+    require(drawn(&field) == focused, "The cursor stands on a centered placeholder");
+    field.setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     require(drawn(&field) != empty, "A field with the focus has no cursor");
     QApplication::sendEvent(&field, &out);
     require(drawn(&field) == empty, "A field without the focus keeps its cursor");

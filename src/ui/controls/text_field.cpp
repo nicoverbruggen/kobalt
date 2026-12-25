@@ -123,7 +123,10 @@ void TextField::paintEvent(QPaintEvent *event)
     const auto border = contentsRect();
     const QRect clip(box.left() - sideMargin, border.top(), box.width() + 2 * sideMargin,
                      border.height());
-    if (shownText().isEmpty() && !placeholderText().isEmpty()) {
+    // The cursor of a centered field would stand on the placeholder, so as in
+    // QLineEdit the focus hides it.
+    const bool underCursor = focused && alignment().testFlag(Qt::AlignHCenter);
+    if (shownText().isEmpty() && !placeholderText().isEmpty() && !underCursor) {
         const auto hint = elideInterfaceText(placeholderText(), font(), box.width());
         const auto place = QStyle::visualAlignment(
                 hint.isRightToLeft() ? Qt::RightToLeft : Qt::LeftToRight, alignment());

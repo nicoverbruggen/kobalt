@@ -1336,10 +1336,15 @@ void Reader::removeAnnotation(const QString &id)
             ? strings::get(screen ? "bookmarks.remove_screen_detail" : "bookmarks.remove_detail")
                       .arg(label, excerpt)
             : excerpt;
-    auto *choice =
-            new ui::ChoiceModal(this, { detail, strings::get("annotations.remove_prompt"), {} },
-                                { strings::get("common.cancel"), "keepAnnotation" },
-                                { strings::get("annotations.remove"), "confirmRemoveAnnotation" });
+    const auto *item = highlights->find(id);
+    const bool noted = item && hasHighlightNote(*item);
+    auto *choice = new ui::ChoiceModal(
+            this,
+            { detail,
+              strings::get(noted ? "annotations.remove_noted_prompt" : "annotations.remove_prompt"),
+              {} },
+            { strings::get("common.cancel"), "keepAnnotation" },
+            { strings::get("annotations.remove"), "confirmRemoveAnnotation" });
     annotationOverlays.removeDialog = choice;
     choice->setObjectName("removeAnnotation");
     auto *text = choice->descriptionLabel();

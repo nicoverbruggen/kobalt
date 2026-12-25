@@ -138,7 +138,7 @@
 
 - Saved highlights are local to Kobalt.
 - Open Bookmarks and choose Annotations to see each saved passage once, with its excerpt and page or page range.
-  - A highlight with a note shows up to two lines of it below the excerpt, after a note icon. Tap a row to go to its start. The row's remove button asks before deleting.
+  - A highlight with a note shows up to two lines of it below the excerpt, after a note icon. Tap a row to go to its start. The row's remove button asks before deleting. If the highlight has a note, the question says that the note is deleted too.
   - Bookmarks and Annotations use the interface font for labels and the selected reading font for excerpts, at the same size as Search results.
 - In annotation mode, hold a saved passage for its actions. Without a note, the menu shows the appearance pickers and Apply changes, Add note, Adjust, Look up and Delete. With a note, the menu shows up to three lines of the note and Edit note, Color, Adjust, Look up and Delete. Grayscale displays name the second action Style.
   - Look up opens the dictionary for the entire saved passage. It keeps the highlight and note unchanged and discards any unsaved color or style choice. In Quick annotation mode with Immediately save highlight on, hold a word to save it, then hold it again and tap Look up.

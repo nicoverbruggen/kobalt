@@ -205,6 +205,17 @@ void DesktopTests::annotationNotes()
     QVERIFY(fixture.startAnnotation(page, word));
     QTRY_VERIFY(fixture.visible("annotationEditNote"));
     QCOMPARE(labelText(fixture, "annotationNoteText"), multiline);
+    // Deleting names the note as well.
+    const auto deletePrompt = [&] {
+        auto *dialog = fixture.widget("removeAnnotation");
+        auto *title = dialog ? dialog->findChild<QLabel *>("modalTitle") : nullptr;
+        return title ? title->text() : QString();
+    };
+    QVERIFY(fixture.press("annotationRemove"));
+    QTRY_COMPARE(deletePrompt(), strings::get("annotations.remove_noted_prompt"));
+    QVERIFY(fixture.press("keepAnnotation"));
+    QVERIFY(fixture.selectWord(page, word));
+    QTRY_VERIFY(fixture.visible("annotationEditNote"));
     QVERIFY(fixture.press("annotationEditNote"));
     QTRY_VERIFY(fixture.visible("noteEditor") && editorText());
     QCOMPARE(editorText()->toPlainText(), multiline);
@@ -218,6 +229,9 @@ void DesktopTests::annotationNotes()
     QVERIFY(fixture.selectWord(page, word));
     QTRY_VERIFY(fixture.visible("annotationAddNote"));
     QVERIFY(!fixture.visible("annotationEditNote"));
+    QVERIFY(fixture.press("annotationRemove"));
+    QTRY_COMPARE(deletePrompt(), strings::get("annotations.remove_prompt"));
+    QVERIFY(fixture.press("keepAnnotation"));
 
     if (annotationDatabaseEnabled()) {
         // Reopen with compact metadata, then make the pending detail read fail.

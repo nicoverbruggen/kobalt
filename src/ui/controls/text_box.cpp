@@ -20,6 +20,8 @@ TextBox::TextBox(QWidget *parent) : QTextEdit(parent)
 {
     // Qt would insert dropped text at a place it finds with its own fonts.
     viewport()->setAcceptDrops(false);
+    dragScroll.setInterval(120);
+    connect(&dragScroll, &QTimer::timeout, this, [this] { dragTo(dragPosition); });
     const auto changed = [this] {
         if (composing)
             return;
@@ -335,6 +337,7 @@ bool TextBox::moveByRow(QKeyEvent *event)
     arrange();
     const int position = textCursor().position(), row = rowAt(position);
     if (found->move == Start || found->move == End) {
+        column = -1;
         const bool toLeft = (found->move == Start) == (rows[row].direction == Qt::LeftToRight);
         placeCursor(offsetInRow(row, toLeft ? -1 : layoutWidth + 1), found->select);
         return true;
@@ -380,8 +383,19 @@ void TextBox::finishComposition()
     composition = {};
 }
 
+bool TextBox::viewportEvent(QEvent *event)
+{
+    if (event->type() == QEvent::TouchCancel || event->type() == QEvent::UngrabMouse
+        || event->type() == QEvent::Hide) {
+        dragging = false;
+        dragScroll.stop();
+    }
+    return QTextEdit::viewportEvent(event);
+}
+
 void TextBox::mousePressEvent(QMouseEvent *event)
 {
+    dragScroll.stop();
     const auto position = mousePosition(event).toPoint();
     column = -1;
     dragging = false;
@@ -411,15 +425,33 @@ void TextBox::mousePressEvent(QMouseEvent *event)
 void TextBox::mouseMoveEvent(QMouseEvent *event)
 {
     const auto position = mousePosition(event).toPoint();
+    dragScroll.stop();
     if (!dragging || !event->buttons().testFlag(Qt::LeftButton) || insideComposition(position))
         return;
+    dragTo(position);
+}
+
+void TextBox::dragTo(const QPoint &position)
+{
     const int offset = offsetAt(position);
-    if (offset != textCursor().position())
-        placeCursor(offset, dragSelectsText(this));
+    if (offset == textCursor().position()) {
+        dragScroll.stop();
+        return;
+    }
+    // Moving the cursor scrolls the next row into reach. Keep extending a
+    // selection even when the pointer rests just beyond the viewport.
+    const bool select = dragSelectsText(this);
+    if (select && (position.y() < 0 || position.y() >= viewport()->height())) {
+        dragPosition = position;
+        dragScroll.start();
+    }
+    placeCursor(offset, select);
 }
 
 void TextBox::mouseReleaseEvent(QMouseEvent *event)
 {
+    dragging = false;
+    dragScroll.stop();
     const auto position = mousePosition(event).toPoint();
     if (insideComposition(position)) {
         QGuiApplication::inputMethod()->invokeAction(QInputMethod::Click,
@@ -432,6 +464,7 @@ void TextBox::mouseReleaseEvent(QMouseEvent *event)
 
 void TextBox::mouseDoubleClickEvent(QMouseEvent *event)
 {
+    dragScroll.stop();
     if (event->button() != Qt::LeftButton)
         return;
     dragging = false;
@@ -469,6 +502,8 @@ void TextBox::focusInEvent(QFocusEvent *event)
 
 void TextBox::focusOutEvent(QFocusEvent *event)
 {
+    dragging = false;
+    dragScroll.stop();
     focused = false;
     QTextEdit::focusOutEvent(event);
     refresh();

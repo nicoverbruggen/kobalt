@@ -1366,7 +1366,13 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
                 const qint64 stop =
                         qint64(qMax(1, measurePrivateText(QStringLiteral("        "), runFont)))
                         * 64;
-                pen = (pen / stop + 1) * stop;
+                const auto next = (pen / stop + 1) * stop;
+                if (hit && hit->cells) {
+                    const int offset = utf16Offsets[int(info[i].cluster)];
+                    hit->cells->append(
+                            { offset, offset, pen / 64.0, next / 64.0, bool(run.level & 1) });
+                }
+                pen = next;
                 continue;
             }
             bool bold = runFont.weight() >= QFont::Bold

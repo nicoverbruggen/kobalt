@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QTextEdit>
+#include <QTimer>
 
 // The moc of Qt 5.2 does not read `namespace kobalt::ui`.
 namespace kobalt {
@@ -38,6 +39,7 @@ protected:
     void scrollContentsBy(int dx, int dy) override;
     void wheelEvent(QWheelEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    bool viewportEvent(QEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -88,6 +90,7 @@ private:
     bool insideComposition(const QPoint &position) const;
     void finishComposition();
     void placeCursor(int offset, bool select);
+    void dragTo(const QPoint &position);
 
     mutable QString text, layoutKey;
     mutable int layoutWidth = -1;
@@ -101,6 +104,8 @@ private:
     bool composing = false, focused = false;
     // Moving the finger after a double or triple tap keeps what it selected.
     bool dragging = false;
+    QTimer dragScroll;
+    QPoint dragPosition;
     QElapsedTimer doubleClick;
     QPoint doubleClickPosition;
 };

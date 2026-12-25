@@ -40,10 +40,8 @@ QString TextField::shownText() const
     auto text = displayText();
     auto pending = composition.text;
     if (echoMode() == Password) {
-        // The host's style can choose a character that its fonts lack.
-        const auto mask =
-                QChar(style()->styleHint(QStyle::SH_LineEdit_PasswordCharacter, nullptr, this));
-        text.replace(mask, QChar(passwordBullet));
+        // A style can leave the last typed character visible for a while.
+        text.fill(QChar(passwordBullet));
         pending.fill(QChar(passwordBullet));
     } else if (echoMode() == NoEcho) {
         return {};

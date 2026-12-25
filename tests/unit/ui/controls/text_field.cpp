@@ -14,6 +14,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QProxyStyle>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QWheelEvent>
@@ -157,6 +158,10 @@ void checkPositions()
 {
     ui::TextField field;
     plain(&field);
+    const auto tab = ui::privateTextCells("a\t", field.font());
+    require(tab.size() == 2 && tab.last().left == tab.first().right
+                    && tab.last().right == ui::measurePrivateText("        ", field.font()),
+            "The cursor after a tab misses the tab stop");
     field.resize(900, 120);
     for (const auto &sample : samples) {
         const auto text = QString::fromUtf8(sample.text);
@@ -269,13 +274,26 @@ void checkLongText()
 // composes a part of it.
 void checkPasswords()
 {
+    class DelayedMask : public QProxyStyle
+    {
+        int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                      QStyleHintReturn *data) const override
+        {
+            return hint == SH_LineEdit_PasswordMaskDelay
+                    ? 1000
+                    : QProxyStyle::styleHint(hint, option, widget, data);
+        }
+    } style;
+
     ui::TextField field;
+    field.setStyle(&style);
     plain(&field);
     field.resize(400, 80);
     field.setEchoMode(QLineEdit::Password);
-    field.setText("secret");
+    field.setText("secre");
     field.show();
     field.setFocus();
+    field.insert("t");
     require(field.shownText() == QString(6, QChar(0x2022)), "A password does not show as bullets");
     const auto hidden = drawn(&field);
     field.setText("others");
@@ -387,6 +405,9 @@ void checkNotes()
     require(box.textCursor().position() == second + 1, "Down does not return to the same place");
     QTest::keyClick(&box, Qt::Key_Home);
     require(box.textCursor().position() == second, "Home does not move to the start of the row");
+    QTest::keyClick(&box, Qt::Key_Up);
+    QTest::keyClick(&box, Qt::Key_Down);
+    require(box.textCursor().position() == second, "Down restores the column from before Home");
     QTest::keyClick(&box, Qt::Key_End);
     require(box.textCursor().atEnd(), "End does not move to the end of the row");
 
@@ -433,6 +454,13 @@ void checkNotes()
     box.viewport()->removeEventFilter(&log);
     box.moveCursor(QTextCursor::Start);
     require(box.cursorRectAt(0).y() == 0, "The notes box does not scroll back to its start");
+    QTest::mousePress(box.viewport(), Qt::LeftButton, {}, QPoint(2, height / 2));
+    const QPoint below(2, box.viewport()->height() + 1);
+    drag(box.viewport(), below);
+    const int first = box.textCursor().position();
+    require(QTest::qWaitFor([&] { return box.textCursor().position() > first; }),
+            "Selection stops when the pointer rests below the notes box");
+    QTest::mouseRelease(box.viewport(), Qt::LeftButton, {}, below);
     // The keyboard can leave the box lower than one row while a panel is laid out.
     box.resize(400, height / 2);
     box.moveCursor(QTextCursor::End);

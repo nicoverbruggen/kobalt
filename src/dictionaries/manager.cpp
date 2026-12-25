@@ -51,6 +51,19 @@ QString removalFolder(const QString &root, const QString &id)
     return folder(root, ".remove-" + id);
 }
 
+// A reader may already have a hidden backup with the same name. Only
+// remove the installation that Kobalt moved into its own subdirectory.
+void finishRemoval(const QString &leaving, const QString &id)
+{
+    const auto files = folder(leaving, "kobalt-dictionary");
+    const auto marker = folder(leaving, "kobalt-removal.json");
+    if (QFileInfo(leaving).isSymLink() || QFileInfo(files).isSymLink()
+        || QFileInfo(marker).isSymLink() || storage::readJson(marker)["id"].toString() != id)
+        return;
+    if (QDir(files).removeRecursively() && QFile::remove(marker))
+        QDir().rmdir(leaving);
+}
+
 // All readers of the same directory need to refresh when an archive is published
 // or a removal starts or finishes. Only the reader thread changes pending removals.
 class DictionaryChanges final : public QObject
@@ -233,11 +246,18 @@ public:
         // the files that are left cannot block a new installation.
         const auto leaving = removalFolder(directory, id);
         const auto installation = folder(directory, id);
-        QDir(leaving).removeRecursively();
-        removed = QDir().rename(installation, leaving);
-        if (removed)
-            QDir(leaving).removeRecursively();
-        else
+        finishRemoval(leaving, id);
+        const bool created = QDir().mkdir(leaving);
+        if (created) {
+            if (storage::writeJson(folder(leaving, "kobalt-removal.json"),
+                                   qt::object({ { "id", id } }))) {
+                removed = QDir().rename(installation, folder(leaving, "kobalt-dictionary"));
+                finishRemoval(leaving, id);
+            } else {
+                QDir().rmdir(leaving);
+            }
+        }
+        if (!removed)
             removed = QDir(installation).removeRecursively();
     }
 };
@@ -647,7 +667,7 @@ bool installVerified(const QString &directory, const DownloadDictionary &entry, 
     if (!validId(entry.id) || QFileInfo(directory).isSymLink() || !QDir().mkpath(directory)
         || QFileInfo::exists(folder(directory, entry.id)))
         return fail(error, strings::get("dictionaries.cannot_install_this_dictionary"));
-    QDir(removalFolder(directory, entry.id)).removeRecursively();
+    finishRemoval(removalFolder(directory, entry.id), entry.id);
     QTemporaryDir stage(folder(directory, ".install-XXXXXX"));
     if (!stage.isValid())
         return fail(error, strings::get("dictionaries.cannot_create_dictionary_storage"));

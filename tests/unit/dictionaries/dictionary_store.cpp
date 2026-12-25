@@ -968,7 +968,7 @@ int main(int argc, char **argv)
         while (manager.removingIds().contains(entry.id) && timer.elapsed() < 10000)
             QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
         require(!manager.installed("en-en"), "A partly removed dictionary counted as installed");
-        if (!locked(".remove-en-en", QFile::WriteOwner))
+        if (!locked(".remove-en-en/kobalt-dictionary", QFile::WriteOwner))
             locked("en-en", QFile::WriteOwner);
         require(DictionaryManager::installArchive(root, entry, archive, &error)
                         && manager.installed("en-en"),
@@ -976,6 +976,23 @@ int main(int argc, char **argv)
         require(!QFileInfo::exists(root + "/.remove-en-en"),
                 "The installation kept the files of the interrupted removal");
         require(QDir(root + "/en-en").removeRecursively(), "Remove the dictionary fixture");
+    }
+    {
+        QFile backup(root + "/.remove-en-en/kobalt-dictionary/own.ifo");
+        require(QDir(root).mkpath(".remove-en-en/kobalt-dictionary")
+                        && backup.open(QIODevice::WriteOnly),
+                "Create a hidden backup");
+        backup.close();
+        require(DictionaryManager::installArchive(root, entry, archive, &error) && backup.exists(),
+                "Installing a dictionary deleted a backup");
+        DictionaryManager manager(root, std::make_unique<Empty>());
+        require(manager.remove(entry.id, &error), qPrintable(error));
+        QElapsedTimer timer;
+        timer.start();
+        while (manager.removingIds().contains(entry.id) && timer.elapsed() < 10000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        require(!QFileInfo::exists(root + "/en-en") && backup.exists(),
+                "Removing a dictionary failed or deleted a backup");
     }
     {
         // Readers can put their own dictionaries in the same folder, under any name.

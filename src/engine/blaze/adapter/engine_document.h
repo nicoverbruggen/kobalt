@@ -933,6 +933,7 @@ private:
     bool hangingPunctuation_ = false;
     QString ruledLines_ = QStringLiteral("off"), ruledShade_ = QStringLiteral("medium"),
             ruledWidth_ = QStringLiteral("column");
+    int ruledOffset_ = 0;
     QString widowsOrphans_ = "publisher";
     QSize alternateViewport_;
     int alternateColumns_ = 1, alternateColumnSpacing_ = 0, layoutPpi_ = 0;

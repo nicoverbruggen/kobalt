@@ -237,6 +237,7 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
     const auto ruledLines = saved.value("ruled_lines");
     const auto ruledShade = saved.value("ruled_lines_shade");
     const auto ruledWidth = saved.value("ruled_lines_width");
+    const auto ruledOffset = saved.value("ruled_lines_offset");
     const auto widowsOrphans = saved.value("widows_orphans");
     if (!state.savedMatches)
         saved = {};
@@ -258,6 +259,7 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
     saved["ruled_lines"] = ruledLines;
     saved["ruled_lines_shade"] = ruledShade;
     saved["ruled_lines_width"] = ruledWidth;
+    saved["ruled_lines_offset"] = ruledOffset;
     saved["widows_orphans"] = widowsOrphans;
     appearance::migrateLineSpacing(saved);
     if (!job.appearanceDefaults.isEmpty()) {

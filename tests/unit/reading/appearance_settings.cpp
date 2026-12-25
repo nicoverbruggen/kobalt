@@ -605,7 +605,7 @@ int main()
             "Dictionary UI preferences invalidated the book layout");
     // Appearance settings decide the layout. The list must stay complete, because a
     // missing key would let a retained layout survive a changed setting.
-    require(appearance::keys.size() == 47, "The appearance keys changed without this check");
+    require(appearance::keys.size() == 48, "The appearance keys changed without this check");
     require(appearance::bookDefaults({}).value("paragraph_indent").toInt() == -1,
             "Paragraph indentation no longer defaults to Publisher");
     for (int percent : { -1, 0, 100, 300 }) {
@@ -854,6 +854,7 @@ int main()
                                        { "ruled_lines", "dotted" },
                                        { "ruled_lines_shade", "dark" },
                                        { "ruled_lines_width", "page" },
+                                       { "ruled_lines_offset", 2 },
                                        { "widows_orphans", "avoid" } });
     auto advancedBook = qt::object({ { "font_pixels", 40 },
                                      { "word_spacing", 120 },
@@ -867,6 +868,7 @@ int main()
                     && advancedBook.value("ruled_lines").toString() == "dotted"
                     && advancedBook.value("ruled_lines_shade").toString() == "dark"
                     && advancedBook.value("ruled_lines_width").toString() == "page"
+                    && advancedBook.value("ruled_lines_offset").toInt() == 2
                     && advancedBook.value("hanging_punctuation").toBool(),
             "An existing book replaced global advanced text settings");
     appearance::applyBookDefaults(advancedBook, appearance::bookDefaults({}));
@@ -876,11 +878,12 @@ int main()
                     && advancedBook.value("ruled_lines").toString() == "off"
                     && advancedBook.value("ruled_lines_shade").toString() == "medium"
                     && advancedBook.value("ruled_lines_width").toString() == "column"
+                    && advancedBook.value("ruled_lines_offset").toInt(-1) == 0
                     && !advancedBook.value("hanging_punctuation").toBool(),
             "Missing global settings retained stale advanced text choices");
     for (const auto *key :
          { "word_spacing", "justification_tracking", "hanging_punctuation", "ruled_lines",
-           "ruled_lines_shade", "ruled_lines_width", "widows_orphans" }) {
+           "ruled_lines_shade", "ruled_lines_width", "ruled_lines_offset", "widows_orphans" }) {
         auto changedAdvanced = from;
         changedAdvanced[key] = advanced.value(key);
         require(!appearance::same(changedAdvanced, from), "Advanced text reused a retained layout");
@@ -896,11 +899,13 @@ int main()
     for (const auto &invalid : { QJsonValue("wavy"), QJsonValue(true), QJsonValue() }) {
         const auto cleaned = appearance::cleanPreferences({ { "ruled_lines", invalid },
                                                             { "ruled_lines_shade", invalid },
-                                                            { "ruled_lines_width", invalid } });
+                                                            { "ruled_lines_width", invalid },
+                                                            { "ruled_lines_offset", invalid } });
         const auto defaults = appearance::bookDefaults(cleaned);
         require(cleaned.isEmpty() && defaults.value("ruled_lines").toString() == "off"
                         && defaults.value("ruled_lines_shade").toString() == "medium"
-                        && defaults.value("ruled_lines_width").toString() == "column",
+                        && defaults.value("ruled_lines_width").toString() == "column"
+                        && defaults.value("ruled_lines_offset").toInt(-1) == 0,
                 "Invalid ruled lines preferences did not use the defaults");
     }
     for (const auto *key : { "top_margin_pixels", "bottom_margin_pixels" }) {

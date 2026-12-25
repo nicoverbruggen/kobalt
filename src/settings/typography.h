@@ -69,6 +69,15 @@ inline QString ruledLinesWidth(const QJsonValue &value)
     return width == "text" || width == "page" ? width : QStringLiteral("column");
 }
 
+inline constexpr int maximumRuledLinesOffset = 3;
+
+// How far ruled lines move away from the text, in points.
+inline int ruledLinesOffset(const QJsonValue &value)
+{
+    const int points = value.toInt();
+    return points >= 0 && points <= maximumRuledLinesOffset ? points : 0;
+}
+
 inline constexpr int minimumWordSpacing = 80;
 inline constexpr int maximumWordSpacing = 120;
 

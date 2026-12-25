@@ -15,7 +15,7 @@ constexpr int margin = 40;
 
 RuledLines lines(const char *style = "solid", const char *shade = "medium")
 {
-    return RuledLines::parse(QString::fromLatin1(style), QString::fromLatin1(shade), {},
+    return RuledLines::parse(QString::fromLatin1(style), QString::fromLatin1(shade), {}, 0,
                              readingPpi.load());
 }
 
@@ -40,9 +40,9 @@ void open(EngineDocument &model, const QByteArray &body, QJsonObject settings = 
             qPrintable(error));
 }
 
-void change(EngineDocument &model, const char *key, const char *value)
+void change(EngineDocument &model, const char *key, const QJsonValue &value)
 {
-    const QJsonObject settings{ { QString::fromLatin1(key), QString::fromLatin1(value) } };
+    const QJsonObject settings{ { QString::fromLatin1(key), value } };
     require(model.applyAppearance(appearance::Patch(settings)), "Cannot change ruled lines");
 }
 
@@ -233,6 +233,45 @@ void widths()
             "An unknown width must be the column");
 }
 
+// Each point moves the rules away from the text, also below the last line of a page.
+void offsets()
+{
+    const auto shift = [](int points) { return qRound(points * readingPpi.load() / 72.0); };
+    const auto check = [&shift](EngineDocument &model, const QTransform &turn, int direction) {
+        const auto rotated = [&model, &turn] { return model.image(0).transformed(turn); };
+        const auto plain = rotated();
+        rule(model, "solid");
+        const auto normal = changes(plain, rotated(), plain.rect());
+        const int pages = model.pages();
+        require(normal.size() > 5, "The page needs several rules");
+        for (int points = 1; points <= 3; ++points) {
+            change(model, "ruled_lines_offset", points);
+            const auto moved = changes(plain, rotated(), plain.rect());
+            require(model.state().value("ruled_lines_offset").toInt() == points
+                            && model.pages() == pages && moved.size() == normal.size(),
+                    "Moving the rules must keep every rule and the pages");
+            for (int line = 0; line < moved.size(); ++line)
+                require(moved[line].top() == normal[line].top() + direction * shift(points)
+                                && moved[line].height() == normal[line].height(),
+                        "A rule moved by the wrong distance");
+        }
+        for (const auto &invalid : { QJsonValue(4), QJsonValue(-1), QJsonValue("2") }) {
+            change(model, "ruled_lines_offset", invalid);
+            require(changes(plain, rotated(), plain.rect()) == normal,
+                    "An unknown offset must not move the rules");
+        }
+    };
+    EngineDocument horizontal(test::readerFonts());
+    open(horizontal, "<p>" + sentence.repeated(60) + "</p>");
+    check(horizontal, {}, 1);
+    // Turned a quarter, the left of the page is at the top.
+    EngineDocument upright(test::readerFonts());
+    open(upright,
+         "<div style='writing-mode:vertical-rl'><p>" + QByteArray("縦書きの文章。").repeated(60)
+                 + "</p></div>");
+    check(upright, QTransform().rotate(90), -1);
+}
+
 void blocks()
 {
     requireColumnWide(rules("<h1>Heading</h1>"), "A heading must have a full rule");
@@ -349,6 +388,7 @@ int main(int argc, char **argv)
     cachedLayout();
     inkAndDarkMode();
     widths();
+    offsets();
     blocks();
     floats();
     columns();

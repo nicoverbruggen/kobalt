@@ -69,6 +69,7 @@ QJsonObject bookDefaults(const QJsonObject &preferences, int marginLimit)
     defaults["ruled_lines"] = ruledLines(preferences.value("ruled_lines"));
     defaults["ruled_lines_shade"] = ruledLinesShade(preferences.value("ruled_lines_shade"));
     defaults["ruled_lines_width"] = ruledLinesWidth(preferences.value("ruled_lines_width"));
+    defaults["ruled_lines_offset"] = ruledLinesOffset(preferences.value("ruled_lines_offset"));
     defaults["widows_orphans"] = preferences.value("widows_orphans").toString("publisher");
     const auto newBook = textpresets::newBookChoice(preferences);
     if (newBook == "book")
@@ -139,6 +140,7 @@ void applyBookDefaults(QJsonObject &saved, const QJsonObject &defaults)
     saved["ruled_lines"] = ruledLines(defaults.value("ruled_lines"));
     saved["ruled_lines_shade"] = ruledLinesShade(defaults.value("ruled_lines_shade"));
     saved["ruled_lines_width"] = ruledLinesWidth(defaults.value("ruled_lines_width"));
+    saved["ruled_lines_offset"] = ruledLinesOffset(defaults.value("ruled_lines_offset"));
     saved["widows_orphans"] = defaults.value("widows_orphans").toString("publisher");
 }
 

@@ -18,14 +18,17 @@ struct RuledLines
     Shade shade = Shade::Medium;
     Width width = Width::Column;
     int thickness = 1;
+    // Extra pixels between the text and the rule.
+    int offset = 0;
 
-    // The values of the ruled_lines, ruled_lines_shade and ruled_lines_width
-    // settings, for a screen of `ppi`.
+    // The values of the ruled_lines, ruled_lines_shade, ruled_lines_width and
+    // ruled_lines_offset settings, for a screen of `ppi`. The offset is in points.
     static RuledLines parse(const QString &style, const QString &shade, const QString &width,
-                            int ppi)
+                            int offset, int ppi)
     {
         RuledLines result;
         result.thickness = qMax(1, qRound(2.0 * ppi / 300));
+        result.offset = qRound(offset * ppi / 72.0);
         result.style = style == QLatin1String("solid") ? Style::Solid
                 : style == QLatin1String("dotted")     ? Style::Dotted
                                                        : Style::Off;

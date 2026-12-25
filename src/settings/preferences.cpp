@@ -163,6 +163,10 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     choice("ruled_lines", { "off", "solid", "dotted" });
     choice("ruled_lines_shade", appearance::ruledLinesShades());
     choice("ruled_lines_width", { "text", "column", "page" });
+    if (preferences.contains("ruled_lines_offset")
+        && preferences.value("ruled_lines_offset")
+                != ruledLinesOffset(preferences.value("ruled_lines_offset")))
+        preferences.remove("ruled_lines_offset");
     if (preferences.contains("vertical_justification"))
         preferences["vertical_justification"] =
                 verticalSpacingMode(preferences.value("vertical_justification"));

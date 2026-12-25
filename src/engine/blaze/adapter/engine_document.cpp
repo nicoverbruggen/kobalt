@@ -394,7 +394,9 @@ public:
                 bounds = QRect(span.left(), bounds.top(), span.width(), bounds.height());
         }
         const int thickness = ruledLines.thickness;
-        const int edge = line.vertical ? line.edge : line.edge + ruleGap;
+        // Away from the text is down, or left in vertical text.
+        const int edge = line.vertical ? line.edge - ruledLines.offset
+                                       : line.edge + ruleGap + ruledLines.offset;
         const QRect rule = (line.vertical ? QRect(edge, start, thickness, end - start)
                                           : QRect(start, edge, end - start, thickness))
                                    .intersected(bounds);
@@ -1446,6 +1448,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     ruledLines_ = appearance::ruledLines(saved.value("ruled_lines"));
     ruledShade_ = appearance::ruledLinesShade(saved.value("ruled_lines_shade"));
     ruledWidth_ = appearance::ruledLinesWidth(saved.value("ruled_lines_width"));
+    ruledOffset_ = appearance::ruledLinesOffset(saved.value("ruled_lines_offset"));
     spineNames_.clear();
     spineLocations_.clear();
     printedPages_.clear();
@@ -1886,6 +1889,9 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     const auto ruledWidth = settings.contains("ruled_lines_width")
             ? appearance::ruledLinesWidth(settings.value("ruled_lines_width"))
             : ruledWidth_;
+    const int ruledOffset = settings.contains("ruled_lines_offset")
+            ? appearance::ruledLinesOffset(settings.value("ruled_lines_offset"))
+            : ruledOffset_;
     if (size.width() < 320 || size.height() < 240)
         size = size_;
     const bool landscapeColumns =
@@ -1969,7 +1975,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     columnSpacingPercent_ = gapPercent;
     if (!verticalChanged && !styled && !resized && weight == weight_ && dark == darkMode_
         && ruled == ruledLines_ && ruledShade == ruledShade_ && ruledWidth == ruledWidth_
-        && !regroup && hideNonlinear == hideNonlinearFragments_)
+        && ruledOffset == ruledOffset_ && !regroup && hideNonlinear == hideNonlinearFragments_)
         return true;
     // Dark mode and outline thickness change pixels only. A whole book that
     // Hybrid rendering built for this appearance keeps its layout. It takes
@@ -2034,6 +2040,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     ruledLines_ = ruled;
     ruledShade_ = ruledShade;
     ruledWidth_ = ruledWidth;
+    ruledOffset_ = ruledOffset;
     normalizeLightWeights_ = normalizeLightWeights;
     normalizeBlankPages_ = normalizeBlankPages;
 #ifdef KOBLAZE_DROP_BLANK_PAGES
@@ -2113,7 +2120,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
                                          { "weight_steps", weight_ },
                                          { "ruled_lines", ruledLines_ },
                                          { "ruled_lines_shade", ruledShade_ },
-                                         { "ruled_lines_width", ruledWidth_ } }))))
+                                         { "ruled_lines_width", ruledWidth_ },
+                                         { "ruled_lines_offset", ruledOffset_ } }))))
             fullKey_ = fullDocumentKey(settingsState());
         return true;
     }
@@ -2714,8 +2722,8 @@ QImage EngineDocument::image(int pageNumber)
         resources->setCurrentDecodedChapter(chapter);
     }
     const quint64 unready = resources ? resources->unreadyImageRequests() : 0;
-    const auto ruled =
-            render::RuledLines::parse(ruledLines_, ruledShade_, ruledWidth_, readingPpi.load());
+    const auto ruled = render::RuledLines::parse(ruledLines_, ruledShade_, ruledWidth_,
+                                                 ruledOffset_, readingPpi.load());
     buffer.setRuledLines(ruled, engine_->textColumn(), result.rect());
     if (columns_ == 1) {
 #if defined(__ARMEL__) && defined(__ARM_NEON)
@@ -3762,6 +3770,7 @@ QJsonObject EngineDocument::settingsState() const
               { "ruled_lines", ruledLines_ },
               { "ruled_lines_shade", ruledShade_ },
               { "ruled_lines_width", ruledWidth_ },
+              { "ruled_lines_offset", ruledOffset_ },
               { "widows_orphans", widowsOrphans_ },
               { "dom_version", domVersion_ },
               { "page_progression_rtl",

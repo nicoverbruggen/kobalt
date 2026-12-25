@@ -369,9 +369,9 @@ QString EngineDocument::estimateKey(const QJsonObject &settings, int slicePages)
     auto key = settings;
     // These do not change the pages. The outline thickness, the text colors
     // and ruled lines change pixels only.
-    for (const auto *name :
-         { "position", "language", "dark_mode", "imported_native_location", "weight_steps",
-           "normalize_text_colors", "ruled_lines", "ruled_lines_shade", "ruled_lines_width" })
+    for (const auto *name : { "position", "language", "dark_mode", "imported_native_location",
+                              "weight_steps", "normalize_text_colors", "ruled_lines",
+                              "ruled_lines_shade", "ruled_lines_width", "ruled_lines_offset" })
         key.remove(name);
     key["viewport"] = QString("%1x%2").arg(size_.width()).arg(size_.height());
     key["slice_pages"] = slicePages;
@@ -394,7 +394,7 @@ QString EngineDocument::fullDocumentKey(const QJsonObject &settings) const
 {
     QJsonObject pixels;
     for (const auto *name : { "dark_mode", "weight_steps", "normalize_text_colors", "ruled_lines",
-                              "ruled_lines_shade", "ruled_lines_width" })
+                              "ruled_lines_shade", "ruled_lines_width", "ruled_lines_offset" })
         pixels[QLatin1String(name)] = settings.value(QLatin1String(name));
     return estimateKey(settings) + QLatin1Char('|')
             + QString::fromUtf8(QJsonDocument(pixels).toJson(QJsonDocument::Compact));

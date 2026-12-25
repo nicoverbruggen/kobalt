@@ -748,6 +748,8 @@ struct NoteBudget
     int nodes = 0, characters = 0;
     int textLimit = noteHtmlLimit;
     bool hasText = false;
+    ldomNode *stopBefore = nullptr;
+    bool stopped = false;
 };
 
 // Copy note text and basic structure only. Publisher styles, scripts and
@@ -755,6 +757,12 @@ struct NoteBudget
 bool noteHtml(ldomNode *node, QString &html, NoteBudget &budget, int depth = 0)
 {
     engineActivity().checkpoint();
+    // The target can wrap both the definition and the paragraph that links to it.
+    // Close the enclosing tags without copying any later siblings.
+    if (node && node == budget.stopBefore) {
+        budget.stopped = true;
+        return true;
+    }
     if (!node || ++budget.nodes > noteNodeLimit || depth > noteDepthLimit
         || html.size() > noteHtmlLimit) {
         return false;
@@ -792,7 +800,7 @@ bool noteHtml(ldomNode *node, QString &html, NoteBudget &budget, int depth = 0)
             : QString();
     if (!output.isEmpty())
         html += "<" + output + ">";
-    for (int i = 0; i < node->getChildCount(); ++i)
+    for (int i = 0; !budget.stopped && i < node->getChildCount(); ++i)
         if (!noteHtml(node->getChildNode(i), html, budget, depth + 1))
             return false;
     if (!output.isEmpty() && output != "br" && output != "hr")
@@ -1308,11 +1316,14 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
             inferred && lookup.moreFootnotes ? ldomXPointerEx(node, 0).getFinalNode() : nullptr;
     const auto parts = noteParts(note, markup, sourceBlock);
     NoteBudget budget;
+    budget.stopBefore = sourceBlock;
     budget.textLimit = inferred ? inferredNoteTextLimit : noteHtmlLimit;
     bool complete = true;
     QString html;
     for (auto *part : parts) {
-        complete = complete && noteHtml(part, html, budget);
+        complete = noteHtml(part, html, budget);
+        if (!complete || budget.stopped)
+            break;
     }
     if (inferred && (!complete || parts.isEmpty() || !budget.hasText)) {
         return result;

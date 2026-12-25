@@ -2851,8 +2851,15 @@ quint64 EngineDocument::layoutSignature() const
 static bool previousShownCharacter(ldomXPointerEx &position)
 {
     while (position.prevVisibleChar()) {
-        if (!QChar::isSpace(position.getNode()->getText()[position.getOffset()]))
-            return true;
+        // Decode the node once, even for long runs of preserved white space.
+        const auto text = position.getNode()->getText();
+        for (int offset = position.getOffset(); offset >= 0; --offset) {
+            if (!QChar::isSpace(text[offset])) {
+                position.setOffset(offset);
+                return true;
+            }
+        }
+        position.setOffset(0);
     }
     return false;
 }

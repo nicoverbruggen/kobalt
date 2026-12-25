@@ -461,7 +461,8 @@ void DesktopTests::mainTextSplitChapterEnd()
     };
     test::BookFiles files;
     files["c1.xhtml"] = test::publisherHtml(paragraph(30));
-    files["c1-split.xhtml"] = test::publisherHtml(paragraph(40));
+    files["c1-split.xhtml"] =
+            test::publisherHtml(paragraph(40) + "<pre>" + QByteArray(4096, ' ') + "</pre>");
     files["c2.xhtml"] = test::publisherHtml(paragraph(50));
     files["nav.xhtml"] =
             test::publisherHtml("<nav epub:type='toc'><ol><li><a href='c1.xhtml'>One</a></li>"

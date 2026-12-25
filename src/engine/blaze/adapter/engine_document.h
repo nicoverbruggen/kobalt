@@ -795,6 +795,9 @@ private:
     // After another slice took over the page at `from`: that page is now
     // `page`. The next page number follows from it when it was placed last.
     void movePlace(const RoughPlace &from, int page);
+    // Whether the page number was last placed at `place`.
+    bool placedAt(const RoughPlace &place) const;
+    void setPlace(const RoughPlace &place);
     // A chapter that opens or gets another layout starts with its first slice.
     // The page that was placed last can come from a later one. It then has
     // another number in the slice that holds it now.

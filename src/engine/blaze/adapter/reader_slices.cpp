@@ -819,19 +819,28 @@ EngineDocument::RoughPlace EngineDocument::roughPlace(int page) const
     return place;
 }
 
-void EngineDocument::movePlace(const RoughPlace &from, int page)
+bool EngineDocument::placedAt(const RoughPlace &place) const
 {
-    // Another slice can hold the page that was placed last. The next page
-    // number still follows from that page, so give it its place in this slice.
+    const auto &estimate = source_->pageEstimate;
+    return estimate.lastDocument == this && !estimate.lastWhole && estimate.lastItem == place.item
+            && estimate.lastFirst == place.first && estimate.lastPage == place.page;
+}
+
+void EngineDocument::setPlace(const RoughPlace &place)
+{
     auto &estimate = source_->pageEstimate;
-    if (estimate.lastDocument != this || estimate.lastWhole || estimate.lastItem != from.item
-        || estimate.lastFirst != from.first || estimate.lastPage != from.page)
-        return;
-    const auto place = roughPlace(page);
     estimate.lastFirst = place.first;
     estimate.lastLast = place.last;
     estimate.lastPage = place.page;
     estimate.lastPages = place.pages;
+}
+
+void EngineDocument::movePlace(const RoughPlace &from, int page)
+{
+    // Another slice can hold the page that was placed last. The next page
+    // number still follows from that page, so give it its place in this slice.
+    if (placedAt(from))
+        setPlace(roughPlace(page));
 }
 
 void EngineDocument::movePlaceToSlice()
@@ -1594,6 +1603,7 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
 {
     const int shown = page();
     const auto shownPlace = roughPlace();
+    const bool placed = placedAt(shownPlace);
     // The reader stays on this page, so the last turn is still the last one.
     const QScopedValueRollback<int> turned(lastTurn_);
     // The pages are the same in both slices, so the page on screen moves by
@@ -1605,7 +1615,8 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
         const int visible = visiblePages_ > 0 ? visiblePages_ : pages();
         if (!(moved >= 0 && (moved < visible || moved + 1 < pages()) ? go(moved) : goTo(place)))
             return false;
-        movePlace(shownPlace, page());
+        if (placed)
+            setPlace(roughPlace());
         return true;
     };
 #if defined(KOBLAZE_SAVED_LAYOUT) && defined(KOBLAZE_CANCEL_CHECK)
@@ -1618,13 +1629,17 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
                keepsMargin = sliceKeepsMargin_;
     const auto history = sliceHistory_;
     const qint64 loadMs = windowLoadMs_;
+    // What is known about the pages of this slice comes back with it: the
+    // turn that stopped the layout need not draw them again.
+    decltype(cache_) images;
+    decltype(damage_) damage;
+    decltype(sourceIndex_) sourceIndex;
+    decltype(searchText_) searchText;
     if (current && engine_->koblazeSaveLayout()) {
-        // What is known about the pages of this slice comes back with it:
-        // the turn that stopped the layout need not draw them again.
-        const auto images = cache_;
-        const auto damage = damage_;
-        const auto sourceIndex = sourceIndex_;
-        const auto searchText = searchText_;
+        images = cache_;
+        damage = damage_;
+        sourceIndex = sourceIndex_;
+        searchText = searchText_;
         bool done = false;
         {
             const StopCheck check(current);
@@ -1632,49 +1647,59 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
                 return stopRequested(const_cast<void *>(static_cast<const void *>(&current)));
             };
             replacingSlice_ = true;
-            done = layout();
+            // Finding the page by its place can take another layout.
+            done = layout() && show();
             replacingSlice_ = false;
             sliceInterrupt_ = nullptr;
         }
         if (done) {
             engine_->getDocument()->koblazeDropSavedLayout();
             observeLayout();
+            return true;
+        }
+    } else {
+        if (layout())
             return show();
-        }
-        sliceFirst_ = first;
-        sliceEnd_ = end;
-        sliceForcedEnd_ = forced;
-        sliceExtra_ = extra;
-        sliceTarget_ = target;
-        sliceTop_ = top;
-        sliceEndTop_ = endTop;
-        sliceKeepsMargin_ = keepsMargin;
-        sliceCut_ = cut;
-        sliceHistory_ = history;
-        slicePlaces_.clear();
-        windowLoadMs_ = loadMs;
-        if (engine_->koblazeRestoreLayout()) {
-            engine_->groupColumns(hideNonlinearFragments_, chapterStartsSpread_);
-            visiblePages_ = visible;
-            sliceLookAheadHidden_ = lookAheadHidden;
-            cache_ = images;
-            damage_ = damage;
-            sourceIndex_ = sourceIndex;
-            searchText_ = searchText;
-            layoutInterrupted_ = false;
-            return go(shown) && false;
-        }
+        // resumeLayout() goes on with a layout that was stopped.
+        if (layoutInterrupted_)
+            return false;
+    }
+    sliceFirst_ = first;
+    sliceEnd_ = end;
+    sliceForcedEnd_ = forced;
+    sliceExtra_ = extra;
+    sliceTarget_ = target;
+    sliceTop_ = top;
+    sliceEndTop_ = endTop;
+    sliceKeepsMargin_ = keepsMargin;
+    sliceCut_ = cut;
+    sliceHistory_ = history;
+    slicePlaces_.clear();
+    windowLoadMs_ = loadMs;
+    if (engine_->koblazeRestoreLayout()) {
+        engine_->groupColumns(hideNonlinearFragments_, chapterStartsSpread_);
+        visiblePages_ = visible;
+        sliceLookAheadHidden_ = lookAheadHidden;
+        cache_ = images;
+        damage_ = damage;
+        sourceIndex_ = sourceIndex;
+        searchText_ = searchText;
+        layoutInterrupted_ = false;
+        go(shown);
+    } else {
         // The layout could not come back: lay out the slice again. This
         // does not stop.
         if (!layoutSlice(first, forced, extra, top, target))
             return false;
         go(qBound(0, shown, qMax(0, pages() - 1)));
-        return false;
     }
+    if (placed)
+        setPlace(shownPlace);
+    return false;
 #else
     Q_UNUSED(current);
-#endif
     return layout() && show();
+#endif
 }
 
 void EngineDocument::prepareAhead(const std::function<bool()> &current)

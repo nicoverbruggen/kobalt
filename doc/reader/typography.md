@@ -158,7 +158,7 @@ New books start with the text style of the last book read.
   - Named publisher fonts and embedded fonts keep precedence. Without a custom choice, books with embedded fonts keep the existing publisher behavior, including previews of chapters without embedded fonts. A selected reading font overrides serif, sans-serif and named publisher families.
   - Code uses the selected monospace fallback, including under an explicit reading font. MathML keeps Noto Sans Math. Missing fallback fonts return to the bundled default when a book opens.
 
-- Settings > Styling groups its choices under Words and letters, Paragraphs, Page breaks, Book normalization and Book content. Words and letters contains Word spacing, Justification tracking, Hanging punctuation and [Ruled lines](#ruled-lines). Page breaks contains Widows and orphans, Page spacing and Pages to adjust.
+- Settings > Styling groups its choices under Words and letters, Paragraphs, Page breaks, Book normalization and Book content. Words and letters contains Word spacing, Justification tracking, Hanging punctuation and [Lines below text](#lines-below-text). Page breaks contains Widows and orphans, Page spacing and Pages to adjust.
 - Each row has an icon, describes its effect and names its current choice.
   - Tap a row to open its sheet. The sheet is wider than other settings popups, with the usual clearance at the screen edges. It shows a preview, a segmented control or slider, a description of the selected option and a note.
   - The description keeps the height of the longest option's text, so the controls below it stay in place. The sheet stays open while you choose, so you can compare the options. Close it with its close button or by tapping outside.
@@ -205,7 +205,7 @@ New books start with the text style of the last book read.
   - Portrait and landscape keep their own previews, at most 6 MiB of image data each; above that, the preview used longest ago leaves first. Pages that are grey in every pixel take one byte per pixel.
   - The previews leave memory when the book closes.
 
-- Styling previews use prose from Alice’s Adventures in Wonderland, chapter I. `assets/samples/words-and-letters.html` supplies Word spacing, Justification tracking and Ruled lines. `assets/samples/layout.html` supplies Paragraph adjustments.
+- Styling previews use prose from Alice’s Adventures in Wonderland, chapter I. `assets/samples/words-and-letters.html` supplies Word spacing, Justification tracking and Lines below text. `assets/samples/layout.html` supplies Paragraph adjustments.
   - Keep valid XHTML, with paragraphs and headings directly inside `<body>`. Inline emphasis is supported. The source credit is in each file.
   - The page-break illustrations use `src/app/reader/settings/style_illustration_layouts.h`, which stores typed text and position tables from the original layout sample at 1072 × 1448 pixels with Libron at 46 pixels and 140% line spacing.
   - Words and lines are shared by pages, and pages are shared by setting combinations. Changing the XHTML does not change these fixed illustrations. Each word records a shared text index, horizontal position and italic flag.
@@ -221,9 +221,9 @@ New books start with the text style of the last book read.
   - Custom spacing keeps the publisher's margins and padding on named scene breaks and on paragraphs with unusually large top gaps compared with their neighbors.
 - Paragraph adjustments apply to every book when Settings closes. Styling preview modals stay centered and are no wider than a seven-inch portrait screen, scaled for display density, including on larger landscape screens.
 
-### Ruled lines
+### Lines below text
 
-Ruled lines draws a line below each line of text, like in a notebook. It is off by default and applies to all books when Settings closes. Settings > Display and Settings > Styling both have the row.
+Lines below text draws a line, or rule, below each line of text, like on ruled paper. It is off by default and applies to all books when Settings closes. Settings > Display and Settings > Styling both have the row.
 
 - The sheet has three choices, and its preview uses the book's current typography.
   - The style is Off, Solid or Dotted.

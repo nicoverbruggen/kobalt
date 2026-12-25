@@ -2425,8 +2425,8 @@
 "settings.hanging_punctuation_on_description" = "Let punctuation and line-ending hyphens extend beyond the text edges.";
 "settings.hanging_punctuation_description" = "The dashed lines show the text margins on a justified sample.";
 
-"settings.ruled_lines" = "Ruled lines";
-"settings.ruled_lines_summary" = "Draw a line below each line of text, like in a notebook.";
+"settings.ruled_lines" = "Lines below text";
+"settings.ruled_lines_summary" = "Draw a line below each line of text, like on ruled paper.";
 "settings.ruled_lines_off" = "Off";
 "settings.ruled_lines_solid" = "Solid";
 "settings.ruled_lines_dotted" = "Dotted";

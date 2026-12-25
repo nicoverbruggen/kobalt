@@ -916,7 +916,17 @@ bool Reader::showNotice(const ReaderNotice &notice)
     if (notice.message.isEmpty() || annotationErrorDialog || closing() || lifecycleHidden
         || services.lifecycle.suspended() || !isVisible())
         return false;
-    showAnnotationError(notice.message, notice.title, notice.name);
+    if (!notice.accepted) {
+        showAnnotationError(notice.message, notice.title, notice.name);
+        return true;
+    }
+    session->cancelPendingTurn();
+    auto *choice = new ui::ChoiceModal(this, { notice.message, notice.title, {} },
+                                       { strings::get("common.ok"), notice.name + "Confirm" },
+                                       { notice.action, notice.name + "Action" });
+    choice->setObjectName(notice.name);
+    choice->descriptionLabel()->setObjectName(notice.name + "Message");
+    presentChoice(choice, notice.accepted);
     return true;
 }
 
@@ -927,8 +937,14 @@ void Reader::showUpdateOffer(const QString &version, std::function<void()> insta
         return;
     session->cancelPendingTurn();
     auto *choice = makeUpdateOffer(this, version);
-    annotationErrorDialog = choice;
     choice->setObjectName("automaticUpdateAvailable");
+    presentChoice(choice, std::move(install));
+}
+
+// The primary button closes the dialog and calls `accepted`.
+void Reader::presentChoice(ui::ChoiceModal *choice, std::function<void()> accepted)
+{
+    annotationErrorDialog = choice;
     const auto dismiss = [this, choice] {
         choice->hide();
         annotationErrorDialog.clear();
@@ -941,13 +957,13 @@ void Reader::showUpdateOffer(const QString &version, std::function<void()> insta
     choice->dismissed = dismiss;
     connect(choice->secondaryButton(), &QPushButton::clicked, choice, dismiss);
     connect(choice->primaryButton(), &QPushButton::clicked, choice,
-            [this, choice, dismiss, install] {
+            [this, choice, dismiss, accepted] {
                 if (annotationErrorDialog != choice || closing() || lifecycleHidden
                     || services.lifecycle.suspended() || book->deviceTransition()
                     || !choice->isVisible())
                     return;
                 dismiss();
-                install();
+                accepted();
             });
     choice->show();
     choice->raise();

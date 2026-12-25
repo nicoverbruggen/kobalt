@@ -110,8 +110,9 @@
 class QVBoxLayout;
 
 namespace kobalt::ui {
+class ChoiceModal;
 class NoticeModal;
-}
+} // namespace kobalt::ui
 
 namespace kobalt::reader {
 enum class SettingsPage;
@@ -684,6 +685,7 @@ private:
     QString automaticUpdateDueDate() const;
     void checkForAutomaticUpdate();
     void showUpdateOffer(const QString &version, std::function<void()> install);
+    void presentChoice(ui::ChoiceModal *choice, std::function<void()> accepted);
     void prepareNewWidgets(QWidget *root);
     void showZenSettings();
     void restoreAppearanceDraft();

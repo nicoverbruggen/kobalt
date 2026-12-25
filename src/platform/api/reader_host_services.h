@@ -51,6 +51,10 @@ enum class SimulatedRadios { None, Kobo4, Kobo4WithoutBluetooth, Kobo6 };
 struct ReaderNotice
 {
     QString title, message, name;
+    // With `accepted`, the notice has a second button with this label. It
+    // closes the notice and then calls `accepted`.
+    QString action = {};
+    std::function<void()> accepted = {};
 };
 
 enum class ProgressSimulation { NewPosition, Duplicate, OlderPosition, Finished, SaveFailure };

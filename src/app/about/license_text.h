@@ -10,6 +10,10 @@
 #include <functional>
 
 namespace kobalt {
+// A notice as the license page shows it: without the indentation and the line
+// breaks that only fit it to a printed page.
+QString licenseParagraphs(const QString &notice);
+
 class LicenseText : public ui::PagedText
 {
 public:

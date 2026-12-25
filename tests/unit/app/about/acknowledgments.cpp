@@ -3,11 +3,13 @@
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include "app/about/acknowledgments.h"
+#include "app/about/license_text.h"
 #include <QApplication>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPixmap>
+#include <QRegularExpression>
 #include <QFontInfo>
 #include <QStringList>
 #include <cstdio>
@@ -66,6 +68,54 @@ int main(int argc, char **argv)
                     "Embedded notice is missing or empty");
         }
     }
+    // The license page joins the lines of a paragraph and changes no words.
+    const auto words = [](const QString &text) {
+        return text.split(QRegularExpression("\\s+"), kobalt::qt::skipEmptyParts).join("");
+    };
+    for (const auto &entry : entries)
+        for (const auto &notice : entry.toObject().value("notices").toArray()) {
+            QFile file(":/kobalt/notices/" + notice.toString());
+            require(file.open(QIODevice::ReadOnly), "Embedded notice cannot be read");
+            const auto text = QString::fromUtf8(file.readAll());
+            require(words(kobalt::licenseParagraphs(text)) == words(text),
+                    "The license page changed the words of a notice");
+        }
+    const QString notice = "                 THE TITLE OF A LICENSE\n"
+                           "\n"
+                           "  This paragraph was broken after a word that was the last to\n"
+                           "fit on a printed line, so the page has to join it again, non-\n"
+                           "breaking words included.\n"
+                           "\n"
+                           "TERMS\n"
+                           "=====\n"
+                           "Copyright (c) 2001, 2002 by the first of the original authors\n"
+                           "Copyright (c) 2003 by the second author\n"
+                           "\n"
+                           " 1. The first item is long enough to be broken over two lines\n"
+                           "    of the notice.\n"
+                           " 2. The second item.\n"
+                           "\n"
+                           "The First Font: Copyright 2022 The First Project Authors\n"
+                           "The Second Font: Copyright 2022 The Second Project Authors\n";
+    require(kobalt::licenseParagraphs(notice)
+                    == "THE TITLE OF A LICENSE\n"
+                       "\n"
+                       "This paragraph was broken after a word that was the last to fit on a "
+                       "printed line, so the page has to join it again, non-breaking words "
+                       "included.\n"
+                       "\n"
+                       "TERMS\n"
+                       "=====\n"
+                       "Copyright (c) 2001, 2002 by the first of the original authors\n"
+                       "Copyright (c) 2003 by the second author\n"
+                       "\n"
+                       "1. The first item is long enough to be broken over two lines of the "
+                       "notice.\n"
+                       "2. The second item.\n"
+                       "\n"
+                       "The First Font: Copyright 2022 The First Project Authors\n"
+                       "The Second Font: Copyright 2022 The Second Project Authors\n",
+            "License paragraphs kept their print layout");
     kobalt::Acknowledgments panel(nullptr);
     panel.resize(1072, 1448);
     panel.open();

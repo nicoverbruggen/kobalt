@@ -295,7 +295,9 @@ One evaluation package runs the performance scenarios and then the [device check
    | Kindle | `bash cmake/kindle/build.sh eval` |
    | PocketBook | `bash cmake/pocketbook/build.sh eval` |
 
-2. Connect the reader over USB and install the package. The script finds the family and the firmware, and picks the ZIP from the build folder. Pass `-DPACKAGE=<zip>` to install another one. It stops when the reader still has results that you did not collect. `-DREPLACE=ON` deletes them.
+2. Connect the reader over USB and install the package. The script detects the reader and picks the ZIP from the build folder. Pass `-DPACKAGE=<zip>` to select another ZIP. Before it writes to the reader, the installer checks that the ZIP contains an evaluation build for that family. On Kobo, both this script and `cmake/kobo/install-eval.cmake` also check that the Qt kit and installer match the firmware.
+
+   If you still have results to collect, the script stops. Use `-DREPLACE=ON` to discard them. The package checks still apply.
 
    ```sh
    cmake -DACTION=install -DDEVICE=/Volumes/KOBOeReader -P tools/eval/device.cmake

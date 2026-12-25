@@ -5,19 +5,22 @@
 # programs, relative to it.
 function(kobalt_check_evaluation folder eval)
     # Each text comes from one part. See the tests in tests/build/evaluation_content.cmake.
-    set(markers
-        "the scenario player|the host cannot report whether the reader is busy"
-        "the sync server for checks|the sync server has no progress")
+    set(markers "the scenario player|the host cannot report whether the reader is busy")
     # Kobo installs these as files. Kindle and PocketBook embed them in each
     # program. Qt stores the name of a resource as its length in two bytes, a
     # hash in four bytes and the name in UTF-16. The code has some of these names
     # in UTF-16 too, so only a complete entry proves that the file is there.
     set(resources
         "the scenario catalog|scenarios.json"
-        "the benchmark book|kobalt-benchmark.kepub.epub"
-        "the validation dictionary|kobalt-validation.ifo"
-        "the validation dictionary|kobalt-validation.idx"
-        "the validation dictionary|kobalt-validation.dict")
+        "the benchmark book|kobalt-benchmark.kepub.epub")
+    # Only the installer reads older paired Kobo benchmarks.
+    if(NOT eval STREQUAL "LEGACY_KOBO")
+        list(APPEND markers "the sync server for checks|the sync server has no progress")
+        list(APPEND resources
+            "the validation dictionary|kobalt-validation.ifo"
+            "the validation dictionary|kobalt-validation.idx"
+            "the validation dictionary|kobalt-validation.dict")
+    endif()
     foreach(program IN LISTS ARGN)
         if(NOT EXISTS "${folder}/${program}")
             message(FATAL_ERROR "The package has no ${program}")

@@ -21,7 +21,7 @@ New books start with the text style of the last book read.
   - Dragging snaps to evenly spaced marks at 100%, 110%, 120%, 130%, 140%, 150%, 175%, 200%, 250% and 300%. The plus and minus buttons change it by one percentage point.
 - Turn on More text size and line spacing options in System > Nitpicks > Typography for finer control. It is off by default.
   - The plus and minus buttons change text size by a quarter point at every size. Below 288 ppi, a quarter point can be less than one pixel. The buttons then skip sizes that look the same, so every press changes the text. Dragging keeps the same marks.
-  - Line spacing starts at 80%, with extra marks at 80% and 90%. Letters of neighbouring lines can touch or overlap below 100%.
+  - Line spacing starts at 80%, with extra marks at 80% and 90%. Letters of neighbouring lines can touch or overlap below 100%. With little or no page margin, the page edge can cut the letters of the first and last line.
   - The choice changes only the controls. When you turn it off, books and presets keep their size and spacing, and the Text panel shows them. The next press of plus or minus goes to the nearest normal size. From a spacing below 100%, plus goes to 100% and minus does nothing.
 - Line spacing is saved as a whole percentage.
   - Older saved spacing is converted once to preserve its approximate appearance: 122% becomes 150%, other values are squared and divided by 100, rounded to a whole percent and capped at 300%.

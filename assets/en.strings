@@ -2051,6 +2051,8 @@
 "annotations.edit_note" = "Edit note";
 "annotations.add_note_title" = "Add Note";
 "annotations.edit_note_title" = "Edit Note";
+"annotations.discard_note_prompt" = "Discard changes to this note?";
+"annotations.keep_editing" = "Keep editing";
 "annotations.discard" = "Discard";
 "annotations.note_placeholder" = "Write a note";
 "annotations.note_save_failed" = "Couldn't save the note, but your text is still here so you can try again.";

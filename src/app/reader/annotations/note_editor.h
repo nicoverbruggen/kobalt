@@ -54,8 +54,14 @@ protected:
 private:
     bool saving_ = false;
     void save();
+    // A tap or swipe outside the card, or Escape. Asks first when the text has unsaved changes.
+    void dismiss();
+    void askToDiscard();
+    void keepEditing(bool showKeyboard);
+    void closeQuestion();
     void place();
-    QPointer<ui::ChoiceModal> dialog;
+    QString original;
+    QPointer<ui::ChoiceModal> dialog, question;
     QPointer<QTextEdit> editor;
     QPointer<QLabel> quote, error;
     QPointer<QWidget> heading;

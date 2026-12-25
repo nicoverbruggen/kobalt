@@ -1,3 +1,4 @@
+#include "platform/api/keyboard_state.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
 
@@ -308,6 +309,121 @@ void DesktopTests::annotationNoteSurvivesExit()
     fixture.window.readerWindow()->prepareUsb([&] { released = true; }, true);
     QTRY_VERIFY_WITH_TIMEOUT(released, 10000);
     QCOMPARE(storedNote(), longNote.left(HighlightStore::maxNoteUnits));
+}
+
+// Checks that a tap or swipe outside the note editor asks before it drops unsaved text.
+void DesktopTests::annotationNoteDiscardQuestion()
+{
+    Fixture fixture(false);
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(fixture.readingReady());
+    openPrologueBody(fixture);
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    const auto word = fixture.wordPoint(3);
+    QVERIFY(word.x() >= 0);
+    auto *reader = fixture.window.readerWindow();
+    const auto field = [&] { return qobject_cast<QTextEdit *>(fixture.widget("noteText")); };
+    const auto keyboardShown = [&] { return !platform::keyboardBounds(reader).isEmpty(); };
+    const auto tapOutside = [&](const char *dialog) {
+        return fixture.click(fixture.widget(dialog), QPoint(8, 8));
+    };
+    const auto storedNote = [&] {
+        const auto rows = fixture.stored("highlights.json", "highlights");
+        return rows.size() == 1 ? rows.first().toObject().value("note").toString() : QString();
+    };
+    const auto openEditor = [&](const char *action) {
+        return fixture.selectWord(page, word)
+                && QTest::qWaitFor([&] { return fixture.visible(action); }) && fixture.press(action)
+                && QTest::qWaitFor([&] { return fixture.visible("noteEditor") && field(); });
+    };
+    QVERIFY(fixture.startAnnotation(page, word));
+    QTRY_VERIFY(fixture.visible("annotationAddNote"));
+    QVERIFY(fixture.press("annotationAddNote"));
+    QTRY_VERIFY(fixture.visible("noteEditor") && field());
+
+    // Nothing was typed, so the tap closes the editor.
+    QVERIFY(tapOutside("noteEditor"));
+    QTRY_VERIFY(!fixture.visible("noteEditor"));
+    QVERIFY(!fixture.visible("noteDiscardQuestion"));
+
+    // Keep editing leaves the text, cursor and keyboard as they were.
+    QVERIFY(openEditor("annotationAddNote"));
+    const QPointer<QTextEdit> editor = field();
+    const auto typed = QStringLiteral("Typed text");
+    editor->setPlainText(typed);
+    auto cursor = editor->textCursor();
+    cursor.setPosition(5);
+    editor->setTextCursor(cursor);
+    const auto unchanged = [&] {
+        return editor && editor == field() && fixture.visible("noteEditor")
+                && editor->toPlainText() == typed && editor->textCursor().position() == 5
+                && editor->hasFocus() && !editor->isReadOnly() && keyboardShown();
+    };
+    QVERIFY(unchanged());
+    QVERIFY(tapOutside("noteEditor"));
+    QTRY_VERIFY(fixture.visible("noteDiscardQuestion"));
+    QVERIFY(!editor->hasFocus());
+    QVERIFY(fixture.press("noteKeepEditing"));
+    QTRY_VERIFY(!fixture.visible("noteDiscardQuestion"));
+    QVERIFY(unchanged());
+
+    // A swipe asks as well. A tap outside the question keeps the text.
+    QVERIFY(fixture.drag(fixture.widget("noteEditor"), QPoint(4, 40), QPoint(160, 40)));
+    QTRY_VERIFY(fixture.visible("noteDiscardQuestion"));
+    QVERIFY(tapOutside("noteDiscardQuestion"));
+    QTRY_VERIFY(!fixture.visible("noteDiscardQuestion"));
+    QVERIFY(unchanged());
+
+    // The question survives sleep and rotation, above the keyboard.
+    QVERIFY(tapOutside("noteEditor"));
+    QTRY_VERIFY(fixture.visible("noteDiscardQuestion"));
+    reader->sleepReader();
+    reader->sleepViewReady();
+    QTRY_VERIFY(!reader->isVisible());
+    reader->prepareWake();
+    reader->wakeReader();
+    QTRY_VERIFY(fixture.visible("noteDiscardQuestion"));
+    const auto size = reader->size();
+    fixture.window.findChild<QAction *>("desktopRotateDevice")->trigger();
+    QTRY_VERIFY(reader->size() != size && fixture.readingReady());
+    QTRY_VERIFY(fixture.visible("noteDiscardQuestion"));
+    const auto *card =
+            static_cast<ui::ModalOverlay *>(fixture.widget("noteDiscardQuestion"))->card();
+    const QRect shown(card->mapTo(reader, QPoint()), card->size());
+    QVERIFY(reader->rect().contains(shown));
+    QVERIFY(shown.bottom() < platform::keyboardBounds(reader).top());
+    fixture.window.findChild<QAction *>("desktopRotateDevice")->trigger();
+    QTRY_VERIFY(reader->size() == size && fixture.readingReady());
+    QVERIFY(fixture.press("noteKeepEditing"));
+    QTRY_VERIFY(!fixture.visible("noteDiscardQuestion"));
+    QVERIFY(unchanged());
+
+    QVERIFY(tapOutside("noteEditor"));
+    QTRY_VERIFY(fixture.visible("noteDiscardQuestion"));
+    QVERIFY(fixture.press("noteDiscard"));
+    QTRY_VERIFY(!fixture.visible("noteDiscardQuestion") && !fixture.visible("noteEditor"));
+    QVERIFY(!keyboardShown());
+    QVERIFY(storedNote().isEmpty());
+
+    // Cancel closes without a question.
+    QVERIFY(openEditor("annotationAddNote"));
+    field()->setPlainText(typed);
+    QVERIFY(fixture.press("noteCancel"));
+    QTRY_VERIFY(!fixture.visible("noteEditor"));
+    QVERIFY(!fixture.visible("noteDiscardQuestion"));
+    QVERIFY(storedNote().isEmpty());
+
+    // Closing the book while the question is open saves the text.
+    QVERIFY(openEditor("annotationAddNote"));
+    field()->setPlainText(typed);
+    QVERIFY(tapOutside("noteEditor"));
+    QTRY_VERIFY(fixture.visible("noteDiscardQuestion"));
+    reader->close();
+    QTRY_VERIFY(fixture.window.idle());
+    QCOMPARE(storedNote(), typed);
 }
 
 void DesktopTests::quickAnnotations_data()

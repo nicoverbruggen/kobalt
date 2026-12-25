@@ -151,9 +151,9 @@
   - Below it, the chapter and up to three lines of the passage appear in the reading font with the highlight's marking. A longer passage ends with an ellipsis. The text box shows four lines and opens with the keyboard.
   - On Kobo it uses Nickel's keyboard. If you put the reader to sleep with the keyboard open, Save and Cancel stay above it when you wake the reader. When the keyboard leaves too little room, the card hides the heading, then the passage, then shrinks the text box to two lines. They return when the keyboard closes.
   - Save, Enter and Done save the note, including the word you are typing, and close the card. Shift+Enter starts a new line.
-  - Cancel or a tap outside closes the card without saving. Cancel after Add note on a draft keeps the saved highlight without a note.
+  - Cancel closes the card without saving. A tap or swipe outside the card, or Escape, does the same if the text has no unsaved changes. Otherwise Kobalt asks “Discard changes to this note?” Discard closes the card. Keep editing, or a tap outside the question, returns to the text with the cursor and keyboard as they were. Cancel after Add note on a draft keeps the saved highlight without a note.
   - Saving an empty note, or one of only spaces and line breaks, removes the note. A note can hold 65,536 UTF-16 code units. A longer note, or a failed save, shows an error below the text box and keeps the text.
-  - If the reader closes while the editor is open, for example for USB or with a Home button, Kobalt saves the text and closes the editor. A text over the limit is cut at the limit.
+  - If the reader closes while the editor or its question is open, for example for USB or with a Home button, Kobalt saves the text and closes the editor. A text over the limit is cut at the limit.
   - Notes are plain text. Adjust keeps the note when it changes the saved range.
 
 ## Quick annotation mode

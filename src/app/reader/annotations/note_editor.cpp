@@ -136,6 +136,8 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     noteText->setViewportMargins(inset, inset, inset, inset);
     editor->document()->setDocumentMargin(0);
     editor->setPlainText(note);
+    // The text box can change characters, such as no-break spaces.
+    original = text();
     editor->moveCursor(QTextCursor::End);
     editor->setFixedHeight(boxHeight(editor, roomyLines));
     textLayout->addWidget(editor);
@@ -170,7 +172,7 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     }
     connect(dialog->primaryButton(), &QPushButton::clicked, this, &NoteEditor::save);
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, [this] { close(); });
-    dialog->dismissed = [this] { close(); };
+    dialog->dismissed = [this] { dismiss(); };
     dialog->setFocusPolicy(Qt::StrongFocus);
     place();
     dialog->show();
@@ -188,6 +190,7 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
 
 NoteEditor::~NoteEditor()
 {
+    closeQuestion();
     if (keyboard) {
         keyboard->hide();
         keyboard->submitted = {};
@@ -214,7 +217,7 @@ QString NoteEditor::committedText()
 
 void NoteEditor::save()
 {
-    if (!dialog || !dialog->isVisible() || saving_ || !saveRequested)
+    if (!dialog || !dialog->isVisible() || saving_ || question || !saveRequested)
         return;
     saving_ = true;
     const auto note = committedText();
@@ -248,12 +251,63 @@ void NoteEditor::close()
     // The host can hide the whole reader before it closes the editor.
     if (saving_ || !dialog || dialog->isHidden())
         return;
+    closeQuestion();
     if (keyboard)
         keyboard->hide();
     dialog->hide();
     const auto callback = closed;
     if (callback)
         callback();
+}
+
+void NoteEditor::dismiss()
+{
+    if (saving_ || question || !dialog || dialog->isHidden())
+        return;
+    if (committedText() == original)
+        close();
+    else
+        askToDiscard();
+}
+
+void NoteEditor::askToDiscard()
+{
+    auto *host = dialog->parentWidget();
+    question =
+            new ui::ChoiceModal(host, { {}, strings::get("annotations.discard_note_prompt"), {} },
+                                { strings::get("annotations.keep_editing"), "noteKeepEditing" },
+                                { strings::get("annotations.discard"), "noteDiscard" });
+    question->setObjectName("noteDiscardQuestion");
+    // The question takes the focus, so that keys cannot change the note behind
+    // it. On Android that also hides the keyboard, so remember whether it was open.
+    const bool typing = !platform::keyboardBounds(platform::readerRoot(host)).isEmpty();
+    const auto keep = [this, typing] { keepEditing(typing); };
+    question->dismissed = keep;
+    connect(question->secondaryButton(), &QPushButton::clicked, this, keep);
+    connect(question->primaryButton(), &QPushButton::clicked, this, [this] { close(); });
+    place();
+    question->show();
+    question->raise();
+    question->setFocus();
+}
+
+void NoteEditor::keepEditing(bool showKeyboard)
+{
+    closeQuestion();
+    if (keyboard && showKeyboard)
+        keyboard->show();
+    else
+        editor->setFocus();
+}
+
+void NoteEditor::closeQuestion()
+{
+    if (!question)
+        return;
+    question->dismissed = {};
+    question->hide();
+    question->deleteLater();
+    question.clear();
 }
 
 void NoteEditor::place()
@@ -265,7 +319,10 @@ void NoteEditor::place()
     const auto bounds = platform::keyboardBounds(platform::readerRoot(host));
     const int bottom = bounds.isEmpty() ? dialog->height()
                                         : dialog->mapFrom(host->window(), bounds.topLeft()).y();
-    dialog->setCardArea(QRect(0, 0, dialog->width(), qMax(1, bottom)));
+    const QRect area(0, 0, dialog->width(), qMax(1, bottom));
+    dialog->setCardArea(area);
+    if (question)
+        question->setCardArea(area);
     const int cardWidth =
             qMin<int>(notice::cardWidth, host->width() - 2 * int(notice::sideClearance));
     const int room = bottom - 2 * int(notice::sideClearance);

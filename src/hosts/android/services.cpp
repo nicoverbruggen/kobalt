@@ -57,7 +57,8 @@ private:
     void publishBounds()
     {
         auto *window = platform::readerRoot(editor);
-        const QRect bounds = QGuiApplication::inputMethod()->keyboardRectangle().toAlignedRect();
+        const auto bounds =
+                keyboardBounds(window, QGuiApplication::inputMethod()->keyboardRectangle());
         if (bounds.isEmpty() || !editor->hasFocus())
             platform::clearWidgetKeyboard(window, editor);
         else

@@ -3,6 +3,7 @@
 #include "library/library_store.h"
 #include "engine/types.h"
 #include "hosts/android/canvas_refresh.h"
+#include "hosts/android/services.h"
 #include "hosts/shared/start_screen.h"
 #include "hosts/shared/window_geometry.h"
 #include "tests/support/host_presentation.h"
@@ -28,6 +29,21 @@ void ReaderUiTests::booxAppCanvases()
     QFETCH(bool, dark);
     QFETCH(int, ppi);
     ui::setDensity(ppi);
+    // At 2x density, the top inset belongs to the window, outside the reader.
+    {
+        shell::WidgetCanvas canvas(nullptr);
+        canvas.resize(400, 600);
+        canvas.setEdgeRules(10);
+        auto *content = new QWidget;
+        content->resize(800, 1160);
+        canvas.setContent(content);
+        canvas.setSceneRect(content->rect());
+        canvas.setTransform(QTransform::fromScale(0.5, 0.5));
+        canvas.show();
+        QCOMPARE(android::keyboardBounds(content, QRect(0, 410, 400, 190)),
+                 QRect(0, 800, 800, 380));
+        QVERIFY(android::keyboardBounds(content, {}).isEmpty());
+    }
     QTemporaryDir directory;
     library::Store store(directory.path(), std::make_shared<library::LocalSource>());
     bool available = false;

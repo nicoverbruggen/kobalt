@@ -65,6 +65,12 @@ void DesktopTests::settingsTextPresetName()
     kobalt::platform::setKeyboardBounds(root, taller);
     QCoreApplication::processEvents();
     QVERIFY(saveName->mapTo(root->window(), saveName->rect().bottomLeft()).y() < taller.y());
+    // Hide the keyboard before the queued layout pass for its new size.
+    kobalt::platform::setKeyboardBounds(root, reported);
+    kobalt::platform::setKeyboardBounds(root, {});
+    QCoreApplication::processEvents();
+    auto *card = static_cast<kobalt::ui::ModalOverlay *>(dialog)->card();
+    QCOMPARE(card->geometry().center(), dialog->rect().center());
     kobalt::platform::setKeyboardBounds(root, reported);
     QCoreApplication::processEvents();
     QVERIFY(fixture.click(letter));

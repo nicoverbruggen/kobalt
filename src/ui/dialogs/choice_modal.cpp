@@ -51,19 +51,20 @@ void ChoiceModal::keepAboveKeyboard(QBoxLayout *layout)
 
 void ChoiceModal::fitInput()
 {
-    const auto bounds = input ? platform::keyboardBounds(platform::readerRoot(this)) : QRect();
-    if (bounds.isEmpty())
+    if (!input)
         return;
-    const int bottom = mapFrom(window(), bounds.topLeft()).y();
+    const auto bounds = platform::keyboardBounds(platform::readerRoot(this));
+    const int bottom = bounds.isEmpty() ? height() : mapFrom(window(), bounds.topLeft()).y();
     const auto &margins = metrics::notice::cardMargins;
-    const QRect area(0, 0, width(), qMax(1, bottom));
-    setCardArea(area);
+    setCardArea(bounds.isEmpty() ? QRect() : QRect(0, 0, width(), qMax(1, bottom)));
     // Undo what an earlier, shorter area needed.
     input->setContentsMargins(margins.left(), margins.top(), margins.right(),
                               metrics::notice::cardGap);
     if (descriptionLabel())
         descriptionLabel()->show();
     fitCard();
+    if (bounds.isEmpty())
+        return;
     if (card()->height() > bottom && width() > height())
         card()->fitToWidth(width() - 2 * int(metrics::notice::sideClearance));
     // Keep the input and actions above the keyboard on short landscapes.
@@ -74,11 +75,11 @@ void ChoiceModal::fitInput()
         input->setContentsMargins(margins.left(), 0, margins.right(), 0);
         card()->fitToWidth(card()->width());
     }
-    setCardArea(area);
+    centerCard();
     // Changed margins invalidate nested layout constraints on the next turn.
-    qt::later(0, this, [this, area] {
+    qt::later(0, this, [this] {
         card()->fitToWidth(card()->width());
-        setCardArea(area);
+        centerCard();
     });
 }
 

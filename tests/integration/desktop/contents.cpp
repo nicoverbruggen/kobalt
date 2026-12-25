@@ -119,6 +119,74 @@ void DesktopTests::returnAfterReflow()
     QCOMPARE(displayed, strings::get("reader.return_page").arg(number()));
 }
 
+// Checks that Return to page is not offered on the page it leads to, also after a text size change.
+void DesktopTests::returnHiddenOnItsPage()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QVERIFY(writeBook(fixture.directory.path(), "return.epub", test::engineBook(false, 3, 40)));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(fixture.directory.filePath("return.epub"));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    const auto settled = [&] { return !fixture.state().value("busy").toBool(); };
+    QTRY_VERIFY(settled());
+    QVERIFY(fixture.turnPage(1));
+    const auto origin = fixture.state().value("position").toString();
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationChapters"));
+    QTRY_VERIFY(fixture.visible("chapter1"));
+    QVERIFY(fixture.press("chapter1"));
+    QTRY_COMPARE(fixture.state().value("chapter_title").toString(), QString("Chapter 2"));
+    QTRY_VERIFY(settled());
+    // The menu and Stats show the same offer.
+    const auto offered = [&](bool expected) {
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationStats"));
+        QTRY_COMPARE(fixture.visible("scrubberReturn"), expected);
+        QVERIFY(fixture.press("navigationStats"));
+        QTRY_VERIFY(fixture.visible("chapterGraph"));
+        QTRY_COMPARE(fixture.visible("navigationLinkReturn"), expected);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+    };
+    const auto check = [&](bool expected) {
+        offered(expected);
+        return !QTest::currentTestFailed();
+    };
+    QVERIFY(check(true));
+    // Turn back to the page that the jump left.
+    for (int i = 0; i < 100 && fixture.state().value("position").toString() != origin; ++i)
+        QVERIFY(fixture.turnPage(-1));
+    QCOMPARE(fixture.state().value("position").toString(), origin);
+    QVERIFY(check(false));
+    QVERIFY(fixture.turnPage(1));
+    QVERIFY(check(true));
+
+    const int pixels = fixture.state().value("font_pixels").toInt();
+    QVERIFY(fixture.turnPage(-1));
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(fixture.visible("appearanceLarger"));
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(fixture.press("appearanceLarger"));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.state().value("font_pixels").toInt() > pixels);
+    QTRY_VERIFY(settled());
+    QVERIFY(check(false));
+    // Page starts moved. The page with the passage is found again from both sides.
+    QVERIFY(fixture.turnPage(-1));
+    QVERIFY(check(true));
+    QVERIFY(fixture.turnPage(1));
+    QVERIFY(fixture.state().value("position").toString() != origin);
+    QVERIFY(check(false));
+    QVERIFY(fixture.turnPage(1));
+    QVERIFY(check(true));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("scrubberReturn"));
+    QVERIFY(fixture.press("scrubberReturn"));
+    QTRY_COMPARE(fixture.state().value("position").toString(), origin);
+}
+
 void DesktopTests::navigationPageLabels()
 {
     Fixture fixture;

@@ -235,7 +235,8 @@ NavigationController::LinkVisit NavigationController::currentVisit(bool pinnedSh
              pinnedShortcut,
              session.currentPrintedPosition(),
              session.layoutRevision(),
-             session.paginationPending() };
+             session.paginationPending(),
+             session.pageStart() };
 }
 
 bool NavigationController::goToPassage(const QString &target, bool pinnedShortcut)
@@ -432,25 +433,48 @@ void NavigationController::refreshReturnPage()
     auto &visit = linkHistory.last();
     const auto layout = session.layoutRevision();
     const bool counting = session.paginationPending();
+    const auto shown = session.pageStart();
     // Hybrid can finish counting before a turn adopts the whole book.
-    if (session.busy() || (visit.layout == layout && visit.counting == counting))
+    const bool counted = visit.layout == layout && visit.counting == counting;
+    // The start of the page is known only while its chapter is loaded.
+    if (session.busy() || (counted && (!visit.pageStart.isEmpty() || visit.asked == shown)))
         return;
+    if (visit.layout != layout)
+        visit.pageStart.clear();
+    if (!counted)
+        visit.page = -1;
     visit.layout = layout;
     visit.counting = counting;
-    visit.page = -1;
+    visit.asked = shown;
     const auto position = visit.position;
     const auto index = linkHistory.size() - 1;
     QPointer<NavigationController> guard(this);
-    session.returnPage(position, [guard, position, index, layout, counting](int page) {
-        if (!guard || index >= guard->linkHistory.size() || page < 0)
-            return;
-        auto &target = guard->linkHistory[index];
-        if (target.position != position || target.layout != layout || target.counting != counting)
-            return;
-        target.page = page;
-        if (index == guard->linkHistory.size() - 1 && !guard->inactive())
-            guard->links.updateReturn();
-    });
+    session.returnPage(position,
+                       [guard, position, index, layout, counting](const PassagePage &found) {
+                           if (!guard || index >= guard->linkHistory.size()
+                               || (found.bookPage < 0 && found.start.isEmpty()))
+                               return;
+                           auto &target = guard->linkHistory[index];
+                           if (target.position != position || target.layout != layout
+                               || target.counting != counting)
+                               return;
+                           if (found.bookPage >= 0)
+                               target.page = found.bookPage;
+                           if (!found.start.isEmpty())
+                               target.pageStart = found.start;
+                           if (index == guard->linkHistory.size() - 1 && !guard->inactive())
+                               guard->links.updateReturn();
+                       });
+}
+
+bool NavigationController::onReturnPage() const
+{
+    const auto &visit = linkHistory.last();
+    // A new layout can move the passage to another page, so a page start
+    // counts only in the layout it was read from.
+    return session.state().value("position").toString() == visit.position
+            || (visit.layout == session.layoutRevision() && !visit.pageStart.isEmpty()
+                && visit.pageStart == session.pageStart());
 }
 
 NavigationController::ReturnAction NavigationController::returnAction(bool publisherPages,
@@ -462,9 +486,10 @@ NavigationController::ReturnAction NavigationController::returnAction(bool publi
         result.text = strings::get("search_panel.back_to_results");
     } else if (!linkHistory.isEmpty()) {
         const auto &visit = linkHistory.last();
+        refreshReturnPage();
+        if (onReturnPage())
+            return result;
         const auto printed = publisherPages ? visit.printedPage : QString();
-        if (printed.isEmpty())
-            refreshReturnPage();
         const auto number =
                 printed.isEmpty() ? session.displayPageLabel(visit.page, secondaryStyle) : printed;
         if (number.isEmpty()) {

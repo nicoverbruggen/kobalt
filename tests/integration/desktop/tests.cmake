@@ -32,7 +32,7 @@ function(register_desktop_tests lane)
         set(modes default)
         if(check MATCHES "^(settingsTextPresetLatestChoice|advancedText|globalLayout|pageMargins|phoneMargins|columns|publisherFontDefault|opticalSize)$")
             list(APPEND modes fast hybrid)
-        elseif(check MATCHES "^(contentsReturn|returnAfterReflow|navigationPageLabels|customPinnedBookmarks|features|links|pinnedBookmarks|reading)$")
+        elseif(check MATCHES "^(contentsReturn|returnAfterReflow|returnHiddenOnItsPage|navigationPageLabels|customPinnedBookmarks|features|links|pinnedBookmarks|reading)$")
             list(APPEND modes hybrid)
         endif()
         foreach(mode IN LISTS modes)
@@ -170,7 +170,7 @@ register_desktop_tests(integration
     deviceEmulation refreshPreview navigation navigationInterrupted swipeChoices pageSwipes menuGesture
     menuGestureTapZones buttonMapping buttonMappingActions buttonMappingFollowsRotation
     buttonMappingUnavailable largeToc chapterGroups)
-register_desktop_tests(fast contentsReturn returnAfterReflow navigationPageLabels)
+register_desktop_tests(fast contentsReturn returnAfterReflow returnHiddenOnItsPage navigationPageLabels)
 register_desktop_tests(integration
     mainTextBoundaries mainTextChapterAnchors mainTextSplitChapterEnd mainTextHybridRanges
     graphMode)

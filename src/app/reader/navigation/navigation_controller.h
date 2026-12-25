@@ -157,11 +157,16 @@ private:
         QString printedPage = {};
         quint64 layout = 0;
         bool counting = false;
+        // The start of the page that holds the position in this layout. Empty
+        // while unknown; `asked` is the page that was shown at the last lookup.
+        QString pageStart = {}, asked = {};
     };
 
     // The page on screen, as a place to return to after a jump.
     LinkVisit currentVisit(bool pinnedShortcut = false) const;
     void refreshReturnPage();
+    // The reader shows the page that the newest visit leads to.
+    bool onReturnPage() const;
     QVector<LinkVisit> linkHistory;
     LinkVisit pendingPassage{};
 };

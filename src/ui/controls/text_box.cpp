@@ -338,7 +338,16 @@ bool TextBox::moveByRow(QKeyEvent *event)
     const int position = textCursor().position(), row = rowAt(position);
     if (found->move == Start || found->move == End) {
         column = -1;
-        const bool toLeft = (found->move == Start) == (rows[row].direction == Qt::LeftToRight);
+        // A caret stays on this row. A selection must reach the next row's
+        // start to include the last letter, unless the row ends in a space.
+        const auto &line = rows[row];
+        const int end = line.start + line.length;
+        if (found->move == End && found->select && line.wrapped && line.length > 0
+            && !text.at(end - 1).isSpace()) {
+            placeCursor(end, true);
+            return true;
+        }
+        const bool toLeft = (found->move == Start) == (line.direction == Qt::LeftToRight);
         placeCursor(offsetInRow(row, toLeft ? -1 : layoutWidth + 1), found->select);
         return true;
     }

@@ -411,6 +411,36 @@ void checkNotes()
     QTest::keyClick(&box, Qt::Key_End);
     require(box.textCursor().atEnd(), "End does not move to the end of the row");
 
+    // The caret stays on the first row, but a selection includes its last letter.
+    const QKeySequence selectEnd(QKeySequence::SelectEndOfLine);
+    box.moveCursor(QTextCursor::Start);
+    int firstEnd = 1;
+    while (firstEnd < second && box.cursorRectAt(firstEnd).y() == box.cursorRectAt(0).y())
+        ++firstEnd;
+    QTest::keySequence(&box, QKeySequence(QKeySequence::MoveToEndOfLine));
+    require(box.textCursor().position() == firstEnd - 1, "End left the wrapped row");
+    box.moveCursor(QTextCursor::Start);
+    QTest::keySequence(&box, selectEnd);
+    require(box.textCursor().selectedText() == value.left(firstEnd),
+            "Selecting a wrapped Japanese row missed its last letter");
+
+    // One right-to-left letter with combining marks fills the row.
+    const auto letterWithMarks = QString::fromUtf8("שָׁ");
+    box.resize(ui::measurePrivateText(letterWithMarks, box.font()) + ui::editorCursorWidth(&box),
+               400);
+    box.setPlainText(letterWithMarks.repeated(2));
+    box.moveCursor(QTextCursor::Start);
+    QTest::keySequence(&box, selectEnd);
+    require(box.textCursor().selectedText() == letterWithMarks,
+            "Selecting a one-letter row missed part of the letter");
+
+    // A space that hangs past the edge stays outside the selection.
+    box.resize(ui::measurePrivateText("one", box.font()) + ui::editorCursorWidth(&box), 400);
+    box.setPlainText("one two");
+    box.moveCursor(QTextCursor::Start);
+    QTest::keySequence(&box, selectEnd);
+    require(box.textCursor().selectedText() == "one", "Selecting a row took the hanging space");
+    box.resize(400, 400);
     box.setPlainText("one\ntwo\nthree\nfour\nfive");
     box.moveCursor(QTextCursor::Start);
     QApplication::processEvents();

@@ -756,7 +756,7 @@ void Reader::syncLocationUnits()
 void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
 {
     if (!saved) {
-        showSettingsWriteError();
+        showSettingsWriteError(WriteErrorChoice::ConfirmOrDiscard);
         appearanceEdit->cancelSettingsSave();
         if (exitPending())
             hostLifecycle->cancelExit();
@@ -837,6 +837,26 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     if (textSizeChanged())
         textSizeRebuildPending = true;
     refresh();
+}
+
+// Closes Settings as after a successful save, with the values that were saved
+// last. Nothing is written, so this also works while storage fails.
+void Reader::discardSettings()
+{
+    if (closing() || !settingsVisible() || appearanceEdit->applying())
+        return;
+    const auto saved = preferenceStore->discardUnsaved();
+    const auto destination = appearanceEdit->destination();
+    appearanceEdit->discard();
+    appearanceEdit->request(destination);
+    orientation->configure(saved);
+    settingsEdit.load(*general, saved, *session, services.display, book->hideBookOnSleepScreen());
+    // These two already changed the page, so the session has the new values.
+    pendingDarkMode = -1;
+    settingsEdit.darkOption.set(saved.value("dark_mode").toBool(false));
+    settingsEdit.bionicOption.set(saved.value("bold_reading").toString("off") == "bold");
+    if (appearanceEdit->beginSettingsSave())
+        finishSettingsWrite(saved, true);
 }
 
 void Reader::setDenseGraph(bool dense)

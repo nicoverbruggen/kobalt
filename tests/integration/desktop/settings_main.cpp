@@ -321,6 +321,33 @@ void DesktopTests::settingsWriterOrdering()
         editing = false;
     }
 
+    // Discard drops confirmed changes too. A write under way is put back.
+    {
+        const auto before = live;
+        editing = true;
+        set("dark_mode", !live.value("dark_mode").toBool());
+        {
+            BlockedFile blocked(paths.preferences());
+            QVERIFY(blocked.active());
+            bool failed = false;
+            store.saveDraft(live, {}, [&](const QJsonObject &, bool ok) { failed = !ok; });
+            QTRY_VERIFY(failed && !store.appliedWritesPending());
+            live = store.discardUnsaved();
+            QVERIFY(blocked.restore());
+        }
+        QCOMPARE(live, before);
+        QVERIFY(!store.hasFailedApplied());
+        editing = false;
+        blocker.post([&] { return gate.tryAcquire(1, 5000); }, {});
+        set("zen_stats", !live.value("zen_stats").toBool());
+        QVERIFY(store.appliedWritesPending());
+        live = store.discardUnsaved();
+        QCOMPARE(live, before);
+        gate.release();
+        QTRY_VERIFY(!store.appliedWritesPending());
+        QCOMPARE(storage::readJson(paths.preferences()), saved);
+    }
+
     BlockedFile blocked(paths.preferences());
     QVERIFY(blocked.active());
     set("dark_mode", true);
@@ -332,6 +359,81 @@ void DesktopTests::settingsWriterOrdering()
     QVERIFY(store.draftLost());
     QVERIFY(!store.appliedWritesPending());
     QCOMPARE(storage::readJson(paths.preferences()), saved);
+}
+
+// Discard changes leaves Settings while storage fails and undoes what already took effect.
+void DesktopTests::settingsDiscardUnsaved()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto open = [&] {
+        return fixture.press("readingPage") && fixture.press("readingMenuSettings")
+                && revealSettingsOption(fixture, "settingsDarkMode");
+    };
+    // A first save writes every setting, so the file can be compared later.
+    QVERIFY(open());
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto saved = storage::readJson(fixture.paths.preferences());
+    const auto state = fixture.state();
+    const int weight = ui::interfaceWeight();
+    QVERIFY(!state.value("dark_mode").toBool());
+
+    QVERIFY(open());
+    QVERIFY(fixture.press("settingsDarkMode"));
+    QTRY_VERIFY(fixture.state().value("dark_mode").toBool());
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(revealSettingsOption(fixture, "settingsBionicReading"));
+    QVERIFY(fixture.press("settingsBionicReading"));
+    QTRY_COMPARE(fixture.state().value("bold_reading").toString(), QString("bold"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsHideNonlinearFragments"));
+    QVERIFY(fixture.press("settingsHideNonlinearFragments"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+    QVERIFY(fixture.press("settingsTheming"));
+    QVERIFY(revealSettingsOption(fixture, "settingsUiWeight"));
+    QVERIFY(fixture.press("settingsUiWeight"));
+    QVERIFY(fixture.press("settingsUiWeight6"));
+    QVERIFY(ui::interfaceWeight() != weight);
+    {
+        BlockedFile blocked(fixture.paths.preferences());
+        QVERIFY(blocked.active());
+        // OK keeps Settings and the draft for another try.
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(fixture.visible("settingsWriteErrorDiscard"));
+        QVERIFY(fixture.press("settingsWriteErrorConfirm"));
+        QTRY_VERIFY(!fixture.visible("settingsWriteError"));
+        QVERIFY(fixture.visible("settingsPanel"));
+        QVERIFY(fixture.state().value("dark_mode").toBool());
+        QVERIFY(ui::interfaceWeight() != weight);
+
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(fixture.visible("settingsWriteErrorDiscard"));
+        QVERIFY(fixture.press("settingsWriteErrorDiscard"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        QVERIFY(!fixture.visible("settingsWriteError"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(blocked.restore());
+    }
+    for (const auto *key : { "dark_mode", "bold_reading", "hide_nonlinear_fragments" })
+        QCOMPARE(fixture.state().value(key), state.value(key));
+    QVERIFY(!ui::WidgetTheme::locallyDark(fixture.window.readerWindow()));
+    QCOMPARE(ui::interfaceWeight(), weight);
+    QCOMPARE(storage::readJson(fixture.paths.preferences()), saved);
+
+    // Settings shows the saved values, and closing it writes nothing else.
+    QVERIFY(open());
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QCOMPARE(storage::readJson(fixture.paths.preferences()), saved);
+    QVERIFY(!fixture.state().value("dark_mode").toBool());
 }
 
 // Closing Settings must let the GUI dispatch events while the profile writer is busy.

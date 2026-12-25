@@ -25,6 +25,9 @@ public:
                    std::function<void(const QJsonObject &, bool)> done);
     void apply(const QJsonObject &next, const QJsonObject &state);
     void retryApplied();
+    // Drops every change that did not reach the disk, also those that already
+    // took effect. Returns the live values as they were saved.
+    QJsonObject discardUnsaved();
     // Writes choices that already took effect, also while Settings is open.
     void saveApplied();
 
@@ -62,6 +65,8 @@ private:
     void post(const Changes &changes, std::function<void(bool)> done, int attempt = 1);
     // Keep a separate delta for each side of the Settings close boundary.
     Changes queued, deferred, draft, afterDraft;
+    // The changes of the write that has not reported back.
+    Changes submitted;
     std::function<void(bool)> draftDone;
     const QString path;
     QJsonObject &current;

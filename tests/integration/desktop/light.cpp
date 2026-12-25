@@ -426,6 +426,8 @@ void DesktopTests::lightDarkModeShortcut()
                     QVERIFY(blocked.active());
                     QVERIFY(fixture.press("lightDarkMode"));
                     QTRY_VERIFY(fixture.visible("settingsWriteError"));
+                    // There is no Settings draft to drop here.
+                    QVERIFY(!fixture.widget("settingsWriteErrorDiscard"));
                     // A failed save keeps dark mode for this session.
                     QTRY_VERIFY(fixture.state().value("dark_mode").toBool());
                     QVERIFY(toggle->isChecked());

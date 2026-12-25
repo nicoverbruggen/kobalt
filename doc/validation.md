@@ -249,7 +249,7 @@ cmake -DPRESET=mac -P cmake/validation-record.cmake
   - The reader queues the opening checkpoint after first paint. The host must not repeat it synchronously.
   - On Kobo, opening attempts only a native status update under the loading view, before input is enabled. It does not save or read back position, percentage or estimates, and it does not retry. Firmware 4.46.23836 and 6.0.279225 status-update disassembly leaves `DateLastRead` untouched. Full native progress writes remain at lifecycle boundaries.
   - KOSync sign-in and account settings wait for their write, so the caller can undo the change when the write fails.
-  - Settings queues a changed draft on the profile writer. The reader applies it after the GUI receives confirmation. A failed save keeps the draft open for retry.
+  - Settings queues a changed draft on the profile writer. The reader applies it after the GUI receives confirmation. A failed save keeps the draft open for retry, or drops it with Discard changes. Discard writes nothing.
   - Individual preferences, including list sort order, take effect in memory. Settings includes confirmed edits in its draft. Outside Settings the profile writer saves changes in the background. A failure keeps the latest changes for retry.
   - The per-book dictionary choice still waits under `settings write`. A failed write undoes that choice.
   - Annotation lists, the annotation editor and annotation export read saved rows on the main thread when the user opens them. Export destination writes run on a separate thread. Lifecycle handoffs wait for their completion.

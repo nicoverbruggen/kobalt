@@ -991,7 +991,10 @@ private:
     pageButtons::Buttons buttonControls() const;
     void saveButtonControls(const QJsonObject &actions);
     void saveMarksSort(const QString &order);
-    void showSettingsWriteError();
+    // Closing Settings can also drop the draft that could not be saved.
+    enum class WriteErrorChoice { Confirm, ConfirmOrDiscard };
+    void showSettingsWriteError(WriteErrorChoice choice = WriteErrorChoice::Confirm);
+    void discardSettings();
     void selectPanel(int index);
     void openPanel(int index);
     void resumeAppearanceApply();
@@ -1064,8 +1067,8 @@ private:
     void paintPendingNow();
     void abandonReload();
     bool showNotice(const ReaderNotice &notice) override;
-    void presentNotice(ui::NoticeModal *notice, QPointer<ui::ModalOverlay> &slot,
-                       void (*afterDismiss)(Reader &) = nullptr);
+    void presentNotice(ui::ModalOverlay *notice, QPushButton *confirm,
+                       QPointer<ui::ModalOverlay> &slot, void (*afterDismiss)(Reader &) = nullptr);
     void showFormattingWarning();
     void showMemoryLimitWarning();
     void requestFlash(const char *reason);

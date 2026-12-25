@@ -45,7 +45,7 @@ New books start with the text style of the last book read.
 
 - Exit waits for a pending appearance preview and its application before saving the reading position.
   - If the preview cannot open, or the engine rejects the change, Exit can still close the book with the last usable appearance. A settings-file write failure keeps the draft open for a retry.
-  - Any failed reader settings save shows a Disk Write Error dialog. Changes that could not be saved stay unapplied.
+  - Any failed reader settings save shows a Disk Write Error dialog. Changes that could not be saved stay unapplied. While Settings closes, the dialog also offers [Discard changes](settings.md).
 
 - A full-size SVG that is the only content in a chapter fills the reading area and follows its SVG aspect-ratio and alignment settings.
   - A full-height table that is the only content in a chapter also uses the reading area, including vertically centred verse. Images and tables alongside other content keep their ordinary layout. Tables at chapter starts retain their chapter break with either spacing preference.

@@ -173,6 +173,7 @@ void PreferencesStore::submit()
         return;
     }
     writing = true;
+    submitted = changes;
     post(changes, [this, applied, closing](bool saved) mutable {
         const bool newer = !queued.empty() || (!closing && draftDone) || !afterDraft.keys.isEmpty();
         if (!saved) {
@@ -186,7 +187,7 @@ void PreferencesStore::submit()
         QPointer<PreferencesStore> guard(this);
         if (closing)
             std::exchange(draftDone, {})(saved);
-        else if (!saved && !drainingDraft)
+        else if (failedApplied && !drainingDraft)
             showError();
         if (guard && newer)
             submit();
@@ -235,6 +236,25 @@ void PreferencesStore::retryApplied()
 {
     if (failedApplied)
         submit();
+}
+
+QJsonObject PreferencesStore::discardUnsaved()
+{
+    auto saved = current;
+    if (draftDone)
+        return saved;
+    queued.add(deferred.before, deferred.after);
+    for (const auto &key : queued.keys)
+        saved.insert(key, queued.before.value(key));
+    queued = deferred = {};
+    failedApplied = false;
+    if (writing) {
+        // This write can still succeed. The next one then puts the old values back.
+        for (const auto &key : submitted.keys)
+            saved.insert(key, submitted.before.value(key));
+        queued.add(submitted.after, submitted.before);
+    }
+    return saved;
 }
 
 void PreferencesStore::saveApplied()

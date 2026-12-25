@@ -225,8 +225,8 @@ void Reader::showFontDefaultDialog(const QString &face, bool instructions)
         textRefresh(widget);
 }
 
-void Reader::presentNotice(ui::NoticeModal *notice, QPointer<ui::ModalOverlay> &slot,
-                           void (*afterDismiss)(Reader &))
+void Reader::presentNotice(ui::ModalOverlay *notice, QPushButton *confirm,
+                           QPointer<ui::ModalOverlay> &slot, void (*afterDismiss)(Reader &))
 {
     const auto dismiss = [this, notice, &slot, afterDismiss] {
         if (slot != notice)
@@ -245,10 +245,10 @@ void Reader::presentNotice(ui::NoticeModal *notice, QPointer<ui::ModalOverlay> &
         refresh();
     };
     notice->dismissed = dismiss;
-    connect(notice->primaryButton(), &QPushButton::clicked, this, dismiss);
+    connect(confirm, &QPushButton::clicked, this, dismiss);
     notice->show();
     notice->raise();
-    notice->primaryButton()->setFocus();
+    confirm->setFocus();
     updateOrientationBlock();
     for (auto *widget : notice->findChildren<QWidget *>())
         textRefresh(widget);
@@ -268,7 +268,7 @@ void Reader::showFormattingWarning()
                                         { strings::get("common.ok"), "formattingWarningConfirm" });
     formattingWarningDialog = notice;
     notice->setObjectName("formattingWarningDialog");
-    presentNotice(notice, formattingWarningDialog);
+    presentNotice(notice, notice->primaryButton(), formattingWarningDialog);
 }
 
 void Reader::showMemoryLimitWarning()
@@ -291,7 +291,7 @@ void Reader::showMemoryLimitWarning()
         description->setAlignment(Qt::AlignLeft);
         description->setBalancedWrapping(false);
     }
-    presentNotice(notice, memoryLimitWarningDialog, [](Reader &reader) {
+    presentNotice(notice, notice->primaryButton(), memoryLimitWarningDialog, [](Reader &reader) {
         if (reader.book && !reader.book->memoryLimitWarningDismissed()) {
             reader.book->dismissMemoryLimitWarning();
             reader.book->queueCheckpoint();
@@ -861,21 +861,41 @@ void Reader::openBookmarks()
     refresh();
 }
 
-void Reader::showSettingsWriteError()
+void Reader::showSettingsWriteError(WriteErrorChoice choice)
 {
     if (settingsWriteErrorDialog) {
         settingsWriteErrorDialog->raise();
         return;
     }
     session->cancelPendingTurn();
-    auto *notice = new ui::NoticeModal(this,
-                                       { strings::get("reader.settings_write_error_description"),
-                                         strings::get("reader.settings_write_error"),
-                                         {} },
-                                       { strings::get("common.ok"), "settingsWriteErrorConfirm" });
+    const ui::ModalContent content{ strings::get("reader.settings_write_error_description"),
+                                    strings::get("reader.settings_write_error"),
+                                    {} };
+    const ui::ModalAction confirm{ strings::get("common.ok"), "settingsWriteErrorConfirm" };
+    ui::ModalOverlay *notice;
+    QPushButton *button;
+    if (choice == WriteErrorChoice::ConfirmOrDiscard) {
+        auto *modal = new ui::ChoiceModal(
+                this, content,
+                { strings::get("reader.discard_changes"), "settingsWriteErrorDiscard" }, confirm);
+        connect(modal->secondaryButton(), &QPushButton::clicked, this, [this, modal] {
+            if (settingsWriteErrorDialog != modal)
+                return;
+            BookGuard guard(this);
+            modal->dismissed();
+            if (guard)
+                discardSettings();
+        });
+        notice = modal;
+        button = modal->primaryButton();
+    } else {
+        auto *modal = new ui::NoticeModal(this, content, confirm);
+        notice = modal;
+        button = modal->primaryButton();
+    }
     settingsWriteErrorDialog = notice;
     notice->setObjectName("settingsWriteError");
-    presentNotice(notice, settingsWriteErrorDialog);
+    presentNotice(notice, button, settingsWriteErrorDialog);
     showReloadStep();
 }
 
@@ -956,7 +976,7 @@ void Reader::showAnnotationError(const QString &message, const QString &title, c
     annotationErrorDialog = notice;
     notice->setObjectName(name);
     notice->descriptionLabel()->setObjectName(name + "Message");
-    presentNotice(notice, annotationErrorDialog);
+    presentNotice(notice, notice->primaryButton(), annotationErrorDialog);
     textRefresh(notice);
     showReloadStep();
 }

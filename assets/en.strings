@@ -937,6 +937,7 @@
 "reader.could_not_change_dark_mode" = "Could not change dark mode";
 "reader.settings_write_error" = "Disk Write Error";
 "reader.settings_write_error_description" = "Kobalt could not save your reader settings. Check the available storage space and try again.";
+"reader.discard_changes" = "Discard changes";
 "reader.could_not_save_reading_position" = "Could not save reading position";
 "reader.debug_progress" = "Debug progress";
 "reader.defaults_selected" = "Defaults selected";

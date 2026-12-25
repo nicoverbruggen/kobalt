@@ -129,7 +129,7 @@ register_desktop_tests(fast
     settingsDebugLog settingsBatteryHistory settingsFeatureLists settingsZenMode)
 register_desktop_tests(integration settingsStylingSamples)
 register_desktop_tests(fast
-    settingsCloseFonts settingsWriterOrdering settingsWriterResponsive settingsWriterPrivacy
+    settingsCloseFonts settingsWriterOrdering settingsDiscardUnsaved settingsWriterResponsive settingsWriterPrivacy
     settingsRestorePresets settingsRestoreBook settingsRestoreBookLast
     settingsPausedPresetCaption themeApplyProgress settingsTextPresetTileCrop)
 register_desktop_tests(integration settingsTextPresetGallery settingsTextPresetFullList settingsQuickTextPreset)

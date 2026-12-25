@@ -36,7 +36,6 @@ file(ARCHIVE_CREATE OUTPUT "${work}/kindle.zip" PATHS "${package}/kobalt" FORMAT
 set(kobo "${work}/kobo")
 set(diagnostics "${kobo}/.adds/kobalt/diagnostics")
 file(WRITE "${kobo}/.kobo/version" "N000,4.1,4.46.23852,4.1,4.1,00000000-0000-0000-0000-000000000391")
-file(WRITE "${kobo}/.kobo/dict/dicthtml.zip" "dictionary")
 file(WRITE "${kobo}/.adds/kobalt/scenarios/profile/old" "old")
 run(OFF -DACTION=collect "-DDEVICE=${kobo}")
 expect("no results yet")
@@ -122,6 +121,7 @@ file(READ "${work}/stopped/validation-report.json" report)
 if(EXISTS "${work}/stopped/scenarios-running.jsonl" OR NOT report STREQUAL "{}\n")
     message(FATAL_ERROR "The folder still has files of the run that stopped")
 endif()
+
 # A timing that completed without a valid sample measured nothing.
 foreach(samples "\"samples\":[]" "\"samples\":[null]" "\"samples\":[10,\"20\"]" "\"samples\":[-1]"
         "\"samples\":{\"0\":10}" "\"samples\":10" "\"unit\":\"ms\"")
@@ -139,7 +139,6 @@ file(WRITE "${diagnostics}/scenarios.jsonl"
     "{\"id\":\"memory.book\",\"kind\":\"memory\",\"unit\":\"KiB\",\"status\":\"completed\",\"samples\":[-12]}\n")
 run(ON -DACTION=collect "-DDEVICE=${kobo}" "-DOUTPUT=${work}/samples")
 expect("Result: PASSED" "Timings: 1 measured, 0 failed, 0 skipped")
-
 
 # Kindle and PocketBook keep their results next to the reader.
 foreach(family kindle pocketbook)

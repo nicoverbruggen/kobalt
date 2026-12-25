@@ -49,10 +49,6 @@ file(REMOVE "${DEVICE}/.adds/kobalt/diagnostics/scenarios.jsonl"
 set(check_profile "${DEVICE}/.adds/kobalt/scenarios/profile")
 file(REMOVE_RECURSE "${check_profile}")
 file(MAKE_DIRECTORY "${check_profile}")
-file(GLOB dictionaries "${DEVICE}/.kobo/dict/dicthtml*.zip")
-if(NOT dictionaries)
-    message(WARNING "No dictionary is installed on the Kobo. The dictionary scenarios will be skipped.")
-endif()
 if(CMAKE_CURRENT_LIST_FILE STREQUAL CMAKE_SCRIPT_MODE_FILE)
     message(STATUS "Installed ${PACKAGE}. Eject the Kobo and let it restart. Then open "
         "\"Kobalt Benchmark\" in Kobalt and leave it alone. The scenarios start two seconds after "

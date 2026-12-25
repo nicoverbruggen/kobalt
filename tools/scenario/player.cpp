@@ -273,7 +273,9 @@ bool pointIn(QWidget *target, const QJsonValue &at, QPoint &point)
         return hits(point);
     }
     const auto centre = target->rect().center();
-    for (const int y : { centre.y(), target->height() / 3, target->height() / 4 }) {
+    // A card beside a word near the top can cover the first three.
+    for (const int y :
+         { centre.y(), target->height() / 3, target->height() / 4, target->height() * 3 / 4 }) {
         point = QPoint(centre.x(), y);
         if (hits(point))
             return true;

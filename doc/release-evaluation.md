@@ -310,7 +310,7 @@ One evaluation package runs the performance scenarios and then the [device check
    ```
 
 6. Read the `Result` line first. `PASSED` means that every scenario that ran succeeded. Read the skipped list too: a skipped check tested nothing. The timing table compares each median with the newest archived run of the same model. Pass `-DREFERENCE=<scenarios.jsonl>` to compare with another run. A higher time is a reason to look, not a failure.
-7. Install the normal package again before you read. On a Kobo, also remove `.adds/kobalt/scenarios/`, `.adds/kobalt/diagnostics-enabled` and `kobalt-eval/`.
+7. Install the normal package again before you read. On a Kobo, also remove `.adds/kobalt/scenarios/`, `.adds/kobalt/dictionaries/validation-dictionary/`, `.adds/kobalt/diagnostics-enabled` and `kobalt-eval/`.
 
 To run it again, you do not need to install the package again. Restart a Kobo and open the benchmark book, or start Kobalt on a Kindle or PocketBook. Collect the results first, because a new run replaces them.
 
@@ -325,15 +325,16 @@ A Kobo runs the same scenario file through the same built-in player. `bash cmake
 - the scenario player, compiled in;
 - the benchmark book in `kobalt-eval/`, a folder that the library lists;
 - the scenario file in `.adds/kobalt/scenarios/`;
+- a small dictionary in `.adds/kobalt/dictionaries/validation-dictionary/`, with the two words that the scenarios look up;
 - `.adds/kobalt/diagnostics-enabled`, which adds the state and session reports.
 
-The release packages never contain these. Packaging fails when a normal package has the player, its sync server, the scenario file or the benchmark book, and when an evaluation package lacks one. `cmake/check-evaluation.cmake` holds that check for all three families. Only books marked `"package": true` in the scenario file go into the package. The other books are not used on a Kobo, because the player cannot open them there.
+The release packages never contain these. Packaging fails when a normal package has the player, its sync server, the scenario file, the benchmark book or the validation dictionary, and when an evaluation package lacks one. `cmake/check-evaluation.cmake` holds that check for all three families. Only books marked `"package": true` in the scenario file go into the package. The other books are not used on a Kobo, because the player cannot open them there.
 
 Evaluation ZIPs identify the source commit and modified state in `.adds/kobalt/scenarios/build.json`. The results header records them again, along with the opened book key, the SHA-256 digest of the installed scenario file, the scratch profile flag, the result count and elapsed `duration_ms`. Each scenario has its own `duration_ms`, separate from the operation samples. An installer can set `isolated_profile` to true and supply the same random `pair_id` in both scenario files. The paired player runs only when it started with the scratch profile and the open book matches both the installed path `/mnt/onboard/kobalt-eval/kobalt-benchmark.kepub.epub` and the catalog SHA-256 digest. Opening a different book leaves the results alone.
 
 When the scenario file exists, the player starts two seconds after the first book opens in Kobalt, once per start of the reader. The default run waits for the benchmark book. It runs the scenarios without `opt_in` and then the `check.` scenarios, so the checks cannot change the timings. A `filter`, a paired run or `"checks": false` in the scenario file leaves the checks out. The run uses the scratch profile. Without it, the player refuses every run that could select a device check, and the results are empty. It writes one line per scenario to `.adds/kobalt/diagnostics/scenarios.jsonl`, after a header line with the target, version, firmware and model. That file does not rotate, unlike the event log. A `scenario-run-end` event marks the end. `validation-report.json` next to it has the same header and results as one JSON document. The reader then shows the `success_title` or `failure_title` of the scenario file, "Validation run finished" or "Validation run failed", with the number of passed, failed and skipped checks, the number of measured, failed and skipped timings, the first failure and where to find the results over USB. A run fails when a scenario failed, when it skipped every timing or every check, or when the results could not be saved. When the run lost its reader, the next opening shows the notice.
 
-On a Kobo, books open from the library. The player can close the first book and open it again from a copy of its opening request, but it cannot open another book. The large-book timings, large-book memory readings and footnote scenario are skipped with that reason. Dictionary scenarios are skipped when no dictionary is installed. The player sends its presses directly to the widget under the point: Kobalt's touch filter on Qt 5 stops translating touch after it sees a synthesized mouse press in its windows.
+On a Kobo, books open from the library. The player can close the first book and open it again from a copy of its opening request, but it cannot open another book. The large-book timings, large-book memory readings and footnote scenario are skipped with that reason. The dictionary scenarios use Nickel's dictionary when the Kobo has one, and the packaged dictionary otherwise. Compare their timings only between runs with the same dictionary. The player sends its presses directly to the widget under the point: Kobalt's touch filter on Qt 5 stops translating touch after it sees a synthesized mouse press in its windows.
 
 [Validate a release on devices](#validate-a-release-on-devices) has the usual steps. The Kobo scripts below take the paths themselves:
 
@@ -343,7 +344,7 @@ cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes
 cmake -DDEVICE=/Volumes/KOBOeReader -DOUTPUT=<run>/device-qt5 -P cmake/kobo/collect-eval.cmake
 ```
 
-The install script warns when the Kobo has no dictionary. Between the two commands, eject the Kobo, let it restart, open ★ Kobalt Benchmark in Kobalt and wait for the run to end. KOSync stays paused while the scenario file is on the Kobo, so the run does not read or send the reading position. Only a scenario with its own `kosync` account syncs, and only with that account. The collect script copies `scenarios.jsonl` and the event log into a run's `device-qt5` folder. `compare.cmake` then reports the device timings like the Mac ones. Device timings compare only with runs on the same model, storage and firmware.
+Between the two commands, eject the Kobo, let it restart, open ★ Kobalt Benchmark in Kobalt and wait for the run to end. KOSync stays paused while the scenario file is on the Kobo, so the run does not read or send the reading position. Only a scenario with its own `kosync` account syncs, and only with that account. The collect script copies `scenarios.jsonl` and the event log into a run's `device-qt5` folder. `compare.cmake` then reports the device timings like the Mac ones. Device timings compare only with runs on the same model, storage and firmware.
 
 The evaluation can also drive a device through an external runner, a program outside this repository. Pass it with `DEVICE_RUNNER` or `KOBALT_DEVICE_RUNNER`. `run.cmake` builds each target's evaluation package and calls:
 
@@ -364,7 +365,7 @@ Use the [Kindle](building.md#kindle) or [PocketBook](building.md#pocketbook) SDK
 | Kindle | `bash cmake/kindle/build.sh eval` | `build/eval-device/kindle/Kobalt-kindle-eval.zip` | `kobalt/eval/scenarios.jsonl` |
 | PocketBook | `bash cmake/pocketbook/build.sh eval` | `build/eval-device/pocketbook/Kobalt-pocketbook-eval.zip` | `applications/kobalt/eval/scenarios.jsonl` |
 
-Each ZIP includes both firmware ABIs. The reader embeds the same player and scenario catalog as the Kobo evaluation package, the benchmark EPUB and the small book with notes for `panel.footnote` and `check.footnote`. It checks the book digests before the run. The player skips scenarios that need another book or an unavailable dictionary.
+Each ZIP includes both firmware ABIs. The reader embeds the same player and scenario catalog as the Kobo evaluation package, the benchmark EPUB, the small book with notes for `panel.footnote` and `check.footnote`, and the small dictionary. A Kindle dictionary on the device comes before the packaged one. It checks the book digests before the run. The player skips scenarios that need another book.
 
 1. Close Kobalt. Keep the normal ZIP available. Installing the evaluation ZIP replaces the normal reader.
 2. Install with `tools/eval/device.cmake`, as in [Validate a release on devices](#validate-a-release-on-devices). A Kindle needs its launcher first; see [Kindle installation](kindle-install.md). Eject the device. Start Kobalt from the Kindle launcher or PocketBook Applications.

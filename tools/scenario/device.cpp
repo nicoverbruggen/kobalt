@@ -3,6 +3,7 @@
 #include "player.h"
 #include "app/messages/benchmark_message.h"
 #include "build_info.h"
+#include "dictionaries/stardict.h"
 #include "hosts/shared/reader_lifecycle_controller.h"
 #include "ui/dialogs/choice_modal.h"
 #include "ui/dialogs/notice_modal.h"
@@ -65,6 +66,18 @@ bool DeviceRun::prepare(const QString &home)
     }
     if (!QDir(directory + "/profile").removeRecursively())
         return false;
+    // Prepare the dictionary here, because the run looks for one before it
+    // opens a book.
+    const QDir dictionary(":/eval/tests/fixtures/validation-dictionary");
+    const auto dictionaries = directory + "/profile/dictionaries";
+    if (!QDir().mkpath(dictionaries))
+        return false;
+    for (const auto &name : dictionary.entryList(QDir::Files)) {
+        const auto path = dictionaries + '/' + name;
+        if (!QFile::copy(dictionary.filePath(name), path))
+            return false;
+    }
+    FolderDictionaries::prepare(dictionaries);
     header["kind"] = "kobalt-device-run";
     header["version"] = QCoreApplication::applicationVersion();
     header["qt"] = qVersion();
@@ -208,6 +221,7 @@ void DeviceRun::start(QWidget &window, ReaderLifecycleController &controller, QG
                 Journal journal(Journal::path(directory), header);
                 Options options;
                 options.checks = true;
+                options.scratchProfile = true;
                 options.started = [&](const QString &id) { journal.started(id); };
                 options.finished = [&](const QJsonObject &result) { journal.finished(result); };
                 options.closing = [&] { return watch.closing; };
@@ -221,7 +235,6 @@ void DeviceRun::start(QWidget &window, ReaderLifecycleController &controller, QG
                 header["result_count"] = int(results.size());
                 header["outcomes"] = outcomes(results);
                 saveResults(writer, directory + "/scenarios.jsonl", header, results,
-                options.scratchProfile = true;
                             [finish, results, folder, titles](bool saved) {
                                 if (!saved)
                                     qCritical("Could not save benchmark results");

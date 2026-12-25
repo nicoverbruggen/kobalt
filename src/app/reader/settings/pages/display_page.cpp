@@ -70,6 +70,10 @@ void DisplayPage::build(QWidget *displayPage, PageAnimationSupport animationSupp
                                strings::get("settings.landscape_column_layout"), [] { });
     columnsButton->setIconVisible(true);
     ui::buttonIcon(columnsButton, ui::ControlIcon::TwoColumns);
+    ruledLinesButton = listAction(displayPage, generalOptions, "settingsDisplayRuledLines",
+                                  strings::get("settings.ruled_lines"), [] { });
+    ruledLinesButton->setIconVisible(true);
+    ui::buttonIcon(ruledLinesButton, ui::ControlIcon::RuledLines);
     section(displayPage, generalOptions, "settingsDisplayScreenHeading",
             strings::get("settings.section_screen"));
     if (screenRefreshSupported) {
@@ -104,6 +108,7 @@ void DisplayPage::bind(QObject *context, Checks checks, Actions actions)
     request(textSizeButton, actions.textSizeRequested);
     request(refreshButton, actions.refreshRequested);
     request(columnsButton, actions.columnsRequested);
+    request(ruledLinesButton, actions.ruledLinesRequested);
 
     // Paint the changed check before inverting the screen or laying out the
     // book. The queued action belongs to the reader even if the page rebuilds.
@@ -155,6 +160,11 @@ void DisplayPage::setColumns(bool landscape)
     columnsButton->setCaption(
             strings::get(landscape ? "settings.two_in_landscape" : "settings.single_column")
                     .toUpper());
+}
+
+void DisplayPage::setRuledLines(const QString &caption)
+{
+    ruledLinesButton->setCaption(caption);
 }
 
 void DisplayPage::setRefresh(bool visible, const QString &caption)

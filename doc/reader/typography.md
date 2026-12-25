@@ -158,7 +158,7 @@ New books start with the text style of the last book read.
   - Named publisher fonts and embedded fonts keep precedence. Without a custom choice, books with embedded fonts keep the existing publisher behavior, including previews of chapters without embedded fonts. A selected reading font overrides serif, sans-serif and named publisher families.
   - Code uses the selected monospace fallback, including under an explicit reading font. MathML keeps Noto Sans Math. Missing fallback fonts return to the bundled default when a book opens.
 
-- Settings > Styling groups its choices under Words and letters, Paragraphs, Page breaks, Book normalization and Book content. Words and letters contains Word spacing, Justification tracking and Hanging punctuation. Page breaks contains Widows and orphans, Page spacing and Pages to adjust.
+- Settings > Styling groups its choices under Words and letters, Paragraphs, Page breaks, Book normalization and Book content. Words and letters contains Word spacing, Justification tracking, Hanging punctuation and [Ruled lines](#ruled-lines). Page breaks contains Widows and orphans, Page spacing and Pages to adjust.
 - Each row has an icon, describes its effect and names its current choice.
   - Tap a row to open its sheet. The sheet is wider than other settings popups, with the usual clearance at the screen edges. It shows a preview, a segmented control or slider, a description of the selected option and a note.
   - The description keeps the height of the longest option's text, so the controls below it stay in place. The sheet stays open while you choose, so you can compare the options. Close it with its close button or by tapping outside.
@@ -205,7 +205,7 @@ New books start with the text style of the last book read.
   - Portrait and landscape keep their own previews, at most 6 MiB of image data each; above that, the preview used longest ago leaves first. Pages that are grey in every pixel take one byte per pixel.
   - The previews leave memory when the book closes.
 
-- Styling previews use prose from Alice’s Adventures in Wonderland, chapter I. `assets/samples/words-and-letters.html` supplies Word spacing and Justification tracking. `assets/samples/layout.html` supplies Paragraph adjustments.
+- Styling previews use prose from Alice’s Adventures in Wonderland, chapter I. `assets/samples/words-and-letters.html` supplies Word spacing, Justification tracking and Ruled lines. `assets/samples/layout.html` supplies Paragraph adjustments.
   - Keep valid XHTML, with paragraphs and headings directly inside `<body>`. Inline emphasis is supported. The source credit is in each file.
   - The page-break illustrations use `src/app/reader/settings/style_illustration_layouts.h`, which stores typed text and position tables from the original layout sample at 1072 × 1448 pixels with Libron at 46 pixels and 140% line spacing.
   - Words and lines are shared by pages, and pages are shared by setting combinations. Changing the XHTML does not change these fixed illustrations. Each word records a shared text index, horizontal position and italic flag.
@@ -220,6 +220,29 @@ New books start with the text style of the last book read.
 - Custom spacing replaces vertical margins and padding on ordinary text paragraphs; custom indentation replaces their first-line indent. Headings, centered text, illustrations, quotations, lists, tables, notes, recognized verse and decorated or preformatted blocks keep their formatting. Unrecognized publisher markup can still need custom CSS.
   - Custom spacing keeps the publisher's margins and padding on named scene breaks and on paragraphs with unusually large top gaps compared with their neighbors.
 - Paragraph adjustments apply to every book when Settings closes. Styling preview modals stay centered and are no wider than a seven-inch portrait screen, scaled for display density, including on larger landscape screens.
+
+### Ruled lines
+
+Ruled lines draws a line below each line of text, like in a notebook. It is off by default and applies to all books when Settings closes. Settings > Display and Settings > Styling both have the row.
+
+- The sheet has three choices, and its preview uses the book's current typography.
+  - The style is Off, Solid or Dotted.
+  - Shade is Light, Medium or Dark. Medium is the default. The dots use a darker gray than a solid line of the same shade, because they cover a quarter of its length. Dark mode inverts the shade.
+  - Width is Text only, Within margins or Full page. Within margins is the default. Full page runs to the edges of the screen.
+- The lines are part of the page image. They change no line break, page break or position, and the reader keeps the layout when you change them.
+- A line is 2 pixels thick at 300 ppi and 1 pixel at 212 ppi. The grays are steps of a 16-level panel.
+- A rule sits where the font draws an underline. A link or underlined word covers the rule instead of getting a second line next to it. Larger or smaller words inside a line do not move the rule.
+
+These rules decide which lines get a rule:
+
+- Every line that shows text has one, at the same width for headings, quotes, lists, verse, code, centered text and right-to-left text. Indented rules would look like a mistake on a ruled page.
+- Blank lines, the space between paragraphs and the bottom of a page have none. The spacing in books varies, so rules there would not line up with the text.
+- A line with only an image has none. A line with text and an image has one, behind the image.
+- Tables have none, because cells can have borders of their own. Ruby text and floats, such as drop caps and side notes, have none.
+- Text beside a float has a rule that stops at the float. Text in a box with a border or background has a rule inside the box.
+- In two columns, each column has its own rules. Full page adds the outer margins but not the space between the columns, because lines in the two columns can be at different heights.
+- In vertical text, the rule is at the left of the column of characters. Ruby of the next column can overlap it.
+- Highlights and selections are drawn over the rules.
 
 ## Text rendering
 

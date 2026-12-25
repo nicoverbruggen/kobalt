@@ -330,6 +330,7 @@ private slots:
     void settingsTextPresetFullList();
     void advancedText_data();
     void advancedText();
+    void ruledLines();
     void fullWidthPanels_data();
     void fullWidthPanels();
     void globalLayout();

@@ -384,6 +384,86 @@ void DesktopTests::advancedText()
     QCOMPARE(savedWordSpacing->value(), 87);
 }
 
+// Checks ruled lines from Display and Styling: the sheet, its preview, the shared draft and the saved book.
+void DesktopTests::ruledLines()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("ruled_lines").toString(), "off");
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+
+    // Display opens first. Its row works before the Styling page exists.
+    const auto caption = [&fixture](const char *name) {
+        return dynamic_cast<ui::CaptionButton *>(fixture.widget(name))->caption();
+    };
+    const auto label = [](const char *key) { return strings::get(key).toUpper(); };
+    QVERIFY(revealSettingsOption(fixture, "settingsDisplayRuledLines"));
+    QCOMPARE(caption("settingsDisplayRuledLines"), label("settings.ruled_lines_off"));
+    QVERIFY(fixture.press("settingsDisplayRuledLines"));
+    QTRY_VERIFY(fixture.visible("settingsRuledLinesPopup"));
+    const auto preview = [&fixture] {
+        QImage image;
+        if (QTest::qWaitFor(
+                    [&fixture] {
+                        auto *widget = fixture.widget("settingsStylingPreview");
+                        return widget && widget->property("sample_ready").toBool();
+                    },
+                    10000))
+            image = fixture.widget("settingsStylingPreview")->grab().toImage();
+        return image;
+    };
+    // Shade and width have no effect without lines.
+    QVERIFY(!fixture.widget("settingsRuledLinesShade_dark")->isEnabled());
+    QVERIFY(!fixture.widget("settingsRuledLinesWidth_page")->isEnabled());
+    QVector<QImage> previews{ preview() };
+    for (const auto *choice : { "settingsRuledLines_solid", "settingsRuledLines_dotted",
+                                "settingsRuledLinesShade_light", "settingsRuledLinesShade_dark",
+                                "settingsRuledLinesWidth_text", "settingsRuledLinesWidth_page" }) {
+        QVERIFY(fixture.press(choice));
+        QVERIFY(qobject_cast<QPushButton *>(fixture.widget(choice))->isChecked());
+        const auto image = preview();
+        QVERIFY2(!image.isNull() && !previews.contains(image), choice);
+        previews.append(image);
+    }
+    QVERIFY(fixture.press("settingsRuledLinesClose"));
+    QTRY_VERIFY(!fixture.visible("settingsRuledLinesPopup"));
+    QCOMPARE(caption("settingsDisplayRuledLines"), label("settings.ruled_lines_dotted"));
+
+    // Styling shows the same draft.
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsRuledLines"));
+    QCOMPARE(caption("settingsRuledLines"), label("settings.ruled_lines_dotted"));
+    QVERIFY(fixture.press("settingsRuledLines"));
+    QTRY_VERIFY(fixture.visible("settingsRuledLinesPopup"));
+    for (const auto *choice : { "settingsRuledLines_dotted", "settingsRuledLinesShade_dark",
+                                "settingsRuledLinesWidth_page" })
+        QVERIFY2(qobject_cast<QPushButton *>(fixture.widget(choice))->isChecked(), choice);
+    QVERIFY(fixture.press("settingsRuledLines_solid"));
+    QVERIFY(fixture.press("settingsRuledLinesClose"));
+    QTRY_VERIFY(!fixture.visible("settingsRuledLinesPopup"));
+
+    const auto before = fixture.state();
+    QCOMPARE(before.value("ruled_lines").toString(), "off");
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_COMPARE(fixture.state().value("ruled_lines").toString(), "solid");
+    const auto after = fixture.state();
+    QCOMPARE(after.value("ruled_lines_shade").toString(), "dark");
+    QCOMPARE(after.value("ruled_lines_width").toString(), "page");
+    for (const auto *key : { "page", "pages", "position" })
+        QCOMPARE(after.value(key), before.value(key));
+    const auto saved = storage::readJson(fixture.paths.preferences());
+    QCOMPARE(saved.value("ruled_lines").toString(), "solid");
+    QCOMPARE(saved.value("ruled_lines_shade").toString(), "dark");
+    QCOMPARE(saved.value("ruled_lines_width").toString(), "page");
+}
+
 // Checks that panels and toolbars span a wide Mac window, Styling sheets keep their width, and toolbars follow narrower sizes.
 void DesktopTests::fullWidthPanels_data()
 {

@@ -25,6 +25,7 @@ public:
         WordSpacing,
         Tracking,
         HangingPunctuation,
+        RuledLines,
         Pagination,
         VerticalSpacing,
         ParagraphSpacing
@@ -35,7 +36,7 @@ public:
         QString preset;
         int wordSpacing, paragraphSpacing, paragraphIndent, tracking;
         bool hangingPunctuation;
-        QString widowsOrphans, verticalSpacing;
+        QString ruledLines, widowsOrphans, verticalSpacing;
     };
 
     struct Draft
@@ -46,6 +47,7 @@ public:
         QJsonObject normalization;
         int tracking = 0;
         bool hangingPunctuation = false;
+        QString ruledLines = "off", ruledShade = "medium", ruledWidth = "column";
         QString widowsOrphans = "publisher";
         QString verticalSpacing = "off", verticalSpacingScope = "all";
 
@@ -74,6 +76,7 @@ public:
     void build(QWidget *content, std::function<void()> openNormalization);
     void bindContent(SettingsCheck &hideNonlinear, SettingsCheck &inpageFootnotes);
     void setCaptions(const Values &values);
+    static QString ruledLinesLabel(const QString &style);
     static QString paragraphSpacingLabel(int percent);
     std::function<void(Feature)> requested;
 
@@ -90,7 +93,8 @@ private:
     ui::DescribedOption *inpageFootnotesOption = nullptr;
     ui::CaptionButton *verticalSpacingButton = nullptr;
     ui::CaptionButton *wordSpacingButton = nullptr, *trackingButton = nullptr,
-                      *hangingPunctuationButton = nullptr, *widowsOrphansButton = nullptr;
+                      *hangingPunctuationButton = nullptr, *ruledLinesButton = nullptr,
+                      *widowsOrphansButton = nullptr;
     ui::CaptionButton *paragraphSpacingButton = nullptr, *beautifierButton = nullptr;
 };
 } // namespace kobalt::reader

@@ -436,6 +436,7 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
                            "styling-word-spacing" },
                std::tuple{ "settingsHangingPunctuation", "settingsHangingPunctuationPopup",
                            "styling-hanging-punctuation" },
+               std::tuple{ "settingsRuledLines", "settingsRuledLinesPopup", "styling-ruled-lines" },
                std::tuple{ "settingsWidowsOrphans", "settingsWidowsOrphansPopup",
                            "styling-widows" } }) {
             QVERIFY(revealSettingsOption(fixture, row));
@@ -464,6 +465,22 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
                 QVERIFY(fixture.press("settingsHangingPunctuation_on"));
                 QVERIFY(scene("styling-hanging-punctuation-on"));
                 QVERIFY(fixture.press("settingsHangingPunctuation_off"));
+            }
+            if (QString(row) == "settingsRuledLines") {
+                QVERIFY(fixture.press("settingsRuledLines_solid"));
+                QVERIFY(scene("styling-ruled-lines-solid"));
+                for (const auto *choice :
+                     { "settingsRuledLines_dotted", "settingsRuledLinesShade_dark",
+                       "settingsRuledLinesWidth_page" })
+                    QVERIFY(fixture.press(choice));
+                QTRY_VERIFY_WITH_TIMEOUT(
+                        fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(),
+                        10000);
+                QVERIFY(scene("styling-ruled-lines-dotted"));
+                for (const auto *choice :
+                     { "settingsRuledLinesShade_medium", "settingsRuledLinesWidth_column",
+                       "settingsRuledLines_off" })
+                    QVERIFY(fixture.press(choice));
             }
             if (QString(row) == "settingsWidowsOrphans") {
                 QVERIFY(fixture.press("settingsWidowsOrphans_avoid"));

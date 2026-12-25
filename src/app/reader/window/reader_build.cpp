@@ -1878,7 +1878,10 @@ void Reader::buildSettings(QWidget *parent)
             && !(services.display.devicePreview && services.display.devicePreview()));
     settings->systemPage.showPowerManagement(wifiPowerSaverVisible());
     settings->stylingRequested = [this](SettingsPanel::AdvancedText feature) {
-        if (!settingsVisible() || general->currentPage() != SettingsPage::Styling
+        // Ruled lines also open from Display.
+        const auto section = general->currentPage();
+        if (!settingsVisible()
+            || (section != SettingsPage::Styling && section != SettingsPage::Display)
             || page->image.isNull())
             return;
         registerPickerFonts(QString::fromLatin1(defaultFontFace));
@@ -1927,14 +1930,17 @@ void Reader::buildSettings(QWidget *parent)
         controls.requested = [this](ControlsPage::Row row) { openControl(row); };
         controls.updateButtonControls(buttonControls(), preferences);
     };
-    settingsInputs.bindStyling = [this, settings](StylingPage &page) {
+    // Both pages can be the first to open a Styling choice.
+    const auto stylingChanged = [this](int unchanged) { showAdvancedText(unchanged); };
+    settingsInputs.bindStyling = [this, settings, stylingChanged](StylingPage &page) {
+        page.changed = stylingChanged;
         page.bindContent(settingsEdit.hideNonlinearOption, settingsEdit.inpageFootnotesOption);
         page.requested = [this, settings](StylingPage::Feature feature) {
             settings->stylingPage.openChoice(*settings, feature, session->alignment());
         };
-        page.changed = [this](int unchanged) { showAdvancedText(unchanged); };
     };
-    settingsInputs.bindDisplay = [this, settings](DisplayPage &page) {
+    settingsInputs.bindDisplay = [this, settings, stylingChanged](DisplayPage &page) {
+        settings->stylingPage.changed = stylingChanged;
         DisplayPage::Actions actions;
         actions.textSizeRequested = [this] { openTextSizeDialog(false); };
         actions.refreshRequested = [this] { openScreenRefresh(); };
@@ -1949,6 +1955,10 @@ void Reader::buildSettings(QWidget *parent)
                                       settingsEdit.columnSpacing = spacing;
                                       showSettingsPage(SettingsPage::Display);
                                   });
+        };
+        actions.ruledLinesRequested = [this, settings] {
+            settings->stylingPage.openChoice(*settings, StylingPage::Feature::RuledLines,
+                                             session->alignment());
         };
         page.bind(this,
                   { settingsEdit.darkOption, settingsEdit.animationOption,

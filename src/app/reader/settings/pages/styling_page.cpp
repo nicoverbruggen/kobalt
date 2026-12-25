@@ -18,6 +18,9 @@ StylingPage::Draft StylingPage::Draft::load(const QJsonObject &state,
     draft.wordSpacing = state.value("word_spacing").toInt(100);
     draft.tracking = state.value("justification_tracking").toInt(0);
     draft.hangingPunctuation = state.value("hanging_punctuation").toBool(false);
+    draft.ruledLines = appearance::ruledLines(state.value("ruled_lines"));
+    draft.ruledShade = appearance::ruledLinesShade(state.value("ruled_lines_shade"));
+    draft.ruledWidth = appearance::ruledLinesWidth(state.value("ruled_lines_width"));
     draft.widowsOrphans = state.value("widows_orphans").toString("publisher");
     draft.verticalSpacing = appearance::verticalSpacingMode(state.value("vertical_justification"));
     draft.verticalSpacingScope =
@@ -38,6 +41,9 @@ void StylingPage::Draft::restoreDefaults()
     paragraphSpacing = -1;
     paragraphIndent = -1;
     skipOpeningIndent = true;
+    ruledLines = "off";
+    ruledShade = "medium";
+    ruledWidth = "column";
     normalization = appearance::normalizationPresetSettings("recommended");
 }
 
@@ -49,6 +55,7 @@ StylingPage::Values StylingPage::Draft::captions() const
              paragraphIndent,
              tracking,
              hangingPunctuation,
+             ruledLines,
              widowsOrphans,
              verticalSpacing };
 }
@@ -63,6 +70,8 @@ int StylingPage::Draft::choice(Feature feature) const
         return tracking == 15 ? 2 : tracking == 5 ? 1 : 0;
     case Feature::HangingPunctuation:
         return hangingPunctuation ? 1 : 0;
+    case Feature::RuledLines:
+        return ruledLines == "dotted" ? 2 : ruledLines == "solid" ? 1 : 0;
     case Feature::Pagination:
         return widowsOrphans == "allow" ? 2 : widowsOrphans == "avoid" ? 1 : 0;
     case Feature::VerticalSpacing:
@@ -80,6 +89,9 @@ void StylingPage::Draft::applyText(QJsonObject &settings) const
         settings[key] = normalization.value(key);
     settings["justification_tracking"] = tracking;
     settings["hanging_punctuation"] = hangingPunctuation;
+    settings["ruled_lines"] = ruledLines;
+    settings["ruled_lines_shade"] = ruledShade;
+    settings["ruled_lines_width"] = ruledWidth;
     settings["widows_orphans"] = widowsOrphans;
 }
 
@@ -151,6 +163,27 @@ void StylingPage::openChoice(SettingsPanel &panel, Feature feature, const QStrin
             refreshSamples(int(Feature::HangingPunctuation));
         });
         break;
+    case Feature::RuledLines: {
+        const QStringList shades{ "light", "medium", "dark" };
+        const QStringList widths{ "text", "column", "page" };
+        // The samples show each style in the current shade and width.
+        panel.showRuledLines(
+                current.choice(feature), shades.indexOf(current.ruledShade),
+                widths.indexOf(current.ruledWidth),
+                [this](int style) {
+                    current.ruledLines = style == 2 ? "dotted" : style == 1 ? "solid" : "off";
+                    refreshSamples(int(Feature::RuledLines));
+                },
+                [this, shades](int shade) {
+                    current.ruledShade = shades[shade];
+                    refreshSamples();
+                },
+                [this, widths](int width) {
+                    current.ruledWidth = widths[width];
+                    refreshSamples();
+                });
+        break;
+    }
     case Feature::Pagination:
         panel.showAdvancedTextChoices(feature, current.choice(feature), [this](int index) {
             current.widowsOrphans = index == 2 ? "allow" : index == 1 ? "avoid" : "publisher";
@@ -199,6 +232,10 @@ void StylingPage::build(QWidget *content, std::function<void()> openNormalizatio
                                           strings::get("settings.hanging_punctuation"),
                                           request(Feature::HangingPunctuation), true);
     hangingPunctuationButton->setDescription(strings::get("settings.hanging_punctuation_summary"));
+    ruledLinesButton =
+            listAction(content, rows, "settingsRuledLines", strings::get("settings.ruled_lines"),
+                       request(Feature::RuledLines), true);
+    ruledLinesButton->setDescription(strings::get("settings.ruled_lines_summary"));
     section(content, rows, "settingsStylingParagraphSpacingHeading",
             strings::get("settings.section_paragraphs"));
     paragraphSpacingButton = listAction(content, rows, "settingsParagraphSpacing",
@@ -237,6 +274,7 @@ void StylingPage::build(QWidget *content, std::function<void()> openNormalizatio
            std::pair{ paragraphSpacingButton, ui::ControlIcon::Paragraph },
            std::pair{ trackingButton, ui::ControlIcon::AlignJustify },
            std::pair{ hangingPunctuationButton, ui::ControlIcon::HangingPunctuation },
+           std::pair{ ruledLinesButton, ui::ControlIcon::RuledLines },
            std::pair{ widowsOrphansButton, ui::ControlIcon::WidowsOrphans },
            std::pair{ verticalSpacingButton, ui::ControlIcon::SpreadVertical } }) {
         button->setIconVisible(true);
@@ -261,6 +299,11 @@ QString StylingPage::paragraphSpacingLabel(int percent)
     return percent < 0 ? strings::get("reader.publisher_spacing") : strings::percentage(percent);
 }
 
+QString StylingPage::ruledLinesLabel(const QString &style)
+{
+    return strings::get(("settings.ruled_lines_" + style).toUtf8().constData());
+}
+
 void StylingPage::setCaptions(const Values &values)
 {
     beautifierButton->setCaption(
@@ -279,6 +322,7 @@ void StylingPage::setCaptions(const Values &values)
                     .toUpper());
     hangingPunctuationButton->setCaption(
             strings::get(values.hangingPunctuation ? "common.on" : "common.off").toUpper());
+    ruledLinesButton->setCaption(ruledLinesLabel(values.ruledLines).toUpper());
     widowsOrphansButton->setCaption(
             strings::get(("settings.widows_orphans_" + values.widowsOrphans).toUtf8().constData())
                     .toUpper());

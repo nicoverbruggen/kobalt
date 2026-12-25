@@ -19,13 +19,18 @@ StyleSampleRequest sampleRequest(SettingsPanel &panel, Feature feature, QSize pa
     StyleSampleRequest request;
     switch (feature) {
     case Feature::WordSpacing:
-    case Feature::Tracking: {
+    case Feature::Tracking:
+    case Feature::RuledLines: {
         // Use the book's typography. Tracking only affects justified lines.
         request.settings = settings;
         if (feature == Feature::Tracking) {
             request.key = "justification_tracking";
             request.values = { 0, 5, 15 };
             request.settings["text_alignment"] = QStringLiteral("justify");
+        } else if (feature == Feature::RuledLines) {
+            request.key = "ruled_lines";
+            request.values = { QStringLiteral("off"), QStringLiteral("solid"),
+                               QStringLiteral("dotted") };
         } else {
             request.key = "word_spacing";
             request.values = { draft.wordSpacing };

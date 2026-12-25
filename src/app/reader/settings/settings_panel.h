@@ -25,6 +25,7 @@
 #include "app/reader/settings/pages/nitpicks_page.h"
 #include "app/reader/settings/pages/kosync_page.h"
 #include "app/reader/settings/dialogs/kosync_schedule_editor.h"
+#include "app/reader/settings/dialogs/styling_sheet.h"
 #include "app/reader/settings/pages/normalization_page.h"
 #include "app/reader/settings/pages/styling_page.h"
 #include "app/reader/settings/pages/system_page.h"
@@ -218,6 +219,8 @@ public:
 
     void showNormalization(const QJsonObject &current) { normalizationPage.setDraft(current); }
 
+    void showRuledLines(int style, int shade, int width, std::function<void(int)> styleChosen,
+                        std::function<void(int)> shadeChosen, std::function<void(int)> widthChosen);
     void showPageSpacingChoices(int mode, int scope, std::function<void(int, int)> chosen);
     void showParagraphAdjustments(int spacing, int indent, bool skipOpening,
                                   std::function<void(int, int, bool)> chosen);
@@ -374,7 +377,8 @@ private:
     void showStylingChoices(AdvancedText feature, int current, std::function<void(int)> chosen,
                             const QString &alignment, int secondary,
                             std::function<void(int, int)> pairChosen, bool skipOpening = true,
-                            std::function<void(int, int, bool)> paragraphChosen = {});
+                            std::function<void(int, int, bool)> paragraphChosen = {},
+                            const QVector<StylingSheet::Detail> &details = {});
     QWidget *tabRail = nullptr, *optionsColumn = nullptr;
     enum class PageState { Empty, Building, Ready };
     std::array<PageState, int(SettingsPage::Battery) + 1> pageStates{};

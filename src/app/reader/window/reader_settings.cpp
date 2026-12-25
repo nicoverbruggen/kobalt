@@ -504,6 +504,7 @@ void Reader::showSettingsPage(SettingsPage section)
     case SettingsPage::Display:
         showTextSizeRows();
         panel->displayPage.setColumns(settingsEdit.landscapeColumns);
+        showRuledLines();
         showScreenRefresh();
         break;
     case SettingsPage::Controls:
@@ -556,13 +557,20 @@ void Reader::showSettingsPage(SettingsPage section)
 void Reader::showAdvancedText(int changed)
 {
     auto *panel = general;
-    if (!panel->pageIsBuilt(SettingsPage::Styling))
-        return;
+    showRuledLines();
     if (panel->pageIsBuilt(SettingsPage::Normalization))
         panel->showNormalization(panel->stylingPage.draft().normalization);
-    panel->stylingPage.setCaptions(panel->stylingPage.draft().captions());
+    if (panel->pageIsBuilt(SettingsPage::Styling))
+        panel->stylingPage.setCaptions(panel->stylingPage.draft().captions());
     stylingSamples.cancel();
     panel->invalidateStylingSamples(changed);
+}
+
+void Reader::showRuledLines()
+{
+    if (general->pageIsBuilt(SettingsPage::Display))
+        general->displayPage.setRuledLines(
+                StylingPage::ruledLinesLabel(general->stylingPage.draft().ruledLines).toUpper());
 }
 
 void Reader::fitSettings(bool opening)

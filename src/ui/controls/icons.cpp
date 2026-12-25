@@ -348,6 +348,15 @@ Geometry geometry(ControlIcon icon, bool sideButtons)
         dot.addEllipse(QPointF(49, 20), 3.5, 3.5);
         path = stroke.createStroke(path).united(dot);
         result.filled = true;
+    } else if (icon == ControlIcon::RuledLines) {
+        // A letter on the first of three full-width rules.
+        path.moveTo(22, 24);
+        path.lineTo(29, 9);
+        path.lineTo(36, 24);
+        line(24.5, 19, 33.5, 19);
+        line(11, 30, 53, 30);
+        line(11, 42, 53, 42);
+        line(11, 54, 53, 54);
     } else if (icon >= ControlIcon::Lotus && icon <= ControlIcon::Gauge) {
         static const char *const names[] = { "flower-lotus", "text-b",   "arrow-clockwise",
                                              "rows",         "hand-tap", "tree-view",

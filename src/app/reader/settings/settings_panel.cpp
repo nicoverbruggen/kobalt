@@ -1752,6 +1752,25 @@ void SettingsPanel::showAdvancedTextChoices(AdvancedText feature, int current,
     showStylingChoices(feature, current, std::move(chosen), alignment, -1, {});
 }
 
+void SettingsPanel::showRuledLines(int style, int shade, int width,
+                                   std::function<void(int)> styleChosen,
+                                   std::function<void(int)> shadeChosen,
+                                   std::function<void(int)> widthChosen)
+{
+    showStylingChoices(AdvancedText::RuledLines, style, std::move(styleChosen), {}, -1, {}, true,
+                       {},
+                       { { "settingsRuledLinesShade",
+                           "settings.ruled_lines_shade",
+                           { "light", "medium", "dark" },
+                           shade,
+                           std::move(shadeChosen) },
+                         { "settingsRuledLinesWidth",
+                           "settings.ruled_lines_width",
+                           { "text", "column", "page" },
+                           width,
+                           std::move(widthChosen) } });
+}
+
 void SettingsPanel::showPageSpacingChoices(int mode, int scope,
                                            std::function<void(int, int)> chosen)
 {
@@ -1769,7 +1788,8 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
                                        std::function<void(int)> chosen, const QString &alignment,
                                        int secondary, std::function<void(int, int)> pairChosen,
                                        bool skipOpening,
-                                       std::function<void(int, int, bool)> paragraphChosen)
+                                       std::function<void(int, int, bool)> paragraphChosen,
+                                       const QVector<StylingSheet::Detail> &details)
 {
     if (sheet)
         return;
@@ -1781,7 +1801,7 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
             panel->dismissSheet();
     };
     popup->configure(*this, feature, current, std::move(chosen), alignment, secondary,
-                     std::move(pairChosen), skipOpening, std::move(paragraphChosen));
+                     std::move(pairChosen), skipOpening, std::move(paragraphChosen), details);
     presentSheet();
     if (!stylingSheet || stylingSheet.data() != popup)
         return;

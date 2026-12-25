@@ -93,6 +93,7 @@ enum class ControlIcon {
     Hidden,
     WidowsOrphans,
     HangingPunctuation,
+    RuledLines,
     Star,
     Map,
     Pin,

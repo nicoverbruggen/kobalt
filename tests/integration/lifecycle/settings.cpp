@@ -1089,7 +1089,8 @@ void ReaderLifecycleTests::settingsPageBindings()
     auto *paragraph = dynamic_cast<ui::CaptionButton *>(
             panel.findChild<QWidget *>("settingsParagraphSpacing"));
     QVERIFY(paragraph);
-    panel.stylingPage.setCaptions({ "recommended", 100, -1, 60, 5, true, "avoid", "center" });
+    panel.stylingPage.setCaptions(
+            { "recommended", 100, -1, 60, 5, true, "solid", "avoid", "center" });
     QCOMPARE(paragraph->caption(),
              strings::get("settings.paragraph_adjustments_value")
                      .arg(strings::get("reader.publisher_spacing"), strings::percentage(60))

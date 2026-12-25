@@ -23,7 +23,8 @@ public:
 
     struct Actions
     {
-        std::function<void()> textSizeRequested, refreshRequested, columnsRequested;
+        std::function<void()> textSizeRequested, refreshRequested, columnsRequested,
+                ruledLinesRequested;
         std::function<void(bool)> darkChanged, boldChanged;
     };
 
@@ -37,6 +38,7 @@ public:
     void leaveZen();
     void setDarkEnabled(bool enabled);
     void setColumns(bool landscape);
+    void setRuledLines(const QString &caption);
 
     bool hasRefresh() const { return refreshButton != nullptr; }
 
@@ -48,7 +50,8 @@ private:
     std::unique_ptr<ModeOptions> modes;
     QCheckBox *zenModeOption = nullptr, *darkOption = nullptr, *bionicOption = nullptr;
     ui::DescribedOption *animationOption = nullptr;
-    ui::CaptionButton *textSizeButton = nullptr, *columnsButton = nullptr, *refreshButton = nullptr;
+    ui::CaptionButton *textSizeButton = nullptr, *columnsButton = nullptr,
+                      *ruledLinesButton = nullptr, *refreshButton = nullptr;
     QVector<QMetaObject::Connection> connections;
     QVector<SettingsCheck *> boundChecks;
 };

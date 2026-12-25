@@ -3306,7 +3306,7 @@ void Reader::describe(QJsonObject &state)
     state["reading_image_height"] = session->image().height();
     state["preview_image_height"] =
             appearanceEdit->preview() ? appearanceEdit->preview()->image().height() : 0;
-    state["screen_orientation"] = int(QGuiApplication::primaryScreen()->orientation());
+    state["screen_orientation"] = int(readingOrientation());
     state["auto_rotation_available"] = orientation && orientation->automaticAvailable();
     state["viewport_width"] = width();
     state["viewport_height"] = height();

@@ -186,6 +186,8 @@ void DeviceRun::start(QWidget &window, ReaderLifecycleController &controller, QG
                 };
                 host.dictionary = [dictionaries] { return dictionaries; };
                 host.light = light;
+                // Kindle turns the reader canvas. PocketBook turns the screen.
+                host.rotation = [] { return true; };
                 host.sleepScreens = [sleepScreens] { return sleepScreens; };
                 host.locate = [&](QWidget *widget,
                                   const QPoint &point) -> QPair<QWindow *, QPointF> {

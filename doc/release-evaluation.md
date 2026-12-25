@@ -314,7 +314,9 @@ One evaluation package runs the performance scenarios and then the [device check
 
 To run it again, you do not need to install the package again. Restart a Kobo and open the benchmark book, or start Kobalt on a Kindle or PocketBook. Collect the results first, because a new run replaces them.
 
-`STOPPED during <scenario>` means that Kobalt or the reader stopped in that scenario, for example after a crash or a USB connection. The player writes each result to `scenarios-running.jsonl` when it has it, and removes that file when it saves the final results. When the file is still there at the next start, the reader shows "Validation run failed" with the name of the scenario. It never starts a new run by itself then, because the run could stop there every time. Collect the results, or tap Start again to replace them with a new run.
+The player saves the run header and each scenario name to `scenarios-running.jsonl` before it starts that scenario. It saves each result before it continues. If a write fails, the player stops and reports that it could not save the results. It removes the journal only after it saves the final results.
+
+`STOPPED during <scenario>` means that Kobalt or the reader stopped in that scenario. For example, a Kobo stops the run when it hands storage to USB. Reconnecting storage does not resume the run. If the journal is still there at the next start, the reader shows "Validation run failed" and waits for you to decide. Collect the results, or tap Start again to replace them with a new run.
 
 To archive the timings, see [Device benchmarks](device-benchmarks.md#check-reference-devices). Android has no evaluation package. The [manual checks](#what-the-checks-cannot-cover) remain for each reader.
 

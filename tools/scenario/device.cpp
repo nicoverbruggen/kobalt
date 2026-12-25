@@ -224,7 +224,7 @@ void DeviceRun::start(QWidget &window, ReaderLifecycleController &controller, QG
                 Options options;
                 options.checks = true;
                 options.scratchProfile = true;
-                options.started = [&](const QString &id) { journal.started(id); };
+                options.started = [&](const QString &id) { return journal.started(id); };
                 options.finished = [&](const QJsonObject &result) { journal.finished(result); };
                 options.closing = [&] { return watch.closing; };
                 QElapsedTimer timer;
@@ -236,12 +236,15 @@ void DeviceRun::start(QWidget &window, ReaderLifecycleController &controller, QG
                 header["duration_ms"] = timer.elapsed();
                 header["result_count"] = int(results.size());
                 header["outcomes"] = outcomes(results);
-                saveResults(writer, directory + "/scenarios.jsonl", header, results,
-                            [finish, results, folder, titles](bool saved) {
-                                if (!saved)
-                                    qCritical("Could not save benchmark results");
-                                finish(benchmarkNotice(results, saved, folder, titles));
-                            });
+                const auto report = [finish, results, folder, titles](bool saved) {
+                    if (!saved)
+                        qCritical("Could not save benchmark results");
+                    finish(benchmarkNotice(results, saved, folder, titles));
+                };
+                if (journal.good())
+                    saveResults(writer, directory + "/scenarios.jsonl", header, results, report);
+                else
+                    report(false);
             });
 }
 } // namespace kobalt::scenario

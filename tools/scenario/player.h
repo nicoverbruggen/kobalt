@@ -96,8 +96,9 @@ struct Options
     // timed scenario, so they cannot change a timing.
     bool checks = false;
     // Called before each scenario, and with its result after it. Neither
-    // counts towards the scenario's own time.
-    std::function<void(const QString &id)> started;
+    // counts towards the scenario's own time. False stops the run before
+    // any action when the host cannot record the start.
+    std::function<bool(const QString &id)> started;
     std::function<void(const QJsonObject &result)> finished;
     // Whether the host is closing. The run then ends without a result for the
     // scenario that was interrupted. Optional.

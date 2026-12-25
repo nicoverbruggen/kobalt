@@ -145,8 +145,8 @@ private:
 #ifdef KOBALT_SCENARIO_PLAYER
     // Evaluation packages run the scenarios in the profile's scenarios folder
     // once per process, after the first reader has opened.
-    void startScenarios();
     // `again` starts a new run after one that stopped.
+    void startScenarios(bool again = false);
     void runScenarios(const QString &path, bool again);
     void showScenarioNotice(const kobalt::ReaderNotice &notice);
     bool scenariosStarted = false, scenariosPlaying = false;

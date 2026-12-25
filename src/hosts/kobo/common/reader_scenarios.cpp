@@ -62,17 +62,19 @@ struct NativeRadio
 };
 } // namespace
 
-void ReaderCoordinator::startScenarios()
+void ReaderCoordinator::startScenarios(bool again)
 {
+    const auto permit = lifecycle->packagePermit();
     const auto path = QString::fromLatin1(configDir) + "/scenarios/scenarios.json";
-    if (scenariosStarted || !kobalt::diagnosticsActive() || !QFile::exists(path))
+    if ((scenariosStarted && !again) || !lifecycle->canRunScenarios(permit)
+        || !kobalt::diagnosticsActive() || !QFile::exists(path))
         return;
     scenariosStarted = true;
     QPointer<ReaderCoordinator> guard(this);
-    // Let the opening finish its queued work before the first step.
-    kobalt::qt::later(2000, this, [guard, path] {
-        if (guard)
-            guard->runScenarios(path, false);
+    // Let the opening finish or the restart notice close before the first step.
+    kobalt::qt::later(2000, this, [guard, path, permit, again] {
+        if (guard && guard->lifecycle->canRunScenarios(permit))
+            guard->runScenarios(path, again);
     });
 }
 
@@ -80,6 +82,9 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
 {
     QFile source(path);
     const auto bytes = source.open(QIODevice::ReadOnly) ? source.readAll() : QByteArray();
+    // The player processes USB events while it waits. Release the files on
+    // onboard storage before entering any of its event loops.
+    source.close();
     const auto file = QJsonDocument::fromJson(bytes).object();
     auto options = kobalt::scenario::fileOptions(file);
     const auto books = file.value("books").toObject();
@@ -113,12 +118,9 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
         kobalt::diagnostic("scenario-run-stopped", kobalt::qt::object({ { "scenario", stopped } }));
         kobalt::scenario::saveStoppedReport(scenarioWriter, folder, [](bool) { });
         QPointer<ReaderCoordinator> guard(this);
-        const auto startAgain = [guard, path] {
-            // Let the reader close the notice first.
-            kobalt::qt::later(2000, guard.data(), [guard, path] {
-                if (guard)
-                    guard->runScenarios(path, true);
-            });
+        const auto startAgain = [guard] {
+            if (guard)
+                guard->startScenarios(true);
         };
         showScenarioNotice(
                 kobalt::benchmarkStoppedNotice(stopped, usbPath(folder), titles, startAgain));
@@ -143,17 +145,11 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
         run.session.reset();
         return kobalt::scenario::clearCaches(scenarioWriter, environment_.paths);
     };
-    // USB and power-off close the reader. Remember that, because USB can end
-    // before the player looks. The player asks for the reader all the time.
-    bool closing = false;
-    options.closing = [this, &closing] {
-        closing = closing || lifecycle->storageBlocked() || lifecycle->shuttingDown();
-        return closing;
+    // A complete USB cycle can occur inside a single wait.
+    options.closing = [this, permit = lifecycle->packagePermit()] {
+        return !lifecycle->canRunScenarios(permit);
     };
-    host.reader = [this, closed = options.closing]() -> QWidget * {
-        closed();
-        return run.reader.data();
-    };
+    host.reader = [this] { return run.reader.data(); };
     host.busy = [this] {
         return run.reader
                 && (run.reader->automation().busy()
@@ -224,11 +220,12 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
     // wakeup_count on the GUI thread before it suspends, and that read waits
     // while a lock is held, which freezes the reader and the run with it.
     host.keepAwake = [](bool awake) { NativeLifecycle::holdAwake(awake); };
-    host.sleepPersistence = [this](const QJsonObject &request) {
+    host.sleepPersistence = [this, closing = options.closing](const QJsonObject &request) {
         auto &options = *scenarioSleep;
         const auto action = request.value("action").toString();
         if (request.isEmpty()) {
-            homeSleep->finishSave();
+            if (!closing())
+                homeSleep->finishSave();
             options = {};
             return QJsonObject();
         }
@@ -324,23 +321,27 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
     QFile version("/mnt/onboard/.kobo/version");
     if (version.open(QIODevice::ReadOnly)) {
         const auto device = kobalt::nickel::diagnosticDeviceFields(version.read(512));
+        version.close();
         for (auto it = device.begin(); it != device.end(); ++it)
             header[it.key()] = it.value();
     }
     std::unique_ptr<kobalt::scenario::Journal> journal;
+    if (options.closing())
+        return;
     if (canRun)
         journal = std::make_unique<kobalt::scenario::Journal>(scenarioWriter, journalPath, header);
     QVector<QJsonObject> results;
     QElapsedTimer duration;
     duration.start();
-    for (int pass = 0; canRun && pass < (variants ? 2 : 1); ++pass) {
+    for (int pass = 0;
+         journal && journal->good() && !options.closing() && pass < (variants ? 2 : 1); ++pass) {
         QString variant;
         if (variants) {
             kobalt::renderingMode::setOverride(pass);
             variant = QString::fromLatin1(pass ? "chapter" : "whole-book");
         }
         const auto suffix = variants ? QLatin1Char('.') + variant : QString();
-        options.started = [&, suffix](const QString &id) { journal->started(id + suffix); };
+        options.started = [&, suffix](const QString &id) { return journal->started(id + suffix); };
         options.finished = [&, variant, suffix](QJsonObject result) {
             if (variants) {
                 result["variant"] = variant;
@@ -353,7 +354,7 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
     }
     if (variants)
         kobalt::renderingMode::setOverride(-1);
-    if (canRun && options.closing()) {
+    if (options.closing()) {
         // The journal says where the run stopped. The next start shows it, with
         // an empty scratch profile for a new run.
         return;
@@ -363,18 +364,19 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
     header["outcomes"] = kobalt::scenario::outcomes(results);
     // One line per scenario, kept apart from the rotating event log.
     QPointer<ReaderCoordinator> guard(this);
-    kobalt::scenario::saveResults(
-            scenarioWriter, folder + "/scenarios.jsonl", header, results,
-            [guard, results, folder, titles](bool saved) {
-                if (!guard)
-                    return;
-                kobalt::diagnostic(
-                        "scenario-run-end",
-                        kobalt::qt::object({ { "results", results.size() }, { "saved", saved } }));
-                // Tell whoever started the run that it ended.
-                guard->showScenarioNotice(
-                        kobalt::benchmarkNotice(results, saved, usbPath(folder), titles));
-            });
+    const auto report = [guard, results, folder, titles](bool saved) {
+        if (!guard)
+            return;
+        kobalt::diagnostic(
+                "scenario-run-end",
+                kobalt::qt::object({ { "results", results.size() }, { "saved", saved } }));
+        guard->showScenarioNotice(kobalt::benchmarkNotice(results, saved, usbPath(folder), titles));
+    };
+    if (journal && !journal->good())
+        report(false);
+    else
+        kobalt::scenario::saveResults(scenarioWriter, folder + "/scenarios.jsonl", header, results,
+                                      report);
 }
 
 void ReaderCoordinator::showScenarioNotice(const kobalt::ReaderNotice &notice)

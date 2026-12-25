@@ -57,6 +57,12 @@ public:
 
     PackagePermit packagePermit() const { return { stockStorageGeneration(), generation }; }
 
+    // A scenario can span sleep, but never a USB handoff, even after remount.
+    bool canRunScenarios(PackagePermit permit) const
+    {
+        return !storageBlocked() && !shuttingDown() && permitCurrent(permit);
+    }
+
     bool canRestartPackage(PackagePermit permit) const;
     // Reports whether the installed package may restart the device. During
     // sleep the answer waits for the wake.

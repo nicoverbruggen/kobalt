@@ -1022,6 +1022,7 @@ int main(int argc, char **argv)
         power->asleep = power->visible = true;
         emit power->aboutToSleep();
         QCoreApplication::processEvents();
+        require(lifecycle.canRunScenarios(install), "Sleep cancelled a scenario");
         lifecycle.whenPackageCanRestart(install, [&](bool value) {
             ++answers;
             allowed = value;
@@ -1033,11 +1034,15 @@ int main(int argc, char **argv)
     }
     const int beforeFailure = handoffs;
     kobalt::NativeLifecycle::interceptUsb(usb);
+    require(!lifecycle.canRunScenarios(install), "A scenario started during USB preparation");
     drains.takeLast()();
     require(saved == 0 && handoffs == beforeFailure + 1, "A failed save prevented USB handoff");
     remount();
     require(!lifecycle.canRestartPackage(install),
             "An update restart survived a complete USB export and remount");
+    require(!lifecycle.canRunScenarios(install)
+                    && lifecycle.canRunScenarios(lifecycle.packagePermit()),
+            "A delayed scenario could not distinguish a USB cycle from a fresh start");
     bool refused = false;
     lifecycle.whenPackageCanRestart(install, [&](bool allowed) { refused = !allowed; });
     require(refused, "A stale update restart was left waiting");

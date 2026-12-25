@@ -37,8 +37,12 @@ public:
     Journal(storage::RecordWriter &writer, const QString &path, const QJsonObject &header);
     // Returns once the line is on the disk, so that the write does not overlap
     // the scenario. Application events run while it waits.
-    void started(const QString &id);
+    bool started(const QString &id);
     void finished(const QJsonObject &result);
+
+    // A failed journal must survive. Do not start another scenario or replace
+    // it with a final report from a partial run.
+    bool good() const { return saved; }
 
     static QString path(const QString &directory);
     // The scenario in which the run of this journal stopped. Empty without a
@@ -46,10 +50,11 @@ public:
     static QString stoppedIn(const QString &path);
 
 private:
-    void append(const QJsonObject &line, std::function<void(bool)> done);
+    void write(storage::RecordWriter::Write work);
 
     storage::RecordWriter &writer;
     const QString file;
+    bool saved = true;
 };
 
 // Counts the results by outcome for the header of a finished run.

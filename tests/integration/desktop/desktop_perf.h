@@ -355,6 +355,7 @@ private:
             options.started = [](const QString &id) {
                 std::printf("%s\n", qPrintable(id));
                 std::fflush(stdout);
+                return true;
             };
         for (const auto &result : kobalt::scenario::run(file, host, options)) {
             const auto id = result.value("id").toString();

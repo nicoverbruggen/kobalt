@@ -227,7 +227,7 @@ void DesktopTests::scenarioJournal()
     auto journal = std::make_unique<Journal>(
             writer, path, QJsonObject{ { "kind", "kobalt-device-run" }, { "commit", "abc" } });
     QTRY_COMPARE(Journal::stoppedIn(path), QString("run"));
-    journal->started("page.turn");
+    QVERIFY(journal->started("page.turn"));
     // The line is on the disk before the scenario starts.
     QCOMPARE(Journal::stoppedIn(path), QString("page.turn"));
     journal->finished({ { "id", "page.turn" }, { "status", "completed" } });
@@ -242,7 +242,7 @@ void DesktopTests::scenarioJournal()
     QCOMPARE(between.value("run").toObject().value("stopped_in").toString(), QString("run"));
     QCOMPARE(between.value("results").toArray().last().toObject().value("status").toString(),
              QString("failed"));
-    journal->started("check.search");
+    QVERIFY(journal->started("check.search"));
     QCOMPARE(Journal::stoppedIn(path), QString("check.search"));
     QFile file(path);
     QVERIFY(file.open(QIODevice::ReadOnly));
@@ -271,6 +271,52 @@ void DesktopTests::scenarioJournal()
                                   [&](bool ok) { done = ok; });
     QTRY_VERIFY(done);
     QVERIFY(!QFileInfo::exists(path));
+
+    // A failed reset, start or result must stop the player before the next
+    // action, even if the directory becomes writable again.
+    const auto catalog = QJsonDocument::fromJson(R"({"scenarios":[
+        {"id":"check.first","kind":"check","steps":[{"forget":"book"}]},
+        {"id":"check.second","kind":"check","steps":[{"forget":"book"}]}]})")
+                                 .object();
+    kobalt::scenario::Host host;
+    host.reader = []() -> QWidget * { return nullptr; };
+    kobalt::scenario::Options options;
+    options.scratchProfile = true;
+    options.started = [&](const QString &id) { return journal->started(id); };
+    options.finished = [&](const QJsonObject &result) { journal->finished(result); };
+    int actions = 0;
+    const auto previous = directory.filePath("previous");
+    host.forget = [&](const QString &) {
+        ++actions;
+        return QFile::rename(path, previous);
+    };
+    const QJsonObject header{ { "kind", "kobalt-device-run" } };
+    journal = std::make_unique<Journal>(writer, directory.filePath("missing/journal"), header);
+    QVERIFY(!journal->good());
+    QVERIFY(kobalt::scenario::run(catalog, host, options).isEmpty());
+    QCOMPARE(actions, 0);
+
+    journal = std::make_unique<Journal>(writer, path, header);
+    QVERIFY(journal->good());
+    QVERIFY(QFile::rename(path, previous));
+    QVERIFY(kobalt::scenario::run(catalog, host, options).isEmpty());
+    QVERIFY(!journal->good());
+    QCOMPARE(actions, 0);
+    QVERIFY(QFile::rename(previous, path));
+
+    journal = std::make_unique<Journal>(writer, path, header);
+    QCOMPARE(kobalt::scenario::run(catalog, host, options).size(), 1);
+    QCOMPARE(actions, 1);
+    QVERIFY(!journal->good());
+    QVERIFY(QFile::rename(previous, path));
+    QVERIFY(!journal->started("check.retry"));
+    QCOMPARE(Journal::stoppedIn(path), QString("check.first"));
+
+    // A report that cannot be removed must leave the previous journal intact.
+    QVERIFY(QDir().mkdir(stored.fileName()));
+    journal = std::make_unique<Journal>(writer, path, header);
+    QVERIFY(!journal->good());
+    QCOMPARE(Journal::stoppedIn(path), QString("check.first"));
 }
 
 // A host that closes ends the run without results for the scenarios it did not
@@ -279,7 +325,7 @@ void DesktopTests::scenarioClosing()
 {
     const auto file = QJsonDocument::fromJson(R"({"scenarios":[
         {"id":"first","kind":"check","steps":[{"wait_ms":1}]},
-        {"id":"second","kind":"check","steps":[{"wait_ms":1}]},
+        {"id":"second","kind":"check","steps":[{"forget":"book"}]},
         {"id":"third","kind":"check","steps":[{"wait_ms":1}]}]})")
                               .object();
     bool closing = false;
@@ -288,6 +334,7 @@ void DesktopTests::scenarioClosing()
     options.started = [&](const QString &id) {
         started << id;
         closing = id == "second";
+        return true;
     };
     options.finished = [&](const QJsonObject &result) {
         finished << result.value("id").toString();
@@ -297,9 +344,43 @@ void DesktopTests::scenarioClosing()
     kobalt::scenario::Host host;
     host.reader = []() -> QWidget * { return nullptr; };
     host.busy = [] { return false; };
+    int actions = 0;
+    host.forget = [&](const QString &) {
+        ++actions;
+        return true;
+    };
     QCOMPARE(kobalt::scenario::run(file, host, options).size(), 1);
     QCOMPARE(started, QStringList({ "first", "second" }));
     QCOMPARE(finished, QStringList({ "first" }));
+    QCOMPARE(actions, 0);
+
+    // USB can also take over during a step, including the close inside a
+    // fresh open. Neither a later step nor a teardown may touch storage.
+    options.started = {};
+    for (const bool fresh : { false, true }) {
+        closing = false;
+        QWidget reader;
+        reader.show();
+        host.reader = [&]() -> QWidget * {
+            if (reader.isVisible())
+                return &reader;
+            closing = true;
+            return nullptr;
+        };
+        host.open = [&](const QString &) {
+            ++actions;
+            return false;
+        };
+        const auto interrupted =
+                QJsonDocument::fromJson(
+                        fresh ? R"({"scenarios":[{"id":"open","kind":"check","steps":[{"open":"book","fresh":true}]}]})"
+                              : R"({"scenarios":[{"id":"close","kind":"check","steps":[{"close":true},{"forget":"book"}],"teardown":[{"forget":"book"}]}]})")
+                        .object();
+        QVERIFY(kobalt::scenario::run(interrupted, host, options).isEmpty());
+        QVERIFY(closing);
+        QCOMPARE(actions, 0);
+        QCOMPARE(finished, QStringList({ "first" }));
+    }
 }
 
 // Without a filter, the checks run only when the host asks for them, and after
@@ -347,7 +428,10 @@ void DesktopTests::scenarioScratchProfile()
         QStringList started;
         auto options = fileOptions(catalog);
         options.scratchProfile = scratch;
-        options.started = [&](const QString &id) { started << id; };
+        options.started = [&](const QString &id) {
+            started << id;
+            return true;
+        };
         run(catalog, host, options);
         return started.join(' ');
     };

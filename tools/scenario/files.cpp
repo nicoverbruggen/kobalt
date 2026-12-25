@@ -12,6 +12,7 @@
 #include <QPointer>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace kobalt::scenario {
@@ -30,7 +31,7 @@ bool writeResults(const QString &path, const QJsonObject &header,
     for (const auto &result : results)
         if (!writeLine(result))
             return false;
-    return output.commit();
+    return output.flush() && !fsync(output.handle()) && output.commit();
 }
 
 QString reportPath(const QString &directory)
@@ -102,10 +103,14 @@ bool writeStoppedReport(const QString &directory)
 bool appendLine(const QString &path, const QJsonObject &line)
 {
     mainthread::blocking("scenario-journal-write");
-    QFile output(path);
     const auto bytes = QJsonDocument(line).toJson(QJsonDocument::Compact) + '\n';
-    return output.open(QIODevice::WriteOnly | QIODevice::Append)
-            && output.write(bytes) == bytes.size() && output.flush() && !fsync(output.handle());
+    // Append without O_CREAT. A missing journal must never restart without its header.
+    const int file = ::open(QFile::encodeName(path).constData(), O_WRONLY | O_APPEND | O_CLOEXEC);
+    if (file < 0)
+        return false;
+    const bool saved = ::write(file, bytes.constData(), size_t(bytes.size())) == bytes.size()
+            && ::fsync(file) == 0;
+    return ::close(file) == 0 && saved;
 }
 
 void postFileWork(storage::RecordWriter &writer, std::function<bool()> work,
@@ -138,33 +143,33 @@ bool await(const std::function<void(std::function<void(bool)>)> &post)
 Journal::Journal(storage::RecordWriter &writer, const QString &path, const QJsonObject &header)
     : writer(writer), file(path)
 {
-    postFileWork(
-            writer,
-            [path] {
-                mainthread::blocking("scenario-journal-reset");
-                // The report of an earlier run must not pass for this one.
-                QFile::remove(reportPath(QFileInfo(path).path()));
-                return !QFile::exists(path) || QFile::remove(path);
-            },
-            [](bool) {});
-    append(header, [](bool) { });
-}
-
-void Journal::append(const QJsonObject &line, std::function<void(bool)> done)
-{
-    postFileWork(writer, [path = file, line] { return appendLine(path, line); }, std::move(done));
-}
-
-void Journal::started(const QString &id)
-{
-    await([&](std::function<void(bool)> done) {
-        append(qt::object({ { "id", id }, { "status", "running" } }), std::move(done));
+    write([path, header] {
+        mainthread::blocking("scenario-journal-reset");
+        // Replace the previous journal only when the new header is ready.
+        const auto report = reportPath(QFileInfo(path).path());
+        return (!QFile::exists(report) || QFile::remove(report)) && writeResults(path, header, {});
     });
+}
+
+void Journal::write(storage::RecordWriter::Write work)
+{
+    if (saved)
+        saved = await([&](std::function<void(bool)> done) {
+            postFileWork(writer, std::move(work), std::move(done));
+        });
+}
+
+bool Journal::started(const QString &id)
+{
+    write([path = file, id] {
+        return appendLine(path, qt::object({ { "id", id }, { "status", "running" } }));
+    });
+    return saved;
 }
 
 void Journal::finished(const QJsonObject &result)
 {
-    append(result, [](bool) { });
+    write([path = file, result] { return appendLine(path, result); });
 }
 
 QString Journal::path(const QString &directory)

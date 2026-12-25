@@ -253,3 +253,59 @@ void DesktopTests::lookupEndsWithItsPage()
     QVERIFY(page->annotationHandleRect(true).isEmpty());
     QVERIFY(page->annotationHandleHitRegion().isEmpty());
 }
+
+void DesktopTests::dictionaryMenuTap_data()
+{
+    QTest::addColumn<bool>("definition");
+    QTest::newRow("word") << false;
+    QTest::newRow("definition") << true;
+}
+
+// Checks that a tap that opens the menu cancels a lookup that still waits for its word or definition.
+void DesktopTests::dictionaryMenuTap()
+{
+    QFETCH(bool, definition);
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    const auto word = fixture.wordPoint(0);
+    QVERIFY(word.x() >= 0);
+    if (definition) {
+        QVERIFY(fixture.selectWord(page, word));
+        QTRY_VERIFY(fixture.visible("dictionary"));
+        QVERIFY(fixture.click(page, word));
+        QTRY_VERIFY(fixture.visible("selectionLookup"));
+    }
+    {
+        const auto gate = holdEngine();
+        auto release = qScopeGuard([gate] { gate->release.release(); });
+        QTRY_VERIFY(gate->entered.load());
+        if (definition)
+            QVERIFY(fixture.press("selectionLookup"));
+        else
+            QVERIFY(fixture.selectWord(page, word));
+        QVERIFY(!fixture.visible("dictionary"));
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.visible("readingMenuControlsTop"));
+        const auto state = fixture.window.readerWindow()->automation().inspect();
+        QVERIFY(!state.value("annotation_dragging").toBool());
+    }
+    // This query waits behind the cancelled lookup on the engine worker.
+    QVERIFY(fixture.wordPoint(1).x() >= 0);
+    QCoreApplication::processEvents();
+    QVERIFY(!fixture.visible("dictionary"));
+    QVERIFY(fixture.visible("readingMenuControlsTop"));
+    QVERIFY(page->annotationHandleRect(true).isEmpty());
+    QVERIFY(!page->annotationContains(word - QPoint(0, page->topHeight())));
+    // The next lookup works as usual.
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+    QVERIFY(fixture.selectWord(page, word));
+    QTRY_VERIFY(fixture.visible("dictionary"));
+    QTRY_VERIFY(!page->annotationHandleRect(true).isEmpty());
+}

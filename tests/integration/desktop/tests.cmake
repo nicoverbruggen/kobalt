@@ -150,7 +150,7 @@ register_desktop_tests(integration
 register_desktop_tests(fast searchScopeAfterNavigation searchPagesFollowLayout)
 register_desktop_tests(integration
     dictionaryBookSearch dictionaryBookSearchUnicode savedWords savedWordsLayout
-    savedWordsRotation dictionaryDismissal lookupEndsWithItsPage)
+    savedWordsRotation dictionaryDismissal lookupEndsWithItsPage dictionaryMenuTap)
 register_desktop_tests(fast standbyWaitsForQueuedWrites)
 register_desktop_tests(integration opticalSize)
 register_desktop_tests(fast phoneFrame)

@@ -146,6 +146,8 @@ private slots:
     void wordSelection();
     void lookupEndsWithItsPage_data();
     void lookupEndsWithItsPage();
+    void dictionaryMenuTap_data();
+    void dictionaryMenuTap();
     void annotationNotes();
     void annotationNoteSurvivesExit();
     void annotationNoteDiscardQuestion();

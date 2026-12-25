@@ -86,6 +86,7 @@
 - After release, drag either handle to select a phrase. Releasing a handle looks up the complete phrase in the selected dictionary, with line breaks and repeated spaces treated as one space. Lookup handles stay on the current page and do not enable highlight mode or save an annotation. Tap inside the selection for Dictionary and applicable link actions.
 - Normal selection menus offer dictionary lookup, applicable link actions and Clear selection, without annotation tools.
   - Closing the dictionary with X or a tap outside the selection clears the entire lookup selection and its handles when highlight mode is off. The outside tap does not turn a page or open the menu.
+  - If you open the reading menu before the dictionary appears, Kobalt cancels the lookup and clears the selection.
   - Closing the dictionary requests a full screen refresh.
 - Enable highlight mode from the reading menu before selecting text to annotate.
   - Highlight mode also allows held selection and handle dragging across pages. Saving or clearing a selection keeps that mode active until you turn it off. Ordinary taps keep their page and menu actions. Ordinary swipes keep turning pages.

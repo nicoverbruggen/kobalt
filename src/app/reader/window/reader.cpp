@@ -1841,6 +1841,12 @@ void Reader::dismissLookup(bool keepGesture)
     updateOrientationBlock();
 }
 
+bool Reader::lookupUnderWay() const
+{
+    return !annotation->mode()
+            && (annotation->gesturePending() || dictionaryWords->lookupPending());
+}
+
 void Reader::endLookup()
 {
     // The selected word belongs to its dictionary. A selection without one, such

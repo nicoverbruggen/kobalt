@@ -2132,6 +2132,8 @@ void Reader::connectPageInput()
             && !book->deviceTransition() && !topControls->isVisible() && !sheetOpen()
             && !readingToolOpen() && !positionPromptOpen() && !appearanceEdit->applying()
             && !revealingLinks && !bookmarkList.shown()) {
+            if (lookupUnderWay())
+                clearAnnotationDraft();
             showControls();
         }
     };
@@ -2154,6 +2156,12 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
         dismissDictionary();
         return;
     }
+    // The menu opens without the selection of a lookup that this tap overtakes.
+    const auto openMenu = [this, lookingUp = lookupUnderWay()] {
+        if (lookingUp)
+            clearAnnotationDraft();
+        showControls();
+    };
     if (!annotation->draft.range().start.isEmpty() && !topControls->isVisible())
         dismissLookup(true);
     const qreal x = qreal(point.x()) / qMax(1, page->width());
@@ -2212,12 +2220,12 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
     // Device previews keep the centered title available alongside the menu swipe.
     if ((!devicePreview || (menuTap == tapZones::MenuTap::Disabled && tapZones::inMenuSwipeZone(x)))
         && point.y() < page->topHeight()) {
-        showControls();
+        openMenu();
         return;
     }
     const auto action = tapZones::action(layout, x, y, menuTap);
     if (action == tapZones::Action::Menu) {
-        showControls();
+        openMenu();
         return;
     }
     if (!pageNavigation::taps(pageNavigation::mode(preferences, services.hardware.pageButtons()))) {

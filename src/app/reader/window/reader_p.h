@@ -624,6 +624,8 @@ private:
     void showSavedAnnotation(const QString &id, QRect anchor, bool navigate = false);
     void showAnnotationMatches(QVector<QString> ids, QRect anchor, int page = 0);
     void removeAnnotation(const QString &id);
+    // A released hold still looks for its word or for the definition.
+    bool lookupUnderWay() const;
 
     struct AnnotationAction
     {

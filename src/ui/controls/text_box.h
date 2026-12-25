@@ -99,6 +99,8 @@ private:
     int column = -1;
     Composition composition;
     bool composing = false, focused = false;
+    // Moving the finger after a double or triple tap keeps what it selected.
+    bool dragging = false;
     QElapsedTimer doubleClick;
     QPoint doubleClickPosition;
 };

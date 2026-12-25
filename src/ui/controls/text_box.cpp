@@ -286,6 +286,8 @@ void TextBox::wheelEvent(QWheelEvent *event)
     const int end = qMax(0, int(rows.size()) * pitch() - viewport()->height());
     // One notch is 120 units and moves three rows.
     scroll = qBound(0, scroll - event->angleDelta().y() * 3 * pitch() / 120, end);
+    // refresh() compares with rows that no longer show.
+    shown.clear();
     viewport()->update();
     event->accept();
 }
@@ -382,6 +384,7 @@ void TextBox::mousePressEvent(QMouseEvent *event)
 {
     const auto position = mousePosition(event).toPoint();
     column = -1;
+    dragging = false;
     if (event->button() == Qt::RightButton || insideComposition(position))
         return;
     const bool triple = doubleClick.isValid()
@@ -399,14 +402,16 @@ void TextBox::mousePressEvent(QMouseEvent *event)
     }
     const QPointer<TextBox> guard(this);
     finishComposition();
-    if (guard)
-        placeCursor(offsetAt(position), event->modifiers().testFlag(Qt::ShiftModifier));
+    if (!guard)
+        return;
+    dragging = true;
+    placeCursor(offsetAt(position), event->modifiers().testFlag(Qt::ShiftModifier));
 }
 
 void TextBox::mouseMoveEvent(QMouseEvent *event)
 {
     const auto position = mousePosition(event).toPoint();
-    if (!event->buttons().testFlag(Qt::LeftButton) || insideComposition(position))
+    if (!dragging || !event->buttons().testFlag(Qt::LeftButton) || insideComposition(position))
         return;
     const int offset = offsetAt(position);
     if (offset != textCursor().position())
@@ -429,6 +434,7 @@ void TextBox::mouseDoubleClickEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton)
         return;
+    dragging = false;
     const QPointer<TextBox> guard(this);
     finishComposition();
     if (!guard)

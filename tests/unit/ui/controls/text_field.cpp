@@ -16,6 +16,7 @@
 #include <QPaintEvent>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWheelEvent>
 #include <cstdio>
 
 using namespace kobalt;
@@ -90,6 +91,14 @@ QImage label(const QString &text, const QFont &font)
 void press(QWidget *widget, const QPoint &position, Qt::KeyboardModifiers modifiers = {})
 {
     QTest::mouseClick(widget, Qt::LeftButton, modifiers, position);
+}
+
+// Moves the pressed finger or button.
+void drag(QWidget *widget, const QPoint &position)
+{
+    QMouseEvent move(QEvent::MouseMove, position, widget->mapToGlobal(position), Qt::NoButton,
+                     Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(widget, &move);
 }
 
 void compose(QWidget *editor, const QString &text, int cursor, const QString &commit = {})
@@ -206,12 +215,11 @@ void checkTaps()
             "Extending the selection past its start moves the wrong end");
     field.deselect();
     QTest::mousePress(&field, Qt::LeftButton, {}, at(2));
-    QMouseEvent move(QEvent::MouseMove, at(6), field.mapToGlobal(at(6)), Qt::NoButton,
-                     Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(&field, &move);
+    drag(&field, at(6));
     QTest::mouseRelease(&field, Qt::LeftButton, {}, at(6));
     require(field.selectedText() == text.mid(2, 4), "Dragging does not select the text under it");
     QTest::mouseDClick(&field, Qt::LeftButton, {}, at(9));
+    drag(&field, at(7));
     require(field.selectedText() == "two", "A double tap does not select the word");
     press(&field, at(9));
     require(field.selectedText() == text, "A third tap does not select everything");
@@ -391,6 +399,9 @@ void checkNotes()
 
     const auto letter = box.cursorRectAt(box.toPlainText().indexOf("two")).center();
     QTest::mouseDClick(box.viewport(), Qt::LeftButton, {}, letter);
+    drag(box.viewport(), letter - QPoint(8, 0));
+    require(box.textCursor().selectedText() == "two",
+            "Moving the finger after a double tap changes the selected word");
     press(box.viewport(), letter);
     require(box.textCursor().selectedText() == "two",
             "A third tap in the notes box does not select just its paragraph");
@@ -399,6 +410,22 @@ void checkNotes()
     box.moveCursor(QTextCursor::End);
     require(box.viewport()->rect().contains(box.cursorRectAt(box.toPlainText().size())),
             "The notes box does not scroll to the cursor");
+    // Four whole rows, as in the note editor.
+    box.resize(400, 4 * height);
+    box.moveCursor(QTextCursor::End);
+    QApplication::processEvents();
+    QWheelEvent wheel({ 10, 10 }, box.viewport()->mapToGlobal(QPointF(10, 10)), {}, { 0, 12000 },
+                      Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(box.viewport(), &wheel);
+    QApplication::processEvents();
+    require(box.cursorRectAt(0).y() == 0, "The wheel does not scroll the notes box");
+    log.region = {};
+    box.viewport()->installEventFilter(&log);
+    QTest::keyClick(&box, Qt::Key_Left);
+    QApplication::processEvents();
+    require(log.region.contains(QPoint(2, 2)),
+            "Moving the cursor after the wheel leaves old rows on the screen");
+    box.viewport()->removeEventFilter(&log);
     box.moveCursor(QTextCursor::Start);
     require(box.cursorRectAt(0).y() == 0, "The notes box does not scroll back to its start");
     // The keyboard can leave the box lower than one row while a panel is laid out.
@@ -430,6 +457,9 @@ void checkFontLoadedLate()
     box.setFrameShape(QFrame::NoFrame);
     plain(&box);
     box.resize(400, 400);
+    // A hidden box has not placed its viewport yet.
+    box.show();
+    QApplication::processEvents();
     field.setText(text);
     box.setPlainText(text);
     const int end = text.size();

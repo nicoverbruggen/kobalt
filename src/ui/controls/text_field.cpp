@@ -187,6 +187,7 @@ void TextField::finishComposition()
 void TextField::mousePressEvent(QMouseEvent *event)
 {
     const auto position = mousePosition(event).toPoint();
+    dragging = false;
     if (event->button() == Qt::RightButton || insideComposition(position))
         return;
     const bool triple = doubleClick.isValid()
@@ -200,14 +201,16 @@ void TextField::mousePressEvent(QMouseEvent *event)
     }
     const QPointer<TextField> guard(this);
     finishComposition();
-    if (guard)
-        placeCursor(offsetAt(position), event->modifiers().testFlag(Qt::ShiftModifier));
+    if (!guard)
+        return;
+    dragging = true;
+    placeCursor(offsetAt(position), event->modifiers().testFlag(Qt::ShiftModifier));
 }
 
 void TextField::mouseMoveEvent(QMouseEvent *event)
 {
     const auto position = mousePosition(event).toPoint();
-    if (!event->buttons().testFlag(Qt::LeftButton) || insideComposition(position))
+    if (!dragging || !event->buttons().testFlag(Qt::LeftButton) || insideComposition(position))
         return;
     const int offset = offsetAt(position);
     if (offset != cursorPosition())
@@ -230,6 +233,7 @@ void TextField::mouseDoubleClickEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton)
         return;
+    dragging = false;
     const QPointer<TextField> guard(this);
     finishComposition();
     if (!guard)

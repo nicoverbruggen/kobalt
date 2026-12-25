@@ -17,6 +17,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QVBoxLayout>
+#include <QtMath>
 #include <algorithm>
 #include <array>
 
@@ -140,10 +141,16 @@ private:
                                     : strings::get("activity.duration_hours").arg(elapsed / hour))
                             .toUpper();
             if (gap.width() >= ui::interfaceTextWidth(time, font) + 2 * chrome::textGap) {
-                const bool high = start.y() + end.y() < top + bottom;
-                const int margin = chrome::blockTop + (points[i - 1].charging ? px(32) : 0);
-                drawCaption(p, gap.adjusted(0, margin, 0, -margin), time,
-                            Qt::AlignHCenter | (high ? Qt::AlignBottom : Qt::AlignTop), ink);
+                // Inside the bar, clear of the charging icon at its foot. A bar
+                // that is too low gets the time just above its line.
+                const int foot = chrome::blockTop + (points[i - 1].charging ? px(32) : 0);
+                const int inside = qCeil(qMax(start.y(), end.y())) + chrome::textGap;
+                const int above = qFloor(qMin(start.y(), end.y())) - chrome::textGap;
+                const bool fits = bottom - foot - inside >= label;
+                drawCaption(p,
+                            fits ? gap.adjusted(0, 0, 0, -foot)
+                                 : QRect(gap.left(), qMax(0, above - label), gap.width(), label),
+                            time, Qt::AlignHCenter | Qt::AlignBottom, ink);
             }
         }
         p.setRenderHint(QPainter::Antialiasing);

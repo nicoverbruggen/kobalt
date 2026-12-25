@@ -680,7 +680,6 @@ void KosyncController::offerAnnotations()
 
 void KosyncController::refreshAccount()
 {
-    setReviews({});
     configureAnnotations();
     if (settingsPage) {
         settingsPage->setFilenameMatching(client->filenameMatching());
@@ -790,6 +789,7 @@ void KosyncController::attachPage(KosyncPage &panel)
                         // A text size change can rebuild Settings meanwhile.
                         if (settingsPage)
                             settingsPage->clearPassword();
+                        setReviews({});
                         pendingOffer = checkedAfterSync = false;
                         ++choiceEpoch;
                         positionFailed = false;
@@ -808,6 +808,7 @@ void KosyncController::attachPage(KosyncPage &panel)
     settingsPage->logoutRequested = [this] {
         cancel();
         if (client->logout()) {
+            setReviews({});
             pendingOffer = checkedAfterSync = false;
             settingsPage->clearPassword();
             coordinator->resetProgress();

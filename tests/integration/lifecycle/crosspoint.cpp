@@ -1,6 +1,7 @@
 #include "suite.h"
 #include "fixture.h"
 #include "reader_access.h"
+#include "app/reader/settings/pages/kosync_page.h"
 #include "reading/crosspoint.h"
 #include "reading/highlight_session.h"
 #include "reading/bookmark_session.h"
@@ -936,6 +937,11 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QTRY_VERIFY(!access.sync().busy());
         auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
         QCOMPARE(page->notice, strings::get("crosspoint.review_notice"));
+        // Binding the Sync page after the toolbar request must keep its conflicts.
+        auto *panel =
+                dynamic_cast<reader::KosyncPage *>(settings->findChild<QWidget *>("kosyncPage"));
+        QVERIFY(panel);
+        access.sync().attachPage(*panel);
         settings->show();
         QVERIFY(!host.window()->findChild<QWidget *>("crosspointReview"));
         QVERIFY(reviewChanges->isVisible());

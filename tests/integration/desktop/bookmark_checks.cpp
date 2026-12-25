@@ -198,6 +198,8 @@ void checkCustomPinnedBookmarks(int preset, bool dark)
     QVERIFY(fixture.press("pinErrors"));
     QTRY_VERIFY(fixture.visible("pinErrorsPopup"));
     auto *errors = static_cast<ui::ModalOverlay *>(fixture.widget("pinErrorsPopup"));
+    auto *editor = static_cast<ui::ModalOverlay *>(fixture.widget("pinEditor"));
+    QVERIFY2(!editor->card()->isVisible(), "The pin editor shows around the warning");
     QCOMPARE(errors->card()->width(),
              qMin<int>(ui::metrics::notice::cardWidth,
                        errors->width() - 2 * ui::metrics::notice::sideClearance));
@@ -224,6 +226,7 @@ void checkCustomPinnedBookmarks(int preset, bool dark)
     fixture.widget("bookmarkList")->raise();
     QVERIFY(fixture.press("pinErrorsClose"));
     QTRY_VERIFY(!fixture.visible("pinErrorsPopup"));
+    QVERIFY(editor->card()->isVisible());
     auto *reader = fixture.window.readerWindow();
     auto *target = reader->childAt(warning->mapTo(reader, warning->rect().center()));
     QVERIFY2(target == warning || warning->isAncestorOf(target),

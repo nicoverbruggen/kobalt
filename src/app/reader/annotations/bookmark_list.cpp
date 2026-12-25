@@ -243,6 +243,10 @@ void BookmarkList::showPinErrors()
             { strings::get("common.ok"), "pinErrorsClose" });
     pinHelp = notice;
     notice->setObjectName("pinErrorsPopup");
+    // The two cards can differ by a few pixels. Keep only the backdrop of the
+    // editor, so its card does not show around this one.
+    if (pinPopup)
+        pinPopup->card()->hide();
     notice->preferPagingToWidening();
     notice->setGeometry(parentWidget()->rect());
     auto *card = notice->card();
@@ -290,8 +294,10 @@ void BookmarkList::closePinHelp()
     pinHelp->hide();
     pinHelp->deleteLater();
     pinHelp.clear();
-    if (pinPopup)
+    if (pinPopup) {
+        pinPopup->card()->show();
         pinPopup->setFocus();
+    }
 }
 
 void BookmarkList::closePin()

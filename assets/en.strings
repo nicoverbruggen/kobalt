@@ -22,7 +22,7 @@
 "bookmarks.custom_help_limits" = "You can add 120 icons. Depending on how they are formatted, icons may not load correctly.";
 "bookmarks.custom_errors_title" = "Icons Not Loaded";
 "bookmarks.custom_errors_count" = "Files that could not be loaded: %1";
-"bookmarks.custom_errors_more" = "And %1 more.";
+"bookmarks.custom_errors_more" = "and %1 more";
 "bookmarks.custom_errors_limit" = "Some files weren't checked. Kobalt loads up to 120 icons and scans up to 256 items in the folder.";
 "bookmarks.pin_limit" = "You can pin up to eight bookmarks in this book. Unpin or remove a pinned bookmark to add another.";
 "bookmarks.icon_map" = "Map";

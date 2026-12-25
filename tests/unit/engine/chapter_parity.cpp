@@ -2192,14 +2192,15 @@ void pixelChangeKeepsPreparedBook()
             "Cannot jump to the middle of the book");
     require(reader.prepareFullDocument({}) == Engine::FullDocument::Ready,
             "Cannot prepare the whole book");
-    const appearance::Patch pixels(QJsonObject{ { "dark_mode", true }, { "weight_steps", 2 } });
+    const appearance::Patch pixels(QJsonObject{
+            { "dark_mode", true }, { "weight_steps", 2 }, { "ruled_lines", "dotted" } });
     require(reader.applyAppearance(pixels) && whole.applyAppearance(pixels),
-            "Cannot apply dark mode and an outline thickness");
+            "Cannot apply dark mode, an outline thickness and ruled lines");
     require(reader.fullDocumentReady(), "A pixel-only change dropped the built whole book");
     require(reader.setChapterMode(false, {}, {}), "Cannot adopt the kept whole book");
     require(whole.goTo(reader.position())
                     && reader.image(reader.page()) == whole.image(whole.page()),
-            "The kept whole book did not take dark mode and the outline thickness");
+            "The kept whole book did not take the changed pixels");
 }
 
 // The exact Book Page field keeps its main-text offset when Hybrid adopts the whole book.

@@ -42,6 +42,26 @@ inline QString verticalSpacingScope(const QJsonValue &value)
     return value.toString() == "protection" ? QStringLiteral("protection") : QStringLiteral("all");
 }
 
+// Rules below the lines of text: "off", "solid" or "dotted".
+inline QString ruledLines(const QJsonValue &value)
+{
+    const auto style = value.toString();
+    return style == "solid" || style == "dotted" ? style : QStringLiteral("off");
+}
+
+inline QString ruledLinesShade(const QJsonValue &value)
+{
+    const auto shade = value.toString();
+    return shade == "light" || shade == "dark" ? shade : QStringLiteral("medium");
+}
+
+// The words of each line, the column between the margins, or the whole page.
+inline QString ruledLinesWidth(const QJsonValue &value)
+{
+    const auto width = value.toString();
+    return width == "text" || width == "page" ? width : QStringLiteral("column");
+}
+
 inline constexpr int minimumWordSpacing = 80;
 inline constexpr int maximumWordSpacing = 120;
 

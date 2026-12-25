@@ -160,6 +160,9 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     choice("annotation_interaction", { "toggle", "quick" });
     choice("bold_reading", { "off", "bold" });
     choice("widows_orphans", { "publisher", "avoid", "allow" });
+    choice("ruled_lines", { "off", "solid", "dotted" });
+    choice("ruled_lines_shade", { "light", "medium", "dark" });
+    choice("ruled_lines_width", { "text", "column", "page" });
     if (preferences.contains("vertical_justification"))
         preferences["vertical_justification"] =
                 verticalSpacingMode(preferences.value("vertical_justification"));

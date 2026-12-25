@@ -24,6 +24,7 @@
 #include "font_weight.h"
 #include "render/page_refresh_regions.h"
 #include "render/page_content.h"
+#include "render/ruled_lines.h"
 #include "page_pixels.h"
 #include <QCryptographicHash>
 #include <QFile>
@@ -342,6 +343,72 @@ public:
 
     void OnTableDrawn() override { hasTable = true; }
 
+    // `column` is the text column on this buffer. `area` is where page-wide
+    // rules may go. It can extend past the sides of a column's buffer, into the
+    // outer margins of the page that the buffer is a part of.
+    void setRuledLines(const render::RuledLines &lines, const QRect &column, const QRect &area)
+    {
+        ruledLines = lines;
+        textColumn = column;
+        ruledArea = area;
+    }
+
+    bool WantsTextLines() const override { return ruledLines.visible(); }
+
+    void OnTextLine(const lvTextLine &line) override
+    {
+        if (line.block != ruledBlock) {
+            ruledBlock = line.block;
+            ruleExtent = blockRuleExtent(line.block);
+            // Rule where the font draws an underline, so a link covers the
+            // rule instead of adding a second line next to it. Keep fonts
+            // with unusual metrics close to the letters.
+            const auto font = line.block->getFont();
+            const int size = font.isNull() ? 0 : font->getSize();
+            ruleGap = font.isNull()
+                    ? 1
+                    : qBound(qMax(1, size / 24), font->getUnderlineOffset(), qMax(1, size / 5));
+        }
+        if (ruleExtent == RuleExtent::None)
+            return;
+        using Width = render::RuledLines::Width;
+        lvRect clip;
+        GetClipRect(&clip);
+        QRect bounds = QRect(clip.left, clip.top, clip.width(), clip.height())
+                               .intersected(QRect(0, 0, _dx, _dy));
+        int start = line.start, end = line.end;
+        if (ruledLines.width == Width::Text) {
+            start = line.textStart;
+            end = line.textEnd;
+        } else if (ruleExtent == RuleExtent::Column) {
+            const bool wide = ruledLines.width == Width::Page;
+            const auto &span = wide ? ruledArea : textColumn;
+            if (!line.startAtFloat)
+                start = line.vertical ? span.top() : span.left();
+            if (!line.endAtFloat)
+                end = line.vertical ? span.bottom() + 1 : span.right() + 1;
+            // The engine clips to the text. Only the ends of a rule may leave it.
+            if (wide && line.vertical)
+                bounds = QRect(bounds.left(), span.top(), bounds.width(), span.height());
+            else if (wide)
+                bounds = QRect(span.left(), bounds.top(), span.width(), bounds.height());
+        }
+        const int thickness = ruledLines.thickness;
+        const int edge = line.vertical ? line.edge : line.edge + ruleGap;
+        const QRect rule = (line.vertical ? QRect(edge, start, thickness, end - start)
+                                          : QRect(start, edge, end - start, thickness))
+                                   .intersected(bounds);
+        if (rule.isEmpty())
+            return;
+        untouched = false;
+        const QRgb gray = ruledLines.ink();
+        // A text page is in Qt's format already. Other pages are converted at the end.
+        const QRgb ink = opaqueGray ? 0xff000000U | (dark ? gray ^ 0x00ffffffU : gray) : gray;
+        const int left = qMin(0, ruledArea.left());
+        render::paintRule(_data + 4 * left, _rowsize, rule.translated(-left, 0), line.vertical,
+                          ruledLines, ink);
+    }
+
     // The source of deferred images, to tell a placeholder from the picture.
     void setResources(ResourceCache *source) { resources = source; }
 
@@ -490,6 +557,36 @@ public:
     }
 
 private:
+    enum class RuleExtent { None, Paragraph, Column };
+
+    // Tables and ruby have a layout of their own, and a float stands beside the
+    // lines of the page, such as a drop cap. They get no rules. Text in a box
+    // or a flex item keeps its rules inside its own width.
+    static RuleExtent blockRuleExtent(ldomNode *block)
+    {
+        auto extent = RuleExtent::Column;
+        for (auto *node = block; node && !node->isRoot(); node = node->getParentNode()) {
+            const auto style = node->getStyle();
+            if (style.isNull() || node->isNodeName("body"))
+                break;
+            if (node->getRendMethod() == erm_table || node->isFloatingBox())
+                return RuleExtent::None;
+            const bool background = style->background_color.type == css_val_color
+                    && !IS_COLOR_FULLY_TRANSPARENT(style->background_color.value);
+            if (background || css_is_flex(style->display)
+                || (node->isBoxingInlineBox() && !node->isEmbeddedBlockBoxingInlineBox(true))
+                || measureBorder(node, 0) || measureBorder(node, 1) || measureBorder(node, 2)
+                || measureBorder(node, 3))
+                extent = RuleExtent::Paragraph;
+        }
+        return extent;
+    }
+
+    render::RuledLines ruledLines;
+    QRect textColumn, ruledArea;
+    int ruleGap = 0;
+    const ldomNode *ruledBlock = nullptr;
+    RuleExtent ruleExtent = RuleExtent::None;
     QSize pageSize;
     mutable bool opaqueGray = false;
     bool imageRegionsFull = false;
@@ -1346,6 +1443,9 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     if (columnSpacingPercent_)
         columnSpacing_ = qRound(pixels_ * columnSpacingPercent_ / 100.0);
     hangingPunctuation_ = saved.value("hanging_punctuation").toBool(false);
+    ruledLines_ = appearance::ruledLines(saved.value("ruled_lines"));
+    ruledShade_ = appearance::ruledLinesShade(saved.value("ruled_lines_shade"));
+    ruledWidth_ = appearance::ruledLinesWidth(saved.value("ruled_lines_width"));
     spineNames_.clear();
     spineLocations_.clear();
     printedPages_.clear();
@@ -1777,6 +1877,15 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     const int wordSpacing = settings.value("word_spacing").toInt(wordSpacing_);
     const int tracking = settings.value("justification_tracking").toInt(justificationTracking_);
     const bool hanging = settings.value("hanging_punctuation").toBool(hangingPunctuation_);
+    const auto ruled = settings.contains("ruled_lines")
+            ? appearance::ruledLines(settings.value("ruled_lines"))
+            : ruledLines_;
+    const auto ruledShade = settings.contains("ruled_lines_shade")
+            ? appearance::ruledLinesShade(settings.value("ruled_lines_shade"))
+            : ruledShade_;
+    const auto ruledWidth = settings.contains("ruled_lines_width")
+            ? appearance::ruledLinesWidth(settings.value("ruled_lines_width"))
+            : ruledWidth_;
     if (size.width() < 320 || size.height() < 240)
         size = size_;
     const bool landscapeColumns =
@@ -1859,6 +1968,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     twoColumnsLandscape_ = landscapeColumns;
     columnSpacingPercent_ = gapPercent;
     if (!verticalChanged && !styled && !resized && weight == weight_ && dark == darkMode_
+        && ruled == ruledLines_ && ruledShade == ruledShade_ && ruledWidth == ruledWidth_
         && !regroup && hideNonlinear == hideNonlinearFragments_)
         return true;
     // Dark mode and outline thickness change pixels only. A whole book that
@@ -1921,6 +2031,9 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     opticalSize_ = opticalSize;
     bionic_ = bionic;
     darkMode_ = dark;
+    ruledLines_ = ruled;
+    ruledShade_ = ruledShade;
+    ruledWidth_ = ruledWidth;
     normalizeLightWeights_ = normalizeLightWeights;
     normalizeBlankPages_ = normalizeBlankPages;
 #ifdef KOBLAZE_DROP_BLANK_PAGES
@@ -1995,8 +2108,12 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             return goTo(anchor);
         }
         if (repaintFull
-            && full_->applyAppearance(kobalt::appearance::Patch(kobalt::qt::object(
-                    { { "dark_mode", darkMode_ }, { "weight_steps", weight_ } }))))
+            && full_->applyAppearance(kobalt::appearance::Patch(
+                    kobalt::qt::object({ { "dark_mode", darkMode_ },
+                                         { "weight_steps", weight_ },
+                                         { "ruled_lines", ruledLines_ },
+                                         { "ruled_lines_shade", ruledShade_ },
+                                         { "ruled_lines_width", ruledWidth_ } }))))
             fullKey_ = fullDocumentKey(settingsState());
         return true;
     }
@@ -2597,6 +2714,9 @@ QImage EngineDocument::image(int pageNumber)
         resources->setCurrentDecodedChapter(chapter);
     }
     const quint64 unready = resources ? resources->unreadyImageRequests() : 0;
+    const auto ruled =
+            render::RuledLines::parse(ruledLines_, ruledShade_, ruledWidth_, readingPpi.load());
+    buffer.setRuledLines(ruled, engine_->textColumn(), result.rect());
     if (columns_ == 1) {
 #if defined(__ARMEL__) && defined(__ARM_NEON)
         // Avoid paying for a conversion back on each page of an illustrated book.
@@ -2620,6 +2740,15 @@ QImage EngineDocument::image(int pageNumber)
                                 normalizeTextColors_, &imageInversion_, clipped.isNull() ? x : 0,
                                 width);
             part.setResources(resources);
+            // Page-wide rules continue into the outer margins. The space between
+            // the columns stays free, because their lines can be at other heights.
+            const auto column = engine_->textColumn();
+            QRect area(column.left(), 0, column.width(), result.height());
+            if (clipped.isNull() && x < width)
+                area.setLeft(-x);
+            if (clipped.isNull() && x + 2 * width > result.width())
+                area.setRight(result.width() - x - 1);
+            part.setRuledLines(ruled, column, area);
             engine_->drawColumn(part, pageNumber, i);
             buffer.hasTable |= part.hasTable;
             buffer.visibleImages += part.visibleImages;
@@ -3630,6 +3759,9 @@ QJsonObject EngineDocument::settingsState() const
               { "word_spacing", wordSpacing_ },
               { "justification_tracking", justificationTracking_ },
               { "hanging_punctuation", hangingPunctuation_ },
+              { "ruled_lines", ruledLines_ },
+              { "ruled_lines_shade", ruledShade_ },
+              { "ruled_lines_width", ruledWidth_ },
               { "widows_orphans", widowsOrphans_ },
               { "dom_version", domVersion_ },
               { "page_progression_rtl",

@@ -234,6 +234,9 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
     const auto skipOpeningIndent = saved.value("paragraph_indent_skip_opening");
     const auto tracking = saved.value("justification_tracking");
     const auto hanging = saved.value("hanging_punctuation");
+    const auto ruledLines = saved.value("ruled_lines");
+    const auto ruledShade = saved.value("ruled_lines_shade");
+    const auto ruledWidth = saved.value("ruled_lines_width");
     const auto widowsOrphans = saved.value("widows_orphans");
     if (!state.savedMatches)
         saved = {};
@@ -252,6 +255,9 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
     saved["paragraph_indent_skip_opening"] = skipOpeningIndent;
     saved["justification_tracking"] = tracking;
     saved["hanging_punctuation"] = hanging;
+    saved["ruled_lines"] = ruledLines;
+    saved["ruled_lines_shade"] = ruledShade;
+    saved["ruled_lines_width"] = ruledWidth;
     saved["widows_orphans"] = widowsOrphans;
     appearance::migrateLineSpacing(saved);
     if (!job.appearanceDefaults.isEmpty()) {

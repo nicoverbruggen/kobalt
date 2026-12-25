@@ -76,6 +76,9 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `chapter_starts_spread` | Boolean | `false` | A chapter that starts on a new page starts in the first column. |
 | `column_spacing_percent` | `100` to `300` | `150` | Gap between the two columns. |
 | `hanging_punctuation` | Boolean | `false` | Punctuation and line-end hyphens can extend into the margins and the gap between columns. Part of appearance and preview identity. |
+| `ruled_lines` | `off`, `solid`, `dotted` | `off` | Draw a line below each line of text. This and the next two settings are part of appearance and preview identity. They change pixels only, so a change keeps the layout and the document cache. |
+| `ruled_lines_shade` | `light`, `medium`, `dark` | `medium` | The gray of ruled lines. |
+| `ruled_lines_width` | `text`, `column`, `page` | `column` | Ruled lines run below the words, between the margins or to the page edges. |
 | `inpage_footnotes` | Boolean | `false` | Turns on CREngine page notes for explicit EPUB note markup. While off, CREngine does not collect footnote links and ignores `-cr-hint: footnote-inpage` in any stylesheet, so table rows and inline boxes taller than a page can break between lines. Part of appearance identity, reflow and preview snapshots. A change repaginates. Parsed text stays reusable. |
 | `vertical_justification` | `off`, `expand`, `center` | `off` | The Boolean of early development builds maps to `expand` or `off`. Needs parser format 6 or later. |
 | `vertical_spacing_scope` | `all`, `protection` | `all` | Used with `vertical_justification`. |

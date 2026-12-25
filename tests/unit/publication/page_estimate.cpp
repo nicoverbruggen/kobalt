@@ -2971,16 +2971,16 @@ void abandonedOpenedDocument(const QByteArray &bytes)
     require(restored.openedFromCache(), "An abandoned opened build lost the cache that it opened");
 }
 
-// Dark mode, the outline weight and the text colors move no text to another
-// page, so they are not in the key of the page estimate. They change every
-// pixel: a document of the whole book made before such a change must not be
-// shown with the old pixels. Dark mode and the outline weight are applied to
-// that document, which stays ready. The text colors restyle the book, so
-// the document is built again.
+// Dark mode, the outline weight, ruled lines and the text colors move no text
+// to another page, so they are not in the key of the page estimate. They change
+// the pixels: a document of the whole book made before such a change must not be
+// shown with the old pixels. The text colors restyle the book, so the document
+// is built again. The others are applied to that document, which stays ready.
 void fullDocumentPixels()
 {
     for (const auto &change :
          { QJsonObject{ { "dark_mode", true } }, QJsonObject{ { "weight_steps", 3 } },
+           QJsonObject{ { "ruled_lines", "solid" } },
            QJsonObject{ { "normalize_text_colors", true } } }) {
         EngineDocument model(test::readerFonts());
         openResources(model, pagesBook(), { { "font_pixels", 28 }, { "line_spacing_version", 1 } });

@@ -1,6 +1,7 @@
 #pragma once
 #include <lvdocview.h>
 #include "engine/blaze/extensions/page_spacing.h"
+#include <QRect>
 #include <QtGlobal>
 #include <algorithm>
 #include <memory>
@@ -47,6 +48,14 @@ public:
     {
         return (columns > 1 ? sideMargin - overflow : 0)
                 + (rightToLeft() ? columns - 1 - column : column) * (width + gutter);
+    }
+
+    // The area of the text, on the surface that drawColumn() draws to.
+    QRect textColumn() const
+    {
+        const int left = columns > 1 ? overflow : margins.left;
+        return { left, margins.top, columnWidth() - 2 * left,
+                 viewportHeight - margins.top - margins.bottom };
     }
 
     void setColumnSpacing(int pixels) { spacing = pixels; }

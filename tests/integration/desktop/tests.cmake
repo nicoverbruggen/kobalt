@@ -181,6 +181,7 @@ register_desktop_tests(fast
     activityChartLabels activityDelete)
 register_desktop_tests(integration
     settingsChoicePopupDismissal largeInterfaceScale largeInterfaceScaleLongExit
+    nitpicksTypographyPage
     bookmarkReturn booxMenuDismissalRefresh booxRetirementFrame)
 register_desktop_tests(fast
     annotationTwoFingerTapConsumesWholeSequence annotationRightClickRejectsChords)

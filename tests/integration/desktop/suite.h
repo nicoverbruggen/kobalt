@@ -407,6 +407,8 @@ private slots:
     void bookmarkReturn();
     void largeInterfaceScale();
     void largeInterfaceScaleLongExit();
+    void nitpicksTypographyPage_data();
+    void nitpicksTypographyPage();
     void navigation_data();
     void navigation();
     void navigationInterrupted();

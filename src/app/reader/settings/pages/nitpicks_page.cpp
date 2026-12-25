@@ -263,6 +263,8 @@ void NitpicksPage::build(QWidget *page, bool lightSupported, bool warmthSupporte
             page, "settingsSideloadedFontsFirst", strings::get("settings.sideloaded_fonts_first"),
             strings::get("settings.sideloaded_fonts_first_description"));
     sideloadedFontsFirstOption->setLeadingIcon(ui::ControlIcon::Typography);
+    // The last row would otherwise stand alone on a page.
+    sideloadedFontsFirstOption->setProperty("keepWithNext", true);
     rows->addWidget(sideloadedFontsFirstOption);
     auto *fineTypography = addPreferenceCheck(page, rows, PreferenceCheck::FineTypography);
     auto fineTypographyStyle = fineTypography->presentation();

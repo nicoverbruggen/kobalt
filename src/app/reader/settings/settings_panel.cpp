@@ -976,8 +976,12 @@ int SettingsPanel::fitContent(QSize availableSize)
             }
             const int top = sectionStart >= 0 ? sectionStart : geometry.top();
             const int bottom = geometry.bottom() + 1;
-            // Keep section headings with their first option.
-            const int groupBottom = theming ? themingPage.groupBottom(row, bottom) : bottom;
+            // Keep section headings with their first option, and a row marked
+            // keepWithNext with the row after it.
+            int groupBottom = theming ? themingPage.groupBottom(row, bottom) : bottom;
+            if (row && row->property("keepWithNext").toBool() && index + 1 < rows->count())
+                groupBottom =
+                        rows->itemAt(index + 1)->geometry().translated(content->pos()).bottom() + 1;
             const int requiredBottom = groupBottom - top <= pageHeight ? groupBottom : bottom;
             if (requiredBottom - start > pageHeight && top > start && occupied) {
                 optionPages.append({ start, top });

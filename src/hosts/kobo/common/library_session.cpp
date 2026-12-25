@@ -268,6 +268,14 @@ LibrarySession::~LibrarySession()
     delete stack;
 }
 
+void LibrarySession::showRecoveryNotice(ReaderNotice notice)
+{
+    if (!controller.recoveryNotice().message.isEmpty())
+        return;
+    controller.setRecoveryNotice(std::move(notice));
+    start->showRecoveryNotice();
+}
+
 bool LibrarySession::openBook(const QString &path, const QString &position,
                               const QString &fingerprint)
 {

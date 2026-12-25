@@ -163,6 +163,7 @@ void DesktopTests::sameProcessReadersDoNotRecoverEachOther()
     QCOMPARE(live, 1);
 }
 
+// A file is inspected once, off the main thread, and a failed opening gives its reason.
 void DesktopTests::readerInspection()
 {
     QTemporaryDir directory;
@@ -205,7 +206,17 @@ void DesktopTests::readerInspection()
     QCOMPARE(failed.takeFirst().first().toString(),
              QStringLiteral("Kobalt can't open this file format."));
     QCOMPARE(inspections.load(), 0);
-    for (int attempt = 0; attempt < 3; ++attempt) {
+    const QStringList reasons{
+        QStringLiteral("The book is no longer available."),
+        QStringLiteral("The file may be damaged or incomplete."),
+        QStringLiteral("This book is protected"),
+        // Adobe's protection
+        QStringLiteral("This book is protected"),
+        // Encrypted content without a rights file
+        QStringLiteral("This publication needs unsupported font or resource handling"),
+    };
+    const int attempts = int(reasons.size());
+    for (int attempt = 0; attempt < attempts; ++attempt) {
         if (attempt == 1) {
             QFile malformed(path);
             QVERIFY(malformed.open(QIODevice::WriteOnly));
@@ -215,11 +226,24 @@ void DesktopTests::readerInspection()
             auto files = test::lookupBook();
             files["META-INF/license.lcpl"] = "{}";
             QVERIFY(writeBook(directory.path(), "broken.epub", files));
+        } else if (attempt > 2) {
+            QVERIFY(QFile::remove(path));
+            auto files = test::lookupBook();
+            files["META-INF/encryption.xml"] =
+                    "<encryption xmlns='urn:oasis:names:tc:opendocument:xmlns:container' "
+                    "xmlns:enc='http://www.w3.org/2001/04/xmlenc#'><enc:EncryptedData>"
+                    "<enc:EncryptionMethod "
+                    "Algorithm='http://www.w3.org/2001/04/xmlenc#aes128-cbc'/>"
+                    "<enc:CipherData><enc:CipherReference URI='one.xhtml'/></enc:CipherData>"
+                    "</enc:EncryptedData></encryption>";
+            if (attempt == 3)
+                files["META-INF/rights.xml"] = "<rights/>";
+            QVERIFY(writeBook(directory.path(), "broken.epub", files));
         }
         controller.open(path, size);
         QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
         QCOMPARE(failed.count(), 1);
-        QCOMPARE(failed.takeFirst().first().toString(), QStringLiteral("Couldn't open this book"));
+        QCOMPARE(failed.takeFirst().first().toString(), reasons.at(attempt));
         QCOMPARE(inspections.load(), attempt);
         QVERIFY(corrupt.open(QIODevice::ReadOnly));
         QCOMPARE(corrupt.readAll(), QByteArray("{"));
@@ -234,19 +258,31 @@ void DesktopTests::readerInspection()
     controller.open(path, size);
     QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
     QCOMPARE(failed.count(), 1);
-    QCOMPARE(inspections.load(), 3);
+    QCOMPARE(inspections.load(), attempts);
     QVERIFY(legacy.exists() && !QFileInfo::exists(state));
     QCOMPARE(storage::readBookState(paths, id).status, storage::ReadStatus::Missing);
+
+    // The archive is intact, but the engine cannot load its package.
+    failed.clear();
+    auto unloadable = test::lookupBook();
+    unloadable["book.opf"] = "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'/>";
+    QVERIFY(writeBook(directory.path(), "unloadable.epub", unloadable));
+    controller.open(directory.filePath("unloadable.epub"), size);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.takeFirst().first().toString(),
+             QStringLiteral("The file may be damaged or incomplete."));
+    QCOMPARE(inspections.load(), attempts + 1);
 
     connect(&controller, &ReaderLifecycleController::opened, &controller,
             [&] { controller.window()->show(); });
     controller.open(book, size);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
-    QCOMPARE(inspections.load(), 4);
+    QCOMPARE(inspections.load(), attempts + 2);
     QTRY_VERIFY(controller.window()->canReload());
     QVERIFY(controller.reload(size));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
-    QCOMPARE(inspections.load(), 5);
+    QCOMPARE(inspections.load(), attempts + 3);
     QCOMPARE(onGui.load(), 0);
     failed.clear();
     for (bool shortNote : { false, true }) {
@@ -286,7 +322,7 @@ void DesktopTests::readerInspection()
         QTRY_VERIFY(controller.window()->canReload());
         QVERIFY(!controller.window()->findChild<QWidget *>("finishBook"));
         QCOMPARE(controller.lastBook().value("title").toString(), "Morning");
-        QCOMPARE(inspections.load(), 5); // No ZIP inspection on either opening.
+        QCOMPARE(inspections.load(), attempts + 3); // No ZIP inspection on either opening.
     }
 }
 

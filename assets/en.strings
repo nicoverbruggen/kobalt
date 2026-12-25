@@ -399,7 +399,6 @@
 "library.remove_copy_failed" = "Kobalt couldn't delete the imported copy. Try again.";
 "library.remove" = "Remove";
 "library.back" = "Back to library";
-"library.open_failed" = "The book could not be opened.";
 "library.folder_unavailable" = "This folder cannot be read. Add it again to give Kobalt access.";
 
 /* about */
@@ -1832,6 +1831,7 @@
 "opening.protected" = "This book is protected";
 "opening.unsupported_format" = "Kobalt can't open this file format.";
 "opening.failed" = "Couldn't open this book";
+"opening.damaged" = "The file may be damaged or incomplete.";
 "opening.resources_detail" = "Your device may be too busy to open this book. If a sync is running, let it finish and try again.";
 "opening.failed_detail" = "Kobalt couldn't read this EPUB. You can try opening it in the built-in reader.";
 "opening.failed_detail_brand" = "Kobalt couldn't read this EPUB. You can try opening it in %1's built-in reader.";

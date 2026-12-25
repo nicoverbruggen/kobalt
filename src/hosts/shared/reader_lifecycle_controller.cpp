@@ -95,7 +95,7 @@ void ReaderLifecycleController::prepareProfile()
         emit databaseReplaced();
     }
     if (recovery.needsNotice())
-        recoveryNotice = profileRecoveryNotice(recovery);
+        recoveryNotice_ = profileRecoveryNotice(recovery);
 }
 
 ReaderLifecycleController::~ReaderLifecycleController()
@@ -223,7 +223,35 @@ struct ReaderLifecycleController::InspectedBook
     std::shared_ptr<const InspectedSource> source;
     storage::JsonRead state;
     QJsonObject preferences;
+    // Why the source has no resources.
+    QString failure;
 };
+
+static QString inspectionMessage(const InspectedSource &source, const QString &path)
+{
+    if (!QFileInfo::exists(path))
+        return strings::get("error.the_book_is_no_longer_available");
+    // Adobe's protection leaves its rights file next to the encrypted content.
+    if (source.publication.protectedBook()
+        || source.publication.names().contains("META-INF/rights.xml"))
+        return strings::get("opening.protected");
+    const auto *failure = source.result.failure();
+    // A cut-off file has no readable ZIP directory, or is too short for one.
+    const bool damaged = !failure || failure->kind != OpeningFailureKind::Unsupported
+            || failure->reason == "error.unsupported_publication_directory" || source.size < 22;
+    return damaged ? strings::get("opening.damaged") : openingMessage(source.result);
+}
+
+// The engine gives this reason for content that it cannot load. Nickel books
+// keep the engine's own words.
+static QString failedOpeningMessage(const OpeningResult &result)
+{
+    const auto *failure = result.failure();
+    return failure && failure->kind == OpeningFailureKind::InvalidContent
+                    && failure->reason == "error.the_reading_engine_could_not_open_this_epub"
+            ? strings::get("opening.damaged")
+            : openingMessage(result);
+}
 
 static storage::JsonRead openingState(const storage::Paths &paths, const QString &identity,
                                       const QString &path, const QByteArray &fingerprint)
@@ -292,8 +320,10 @@ void ReaderLifecycleController::begin(BookOpen book)
             *provider, std::move(request), lease,
             [guard, book = std::move(book), paths = paths, lease = lease,
              id](std::shared_ptr<const InspectedSource> source) {
-                InspectedBook input{ id, std::move(source), {}, {} };
-                if (input.source && !lease->revoked()) {
+                InspectedBook input{ id, std::move(source), {}, {}, {} };
+                if (!input.source->resources) {
+                    input.failure = inspectionMessage(*input.source, book.path);
+                } else if (!lease->revoked()) {
                     input.state = openingState(paths, id, book.path,
                                                input.source->publication.fingerprint());
                     if (!lease->revoked()
@@ -317,8 +347,8 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
     mainthread::AllowBlocking allow("library opening");
     const auto &path = book.path;
     auto pixels = book.pixels;
-    if (!input.source) {
-        emit failed(strings::get("opening.failed"));
+    if (!input.source->resources) {
+        emit failed(input.failure);
         retire();
         return;
     }
@@ -412,7 +442,7 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
                     return;
                 mainthread::AllowBlocking allow("library opening");
                 if (!result.ready()) {
-                    emit guard->failed(openingMessage(result));
+                    emit guard->failed(failedOpeningMessage(result));
                     guard->retire();
                     return;
                 }
@@ -438,7 +468,7 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
                         cancelled();
                 };
                 services.lifecycle.startupNotice =
-                        std::exchange(guard->recoveryNotice, ReaderNotice{});
+                        std::exchange(guard->recoveryNotice_, ReaderNotice{});
                 // A plain window, as a widget without a parent ends up. Built
                 // with these flags, it is not styled a second time.
                 services.display.windowFlags = Qt::Window;

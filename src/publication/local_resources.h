@@ -20,6 +20,8 @@ struct BookInspection
     QString path;
     QDateTime modified;
     qint64 size = 0;
+    // Why the last inspection refused the file.
+    OpeningResult result;
 };
 
 struct InspectedSource : BookInspection

@@ -101,6 +101,12 @@ public:
     // Why books cannot open now.
     storage::ProfileRecovery::Problem problem() const { return profileProblem; }
 
+    // What was reset in saved data. The Library or the next reader shows it,
+    // whichever opens first. Empty once it was shown.
+    const ReaderNotice &recoveryNotice() const { return recoveryNotice_; }
+
+    void setRecoveryNotice(ReaderNotice notice) { recoveryNotice_ = std::move(notice); }
+
     bool reading() const { return phase == Phase::Reading; }
 
     bool idle() const { return phase == Phase::Idle; }
@@ -190,8 +196,7 @@ private:
     // Repairs saved data or moves it aside. While there is a problem, books do not open.
     void prepareProfile();
     storage::ProfileRecovery::Problem profileProblem = storage::ProfileRecovery::Problem::None;
-    // Shown by the next reader after saved data was reset.
-    ReaderNotice recoveryNotice;
+    ReaderNotice recoveryNotice_;
     bool retirementNotified = false;
     // When the current opening began, and the stages of the current close.
     std::unique_ptr<OpeningDiagnostics> openingDiagnostics;

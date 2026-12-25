@@ -159,6 +159,7 @@ public:
 
     // The callback runs on the opening worker so the host can read the
     // profile after a successful inspection, before returning to the GUI.
+    // A source without resources could not be opened. Its failure says why.
     static void inspectFile(const BookProvider &provider, BookRequest request,
                             std::shared_ptr<SourceLease> lease,
                             std::function<void(std::shared_ptr<const InspectedSource>)> done);

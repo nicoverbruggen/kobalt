@@ -37,6 +37,9 @@ public:
 
     bool idle() const { return controller.idle(); }
 
+    // A Nickel book reset saved data but no reader could show it.
+    void showRecoveryNotice(ReaderNotice notice);
+
     // Between Nickel's sleep and wake.
     bool sleeping() const { return asleep; }
 

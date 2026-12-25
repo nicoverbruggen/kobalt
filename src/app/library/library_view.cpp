@@ -301,7 +301,9 @@ void LibraryView::refresh(bool value, int count, bool immediate)
     if (displayedFolder != index.restrictedFolder) {
         displayedFolder = index.restrictedFolder;
         throttle->stop();
-        closeOverlay();
+        // A notice has no actions on the old rows, and the user must see it.
+        if (!noticeAcknowledged)
+            closeOverlay();
         if (wordList) {
             wordPage->hide();
             wordList->hide();
@@ -364,14 +366,23 @@ void LibraryView::setDark(bool value)
     QWidget::update();
 }
 
-void LibraryView::showNotice(const QString &title, const QString &message)
+void LibraryView::showNotice(const QString &title, const QString &message,
+                             std::function<void()> acknowledged)
 {
     closeOverlay();
     hideSearchKeyboard();
     auto *notice = new ui::NoticeModal(this, { message, title, {} },
                                        { strings::get("common.ok"), "libraryNoticeOk" });
-    connect(notice->primaryButton(), &QPushButton::clicked, this, &LibraryView::closeOverlay);
+    connect(notice->primaryButton(), &QPushButton::clicked, this, &LibraryView::dismissOverlay);
     showOverlay(notice);
+    notice->dismissed = [this] { dismissOverlay(); };
+    noticeAcknowledged = std::move(acknowledged);
+}
+
+void LibraryView::withdrawNotice()
+{
+    if (noticeAcknowledged)
+        closeOverlay();
 }
 
 void LibraryView::showChoice(const QString &title, const QString &message, const QString &action,
@@ -421,7 +432,7 @@ void LibraryView::pageButton(int direction)
 bool LibraryView::dismiss()
 {
     if (overlay || (sortSheet && sortSheet->isVisible()) || (moreSheet && moreSheet->isVisible())) {
-        closeOverlay();
+        dismissOverlay();
         return true;
     }
     if (about && about->isVisible()) {
@@ -447,8 +458,17 @@ bool LibraryView::dismiss()
     return false;
 }
 
+void LibraryView::dismissOverlay()
+{
+    const auto acknowledged = std::exchange(noticeAcknowledged, {});
+    closeOverlay();
+    if (acknowledged)
+        acknowledged();
+}
+
 void LibraryView::closeOverlay()
 {
+    noticeAcknowledged = {};
     if (sortSheet && sortSheet->isVisible())
         sortSheet->hide();
     if (moreSheet)

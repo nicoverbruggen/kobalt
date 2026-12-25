@@ -413,9 +413,8 @@ public:
 
     void showError(const QString &message)
     {
-        auto *notice =
-                new ui::NoticeModal(this, { message, strings::get("library.open_failed"), {} },
-                                    { strings::get("reader.exit"), "pocketbookExit" });
+        auto *notice = new ui::NoticeModal(this, { message, strings::get("opening.failed"), {} },
+                                           { strings::get("reader.exit"), "pocketbookExit" });
         connect(notice->primaryButton(), &QPushButton::clicked, this, [this] { close(); });
         showMessage(notice);
     }
@@ -1360,7 +1359,7 @@ int main(int argc, char **argv)
         const pocketbook::ExitRequest request(app);
         QWidget background;
         background.setPalette(ui::readerPalette(background.palette(), false));
-        ui::NoticeModal notice(&background, { message, strings::get("library.open_failed"), {} },
+        ui::NoticeModal notice(&background, { message, strings::get("opening.failed"), {} },
                                { strings::get("reader.exit"), "pocketbookExit" });
         QObject::connect(notice.primaryButton(), &QPushButton::clicked, &app, &QApplication::quit);
         notice.dismissed = [&app] { app.quit(); };

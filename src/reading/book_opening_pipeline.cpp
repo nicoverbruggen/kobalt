@@ -163,8 +163,6 @@ void ReaderSession::inspectFile(const BookProvider &provider, BookRequest reques
                 auto endpoint = provider.open(request, source.get(), nullptr);
                 if (endpoint)
                     source->resources = endpoint->resources(lease);
-                if (!source->resources)
-                    source.reset();
                 if (!lease->revoked())
                     done(std::move(source));
             });

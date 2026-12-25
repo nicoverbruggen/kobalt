@@ -54,7 +54,11 @@ public:
 
     void setDark(bool dark);
     void setKeyboardFactory(KeyboardFactory factory);
-    void showNotice(const QString &title, const QString &message);
+    // `acknowledged` runs once the user has closed the notice.
+    void showNotice(const QString &title, const QString &message,
+                    std::function<void()> acknowledged = {});
+    // Closes a notice that waits for an acknowledgement without giving one.
+    void withdrawNotice();
     // Offers one action, or leaving things as they are.
     void showChoice(const QString &title, const QString &message, const QString &action,
                     std::function<void()> chosen);
@@ -128,6 +132,7 @@ private:
     void showWords();
     void openWord(const SavedWord &word);
     ui::ModalOverlay *overlay = nullptr;
+    std::function<void()> noticeAcknowledged;
     QTimer *throttle;
     bool refreshPending = false;
     bool scanning = false, searching = false, dark = false;
@@ -146,6 +151,8 @@ private:
     void showResourceFolders();
     void showAbout();
     void closeOverlay();
+    // The user closed the topmost sheet or dialog.
+    void dismissOverlay();
     void showOverlay(ui::ModalOverlay *modal);
     QWidget *buildEmpty();
     void setSearching(bool value);

@@ -1479,6 +1479,9 @@ void ReaderCoordinator::openLibrary()
                                  environment_.placeholderFamily(), services,
                                  QStringLiteral("/mnt/onboard"));
     enableLibraryOpening();
+    // Opening a Nickel book can reset saved data without showing a reader.
+    if (pendingNotice.name == QLatin1String("recoveryNotice"))
+        library->showRecoveryNotice(std::exchange(pendingNotice, ReaderNotice{}));
     // The adapter must be able to defer periodic sync before suppressing
     // silent requests. Nickel's browser can also open over the book.
     if (bindings_.holdLibraryWifi)

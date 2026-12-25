@@ -159,6 +159,8 @@ void StartScreen::applyTextSize()
     view->setReaderPreferences(preferences);
     if (store.scanning())
         view->setScanning(true, store.found());
+    // The old view took the notice with it.
+    showRecoveryNotice();
 }
 
 void StartScreen::setResourceFolders(std::function<QStringList()> labels,
@@ -285,9 +287,25 @@ void StartScreen::showLibrary()
     releaseOpening();
     fitLibrary();
     view->refresh(store.scanning(), store.found(), false);
-    if (!showProfileProblem() && !store.available())
-        view->showNotice(strings::get("library.open_failed"),
+    if (showProfileProblem())
+        return;
+    if (store.available())
+        showRecoveryNotice();
+    else
+        view->showNotice(strings::get("opening.failed"),
                          strings::get("error.saved_data_unavailable"));
+}
+
+void StartScreen::showRecoveryNotice()
+{
+    if (!controller || controller->problem() != storage::ProfileRecovery::Problem::None
+        || !libraryShown() || controller->recoveryNotice().message.isEmpty())
+        return;
+    const auto notice = controller->recoveryNotice();
+    view->showNotice(notice.title, notice.message, [this] {
+        if (controller)
+            controller->setRecoveryNotice({});
+    });
 }
 
 bool StartScreen::showProfileProblem()
@@ -305,7 +323,8 @@ void StartScreen::showLibraryError(const QString &error)
 {
     showLibrary();
     if (!controller || controller->problem() == storage::ProfileRecovery::Problem::None)
-        view->showNotice(strings::get("library.open_failed"), error);
+        // The error can cover the recovery notice. Show that one next.
+        view->showNotice(strings::get("opening.failed"), error, [this] { showRecoveryNotice(); });
 }
 
 void StartScreen::setSingleBooksAreCopies(bool value)
@@ -470,8 +489,8 @@ void StartScreen::bindOpening(ReaderLifecycleController &controller, std::functi
 {
     this->controller = &controller;
     // The Library can be on screen before the host has a controller for it.
-    if (libraryShown())
-        showProfileProblem();
+    if (libraryShown() && !showProfileProblem())
+        showRecoveryNotice();
     connect(&controller, &ReaderLifecycleController::databaseReplaced, &store,
             &library::Store::profileReset, Qt::UniqueConnection);
     connect(&controller, &ReaderLifecycleController::openingProgress, this,
@@ -495,6 +514,10 @@ void StartScreen::showOpening(const QString &bookKey, Origin origin)
             || (origin == Origin::Library && isVisible() && libraryShown()
                 && state != Qt::ApplicationHidden && state != Qt::ApplicationSuspended);
     releaseOpening();
+    // A book can open over the Library before the user has read the notice.
+    // The reader shows it then.
+    if (view)
+        view->withdrawNotice();
     delayedOpening = delay;
     layingOut = false;
     openingPercent = 0;

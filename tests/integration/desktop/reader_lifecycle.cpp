@@ -277,6 +277,99 @@ void DesktopTests::damagedDatabaseStartsFresh()
     QVERIFY(reloaded.hasFolder(other.path()));
 }
 
+void DesktopTests::libraryRecoveryNotice_data()
+{
+    QTest::addColumn<bool>("libraryFirst");
+    QTest::newRow("library first") << true;
+    QTest::newRow("book first") << false;
+}
+
+// The Library or the reader names what was reset, whichever opens first, and only once.
+void DesktopTests::libraryRecoveryNotice()
+{
+    QFETCH(bool, libraryFirst);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const storage::Paths paths{ directory.path() };
+    QVERIFY(writeBook(directory.path(), "book.epub", test::songbook(4)));
+    QFile database(paths.database());
+    QVERIFY(database.open(QIODevice::WriteOnly) && database.write(QByteArray(8192, 'x')) == 8192);
+    database.close();
+    ReaderLifecycleController controller(
+            paths, fixtureFonts(), fixturePlaceholder(),
+            [] { return desktop::readerHostServices(); }, [](Qt::ScreenOrientation) {});
+    const auto drain = qScopeGuard([&] {
+        controller.close();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("Opening controller did not drain", __FILE__, __LINE__);
+    });
+    library::Store store(directory.path(), std::make_shared<library::LocalSource>());
+    // As on Kobo: the first scan falls back from a preferred folder that does not exist.
+    store.setFixedFolder({ directory.path(), "Books" }, directory.filePath("preferred"));
+    qreal textScale = 1;
+    const auto resetScale = qScopeGuard([] { ui::setLargeText(1); });
+    shell::StartScreen start(desktop::readerHostServices().display.presentation, store,
+                             [&] { return textScale; });
+    start.resize(600, 800);
+    start.show();
+    const auto ok = [&] {
+        auto *button = start.library()->findChild<QPushButton *>("libraryNoticeOk");
+        return button && button->isVisible() ? button : nullptr;
+    };
+    const auto shows = [&](const char *key) {
+        for (const auto *label : start.library()->findChildren<QLabel *>())
+            if (label->isVisible() && label->text().contains(strings::get(key)))
+                return true;
+        return false;
+    };
+    start.bindOpening(controller);
+    QTRY_VERIFY(ok());
+    QVERIFY(shows("recovery.title") && shows("recovery.backups"));
+    // The first scan picks the folder and discards the old rows, but keeps the notice.
+    store.scan();
+    QTRY_VERIFY_WITH_TIMEOUT(!store.scanning(), 10000);
+    QTRY_VERIFY(store.index().restrictedFolder.isEmpty());
+    QCoreApplication::processEvents();
+    QVERIFY(ok() && shows("recovery.title"));
+    // A new view shows the notice again.
+    textScale = 1.25;
+    start.applyTextSize();
+    QTRY_VERIFY(ok() && shows("recovery.title"));
+    // Another error takes its place. The notice returns after it.
+    start.showLibraryError(strings::get("opening.damaged"));
+    QTRY_VERIFY(ok() && shows("opening.failed") && shows("opening.damaged"));
+    ok()->click();
+    QTRY_VERIFY(ok() && shows("recovery.title"));
+    if (libraryFirst) {
+        ok()->click();
+        QTRY_VERIFY(!ok());
+        start.showLibrary();
+        QVERIFY(!ok());
+    }
+
+    QSignalSpy opened(&controller, &ReaderLifecycleController::opened);
+    connect(&controller, &ReaderLifecycleController::opened, &controller, [&] {
+        start.releaseOpening();
+        controller.window()->show();
+    });
+    start.showOpening();
+    controller.open(directory.filePath("book.epub"), QSize(600, 800));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    auto *reader = controller.window();
+    QTRY_VERIFY(reader->readyForPresentation());
+    if (libraryFirst) {
+        QCoreApplication::processEvents();
+        QVERIFY(!reader->findChild<QWidget *>("recoveryNotice"));
+    } else {
+        QTRY_VERIFY(reader->findChild<QPushButton *>("recoveryNoticeConfirm"));
+        reader->findChild<QPushButton *>("recoveryNoticeConfirm")->click();
+    }
+    controller.close();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
+    start.showLibrary();
+    QVERIFY(!ok());
+}
+
 void DesktopTests::readerCloseDuringSaveFailure_data()
 {
     QTest::addColumn<QString>("action");

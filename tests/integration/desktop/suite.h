@@ -380,6 +380,8 @@ private slots:
     void readerOpeningPassageFollowsRequest();
     void readerReusesEmbeddedControls();
     void damagedDatabaseStartsFresh();
+    void libraryRecoveryNotice_data();
+    void libraryRecoveryNotice();
     void readerCloseDuringSaveFailure_data();
     void readerCloseDuringSaveFailure();
     void readerReadingClock();

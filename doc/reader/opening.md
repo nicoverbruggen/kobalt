@@ -92,6 +92,7 @@ On Kobo, [installation validation](kobo-ota.md#first-boot-and-recovery) must fin
   - A full vertical page has the same space on both sides. A page that ends early starts at the right margin.
 
 - If Kobalt cannot load an EPUB, it keeps the full-screen Kobalt view and shows a confirmation card titled “Couldn't open this book”. Choose “Try built-in reader” to let the device try the original opening request, or “Go back” to cancel.
+- A book from the Kobalt Library that cannot open returns to the Library with a dialog titled “Couldn't open this book”. It says “This book is protected” for a protected book, including one with Adobe's `META-INF/rights.xml`. It says “The book is no longer available.” if the file is gone, and gives another specific reason if Kobalt knows one. Otherwise it says “The file may be damaged or incomplete.”
 - Kobalt checks authorization again before continuing. A book with explicit protection metadata keeps the normal cover or logo and progress bar positions.
 - The completed bar names the device, for example “Letting Kobo handle this book.” A redirect arrow appears above it and “This book is protected” below. Kobalt continues automatically after three seconds. For a remembered route, the line below names the built-in reader, for example “This book uses Kobo's reader.”
 - During handoff, a temporary copy of the splash covers the library while the native opener runs. The modal Kobalt window closes first, so native messages remain visible. The copy is removed when the native opener returns.

@@ -101,6 +101,8 @@ public:
                          int topInset = 0);
     // An opening error for a book chosen in the library, shown over the library.
     void showLibraryError(const QString &error);
+    // Shows what the controller reports as reset, unless a reader already did.
+    void showRecoveryNotice();
     // On Android a book opened from the library on its own is Kobalt's copy,
     // which removal deletes. The confirmation says so.
     void setSingleBooksAreCopies(bool value);

@@ -206,7 +206,7 @@ bool BookInspection::inspect(QFile &file, QString *error)
     path = file.fileName();
     modified = info.lastModified();
     size = info.size();
-    return publication.inspect(file, error, nullptr, &index);
+    return publication.inspect(file, error, &result, &index);
 }
 
 bool BookInspection::matches(QFile &file) const

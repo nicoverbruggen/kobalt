@@ -71,12 +71,13 @@ void SettingSlider::nudge(int steps)
 void SettingSlider::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
+    const auto ink = labelInk(this);
     painter.fillRect(rect(), palette().color(QPalette::Window));
     const int x = positionForValue(value());
     const int labelHeight = markerLabels.isEmpty() ? 0 : int(metrics::control::sliderLabelHeight);
     const int center = (height() + labelHeight) / 2;
     painter.setFont(interfaceFont(metrics::control::captionValueText));
-    painter.setPen(palette().color(QPalette::WindowText));
+    painter.setPen(ink);
     int labelRight = -int(metrics::control::captionGap), drawn = 0;
     for (int index = 0; index < markers.size() && index < markerLabels.size(); ++index) {
         const int labelWidth = interfaceTextWidth(markerLabels[index], painter.font());
@@ -90,19 +91,18 @@ void SettingSlider::paintEvent(QPaintEvent *)
                 drawn == 1 ? int(metrics::control::itemGap) : int(metrics::control::captionGap);
         if (left < labelRight + gap)
             continue;
-        drawInterfaceText(painter, QRect(left, 0, labelWidth, labelHeight), markerLabels[index],
-                          Qt::AlignCenter);
+        drawSegmentPrivateText(painter, QRect(left, 0, labelWidth, labelHeight),
+                               markerLabels[index], Qt::AlignCenter);
         labelRight = left + labelWidth;
         ++drawn;
     }
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(
-            QPen(palette().color(QPalette::WindowText), metrics::control::sliderMarkerWidth));
+    painter.setPen(QPen(ink, metrics::control::sliderMarkerWidth));
     for (const int marker : markers) {
         if (marker < minimum() || marker > maximum())
             continue;
         if (dotMarkers) {
-            painter.setBrush(palette().color(QPalette::WindowText));
+            painter.setBrush(ink);
             painter.drawEllipse(QPoint(positionForValue(marker), center),
                                 int(metrics::control::sliderMarkerHeight) / 2,
                                 int(metrics::control::sliderMarkerHeight) / 2);
@@ -114,25 +114,25 @@ void SettingSlider::paintEvent(QPaintEvent *)
                                      + metrics::control::sliderMarkerHeight);
         }
     }
-    painter.setPen(QPen(palette().color(QPalette::WindowText), metrics::control::border));
+    painter.setPen(QPen(ink, metrics::control::border));
     painter.drawLine(metrics::control::sliderInset, center, width() - metrics::control::sliderInset,
                      center);
     painter.fillRect(QRect(metrics::control::sliderInset,
                            center - metrics::control::sliderFillHeight / 2,
                            x - metrics::control::sliderInset, metrics::control::sliderFillHeight),
-                     palette().color(QPalette::WindowText));
+                     ink);
     if (readOnlyIndicator) {
         const int markerWidth = metrics::control::sliderFillHeight;
         painter.fillRect(QRect(x - markerWidth / 2, center - metrics::control::sliderRadius,
                                markerWidth, 2 * metrics::control::sliderRadius),
-                         palette().color(QPalette::WindowText));
+                         ink);
         return;
     }
     painter.setBrush(palette().color(QPalette::Window));
-    painter.setPen(QPen(palette().color(QPalette::WindowText), metrics::control::border));
+    painter.setPen(QPen(ink, metrics::control::border));
     painter.drawEllipse(QPoint(x, center), metrics::control::sliderRadius,
                         metrics::control::sliderRadius);
-    painter.setPen(QPen(palette().color(QPalette::WindowText), metrics::control::border));
+    painter.setPen(QPen(ink, metrics::control::border));
     painter.drawEllipse(QPoint(x, center), metrics::control::sliderInnerRadius,
                         metrics::control::sliderInnerRadius);
 }

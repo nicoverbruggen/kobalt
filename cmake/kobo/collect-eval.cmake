@@ -1,60 +1,32 @@
 # Copies the scenario results and the diagnostics log from a Kobo connected
-# over USB into a run's device folder, which compare.cmake reads. Then prints
-# the outcome of each device check and writes `manual-checks.json`, the USB
-# and power-off saves that the event log shows.
+# over USB into a run's device folder, which compare.cmake reads. A run that
+# stopped halfway leaves its journal, which becomes the results. Then writes
+# `manual-checks.json`, the USB and power-off saves that the event log shows,
+# and `summary.txt`, and prints the summary.
 #   cmake -DDEVICE=/Volumes/KOBOeReader -DOUTPUT=build/eval/<label>/runs/<time>/device-qt5
 #       -P cmake/kobo/collect-eval.cmake
+# Optional: -DREFERENCE=<scenarios.jsonl> compares the timings with that run
+# instead of the archived one.
 if(NOT DEFINED DEVICE OR NOT DEFINED OUTPUT)
     message(FATAL_ERROR "DEVICE and OUTPUT are required")
 endif()
 set(diagnostics "${DEVICE}/.adds/kobalt/diagnostics")
-if(NOT EXISTS "${diagnostics}/scenarios.jsonl")
+if(NOT EXISTS "${diagnostics}/scenarios.jsonl" AND NOT EXISTS "${diagnostics}/scenarios-running.jsonl")
     message(FATAL_ERROR "The Kobo has no scenario results yet. Open the test book in Kobalt and wait for "
         "the scenario-run-end event.")
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/../../tools/eval/device-summary.cmake")
 file(MAKE_DIRECTORY "${OUTPUT}")
-foreach(name scenarios.jsonl events.jsonl events.jsonl.previous)
+clear_results("${OUTPUT}")
+foreach(name scenarios.jsonl scenarios-running.jsonl validation-report.json events.jsonl events.jsonl.previous)
     if(EXISTS "${diagnostics}/${name}")
         file(COPY "${diagnostics}/${name}" DESTINATION "${OUTPUT}")
     endif()
 endforeach()
-message(STATUS "Collected the results into ${OUTPUT}")
-
-# One line per check scenario, and the name of each failed check.
-file(READ "${OUTPUT}/scenarios.jsonl" text)
-string(REPLACE ";" "@semicolon@" text "${text}")
-string(REPLACE "\n" ";" lines "${text}")
-set(summary "")
-set(passed 0)
-set(failed 0)
-set(skipped 0)
-foreach(line IN LISTS lines)
-    string(REPLACE "@semicolon@" ";" line "${line}")
-    string(JSON kind ERROR_VARIABLE error GET "${line}" kind)
-    if(error OR NOT kind STREQUAL "check")
-        continue()
-    endif()
-    string(JSON id GET "${line}" id)
-    string(JSON status GET "${line}" status)
-    string(JSON reason ERROR_VARIABLE error GET "${line}" reason)
-    if(error)
-        set(reason "")
-    endif()
-    string(JSON count ERROR_VARIABLE error LENGTH "${line}" checks)
-    if(error)
-        set(count 0)
-    endif()
-    if(status STREQUAL "completed")
-        math(EXPR passed "${passed} + 1")
-        string(APPEND summary "  pass  ${id} (${count} checks)\n")
-    elseif(status STREQUAL "skipped")
-        math(EXPR skipped "${skipped} + 1")
-        string(APPEND summary "  skip  ${id}: ${reason}\n")
-    else()
-        math(EXPR failed "${failed} + 1")
-        string(APPEND summary "  FAIL  ${id}: ${reason}\n")
-    endif()
-endforeach()
+# The journal only stays when the run after the last results did not finish.
+if(EXISTS "${OUTPUT}/scenarios-running.jsonl")
+    finish_journal("${OUTPUT}/scenarios-running.jsonl" "${OUTPUT}/scenarios.jsonl")
+endif()
 
 # The last USB release and power-off save after the run. Kobalt saves for
 # them only while a book is open in it. Qt 5.2 writes a space after the colon.
@@ -111,7 +83,7 @@ string(REGEX REPLACE ":.*" "" usb_status "${usb}")
 string(REGEX REPLACE ":.*" "" power_status "${power}")
 file(WRITE "${OUTPUT}/manual-checks.json"
     "{\"usb_save\": \"${usb_status}\", \"power_off_save\": \"${power_status}\"}\n")
-if(passed OR failed OR skipped)
-    message(STATUS "Device checks: ${passed} passed, ${failed} failed, ${skipped} skipped\n${summary}"
-        "USB connect save: ${usb}\nPower-off save: ${power}")
-endif()
+summarize("${OUTPUT}" "${REFERENCE}")
+results_digest("${diagnostics}" digest)
+file(WRITE "${diagnostics}/collected.txt" "${digest}")
+message(STATUS "Collected the results into ${OUTPUT}")

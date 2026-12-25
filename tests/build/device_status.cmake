@@ -4,7 +4,9 @@ string(RANDOM suffix)
 set(repo "${CMAKE_CURRENT_BINARY_DIR}/build/device-status-${suffix}")
 set(devices "${repo}/tools/eval/devices")
 file(MAKE_DIRECTORY "${devices}/clara-bw" "${devices}/libra-2" "${repo}/src/engine")
-file(COPY "${CMAKE_CURRENT_LIST_DIR}/../../tools/eval/device-status.cmake" DESTINATION "${repo}/tools/eval")
+foreach(name device-status device-summary)
+    file(COPY "${CMAKE_CURRENT_LIST_DIR}/../../tools/eval/${name}.cmake" DESTINATION "${repo}/tools/eval")
+endforeach()
 set(ENV{SOURCE_DATE_EPOCH} 1767225600) # 2026-01-01 UTC
 set(ENV{GIT_CONFIG_GLOBAL} "/dev/null")
 set(ENV{GIT_CONFIG_NOSYSTEM} 1)
@@ -39,7 +41,12 @@ set(run [=[{"kind":"kobalt-device-run","result_count":3}
 {"id":"reflow.font-size","status":"completed","samples":[1]}
 ]=])
 file(WRITE "${devices}/clara-bw/2025-12-17-${base}.jsonl" "${run}")
-file(WRITE "${devices}/libra-2/2025-12-18-${base}.jsonl" "${run}")
+# A failed device check does not make the timings of a run unusable.
+string(REPLACE "\"result_count\":3" "\"result_count\":4" checked "${run}")
+file(WRITE "${devices}/libra-2/2025-12-18-${base}.jsonl"
+    "${checked}{\"id\":\"check.search\",\"kind\":\"check\",\"status\":\"failed\",\"samples\":[]}\n")
+string(REPLACE "\"result_count\":3" "\"stopped_in\":\"check.search\"" stopped "${run}")
+file(WRITE "${devices}/libra-2/2025-12-19-${base}.jsonl" "${stopped}")
 string(REPLACE "completed" "failed" failed "${run}")
 file(WRITE "${devices}/clara-bw/2025-12-31-${base}.jsonl" "${failed}")
 string(REPLACE "\"result_count\":3" "\"modified\":true" dirty "${run}")

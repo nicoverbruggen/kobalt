@@ -282,6 +282,42 @@ Limits of the measurement:
 - On Linux, the CPU time of a single thread counts in clock ticks, 10 ms each, and the kernel cuts thread names to 15 characters. The process and GUI-thread times are exact.
 - A Kobo kernel without task I/O accounting has no `/proc/self/io`; the I/O stages are then missing from device results.
 
+## Validate a release on devices
+
+One evaluation package runs the performance scenarios and then the [device checks](#device-checks). You only open the benchmark book. The run uses its own profile, so the settings, notes and positions of the reader stay as they are. Do this once for each supported reader.
+
+1. Build the package from the commit that you want to release, without local changes.
+
+   | Reader | Command |
+   | --- | --- |
+   | Kobo, firmware 4 | `bash cmake/kobo/build.sh qt5-eval` |
+   | Kobo, firmware 5 and 6 | `bash cmake/kobo/build.sh qt6-eval` |
+   | Kindle | `bash cmake/kindle/build.sh eval` |
+   | PocketBook | `bash cmake/pocketbook/build.sh eval` |
+
+2. Connect the reader over USB and install the package. The script finds the family and the firmware, and picks the ZIP from the build folder. Pass `-DPACKAGE=<zip>` to install another one. It stops when the reader still has results that you did not collect. `-DREPLACE=ON` deletes them.
+
+   ```sh
+   cmake -DACTION=install -DDEVICE=/Volumes/KOBOeReader -P tools/eval/device.cmake
+   ```
+
+3. Eject the reader. Let a Kobo restart, and open ★ Kobalt Benchmark in Kobalt. On a Kindle or PocketBook, start Kobalt. It opens the book itself.
+4. Leave the reader awake and untouched until it shows "Validation run finished" or "Validation run failed". The notice has the number of passed, failed and skipped checks and timings, and the first failure. Tap OK.
+5. Connect the reader again and collect the results. The script copies them to a new folder in `build/device-validation/` and prints a summary, which is also in `summary.txt` there. `validation-report.json` in the same folder is the one file to attach to an issue. It has the device, the firmware, the Kobalt build, every timing, and every check with its result and error. It has no book titles, account data or serial numbers.
+
+   ```sh
+   cmake -DACTION=collect -DDEVICE=/Volumes/KOBOeReader -P tools/eval/device.cmake
+   ```
+
+6. Read the `Result` line first. `PASSED` means that every scenario that ran succeeded. Read the skipped list too: a skipped check tested nothing. The timing table compares each median with the newest archived run of the same model. Pass `-DREFERENCE=<scenarios.jsonl>` to compare with another run. A higher time is a reason to look, not a failure.
+7. Install the normal package again before you read. On a Kobo, also remove `.adds/kobalt/scenarios/`, `.adds/kobalt/diagnostics-enabled` and `kobalt-eval/`.
+
+To run it again, you do not need to install the package again. Restart a Kobo and open the benchmark book, or start Kobalt on a Kindle or PocketBook. Collect the results first, because a new run replaces them.
+
+`STOPPED during <scenario>` means that Kobalt or the reader stopped in that scenario, for example after a crash or a USB connection. The player writes each result to `scenarios-running.jsonl` when it has it, and removes that file when it saves the final results. When the file is still there at the next start, the reader shows "Validation run failed" with the name of the scenario. It never starts a new run by itself then, because the run could stop there every time. Collect the results, or tap Start again to replace them with a new run.
+
+To archive the timings, see [Device benchmarks](device-benchmarks.md#check-reference-devices). Android has no evaluation package. The [manual checks](#what-the-checks-cannot-cover) remain for each reader.
+
 ## Device scenarios
 
 A Kobo runs the same scenario file through the same built-in player. `bash cmake/kobo/build.sh qt5-eval` (or `qt6-eval`) builds an evaluation package, `build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip`. It is the normal package plus:
@@ -299,7 +335,7 @@ When the scenario file exists, the player starts two seconds after the first boo
 
 On a Kobo, books open from the library. The player can close the first book and open it again from a copy of its opening request, but it cannot open another book. The large-book timings, large-book memory readings and footnote scenario are skipped with that reason. Dictionary scenarios are skipped when no dictionary is installed. The player sends its presses directly to the widget under the point: Kobalt's touch filter on Qt 5 stops translating touch after it sees a synthesized mouse press in its windows.
 
-To measure a Kobo connected over USB:
+[Validate a release on devices](#validate-a-release-on-devices) has the usual steps. The Kobo scripts below take the paths themselves:
 
 ```sh
 bash cmake/kobo/build.sh qt5-eval
@@ -330,10 +366,10 @@ Use the [Kindle](building.md#kindle) or [PocketBook](building.md#pocketbook) SDK
 
 Each ZIP includes both firmware ABIs. The reader embeds the same player and scenario catalog as the Kobo evaluation package, the benchmark EPUB and the small book with notes for `panel.footnote` and `check.footnote`. It checks the book digests before the run. The player skips scenarios that need another book or an unavailable dictionary.
 
-1. Close Kobalt. Save any previous results and move the device's `eval` folder to your computer for a fresh profile. Keep the normal ZIP available. Installing the evaluation ZIP replaces the normal reader.
-2. Follow [Kindle installation](kindle-install.md) or extract the PocketBook ZIP at the root of USB storage. Eject the device. Start Kobalt from the Kindle launcher or PocketBook Applications. Do not open a personal book.
-3. Leave the device awake and untouched. Kobalt uses `eval/profile`, runs the default scenarios and exits after it writes the report. Check the report for failed scenarios and confirm the commit. The diagnostic log is in `eval/profile/diagnostics`.
-4. Copy the report to the [device archive](device-benchmarks.md#check-reference-devices) and reinstall the normal package before reading. Keep the same device, firmware, profile conditions and dictionary setup for comparisons.
+1. Close Kobalt. Keep the normal ZIP available. Installing the evaluation ZIP replaces the normal reader.
+2. Install with `tools/eval/device.cmake`, as in [Validate a release on devices](#validate-a-release-on-devices). A Kindle needs its launcher first; see [Kindle installation](kindle-install.md). Eject the device. Start Kobalt from the Kindle launcher or PocketBook Applications.
+3. Leave the device awake and untouched. Kobalt uses `eval/profile`, runs the scenarios and shows the notice. It exits after you tap OK. The diagnostic log is in `eval/profile/diagnostics`.
+4. Collect the results. Copy the report to the [device archive](device-benchmarks.md#check-reference-devices) and reinstall the normal package before reading. Keep the same device, firmware, profile conditions and dictionary setup for comparisons.
 
 For a headless check of the shared player adapter, add `-DKOBALT_DEVICE_EVAL=ON` to the [Kindle native configuration](building.md#kindle), build the reader and run `ctest --preset kindle-native -R '^kindle\.benchmark$'`. Configure with `-DKOBALT_DEVICE_EVAL=OFF` to return to the normal native reader.
 

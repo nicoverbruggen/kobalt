@@ -35,6 +35,9 @@ add_test(NAME build.loadLock COMMAND "${CMAKE_COMMAND}"
     "-DLOAD_LOCK=${KOBALT_ROOT}/cmake/load-lock.cmake"
     -P "${KOBALT_ROOT}/tests/build/test-load-lock.cmake")
 set_tests_properties(build.loadLock PROPERTIES LABELS "fast;build" TIMEOUT 30)
+add_test(NAME build.deviceValidation COMMAND "${CMAKE_COMMAND}"
+    -P "${KOBALT_ROOT}/tests/build/device_validation.cmake")
+set_tests_properties(build.deviceValidation PROPERTIES LABELS "fast;build" TIMEOUT 30)
 add_test(NAME build.cleanup COMMAND "${CMAKE_COMMAND}"
     "-DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cleanup-test"
     "-DCLEANUP=${KOBALT_ROOT}/cmake/cleanup.cmake"

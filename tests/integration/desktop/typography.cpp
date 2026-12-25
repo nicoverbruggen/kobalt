@@ -457,6 +457,16 @@ void DesktopTests::ruledLines()
         QVERIFY2(!image.isNull() && !previews.contains(image), qPrintable(QString::number(points)));
         previews.append(image);
     }
+    // A quick second choice must not lose the picture still being drawn.
+    const auto button = [&fixture](const char *name) {
+        return qobject_cast<QAbstractButton *>(fixture.widget(name));
+    };
+    button("settingsRuledLinesShade_light")->click();
+    button("settingsRuledLines_solid")->click();
+    QVERIFY(!preview().isNull());
+    button("settingsRuledLinesShade_dark")->click();
+    button("settingsRuledLines_dotted")->click();
+    QCOMPARE(preview(), previews.last());
     QVERIFY(fixture.press("settingsRuledLinesClose"));
     QTRY_VERIFY(!fixture.visible("settingsRuledLinesPopup"));
     QCOMPARE(caption("settingsDisplayRuledLines"), label("settings.ruled_lines_dotted"));

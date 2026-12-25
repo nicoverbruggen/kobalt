@@ -1835,7 +1835,8 @@ void SettingsPanel::invalidateStylingSamples(int unchanged)
     stylingSamples.clear();
     if (kept.valid())
         stylingSamples.insert(unchanged, kept);
-    if (stylingSheet && int(stylingSheet->feature()) != unchanged) {
+    // The caller cancelled every sample, so one still being drawn must be asked for again.
+    if (stylingSheet && (int(stylingSheet->feature()) != unchanged || !kept.valid())) {
         const auto feature = stylingSheet->feature();
         stylingSheet->setSample({});
         if (stylingRequested)

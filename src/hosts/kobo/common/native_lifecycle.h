@@ -1,7 +1,6 @@
 #pragma once
 #include "usb_removal.h"
 #include "standby_diagnostics.h"
-#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
@@ -99,9 +98,8 @@ public:
     // The completion is consumed once, when doneProcessing is emitted.
     bool scanLibrary(std::function<void()> done);
 
-    // True while Nickel scans for new books and imports them, as after an unplug.
-    // False once Kobalt has run for five minutes.
-    bool importing() const;
+    // Defer installation validation during an import for up to five minutes from startup.
+    static bool shouldWaitForImport(qint64 elapsedSinceStartupMs);
 
     bool blocked() const { return asleep || storageBlocked() || poweringOff || removalPending; }
 
@@ -173,7 +171,6 @@ private:
     SleepEvidence sleepStart;
     bool measuringSleep = false;
     std::function<void()> scanDone;
-    QElapsedTimer sinceStart;
     bool eventFilter(QObject *object, QEvent *event) override;
     void beginSleep(const char *source);
     void checkSleepView(const char *source);

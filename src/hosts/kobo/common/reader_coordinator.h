@@ -59,6 +59,8 @@ void forgetHomeSleepScreen();
 struct CoordinatorBindings
 {
     bool (*enabled)();
+    // Includes time spent waiting for Nickel before the coordinator existed.
+    QElapsedTimer sinceStartup;
     void (*installInput)(QObject *) = nullptr;
     void (*goHome)() = nullptr;
     const void *(*publicationKeys)(const NativeOpening &) = nullptr;

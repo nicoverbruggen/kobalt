@@ -372,7 +372,6 @@ extern "C" __attribute__((visibility("default"))) void kobalt_usb_connect(void *
 
 NativeLifecycle::NativeLifecycle(QObject *parent) : QObject(parent)
 {
-    sinceStart.start();
     sleepViewCheck.setSingleShot(true);
     connect(&sleepViewCheck, &QTimer::timeout, this, [this] { checkSleepView("fallback"); });
     wakeRetry.setSingleShot(true);
@@ -949,14 +948,15 @@ bool NativeLifecycle::scanLibrary(std::function<void()> done)
     return true;
 }
 
-bool NativeLifecycle::importing() const
+bool NativeLifecycle::shouldWaitForImport(qint64 elapsedSinceStartupMs)
 {
     // Nickel may never end an import.
-    constexpr int longestImportMs = 5 * 60 * 1000;
+    if (elapsedSinceStartupMs >= 5 * 60 * 1000)
+        return false;
     static const auto instance =
             symbol<const void *(*)()>("_ZN15N3FSSyncManager14sharedInstanceEv");
     static const auto syncing = symbol<bool (*)(const void *)>("_ZNK13FSSyncManager9isSyncingEv");
-    if (!instance || !syncing || sinceStart.hasExpired(longestImportMs))
+    if (!instance || !syncing)
         return false;
     const auto *manager = instance();
     return manager && syncing(manager);

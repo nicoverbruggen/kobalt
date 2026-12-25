@@ -149,7 +149,8 @@ void ReaderCoordinator::validateInstallation()
     if (environment_.validation != Validation::Pending)
         return;
     // The window would hide Nickel's import, and the import slows the sample down.
-    const bool importing = !validationWindow && lifecycle->importing();
+    const bool importing = !validationWindow
+            && NativeLifecycle::shouldWaitForImport(bindings_.sinceStartup.elapsed());
     if (importing || !canPreload() || !environment_.canValidateInstallation()) {
         // The asset check or the font read can still be running. Show the window meanwhile.
         if (!validationWindow && !importing && canShowValidation()

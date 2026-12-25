@@ -1,4 +1,5 @@
-// Checks that validation of a new installation waits for the interface fonts, also when USB interrupts them.
+// Validation waits for a running import and for interface fonts, even after USB interrupts them.
+#include "hosts/kobo/common/native_lifecycle.h"
 #include "hosts/kobo/common/reader_environment.h"
 #include "engine/engine_worker.h"
 #include "tests/support/check.h"
@@ -20,7 +21,42 @@ extern "C" void *nh_dlhook(void *, const char *, void *)
 using namespace kobalt;
 using kobalt::nickel::Validation;
 
+class FSSyncManager
+{
+public:
+    bool syncing = false;
+    bool isSyncing() const;
+};
+
+bool FSSyncManager::isSyncing() const
+{
+    return syncing;
+}
+
+class N3FSSyncManager : public FSSyncManager
+{
+public:
+    static N3FSSyncManager *sharedInstance();
+};
+
+N3FSSyncManager *N3FSSyncManager::sharedInstance()
+{
+    static N3FSSyncManager manager;
+    return &manager;
+}
+
 namespace {
+// A late coordinator gets only the time left since startup.
+void checkImportWait()
+{
+    auto *manager = N3FSSyncManager::sharedInstance();
+    require(!NativeLifecycle::shouldWaitForImport(0), "Kobalt waits without an import");
+    manager->syncing = true;
+    require(NativeLifecycle::shouldWaitForImport(299999), "A running import was missed");
+    require(!NativeLifecycle::shouldWaitForImport(300000), "Import wait exceeded five minutes");
+    manager->syncing = false;
+}
+
 // Lets the worker finish without delivering its results to this thread.
 void finishWorker()
 {
@@ -43,6 +79,7 @@ bool waitFor(Condition condition)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    checkImportWait();
     require(argc == 2, "Pass the prepared assets");
     QTemporaryDir root;
     require(root.isValid()

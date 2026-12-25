@@ -22,7 +22,7 @@ These checks cover the profile database, record writers, saves at close and slee
 
 `session.reading-book` holds the profile writer while an enlarged image returns to Fit. It reads the stored book record after the writer drains. It also delays acknowledgements across repeated choices, forces the newest write to fail, and checks that an unchanged retry reaches storage. A close that is still saving accepts a newer explicit choice. A synchronous checkpoint waits for the close write, preserves its callback and confirms the newer state.
 
-`platform.native-lifecycle` checks native scan dispatch, rejection of a second pending request and one-shot completion through Nickel’s `doneProcessing` signal. It also checks that Kobalt detects a running import.
+`platform.native-lifecycle` checks native scan dispatch, rejection of a second pending request and one-shot completion through Nickel’s `doneProcessing` signal. It runs without Nickel’s import manager. `pewter.installation-validation` supplies the manager on both Kobo SDKs and checks the five-minute limit from startup.
 
 `model.preview-store` belongs to the `settings` label. Run it separately with `ctest --preset mac -R '^model.preview-store$'`.
 

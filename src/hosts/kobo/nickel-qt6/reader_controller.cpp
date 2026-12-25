@@ -524,7 +524,7 @@ public:
             finish();
             return;
         }
-        CoordinatorBindings bindings{ readerAvailable };
+        CoordinatorBindings bindings{ readerAvailable, elapsed };
         bindings.holdLibraryWifi = holdLibraryWifi;
         bindings.automaticBookOpening = alternativeEnabled;
         // Show the switch only on firmware that supports the tab.

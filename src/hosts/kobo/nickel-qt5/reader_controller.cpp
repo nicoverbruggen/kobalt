@@ -447,7 +447,7 @@ public:
             finish();
             return;
         }
-        CoordinatorBindings bindings{ readerAvailable };
+        CoordinatorBindings bindings{ readerAvailable, elapsed };
         bindings.holdLibraryWifi = holdLibraryWifi;
         bindings.keepReaderPage = true;
         bindings.automaticBookOpening = alternativeEnabled;

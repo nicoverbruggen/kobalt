@@ -146,7 +146,7 @@ private:
     void captureSearchOrigin();
     void invalidateSearch();
     bool returnToSearchResults = false;
-    bool returningFromLink = false;
+    int returningTo = -1;
 
     struct LinkVisit
     {
@@ -164,9 +164,9 @@ private:
 
     // The page on screen, as a place to return to after a jump.
     LinkVisit currentVisit(bool pinnedShortcut = false) const;
-    void refreshReturnPage();
-    // The reader shows the page that the newest visit leads to.
-    bool onReturnPage() const;
+    void refreshReturnPage(int index);
+    // The newest visit on another page, or -1 if they are all on this page.
+    int returnIndex() const;
     QVector<LinkVisit> linkHistory;
     LinkVisit pendingPassage{};
 };

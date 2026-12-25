@@ -236,7 +236,24 @@ void DesktopTests::navigationPageLabels()
     QTRY_VERIFY(fixture.visible("scrubberReturn"));
     QCOMPARE(fixture.widget("scrubberReturn")->property("text").toString(),
              strings::get("reader.return_page").arg(1));
+    // Turn back to the second jump's origin. The first jump still leads
+    // somewhere else, and its label and action must agree.
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.turnPage(-1));
+    QTRY_COMPARE(fixture.state().value("chapter_title").toString(), QString("Chapter 4"));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("scrubberReturn"));
+    QCOMPARE(fixture.widget("scrubberReturn")->property("text").toString(),
+             strings::get("reader.return_page").arg("I"));
     QVERIFY(fixture.press("scrubberReturn"));
+    QTRY_COMPARE(fixture.state().value("chapter_title").toString(), QString("Chapter 1"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationChapters"));
+    QVERIFY(!fixture.visible("scrubberReturn"));
+    QVERIFY(fixture.press("navigationChapters"));
+    QTRY_VERIFY(fixture.visible("chapter3"));
+    QVERIFY(fixture.press("chapter3"));
     QTRY_COMPARE(fixture.state().value("position"), origin);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
 

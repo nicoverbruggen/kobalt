@@ -261,7 +261,7 @@ bool NavigationController::goToContents(const QString &value, bool auxiliary)
 
 bool NavigationController::passageFrame() const
 {
-    return !session.busy() && (!pendingPassage.position.isEmpty() || returningFromLink);
+    return !session.busy() && (!pendingPassage.position.isEmpty() || returningTo >= 0);
 }
 
 void NavigationController::finishPassage()
@@ -279,11 +279,11 @@ void NavigationController::finishPassage()
                 linkHistory.append(origin);
         }
     }
-    if (returningFromLink && !session.busy()) {
-        returningFromLink = false;
-        if (!linkHistory.isEmpty()
-            && session.state().value("position").toString() == linkHistory.last().position)
-            linkHistory.removeLast();
+    if (returningTo >= 0 && !session.busy()) {
+        const int index = std::exchange(returningTo, -1);
+        if (index < linkHistory.size()
+            && session.state().value("position").toString() == linkHistory[index].position)
+            linkHistory.resize(index);
     }
 }
 
@@ -428,9 +428,9 @@ void NavigationController::stay()
         linkHistory.clear();
 }
 
-void NavigationController::refreshReturnPage()
+void NavigationController::refreshReturnPage(int index)
 {
-    auto &visit = linkHistory.last();
+    auto &visit = linkHistory[index];
     const auto layout = session.layoutRevision();
     const bool counting = session.paginationPending();
     const auto shown = session.pageStart();
@@ -447,7 +447,6 @@ void NavigationController::refreshReturnPage()
     visit.counting = counting;
     visit.asked = shown;
     const auto position = visit.position;
-    const auto index = linkHistory.size() - 1;
     QPointer<NavigationController> guard(this);
     session.returnPage(position,
                        [guard, position, index, layout, counting](const PassagePage &found) {
@@ -462,19 +461,25 @@ void NavigationController::refreshReturnPage()
                                target.page = found.bookPage;
                            if (!found.start.isEmpty())
                                target.pageStart = found.start;
-                           if (index == guard->linkHistory.size() - 1 && !guard->inactive())
+                           if (!guard->inactive())
                                guard->links.updateReturn();
                        });
 }
 
-bool NavigationController::onReturnPage() const
+int NavigationController::returnIndex() const
 {
-    const auto &visit = linkHistory.last();
+    const auto position = session.state().value("position").toString();
+    const auto start = session.pageStart();
     // A new layout can move the passage to another page, so a page start
     // counts only in the layout it was read from.
-    return session.state().value("position").toString() == visit.position
-            || (visit.layout == session.layoutRevision() && !visit.pageStart.isEmpty()
-                && visit.pageStart == session.pageStart());
+    for (int i = int(linkHistory.size()) - 1; i >= 0; --i) {
+        const auto &visit = linkHistory[i];
+        if (position != visit.position
+            && (visit.layout != session.layoutRevision() || start.isEmpty()
+                || visit.pageStart != start))
+            return i;
+    }
+    return -1;
 }
 
 NavigationController::ReturnAction NavigationController::returnAction(bool publisherPages,
@@ -487,10 +492,11 @@ NavigationController::ReturnAction NavigationController::returnAction(bool publi
         if (compactLabel)
             result.compact = strings::get("search_panel.search");
     } else if (!linkHistory.isEmpty()) {
-        const auto &visit = linkHistory.last();
-        refreshReturnPage();
-        if (onReturnPage())
+        const auto index = returnIndex();
+        if (index < 0)
             return result;
+        refreshReturnPage(index);
+        const auto &visit = linkHistory[index];
         const auto printed = publisherPages ? visit.printedPage : QString();
         const auto number =
                 printed.isEmpty() ? session.displayPageLabel(visit.page, secondaryStyle) : printed;
@@ -541,11 +547,12 @@ void NavigationController::returnToOrigin(const std::function<void()> &openSearc
         openSearch();
         return;
     }
-    if (linkHistory.isEmpty())
+    const auto index = returnIndex();
+    if (index < 0)
         return;
     dismiss();
-    returningFromLink = true;
-    session.goTo(linkHistory.last().position);
+    if (session.goTo(linkHistory[index].position))
+        returningTo = index;
     refresh();
 }
 

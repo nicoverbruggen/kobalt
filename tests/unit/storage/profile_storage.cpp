@@ -487,8 +487,9 @@ void damagedDatabase()
                         && !storage::writeBookState(paths, "early", { { "book", "early" } }),
                 "A disabled profile reopened after USB");
     }
-    for (bool moved : { false, true }) {
-        // Power failed before or after the database itself moved.
+    enum class Interrupted { BeforeMove, DatabaseMoved, HiddenWal, LinkedSource };
+    for (const auto state : { Interrupted::BeforeMove, Interrupted::DatabaseMoved,
+                              Interrupted::HiddenWal, Interrupted::LinkedSource }) {
         QTemporaryDir root;
         const storage::Paths paths{ root.path() };
         const QByteArray damaged(4096, 'x');
@@ -500,19 +501,39 @@ void damagedDatabase()
         require(QDir(root.path()).mkpath("backups")
                         && storage::writeJson(marker, { { "file", file }, { "backup", name } }),
                 "Write the marker of an interrupted backup");
-        if (moved)
+        const auto folder = root.filePath("backups");
+        const auto permissions = QFile::permissions(folder);
+        if (state == Interrupted::DatabaseMoved)
             require(QFile::rename(paths.database(), backup(paths)), "Move only the database");
+        if (state == Interrupted::HiddenWal) {
+            // Rollback restored the database, but the log is still in backups.
+            require(QFile::rename(paths.database() + "-wal", backup(paths) + "-wal")
+                            && QFile::setPermissions(folder, QFileDevice::ReadOwner),
+                    "Prevent lookups in the backup directory");
+        }
+        if (state == Interrupted::LinkedSource) {
+            const auto target = root.filePath("other.sqlite");
+            require(QFile::rename(paths.database(), target)
+                            && QFile::link(target, paths.database()),
+                    "Replace the original database with a link");
+        }
         storage::ProfileRecovery result;
         const bool prepared = storage::prepareProfile(paths, &result);
-        if (moved)
-            require(!prepared && result.problem == Problem::Backup && QFileInfo::exists(marker)
-                            && bytes(backup(paths)) == damaged
-                            && bytes(paths.database() + "-wal") == "log",
-                    "A backup that moved in part was accepted");
-        else
+        if (state == Interrupted::HiddenWal)
+            require(QFile::setPermissions(folder, permissions), "Restore backup directory access");
+        if (state == Interrupted::BeforeMove) {
             require(prepared && result.database && !QFileInfo::exists(marker)
                             && bytes(backup(paths)) == damaged,
                     "A backup that moved nothing kept the profile disabled");
+        } else {
+            const auto database =
+                    state == Interrupted::DatabaseMoved ? backup(paths) : paths.database();
+            const auto wal = state == Interrupted::HiddenWal ? backup(paths) : paths.database();
+            require(!prepared && result.problem == Problem::Backup && QFileInfo::exists(marker)
+                            && storage::profileDisabled(paths.directory)
+                            && bytes(database) == damaged && bytes(wal + "-wal") == "log",
+                    "Recovery cleared an interrupted backup without verifying the files");
+        }
         storage::closeProfile();
     }
     {

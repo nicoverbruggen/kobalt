@@ -892,14 +892,25 @@ bool clearUnusedBackupMarker(const QString &directory, const QStringList &compan
 {
     const QDir profile(directory);
     const auto marker = profile::backupMarker(directory);
+    struct stat info{};
+    const auto markerPath = QFile::encodeName(marker);
+    if (::lstat(markerPath.constData(), &info) != 0)
+        return errno == ENOENT;
+    if (!S_ISREG(info.st_mode))
+        return false;
     const auto record = readJson(marker);
     const auto file = record.value("file").toString();
     const auto backup = record.value("backup").toString();
-    if (file.isEmpty() || backup.isEmpty() || !present(profile.filePath(file)))
+    if (file.isEmpty() || backup.isEmpty()
+        || ::lstat(QFile::encodeName(profile.filePath(file)).constData(), &info) != 0
+        || !S_ISREG(info.st_mode))
         return false;
-    for (const auto &suffix : QStringList{ QString() } + companions)
-        if (present(profile.filePath(backup + suffix)))
+    // A failed lookup can hide a companion left behind by a partial rollback.
+    for (const auto &suffix : QStringList{ QString() } + companions) {
+        const auto destination = QFile::encodeName(profile.filePath(backup + suffix));
+        if (::lstat(destination.constData(), &info) == 0 || errno != ENOENT)
             return false;
+    }
     return QFile::remove(marker) && syncDirectory(directory);
 }
 
@@ -934,9 +945,7 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
         return failed(database, Problem::Backup);
     };
     const QStringList logs{ "-wal", "-journal", "-shm" };
-    if (profileDisabled(paths.directory)
-        || (present(profile::backupMarker(paths.directory))
-            && !clearUnusedBackupMarker(paths.directory, logs)))
+    if (profileDisabled(paths.directory) || !clearUnusedBackupMarker(paths.directory, logs))
         return disable();
     const auto settings = QFileInfo(paths.preferences()).fileName();
     switch (const auto damage = jsonDamage(paths.preferences(), maxSettingsBytes, false)) {

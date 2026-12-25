@@ -133,6 +133,9 @@ struct ReaderSource
         // last character of its slice, its page in that part and the pages
         // of the part.
         int lastItem = -1, lastFirst = -1, lastLast = -1, lastPage = -1, lastPages = 0;
+        // The document that placed it. A preview or a search shares the
+        // estimate and must not move the page on the screen.
+        const void *lastDocument = nullptr;
         // True when the last placed page came from a layout of the whole
         // book. Its page then counts from the start of the spine item.
         bool lastWhole = false;

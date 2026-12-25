@@ -286,15 +286,7 @@ void EngineDocument::observeLayout()
     auto &map = pageMap();
     source_->pageEstimate.key = estimateKey(settingsState());
     if (slices()) {
-        // The slice ends where cutSlice() ended it, which can be far after
-        // its nominal size. The extra pages after the end belong to the
-        // next slice. A spine item without text, such as a cover image, is
-        // one slice that holds the whole item.
-        const int text = spineItemText();
-        if (sliceEnd_ <= sliceFirst_ && text > 0)
-            return;
-        map.observe(windowFirst_, sliceFirst_, sliceEnd_, text,
-                    visiblePages_ > 0 ? visiblePages_ : pages());
+        observeSlice();
         return;
     }
     // Each spine item of the window as a whole.
@@ -304,6 +296,89 @@ void EngineDocument::observeLayout()
         if (first[i] >= 0 && end >= first[i])
             map.observe(windowFirst_ + i, 0, 1, 1, end - first[i]);
     }
+}
+
+int EngineDocument::pageAtText(int before) const
+{
+    const int count = visiblePages_ > 0 ? visiblePages_ : pages();
+    int low = 0, high = count;
+    // The first page that starts at or after `before`.
+    while (low < high) {
+        const int middle = low + (high - low) / 2;
+        if (textBefore(pageStart(middle)) >= before)
+            high = middle;
+        else
+            low = middle + 1;
+    }
+    int found = -1;
+    for (int page = low; page < count; ++page) {
+        // A slice starts at a block. The first character that shows on its
+        // page can come later, after white space that does not show.
+        int start = 0;
+        if (pageStartsBlock(page, &start) && start == before)
+            return page;
+        if (textBefore(pageStart(page)) > before)
+            break;
+        found = page;
+    }
+    return found;
+}
+
+void EngineDocument::observeSlice()
+{
+    // Work ahead can take several layouts and stop between them. It counts
+    // the slice that it ends with.
+    if (replacingSlice_)
+        return;
+    auto &map = source_->pageEstimate.map;
+    const int item = windowFirst_, text = spineItemText();
+    // The page numbers count the pages before each slice, so a part of the
+    // page map has to start where a slice starts.
+    QVector<PageMap::PartStart> places;
+    for (const auto &place : std::exchange(slicePlaces_, {}))
+        places.append({ place.first, place.page });
+    map.splitParts(item, slicePlacesFrom_, places);
+    // The slice ends where cutSlice() ended it, which can be far after its
+    // nominal size. The extra pages after the end belong to the next slice.
+    // A spine item without text, such as a cover image, is one slice that
+    // holds the whole item.
+    const int shown = visiblePages_ > 0 ? visiblePages_ : pages();
+    if (sliceEnd_ <= sliceFirst_) {
+        if (text <= 0)
+            map.observe(item, sliceFirst_, sliceEnd_, text, shown);
+        return;
+    }
+    // A slice can start before the end of the one that was read before it,
+    // or go on into one that was read earlier. Count only the pages between
+    // them: a part that overlaps another one replaces it, and its pages
+    // would be lost.
+    int first = map.observedTo(item, sliceFirst_, text), page = 0;
+    if (first >= sliceEnd_)
+        return;
+    if (first > sliceFirst_) {
+        page = pageAtText(first);
+        if (page < 0)
+            first = sliceFirst_, page = 0;
+    }
+    int last = sliceEnd_, end = shown;
+    if (const int other = map.partAcross(item, first, last); other > first) {
+        if (const int at = pageAtText(other); at > page)
+            last = other, end = at;
+    }
+    map.observe(item, first, last, text, end - page);
+    // A long slice counts as several, so that a place in it that is off the
+    // screen later still has nearly its real page. A page without text shares
+    // its start with the page after it, so no part starts there.
+    QVector<PageMap::PartStart> starts;
+    for (int at = page + slicePages_; at < end - slicePages_ / 2; at += slicePages_) {
+        const int before = textBefore(pageStart(at));
+        int next = textBefore(pageStart(at + 1));
+        pageStartsBlock(at + 1, &next);
+        if (before > first && before < last && next > before)
+            starts.append({ before, at - page });
+    }
+    if (!starts.isEmpty())
+        map.splitParts(item, first, starts);
 }
 
 QVector<int> EngineDocument::spineItemStarts(int first, int last,
@@ -605,6 +680,7 @@ void EngineDocument::restorePageEstimate(const QJsonValue &saved)
         estimate.book.restore(record.shown);
     if (!wholeSpread)
         estimate.item.restore(record.itemShown);
+    estimate.lastDocument = this;
     estimate.lastItem = record.item;
     estimate.lastFirst = record.first;
     // The record does not hold the end of the slice. A turn from the saved
@@ -689,9 +765,14 @@ bool EngineDocument::measureChapterPlaces(const std::function<bool()> &current) 
 
 EngineDocument::RoughPlace EngineDocument::roughPlace() const
 {
+    return roughPlace(page());
+}
+
+EngineDocument::RoughPlace EngineDocument::roughPlace(int page) const
+{
     RoughPlace place;
     place.item = windowFirst_;
-    place.page = page();
+    place.page = page;
     place.pages = pages();
     if (slices()) {
         const int text = spineItemText();
@@ -731,6 +812,37 @@ EngineDocument::RoughPlace EngineDocument::roughPlace() const
     place.page -= start;
     place.pages = end - start;
     return place;
+}
+
+void EngineDocument::movePlace(const RoughPlace &from, int page)
+{
+    // Another slice can hold the page that was placed last. The next page
+    // number still follows from that page, so give it its place in this slice.
+    auto &estimate = source_->pageEstimate;
+    if (estimate.lastDocument != this || estimate.lastWhole || estimate.lastItem != from.item
+        || estimate.lastFirst != from.first || estimate.lastPage != from.page)
+        return;
+    const auto place = roughPlace(page);
+    estimate.lastFirst = place.first;
+    estimate.lastLast = place.last;
+    estimate.lastPage = place.page;
+    estimate.lastPages = place.pages;
+}
+
+void EngineDocument::movePlaceToSlice()
+{
+    auto &estimate = source_->pageEstimate;
+    if (!slices() || estimate.lastDocument != this || estimate.lastWhole
+        || estimate.lastItem != windowFirst_ || estimate.lastFirst <= sliceFirst_)
+        return;
+    const int start = pageAtText(estimate.lastFirst);
+    if (start < 0)
+        return;
+    RoughPlace from;
+    from.item = estimate.lastItem;
+    from.first = estimate.lastFirst;
+    from.page = estimate.lastPage;
+    movePlace(from, start + from.page);
 }
 
 Engine::RoughPages EngineDocument::roughPages() const
@@ -846,6 +958,7 @@ Engine::RoughPages EngineDocument::roughPages() const
             rough.page = qMin(rough.page, rough.pages);
         }
     }
+    estimate.lastDocument = this;
     estimate.lastWhole = false;
     estimate.lastItem = place.item;
     estimate.lastFirst = place.first;
@@ -1009,7 +1122,14 @@ int EngineDocument::sliceReach() const
     // A third more than the slice, to find a page that starts a block, and
     // twice as much more for each search that found none.
     const int size = sliceSize();
-    return size + (size / 3) * (1 << qMin(sliceExtra_, 12));
+    const qint64 wanted = qMax(size, sliceTarget_ - sliceFirst_);
+    const int doubled = qMin(sliceExtra_, 12);
+    qint64 ahead = qint64(size / 3) << doubled;
+    // The text after a far place grows with the slice, so that a few
+    // searches reach the end of the spine item.
+    if (doubled > 0)
+        ahead = qMax(ahead, (wanted / 4) << (doubled - 1));
+    return int(qMin<qint64>(wanted + ahead, INT_MAX / 2));
 }
 
 int EngineDocument::pageTextTop(int page) const
@@ -1183,7 +1303,7 @@ bool EngineDocument::earlierContentOnPage(ldomNode *block, int page) const
     return false;
 }
 
-void EngineDocument::cutSlice()
+void EngineDocument::cutSlice(bool searched)
 {
     visiblePages_ = 0;
     sliceEnd_ = 0;
@@ -1198,40 +1318,140 @@ void EngineDocument::cutSlice()
     if (sliceForcedEnd_ > 0 || text <= laidOutEnd)
         return;
     const int laidOut = engine_->getPageCount();
-    // The last page that starts a block, in the later half of the pages.
-    // Without one the slice ends where the layout ends, on a short page.
-    for (int page = laidOut - 1; page >= qMax(1, laidOut / 2); --page) {
-        int before = 0;
-        if (pageStartsBlock(page, &before) && before > sliceFirst_) {
-            // Before the look-ahead pages are hidden: pages() then ends here.
-            sliceEndTop_ = pageTextTop(page);
+    // The last page that starts a block, in the later half of the pages. The
+    // slice ends there when that is past the place that it must show.
+    const int half = qMax(1, laidOut / 2);
+    // The layout stops on its last page, so what comes after that page cannot
+    // move a heading from the page before it. Keep a full page between them.
+    int page = laidOut > 3 ? laidOut - 2 : laidOut - 1;
+    const auto cutAbove = [&](int target) {
+        for (; page >= half; --page) {
+            int before = 0;
+            if (pageStartsBlock(page, &before) && before > sliceFirst_) {
+                if (before <= target)
+                    return false;
+                // Before the look-ahead pages are hidden: pages() then ends here.
+                sliceEndTop_ = pageTextTop(page);
 #ifdef KOBLAZE_TEXT_LENGTHS
-            // Text beyond the cut can change the height of the page beside a
-            // tall float. Show that page after the next slice has laid it out.
-            sliceLookAheadHidden_ = engine_->getDocument()->koblazeSliceHasFloats();
+                // Text beyond the cut can change the height of the page beside a
+                // tall float. Show that page after the next slice has laid it out.
+                sliceLookAheadHidden_ = engine_->getDocument()->koblazeSliceHasFloats();
 #endif
-            visiblePages_ = page;
+                visiblePages_ = page;
+                sliceEnd_ = before;
+                return true;
+            }
+            if (target >= 0 && textBefore(pageStart(page)) <= target)
+                return false;
+        }
+        return false;
+    };
+    if (!searched && cutAbove(sliceTarget_))
+        return;
+#ifdef KOBLAZE_TEXT_LENGTHS
+    // A regular rhythm of paragraphs can put every page break inside a
+    // paragraph. Show the pages well before the short last page of the
+    // layout. This is a limit on visible pages, never a new slice start.
+    if (columns_ == 1 && laidOut >= 8 && sliceExtra_ < 12
+        && !engine_->getDocument()->koblazeSliceHasFloats()
+        && !engine_->getPageList()->hasNonLinearFlows()) {
+        // In vertical text the length of a box comes from everything in it.
+        // Stay further away from a box that has only a part of its content.
+        const bool vertical =
+                engine_->isVerticalText() || engine_->getPageList()->hasMixedWritingModes();
+        int last = vertical ? laidOut / 2 : laidOut - 4;
+        int before = textBefore(pageStart(last));
+        // A page without text shares its count with the page after it.
+        // The slice then ends one page earlier, where the count is its own.
+        // The page counts of the slices are lost otherwise.
+        while (last > 1 && textBefore(pageStart(last + 1)) == before)
+            before = textBefore(pageStart(--last));
+        if (before > qMax(sliceFirst_, sliceTarget_) && before < laidOutEnd
+            && textBefore(pageStart(last + 1)) > before) {
+            sliceCut_ = false;
+            visiblePages_ = last;
             sliceEnd_ = before;
+            sliceLookAheadHidden_ = true;
             return;
         }
     }
-    sliceCut_ = false;
-#ifdef KOBLAZE_TEXT_LENGTHS
-    // A regular rhythm of paragraphs can put every page break inside a
-    // paragraph. Keep the first half of the layout, well before its short
-    // last page. This is a limit on visible pages, never a new slice start.
-    if (sliceFirst_ == 0 && columns_ == 1 && laidOut >= 8 && sliceExtra_ < 12
-        && !engine_->getDocument()->koblazeSliceHasFloats()
-        && !engine_->getPageList()->hasNonLinearFlows()) {
-        const int page = laidOut / 2;
-        const int before = textBefore(pageStart(page));
-        if (before > 0 && before < laidOutEnd) {
-            visiblePages_ = page;
-            sliceEnd_ = before;
-            sliceLookAheadHidden_ = true;
-        }
-    }
 #endif
+    // Without a page that starts a block the slice ends where the layout
+    // ends, on a short page.
+    sliceCut_ = !searched && cutAbove(-1);
+}
+
+EngineDocument::SliceRestart EngineDocument::sliceRestart(int below, int pages) const
+{
+    for (int page = below; page >= qMax(1, below - pages); --page) {
+        int before = 0;
+        if (pageStartsBlock(page, &before) && before > sliceFirst_)
+            return { page, before, pageTextTop(page) };
+    }
+    return {};
+}
+
+void EngineDocument::leaveSlice(int page, int first)
+{
+    // Going back can lay out the slice before during the turn. Give a long
+    // slice several starts, so that it lays out a part of the pages.
+    QVector<SliceStart> starts;
+    QVector<SliceRestart> places{ { page, first, -1 } };
+    while (page > 2 * slicePages_) {
+        const auto start = sliceRestart(page - slicePages_, slicePages_);
+        if (!start.page)
+            break;
+        starts.prepend({ start.first, start.top });
+        places.prepend(start);
+        page = start.page;
+    }
+    starts.prepend({ sliceFirst_, sliceTop_ });
+    sliceHistory_ += starts;
+    slicePlacesFrom_ = sliceFirst_;
+    slicePlaces_ = places;
+}
+
+bool EngineDocument::layoutSliceBefore(int shown, int *edge)
+{
+    // Lay out from the recorded start past the page `shown` of this slice, as
+    // reading forward does. A layout that ends where this slice starts can
+    // break the pages before it at other places.
+    const auto start = sliceHistory_.takeLast();
+    const auto first = pageStart(0);
+    const int before = sliceFirst_;
+    const int target = textBefore(pageStart(qMin(shown, pages() - 1)));
+    const int reach = qMax(sliceFirst_, target);
+    for (int extra = 0;; extra = sliceExtra_ + 1) {
+        if (!layoutSlice(start.first, 0, extra, start.top, reach))
+            return false;
+        // Find the page by the text before it. The position of a page with
+        // only line breaks can be on the page before in this layout.
+        *edge = visiblePages_ > 0 && sliceEnd_ == before ? visiblePages_ : pageAtText(before);
+        if (*edge < 0) {
+            const ldomXPointerEx pointer(engine_->getDocument()->createXPointer(
+                    Utf8ToUnicode(first.toUtf8().constData())));
+            *edge = pointer.isNull() ? -1 : engine_->placedPage(pointer);
+        }
+        // Without a later page that starts a block, the slice can end before
+        // the page that has to be in it. Look further ahead.
+        const int visible = visiblePages_ > 0 ? visiblePages_ : pages();
+        if (*edge < 0 || *edge + shown <= visible || sliceEnd_ >= spineItemText()
+            || sliceExtra_ >= 12)
+            return true;
+    }
+}
+
+bool EngineDocument::keepsLayoutAtNewEnd()
+{
+    // One block can be longer than the slice, such as a table that holds a
+    // whole chapter. A layout with a later end is then the layout that is
+    // there, and the search for a page to end the slice at fails again.
+    if (sliceForcedEnd_ > 0 || !sliceKeepsMargin_ || layoutInterrupted_ || !engine_
+        || engine_->getDocument()->koblazeSliceEndChangesLayout(sliceFirst_ + sliceReach()))
+        return false;
+    applySlice();
+    cutSlice(true);
+    return true;
 }
 
 bool EngineDocument::extendSlice()
@@ -1239,6 +1459,8 @@ bool EngineDocument::extendSlice()
     // Extend immediately only when there are no safe pages to show.
     while (slices() && !sliceCut_ && !visiblePages_ && sliceExtra_ < 12) {
         ++sliceExtra_;
+        if (keepsLayoutAtNewEnd())
+            continue;
         cache_.clear();
         relayout();
         engine_->requestRender();
@@ -1248,7 +1470,7 @@ bool EngineDocument::extendSlice()
     return true;
 }
 
-bool EngineDocument::layoutSlice(int first, int forcedEnd, int extra, int top)
+bool EngineDocument::layoutSlice(int first, int forcedEnd, int extra, int top, int target)
 {
     EngineSlowdownScope slowdown(true, sliceInterrupt_);
     if (!engine_ || !slices())
@@ -1258,6 +1480,7 @@ bool EngineDocument::layoutSlice(int first, int forcedEnd, int extra, int top)
     sliceFirst_ = qMax(0, first);
     sliceForcedEnd_ = forcedEnd > sliceFirst_ ? forcedEnd : 0;
     sliceTop_ = sliceFirst_ > 0 ? top : -1;
+    sliceTarget_ = target > sliceFirst_ ? target : -1;
     sliceKeepsMargin_ = true;
     OpeningCallback callback(engine_, {}, sliceInterrupt_);
     const auto layout = [&] {
@@ -1297,7 +1520,7 @@ bool EngineDocument::layoutSlice(int first, int forcedEnd, int extra, int top)
     return true;
 }
 
-bool EngineDocument::advanceSlice()
+bool EngineDocument::advanceSlice(int target, int shown)
 {
     // A page inside a paragraph cannot start an independent layout.
     // Grow from the same origin so that line and page breaks stay put.
@@ -1305,14 +1528,34 @@ bool EngineDocument::advanceSlice()
         // Blaze lays out whole paragraphs. Two successive limits can land
         // in the same one, leaving the same pages visible.
         const int previous = visiblePages_;
+        const int end = sliceEnd_;
+        // Start at the last visible page that starts a block, and go on past
+        // the pages that were visible. A page that stays on the screen has to
+        // be in the next slice too.
+        const int below = shown >= 0 ? qMin(shown, visiblePages_ - 1) : visiblePages_ - 1;
+        const auto start = sliceRestart(below, 4 * slicePages_);
+        if (start.page) {
+            sliceMoved_ = start.page;
+            leaveSlice(start.page, start.first);
+            return layoutSlice(start.first, 0, 0, start.top,
+                               qMax(target, end + qMax(0, end - start.first) / 2));
+        }
+        sliceMoved_ = 0;
+        sliceTarget_ = qMax(sliceTarget_, target);
         do {
-            if (!layoutSlice(sliceFirst_, 0, sliceExtra_ + 1, sliceTop_))
+            ++sliceExtra_;
+            if (keepsLayoutAtNewEnd()) {
+                if (!extendSlice())
+                    return false;
+                observeLayout();
+            } else if (!layoutSlice(sliceFirst_, 0, sliceExtra_, sliceTop_, sliceTarget_))
                 return false;
         } while (!sliceCut_ && visiblePages_ > 0 && visiblePages_ <= previous);
         return true;
     }
-    sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
-    return layoutSlice(sliceEnd_, 0, 0, sliceEndTop_);
+    sliceMoved_ = visiblePages_;
+    leaveSlice(visiblePages_, sliceEnd_);
+    return layoutSlice(sliceEnd_, 0, 0, sliceEndTop_, target);
 }
 
 bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
@@ -1320,15 +1563,50 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
     const bool grow = slices() && !sliceCut_ && visiblePages_ > 0;
     if (grow ? page() + 2 < visiblePages_ : !pastSliceEnd())
         return false;
-    // The next slice starts with the page at visiblePages_, so the pages
-    // after it keep their order.
+    // After a turn back, the page before is due and not the one after.
+    if (current && lastTurn_ < 0 && page() < visiblePages_)
+        return false;
+    return replaceSlice(current, [this] { return advanceSlice(-1, page()); });
+}
+
+bool EngineDocument::enterPreviousSlice(const std::function<bool()> &current)
+{
+    // The reader goes back and is at the start of the slice. Lay out the
+    // slice before it now, up to and with the page on screen, so that the
+    // turn does not wait for it.
+    if (!slices() || lastTurn_ >= 0 || page() > 1 || sliceFirst_ <= 0 || sliceHistory_.isEmpty())
+        return false;
+    return replaceSlice(current, [this] {
+        int edge = -1;
+        const bool done = layoutSliceBefore(page() + 1, &edge) && edge >= 0;
+        sliceMoved_ = -edge;
+        return done;
+    });
+}
+
+bool EngineDocument::replaceSlice(const std::function<bool()> &current,
+                                  const std::function<bool()> &layout)
+{
     const int shown = page();
-    const int ahead = grow ? shown : shown - visiblePages_;
+    const auto shownPlace = roughPlace();
+    // The pages are the same in both slices, so the page on screen moves by
+    // the pages between the two starts. When the new slice does not have it
+    // among its pages, find it by its place.
+    const QString place = pageStart(shown);
+    const auto show = [&] {
+        const int moved = shown - sliceMoved_;
+        const int visible = visiblePages_ > 0 ? visiblePages_ : pages();
+        if (!(moved >= 0 && (moved < visible || moved + 1 < pages()) ? go(moved) : goTo(place)))
+            return false;
+        movePlace(shownPlace, page());
+        return true;
+    };
 #if defined(KOBLAZE_SAVED_LAYOUT) && defined(KOBLAZE_CANCEL_CHECK)
     // The reader still has pages of this slice to turn to. When other work
     // waits, the layout of the next slice stops and this slice comes back.
     const int first = sliceFirst_, end = sliceEnd_, visible = visiblePages_,
-              forced = sliceForcedEnd_, extra = sliceExtra_, top = sliceTop_, endTop = sliceEndTop_;
+              forced = sliceForcedEnd_, extra = sliceExtra_, top = sliceTop_, endTop = sliceEndTop_,
+              target = sliceTarget_;
     const bool cut = sliceCut_, lookAheadHidden = sliceLookAheadHidden_,
                keepsMargin = sliceKeepsMargin_;
     const auto history = sliceHistory_;
@@ -1346,22 +1624,27 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
             sliceInterrupt_ = [&current] {
                 return stopRequested(const_cast<void *>(static_cast<const void *>(&current)));
             };
-            done = advanceSlice();
+            replacingSlice_ = true;
+            done = layout();
+            replacingSlice_ = false;
             sliceInterrupt_ = nullptr;
         }
         if (done) {
             engine_->getDocument()->koblazeDropSavedLayout();
-            return go(qBound(0, ahead, qMax(0, pages() - 1)));
+            observeLayout();
+            return show();
         }
         sliceFirst_ = first;
         sliceEnd_ = end;
         sliceForcedEnd_ = forced;
         sliceExtra_ = extra;
+        sliceTarget_ = target;
         sliceTop_ = top;
         sliceEndTop_ = endTop;
         sliceKeepsMargin_ = keepsMargin;
         sliceCut_ = cut;
         sliceHistory_ = history;
+        slicePlaces_.clear();
         windowLoadMs_ = loadMs;
         if (engine_->koblazeRestoreLayout()) {
             engine_->groupColumns(hideNonlinearFragments_, chapterStartsSpread_);
@@ -1376,7 +1659,7 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
         }
         // The layout could not come back: lay out the slice again. This
         // does not stop.
-        if (!layoutSlice(first, forced, extra, top))
+        if (!layoutSlice(first, forced, extra, top, target))
             return false;
         go(qBound(0, shown, qMax(0, pages() - 1)));
         return false;
@@ -1384,14 +1667,13 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
 #else
     Q_UNUSED(current);
 #endif
-    if (!advanceSlice())
-        return false;
-    return go(qBound(0, ahead, qMax(0, pages() - 1)));
+    return layout() && show();
 }
 
 void EngineDocument::prepareAhead(const std::function<bool()> &current)
 {
-    enterNextSlice(current);
+    if (!enterNextSlice(current) && (!current || current()))
+        enterPreviousSlice(current);
     if (!current || current()) {
         if (page() == 0 && windowFirst_ > 0 && (!slices() || sliceFirst_ == 0))
             preparePreviousItem(current);
@@ -1407,6 +1689,7 @@ bool EngineDocument::showSliceOf(const QString &position)
     const int before = textBefore(position);
     if (before < 0)
         return true;
+    movePlaceToSlice();
     const auto pointer = [&](const QString &place) {
         return ldomXPointerEx(
                 engine_->getDocument()->createXPointer(Utf8ToUnicode(place.toUtf8().constData())));
@@ -1447,7 +1730,7 @@ bool EngineDocument::showSliceOf(const QString &position)
     // the layout of the slice before tells.
     if (startsEarlier() && !sliceHistory_.isEmpty()) {
         const auto previous = sliceHistory_.takeLast();
-        if (!layoutSlice(previous.first, previous.forcedEnd, previous.extra, previous.top))
+        if (!layoutSlice(previous.first, 0, 0, previous.top, before))
             return false;
     }
     const int page = placed();
@@ -1465,17 +1748,25 @@ bool EngineDocument::showSliceAt(int before)
     // On the extra pages after the end of the slice, the position belongs
     // to the next slice, so that its page is a whole page.
     auto starts = sliceHistory_;
-    starts.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
+    starts.append({ sliceFirst_, sliceTop_ });
     while (!starts.isEmpty() && starts.last().first > before)
         starts.removeLast();
     const auto start = starts.isEmpty() ? SliceStart{} : starts.takeLast();
     sliceHistory_ = starts;
-    if ((start.first != sliceFirst_ || start.forcedEnd != sliceForcedEnd_)
-        && !layoutSlice(start.first, start.forcedEnd, start.extra, start.top))
+    if (start.first != sliceFirst_ && !layoutSlice(start.first, 0, 0, start.top, before))
         return false;
     while (before >= sliceEnd_ && sliceEnd_ < spineItemText()) {
-        if (!advanceSlice())
+        // The slice after this one reaches the place in one layout.
+        // A page that was placed in this slice, such as the saved one when
+        // the book opens, can be in the next one.
+        RoughPlace placed;
+        placed.item = windowFirst_;
+        placed.first = sliceFirst_;
+        placed.page = source_->pageEstimate.lastPage;
+        if (!advanceSlice(before))
             return false;
+        if (placed.page >= sliceMoved_)
+            movePlace(placed, placed.page - sliceMoved_);
     }
     return true;
 }

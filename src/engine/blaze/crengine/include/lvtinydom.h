@@ -34,6 +34,7 @@
 #include "lvtypes.h"
 #include "lvplatform.h"
 #include "lvmemman.h"
+#include <limits.h>
 #include "lvstring.h"
 #include "lstridmap.h"
 #include "lvxml.h"
@@ -2854,6 +2855,9 @@ private:
     int _koblazeKeepEnd = -1;
     bool _koblazeKeepNext = false;
     bool _koblazeSliceKeepAfter = true;
+    // The lowest slice end that would let in a block that the last layout
+    // left out after its end. See koblazeSliceEndChangesLayout().
+    int _koblazeSliceNextEnd = INT_MAX;
     bool _koblazeDropEmptyPages = false;
     // Blaze: see setKoblazeDropBlankPages().
     bool _koblazeDropBlankPages = false;
@@ -2917,7 +2921,8 @@ private:
         SerialBuf pages;
         DocFileHeader header;
         int elements, texts;
-        int sliceFirst, sliceLast, spineItemChars;
+        int sliceFirst, sliceLast, spineItemChars, sliceNextEnd;
+        bool sliceHasFloats;
         std::unordered_map<lUInt32, lUInt8> changedMethods;
         bool changedMethodsKnown;
         KoblazeSavedLayout(int pageBytes) : pages(pageBytes, false) {}
@@ -3041,6 +3046,10 @@ public:
         _koblazeSliceLast = last;
         _koblazeSliceKeepAfter = keepAfter;
     }
+    /// Blaze: false when a layout of the same slice up to `last` would lay
+    /// out the same blocks as the layout that was just made, because the
+    /// next block of the main flow starts after `last`.
+    bool koblazeSliceEndChangesLayout( int last ) const { return last >= _koblazeSliceNextEnd; }
     /// Blaze: leave out pages without height in the layouts that follow.
     /// See the comment in ldomDocument::render().
     void setKoblazeDropEmptyPages( bool drop ) { _koblazeDropEmptyPages = drop; }

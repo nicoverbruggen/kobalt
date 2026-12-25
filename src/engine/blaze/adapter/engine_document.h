@@ -294,8 +294,7 @@ public:
         if (pages != slicePages_) {
             slicePages_ = pages;
             sliceExtra_ = 0;
-            for (auto &slice : sliceHistory_)
-                slice.extra = 0;
+            sliceTarget_ = -1;
         }
     }
 
@@ -522,6 +521,10 @@ private:
     // How many times more extra text the layout takes, after a search that
     // found no clean end, and whether the last search found one.
     int sliceExtra_ = 0;
+    // The place that the slice was laid out to reach, in characters of the
+    // spine item, or -1. One layout then reaches a place far in the spine
+    // item, instead of one slice after the other.
+    int sliceTarget_ = -1;
     // Where the first line of the slice's first page starts below the top
     // of that page in the layout that cut the slice before it, or -1. The
     // same for the page that starts the next slice. Whether the slice
@@ -533,17 +536,40 @@ private:
     bool sliceLookAheadHidden_ = false;
     // The characters that are laid out from the start of the slice.
     int sliceReach() const;
+    // Finds the end of the slice again after sliceExtra_ grew, and returns
+    // true, when the layout on screen already has every block up to there.
+    bool keepsLayoutAtNewEnd();
 
     // The starts of the slices that the reader passed going forward, so
     // that going backward shows the same pages.
-    // Keep the successful lookahead so returning to the same slice does
+    // Going back lays out the slice up to the page that was left, so it does
     // not repeat the shorter layouts that failed to find a break.
     struct SliceStart
     {
-        int first = 0, forcedEnd = 0, extra = 0, top = -1;
+        int first = 0, top = -1;
     };
 
     QVector<SliceStart> sliceHistory_;
+
+    // A page that starts a block: a slice can start there. Its first
+    // character and the top of its text, as in SliceStart.
+    struct SliceRestart
+    {
+        int page = 0, first = 0, top = -1;
+    };
+
+    // The last such page from `below` down, over at most `pages` pages.
+    SliceRestart sliceRestart(int below, int pages) const;
+    // Records where the slices start before the next one, which starts at
+    // `page` with the character `first`.
+    void leaveSlice(int page, int first);
+    // The same starts for the page map, which takes them when the next slice
+    // has its layout, and the start of the slice that their pages count from.
+    QVector<SliceRestart> slicePlaces_;
+    int slicePlacesFrom_ = 0;
+    // Lays out the slice before this one, up to and with the page `shown` of
+    // this one. `edge` is the page there that starts this slice, or -1.
+    bool layoutSliceBefore(int shown, int *edge);
 
     // True on the extra pages after the end of the slice. They are the
     // first pages of the next slice.
@@ -553,11 +579,23 @@ private:
     // `current`, the layout stops when that says other work waits: the
     // slice that was shown comes back, with its pages.
     bool enterNextSlice(const std::function<bool()> &current = {});
+    // The same for the slice before, when the reader goes back.
+    bool enterPreviousSlice(const std::function<bool()> &current);
+    bool replaceSlice(const std::function<bool()> &current, const std::function<bool()> &layout);
+    // The direction of the last turn, and how many pages after the start of
+    // the slice before it the last slice started.
+    int lastTurn_ = 0;
+    int sliceMoved_ = 0;
     // Set while a slice is laid out ahead: true stops that layout.
     std::function<bool()> sliceInterrupt_;
-    // Finds the end of the slice after a layout.
-    void cutSlice();
-    bool advanceSlice();
+    // Set while a slice is replaced: the old one can still come back.
+    bool replacingSlice_ = false;
+    // Finds the end of the slice after a layout. With `searched`, the pages
+    // are those of the last search, which found none to end the slice at.
+    void cutSlice(bool searched = false);
+    // Lays out the next slice. With `target`, the layout reaches that place
+    // where it can. With `shown`, the slice has that page of this one.
+    bool advanceSlice(int target = -1, int shown = -1);
     // True when the page starts with the first text of a block.
     bool pageStartsBlock(int page, int *before) const;
     // How far below the top of the page its first text starts, or -1.
@@ -735,6 +773,13 @@ private:
     // Gives the pages of the text that has a layout to the page estimate.
     // Only after a layout that was not stopped.
     void observeLayout();
+    // The same for a slice: the part of it that has no real pages yet.
+    void observeSlice();
+    // The page of the slice that starts at the character `before` of the
+    // spine item, or -1. A page without text shares its count with the page
+    // after it. The page that starts a block there comes first, as a slice
+    // starts at one, and otherwise the last page with that count.
+    int pageAtText(int before) const;
 
     // The part of a spine item that the page on the screen belongs to: its
     // item, its first and last engine character of `characters`, and the
@@ -745,6 +790,14 @@ private:
     };
 
     RoughPlace roughPlace() const;
+    RoughPlace roughPlace(int page) const;
+    // After another slice took over the page at `from`: that page is now
+    // `page`. The next page number follows from it when it was placed last.
+    void movePlace(const RoughPlace &from, int page);
+    // A chapter that opens or gets another layout starts with its first slice.
+    // The page that was placed last can come from a later one. It then has
+    // another number in the slice that holds it now.
+    void movePlaceToSlice();
     // Forgets the pages that the layout gave before a change of settings.
     void forgetObservedPages();
     // A digest of everything that decides the pages, from settingsState().
@@ -776,7 +829,7 @@ private:
     void restorePageEstimate(const QJsonValue &saved);
     // Lays out the slice that starts at `first` characters. `top` is
     // where its first page starts its text in the layout that cut it, or -1.
-    bool layoutSlice(int first, int forcedEnd = 0, int extra = 0, int top = -1);
+    bool layoutSlice(int first, int forcedEnd = 0, int extra = 0, int top = -1, int target = -1);
     // Lays out the slice that holds `position` when it is another one.
     bool showSliceOf(const QString &position);
     // Lays out the slice that holds the character `before` of the spine item,
@@ -903,6 +956,9 @@ private:
     float renderOpticalSize_ = 0;
     // Capped at the measured crossover; no full-book text allocation is needed.
     static constexpr int fastShapingMinimum = 250000;
+    // Measured on opens: slices of up to about 30 pages can cost a fifth more
+    // with it, and a slice of 85 pages less than half.
+    static constexpr int fastSliceShapingMinimum = 60000;
     int shapingText_ = 0;
     int shapingOverride_ = -1;
     bool fastShaping() const;

@@ -307,6 +307,63 @@ void PageMap::observe(int item, int first, int last, int characters, int pages)
     refit();
 }
 
+int PageMap::observedTo(int item, int first, int characters) const
+{
+    int to = first;
+    const auto key = qint64(item) << 32;
+    for (auto it = observed_.constFind(key | quint32(first)); it != observed_.cend()
+         && it.key() >> 32 == item && it->first == to && it->characters == characters;
+         ++it)
+        to = it->last;
+    return to;
+}
+
+int PageMap::partAcross(int item, int after, int last) const
+{
+    const auto key = qint64(item) << 32;
+    for (auto it = observed_.upperBound(key | quint32(after));
+         it != observed_.cend() && it.key() >> 32 == item && it->first < last; ++it) {
+        if (it->last > last)
+            return it->first;
+    }
+    return -1;
+}
+
+void PageMap::splitParts(int item, int first, const QVector<PartStart> &starts)
+{
+    const auto key = qint64(item) << 32;
+    bool changed = false;
+    // The pages from `first` to the part at `it`.
+    int pages = 0, to = first;
+    auto it = observed_.find(key | quint32(first));
+    for (const auto &start : starts) {
+        while (it != observed_.end() && it.key() >> 32 == item && it->first == to
+               && it->last <= start.first) {
+            pages += it->pages;
+            to = it->last;
+            ++it;
+        }
+        if (it == observed_.end() || it.key() >> 32 != item || it->first != to)
+            break;
+        const int before = start.pages - pages;
+        if (start.first <= to || before < 0 || before > it->pages)
+            continue;
+        auto rest = *it;
+        it->last = rest.first = start.first;
+        it->pages = before;
+        rest.pages -= before;
+        it->ready = rest.ready = false;
+        it->fit = it->fit && it->pages > 0;
+        rest.fit = rest.fit && rest.pages > 0;
+        pages += before;
+        to = start.first;
+        it = observed_.insert(key | quint32(start.first), rest);
+        changed = true;
+    }
+    if (changed)
+        refit();
+}
+
 QMap<int, int> PageMap::completeItems() const
 {
     auto result = observedItems();

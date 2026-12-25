@@ -1043,9 +1043,11 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     windowFirst_ = firstSpineItem < 0 ? -1 : firstSpineItem;
     windowLast_ = firstSpineItem < 0 ? -1 : lastSpineItem;
     sliceFirst_ = sliceEnd_ = visiblePages_ = sliceForcedEnd_ = sliceExtra_ = 0;
+    sliceTarget_ = -1;
     sliceTop_ = sliceEndTop_ = -1;
     sliceKeepsMargin_ = true;
     sliceHistory_.clear();
+    slicePlaces_.clear();
     const bool keyed =
             !cacheDirectory_.isEmpty() && !cacheFingerprint_.isEmpty() && firstSpineItem < 0;
     if (keyed) {
@@ -1256,6 +1258,10 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
             document->setCacheFileStale(true);
         }
     }
+    // The first layout reaches the saved place in a long spine item. The
+    // choice of the shaping depends on how much text that is.
+    if (slices())
+        sliceTarget_ = textBefore(saved.value("position").toString());
     activateFastShaping();
     applySlice();
     engine_->Render();
@@ -2783,6 +2789,7 @@ bool EngineDocument::adoptAhead(int first, int last)
     next->interrupt_ = interrupt_;
     next->nativeLocation_ = nativeLocation_;
     next->emptyUnitDirection_ = emptyUnitDirection_;
+    next->lastTurn_ = lastTurn_;
     // The reader did not wait for this spine item.
     next->windowLoadMs_ = 0;
     // Move the departed unit into the same spare slot. Neither document
@@ -2878,6 +2885,7 @@ bool EngineDocument::turnInWindow(int delta)
 {
     if (!engine_ || !delta)
         return false;
+    lastTurn_ = delta;
     // On the extra pages after the end of a slice, the next slice is due.
     // prepareAhead() usually did this already.
     if (delta > 0
@@ -2886,11 +2894,12 @@ bool EngineDocument::turnInWindow(int delta)
         && !enterNextSlice())
         return false;
     // The last page that has a layout stops where the layout stops, so it
-    // is not a whole page while the slice continues. With one extra page
-    // only, the next page is that one: lay out the next slice first.
-    const bool nextSlice = delta > 0 && slices() && visiblePages_ > 0 && sliceEnd_ < spineItemText()
-            && page() + 1 == visiblePages_ && visiblePages_ + 1 >= pages();
+    // is not a whole page while the slice continues. A turn can land there
+    // with one extra page only, or when it passes hidden pages: lay out the
+    // next slice first.
     const int target = turnTarget(page(), delta);
+    const bool nextSlice = delta > 0 && slices() && visiblePages_ > 0 && sliceEnd_ < spineItemText()
+            && target >= visiblePages_ && target + 1 >= pages();
     if (!nextSlice && target != page())
         return go(target);
     if (windowFirst_ < 0)
@@ -2902,6 +2911,7 @@ bool EngineDocument::turnInWindow(int delta)
         bool passedHiddenPages = false;
         for (;;) {
             bool moved = false;
+            int edge = -1;
             if (direction > 0) {
                 if (slices() && sliceEnd_ < spineItemText()) {
                     moved = advanceSlice();
@@ -2910,10 +2920,12 @@ bool EngineDocument::turnInWindow(int delta)
             } else if (slices() && sliceFirst_ > 0) {
                 // A recorded start gives the same pages as before. Without
                 // one, the slice before must stop where this one starts.
-                const auto slice = sliceHistory_.isEmpty()
-                        ? SliceStart{ qMax(0, sliceFirst_ - sliceSize()), sliceFirst_, 0 }
-                        : sliceHistory_.takeLast();
-                moved = layoutSlice(slice.first, slice.forcedEnd, slice.extra, slice.top);
+                const auto first = roughPlace(0);
+                moved = sliceHistory_.isEmpty()
+                        ? layoutSlice(qMax(0, sliceFirst_ - sliceSize()), sliceFirst_)
+                        : layoutSliceBefore(0, &edge);
+                if (moved && edge > 0)
+                    movePlace(first, edge);
             } else
                 moved = showPreviousUnit();
             if (!moved) {
@@ -2923,7 +2935,7 @@ bool EngineDocument::turnInWindow(int delta)
             }
             // Look-ahead pages after the cut will occur in the following slice.
             // The first or last physical page can itself be a footnote.
-            const int end = visiblePages_ > 0 ? visiblePages_ : pages();
+            const int end = edge > 0 ? edge : visiblePages_ > 0 ? visiblePages_ : pages();
             for (int p = direction > 0 ? 0 : end - 1; p >= 0 && p < end; p += direction)
                 if (!linear || engine_->getPageFlow(p) == 0)
                     return go(p);

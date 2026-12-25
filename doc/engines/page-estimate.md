@@ -10,7 +10,8 @@ In chapter mode only the slice on the screen has a layout. The rough page number
 4. Correct. Each slice or spine item that gets a layout gives its real page count. The map fits the weights again with these observations, by weighted least squares that is drawn towards the reference weights.
    - One observation does not change the estimate much. Many observations of one kind of text move the weights to that book.
    - An observed part counts with its real pages. When every spine item has a layout, the map is exact.
-   - A slice gives the characters that it really holds, also when its layout was made longer to end on a page that starts a block.
+   - A slice gives the characters that it really holds, also when its layout was made longer to end on a page that starts a block. A long slice counts as parts of about 25 pages.
+   - A slice can overlap one that was read before. It then adds only the pages without a count, and a part splits where a later slice starts. The pages of a part never change.
    - A unit of several short spine items gives the pages of each spine item. The spine item that is opened ahead adds its pages to the same map. A stopped layout gives nothing.
    - A change of settings that changes the pages forgets the observations. Dark mode, the text colors and the outline thickness keep them.
 5. Show. The page number is the pages before its spine item, plus the pages before its slice in the spine item, plus the page in the slice, plus one.
@@ -22,6 +23,7 @@ In chapter mode only the slice on the screen has a layout. The rough page number
    - The page number takes such a change at the next jump or the next start of a spine item, not while the user turns forward inside a spine item.
    - A forward turn adds one page, also past a spine item without pages. At the start of a spine item the number can move up to the map. It moves down only at a jump.
    - Chapter mode keeps the first complete estimate until every spine item has its real pages. Observations do not change the numbers until then. The page number stays inside the estimated pages of its spine item, and the total does not move. A spine item with more real pages than its estimate repeats its last number. When the whole book is counted, the numbers start again from the real pages.
+   - The page on the screen can move into a slice that starts at another character. It keeps its number, and the next turn counts from it.
    - A turn that passes text without a layout, such as slices without a page, counts as a start too.
    - The total takes changes at once, but is never smaller than the page number.
 

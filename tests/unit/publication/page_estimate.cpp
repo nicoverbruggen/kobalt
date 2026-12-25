@@ -775,6 +775,43 @@ void unmeasured(const PageEstimateLayout &layout)
     consistent();
 }
 
+// A slice can start inside a part that was read before. The part splits there
+// and no page is lost, also when another part follows it.
+void overlappingParts(const PageEstimateLayout &layout)
+{
+    PageMap map;
+    map.reset({ 1000, 1000 });
+    map.setLayout(layout, 0);
+    const auto equal = [](double a, double b) { return std::fabs(a - b) < 1e-9; };
+    map.observe(0, 0, 60, 100, 12);
+    map.observe(0, 60, 100, 100, 9);
+    map.observe(1, 0, 10, 10, 3);
+    require(map.counted() && equal(map.total(), 24), "Every part must have its pages");
+    require(map.observedTo(0, 0, 100) == 100 && map.observedTo(0, 60, 100) == 100
+                    && map.observedTo(0, 30, 100) == 30,
+            "Only a part that starts at the character covers the text after it");
+    // The pages of a whole item: its part is one character of one.
+    map.observe(1, 0, 1, 1, 3);
+    require(map.observedTo(1, 0, 10) == 0, "Pages of a whole item cover no text of a slice");
+    require(map.partAcross(0, 0, 80) == 60 && map.partAcross(0, 0, 100) == -1
+                    && map.partAcross(0, 60, 80) == -1,
+            "Only a later part that goes on past the end lies across it");
+    // The second place is in the second part: its pages count from the first.
+    map.splitParts(0, 0, { { 25, 5 }, { 60, 12 }, { 75, 16 } });
+    require(map.observations() == 5 && map.counted() && equal(map.total(), 24),
+            "A split changed the pages of the spine item");
+    require(equal(map.pagesBefore(0, 25, 100), 5) && equal(map.pagesBefore(0, 60, 100), 12)
+                    && equal(map.pagesBefore(0, 75, 100), 16),
+            "A split part starts at another page");
+    // Impossible places, and places that no part reaches, change nothing.
+    map.splitParts(0, 0, { { 50, 99 } });
+    map.splitParts(0, 30, { { 50, 2 } });
+    map.splitParts(1, 0, { { 40, 2 } });
+    map.splitParts(1, 0, {});
+    require(map.observations() == 5 && equal(map.total(), 24),
+            "A split at an unknown place changed the parts");
+}
+
 // A measured chapter without content counts no pages before it has a layout.
 // One that could not be read to its end keeps at least one page.
 void emptyMeasured(const PageEstimateLayout &layout)
@@ -1582,7 +1619,7 @@ void keptObservations()
     require(model.applyAppearance(
                     appearance::Patch(qt::object({ { "normalize_text_colors", true } }))),
             "Cannot normalize the text colors");
-    require(Probe::map(model).observations() == observed && model.roughPages().page == shown,
+    require(Probe::map(model).observations() >= observed && model.roughPages().page == shown,
             "The text colors forgot the observed pages");
     require(model.applyAppearance(appearance::Patch(qt::object({ { "font_pixels", 32 } }))),
             "Cannot change the font size");
@@ -1617,6 +1654,7 @@ void observations()
         // Work ahead that stops before it ends adds no observation.
         const int observed = Probe::map(model).observations();
         const int first = Probe::sliceFirst(model), window = Probe::windowFirst(model);
+        const int end = Probe::sliceEnd(model);
         const auto *ahead = Probe::ahead(model);
         int checks = 0;
         bool asked = false;
@@ -1625,8 +1663,8 @@ void observations()
             asked = asked || ++checks > limit;
             return !asked;
         });
-        if (asked && Probe::sliceFirst(model) == first && Probe::windowFirst(model) == window
-            && Probe::ahead(model) == ahead) {
+        if (asked && Probe::sliceFirst(model) == first && Probe::sliceEnd(model) == end
+            && Probe::windowFirst(model) == window && Probe::ahead(model) == ahead) {
             ++stops;
             require(Probe::map(model).observations() == observed,
                     "A stopped layout gave an observation");
@@ -1860,7 +1898,9 @@ void nestedSliceHonorsCancellation()
     compare();
     interrupt(false);
     turn(-1);
-    require(Probe::sliceFirst(reference) == 0, "The reverse turn must cross the slice boundary");
+    // A long slice has several starts to go back to.
+    require(Probe::sliceFirst(reference) < boundary,
+            "The reverse turn must cross the slice boundary");
     turn(1);
 }
 
@@ -4062,6 +4102,7 @@ int main(int argc, char **argv)
         require(item.parsed, "Every spine item of the fixture must parse");
     map(book, page.layout());
     unmeasured(page.layout());
+    overlappingParts(page.layout());
     emptyMeasured(page.layout());
     record();
 #if __has_include(<koblaze.h>)

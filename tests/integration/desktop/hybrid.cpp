@@ -549,19 +549,20 @@ void DesktopTests::hybridReopensCounted()
     QVERIFY(whole);
     // Past the first slice of the chapter, which ends after the nominal
     // slice size.
-    for (int turn = 0; turn < 5; ++turn)
+    for (int turn = 0; turn < 2; ++turn)
         QVERIFY(turnOne());
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     QVERIFY(page);
     // The book page and the chapter page of the whole book, here and on
-    // the next two pages.
+    // the next pages.
+    const int more = 5;
     QStringList bookPages{ page->slotContents[2].text }, chapterPages{ page->slotContents[5].text };
-    for (int turn = 0; turn < 2; ++turn) {
+    for (int turn = 0; turn < more; ++turn) {
         QVERIFY(turnOne());
         bookPages.append(page->slotContents[2].text);
         chapterPages.append(page->slotContents[5].text);
     }
-    for (int turn = 0; turn < 2; ++turn) {
+    for (int turn = 0; turn < more; ++turn) {
         const auto before = fixture.state().value("position").toString();
         test::skipPageTurnWindow();
         fixture.window.readerWindow()->pageButton(-1);
@@ -587,12 +588,6 @@ void DesktopTests::hybridReopensCounted()
     // The restored chapter must report the same position and page numbers.
     QCOMPARE(fixture.state().value("position").toString(), position);
     QVERIFY(fixture.state().contains("book_fraction"));
-    if (slicePages > 0) {
-        // The page in the slice comes before the page in the chapter.
-        const int inChapter = chapterPages[0].section(' ', 0, 0).toInt();
-        QVERIFY2(fixture.state().value("page").toInt() + 1 < inChapter,
-                 qPrintable(chapterPages[0]));
-    }
     QCOMPARE(page->slotContents[2].text, bookPages[0]);
     QCOMPARE(page->slotContents[5].text, chapterPages[0]);
     for (int turn = 1; turn < bookPages.size(); ++turn) {
@@ -600,5 +595,12 @@ void DesktopTests::hybridReopensCounted()
         QVERIFY(fixture.state().contains("book_fraction"));
         QCOMPARE(page->slotContents[2].text, bookPages[turn]);
         QCOMPARE(page->slotContents[5].text, chapterPages[turn]);
+    }
+    // The turns went into a slice that starts inside the chapter, so the page
+    // in the slice comes before the page in the chapter.
+    if (slicePages > 0) {
+        const int inChapter = chapterPages.last().section(' ', 0, 0).toInt();
+        QVERIFY2(fixture.state().value("page").toInt() + 1 < inChapter,
+                 qPrintable(chapterPages.last()));
     }
 }

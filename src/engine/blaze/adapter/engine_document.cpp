@@ -1281,7 +1281,11 @@ bool EngineDocument::fastShaping() const
 {
     if (shapingOverride_ >= 0)
         return shapingOverride_ != 0;
-    return shapingText_ >= fastShapingMinimum && (!slices() || sliceSize() >= fastShapingMinimum);
+    if (!slices())
+        return shapingText_ >= fastShapingMinimum;
+    // One long layout of a chapter fills the caches and then uses them.
+    const int laidOut = sliceForcedEnd_ > 0 ? sliceForcedEnd_ - sliceFirst_ : sliceReach();
+    return qMin(shapingText_, laidOut) >= fastSliceShapingMinimum;
 }
 
 void EngineDocument::activateFastShaping() const
@@ -2155,9 +2159,11 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
         // Slice starts belong to the old pagination. Rebuild them from the
         // chapter start before locating the reading position in the new layout.
         sliceFirst_ = sliceForcedEnd_ = sliceExtra_ = 0;
+        sliceTarget_ = textBefore(anchor);
         sliceTop_ = sliceEndTop_ = -1;
         sliceKeepsMargin_ = true;
         sliceHistory_.clear();
+        slicePlaces_.clear();
         relayout();
     }
     if (!renderLayout() || !extendSlice())
@@ -2984,6 +2990,9 @@ quint64 EngineDocument::layoutSignature() const
     mix(columns_ > 1 && chapterStartsSpread_);
     mix(verticalSpacing_ == "center" ? 2 : verticalSpacing_ == "expand" ? 1 : 0);
     mix(verticalSpacingScope_ == "protection");
+    // A slice can show more pages of the same layout.
+    mix(quint64(sliceEnd_));
+    mix(quint64(visiblePages_));
     return hash ? hash : 1;
 }
 

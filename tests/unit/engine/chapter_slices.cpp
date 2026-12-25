@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <cstdio>
+#include <utility>
 
 using namespace kobalt;
 
@@ -93,15 +94,502 @@ QByteArray prose(int seed, int sentences)
     }
     return text;
 }
+
+QStringList wholeBookPages(EngineDocument &whole)
+{
+    QStringList pages;
+    for (int page = 0; page < whole.pages(); ++page) {
+        require(whole.go(page), "Cannot go to a page of the whole book");
+        pages.append(pageRecord(whole));
+    }
+    return pages;
+}
+
+// One layout reaches a place far in a long spine item. The pages there, and
+// the pages before and after it, are those of the whole book, with and
+// without the work that idle time does ahead. The page counts of the parts
+// that were read stay exact when the slices overlap.
+void farPlaces(const char *what, const QByteArray &css, const QByteArray &body, int slicePages)
+{
+    const auto files = styledBook(css, body);
+    const QSize viewport(420, 560);
+    EngineDocument whole(test::readerFonts());
+    open(whole, files, viewport);
+    auto pages = wholeBookPages(whole);
+    const auto check = [&](EngineDocument &model, int page, const char *step) {
+        const bool same = page >= 0 && page < pages.size() && pageRecord(model) == pages[page];
+        if (!same)
+            std::printf("%s, %s: page %d of %d differs\n", what, step, page + 1, int(pages.size()));
+        require(same, "A far place in a slice shows another page than the whole book");
+    };
+    // `ahead`: 0 for no work ahead, 1 for all of it, 2 for work that stops.
+    for (int ahead = 0; ahead < 3; ++ahead) {
+        EngineDocument model(test::readerFonts());
+        open(model, files, viewport);
+        model.setChapterSlices(slicePages);
+        require(model.showSpineItems(0, 0), "Cannot open the long spine item");
+        int step = 0;
+        const auto prepare = [&] {
+            if (ahead == 1) {
+                model.prepareAhead();
+            } else if (ahead == 2) {
+                const int limit = (++step * 7) % 45;
+                int checks = 0;
+                model.prepareAhead([&] { return ++checks <= limit; });
+            }
+        };
+        for (const double fraction : { 0.7, 0.2, 0.95, 0.5 }) {
+            int page = int(pages.size() * fraction);
+            require(whole.go(page), "Cannot go to the far page of the whole book");
+            require(model.goTo(whole.pageStart(page)), "A far place has no page in its slice");
+            check(model, page, "jump");
+            // One layout reaches the place, so it is far in its slice.
+            require(fraction != 0.7 || model.page() > 2 * slicePages,
+                    "A far place got a chain of short slices");
+            for (int turn = 0; turn < 3 * slicePages && page + 1 < pages.size(); ++turn) {
+                prepare();
+                check(model, page, "work ahead");
+                require(model.turnInWindow(1), "A slice ends before its spine item");
+                check(model, ++page, "forward");
+            }
+            for (int turn = 0; turn < 6 * slicePages && page > 0; ++turn) {
+                prepare();
+                check(model, page, "work before");
+                require(model.turnInWindow(-1), "A slice starts after its spine item");
+                check(model, --page, "backward");
+            }
+        }
+        // Read all of it, turn back over a few slices, and read on. Every
+        // page then has its real number.
+        require(model.go(0) && model.goTo(whole.pageStart(0)), "Cannot go back to the start");
+        for (int page = 0; page + 1 < pages.size(); ++page) {
+            prepare();
+            require(model.turnInWindow(1), "Reading on stopped inside the spine item");
+        }
+        for (int direction : { -1, 1 }) {
+            for (int turn = 0; turn < qMin(5 * slicePages, int(pages.size()) - 1); ++turn) {
+                prepare();
+                require(model.turnInWindow(direction), "Cannot turn over the read slices");
+                const auto rough = model.roughPages();
+                const int page = direction < 0
+                        ? int(pages.size()) - 2 - turn
+                        : int(pages.size()) + turn - qMin(5 * slicePages, int(pages.size()) - 1);
+                if (rough.page != page + 1 || rough.pages != pages.size() || rough.pagesEstimated)
+                    std::printf("%s: page %d of %d is shown as %d of %d\n", what, page + 1,
+                                int(pages.size()), rough.page, rough.pages);
+                require(rough.page == page + 1 && rough.pages == pages.size()
+                                && !rough.pagesEstimated,
+                        "A spine item that was read lost its real page numbers");
+            }
+        }
+    }
+    // A change of settings far in the spine item keeps the place.
+    EngineDocument model(test::readerFonts());
+    open(model, files, viewport);
+    model.setChapterSlices(slicePages);
+    require(model.showSpineItems(0, 0), "Cannot open the long spine item");
+    require(whole.go(int(pages.size() * 0.6)) && model.goTo(whole.pageStart(whole.page())),
+            "Cannot go to the place of the settings change");
+    for (const auto &change :
+         { QJsonObject{ { "font_pixels", 34 } }, QJsonObject{ { "margin_pixels", 50 } },
+           QJsonObject{ { "line_spacing", 170 } } }) {
+        require(whole.applyAppearance(appearance::Patch(change))
+                        && model.applyAppearance(appearance::Patch(change)),
+                "Cannot change the settings far in a spine item");
+        const int page = whole.page();
+        pages = wholeBookPages(whole);
+        check(model, page, "settings");
+        require(whole.go(page) && model.turnInWindow(1), "Cannot read on after the change");
+        check(model, page + 1, "forward after settings");
+        require(model.turnInWindow(-1), "Cannot turn back after the change");
+        check(model, page, "backward after settings");
+    }
+}
+
+// Reads every page forward and back by turns, with and without work ahead,
+// and turns once from a jump to every page. Each page shown has to be the page
+// that the whole book shows after the same turns, also with hidden sections.
+void sameTurns(const char *what, const QByteArray &css, const QByteArray &body, QSize viewport,
+               int columns = 1, const QJsonObject &extra = {}, const test::BookFiles &images = {})
+{
+    const auto files = styledBook(css, body, images);
+    EngineDocument whole(test::readerFonts());
+    open(whole, files, viewport, columns, extra);
+    require(whole.go(0), "Cannot go to the first page");
+    QStringList pages{ pageRecord(whole) }, starts{ whole.pageStart(whole.page()) };
+    for (int next; (next = whole.turnTarget(whole.page(), 1)) != whole.page();) {
+        require(whole.go(next), "Cannot turn a page of the whole book");
+        pages.append(pageRecord(whole));
+        starts.append(whole.pageStart(next));
+    }
+    require(pages.size() > 4, "The book is too short for slices");
+    for (const int slicePages : { 1, 2, 3, 6 }) {
+        const auto check = [&](EngineDocument &model, int page, const char *step) {
+            const auto shown = pageRecord(model);
+            if (shown != pages.value(page))
+                std::printf("%s, slices of %d, %s: page %d of %d shows page %d\n", what, slicePages,
+                            step, page + 1, int(pages.size()), int(pages.indexOf(shown)) + 1);
+            require(shown == pages.value(page), "A turn in slices shows another page");
+            // A page count that is not an estimate has to be the real one.
+            // Hidden pages have numbers too, and are not in `pages`.
+            const auto rough = model.roughPages();
+            if (extra.contains("hide_nonlinear_fragments") || rough.pagesEstimated)
+                return;
+            if (rough.page != page + 1 || rough.pages != pages.size())
+                std::printf("%s, slices of %d, %s: page %d of %d is shown as %d of %d\n", what,
+                            slicePages, step, page + 1, int(pages.size()), rough.page, rough.pages);
+            require(rough.page == page + 1 && rough.pages == pages.size(),
+                    "An exact page number in slices is wrong");
+        };
+        for (const bool ahead : { false, true }) {
+            EngineDocument model(test::readerFonts());
+            open(model, files, viewport, columns, extra);
+            model.setChapterSlices(slicePages);
+            require(model.showSpineItems(0, 0) && model.goTo(starts[0]), "Cannot open the book");
+            const auto turn = [&](int &page, int direction, const char *step) {
+                if (ahead) {
+                    model.prepareAhead();
+                    check(model, page, "work ahead");
+                }
+                require(model.turnInWindow(direction), "A turn stopped inside the spine item");
+                check(model, page += direction, step);
+            };
+            int page = 0;
+            while (page + 1 < pages.size())
+                turn(page, 1, "forward");
+            while (page > 0)
+                turn(page, -1, "backward");
+            for (int from = 0; from < pages.size(); ++from) {
+                for (const int direction : { 1, -1 }) {
+                    page = from;
+                    require(model.goTo(starts[from]), "Cannot jump to a page");
+                    check(model, page, "jump");
+                    if (page + direction >= 0 && page + direction < pages.size())
+                        turn(page, direction, "turn after a jump");
+                }
+            }
+        }
+    }
+}
+
+void sameTurns()
+{
+    const auto paragraphs = [](int seed, int count) {
+        QByteArray text;
+        for (int i = 0; i < count; ++i)
+            text += "<p>" + prose(seed + i, 3 + (seed + i) % 4) + "</p>";
+        return text;
+    };
+    // A turn that skips a hidden section can land on the last page of the
+    // layout, which stops where the layout stops.
+    const QJsonObject hide{ { "hide_nonlinear_fragments", true } };
+    for (const int before : { 5, 7, 8, 10 }) {
+        const auto body = paragraphs(before, before) + "<div class=\"n\">" + paragraphs(1, 2)
+                + "</div>" + paragraphs(3, 9) + "<div class=\"n\">" + paragraphs(5, 1) + "</div>"
+                + paragraphs(4, 6);
+        sameTurns("hidden sections", ".n { -cr-hint: non-linear }", body, { 600, 800 }, 1, hide);
+        sameTurns("hidden sections in columns",
+                  ".n { -cr-hint: non-linear } p { margin: 1em 0; widows: 3; orphans: 3 }", body,
+                  { 1072, 758 }, 2, hide);
+    }
+    // Reduced from random books. "[seed,n]" stands for n sentences.
+    const auto book = [](QByteArray text) {
+        for (int at; (at = text.indexOf('[')) >= 0;) {
+            const int end = text.indexOf(']', at);
+            const auto numbers = text.mid(at + 1, end - at - 1).split(',');
+            text.replace(at, end - at + 1, prose(numbers[0].toInt(), numbers[1].toInt()));
+        }
+        return text;
+    };
+    const test::BookFiles images{
+        { "plate.svg",
+          "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"700\">"
+          "<rect width=\"400\" height=\"700\" fill=\"#888\"/></svg>" }
+    };
+    // The page of an image has no text of its own, so it starts at the same
+    // character as the page after it. The page counts must not lose it.
+    sameTurns("an image page at the end of a slice", "p { margin: .5em 0 }",
+              book("<blockquote><p>[68,49]</p></blockquote><blockquote><p>[72,6]</p></blockquote>"
+                   "<p>[73,68]</p>"
+                   "<div style='border:2px solid;padding:30px;margin:21px 0'><p>[75,9]</p>"
+                   "<p>[1075,1]</p></div><p>[76,1]</p><p>[77,2]</p>"
+                   "<div style='border:4px solid;padding:5px;margin:31px 0'><p>[79,4]</p>"
+                   "<p>[1079,5]</p></div><p>[80,4]</p>"
+                   "<div style='border:2px solid;padding:28px;margin:22px 0'><p>[81,6]</p>"
+                   "<p>[1081,3]</p></div><div><img src='plate.svg' alt='' style='height:437px'/>"
+                   "</div><div style='border:5px solid;padding:29px;margin:9px 0'><p>[83,7]</p>"
+                   "<p>[1083,2]</p></div><p>[84,33]</p><p>[86,9]</p>"),
+              { 600, 800 }, 1, { { "font_pixels", 23 }, { "line_spacing", 100 } }, images);
+    // The layout has to go on after a heading at the end of the last page.
+    sameTurns("a heading at the end of a slice",
+              "p { margin: 1.3em 0; text-indent: 1em } body { writing-mode: vertical-rl }",
+              book("<p>[45,30]</p><h2>[48,1]</h2><p>[50,9]</p><p>[51,9]</p>"
+                   "<div><img src='plate.svg' alt='' style='height:586px'/></div><p>[55,6]</p>"
+                   "<p>[56,1]</p><p>[57,9]</p><p>[58,9]</p><h2>[59,1]</h2><p>[61,8]</p>"
+                   "<p>[62,9]</p><p>[63,2]</p><h2>[64,1]</h2><p>[65,6]</p><p>[66,3]</p>"
+                   "<h2>[67,1]</h2><p>[69,7]</p><h2>[70,1]</h2><p>[71,46]</p><p>[72,9]</p>"
+                   "<h2>[74,1]</h2><p>[75,9]</p><p>[77,8]</p>"),
+              { 600, 800 }, 1, {}, images);
+    // In vertical text the length of a box comes from everything in it.
+    sameTurns("a box in vertical text", "p { margin: 0 } body { writing-mode: vertical-rl }",
+              book("<h2>[39,1]</h2><p>[40,1]</p><p>[45,8]</p><p>[55,61]</p>"
+                   "<div style='border:3px solid;padding:36px;margin:26px 0'><p>[56,3]</p>"
+                   "<p>[1056,1]</p></div>"),
+              { 600, 800 }, 1, { { "font_pixels", 64 } });
+    // A float moves the end of a slice to a page before the place that the
+    // slice was laid out for.
+    for (const int between : { 4, 7, 9 }) {
+        QByteArray body = paragraphs(between, 2);
+        for (int i = 0; i < 4; ++i)
+            body += "<div class=\"f\">" + prose(i, 9) + "</div>" + paragraphs(i, between);
+        sameTurns("floats",
+                  ".f { float: right; width: 45%; border: 1px solid } p { margin: .4em 0 }", body,
+                  { 600, 800 });
+    }
+}
+
+void farPlaces()
+{
+    // Paragraphs of one height: no page starts a paragraph for a long time.
+    QByteArray regular = "<h1>Chapter One</h1>";
+    for (int i = 0; i < 260; ++i)
+        regular += "<p>Paragraph " + QByteArray::number(i) + ". " + prose(3, 4) + "</p>";
+    farPlaces("regular paragraphs", "p { margin: 0 }", regular, 4);
+    // Headings that stay with the text after them, rules and notes between.
+    QByteArray varied;
+    for (int i = 0; i < 230; ++i) {
+        if (i % 9 == 0)
+            varied += "<h2>Part " + QByteArray::number(i) + "</h2><h3>In which it goes on</h3>";
+        if (i % 13 == 5)
+            varied += "<hr/><blockquote><p>" + prose(i, 2) + "</p></blockquote>";
+        varied += "<p>" + prose(i, 2 + i % 5) + "</p>";
+    }
+    farPlaces("headings and rules",
+              "h2, h3 { page-break-after: avoid } p { margin: 0.4em 0 } hr { margin: 1em 20% }",
+              varied, 4);
+    // A table and a paragraph that are each longer than several slices.
+    QByteArray blocks = "<p>" + prose(1, 300) + "</p><table>";
+    for (int i = 0; i < 120; ++i)
+        blocks += "<tr><td>" + prose(i, 2) + "</td><td>" + prose(i + 1, 1) + "</td></tr>";
+    blocks += "</table>";
+    for (int i = 0; i < 60; ++i)
+        blocks += "<p>" + prose(i, 3 + i % 4) + "</p>";
+    farPlaces("long blocks", "td { vertical-align: top }", blocks, 4);
+}
+
+// A slice can start on a page with only line breaks. Its position is then not
+// the one that the page has in another slice. Work ahead that lays out the
+// slice before it must still find the page on the screen.
+void startOnEmptyPage(const QByteArray &css, const QByteArray &empty, const QByteArray &next)
+{
+    for (int before = 12; before < 24; ++before) {
+        QByteArray body;
+        for (int part = 0; part < 3; ++part) {
+            for (int i = 0; i < before; ++i)
+                body += "<p>" + prose(i + part, 5) + "</p>";
+            auto after = next;
+            body += empty + after.replace("%1", prose(part, 1));
+        }
+        const auto files = styledBook(css, body,
+                                      { { "plate.svg",
+                                          "<svg xmlns=\"http://www.w3.org/2000/svg\" "
+                                          "width=\"400\" height=\"700\"><rect width=\"400\" "
+                                          "height=\"700\" fill=\"#888\"/></svg>" } });
+        EngineDocument whole(test::readerFonts()), model(test::readerFonts());
+        open(whole, files);
+        QStringList pages;
+        for (int page = 0; page < whole.pages(); ++page)
+            pages.append(test::pageChecksum(whole.image(page)));
+        open(model, files);
+        model.setChapterSlices(2);
+        require(model.showSpineItems(0, 0) && model.go(0), "Cannot open the book");
+        int page = 0;
+        const auto check = [&](const char *step) {
+            const auto shown = test::pageChecksum(model.image(model.page()));
+            if (shown != pages[page])
+                std::printf("an empty page, %d, %s: page %d of %d shows page %d\n", before, step,
+                            page + 1, int(pages.size()), int(pages.indexOf(shown)) + 1);
+            require(shown == pages[page], "Another page shows after an empty page");
+        };
+        for (const int direction : { 1, -1 }) {
+            while (page + direction >= 0 && page + direction < pages.size()) {
+                model.prepareAhead();
+                check("work ahead");
+                require(model.turnInWindow(direction), "A turn stopped in the chapter");
+                page += direction;
+                check("turn");
+            }
+        }
+    }
+}
+
+void startOnEmptyPage()
+{
+    startOnEmptyPage("h2 { page-break-before: always } p { margin: 1em 0 } div { height: 4em }",
+                     "<div>\n<br/>\n<br/>\n<br/>\n<br/>\n</div>", "<h2>%1</h2>");
+    // The page of the image has the same text before it as the paragraph after
+    // it, which starts with white space that is not shown.
+    startOnEmptyPage("div, .n { page-break-before: always } p { margin: 1em 0 }",
+                     "<div><img src=\"plate.svg\" alt=\"\"/></div>", "<p class=\"n\">\n%1</p>");
+}
+
+// Until the whole book is counted, the page numbers come from an estimate that
+// can differ much from the real pages. A turn still moves the number by one,
+// also into another slice. Work ahead and opening the book again keep it.
+void steadyNumbers(const char *what, const QByteArray &css, const QByteArray &body)
+{
+    auto files = styledBook(css, body, { { "next.xhtml", test::publisherHtml(prose(3, 900)) } },
+                            "<itemref idref=\"next.xhtml\"/>");
+    setChapterModeOverride(1);
+    qputenv("KOBALT_CHAPTER_PAGES", "4");
+    const auto restore = qScopeGuard([] {
+        setChapterModeOverride(-1);
+        qunsetenv("KOBALT_CHAPTER_PAGES");
+    });
+    for (const bool ahead : { false, true }) {
+        EngineDocument model(test::readerFonts());
+        open(model, files);
+        while (model.refinePageEstimate()) { }
+        auto rough = model.roughPages();
+        require(rough.page == 1 && rough.pagesEstimated, "The book starts with a counted page");
+        const auto check = [&](EngineDocument &document, int page, const char *step) {
+            const auto now = document.roughPages();
+            if (now.page != page || now.itemPage != page || !now.pagesEstimated)
+                std::printf("%s, %s: page %d is shown as %d of %d, in the chapter %d of %d\n", what,
+                            step, page, now.page, now.pages, now.itemPage, now.itemPages);
+            require(now.page == page && now.itemPage == page && now.pagesEstimated,
+                    "An estimated page number does not follow the turns");
+        };
+        QStringList starts{ model.pageStart(model.page()) };
+        int page = 1;
+        const auto turn = [&](int direction, const char *step) {
+            if (ahead) {
+                model.prepareAhead();
+                check(model, page, "work ahead");
+            } else {
+                model.previewTurn(direction, {});
+                check(model, page, "preview");
+            }
+            require(model.turnInWindow(direction), "A turn stopped in the chapter");
+            check(model, page += direction, step);
+        };
+        while (page < 50) {
+            turn(1, "forward");
+            starts.append(model.pageStart(model.page()));
+        }
+        for (int i = 0; i < 9; ++i)
+            turn(-1, "backward");
+        while (page > 1)
+            turn(-1, "backward");
+        // Open the book again at places in later slices. After a jump the
+        // number comes from the estimate, and need not be the real page. The
+        // way to the place decides in which slice it is.
+        for (int to = 20; !ahead && to < starts.size(); to += 3) {
+            for (const auto &from : { starts.last(), starts.first() }) {
+                require(model.goTo(from), "Cannot jump in the chapter");
+                model.roughPages();
+                require(model.goTo(starts[to]), "Cannot jump back");
+                page = model.roughPages().page;
+                const auto state = model.state();
+                EngineDocument again(test::readerFonts());
+                open(again, files, { 600, 800 }, 1, state);
+                require(again.pageStart(again.page()) == starts[to],
+                        "The book opens at another page");
+                while (again.refinePageEstimate()) { }
+                check(again, page, "opened again");
+                require(again.turnInWindow(1), "A turn stopped in the chapter");
+                check(again, page + 1, "forward after opening again");
+                // This setting lays the chapter out again and keeps its pages.
+                require(model.applyAppearance(
+                                appearance::Patch({ { "normalize_text_colors", to % 2 > 0 } })),
+                        "Cannot change the text colors");
+                require(model.pageStart(model.page()) == starts[to], "The page moved");
+                check(model, page, "another text color");
+            }
+        }
+    }
+}
+
+// A chapter that is laid out in idle time gives its pages to the count of the
+// book, also when it takes more than one slice.
+void countPreviousChapter()
+{
+    QByteArray body;
+    for (int i = 0; i < 120; ++i)
+        body += "<p>" + prose(i, 3 + i % 5) + "</p>";
+    const auto files =
+            styledBook("", body, { { "next.xhtml", test::publisherHtml(prose(3, 900)) } },
+                       "<itemref idref=\"next.xhtml\"/>");
+    EngineDocument one(test::readerFonts()), model(test::readerFonts());
+    open(one, files);
+    one.setChapterSlices(100000);
+    require(one.showSpineItems(0, 0), "Cannot open the chapter");
+    open(model, files);
+    model.setChapterSlices(4);
+    require(model.showSpineItems(1, 1) && model.go(0), "Cannot open the next chapter");
+    while (model.turnInWindow(1)) { }
+    require(model.showSpineItems(1, 1) && model.go(0), "Cannot go back to the start");
+    while (model.refinePageEstimate()) { }
+    model.prepareAhead();
+    require(model.turnInWindow(-1), "Cannot turn back into the chapter");
+    const auto rough = model.roughPages();
+    require(!rough.pagesEstimated && rough.page == one.pages(),
+            qPrintable(QString("A chapter laid out ahead is not counted: %1 of %2, not %3")
+                               .arg(rough.page)
+                               .arg(rough.pages)
+                               .arg(one.pages())));
+}
+
+// One paragraph holds the whole chapter. The slice hides its last pages, and
+// later shows them without a new layout. A place on them then has its page.
+void findRevealedPages()
+{
+    int hidden = 0;
+    for (int sentences = 60; sentences <= 160; sentences += 20) {
+        const auto files = styledBook("", "<p>" + prose(2, sentences) + "</p>");
+        EngineDocument one(test::readerFonts()), model(test::readerFonts());
+        open(one, files);
+        const auto place = one.pageStart(one.pages() - 1);
+        open(model, files);
+        model.setChapterSlices(4);
+        require(model.showSpineItems(0, 0) && model.go(0), "Cannot open the chapter");
+        const bool was = model.pagesOf({ place }).value(0) < 0;
+        hidden += was;
+        while (model.turnInWindow(1)) { }
+        require(model.pageStart(model.page()) == place
+                        && model.pagesOf({ place }).value(0) == model.page(),
+                "A place on a revealed page has no page");
+    }
+    require(hidden > 0, "No slice hides its last pages");
+}
+
+void steadyNumbers()
+{
+    // Every page starts inside a paragraph.
+    QByteArray regular, mixed;
+    for (int i = 0; i < 260; ++i)
+        regular += "<p>" + prose(5, 4) + "</p>";
+    for (int i = 0; i < 160; ++i)
+        mixed += (i % 9 ? "" : "<h2>" + prose(i, 1) + "</h2>") + "<p>" + prose(i, 3 + i % 5)
+                + "</p>";
+    steadyNumbers("regular paragraphs", "p { margin: 0 30% }", regular);
+    // White space that is not shown can start a paragraph.
+    steadyNumbers("white space", "p { margin: 3em 25% } h2 { margin: 2em 0 }",
+                  QByteArray(mixed).replace("<p>", "<p>\n"));
+    steadyNumbers("headings", "p { margin: 3em 25% } h2 { margin: 2em 0 }", mixed);
+}
 } // namespace
 
-// A long spine item that is laid out in slices must never lay out more
-// than about one slice, and must still give every part of its text, in
-// order, with every position reachable.
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
 #if __has_include(<koblaze.h>)
+    farPlaces();
+    startOnEmptyPage();
+    steadyNumbers();
+    countPreviousChapter();
+    findRevealedPages();
+    sameTurns();
     {
         // Both of the first two layout limits fall inside the same long
         // paragraph. Turning without time to prepare must still advance.
@@ -525,10 +1013,20 @@ int main(int argc, char **argv)
     // its end has no recorded slices, so its pages can differ from the
     // forward ones, but the whole text is passed again.
     QStringList backward{ model.pageStart(model.page()) };
+    int item = model.spineItemOf(model.position());
+    QString sliceStart = model.pageStart(0);
+    int largestBackward = 0;
     while (model.turnInWindow(-1)) {
         backward.prepend(model.pageStart(model.page()));
-        require(model.pages() <= 3 * slicePages, "A slice has too many pages going backward");
+        // One layout reaches the end of a spine item from its start. From
+        // there, each turn into the slice before lays out only some pages.
+        const int previous = std::exchange(item, model.spineItemOf(model.position()));
+        if (std::exchange(sliceStart, model.pageStart(0)) != sliceStart && previous == item)
+            largestBackward = qMax(largestBackward, model.pages());
     }
+    std::printf("reading backward: largest slice %d pages\n", largestBackward);
+    require(largestBackward > 0 && largestBackward <= 3 * slicePages,
+            "A slice has too many pages going backward");
     require(backward.first() == whole.first(),
             "Reading backward must end at the start of the book");
     require(backward.size() >= whole.size()
@@ -541,8 +1039,10 @@ int main(int argc, char **argv)
     for (int turn = 0; turn < 4 * slicePages && model.turnInWindow(1); ++turn)
         there.append(model.pageStart(model.page()));
     QStringList back{ model.pageStart(model.page()) };
-    for (int turn = 1; turn < there.size() && model.turnInWindow(-1); ++turn)
+    for (int turn = 1; turn < there.size() && model.turnInWindow(-1); ++turn) {
         back.prepend(model.pageStart(model.page()));
+        require(model.pages() <= 3 * slicePages, "Going back laid out more than a slice");
+    }
     require(back == there, "Going back over slices that were just read gave other pages");
 
     // A slice ends where a page starts a block, so the join adds no short

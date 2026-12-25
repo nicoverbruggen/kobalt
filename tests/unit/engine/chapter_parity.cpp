@@ -1102,13 +1102,16 @@ Action pagesOfOtherSlice()
                     return "error: cannot return to first slice";
                 const auto fromFirst = model.pagesOf({ first, later });
                 const bool laterKnown = fromFirst.value(1, -1) >= 0;
-                if (fromFirst.value(0, -1) < 0 || laterKnown == fast)
+                if (fromFirst.value(0, -1) < 0 || (!fast && !laterKnown)
+                    || (laterKnown && model.pageStart(fromFirst[1]) != later))
                     return "error: later slice aliases a current page";
                 if (!model.goTo(later))
                     return "error: cannot return to later slice";
                 const auto fromLater = model.pagesOf({ first, later });
                 const bool firstKnown = fromLater.value(0, -1) >= 0;
-                if (fromLater.value(1, -1) < 0 || firstKnown == fast)
+                // One layout can hold both places. The page must then be right.
+                if (fromLater.value(1, -1) < 0 || (!fast && !firstKnown)
+                    || (firstKnown && model.pageStart(fromLater[0]) != first))
                     return "error: earlier slice aliases a current page";
                 return "only positions with a layout have pages";
             } };

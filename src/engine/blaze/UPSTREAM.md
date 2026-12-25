@@ -441,7 +441,7 @@ The cache stores complete records in blocks of 4,096 integers. A run can keep a 
 
 A run that is not measured from the word cache is shaped without the `kern` feature, and its pair kerning comes from memory. A run with one pair that memory cannot kern is shaped again as a whole. Long runs nearly always have such a pair: a line break in preformatted text, or one pair in a line of Cyrillic. Each face therefore counts, for four classes of run length, how many runs could not use the memory. When that is three in four, it shapes the runs of that class once, as a whole, and tries one in thirty-two of them to notice a change. Only attempts count toward the failure rate. Counting skipped runs as failures could keep pair kerning off even when every later probe succeeded. The output is the same. On a Mac, with the cache on, a Cyrillic book opened in 268 ms where it took 315 ms, and a book of preformatted text in 186 ms where it took 272 ms. With the cache off they take 270 and 171 ms. The comparison of a sample of runs against HarfBuzz is unchanged.
 
-The cache must fill before it saves time, so it only pays off in large books. On a Mac, with the cache turned off, a small book opened a little faster and a font size change took about a quarter less time, but a large book took about half again as long to open (330 to 485 ms). Kobalt therefore turns it on only for books with at least 250,000 characters of text (`fastShapingMinimum` in [engine_document.h](adapter/engine_document.h)). The engine itself has no such limit: the host decides. This is a large change and needs a design discussion.
+The cache must fill before it saves time, so it only pays off in large books. On a Mac, with the cache turned off, a small book opened a little faster and a font size change took about a quarter less time, but a large book took about half again as long to open (330 to 485 ms). Kobalt therefore turns it on only for books with at least 250,000 characters of text, and for a part of a chapter with at least 60,000 (`fastShapingMinimum` and `fastSliceShapingMinimum` in [engine_document.h](adapter/engine_document.h)). The engine itself has no such limit: the host decides. This is a large change and needs a design discussion.
 
 > We also tried seeding the cache with common words. It was not useful, but it probably deserves another look.
 
@@ -1718,6 +1718,10 @@ Some books have a few very large spine items. *Ulysses* has 25. Loading one spin
 
 Each node's character counts are computed once and kept (`koblazeTextLength`, `koblazeTextBefore`), because every slice asks for them again. Kobalt sizes a slice at about 25 pages of text, estimated from the font size and the page size, with a minimum of 2,000 characters. When the reader turns past the end of a slice, Blaze lays out the next one with the styles it already has (`koblazeRelayout`), without another style pass.
 
+A place far in the spine item gets one longer slice that reaches it, not a chain of short ones. In Kobalt's test books, the chain could cost several times the layout of the whole book.
+
+One block can be longer than a slice, such as a table that holds a whole chapter. Asking for more text then gives the same layout again. During layout, `koblazeEnterBlock()` notes the lowest end of the range that would let in another block. `koblazeSliceEndChangesLayout(last)` compares a new end with it, so the host can skip a layout that would not change. A block that is only there because the block before it avoids a page break counts too, because it can bring in the block after it.
+
 ### Stopping work
 
 The parser, the style pass and the layout can all stop. The host installs a check with `koblazeSetCancelCheck()`. The parser and the style pass call it every few dozen nodes. The layout asks after each final block, through `OnRenderCancelRequested()`, a new method of the render callback. When the check says stop, the engine throws `KoblazeRenderCancelled`, which unwinds out of `ldomDocument::render()` or `LVDocView::Render()`.
@@ -1734,7 +1738,7 @@ In Kobalt, the check asks whether other work waits for the engine. That is how a
 
 ### Keeping a layout while trying the next one
 
-`koblazeSaveLayout()` keeps the current layout aside: the geometry and layout method of every element, the pages and the slice. Styles are not part of it. `koblazeRestoreLayout()` brings it back. Kobalt uses this near the end of a slice. It lays out the next slice in idle time, and if the user turns a page meanwhile, that layout stops and the current slice comes back. The turn does not wait for a layout that it did not need yet.
+`koblazeSaveLayout()` keeps the current layout aside: the geometry and layout method of every element, the pages and the slice, with what the layout found out about its end. Styles are not part of it. `koblazeRestoreLayout()` brings it back. Kobalt uses this near the end of a slice, and at its start when the user turns back. It lays out the next or the previous slice in idle time, and if the user turns a page meanwhile, that layout stops and the current slice comes back. The turn does not wait for a layout that it did not need yet.
 
 ### Building the whole book in the background
 

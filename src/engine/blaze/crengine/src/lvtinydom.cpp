@@ -6246,6 +6246,7 @@ bool ldomDocument::render( LVRendPageList * pages, LVDocViewCallback * callback,
         _koblazeFirstBlock = NULL;
         _koblazeKeepEnd = -1;
         _koblazeKeepNext = false;
+        _koblazeSliceNextEnd = INT_MAX;
         _koblazeSliceHadStartMargin = false;
         if ( _koblazeSliceFirst > 0 && _koblazeSliceLast > 0 ) {
             context.koblazeSkipLinesUntil( &_koblazeFirstBlock );

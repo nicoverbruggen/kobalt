@@ -274,17 +274,22 @@ void DesktopTests::settingsWriterOrdering()
     }
 
     // With no later edit to start a new batch, retry only the confirmed change.
-    {
+    for (bool alreadyWriting : { false, true }) {
         BlockedFile blocked(paths.preferences());
         QVERIFY(blocked.active());
-        editing = true;
+        // Close before the applied write reports its failure. Only the draft
+        // callback should open a dialog, so it can offer Discard changes.
+        const int before = errors;
+        editing = !alreadyWriting;
         set("dark_mode", true);
+        editing = true;
         auto draft = live;
         const auto original = saved.value("zen_stats");
         draft["zen_stats"] = !original.toBool();
         bool failed = false;
         store.saveDraft(draft, {}, [&](const QJsonObject &, bool ok) { failed = !ok; });
         QTRY_VERIFY(failed && !store.appliedWritesPending());
+        QCOMPARE(errors, before);
         QVERIFY(store.hasFailedApplied());
         QVERIFY(blocked.restore());
         editing = false;

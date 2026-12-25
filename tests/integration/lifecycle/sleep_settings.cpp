@@ -341,14 +341,17 @@ void ReaderLifecycleTests::sleepSettingsShowWhereToAddPngs()
 void ReaderLifecycleTests::openSettingsSavedBeforeLeaving_data()
 {
     QTest::addColumn<bool>("asleep");
-    QTest::newRow("sleep") << true;
-    QTest::newRow("background") << false;
+    QTest::addColumn<bool>("direct");
+    QTest::newRow("sleep") << true << false;
+    QTest::newRow("background") << false << false;
+    QTest::newRow("checkpoint") << false << true;
 }
 
 // Sleep and the background save choices that already took effect while Settings is open.
 void ReaderLifecycleTests::openSettingsSavedBeforeLeaving()
 {
     QFETCH(bool, asleep);
+    QFETCH(bool, direct);
     const auto paths = testPaths();
     const auto state = std::make_shared<test::SleepPresentationState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
@@ -385,6 +388,9 @@ void ReaderLifecycleTests::openSettingsSavedBeforeLeaving()
         host.window()->sleepViewReady();
         QTRY_COMPARE(stored(), QJsonValue(!before));
         host.window()->wakeReader();
+    } else if (direct) {
+        host.window()->checkpoint();
+        QTRY_COMPARE(stored(), QJsonValue(!before));
     } else {
         bool saved = false;
         host.window()->checkpointForBackground([&](bool ok) { saved = ok; });

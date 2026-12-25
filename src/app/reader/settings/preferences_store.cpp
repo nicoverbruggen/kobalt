@@ -187,7 +187,8 @@ void PreferencesStore::submit()
         QPointer<PreferencesStore> guard(this);
         if (closing)
             std::exchange(draftDone, {})(saved);
-        else if (failedApplied && !drainingDraft)
+        // A waiting Close retries these edits and owns the error dialog.
+        else if (failedApplied && !drainingDraft && !draftDone)
             showError();
         if (guard && newer)
             submit();

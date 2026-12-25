@@ -239,6 +239,7 @@ bool Reader::takesInput() const
 
 void Reader::checkpoint()
 {
+    preferenceStore->saveApplied();
     hostLifecycle->checkpoint();
 }
 

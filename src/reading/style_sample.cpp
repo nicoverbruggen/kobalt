@@ -175,28 +175,6 @@ int firstChangedPage(Engine &engine, const StyleSampleRequest &request, int comp
     return -1;
 }
 
-// The height that ends a crop halfway through the gap below its last whole
-// line, found from the rendered pixels. Rows that differ from the paper
-// colour hold ink.
-int wholeLineHeight(const QImage &crop)
-{
-    const auto paper = qGray(crop.pixel(0, 0));
-    const auto inked = [&crop, paper](int y) {
-        for (int x = 0; x < crop.width(); ++x)
-            if (qAbs(qGray(crop.pixel(x, y)) - paper) > 64)
-                return true;
-        return false;
-    };
-    int y = crop.height() - 1;
-    // Skip a line cut by the bottom edge, then find the last line's bottom.
-    while (y > 0 && inked(y))
-        --y;
-    const int gapBottom = y;
-    while (y > 0 && !inked(y))
-        --y;
-    return y > 0 ? y + 1 + (gapBottom - y) / 2 : crop.height();
-}
-
 // The vertical extent of each line of ink in `area`.
 QVector<QPair<int, int>> lineBands(const QImage &page, const QRect &area)
 {
@@ -449,6 +427,38 @@ StyleSample renderSample(const EngineFontInputs &fonts, const StyleSampleRequest
     return result;
 }
 } // namespace
+
+int wholeLineHeight(const QImage &crop)
+{
+    const auto paper = qGray(crop.pixel(0, 0));
+    const auto inked = [&crop, paper](int y) {
+        for (int x = 0; x < crop.width(); ++x)
+            if (qAbs(qGray(crop.pixel(x, y)) - paper) > 64)
+                return true;
+        return false;
+    };
+    int y = crop.height() - 1;
+    int tallest = 0;
+    for (int row = 0, top = 0; row <= y; ++row) {
+        top = inked(row) ? top : row + 1;
+        tallest = qMax(tallest, row + 1 - top);
+    }
+    // Skip a line cut by the bottom edge, then find the last line's bottom.
+    while (y > 0 && inked(y))
+        --y;
+    while (y > 0) {
+        const int gapBottom = y;
+        while (y > 0 && !inked(y))
+            --y;
+        const int bottom = y;
+        while (y > 0 && inked(y))
+            --y;
+        // The cut line can leave only the dots of its letters.
+        if (bottom > 0 && bottom - y >= tallest / 3)
+            return bottom + 1 + (gapBottom - bottom) / 2;
+    }
+    return crop.height();
+}
 
 QImage drawReadingTextSample(const EngineFontInputs &fonts, QSize page, const QJsonObject &state)
 {

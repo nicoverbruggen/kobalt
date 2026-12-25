@@ -651,11 +651,22 @@ static void checkImmediateHighlightPageTurn(Fixture &fixture, ReadingPage *page,
 
     // A quick release in the same margin still saves through the last word.
     QVERIFY(destination.continuesAfter && destination.end.visible);
-    QVERIFY(fixture.drag(page, fixture.wordPoint(12), pastEnd(destination), true));
+    if (quick) {
+        QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier,
+                          map(fixture.wordPoint(12)));
+        QTRY_VERIFY(!page->annotationHandleRect(false).isEmpty());
+        const auto pending = holdEngine();
+        QTest::mouseMove(canvas->viewport(), map(beyond));
+        QTest::mouseMove(canvas->viewport(), map(pastEnd(destination)));
+        QTest::mouseMove(canvas->viewport(), map(beyond));
+        QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, map(beyond));
+        pending->release.release();
+    } else {
+        QVERIFY(fixture.drag(page, fixture.wordPoint(12), pastEnd(destination), true));
+    }
     QTRY_COMPARE(highlights().size(), before.size() + 2);
     QCOMPARE(fixture.state().value("page").toInt(), origin + 1);
-    QVERIFY(highlights().last().toObject().value("text").toString().contains(
-            destination.last.text));
+    QCOMPARE(highlights().last().toObject().value("end").toString(), destination.last.end);
     QVERIFY(!fixture.visible("annotationPopover"));
 }
 

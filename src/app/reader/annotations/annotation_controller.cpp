@@ -390,8 +390,8 @@ const AnnotationPageEdges *AnnotationController::pageEdges() const
 
 bool AnnotationController::pastPageEnd() const
 {
-    if (!drag.saveOnRelease || !drag.canRequest() || drag.released
-        || drag.boundary != AnnotationDrag::Boundary::End || drag.point == drag.origin)
+    if (!drag.saveOnRelease || drag.boundary != AnnotationDrag::Boundary::End
+        || drag.point == drag.origin)
         return false;
     const auto *bounds = pageEdges();
     return bounds && bounds->continuesAfter
@@ -402,7 +402,7 @@ bool AnnotationController::armPageEndHold(QPoint resolved)
 {
     // The pointer can move within the margin while the worker resolves a hit.
     // A hit inside the text still needs a fresh query at the new point.
-    if (!pastPageEnd()
+    if (drag.released || !drag.canRequest() || !pastPageEnd()
         || (resolved != drag.point && callbacks.drag.pageDirection(edges, resolved) <= 0))
         return false;
     pageEndHold.start();
@@ -621,6 +621,15 @@ void AnnotationController::requestHit()
                         guard->finishHit(point, allowImmediateSave);
                 };
                 if (token.text.isEmpty()) {
+                    // Movement within the page-turn margin skips intermediate hits.
+                    // A release below the line still selects through the final word.
+                    if (guard->drag.released && point == guard->drag.point
+                        && guard->pastPageEnd()) {
+                        guard->resolveEdge(
+                                guard->edges.last, [finish] { finish(true); },
+                                [finish] { finish(false); });
+                        return;
+                    }
                     // A drag starting on blank paper remains a page gesture.
                     if (guard->drag.boundary == AnnotationDrag::Boundary::None)
                         guard->drag.boundary = AnnotationDrag::Boundary::Anchored;

@@ -184,7 +184,7 @@
 "kosync.interval_never" = "Never";
 "kosync.wifi_heading" = "While you read and Wi-Fi is off";
 "kosync.wifi_wait" = "Wait";
-"kosync.wifi_wait_picture" = "Keep progress here until Wi-Fi is on";
+"kosync.wifi_wait_picture" = "Keep progress here until\nWi-Fi is on";
 "kosync.wifi_wait_outcome" = "Longest battery life";
 "kosync.wifi_wake" = "Turn on Wi-Fi";
 "kosync.wifi_wake_picture" = "Turn on Wi-Fi only long enough to sync.";

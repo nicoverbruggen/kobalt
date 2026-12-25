@@ -91,8 +91,16 @@ void DesktopTests::lightGestureFeedback()
     QCOMPARE(warmth ? light->savedWarmth : light->savedBrightness, save ? adjusted : -1);
     if (warmth)
         QCOMPARE(light->automatic, !save);
-    if (save && feedback != 0)
+    if (save && feedback != 0) {
         QTRY_COMPARE(value->text(), QString::number(adjusted) + '%');
+        // Check the scheduled hide here. The quick swipe below measures
+        // the actual time on screen for the same timer.
+        auto *hide = reader->findChild<QTimer *>("brightnessHideTimer");
+        QVERIFY(hide && hide->isActive() && hide->isSingleShot());
+        QCOMPARE(hide->interval(), 1500);
+        QCOMPARE(hide->timerType(), Qt::PreciseTimer);
+        QVERIFY(runLightTimers(reader));
+    }
     if (!save)
         QCOMPARE(platform::screenCleanupPending(reader), feedback != 0);
     QTRY_VERIFY(!notice->isVisible());

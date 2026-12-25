@@ -107,7 +107,13 @@ int main(int argc, char **argv)
         return 0;
     }
     QTemporaryDir fixtureDirectory(QDir::tempPath() + "/kobalt-book-XXXXXX");
-    AssetBundle bundle(QStringLiteral(KOBALT_TEST_ASSETS), QStringLiteral(KOBALT_VERSION));
+    // Check the staged test bundle once. Keep the usual checks for interactive
+    // and performance runs.
+    const auto verification = watching || app.arguments().value(1) == "--perf"
+            ? AssetBundle::Verification::OnDemand
+            : AssetBundle::Verification::UntilInvalidated;
+    AssetBundle bundle(QStringLiteral(KOBALT_TEST_ASSETS), QStringLiteral(KOBALT_VERSION),
+                       verification);
     assets = &bundle;
     if (!fixtureDirectory.isValid() || !bundle.available()
         || !ui::initializeInterfaceFonts(bundle)) {

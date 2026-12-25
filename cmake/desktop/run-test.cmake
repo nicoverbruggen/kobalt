@@ -38,10 +38,14 @@ if(NOT evidence STREQUAL "" AND "$ENV{KOBALT_TEST_NAME}" MATCHES "^[A-Za-z0-9_.-
     set(ENV{KOBALT_GUARD_EVIDENCE} 1)
     set(capture ERROR_VARIABLE diagnostics ECHO_ERROR_VARIABLE)
 endif()
+# Each test has its own cmake -P process. Set its environment here so the
+# timeout and exit status apply directly to the test executable.
+set(ENV{TMPDIR} "${work}")
+set(ENV{QT_FORCE_STDERR_LOGGING} 1)
+set(ENV{KOBALT_STRICT_MAIN_THREAD} "${strict}")
+set(ENV{KOBALT_CHAPTER_MODE} "${chapter_mode}")
 execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${work}" "QT_FORCE_STDERR_LOGGING=1" "KOBALT_STRICT_MAIN_THREAD=${strict}"
-            "KOBALT_CHAPTER_MODE=${chapter_mode}"
-            "${TEST_EXECUTABLE}" ${TEST_ARGUMENTS}
+    COMMAND "${TEST_EXECUTABLE}" ${TEST_ARGUMENTS}
     WORKING_DIRECTORY "${work}"
     RESULT_VARIABLE result
     ${capture}

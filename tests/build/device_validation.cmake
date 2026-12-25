@@ -122,6 +122,24 @@ file(READ "${work}/stopped/validation-report.json" report)
 if(EXISTS "${work}/stopped/scenarios-running.jsonl" OR NOT report STREQUAL "{}\n")
     message(FATAL_ERROR "The folder still has files of the run that stopped")
 endif()
+# A timing that completed without a valid sample measured nothing.
+foreach(samples "\"samples\":[]" "\"samples\":[null]" "\"samples\":[10,\"20\"]" "\"samples\":[-1]"
+        "\"samples\":{\"0\":10}" "\"samples\":10" "\"unit\":\"ms\"")
+    file(WRITE "${diagnostics}/scenarios.jsonl"
+        "{\"kind\":\"kobalt-device-run\",\"result_count\":2}\n"
+        "{\"id\":\"book.open\",\"kind\":\"e2e\",\"status\":\"completed\",\"samples\":[10]}\n"
+        "{\"id\":\"page.turn\",\"kind\":\"e2e\",\"status\":\"completed\",${samples}}\n")
+    run(ON -DACTION=collect "-DDEVICE=${kobo}" "-DOUTPUT=${work}/samples")
+    expect("Result: FAILED" "Timings: 1 measured, 1 failed, 0 skipped"
+        "FAIL  page.turn: it completed without valid samples")
+endforeach()
+# Memory is a difference, so the system can make it negative.
+file(WRITE "${diagnostics}/scenarios.jsonl"
+    "{\"kind\":\"kobalt-device-run\",\"result_count\":1}\n"
+    "{\"id\":\"memory.book\",\"kind\":\"memory\",\"unit\":\"KiB\",\"status\":\"completed\",\"samples\":[-12]}\n")
+run(ON -DACTION=collect "-DDEVICE=${kobo}" "-DOUTPUT=${work}/samples")
+expect("Result: PASSED" "Timings: 1 measured, 0 failed, 0 skipped")
+
 
 # Kindle and PocketBook keep their results next to the reader.
 foreach(family kindle pocketbook)

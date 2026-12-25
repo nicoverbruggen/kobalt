@@ -15,7 +15,7 @@ For each device, the command compares the latest usable run with committed `HEAD
 
 Use the recommendation to plan a run. A refactor can meet the threshold and a small change can escape it. Review the diff if needed. If Git cannot confirm that the recorded commit is an ancestor of `HEAD`, check the history before comparing results.
 
-To run a device, follow [Validate a release on devices](release-evaluation.md#validate-a-release-on-devices). Save each run as `tools/eval/devices/<device>/YYYY-MM-DD-<commit>.jsonl`. Use the measurement date and the measured commit. The check skips runs that stopped or have a failed timing, builds marked as modified and runs without completed samples for `book.open`, `page.turn` and `reflow.font-size`. Use a full run for the archive. A filtered run that includes all three scenarios can also pass this check.
+To run a device, follow [Validate a release on devices](release-evaluation.md#validate-a-release-on-devices). Save each run as `tools/eval/devices/<device>/YYYY-MM-DD-<commit>.jsonl`. Use the measurement date and the measured commit. The check skips runs that stopped or have a failed timing, builds marked as modified and runs without completed samples for `book.open`, `page.turn` and `reflow.font-size`. A run with failed [device checks](release-evaluation.md#device-checks) stays usable for its timings, and its line then ends with `VALIDATION FAILED` and the number of failed checks. Do not take such a run as proof that the build works. Use a full run for the archive. A filtered run that includes all three scenarios can also pass this check.
 
 ## Recorded results
 

@@ -16,9 +16,6 @@
 namespace kobalt::nickel {
 struct ReaderEnvironment;
 
-// What Nickel shows, without separate windows. Empty behind its sleep and USB screens.
-QImage nativeScreen();
-
 // While Kobalt Library is open, it supplies the last-read book.
 struct LibrarySleepSource
 {

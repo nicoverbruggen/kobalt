@@ -4,12 +4,11 @@
 #include "support/strings.h"
 #include "ui/style/fonts.h"
 #include "ui/dialogs/modal_action.h"
-#include "ui/dialogs/modal_overlay.h"
-#include "ui/style/theme.h"
 #include "support/qt_compat.h"
 #include "ui/controls/labels/interface_label.h"
 #include <QApplication>
 #include <QEvent>
+#include <QPaintEvent>
 #include <QPainterPath>
 #include <QScreen>
 #include <QDialog>
@@ -25,7 +24,10 @@ namespace kobalt::nickel {
 class UpdateProgressBar final : public QProgressBar
 {
 public:
-    using QProgressBar::QProgressBar;
+    UpdateProgressBar(const QColor &ink, const QColor &paper, QWidget *parent)
+        : QProgressBar(parent), ink(ink), paper(paper)
+    {
+    }
 
 protected:
     void paintEvent(QPaintEvent *event) override
@@ -35,14 +37,17 @@ protected:
             return;
         }
         QPainter painter(this);
-        painter.fillRect(rect(), Qt::black);
+        painter.fillRect(rect(), ink);
         const QRect inside = rect().adjusted(2, 2, -2, -2);
         painter.setClipRect(inside);
-        painter.fillRect(inside, Qt::white);
-        painter.setPen(QPen(Qt::black, ui::px(3)));
+        painter.fillRect(inside, paper);
+        painter.setPen(QPen(ink, ui::px(3)));
         for (int x = inside.left() - inside.height(); x <= inside.right(); x += ui::px(14))
             painter.drawLine(x, inside.bottom(), x + inside.height(), inside.top());
     }
+
+private:
+    const QColor ink, paper;
 };
 
 // The reader window closes before the profile backup. This dialog belongs to
@@ -51,7 +56,8 @@ class UpdateWindow final : public QDialog
 {
 public:
     enum class Mode { Update, Validation };
-    // A validation that takes longer has failed. The window names this limit.
+    // A validation that takes longer has failed. The window asks for a restart
+    // after two minutes, so this must stay well below that.
     static constexpr int validationSeconds = 60;
     // A shorter validation would only flash this window on the screen.
     static constexpr int minimumMs = 3000;
@@ -67,10 +73,16 @@ public:
         ignoreNativeFontScale(this);
         setWindowModality(Qt::ApplicationModal);
         setAttribute(Qt::WA_DeleteOnClose);
-        setStyleSheet("QWidget#kobaltUpdateCard { background: white; border: 3px solid black; }"
-                      "QDialog, QLabel, QPushButton { background: white; color: black; }"
-                      "QProgressBar { background: white; border: 2px solid black; }"
-                      "QProgressBar::chunk { background: black; }");
+        // The validation screen is black in every theme.
+        const bool validating = mode == Mode::Validation;
+        const QColor ink = validating ? Qt::white : Qt::black;
+        const QColor paper = validating ? Qt::black : Qt::white;
+        setStyleSheet(
+                QString("QWidget#kobaltUpdateCard { background: %1; border: 3px solid black; }"
+                        "QDialog, QLabel, QPushButton { background: %1; color: %2; }"
+                        "QProgressBar { background: %1; border: 2px solid %2; }"
+                        "QProgressBar::chunk { background: %2; }")
+                        .arg(paper.name(), ink.name()));
         auto *outer = new QVBoxLayout(this);
         outer->setContentsMargins(0, 0, 0, 0);
         // A QFrame would add the border to the margins below.
@@ -86,7 +98,6 @@ public:
         const int margin = ui::metrics::spacing::gutter;
         layout->setContentsMargins(margin, margin, margin, margin);
         layout->setSpacing(ui::metrics::spacing::section);
-        const bool validating = mode == Mode::Validation;
         auto *title = new ui::InterfaceLabel(
                 strings::get(validating ? "native_ui.validating" : "about.update_title"), this);
         title->setWordWrap(validating);
@@ -94,18 +105,17 @@ public:
         auto *heading = new QHBoxLayout;
         heading->setSpacing(ui::metrics::spacing::row);
         auto *icon = new QLabel(this);
-        icon->setPixmap(packageIcon(ui::px(60)));
+        icon->setPixmap(packageIcon(ui::px(60), ink));
         heading->addWidget(icon, 0, Qt::AlignVCenter);
         heading->addWidget(title, 1);
         layout->addLayout(heading);
-        label = new ui::InterfaceLabel(
-                validating ? strings::get("native_ui.validating_wait").arg(validationSeconds)
-                           : strings::get("about.update_prepare"),
-                this);
+        label = new ui::InterfaceLabel(validating ? strings::get("native_ui.validating_wait")
+                                                  : strings::get("about.update_prepare"),
+                                       this);
         label->setFont(ui::interfaceFont(ui::metrics::chrome::descriptionText));
         label->setWordWrap(true);
         layout->addWidget(label);
-        bar = new UpdateProgressBar(this);
+        bar = new UpdateProgressBar(ink, paper, this);
         bar->setTextVisible(false);
         bar->setFixedHeight(ui::px(22));
         layout->addWidget(bar);
@@ -139,20 +149,11 @@ public:
     // Runs from the moment the window shows.
     QElapsedTimer shown;
 
-    // Covers the whole screen, so nothing behind the card can be tapped. The
-    // device does not composite windows, so this paints a dimmed copy of it.
-    void coverScreen(const QImage &behind)
+    // Covers the whole screen, so nothing behind the card can be tapped.
+    void coverScreen()
     {
         const QRect screen = QGuiApplication::primaryScreen()->geometry();
-        backdrop = QPixmap(screen.size());
-        backdrop.fill(Qt::white);
-        QPainter painter(&backdrop);
-        painter.drawImage(0, 0, behind);
-        const auto &colors = ui::themeColors(false);
-        painter.fillRect(backdrop.rect(),
-                         QBrush(ui::backdropTile(qMax(1, int(ui::metrics::notice::backdropPitch)),
-                                                 colors.modalFade, colors.modalPattern)));
-        painter.end();
+        covering = true;
         card->setFixedWidth(screen.width() * 4 / 5);
         layout()->setAlignment(card, Qt::AlignCenter);
         setGeometry(screen);
@@ -210,10 +211,10 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override
     {
-        if (backdrop.isNull())
-            QDialog::paintEvent(event);
+        if (covering)
+            QPainter(this).fillRect(event->rect(), Qt::black);
         else
-            QPainter(this).drawPixmap(0, 0, backdrop);
+            QDialog::paintEvent(event);
     }
 
     // Nickel's USB prompt is part of its main window and stays below this one.
@@ -227,14 +228,14 @@ protected:
     }
 
 private:
-    static QPixmap packageIcon(int size)
+    static QPixmap packageIcon(int size, const QColor &ink)
     {
         QPixmap icon(size, size);
         icon.fill(Qt::transparent);
         QPainter painter(&icon);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.scale(size / 60.0, size / 60.0);
-        painter.setPen(QPen(Qt::black, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setPen(QPen(ink, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 
         QPainterPath box;
         box.moveTo(8, 18);
@@ -263,7 +264,7 @@ private:
     }
 
     QWidget *card;
-    QPixmap backdrop;
+    bool covering = false;
     ui::ActionButton *retryButton;
     QLabel *label;
     QProgressBar *bar;

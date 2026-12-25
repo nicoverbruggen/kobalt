@@ -43,6 +43,20 @@ bool nativeReading()
     return false;
 }
 
+// What Nickel shows right now, such as Home or My Books. Reading page uses it
+// outside the reader, the way it uses the book's page inside it.
+QImage nativeScreen()
+{
+    for (auto *widget : QApplication::topLevelWidgets())
+        if (widget->isVisible() && widget->inherits("MainWindowView")) {
+            for (auto *child : widget->findChildren<QWidget *>())
+                if (child->isVisible() && child->inherits("AbstractPowerView"))
+                    return {};
+            return widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        }
+    return {};
+}
+
 // Decodes no larger than the screen needs.
 QImage readCover(const QString &path, QSize screen)
 {
@@ -59,20 +73,6 @@ QImage readCover(const QString &path, QSize screen)
 }
 
 } // namespace
-
-// What Nickel shows right now, such as Home or My Books. Reading page uses it
-// outside the reader, the way it uses the book's page inside it.
-QImage nativeScreen()
-{
-    for (auto *widget : QApplication::topLevelWidgets())
-        if (widget->isVisible() && widget->inherits("MainWindowView")) {
-            for (auto *child : widget->findChildren<QWidget *>())
-                if (child->isVisible() && child->inherits("AbstractPowerView"))
-                    return {};
-            return widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
-        }
-    return {};
-}
 
 HomeSleepScreen::HomeSleepScreen(storage::Paths paths, QObject *parent)
     : QObject(parent),

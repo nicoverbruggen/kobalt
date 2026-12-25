@@ -858,9 +858,8 @@
 /* Arguments: %1 is the installed Kobalt version. */
 "native_ui.missing_assets_message" = "Some required assets were not copied correctly. Please reinstall Kobalt.\n\nInstalled version: %1";
 "native_ui.missing_assets_title" = "Kobalt can't start";
-"native_ui.validating" = "Validating Kobalt installation";
-/* Arguments: %1 is the longest time in seconds. */
-"native_ui.validating_wait" = "This can take up to %1 seconds.";
+"native_ui.validating" = "Checking Kobalt installation";
+"native_ui.validating_wait" = "If this screen doesn't vanish after 2 minutes, restart your device.";
 "native_ui.validation_timeout" = "Kobalt couldn't finish checking the installation in time.";
 "native_ui.validation_book_failed" = "Kobalt couldn't open the sample book or draw its first page.";
 "native_ui.validation_save_failed" = "Kobalt couldn't save the installation check. Check your Kobo's storage.";

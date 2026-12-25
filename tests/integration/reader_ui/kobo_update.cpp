@@ -26,13 +26,26 @@ void ReaderUiTests::updateWindowTakesTouch()
     {
         QPointer<nickel::UpdateWindow> validation =
                 new nickel::UpdateWindow(nickel::UpdateWindow::Mode::Validation);
-        validation->coverScreen({});
+        validation->coverScreen();
         validation->show();
         QVERIFY(QTest::qWaitForWindowExposed(validation));
         const auto screen = QGuiApplication::primaryScreen()->geometry();
         QCOMPARE(validation->geometry(), screen);
         auto *card = validation->findChild<QWidget *>("kobaltUpdateCard");
         QVERIFY(card && card->width() < screen.width());
+        // White on black. Every label must have readable text.
+        QCOMPARE(validation->grab().toImage().pixelColor(2, 2), QColor(Qt::black));
+        for (auto *label : validation->findChildren<QLabel *>()) {
+            if (!label->isVisible())
+                continue;
+            const auto drawn = label->grab().toImage();
+            QCOMPARE(drawn.pixelColor(0, 0), QColor(Qt::black));
+            bool ink = false;
+            for (int y = 0; y < drawn.height() && !ink; ++y)
+                for (int x = 0; x < drawn.width() && !ink; ++x)
+                    ink = drawn.pixelColor(x, y).lightness() > 200;
+            QVERIFY(ink);
+        }
         QCOMPARE(validation->windowModality(), Qt::ApplicationModal);
         auto *bar = validation->findChild<QProgressBar *>();
         QVERIFY(bar && bar->isVisible() && bar->value() < bar->minimum());
@@ -41,9 +54,7 @@ void ReaderUiTests::updateWindowTakesTouch()
             if (label->isVisible() && label->text() == strings::get("native_ui.validating"))
                 title = true;
             else if (label->isVisible()
-                     && label->text()
-                             == strings::get("native_ui.validating_wait")
-                                        .arg(nickel::UpdateWindow::validationSeconds))
+                     && label->text() == strings::get("native_ui.validating_wait"))
                 notice = true;
         QVERIFY(title && notice);
         for (auto *button : validation->findChildren<QPushButton *>())

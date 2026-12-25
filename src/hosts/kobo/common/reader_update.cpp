@@ -1,7 +1,6 @@
 #ifdef KOBALT_PACKAGE_READER
 #  include "reader_coordinator.h"
 #  include "library_session.h"
-#  include "home_sleep_screen.h"
 #  include "native_lifecycle.h"
 #  include "native_progress.h"
 #  include "reader_environment.h"
@@ -118,7 +117,7 @@ void ReaderCoordinator::showValidationWindow()
     auto *window = new UpdateWindow(UpdateWindow::Mode::Validation);
     validationWindow = window;
     connect(this, &QObject::destroyed, window, &QObject::deleteLater);
-    window->coverScreen(nativeScreen());
+    window->coverScreen();
     window->show();
     window->raise();
     window->shown.start();

@@ -81,7 +81,8 @@ jobs:
           bash tools/ci/test.sh
 
   native-build:
-    needs: validation
+    needs: superseded
+    if: needs.superseded.outputs.proceed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -97,7 +98,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/dependency-cache
-          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake', 'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt', 'cmake/targets/desktop.cmake', 'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake', 'tools/ci/native-tests.sh') }}
+          key: deps-v3-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('cmake/dependencies.cmake', 'cmake/sdk-image.sh', 'dependencies/**', 'CMakePresets.json') }}
       - name: Cache native compilation
         uses: actions/cache@v5
         with:
@@ -146,7 +147,7 @@ jobs:
           retention-days: 7
 
   native-tests:
-    needs: native-build
+    needs: [validation, native-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:

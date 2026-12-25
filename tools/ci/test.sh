@@ -247,6 +247,7 @@ elif [[ $1 == -P ]]; then
 else
     if [[ $1 == --preset ]]; then
         printf '%s\n' "$2" > "$KOBALT_NATIVE_FIXTURE/configure-preset"
+        printf '%s\n' "$@" > "$KOBALT_NATIVE_FIXTURE/configure-args"
     elif [[ $1 == --build && $2 == --preset ]]; then
         printf '%s\n' "$3" > "$KOBALT_NATIVE_FIXTURE/build-preset"
     fi
@@ -280,6 +281,7 @@ env "${environment[@]}" "$@"
 SH
 chmod +x "$scratch/native-bin/"*
 export KOBALT_NATIVE_FIXTURE="$scratch/native"
+export KOBALT_NATIVE_LINKER=default
 for ref in refs/heads/develop refs/heads/main refs/tags/v1.0-beta.6 refs/tags/v1.0; do
     [[ $ref != refs/tags/* ]] && expected=0 || expected=1
     GITHUB_REF=$ref KOBALT_TEST_ALL_VARIANTS=$((1 - expected)) JOBS=2 \
@@ -287,6 +289,7 @@ for ref in refs/heads/develop refs/heads/main refs/tags/v1.0-beta.6 refs/tags/v1
         PATH="$scratch/native-bin:$PATH" bash "$scratch/native/tools/ci/native-tests.sh"
     [[ $(cat "$scratch/native/variants") == "$expected" ]]
     [[ $(cat "$scratch/native/sdk-id") == fixture-sdk ]]
+    grep -Fxq -- '-DCMAKE_EXE_LINKER_FLAGS=' "$scratch/native/configure-args"
 done
 if GITHUB_REF=refs/tags/v1.0 KOBALT_NATIVE_FAILURE=7 JOBS=2 \
     CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \
@@ -321,18 +324,20 @@ ctest --test-dir "$scratch/native/build/desktop-linux" --parallel 2 -I 0,0,1,1,6
 : > "$scratch/native/build/desktop-linux/shard-3"
 if run_planned_shard; then echo 'Accepted an empty shard plan' >&2; exit 1; fi
 rm "$scratch/native/ctest-args"
-GITHUB_REF=refs/heads/develop JOBS=2 \
+GITHUB_REF=refs/heads/develop JOBS=2 KOBALT_NATIVE_LINKER=lld \
     CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \
     PATH="$scratch/native-bin:$PATH" bash "$scratch/native/tools/ci/native-tests.sh" build
 [[ $(cat "$scratch/native/ctest-args") == '--preset linux --show-only=json-v1' ]]
 [[ $(cat "$scratch/native/configure-preset") == linux ]]
 [[ $(cat "$scratch/native/build-preset") == linux-tests ]]
+grep -Fxq -- '-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -Wl,--strip-debug' "$scratch/native/configure-args"
 grep -Fxq 'CCACHE_MAXSIZE=1500M' "$scratch/native/container-args"
 KOBALT_NATIVE_SANITIZE=1 JOBS=2 \
     CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \
     PATH="$scratch/native-bin:$PATH" bash "$scratch/native/tools/ci/native-tests.sh"
 [[ $(cat "$scratch/native/configure-preset") == linux-sanitize ]]
 [[ $(cat "$scratch/native/build-preset") == linux-sanitize ]]
+grep -Fxq -- '-DCMAKE_EXE_LINKER_FLAGS=' "$scratch/native/configure-args"
 [[ $(cat "$scratch/native/ctest-args") == '--preset linux-sanitize' ]]
 # The linked checkout's .git file must resolve inside the Linux container.
 git -C "$scratch/native" init -q
@@ -720,28 +725,44 @@ mkdir -p "$lanes/tools/ci" "$lanes/cmake/kobo"
 cp tools/ci/validate.sh "$lanes/tools/ci/"
 cp cmake/load-lock.cmake "$lanes/cmake/"
 export KOBALT_LOAD_DIRECTORY="$scratch/load"
-unset JOBS KOBALT_DOCKER_CPUS
+unset JOBS KOBALT_DOCKER_CPUS KOBALT_VALIDATE_PARALLEL KOBALT_LOAD_LOCK_HELD LANE_WAIT
 # No container engine: the CPU share follows the core count only.
 export CONTAINER_ENGINE=false
-lane_fixture='name=$1; printf "%s %s %s %s\n" "$name" "$(date +%s)" "${JOBS:-}" "${KOBALT_DOCKER_CPUS:-}" >> "$LANE_LOG"; sleep 3; printf "%s end %s\n" "$name" "$(date +%s)" >> "$LANE_LOG"; [[ "${FAIL_LANE:-}" != "$name" ]]'
-printf '#!/bin/bash\n%s\n' "$lane_fixture" > "$lanes/lane.sh"
+cat > "$lanes/lane.sh" <<'SH'
+#!/bin/bash
+set -eu
+printf '%s start %s %s\n' "$1" "${JOBS:-}" "${KOBALT_DOCKER_CPUS:-}" >> "$LANE_LOG"
+case "${LANE_WAIT:-}:$1" in
+    overlap:linux|overlap:kobo-qt5)
+        # Both lanes must start before either can finish.
+        until grep -q '^linux start ' "$LANE_LOG" && grep -q '^kobo-qt5 start ' "$LANE_LOG"; do
+            (( SECONDS < 10 )) || { echo 'Lanes did not overlap' >&2; exit 1; }
+            sleep 0.05
+        done ;;
+    stop:*) sleep 10 ;;  # The test sends TERM as soon as both lanes start.
+    evaluation:kobo-qt5)
+        until [[ -e "$LANE_LOG.locked" ]]; do
+            (( SECONDS < 10 )) || { echo 'Evaluation did not start' >&2; exit 1; }
+            sleep 0.05
+        done ;;
+esac
+echo "$1 end" >> "$LANE_LOG"
+[[ "${FAIL_LANE:-}" != "$1" ]]
+SH
 printf '#!/bin/bash\nbash "%s" linux\n' "$lanes/lane.sh" > "$lanes/tools/ci/native-tests.sh"
 printf '#!/bin/bash\nbash "%s" kobo-$1\n' "$lanes/lane.sh" > "$lanes/cmake/kobo/build.sh"
 for cpus in 16 4; do
     export LANE_LOG="$scratch/lanes-$cpus.log"
     : > "$LANE_LOG"
-    KOBALT_VALIDATE_CPUS=$cpus bash "$lanes/tools/ci/validate.sh" linux kobo > "$scratch/validate.log" 2>&1 || { cat "$scratch/validate.log"; exit 1; }
-    # linux starts before kobo-qt5 ends only when the lanes run at the same time.
-    linux_start=$(awk '$1 == "linux" && $2 != "end" { print $2 }' "$LANE_LOG")
-    qt5_end=$(awk '$1 == "kobo-qt5" && $2 == "end" { print $3 }' "$LANE_LOG")
-    kobo_start=$(awk '$1 == "kobo-qt5" && $2 != "end" { print $2 }' "$LANE_LOG")
-    linux_end=$(awk '$1 == "linux" && $2 == "end" { print $3 }' "$LANE_LOG")
+    mode=serial
+    if [[ $cpus == 16 ]]; then mode=overlap; fi
+    LANE_WAIT=$mode KOBALT_VALIDATE_CPUS=$cpus bash "$lanes/tools/ci/validate.sh" linux kobo > "$scratch/validate.log" 2>&1 || { cat "$scratch/validate.log"; exit 1; }
     if [[ $cpus == 16 ]]; then
-        [[ $linux_start -lt $qt5_end && $kobo_start -lt $linux_end ]] || { echo 'Lanes did not overlap on 16 cores' >&2; cat "$LANE_LOG"; exit 1; }
-        grep -q '^linux [0-9]* 4 $' "$LANE_LOG" && grep -q '^kobo-qt5 [0-9]* 4 4$' "$LANE_LOG" \
+        grep -q '^linux start 4 $' "$LANE_LOG" && grep -q '^kobo-qt5 start 4 4$' "$LANE_LOG" \
             || { echo 'Lanes did not get a quarter of the cores' >&2; cat "$LANE_LOG"; exit 1; }
     else
-        [[ $linux_end -le $kobo_start ]] || { echo 'Lanes overlapped on 4 cores' >&2; cat "$LANE_LOG"; exit 1; }
+        [[ $(cut -d' ' -f1,2 "$LANE_LOG") == $'linux start\nlinux end\nkobo-qt5 start\nkobo-qt5 end\nkobo-qt6 start\nkobo-qt6 end' ]] \
+            || { echo 'Lanes ran out of order on 4 cores' >&2; cat "$LANE_LOG"; exit 1; }
     fi
 done
 : > "$LANE_LOG"
@@ -749,17 +770,30 @@ if FAIL_LANE=kobo-qt6 KOBALT_VALIDATE_CPUS=16 bash "$lanes/tools/ci/validate.sh"
     echo 'A failing lane passed the validation' >&2; exit 1
 fi
 if bash "$lanes/tools/ci/validate.sh" android > /dev/null 2>&1; then echo 'Accepted an unknown lane' >&2; exit 1; fi
+wait_for_lane() {
+    local attempt
+    for attempt in {1..200}; do
+        if grep -q "^$1 start " "$LANE_LOG"; then return 0; fi
+        kill -0 "$run" 2>/dev/null || break
+        sleep 0.05
+    done
+    kill -TERM "$run" 2>/dev/null || true
+    wait "$run" || true
+    cat "$scratch/validate.log" >&2
+    echo "$1 did not start" >&2
+    exit 1
+}
 # Stopping the run stops every lane.
 : > "$LANE_LOG"
-KOBALT_VALIDATE_CPUS=16 bash "$lanes/tools/ci/validate.sh" linux kobo > "$scratch/validate.log" 2>&1 &
+LANE_WAIT=stop KOBALT_VALIDATE_CPUS=16 bash "$lanes/tools/ci/validate.sh" linux kobo > "$scratch/validate.log" 2>&1 &
 run=$!
-for _ in $(seq 50); do [[ $(grep -c . "$LANE_LOG") -ge 2 ]] && break; sleep 0.2; done
-[[ $(grep -c . "$LANE_LOG") -ge 2 ]] || { echo 'The lanes did not start' >&2; exit 1; }
+wait_for_lane linux
+wait_for_lane kobo-qt5
 kill -TERM "$run"
 wait "$run" && { echo 'A stopped run passed' >&2; exit 1; }
-sleep 1
+for _ in $(seq 50); do pgrep -f "$lanes/lane.sh" > /dev/null || break; sleep 0.05; done
 if pgrep -f "$lanes/lane.sh" > /dev/null; then echo 'A lane kept running after the run stopped' >&2; exit 1; fi
-grep -q ' end ' "$LANE_LOG" && { echo 'A lane finished after the run stopped' >&2; exit 1; }
+grep -q ' end$' "$LANE_LOG" && { echo 'A lane finished after the run stopped' >&2; exit 1; }
 # An evaluation that starts during the run waits for it. A Kobo build in the
 # run must not register again: it would wait for the evaluation, which waits
 # for the run.
@@ -768,12 +802,13 @@ cat > "$scratch/evaluation.cmake" <<'CMAKE'
 set(KOBALT_LOAD_DIRECTORY "$ENV{KOBALT_LOAD_DIRECTORY}")
 include("$ENV{KOBALT_LANES}/cmake/load-lock.cmake")
 kobalt_lock_evaluation("$ENV{KOBALT_LANES}")
+file(TOUCH "$ENV{LANE_LOG}.locked")
 kobalt_wait_for_builds("$ENV{KOBALT_LANES}")
 CMAKE
 : > "$LANE_LOG"
-KOBALT_VALIDATE_CPUS=4 bash "$lanes/tools/ci/validate.sh" kobo > "$scratch/validate.log" 2>&1 &
+LANE_WAIT=evaluation KOBALT_VALIDATE_CPUS=4 bash "$lanes/tools/ci/validate.sh" kobo > "$scratch/validate.log" 2>&1 &
 run=$!
-sleep 1
+wait_for_lane kobo-qt5
 KOBALT_LANES=$lanes cmake -P "$scratch/evaluation.cmake" > /dev/null 2>&1 &
 evaluation=$!
 for _ in $(seq 30); do kill -0 "$run" 2> /dev/null || kill -0 "$evaluation" 2> /dev/null || break; sleep 1; done
@@ -782,4 +817,5 @@ if kill -0 "$run" 2> /dev/null || kill -0 "$evaluation" 2> /dev/null; then
     echo 'The validation run and an evaluation waited for each other' >&2; exit 1
 fi
 wait "$run" || { cat "$scratch/validate.log"; exit 1; }
+wait "$evaluation"
 echo 'PASS: validation lanes'

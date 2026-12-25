@@ -83,8 +83,17 @@ fi
             else
                 options+=(-DCMAKE_C_COMPILER_LAUNCHER= -DCMAKE_CXX_COMPILER_LAUNCHER=)
             fi
-            flags=
-            [[ "$linker" != lld ]] || flags=-fuse-ld=lld
+            # The disposable builder ships only a test runtime. Avoid writing
+            # debug sections to every executable and stripping them again.
+            link_flags() {
+                local flags=
+                if [[ "$1" == lld ]]; then flags=-fuse-ld=lld; fi
+                if [[ "$mode" == build && "$configure" == linux ]]; then
+                    flags="${flags:+$flags }-Wl,--strip-debug"
+                fi
+                echo "$flags"
+            }
+            flags=$(link_flags "$linker")
             options+=(-DCMAKE_EXE_LINKER_FLAGS="$flags" -DCMAKE_SHARED_LINKER_FLAGS="$flags")
             started=$SECONDS
             cmake --preset "$configure" -DKOBALT_DEPENDENCY_CACHE=/dependency-cache -DKOBALT_DEPENDENCY_JOBS="$jobs" -DKOBALT_SDK_ID="$sdk_id" "${options[@]}"
@@ -97,8 +106,7 @@ fi
                 # Alternate linkers on the same runner and compiled objects.
                 # No timings from these extra links belong to the normal build.
                 for probe in default lld default lld; do
-                    probe_flags=
-                    [[ "$probe" != lld ]] || probe_flags=-fuse-ld=lld
+                    probe_flags=$(link_flags "$probe")
                     cmake --preset linux -DCMAKE_EXE_LINKER_FLAGS="$probe_flags" -DCMAKE_SHARED_LINKER_FLAGS="$probe_flags"
                     started=$SECONDS
                     cmake --build --preset linux-tests --parallel "$jobs"

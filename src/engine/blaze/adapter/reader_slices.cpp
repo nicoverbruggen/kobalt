@@ -300,6 +300,10 @@ void EngineDocument::observeLayout()
 
 int EngineDocument::pageAtText(int before) const
 {
+    // The next slice starts after the last visible page. That page can have
+    // the same text before it, when it shows only an image.
+    if (visiblePages_ > 0 && before == sliceEnd_)
+        return visiblePages_;
     const int count = visiblePages_ > 0 ? visiblePages_ : pages();
     int low = 0, high = count;
     // The first page that starts at or after `before`.
@@ -1426,7 +1430,7 @@ bool EngineDocument::layoutSliceBefore(int shown, int *edge)
             return false;
         // Find the page by the text before it. The position of a page with
         // only line breaks can be on the page before in this layout.
-        *edge = visiblePages_ > 0 && sliceEnd_ == before ? visiblePages_ : pageAtText(before);
+        *edge = pageAtText(before);
         if (*edge < 0) {
             const ldomXPointerEx pointer(engine_->getDocument()->createXPointer(
                     Utf8ToUnicode(first.toUtf8().constData())));

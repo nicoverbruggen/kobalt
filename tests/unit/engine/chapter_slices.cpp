@@ -79,6 +79,9 @@ test::BookFiles styledBook(const QByteArray &css, const QByteArray &body,
     return test::publisherPackage("en", "Slices", files, "<itemref idref=\"text.xhtml\"/>" + spine);
 }
 
+const QByteArray plate("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"700\">"
+                       "<rect width=\"400\" height=\"700\" fill=\"#888\"/></svg>");
+
 // Sentences of varied length, so that page breaks fall in many places.
 QByteArray prose(int seed, int sentences)
 {
@@ -390,11 +393,7 @@ void startOnEmptyPage(const QByteArray &css, const QByteArray &empty, const QByt
             auto after = next;
             body += empty + after.replace("%1", prose(part, 1));
         }
-        const auto files = styledBook(css, body,
-                                      { { "plate.svg",
-                                          "<svg xmlns=\"http://www.w3.org/2000/svg\" "
-                                          "width=\"400\" height=\"700\"><rect width=\"400\" "
-                                          "height=\"700\" fill=\"#888\"/></svg>" } });
+        const auto files = styledBook(css, body, { { "plate.svg", plate } });
         EngineDocument whole(test::readerFonts()), model(test::readerFonts());
         open(whole, files);
         QStringList pages;
@@ -438,8 +437,10 @@ void startOnEmptyPage()
 // also into another slice. Work ahead and opening the book again keep it.
 void steadyNumbers(const char *what, const QByteArray &css, const QByteArray &body)
 {
-    auto files = styledBook(css, body, { { "next.xhtml", test::publisherHtml(prose(3, 900)) } },
-                            "<itemref idref=\"next.xhtml\"/>");
+    auto files = styledBook(
+            css, body,
+            { { "next.xhtml", test::publisherHtml(prose(3, 900)) }, { "plate.svg", plate } },
+            "<itemref idref=\"next.xhtml\"/>");
     setChapterModeOverride(1);
     qputenv("KOBALT_CHAPTER_PAGES", "4");
     const auto restore = qScopeGuard([] {
@@ -577,6 +578,14 @@ void steadyNumbers()
     steadyNumbers("white space", "p { margin: 3em 25% } h2 { margin: 2em 0 }",
                   QByteArray(mixed).replace("<p>", "<p>\n"));
     steadyNumbers("headings", "p { margin: 3em 25% } h2 { margin: 2em 0 }", mixed);
+    // A slice can end after a page without text. That page has the same text
+    // before it as the first page of the next slice.
+    QByteArray plates;
+    for (int i = 0; i < 160; ++i)
+        plates += "<p>" + prose(i, 3 + i % 5) + "</p>"
+                + (i % 3 ? "" : "<div><img src=\"plate.svg\" alt=\"\"/></div>");
+    steadyNumbers("pages without text",
+                  "p { margin: 1em 25% } div, div + p { page-break-before: always }", plates);
 }
 } // namespace
 

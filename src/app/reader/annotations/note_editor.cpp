@@ -219,7 +219,7 @@ void NoteEditor::save()
     saveRequested(note);
 }
 
-void NoteEditor::saved()
+void NoteEditor::finishSave()
 {
     saving_ = false;
     close();

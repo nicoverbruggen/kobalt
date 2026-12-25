@@ -270,9 +270,20 @@ void DesktopTests::annotationNotes()
     }
 }
 
+void DesktopTests::annotationNoteSurvivesExit_data()
+{
+    QTest::addColumn<bool>("submitted");
+    QTest::addColumn<bool>("cancelClose");
+    QTest::newRow("draft") << false << false;
+    QTest::newRow("submitted") << true << false;
+    QTest::newRow("cancel-close") << true << true;
+}
+
 // Checks that closing the reader or connecting USB saves the text of an open note.
 void DesktopTests::annotationNoteSurvivesExit()
 {
+    QFETCH(bool, submitted);
+    QFETCH(bool, cancelClose);
     Fixture fixture(false);
     QVERIFY(fixture.prepared);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -309,13 +320,36 @@ void DesktopTests::annotationNoteSurvivesExit()
     openEditor("annotationEditNote");
     if (QTest::currentTestFailed())
         return;
-    // The end of a note over the limit is cut, because nobody can answer a question here.
-    const QString longNote(HighlightStore::maxNoteUnits + 1, 'n');
-    type(longNote);
+    const QString note = submitted ? QStringLiteral("Submitted before connecting USB")
+                                   : QString(HighlightStore::maxNoteUnits + 1, 'n');
+    type(note);
+    if (submitted) {
+        const auto sql = [&](const QString &statement) {
+            return storage::profileTransaction(fixture.paths.directory, [&](QSqlDatabase &db) {
+                return QSqlQuery(db).exec(statement);
+            });
+        };
+        QVERIFY(sql("CREATE TRIGGER refuse_note BEFORE INSERT ON entries "
+                    "BEGIN SELECT RAISE(ABORT,'test'); END"));
+        auto *save = qobject_cast<QPushButton *>(fixture.widget("noteSave"));
+        QVERIFY(save && save->isEnabled());
+        save->click();
+        // Queue behind the failed write without processing its GUI callback.
+        storage::RecordWriter writer;
+        QVERIFY(writer.writeNow([&] { return sql("DROP TRIGGER refuse_note"); }));
+        if (cancelClose) {
+            fixture.window.readerWindow()->close();
+            QTRY_VERIFY(fixture.visible("closeSaveReturn"));
+            QVERIFY(fixture.press("closeSaveReturn"));
+            QTRY_VERIFY(!fixture.visible("closeSaveError"));
+            // The session owns the retry. A second editor must not offer to discard it.
+            QVERIFY(!fixture.visible("noteEditor"));
+        }
+    }
     bool released = false;
     fixture.window.readerWindow()->prepareUsb([&] { released = true; }, true);
     QTRY_VERIFY_WITH_TIMEOUT(released, 10000);
-    QCOMPARE(storedNote(), longNote.left(HighlightStore::maxNoteUnits));
+    QCOMPARE(storedNote(), note.left(HighlightStore::maxNoteUnits));
 }
 
 // Checks that a tap or swipe outside the note editor asks before it drops unsaved text.

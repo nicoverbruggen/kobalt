@@ -844,7 +844,7 @@ void AnnotationController::openNote(QWidget *parent, const KeyboardFactory &keyb
         if (!accepted)
             note->setError(strings::get("annotations.note_save_failed"));
         else if (!guard->highlights.saving())
-            note->saved();
+            note->finishSave();
     };
     note->closed = [guard, note, closed] {
         if (!guard || guard->editor != note)
@@ -858,9 +858,13 @@ void AnnotationController::openNote(QWidget *parent, const KeyboardFactory &keyb
 
 void AnnotationController::saveOpenNote()
 {
-    // A save that is running already has the text.
-    if (!editor || editor->saving())
+    if (!editor)
         return;
+    if (editor->saving()) {
+        highlights.takeNoteRetry();
+        editor->finishSave();
+        return;
+    }
     // Nobody can shorten the note any more, so keep what fits.
     const auto text = storage::boundedText(editor->committedText(), HighlightStore::maxNoteUnits);
     if (!saveOnExit(text))
@@ -873,7 +877,7 @@ bool AnnotationController::finishNote(bool saved)
     if (!editor || !editor->saving())
         return false;
     if (saved)
-        editor->saved();
+        editor->finishSave();
     else
         editor->setError(strings::get("annotations.note_save_failed"));
     return true;

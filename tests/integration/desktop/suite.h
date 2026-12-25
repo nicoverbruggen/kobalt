@@ -154,6 +154,7 @@ private slots:
     void dictionaryMenuTap_data();
     void dictionaryMenuTap();
     void annotationNotes();
+    void annotationNoteSurvivesExit_data();
     void annotationNoteSurvivesExit();
     void annotationNoteDiscardQuestion();
     void bookmarkPinEditorSurvivesSleep();

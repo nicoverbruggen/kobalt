@@ -43,7 +43,8 @@ public:
 
     bool saving() const { return saving_; }
 
-    void saved();
+    // Close when the write succeeded or the host took responsibility for retrying it.
+    void finishSave();
     std::function<void(const QString &)> saveRequested;
     // The owner destroys the editor, which may not happen inside this call.
     std::function<void()> closed;

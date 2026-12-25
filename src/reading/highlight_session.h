@@ -88,6 +88,11 @@ public:
 
     bool setEditorNote(const Highlight &original, quint64 generation, const QString &note,
                        bool editorOwnsRetry = true);
+
+    // On exit the editor can no longer ask for a retry. Keep the entire
+    // submitted snapshot if the pending write fails.
+    void takeNoteRetry() { editorWrite_ = 0; }
+
     bool remove(const QString &id);
     AnnotationSyncPolicy syncPolicy;
 

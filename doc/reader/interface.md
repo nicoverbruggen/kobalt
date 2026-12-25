@@ -328,7 +328,7 @@ Single-line fields use `ui::TextField` (`src/ui/controls/text_field.h`), and the
 
 - `EditorLine` (`src/ui/controls/editor_line.h`) shapes one line with the private text library and gives the drawing, the cursor and taps the same letter positions. The bundled CJK collection loads only when the text needs it, and labels and fields share its bytes.
 - Right-to-left text starts at the right edge. Up, Down, Home, End, Page Up and Page Down in a note follow the drawn rows.
-- The cursor does not blink, because every blink would refresh an e-ink screen. Kindle and PocketBook also turn off Qt's own blink timer, which would keep repainting the cursor. On Kobo that timer belongs to Nickel.
+- The cursor does not blink, because every blink would refresh an e-ink screen. Kindle, PocketBook and Android also turn off Qt's own blink timer, which would keep repainting the cursor. On Kobo that timer belongs to Nickel.
 - Password fields show a bullet for each character, also for text that an input method is still composing.
 - A text field does not accept dragged text.
 - Before the private faces are ready, Qt draws the field.

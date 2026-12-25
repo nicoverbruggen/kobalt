@@ -35,6 +35,7 @@
 #include <QScopedValueRollback>
 #include <QStackedLayout>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <QTimer>
 #include <utility>
 
@@ -725,6 +726,9 @@ int main(int argc, char **argv)
     app.setApplicationName("Kobalt");
     app.setOrganizationName("Kobalt");
     app.setQuitOnLastWindowClosed(false);
+    // Text fields draw a steady cursor. Without this, Qt would still repaint
+    // it twice a second, also on an e-ink device.
+    QGuiApplication::styleHints()->setCursorFlashTime(0);
     const auto assets = android::installAssets(
             QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
     if (!assets || !ui::initializeInterfaceFonts(*assets)) {

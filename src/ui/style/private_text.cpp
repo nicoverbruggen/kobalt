@@ -245,6 +245,8 @@ struct Fonts
     // Registrations already made, by path and expected family.
     QSet<QString> registrations;
     QSet<QString> failedRegistrationPaths;
+    // Files that could not be read the last time a letter needed them.
+    QSet<QString> failedLoads;
     // Changes whenever shaped text is cleared, so layouts that callers keep
     // can tell that the faces behind them changed.
     quint64 layoutGeneration = 0;
@@ -312,14 +314,20 @@ struct Fonts
             try {
                 data = read ? read() : QByteArray();
             } catch (const std::bad_alloc &) {
+                failedLoads.insert(file);
                 return nullptr;
             }
             if (data.isEmpty() || data.size() != size) {
+                failedLoads.insert(file);
                 diagnostic("font-load-failed", { { "file_bytes", double(size) } },
                            DiagnosticSeverity::Warning);
                 return nullptr;
             }
             sources.insert(file, data);
+            // Loading can fail once and work the next time. Text laid out in
+            // between has boxes for the letters of this font.
+            if (failedLoads.remove(file))
+                clearLayouts();
             setDiagnosticFontBytes(bytes());
             diagnostic("font-load-end",
                        { { "file_bytes", double(size) }, { "retained_bytes", double(bytes()) } },
@@ -710,6 +718,7 @@ bool initializePrivateInterfaceText(const AssetBundle &assets, bool opening,
     state.registered.clear();
     state.registrations.clear();
     state.failedRegistrationPaths.clear();
+    state.failedLoads.clear();
     state.sources.clear();
     state.sizes.clear();
     state.bundledPaths.clear();
@@ -1077,6 +1086,9 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
         return result;
     }
     const int steps = weight < 0 ? defaultWeightSteps(font) : qBound(0, weight, 12);
+    // A font can load halfway through this line, after it failed for an
+    // earlier letter. Do not keep that line.
+    const auto generation = fonts().layoutGeneration;
     QByteArray cacheKey;
     if (!hit) {
         QDataStream key(&cacheKey, QIODevice::WriteOnly);
@@ -1466,7 +1478,7 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
     }
     result.advance = int(qMin<qint64>(2147483647, qMax<qint64>(0, (pen + 63) / 64)));
     if (!rasterize) {
-        if (!hit)
+        if (!hit && generation == fonts().layoutGeneration)
             cacheLayout(cacheKey, result);
         return result;
     }
@@ -1499,7 +1511,8 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
     }
     painter.end();
     result.measureInk(inkBounds);
-    cacheLayout(cacheKey, result);
+    if (generation == fonts().layoutGeneration)
+        cacheLayout(cacheKey, result);
     return result;
 }
 

@@ -168,7 +168,7 @@ void DesktopTests::kfFontVariants()
     QVERIFY(fixture.press("navigationText"));
     QVERIFY(fixture.press("appearanceFont"));
     QTRY_VERIFY(fixture.visible("choices"));
-    QVERIFY(ui::privateInterfaceFontRegistered("KF Bitter"));
+    QVERIFY(ui::privateFontCovers(QFont("KF Bitter"), "Reading"));
     auto *picker = fixture.widget("choices");
     bool selected = false;
     for (auto *button : picker->findChildren<QAbstractButton *>())

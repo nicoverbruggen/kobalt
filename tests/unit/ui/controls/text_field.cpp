@@ -3,13 +3,18 @@
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include "ui/style/private_text.h"
+#include "assets/assets.h"
 #include "check.h"
 #include "reader_inputs.h"
 #include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QInputMethodEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QTemporaryDir>
 #include <QTest>
 #include <cstdio>
 
@@ -412,6 +417,53 @@ void checkNotes()
                     && box.shownText() == box.toPlainText(),
             "The notes box commits the wrong text");
 }
+
+// Checks that a font that fails to load once leaves no boxes, wrong cursor
+// places or wrong line breaks behind after it loads.
+void checkFontLoadedLate()
+{
+    const auto text = QString::fromUtf8("吾輩は猫である。名前はまだ無い。どこで生れたか");
+    ui::TextField field;
+    plain(&field);
+    field.resize(1200, 120);
+    ui::TextBox box;
+    box.setFrameShape(QFrame::NoFrame);
+    plain(&box);
+    box.resize(400, 400);
+    field.setText(text);
+    box.setPlainText(text);
+    const int end = text.size();
+    const auto fieldImage = drawn(&field), boxImage = drawn(box.viewport());
+    const auto fieldCursor = field.cursorRectAt(end), boxCursor = box.cursorRectAt(end);
+
+    // Fonts load from a copy, whose CJK file is away at first.
+    QTemporaryDir copy;
+    const auto &assets = test::readerAssets();
+    const QString cjk = copy.path() + "/fonts/NotoSerifCJK-Regular.ttc";
+    require(copy.isValid() && QDir(copy.path()).mkdir("fonts")
+                    && QFile::copy(assets.root() + "/manifest.json",
+                                   copy.path() + "/manifest.json"),
+            "Cannot copy the manifest");
+    for (const auto &path : ui::privateInterfaceFontFiles())
+        require(QFile::copy(path, copy.path() + "/fonts/" + QFileInfo(path).fileName()),
+                "Cannot copy a font");
+    const AssetBundle copied(copy.path(), QStringLiteral(KOBALT_VERSION));
+    require(ui::initializePrivateInterfaceText(copied, true) && QFile::rename(cjk, cjk + ".away"),
+            "Cannot use the copied fonts");
+    require(drawn(&field) != fieldImage && drawn(box.viewport()) != boxImage
+                    && field.cursorRectAt(end) != fieldCursor,
+            "The CJK font still draws while its file is away");
+
+    require(QFile::rename(cjk + ".away", cjk), "Cannot put the CJK font back");
+    // Any new text loads the font, here a label.
+    require(!ui::renderPrivateText(QString::fromUtf8("別"), field.font()).missingGlyphs,
+            "The CJK font does not load after it failed once");
+    require(field.cursorRectAt(end) == fieldCursor && drawn(&field) == fieldImage,
+            "A field keeps the places it measured without the font");
+    require(box.cursorRectAt(end) == boxCursor && drawn(box.viewport()) == boxImage,
+            "The notes box keeps the lines it wrapped without the font");
+    require(ui::initializeInterfaceFonts(assets), "Cannot restore the interface fonts");
+}
 } // namespace
 
 // Checks the text fields: every script, taps, scrolling, passwords, composed text and notes.
@@ -431,5 +483,6 @@ int main(int argc, char **argv)
     checkInputMethod();
     checkEmptyField();
     checkNotes();
+    checkFontLoadedLate();
     std::puts("PASS: text fields");
 }

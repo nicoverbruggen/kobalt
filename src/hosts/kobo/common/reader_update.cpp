@@ -148,15 +148,18 @@ void ReaderCoordinator::validateInstallation()
 {
     if (environment_.validation != Validation::Pending)
         return;
-    if (!canPreload() || !environment_.canValidateInstallation()) {
+    // The window would hide Nickel's import, and the import slows the sample down.
+    const bool importing = !validationWindow && lifecycle->importing();
+    if (importing || !canPreload() || !environment_.canValidateInstallation()) {
         // The asset check or the font read can still be running. Show the window meanwhile.
-        if (!validationWindow && canShowValidation() && environment_.loadValidationFonts())
+        if (!validationWindow && !importing && canShowValidation()
+            && environment_.loadValidationFonts())
             showValidationWindow();
         // Resume an interrupted opening only after Nickel returns the screen
         // and verification has finished on the current mount.
         if (!validationQueued && !lifecycle->shuttingDown()) {
             validationQueued = true;
-            qt::later(1000, this, [this] {
+            qt::later(importing ? 250 : 1000, this, [this] {
                 validationQueued = false;
                 validateInstallation();
             });

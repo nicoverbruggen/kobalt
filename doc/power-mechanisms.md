@@ -49,6 +49,7 @@ KOSync while reading has no timer. When the reader shows a new position, after a
 | Light panel | 500 ms | The light panel is open |
 | [Hybrid engine pagination](reader/settings.md) | 15 or 60 s, once | After a layout edit. Text and Layout pause the timer. Quick uses no timer. Battery Efficient waits for any remaining turns without polling. |
 | Startup | 250 ms, at most 30 s | Kobalt waits for Nickel to finish starting |
+| Installation check (`ReaderCoordinator`) | 250 ms, until five minutes after startup | Nickel imports books, read from `FSSyncManager::isSyncing`, before the check starts |
 | Wi-Fi saver deadline | 1 s, once | At sleep, the saver waits for the Bluetooth answer |
 | Late Wi-Fi activation (`SleepWifi`, firmware 4) | 20 s, once per activation | Wi-Fi turns on after sleep entry. Wake, radio shutdown or Nickel's own sleep permission check cancels it |
 | Save retries at sleep, USB and shutdown | 10 to 100 ms, bounded (2.5 s at sleep) | Saves drain at a lifecycle boundary |

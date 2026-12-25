@@ -100,6 +100,32 @@ static void sharedBatteryNotification()
     require(gaugeQueries == 3, "A manual read reused an obsolete notification");
 }
 
+class FSSyncManager : public QObject
+{
+    Q_OBJECT
+public:
+    bool syncing = false;
+    bool isSyncing() const;
+};
+
+bool FSSyncManager::isSyncing() const
+{
+    return syncing;
+}
+
+class N3FSSyncManager : public FSSyncManager
+{
+    Q_OBJECT
+public:
+    static N3FSSyncManager *sharedInstance();
+};
+
+N3FSSyncManager *N3FSSyncManager::sharedInstance()
+{
+    static N3FSSyncManager manager;
+    return &manager;
+}
+
 class N3PowerWorkflowManager : public QObject
 {
     Q_OBJECT
@@ -366,6 +392,10 @@ int main(int argc, char **argv)
     emit usb->doneProcessing();
     emit usb->doneProcessing();
     require(scanCompletions == 1, "Scan completion was not consumed exactly once");
+    require(!lifecycle.importing(), "Kobalt waits without an import");
+    N3FSSyncManager::sharedInstance()->syncing = true;
+    require(lifecycle.importing(), "A running import was missed");
+    N3FSSyncManager::sharedInstance()->syncing = false;
     require(lifecycle.connected(), "Mock Nickel managers did not connect");
     require(!kobalt::NativeLifecycle::protectStandbyInput(),
             "Reader input guard activated without a reader");

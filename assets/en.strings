@@ -2022,12 +2022,12 @@
 "annotations.export_replace_title" = "Replace annotation export?";
 "annotations.export_replace_action" = "Replace ZIP";
 /* Arguments: %1, %2 */
-"annotations.export_replace_description" = "A %2 export already exists for \"%1\". Replace it with your current annotations? Unzip the file to open the %2 export.";
+"annotations.export_replace_description" = "An export as %2 already exists for \"%1\". Replace it with your current annotations? Unzip the file to open the %2 export.";
 /* Arguments: %1 */
 "annotations.export_destination" = "Save to %1.";
 "annotations.export_complete" = "Annotations exported.";
 /* Arguments: %1, %2 */
-"annotations.export_description" = "Export all annotations from \"%1\" as a %2 ZIP archive? Unzip the file to open the %2 export.";
+"annotations.export_description" = "Export all annotations from \"%1\" as %2 in a ZIP archive? Unzip the file to open the %2 export.";
 "annotations.export_failed" = "Could not export annotations. Check available storage and try again.";
 "annotations.export_filter" = "ZIP archives (*.zip)";
 /* Arguments: %1 */

@@ -331,8 +331,9 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
     hideBookOnSleepOption->setLeadingIcon(ui::ControlIcon::EyeClosed);
     hideBookOnSleepOption->setVisible(inputs.brand != ReaderBrand::PocketBook);
     systemRows->addWidget(hideBookOnSleepOption);
-    auto *power = listAction(systemPage, systemRows, "settingsPowerSavings",
-                             strings::get("settings.section_power_savings"), router.powerSavings);
+    auto *power =
+            listAction(systemPage, systemRows, "settingsPowerSavings",
+                       strings::get("settings.section_power_savings"), router.powerSavings, true);
     power->setDescription(strings::get("settings.power_savings_description"),
                           ui::CaptionButton::DescriptionStyle::Compact);
     power->setIconVisible(true);

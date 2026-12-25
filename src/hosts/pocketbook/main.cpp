@@ -1,6 +1,7 @@
 #include "frame_handoff.h"
 #ifdef KOBALT_DEVICE_EVAL
 #  include "tools/scenario/device.h"
+#  include "tools/scenario/sync_server.h"
 #endif
 #include "exit_request.h"
 #include "launch_frame.h"
@@ -111,6 +112,9 @@ public:
                   paths, std::move(fonts), std::move(placeholder),
                   [this, profile = paths.directory] {
                       auto host = services(profile);
+#ifdef KOBALT_DEVICE_EVAL
+                      scenario::useSyncServer(host);
+#endif
                       host.display.parent = canvas->content;
                       host.integrations.showKobaltLibrary = [this] { return libraryEnabled; };
                       host.integrations.setShowKobaltLibrary =

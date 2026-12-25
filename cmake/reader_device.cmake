@@ -49,10 +49,12 @@ if(KOBALT_DEVICE_EVAL)
         "${KOBALT_ROOT}/tools/scenario/player.cpp"
         "${KOBALT_ROOT}/tools/scenario/resources.cpp"
         "${KOBALT_ROOT}/tools/scenario/files.cpp"
+        "${KOBALT_ROOT}/tools/scenario/sync_server.cpp"
         "${KOBALT_ROOT}/tools/scenario/device.cpp")
     qt_add_resources(${reader_target} benchmark PREFIX "/eval" BASE "${KOBALT_ROOT}" FILES
         "${KOBALT_ROOT}/tools/eval/scenarios.json"
-        "${KOBALT_ROOT}/tests/fixtures/kobalt-benchmark.kepub.epub")
+        "${KOBALT_ROOT}/tests/fixtures/kobalt-benchmark.kepub.epub"
+        "${KOBALT_ROOT}/tests/fixtures/perf-notes.epub")
 endif()
 set_target_properties(${reader_target} PROPERTIES OUTPUT_NAME kobalt RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 target_include_directories(${reader_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

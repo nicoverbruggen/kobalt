@@ -295,7 +295,7 @@ The release packages never contain these. Only books marked `"package": true` in
 
 Evaluation ZIPs identify the source commit and modified state in `.adds/kobalt/scenarios/build.json`. The results header records them again, along with the opened book key, the SHA-256 digest of the installed scenario file, the scratch profile flag, the result count and elapsed `duration_ms`. Each scenario has its own `duration_ms`, separate from the operation samples. An installer can set `isolated_profile` to true and supply the same random `pair_id` in both scenario files. The paired player runs only when it started with the scratch profile and the open book matches both the installed path `/mnt/onboard/kobalt-eval/kobalt-benchmark.kepub.epub` and the catalog SHA-256 digest. Opening a different book leaves the results alone.
 
-When the scenario file exists, the player starts two seconds after the first book opens in Kobalt, once per start of the reader. It writes one line per scenario to `.adds/kobalt/diagnostics/scenarios.jsonl`, after a header line with the target, version, firmware and model. That file does not rotate, unlike the event log. A `scenario-run-end` event marks the end. The reader then shows "Benchmark finished" or "Benchmark failed", with the number of completed, skipped and failed scenarios, the first failure and where to find the results over USB. A run fails when a scenario failed, no scenario ran or the results could not be saved. When the run lost its reader, the next opening shows the notice.
+When the scenario file exists, the player starts two seconds after the first book opens in Kobalt, once per start of the reader. The default run waits for the benchmark book. It runs the scenarios without `opt_in` and then the `check.` scenarios, so the checks cannot change the timings. A `filter`, a paired run or `"checks": false` in the scenario file leaves the checks out. The run uses the scratch profile. It writes one line per scenario to `.adds/kobalt/diagnostics/scenarios.jsonl`, after a header line with the target, version, firmware and model. That file does not rotate, unlike the event log. A `scenario-run-end` event marks the end. `validation-report.json` next to it has the same header and results as one JSON document. The reader then shows the `success_title` or `failure_title` of the scenario file, "Validation run finished" or "Validation run failed", with the number of passed, failed and skipped checks, the number of measured, failed and skipped timings, the first failure and where to find the results over USB. A run fails when a scenario failed, when it skipped every timing or every check, or when the results could not be saved. When the run lost its reader, the next opening shows the notice.
 
 On a Kobo, books open from the library. The player can close the first book and open it again from a copy of its opening request, but it cannot open another book. The large-book timings, large-book memory readings and footnote scenario are skipped with that reason. Dictionary scenarios are skipped when no dictionary is installed. The player sends its presses directly to the widget under the point: Kobalt's touch filter on Qt 5 stops translating touch after it sees a synthesized mouse press in its windows.
 
@@ -315,9 +315,9 @@ The evaluation can also drive a device through an external runner, a program out
 <runner> run --package <Kobalt-nickel-qt5-eval.zip> --target qt5 --output <run>/device-qt5 [--keep-device <name>]
 ```
 
-The runner installs the package, opens the test book in Kobalt, waits for the `scenario-run-end` event and copies `scenarios.jsonl` into the output folder. It exits with zero when it wrote the file, even if a scenario failed. The comparator still reads `device.json` from runs recorded by an earlier runner.
+The runner installs the package, opens the test book in Kobalt, waits for the `scenario-run-end` event and copies `scenarios.jsonl` into the output folder. A `scenario-run-stopped` event means that an earlier run left its journal and that no run starts. It exits with zero when it wrote the file, even if a scenario failed. The comparator still reads `device.json` from runs recorded by an earlier runner.
 
-With `-DDEVICE_FILTER=check.`, `run.cmake` adds `--filter check.` to the runner command. The runner then prepares the device as `install-eval.cmake` does with `SCENARIO_FILTER`: it writes `filter` into `.adds/kobalt/scenarios/scenarios.json`, removes an earlier `scenarios.jsonl` and empties `.adds/kobalt/scenarios/profile`. A runner that can reach the device storage can call `install-eval.cmake` and `collect-eval.cmake` for this. The run records the filter in `meta.json`, and the comparison notes when two device runs used different filters. A runner cannot do the manual USB and power-off checks of [Device checks](#device-checks).
+With `-DDEVICE_FILTER=check.`, `run.cmake` adds `--filter check.` to the runner command. The runner then prepares the device as `install-eval.cmake` does with `SCENARIO_FILTER`: it writes `filter` into `.adds/kobalt/scenarios/scenarios.json`, removes an earlier `scenarios.jsonl` and `scenarios-running.jsonl`, and empties `.adds/kobalt/scenarios/profile`. A runner that can reach the device storage can call `install-eval.cmake` and `collect-eval.cmake` for this. The run records the filter in `meta.json`, and the comparison notes when two device runs used different filters. A runner cannot do the manual USB and power-off checks of [Device checks](#device-checks).
 
 ### Kindle and PocketBook benchmarks
 
@@ -328,7 +328,7 @@ Use the [Kindle](building.md#kindle) or [PocketBook](building.md#pocketbook) SDK
 | Kindle | `bash cmake/kindle/build.sh eval` | `build/eval-device/kindle/Kobalt-kindle-eval.zip` | `kobalt/eval/scenarios.jsonl` |
 | PocketBook | `bash cmake/pocketbook/build.sh eval` | `build/eval-device/pocketbook/Kobalt-pocketbook-eval.zip` | `applications/kobalt/eval/scenarios.jsonl` |
 
-Each ZIP includes both firmware ABIs. The reader embeds the same player, scenario catalog and benchmark EPUB as the Kobo evaluation package. It checks the book digest before the run. Only the benchmark book is available. The player skips scenarios that need another book or an unavailable dictionary.
+Each ZIP includes both firmware ABIs. The reader embeds the same player and scenario catalog as the Kobo evaluation package, the benchmark EPUB and the small book with notes for `panel.footnote` and `check.footnote`. It checks the book digests before the run. The player skips scenarios that need another book or an unavailable dictionary.
 
 1. Close Kobalt. Save any previous results and move the device's `eval` folder to your computer for a fresh profile. Keep the normal ZIP available. Installing the evaluation ZIP replaces the normal reader.
 2. Follow [Kindle installation](kindle-install.md) or extract the PocketBook ZIP at the root of USB storage. Eject the device. Start Kobalt from the Kindle launcher or PocketBook Applications. Do not open a personal book.
@@ -374,7 +374,7 @@ After collecting, reinstall a normal reader package and remove the evaluation sc
 
 ### Device checks
 
-The opt-in `check.` scenarios test what the reader does, not how long it takes. Each one ends as passed, failed or skipped, with a reason. Use them to see if a change works on a real Kobo.
+The `check.` scenarios test what the reader does, not how long it takes. A run of the evaluation package includes them, and a filter runs them alone. Each one ends as passed, failed or skipped, with a reason. Use them to see if a change works on a real Kobo.
 
 | Scenario | Passes when |
 | --- | --- |
@@ -389,6 +389,22 @@ The opt-in `check.` scenarios test what the reader does, not how long it takes. 
 | `check.highlights` | A held word gets a highlight, the highlight stays after the book opens again, and Remove deletes it. |
 | `check.search` | Search finds a word of the book, and its result turns to that page. |
 | `check.dictionary` | Holding a word opens the dictionary with an entry, and Close dismisses it. Skipped without a dictionary. |
+| `check.page-turns` | Three pages forward and three back return to the same place. |
+| `check.chapters` | The chapter list opens a chapter, and the book opens again at that place. |
+| `check.notes` | A note on a held word is saved with its text, and Remove deletes it with its highlight. |
+| `check.stats` | Stats opens, and Activity shows its overview, calendar and records. |
+| `check.text-presets` | A preset changes the font, and Save adds a new one that keeps the larger text. |
+| `check.header-footer` | The page uses another header and footer, also after the book opens again. |
+| `check.columns` | Landscape shows two columns after you turn them on, and a page turns. Skipped where the reader cannot rotate. |
+| `check.theme.icons` | Another icon style applies and stays. |
+| `check.sleep-screen` | The sleep screen gallery opens, and a chosen design stays. Skipped on a PocketBook, where the firmware draws the sleep screen. |
+| `check.zen-mode` | Zen mode removes the Layout tab, and holding its Leave button turns it off. |
+| `check.saved-words` | A looked-up word is in the word list, opens its page, and Remove takes it out. Skipped without a dictionary. |
+| `check.sync.account` | KOSync refuses a wrong password, signs in with the right one, sends the position and signs out. |
+| `check.sync.positions` | A position from another reader opens the dialog, Stay here keeps the page, and the other button goes to that position. |
+| `check.footnote` | A note opens over the page and closes. Skipped on a Kobo, which can only open the benchmark book. |
+
+The two `check.sync.` scenarios use a KOSync server inside the player. It replaces the network connection of the reader, so they need no Wi-Fi and no account, and they send nothing. `tools/scenario/sync_server.h` describes it.
 
 For firmware 4:
 
@@ -397,7 +413,7 @@ bash cmake/kobo/build.sh qt5-eval
 cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=check. -P cmake/kobo/install-eval.cmake
 ```
 
-For firmware 5 and 6, use `qt6-eval` and `Kobalt-nickel-qt6-eval.zip`. Eject the Kobo, let it restart, open ★ Kobalt Benchmark in Kobalt and wait for the "Benchmark finished" or "Benchmark failed" notice. Then collect the results:
+For firmware 5 and 6, use `qt6-eval` and `Kobalt-nickel-qt6-eval.zip`. Eject the Kobo, let it restart, open ★ Kobalt Benchmark in Kobalt and wait for the "Validation run finished" or "Validation run failed" notice. Then collect the results:
 
 ```sh
 cmake -DDEVICE=/Volumes/KOBOeReader -DOUTPUT=build/device-checks/qt5 -P cmake/kobo/collect-eval.cmake
@@ -405,9 +421,9 @@ cmake -DDEVICE=/Volumes/KOBOeReader -DOUTPUT=build/device-checks/qt5 -P cmake/ko
 
 The collect script prints one line for each check scenario, with `pass`, `FAIL` or `skip` and the reason, and then the two manual checks below. In `scenarios.jsonl`, a check scenario has `"kind": "check"` and a `checks` list. Each entry has the name of the check, `pass`, and the `actual` and `expected` values. A check fails when its value does not match within its time limit, when a step fails, or when the main thread is blocked during the check (a `main-thread-blocked` event). After a failure, the scenario still runs its `teardown` to undo its changes. When that fails too, the result has a `cleanup` field with the reason.
 
-The checks change settings, bookmarks and highlights. While the scenario filter starts with `check.`, Kobalt reads and writes the scratch profile `.adds/kobalt/scenarios/profile` instead of the reader's own profile, and `install-eval.cmake` empties it before each run. Kobalt chooses the profile when it loads, so the choice changes only after a restart. To use your own profile again, install the evaluation package without the filter, or remove `.adds/kobalt/scenarios/`, and restart the Kobo. The scratch profile does not cover Nickel: Kobalt still reports the reading position of the benchmark book to Nickel.
+The checks change settings, bookmarks and highlights. While a run includes them, Kobalt reads and writes the scratch profile `.adds/kobalt/scenarios/profile` instead of the reader's own profile, and empties it at each start of the reader. Automatic brightness and warmth belong to the reader, so the front light check puts them back, also after a failure. Kobalt chooses the profile when it loads, so the choice changes only after a restart. To use your own profile again, install a normal package and remove `.adds/kobalt/scenarios/`, and restart the Kobo. The scratch profile does not cover Nickel: Kobalt still reports the reading position of the benchmark book to Nickel.
 
-The checks are opt-in and take no samples. Runs without the filter, their timings and their comparison are the same as before. On the Mac, `ctest --preset mac -R desktop.deviceChecks` from the repository root runs the same checks through the same player, with a test dictionary and a test front light. It skips `check.rotation`, because the desktop window does not turn.
+The checks take no samples and run after the timings. On the Mac, `ctest --preset mac -R desktop.deviceChecks` from the repository root runs the same checks through the same player, with a test dictionary and a test front light. It skips `check.rotation` and `check.columns`, because the desktop window does not turn.
 
 #### USB and power-off saves
 
@@ -431,8 +447,10 @@ A check is "not checked" when the log has neither event, for example when no boo
 - Automatic rotation from the motion sensor needs a person to turn the device. `check.rotation` covers the rotation that Kobalt asks for.
 - The checks read the reader's state and its controls. They do not see the front light hardware, e-ink refresh quality or pixel details such as press feedback.
 - Search text goes straight into the search field, so the on-screen keyboard stays untested.
-- The player can only open the benchmark book again, so the checks use that book.
-- KOSync and the Kobo store need a network and an account. See [Wi-Fi off and first open](#wi-fi-off-and-first-open) and [Page turns during a Nickel sync](#page-turns-during-a-nickel-sync).
+- On a Kobo, the player can only open the benchmark book again. Footnotes, links and other books stay manual there.
+- The Library and the way back to it. The player stays in the book.
+- Real sleep and wake, the look of the sleep screen, USB and the power button.
+- A real KOSync server, its certificate and Wi-Fi. The Kobo store needs a network and an account. See [Wi-Fi off and first open](#wi-fi-off-and-first-open) and [Page turns during a Nickel sync](#page-turns-during-a-nickel-sync).
 
 #### Writing a check
 
@@ -445,9 +463,12 @@ A check scenario has `"kind": "check"` and `"opt_in": true`. It runs once and ta
 | `{"widget": "settingsDarkMode", "property": "checked", "is": true}` | Compares a property of a control in the same way. `property` is `checked` by default. |
 | `{"reveal": "settingsDarkMode"}` | Pages the Settings options until the control can be pressed. `next` and `previous` name the buttons of another pager. |
 | `{"type": "word", "into": "searchQuery"}` | Puts text into a field. |
+| `{"press": "settingsZenLeave", "ms": 4000}` | Keeps a control pressed for that time. |
+| `{"widget": "automaticWarmth", "restore": "warmth"}` | Presses a toggle when it is not as a `remember` step kept it. For `teardown`. |
+| `{"sync_server": "start"}` | Starts the KOSync server of the player. The account is `kobalt-check` with the password `kobalt-check-password`. `other-device` makes the last position come from another reader, and `stop` ends the server. `start` and `stop` close the open book first, so open it again after them. While the server runs, the state has `sync_server.uploads` and `sync_server.refused`. |
 | `{"choose": "Kalam", "in": "settingsFontChoices"}` | Presses the option with this label in a list, paging with `next` and `previous`. With `keep`, it first keeps the label of the checked option, and a later `"choose": "@name"` returns to it. |
 
-Any step runs only `if` a control shows, or `unless` it shows. `needs` can also list `light` and `rotation`; a host without them skips the scenario.
+Any step runs only `if` a control shows, or `unless` it shows. `needs` can also list `light`, `rotation` and `sleep-screens`; a host without them skips the scenario.
 
 ### Reading benchmark on any book
 

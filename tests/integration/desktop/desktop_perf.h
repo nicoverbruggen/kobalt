@@ -11,6 +11,7 @@
 #include "ui/controls/text.h"
 #include "platform/api/dictionary_service.h"
 #include "tools/scenario/player.h"
+#include "tools/scenario/sync_server.h"
 #include "support/diagnostics.h"
 #include <QElapsedTimer>
 #include <QWindow>
@@ -287,6 +288,7 @@ private:
                     services.integrations.dictionary = [] {
                         return std::unique_ptr<kobalt::DictionaryService>(new Dictionary);
                     };
+                    kobalt::scenario::useSyncServer(services);
                     if (checks) {
                         services.hardware.lightAvailable = [] { return true; };
                         services.hardware.light = [light](QWidget *) {
@@ -325,6 +327,7 @@ private:
         };
         host.idle = [&] { return fixture.window.idle(); };
         host.light = [checks] { return checks; };
+        host.sleepScreens = [] { return true; };
         // Parsed books and layouts are disposable caches.
         kobalt::storage::RecordWriter scenarioWriter;
         host.forget = [&](const QString &) {

@@ -56,6 +56,9 @@ private slots:
     void storageDiagnostics();
     void scenarioCacheRemoval();
     void scenarioResultFile();
+    void scenarioJournal();
+    void scenarioClosing();
+    void scenarioSelection();
     void timingEvents();
     void startup();
     void libraryOnboarding();

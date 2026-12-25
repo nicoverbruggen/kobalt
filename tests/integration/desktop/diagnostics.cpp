@@ -1,7 +1,9 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "tools/scenario/player.h"
 #include <QCryptographicHash>
+#include <QJsonArray>
 #include <cstdio>
 
 using namespace desktop_tests;
@@ -138,8 +140,17 @@ void DesktopTests::scenarioResultFile()
     QVERIFY(!kobalt::scenario::pairedBook(directory.path(), directory.filePath(name), digest));
 
     const auto isolated = directory.filePath("scenarios/profile");
-    selectProfile("{}", {});
-    selectProfile(R"({"isolated_profile":"true"})", {});
+    // The default run must never touch the reader's own profile.
+    selectProfile("{}", isolated);
+    QVERIFY(QFileInfo(isolated).isDir());
+    // A run that stopped can leave settings behind. The next start removes them.
+    QFile old(isolated + "/old");
+    QVERIFY(old.open(QIODevice::WriteOnly));
+    old.close();
+    selectProfile("{}", isolated);
+    QVERIFY(!old.exists());
+    selectProfile(R"({"filter":"reading."})", {});
+    selectProfile(R"({"filter":"reading.","isolated_profile":"true"})", {});
     selectProfile(R"({"isolated_profile":true})", isolated);
     selectProfile(R"({"filter":"check.","isolated_profile":false})", isolated);
 
@@ -163,6 +174,10 @@ void DesktopTests::scenarioResultFile()
     QFile file(path);
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), QByteArray("{\"kind\":\"device\"}\n{\"id\":\"first\"}\n"));
+    QFile report(directory.filePath("validation-report.json"));
+    QVERIFY(report.open(QIODevice::ReadOnly));
+    QCOMPARE(QJsonDocument::fromJson(report.readAll()).object(),
+             (QJsonObject{ { "run", header }, { "results", QJsonArray{ result } } }));
     done = false;
     kobalt::scenario::saveResults(writer, directory.path(), header, {}, [&](bool success) {
         saved = success;
@@ -170,6 +185,106 @@ void DesktopTests::scenarioResultFile()
     });
     QTRY_VERIFY(done);
     QVERIFY(!saved);
+}
+
+// A run that never ended names the scenario it stopped in, also after a cut-off
+// line. A finished run leaves no journal behind.
+void DesktopTests::scenarioJournal()
+{
+    using kobalt::scenario::Journal;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = Journal::path(directory.path());
+    QVERIFY(Journal::stoppedIn(path).isEmpty());
+    const auto journal = std::make_unique<Journal>(
+            path, QJsonObject{ { "kind", "kobalt-device-run" }, { "commit", "abc" } });
+    QTRY_COMPARE(Journal::stoppedIn(path), QString("start"));
+    journal->started("page.turn");
+    // The line is on the disk before the scenario starts.
+    QCOMPARE(Journal::stoppedIn(path), QString("page.turn"));
+    journal->finished({ { "id", "page.turn" }, { "status", "completed" } });
+    journal->started("check.search");
+    QCOMPARE(Journal::stoppedIn(path), QString("check.search"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll().count('\n'), 4);
+    file.close();
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Append));
+    QVERIFY(file.write("{\"id\":\"check.sea") > 0);
+    file.close();
+    QCOMPARE(Journal::stoppedIn(path), QString("check.search"));
+    kobalt::storage::RecordWriter writer(kobalt::storage::RecordWriter::Delivery::All);
+    bool done = false;
+    kobalt::scenario::saveStoppedReport(writer, directory.path(), [&](bool ok) { done = ok; });
+    QTRY_VERIFY(done);
+    QFile stored(directory.filePath("validation-report.json"));
+    QVERIFY(stored.open(QIODevice::ReadOnly));
+    const auto report = QJsonDocument::fromJson(stored.readAll()).object();
+    stored.close();
+    const auto run = report.value("run").toObject();
+    QCOMPARE(run.value("commit").toString(), QString("abc"));
+    QCOMPARE(run.value("stopped_in").toString(), QString("check.search"));
+    const auto rows = report.value("results").toArray();
+    QCOMPARE(rows.size(), 2);
+    QCOMPARE(rows[1].toObject().value("status").toString(), QString("failed"));
+    // Saved results replace the journal.
+    done = false;
+    kobalt::scenario::saveResults(writer, directory.filePath("scenarios.jsonl"), {}, {},
+                                  [&](bool ok) { done = ok; });
+    QTRY_VERIFY(done);
+    QVERIFY(!QFileInfo::exists(path));
+}
+
+// A host that closes ends the run without results for the scenarios it did not
+// finish, so that the journal still names the one it interrupted.
+void DesktopTests::scenarioClosing()
+{
+    const auto file = QJsonDocument::fromJson(R"({"scenarios":[
+        {"id":"first","kind":"check","steps":[{"wait_ms":1}]},
+        {"id":"second","kind":"check","steps":[{"wait_ms":1}]},
+        {"id":"third","kind":"check","steps":[{"wait_ms":1}]}]})")
+                              .object();
+    bool closing = false;
+    QStringList started, finished;
+    kobalt::scenario::Options options;
+    options.started = [&](const QString &id) {
+        started << id;
+        closing = id == "second";
+    };
+    options.finished = [&](const QJsonObject &result) {
+        finished << result.value("id").toString();
+    };
+    options.closing = [&] { return closing; };
+    kobalt::scenario::Host host;
+    host.reader = []() -> QWidget * { return nullptr; };
+    host.busy = [] { return false; };
+    QCOMPARE(kobalt::scenario::run(file, host, options).size(), 1);
+    QCOMPARE(started, QStringList({ "first", "second" }));
+    QCOMPARE(finished, QStringList({ "first" }));
+}
+
+// Without a filter, the checks run only when the host asks for them, and after
+// every timed scenario, so that they cannot change a timing.
+void DesktopTests::scenarioSelection()
+{
+    const auto file = QJsonDocument::fromJson(R"({"scenarios":[
+        {"id":"page.turn","kind":"e2e"},
+        {"id":"check.search","kind":"check","opt_in":true},
+        {"id":"reading.open","kind":"e2e","opt_in":true},
+        {"id":"memory.peak","kind":"memory"}]})")
+                              .object();
+    kobalt::scenario::Options options;
+    const auto ids = [&] {
+        QStringList names;
+        for (const auto &scenario : kobalt::scenario::selected(file, options))
+            names << scenario.value("id").toString();
+        return names.join(' ');
+    };
+    QCOMPARE(ids(), QString("page.turn memory.peak"));
+    options.checks = true;
+    QCOMPARE(ids(), QString("page.turn memory.peak check.search"));
+    options.filter = "reading.";
+    QCOMPARE(ids(), QString("reading.open"));
 }
 
 // Opening and closing a book write "reader-shown" and "book-close" with

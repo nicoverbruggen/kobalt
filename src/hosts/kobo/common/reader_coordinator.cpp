@@ -56,6 +56,7 @@
 #include <QScreen>
 #ifdef KOBALT_SCENARIO_PLAYER
 #  include "sync/kosync.h"
+#  include "tools/scenario/sync_server.h"
 #endif
 #include <QThread>
 #include <QJsonDocument>
@@ -785,6 +786,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     services.display.preparedControls = std::move(preparedControls);
 #ifdef KOBALT_SCENARIO_PLAYER
     services.diagnostics.sleepOverride = scenarioSleep;
+    kobalt::scenario::useSyncServer(services);
 #endif
     services.lifecycle.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
         homeSleep->setPrivacy(identity, hidden);
@@ -859,7 +861,7 @@ void ReaderCoordinator::showReader()
         return;
     }
 #ifdef KOBALT_SCENARIO_PLAYER
-    if (!scenarioOpening && run.opening)
+    if (!scenariosPlaying && run.opening)
         scenarioOpening = run.opening->copy();
 #endif
     const bool koboCloud = run.opening && kobalt::isKoboCloudBook(run.opening->volume());

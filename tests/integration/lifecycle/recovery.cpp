@@ -248,17 +248,38 @@ void ReaderLifecycleTests::benchmarkNoticeAfterRun()
                                      { "status", "failed" },
                                      { "reason", "the reader did not close" } });
     const QString folder = ".adds/kobalt/diagnostics";
-    const auto finished = benchmarkNotice({ completed, skipped }, true, folder);
-    QCOMPARE(finished.title, strings::get("benchmark.finished"));
-    QVERIFY(finished.message.contains(strings::get("benchmark.counts").arg(1).arg(1).arg(0))
+    const BenchmarkTitles titles(
+            qt::object({ { "success_title", "Validated" }, { "failure_title", "Not validated" } }));
+    const auto finished = benchmarkNotice({ completed, skipped }, true, folder, titles);
+    QCOMPARE(finished.title, titles.finished);
+    QVERIFY(finished.message.contains(strings::get("benchmark.timings").arg(1).arg(0).arg(1))
             && finished.message.contains(folder));
-    const auto aborted = benchmarkNotice({ completed, failed, skipped }, true, folder);
-    QCOMPARE(aborted.title, strings::get("benchmark.failed"));
+    // Checks are counted apart from the timings.
+    const auto check = qt::object(
+            { { "id", "check.search" }, { "kind", "check" }, { "status", "completed" } });
+    const auto validated = benchmarkNotice({ completed, check, check }, true, folder, titles);
+    QVERIFY(validated.message.contains(strings::get("benchmark.checks").arg(2).arg(0).arg(0))
+            && validated.message.contains(strings::get("benchmark.timings").arg(1).arg(0).arg(0)));
+    int started = 0;
+    const auto stopped =
+            benchmarkStoppedNotice("check.search", folder, titles, [&started] { ++started; });
+    QVERIFY(stopped.title == titles.failed && stopped.message.contains("check.search")
+            && stopped.message.contains(folder));
+    const auto aborted = benchmarkNotice({ completed, failed, skipped }, true, folder, titles);
+    QCOMPARE(aborted.title, titles.failed);
+    // A scenario file without a title gets the general one.
+    QCOMPARE(benchmarkNotice({ failed }, true, folder, BenchmarkTitles(QJsonObject())).title,
+             strings::get("benchmark.failed"));
     QVERIFY(aborted.message.contains("book.close")
             && aborted.message.contains("the reader did not close")
             && aborted.message.contains(folder));
-    QCOMPARE(benchmarkNotice({ completed }, false, folder).title, strings::get("benchmark.failed"));
-    QCOMPARE(benchmarkNotice({}, true, folder).title, strings::get("benchmark.failed"));
+    QCOMPARE(benchmarkNotice({ completed }, false, folder, titles).title, titles.failed);
+    // Skipping every check validates nothing.
+    const auto skippedCheck =
+            qt::object({ { "id", "check.light" }, { "kind", "check" }, { "status", "skipped" } });
+    QCOMPARE(benchmarkNotice({ completed, skippedCheck }, true, folder, titles).title,
+             titles.failed);
+    QCOMPARE(benchmarkNotice({}, true, folder, titles).title, titles.failed);
 
     const auto paths = testPaths();
     ReaderFixture host(paths, testFonts, testPlaceholder);
@@ -284,6 +305,16 @@ void ReaderLifecycleTests::benchmarkNoticeAfterRun()
     QVERIFY(confirm);
     confirm->click();
     QTRY_VERIFY(!host.window()->findChild<QWidget *>("benchmarkNotice"));
+    // After a run that stopped, only the second button starts a new one.
+    for (const auto *button : { "benchmarkNoticeConfirm", "benchmarkNoticeAction" }) {
+        QVERIFY(host.window()->showNotice(stopped));
+        QCOMPARE(started, 0);
+        auto *choice = host.window()->findChild<QPushButton *>(button);
+        QVERIFY(choice && choice->isVisible());
+        choice->click();
+        QTRY_VERIFY(!host.window()->findChild<QWidget *>("benchmarkNotice"));
+    }
+    QCOMPARE(started, 1);
 }
 
 // Checks that activity saves wait for a batch without timers, save at once on low battery until charging, and cool down after a failure.

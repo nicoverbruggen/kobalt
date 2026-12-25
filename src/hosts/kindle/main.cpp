@@ -192,6 +192,7 @@ int main(int argc, char **argv)
     const bool evaluate = !smoke && !captures && !preview;
     if (evaluate) {
         useTestViewport = app.platformName() == QStringLiteral("minimal");
+        benchmark.unattended = useTestViewport;
         setDiagnosticSystem(platform::processDiagnosticSystem());
         if (parser.isSet("book") || !benchmark.prepare(home)) {
             qCritical("Cannot prepare the Kindle benchmark");
@@ -209,7 +210,9 @@ int main(int argc, char **argv)
                             serial.startsWith('B') || serial.startsWith('9') ? serial.mid(2, 2)
                                                                              : serial.mid(3, 3));
             }
-            QFile version("/etc/version.txt");
+            QFile version("/etc/prettyversion.txt");
+            if (!version.exists())
+                version.setFileName("/etc/version.txt");
             if (version.open(QIODevice::ReadOnly))
                 benchmark.header["firmware"] = QString::fromLatin1(version.readLine(256).trimmed());
         }

@@ -54,7 +54,8 @@ set(kobo_hook_sources "${kobo_hooks}/nh.c" "${kobo_hooks}/resources.c")
 # An evaluation package (KOBALT_EVAL_PACKAGE) adds the scenario player and
 # this definition.
 set(kobo_eval_sources "${KOBALT_ROOT}/tools/scenario/player.cpp"
-    "${KOBALT_ROOT}/tools/scenario/resources.cpp" "${KOBALT_ROOT}/tools/scenario/files.cpp")
+    "${KOBALT_ROOT}/tools/scenario/resources.cpp" "${KOBALT_ROOT}/tools/scenario/files.cpp"
+    "${KOBALT_ROOT}/tools/scenario/sync_server.cpp")
 set(kobo_eval_definitions KOBALT_SCENARIO_PLAYER)
 
 # Options of the application objects and the mod library, on top of the

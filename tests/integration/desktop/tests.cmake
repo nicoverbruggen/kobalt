@@ -1,6 +1,7 @@
 # The hostile-host gallery holds Kobo's Large Print scale out as Kobo does.
 add_executable(kobalt-desktop-tests
     "${KOBALT_ROOT}/tools/scenario/player.cpp" "${KOBALT_ROOT}/tools/scenario/resources.cpp" "${KOBALT_ROOT}/tools/scenario/files.cpp"
+    "${KOBALT_ROOT}/tools/scenario/sync_server.cpp"
     "${KOBALT_ROOT}/src/hosts/kobo/common/native_font_scale.cpp")
 add_subdirectory("${KOBALT_ROOT}/tests/integration/desktop" desktop-tests)
 target_include_directories(kobalt-desktop-tests PRIVATE "${KOBALT_ROOT}/tests")
@@ -83,7 +84,7 @@ register_desktop_tests(fast
     memoryLimitWarning)
 register_desktop_tests(integration diagnostics)
 register_desktop_tests(fast
-    storageDiagnostics scenarioCacheRemoval scenarioResultFile timingEvents)
+    storageDiagnostics scenarioCacheRemoval scenarioResultFile scenarioJournal scenarioClosing scenarioSelection timingEvents)
 register_desktop_tests(integration
     features stylesheet bookmarks pinnedBookmarks customPinnedBookmarks resourceFolders
     bookmarkMerge bookmarkActionsOnReopen bookmarkSaveRetry annotations annotationImmediatelySaveHighlight annotationModeFeedback

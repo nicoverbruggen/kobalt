@@ -52,7 +52,7 @@ else()
             add_test(NAME kindle.benchmark COMMAND "${CMAKE_COMMAND}"
                 "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}"
                 -P "${kindle_build}/run-benchmark.cmake")
-            set_tests_properties(kindle.benchmark PROPERTIES TIMEOUT 240)
+            set_tests_properties(kindle.benchmark PROPERTIES TIMEOUT 640)
         endif()
         add_test(NAME kindle.archive COMMAND "${CMAKE_COMMAND}" "-DBUILD=${CMAKE_BINARY_DIR}"
             -P "${kindle_build}/archive-test.cmake")

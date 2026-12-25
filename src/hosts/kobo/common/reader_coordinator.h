@@ -141,10 +141,13 @@ private:
     // Evaluation packages run the scenarios in the profile's scenarios folder
     // once per process, after the first reader has opened.
     void startScenarios();
-    void runScenarios(const QString &path);
-    bool scenariosStarted = false;
+    // `again` starts a new run after one that stopped.
+    void runScenarios(const QString &path, bool again);
+    void showScenarioNotice(const kobalt::ReaderNotice &notice);
+    bool scenariosStarted = false, scenariosPlaying = false;
     storage::RecordWriter scenarioWriter;
-    // A copy of the first opening, so scenarios can open the same book again.
+    // A copy of the last opening before the run, so scenarios can open the
+    // same book again.
     std::unique_ptr<NativeOpening> scenarioOpening;
     std::shared_ptr<ReaderDevelopment::SleepOverride> scenarioSleep =
             std::make_shared<ReaderDevelopment::SleepOverride>();

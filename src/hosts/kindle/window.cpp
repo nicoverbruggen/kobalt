@@ -14,6 +14,9 @@
 #include "ui/controls/brand_icon.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
+#ifdef KOBALT_DEVICE_EVAL
+#  include "tools/scenario/sync_server.h"
+#endif
 #include <QPainter>
 #include <QCloseEvent>
 #include <QDir>
@@ -80,6 +83,9 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
               [host = readerServices(device, paths.directory),
                exports = paths.directory + QStringLiteral("/exports")] {
                   auto services = host;
+#ifdef KOBALT_DEVICE_EVAL
+                  scenario::useSyncServer(services);
+#endif
                   services.integrations.annotationExporter = [exports](QWidget *widget) {
                       return reader::directoryAnnotationExporter(widget, exports);
                   };

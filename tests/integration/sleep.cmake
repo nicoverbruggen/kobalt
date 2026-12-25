@@ -63,7 +63,8 @@ add_test(NAME platform.sleep-persistence COMMAND "${CMAKE_COMMAND}"
 set_tests_properties(platform.sleep-persistence PROPERTIES ENVIRONMENT "${headless_environment}"
     LABELS "platform;integration" TIMEOUT 35)
 add_executable(kobalt-scenario-sleep-tests "${KOBALT_ROOT}/tests/integration/sleep/scenario_sleep.cpp"
-    "${KOBALT_ROOT}/tools/scenario/player.cpp" "${KOBALT_ROOT}/tools/scenario/resources.cpp")
+    "${KOBALT_ROOT}/tools/scenario/player.cpp" "${KOBALT_ROOT}/tools/scenario/resources.cpp"
+    "${KOBALT_ROOT}/tools/scenario/sync_server.cpp")
 target_include_directories(kobalt-scenario-sleep-tests PRIVATE "${KOBALT_ROOT}" "${source}")
 target_link_libraries(kobalt-scenario-sleep-tests PRIVATE Qt6::Widgets Qt6::GuiPrivate Qt6::Network)
 target_compile_options(kobalt-scenario-sleep-tests PRIVATE -Wall -Wextra -Werror)

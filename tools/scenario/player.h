@@ -41,6 +41,9 @@ struct Host
     // Whether the reader's rotation choices turn the screen. Optional;
     // scenarios that need it are skipped without it.
     std::function<bool()> rotation;
+    // Whether Kobalt draws the sleep screen of this device. Optional;
+    // scenarios that need it are skipped when it does not.
+    std::function<bool()> sleepScreens;
     // The window that receives input for `point` in `widget`, and the point in
     // that window. Input goes through the window system, as real input does.
     std::function<QPair<QWindow *, QPointF>(QWidget *widget, const QPoint &point)> locate;
@@ -86,9 +89,20 @@ struct Options
     double repeatScale = 1;
     // The key of the book that is already open, if any.
     QString openBook;
-    // Called as each scenario starts, for a run that someone watches.
+    // Without a filter, also runs the device checks. They come after every
+    // timed scenario, so they cannot change a timing.
+    bool checks = false;
+    // Called before each scenario, and with its result after it. Neither
+    // counts towards the scenario's own time.
     std::function<void(const QString &id)> started;
+    std::function<void(const QJsonObject &result)> finished;
+    // Whether the host is closing. The run then ends without a result for the
+    // scenario that was interrupted. Optional.
+    std::function<bool()> closing;
 };
+
+// The scenarios of `file` that a run with these options plays, in order.
+QVector<QJsonObject> selected(const QJsonObject &file, const Options &options);
 
 // Runs the scenarios in `file`, a parsed scenario file, and returns one result
 // per scenario: its id, kind, paths, unit, fixture, status (`completed`,

@@ -4,41 +4,89 @@
 #include <QJsonObject>
 #include <QStringList>
 #include <QVector>
+#include <functional>
+#include <utility>
 
 namespace kobalt {
-// What the reader tells the user when a benchmark run ends. A run fails when
-// a scenario failed, nothing ran or the results could not be saved. `folder`
-// holds the results, as the user finds it on a computer.
-inline ReaderNotice benchmarkNotice(const QVector<QJsonObject> &results, bool saved,
-                                    const QString &folder)
+// The titles for the end of a run. A scenario file can declare its own as
+// `success_title` and `failure_title`.
+struct BenchmarkTitles
 {
-    int completed = 0, skipped = 0, failed = 0;
+    QString finished, failed;
+
+    explicit BenchmarkTitles(const QJsonObject &file)
+        : finished(file.value("success_title").toString(strings::get("benchmark.finished"))),
+          failed(file.value("failure_title").toString(strings::get("benchmark.failed")))
+    {
+    }
+};
+
+// What the reader tells the user when a benchmark run ends. A run fails when
+// a scenario failed, every check or timing was skipped, or the results could
+// not be saved. `folder` holds the results, as the user finds it on a computer.
+inline ReaderNotice benchmarkNotice(const QVector<QJsonObject> &results, bool saved,
+                                    const QString &folder, const BenchmarkTitles &titles)
+{
+    struct Counts
+    {
+        int completed = 0, failed = 0, skipped = 0;
+
+        int total() const { return completed + failed + skipped; }
+
+        bool ran() const { return completed || !total(); }
+
+        QString text(const char *key) const
+        {
+            return strings::get(key).arg(completed).arg(failed).arg(skipped);
+        }
+    } checks, timings;
+
     QString firstFailure, reason;
     for (const auto &result : results) {
+        auto &counts = result.value("kind").toString() == QLatin1String("check") ? checks : timings;
         const auto status = result.value("status").toString();
         if (status == QLatin1String("completed")) {
-            ++completed;
+            ++counts.completed;
         } else if (status == QLatin1String("skipped")) {
-            ++skipped;
-        } else if (failed++ == 0) {
-            firstFailure = result.value("id").toString();
-            reason = result.value("reason").toString();
+            ++counts.skipped;
+        } else {
+            if (checks.failed + timings.failed == 0) {
+                firstFailure = result.value("id").toString();
+                reason = result.value("reason").toString();
+            }
+            ++counts.failed;
         }
     }
+    const int failed = checks.failed + timings.failed;
     QStringList parts;
     if (!saved)
         parts.append(strings::get("benchmark.not_saved"));
     else if (results.isEmpty())
         parts.append(strings::get("benchmark.no_scenarios"));
-    else
-        parts.append(strings::get("benchmark.counts").arg(completed).arg(skipped).arg(failed));
+    if (checks.total())
+        parts.append(checks.text("benchmark.checks"));
+    if (timings.total())
+        parts.append(timings.text("benchmark.timings"));
     if (failed && reason.isEmpty())
         parts.append(strings::get("benchmark.first_failure").arg(firstFailure));
     else if (failed)
         parts.append(strings::get("benchmark.first_failure_reason").arg(firstFailure, reason));
     parts.append(strings::get("benchmark.connect").arg(folder));
-    const bool succeeded = saved && !results.isEmpty() && !failed;
-    return { succeeded ? strings::get("benchmark.finished") : strings::get("benchmark.failed"),
-             parts.join(QStringLiteral("\n\n")), QStringLiteral("benchmarkNotice") };
+    const bool succeeded = saved && !results.isEmpty() && !failed && checks.ran() && timings.ran();
+    return { succeeded ? titles.finished : titles.failed, parts.join(QStringLiteral("\n\n")),
+             QStringLiteral("benchmarkNotice") };
+}
+
+// What the reader tells the user when the run before this start never ended.
+// A new run waits for the user, because it could stop in the same place.
+inline ReaderNotice benchmarkStoppedNotice(const QString &scenario, const QString &folder,
+                                           const BenchmarkTitles &titles,
+                                           std::function<void()> startAgain)
+{
+    return { titles.failed,
+             strings::get("benchmark.stopped_in").arg(scenario) + QStringLiteral("\n\n")
+                     + strings::get("benchmark.connect").arg(folder),
+             QStringLiteral("benchmarkNotice"), strings::get("benchmark.start_again"),
+             std::move(startAgain) };
 }
 } // namespace kobalt

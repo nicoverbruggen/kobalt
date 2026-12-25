@@ -8,6 +8,7 @@ New books start with the text style of the last book read.
 - Text size ranges from 6 to 48 pt.
   - Dragging snaps to evenly spaced marks at 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40 and 48 pt.
   - The plus and minus buttons change size by half a point when the current size is below 32 pt, and by one point at 32 pt or above. One-point steps preserve half-point offsets in existing books.
+  - A book stores its size in whole device pixels. The label shows the whole, half or quarter point that gives those pixels.
 - Kobalt saves margins for all books in units of one pixel at 300 ppi. A given value keeps the same physical size across screens.
 - Text and Layout open over the current page without waiting for a preview.
   - After the panel paints, Kobalt prepares the current-section preview in the background. This does not replace or refresh the reading page. A setting change uses that preview and applies when the panel closes.
@@ -18,6 +19,11 @@ New books start with the text style of the last book read.
 - Font, size, extra weight, spacing, alignment and hyphenation are saved per book. Margins apply to every book.
 - Line spacing ranges from 100% to 300% of the font size.
   - Dragging snaps to evenly spaced marks at 100%, 110%, 120%, 130%, 140%, 150%, 175%, 200%, 250% and 300%. The plus and minus buttons change it by one percentage point.
+- Turn on More text size and line spacing options in System > Nitpicks > Typography for finer control. It is off by default.
+  - The plus and minus buttons change text size by a quarter point at every size. Below 288 ppi, a quarter point can be less than one pixel. The buttons then skip sizes that look the same, so every press changes the text. Dragging keeps the same marks.
+  - Line spacing starts at 80%, with extra marks at 80% and 90%. Letters of neighbouring lines can touch or overlap below 100%.
+  - The choice changes only the controls. When you turn it off, books and presets keep their size and spacing, and the Text panel shows them. The next press of plus or minus goes to the nearest normal size. From a spacing below 100%, plus goes to 100% and minus does nothing.
+- Line spacing is saved as a whole percentage.
   - Older saved spacing is converted once to preserve its approximate appearance: 122% becomes 150%, other values are squared and divided by 100, rounded to a whole percent and capped at 300%.
 - For a selected variable font with a weight axis, Variable weight selects its designed weight within the font's supported range and reflows the page. Thickness adjusts outlines for every font without changing pagination. It ranges from 0 to +12, with a slider mark and a plus/minus adjustment at every integer.
 - If you select a reading font or Kobalt substitutes an unavailable publisher font, light text uses the regular weight or your chosen Variable weight. Heavier weights and italic styling stay available. Publisher Fonts preserves light text when the book's named font is available. [Book normalization](book-styles.md) can normalize light publisher text and raise a selected variable weight below regular.

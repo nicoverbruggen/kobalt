@@ -331,6 +331,7 @@ private slots:
     void advancedText_data();
     void advancedText();
     void ruledLines();
+    void fineTypography();
     void fullWidthPanels_data();
     void fullWidthPanels();
     void globalLayout();
@@ -451,6 +452,8 @@ private slots:
     void swipeLimitsDialog();
     void nitpicksMenuSwipe_data();
     void nitpicksMenuSwipe();
+    void fineTypography_data();
+    void fineTypography();
     void swipeChoices_data();
     void swipeChoices();
     void illustratedNavigation_data();

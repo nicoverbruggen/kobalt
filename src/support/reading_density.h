@@ -90,19 +90,46 @@ inline int defaultVerticalMarginPixels(int sideMargin)
     return qMin(sideMargin, readingPixels(defaultVerticalMarginDesign));
 }
 
-// The text size control counts half points, so a size reads the same on every
-// screen: 21 is 10.5 pt, 44 pixels at 300 ppi. The range stays inside the pixel
-// limits above on every density.
-inline constexpr int minimumHalfPoints = 12, maximumHalfPoints = 96;
+// Text sizes count quarter points, so a size reads the same on every screen:
+// 42 is 10.5 pt, 44 pixels at 300 ppi. The range stays inside the pixel limits
+// above on every density.
+inline constexpr int minimumQuarterPoints = 24, maximumQuarterPoints = 192;
 
-inline int halfPointPixels(int halfPoints)
+inline int quarterPointPixels(int quarterPoints)
 {
-    return qRound(halfPoints * readingPpi.load() / 144.0);
+    return qRound(quarterPoints * readingPpi.load() / 288.0);
 }
 
-inline int pixelHalfPoints(int pixels)
+// The size to show for a pixel size. Below 288 ppi several quarter points can
+// give the same pixels. Prefer a whole point, then a half point, so 11 pt does
+// not read as 10.75 pt.
+inline int pixelQuarterPoints(int pixels)
 {
-    return qRound(pixels * 144.0 / readingPpi.load());
+    const double exact = pixels * 288.0 / readingPpi.load();
+    for (const int step : { 4, 2 }) {
+        const int size = qRound(exact / step) * step;
+        if (quarterPointPixels(size) == pixels)
+            return size;
+    }
+    return qRound(exact);
+}
+
+// The size after one press of plus (direction 1) or minus (-1). The normal
+// steps are half a point, and one point from 32 pt. Fine steps are a quarter
+// point. Steps that would give the same pixels are skipped, so every press
+// changes the text until the end of the range.
+inline int steppedQuarterPoints(int size, int direction, bool fine)
+{
+    const int pixels = quarterPointPixels(size);
+    // From a quarter point, a normal step goes to the nearest half point.
+    const int step = fine || size % 2 ? 1 : size < 128 ? 2 : 4;
+    int next = size;
+    do {
+        next = qBound(minimumQuarterPoints, next + direction * step, maximumQuarterPoints);
+    } while (quarterPointPixels(next) == pixels && next != minimumQuarterPoints
+             && next != maximumQuarterPoints);
+    // Show the size that these pixels read as when the change comes back.
+    return quarterPointPixels(next) == pixels ? size : pixelQuarterPoints(quarterPointPixels(next));
 }
 
 // The margin control counts 300 ppi pixels.

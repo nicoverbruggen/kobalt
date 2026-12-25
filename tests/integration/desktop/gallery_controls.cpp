@@ -271,6 +271,82 @@ void ScreenshotTests::nitpicksMenuSwipe()
     QVERIFY(capture(fixture, name + "-enabled"));
 }
 
+void ScreenshotTests::fineTypography_data()
+{
+    screenshotVariants();
+}
+
+// The Nitpicks row, the text controls with it on, and a page with overlapping lines and a highlight.
+void ScreenshotTests::fineTypography()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, preset);
+    const auto name = screenshotVariant(preset, dark);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsControls"));
+    QVERIFY(revealSettingsOption(fixture, "settingsAnnotationInteraction"));
+    QVERIFY(fixture.press("settingsAnnotationInteraction"));
+    QTRY_VERIFY(fixture.visible("settingsAnnotationInteraction_quick"));
+    QVERIFY(fixture.press("settingsAnnotationInteraction_quick"));
+    QTRY_VERIFY(!fixture.visible("settingsAnnotationInteractionPopup"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealNitpick(fixture, "settingsFineTypography"));
+    QVERIFY(fixture.press("settingsFineTypography"));
+    QVERIFY(capture(fixture, name + "-settings-fine-typography"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    if (fixture.visible("readingMenuControlsTop"))
+        QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+
+    const auto setSpacing = [&](int stop) {
+        auto *slider = fixture.widget("lineSpacing");
+        const int inset = ui::metrics::control::sliderInset;
+        return fixture.click(slider,
+                             { inset + qRound((slider->width() - 2 * inset) * stop / 11.),
+                               slider->height() / 2 })
+                && QTest::qWaitFor([&] { return previewSettled(fixture); }, 5000);
+    };
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationText"));
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(fixture.visible("lineSpacing"));
+    const auto target = strings::get("reader.text_size_value").arg(QStringLiteral("8.75"));
+    for (int step = 0; step < 24 && labelText(fixture, "textSizeValue") != target; ++step)
+        QVERIFY(fixture.press("appearanceSmaller"));
+    QCOMPARE(labelText(fixture, "textSizeValue"), target);
+    QVERIFY(setSpacing(1));
+    QVERIFY(capture(fixture, name + "-text-fine"));
+    QVERIFY(setSpacing(0));
+    // The panel can cover the middle of the page, so its tab closes it first.
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(!fixture.visible("lineSpacing"));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.readingReady());
+
+    const QPoint first = fixture.wordPoint(0), last = fixture.wordPoint(12);
+    QVERIFY(first.x() >= 0 && last.x() >= 0);
+    QVERIFY(fixture.drag(fixture.widget("readingPage"), first, last, true));
+    QTRY_VERIFY(fixture.visible("annotationSave"));
+    QVERIFY(fixture.press("annotationSave"));
+    QTRY_COMPARE(fixture.stored("highlights.json", "highlights").size(), 1);
+    auto *annotate = qobject_cast<QAbstractButton *>(fixture.widget("readingMenuAnnotate"));
+    QVERIFY(annotate);
+    QTRY_VERIFY(!annotate->isChecked() && !fixture.visible("annotationPopover"));
+    QVERIFY(capture(fixture, name + "-text-tight-lines"));
+}
+
 void ScreenshotTests::swipeChoices_data()
 {
     screenshotVariants();

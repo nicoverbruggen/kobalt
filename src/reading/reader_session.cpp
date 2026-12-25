@@ -686,7 +686,7 @@ bool ReaderSession::style(int pixels, int spacing, const QString &face, int marg
 {
     if (temporaryTypography())
         return false;
-    if (pixels < minimumFontPixels() || pixels > maximumFontPixels() || spacing < 100
+    if (pixels < minimumFontPixels() || pixels > maximumFontPixels() || spacing < minimumLineSpacing
         || spacing > maximumLineSpacing || margin < 0 || margin > readingPixels(marginLimit())
         || (!face.isEmpty() && !frame.fonts.contains(face))
         || (alignment != "publisher" && alignment != "left" && alignment != "justify"

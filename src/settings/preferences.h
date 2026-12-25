@@ -50,6 +50,9 @@ inline constexpr auto systemGrayscaleConfirmedKey = "system_grayscale_confirmed"
 inline constexpr auto softerDividersKey = "softer_dividers";
 inline constexpr auto disableWarmthSwipesKey = "disable_warmth_swipes";
 inline constexpr auto immediatelySaveHighlightKey = "immediately_save_highlight";
+// The Text panel offers quarter-point text sizes and line spacing below 100%.
+// It changes only the controls: books and presets keep such values without it.
+inline constexpr auto fineTypographyKey = "fine_typography";
 inline constexpr auto moreFootnotesKey = "more_footnotes";
 inline constexpr std::array<int, 4> dictionaryFontSizes{ 80, 100, 120, 140 };
 

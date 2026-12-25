@@ -21,6 +21,7 @@
 #include "support/strings.h"
 #include "support/percentage_text.h"
 #include "model/appearance.h"
+#include "settings/text_presets.h"
 #include "support/reading_density.h"
 #include "ui/style/look.h"
 
@@ -106,17 +107,14 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
                                            - 2 * metrics::control::padding));
     typeRows->addWidget(fontButton);
     typeRows->addSpacing(metrics::control::fontPickerGap);
-    // Text size counts half points and margins count 300 ppi pixels, so both
+    // Text size counts quarter points and margins count 300 ppi pixels, so both
     // look the same on every screen; the engine gets device pixels.
     sizeSlider = kobalt::ui::sliderRow(typography, typeRows, "textSize", "textSizeValue",
                                        strings::get("reader.text_size"), "appearanceSmaller",
-                                       "appearanceLarger", kobalt::minimumHalfPoints,
-                                       kobalt::maximumHalfPoints, 1, {});
-    QObject::connect(sizeSlider, &QSlider::valueChanged, sizeSlider,
-                     [slider = sizeSlider](int halfPoints) {
-                         slider->setSingleStep(halfPoints < 64 ? 1 : 2);
-                     });
-    sizeSlider->setMarkers({ 12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 40, 48, 56, 64, 80, 96 },
+                                       "appearanceLarger", kobalt::minimumQuarterPoints,
+                                       kobalt::maximumQuarterPoints, 1, {});
+    // Whole points from 6 to 48. Finer sizes are for the buttons.
+    sizeSlider->setMarkers({ 24, 28, 32, 36, 40, 44, 48, 56, 64, 72, 80, 96, 112, 128, 160, 192 },
                            ui::SettingSlider::MarkerMode::Stops);
     opticalSizeSlider = ui::sliderRow(typography, typeRows, "opticalSize", "opticalSizeValue",
                                       strings::get("reader.optical_size"), "opticalSizeLess",
@@ -132,12 +130,11 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
                           strings::get("reader.font_weight"), "variableLighter", "variableHeavier",
                           300, 650, 10, {});
     ui::controlRowOf(variableWeightSlider)->hide();
-    spacingSlider =
-            kobalt::ui::sliderRow(typography, typeRows, "lineSpacing", "lineSpacingValue",
-                                  strings::get("reader.line_spacing"), "appearanceTighter",
-                                  "appearanceLooser", 100, maximumLineSpacing, 1, {}, {}, "%");
-    spacingSlider->setMarkers({ 100, 110, 120, 130, 140, 150, 175, 200, 250, 300 },
-                              ui::SettingSlider::MarkerMode::Stops);
+    spacingSlider = kobalt::ui::sliderRow(typography, typeRows, "lineSpacing", "lineSpacingValue",
+                                          strings::get("reader.line_spacing"), "appearanceTighter",
+                                          "appearanceLooser", minimumLineSpacing,
+                                          maximumLineSpacing, 1, {}, {}, "%");
+    setFineTypography(false);
     marginSlider = kobalt::ui::sliderRow(pageLayout, pageRows, "appearanceMargins", "marginsValue",
                                          strings::get("reader.margins"), "appearanceNarrower",
                                          "appearanceWider", 0, 0, marginStep, {});
@@ -396,10 +393,28 @@ void AppearancePanel::onFontRequested(QObject *context, const std::function<void
     QObject::connect(fontButton, &QPushButton::clicked, context, requested);
 }
 
+void AppearancePanel::setFineTypography(bool enabled)
+{
+    sizeSlider->stepped = [enabled](int value, int direction) {
+        return kobalt::steppedQuarterPoints(value, direction, enabled);
+    };
+    spacingSlider->stepped = [enabled](int value, int direction) {
+        const int next = value + direction;
+        if (enabled || next >= normalMinimumLineSpacing)
+            return next;
+        // A saved spacing below the normal range can only go back to it.
+        return direction > 0 ? normalMinimumLineSpacing : value;
+    };
+    QVector<int> marks{ 100, 110, 120, 130, 140, 150, 175, 200, 250, 300 };
+    if (enabled)
+        marks = QVector<int>{ minimumLineSpacing, 90 } + marks;
+    spacingSlider->setMarkers(marks, ui::SettingSlider::MarkerMode::Stops);
+}
+
 void AppearancePanel::bindTypography(QObject *context, AppearanceController &appearanceEdit)
 {
     sizeSlider->committed = [&appearanceEdit](int value) {
-        const int pixels = kobalt::halfPointPixels(value);
+        const int pixels = kobalt::quarterPointPixels(value);
         const auto *settings = appearanceEdit.current();
         if (appearanceEdit.queued() || pixels != settings->fontSize())
             appearanceEdit.mutate(
@@ -407,9 +422,7 @@ void AppearancePanel::bindTypography(QObject *context, AppearanceController &app
     };
     QObject::connect(sizeSlider, &QSlider::valueChanged, context,
                      [sizeSlider = sizeSlider](int value) {
-                         sizeSlider->valueLabel()->setText(
-                                 strings::get("reader.text_size_value")
-                                         .arg(QString::number(value / 2.0, 'f', value % 2)));
+                         sizeSlider->valueLabel()->setText(textpresets::sizeLabel(value));
                      });
     opticalSizeSlider->committed = [&appearanceEdit](int value) {
         const auto *settings = appearanceEdit.current();
@@ -487,11 +500,9 @@ void AppearancePanel::syncTypography(
         const std::function<void()> &fit)
 {
     if (!sizeSlider->interacting()) {
-        const int halfPoints = kobalt::pixelHalfPoints(settings.fontSize());
-        sizeSlider->setValue(halfPoints);
-        sizeSlider->valueLabel()->setText(
-                strings::get("reader.text_size_value")
-                        .arg(QString::number(halfPoints / 2.0, 'f', halfPoints % 2)));
+        const int size = kobalt::pixelQuarterPoints(settings.fontSize());
+        sizeSlider->setValue(size);
+        sizeSlider->valueLabel()->setText(textpresets::sizeLabel(size));
     }
     const auto optical = settings.opticalSizeAxis();
     ui::controlRowOf(opticalSizeSlider)->setVisible(optical.available());

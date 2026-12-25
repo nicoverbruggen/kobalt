@@ -2402,7 +2402,7 @@ int run(int argc, char **argv)
             session->updated = {};
         }
         strings::showKeys(false);
-        const int smallest = halfPointPixels(minimumHalfPoints);
+        const int smallest = quarterPointPixels(minimumQuarterPoints);
         QEventLoop rendered;
         session->updated = [&] {
             if (!session->busy())

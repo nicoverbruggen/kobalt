@@ -8,6 +8,7 @@
 #include "ui/controls/text.h"
 #include "ui/panel_timing.h"
 #include "reader_p.h"
+#include "app/reader/settings/preference_checks.h"
 #include "app/reader/settings/settings_panel.h"
 #include "reading/appearance_settings.h"
 #include "settings/page_navigation.h"
@@ -549,6 +550,9 @@ void Reader::syncAppearanceControls(bool pickingFont)
     auto *settings = appearanceEdit->current();
     previewLabel->setText(appearanceEdit->error());
     previewLabel->setVisible(!pickingFont && !appearanceEdit->error().isEmpty());
+    if (appearancePanel)
+        appearancePanel->setFineTypography(
+                preferenceCheckValue(preferences, PreferenceCheck::FineTypography));
     if (appearanceEdit->previewState() == AppearanceController::PreviewState::Opening) {
         return;
     }

@@ -143,7 +143,7 @@ register_desktop_tests(fast settingChangesLogged)
 register_desktop_tests(integration publisherFontDefault fontPagingClearsCaptions)
 register_desktop_tests(fast interfaceFontSizeLimit kfFontVariants)
 register_desktop_tests(integration
-    advancedText ruledLines globalLayout pageMargins phoneMargins columns fullWidthPanels dictionarySafeArea)
+    advancedText ruledLines fineTypography globalLayout pageMargins phoneMargins columns fullWidthPanels dictionarySafeArea)
 register_desktop_tests(fast dictionaryReadingCards)
 register_desktop_tests(integration
     dictionaryRedraw dictionaryAppearance dictionaryEditing dictionaryVerticalJapaneseLookup

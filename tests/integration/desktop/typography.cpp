@@ -503,6 +503,114 @@ void DesktopTests::ruledLines()
     QCOMPARE(saved.value("ruled_lines_offset").toInt(), 3);
 }
 
+// Checks the Nitpicks choice for finer text sizes and tighter lines: the steps it gives, and that turning it off keeps the saved values.
+void DesktopTests::fineTypography()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(fixture.readingReady());
+
+    const auto openText = [&] {
+        if (!fixture.visible("navigationText"))
+            QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationText"));
+        if (!fixture.visible("textSize"))
+            QVERIFY(fixture.press("navigationText"));
+        QTRY_VERIFY(fixture.visible("textSize"));
+    };
+    const auto closeText = [&] {
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(!fixture.visible("textSize") && fixture.readingReady());
+    };
+    const auto toggle = [&](bool on) {
+        if (!fixture.visible("readingMenuSettings"))
+            QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealNitpick(fixture, "settingsFineTypography"));
+        QVERIFY(fixture.press("settingsFineTypography"));
+        QCOMPARE(qobject_cast<QCheckBox *>(fixture.widget("settingsFineTypography"))->isChecked(),
+                 on);
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences())
+                             .value(appearance::fineTypographyKey)
+                             .toBool(),
+                     on);
+    };
+    // The caption must hold after the preview with the change comes back.
+    const auto settled = [&] {
+        return QTest::qWaitFor([&] { return previewSettled(fixture); }, 5000);
+    };
+    const auto press = [&](const char *button, const char *value, const QString &expected) {
+        QVERIFY(fixture.press(button));
+        QCOMPARE(labelText(fixture, value), expected);
+        QVERIFY(settled());
+        QCOMPARE(labelText(fixture, value), expected);
+    };
+    const auto points = [](const char *size) {
+        return strings::get("reader.text_size_value").arg(QString::fromLatin1(size));
+    };
+    const auto spacingStop = [&](qreal position) {
+        auto *slider = fixture.widget("lineSpacing");
+        const int inset = ui::metrics::control::sliderInset;
+        return fixture.click(
+                slider,
+                { inset + qRound((slider->width() - 2 * inset) * position), slider->height() / 2 });
+    };
+
+    // The normal steps and range.
+    openText();
+    QCOMPARE(labelText(fixture, "textSizeValue"), points("11"));
+    press("appearanceLarger", "textSizeValue", points("11.5"));
+    press("appearanceSmaller", "textSizeValue", points("11"));
+    QVERIFY(spacingStop(0));
+    QCOMPARE(labelText(fixture, "lineSpacingValue"), strings::percentage(100));
+    press("appearanceTighter", "lineSpacingValue", strings::percentage(100));
+    closeText();
+    QCOMPARE(fixture.state().value("line_spacing").toInt(), 100);
+
+    // Quarter points and line spacing down to 80%.
+    toggle(true);
+    openText();
+    press("appearanceSmaller", "textSizeValue", points("10.75"));
+    press("appearanceSmaller", "textSizeValue", points("10.5"));
+    press("appearanceSmaller", "textSizeValue", points("10.25"));
+    press("appearanceTighter", "lineSpacingValue", strings::percentage(99));
+    QVERIFY(spacingStop(0));
+    QCOMPARE(labelText(fixture, "lineSpacingValue"), strings::percentage(80));
+    press("appearanceTighter", "lineSpacingValue", strings::percentage(80));
+    QVERIFY(spacingStop(1. / 11));
+    QVERIFY(settled());
+    QCOMPARE(labelText(fixture, "lineSpacingValue"), strings::percentage(90));
+    closeText();
+    const auto check = [&](int quarterPoints, int spacing) {
+        QTRY_COMPARE(fixture.state().value("font_pixels").toInt(),
+                     quarterPointPixels(quarterPoints));
+        QCOMPARE(fixture.state().value("line_spacing").toInt(), spacing);
+    };
+    check(41, 90);
+
+    // Turning the choice off changes the steps, not the book.
+    toggle(false);
+    check(41, 90);
+    openText();
+    QCOMPARE(labelText(fixture, "textSizeValue"), points("10.25"));
+    QCOMPARE(labelText(fixture, "lineSpacingValue"), strings::percentage(90));
+    press("appearanceTighter", "lineSpacingValue", strings::percentage(90));
+    press("appearanceLarger", "textSizeValue", points("10.5"));
+    press("appearanceLarger", "textSizeValue", points("11"));
+    QCOMPARE(labelText(fixture, "lineSpacingValue"), strings::percentage(90));
+    press("appearanceLooser", "lineSpacingValue", strings::percentage(100));
+    press("appearanceTighter", "lineSpacingValue", strings::percentage(100));
+    closeText();
+    check(44, 100);
+}
+
 // Checks that panels and toolbars span a wide Mac window, Styling sheets keep their width, and toolbars follow narrower sizes.
 void DesktopTests::fullWidthPanels_data()
 {

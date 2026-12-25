@@ -11,7 +11,7 @@ void DesktopTests::settingsRestorePresets()
     QVERIFY(fixture.prepared);
     auto shipped = textpresets::examples();
     auto changed = shipped[0];
-    changed.halfPoints = 30;
+    changed.quarterPoints = 60;
     auto mine = shipped[1];
     mine.id = "preset-mine";
     mine.name = "Mine";

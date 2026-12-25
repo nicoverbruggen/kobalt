@@ -6,6 +6,10 @@
 namespace kobalt {
 inline constexpr auto defaultFontFace = "Libron";
 inline constexpr int defaultLineSpacing = 150;
+// Saved values can always use the full range. The Text panel offers less than
+// normalMinimumLineSpacing only with appearance::fineTypographyKey on.
+inline constexpr int minimumLineSpacing = 80;
+inline constexpr int normalMinimumLineSpacing = 100;
 inline constexpr int maximumLineSpacing = 300;
 inline constexpr int defaultVariableFontWeight = 450;
 inline constexpr int defaultColumnSpacingPercent = 150;

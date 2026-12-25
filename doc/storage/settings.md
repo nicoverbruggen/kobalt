@@ -64,6 +64,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 
 | Key | Values | Default | Notes |
 | --- | --- | --- | --- |
+| `fine_typography` | Boolean | `false` | The Text panel offers quarter-point text sizes and line spacing below 100%. Changes only the controls. Saved sizes and spacing are valid with either value. |
 | `default_font_face` | font name | `Libron` | The reading font for books without their own choice. |
 | `serif_font_face`, `sans_font_face`, `monospace_font_face` | font name | empty | Fallbacks for the generic CSS families. Empty keeps the bundled default. |
 | `page_margins` | object | none | Nonnegative values in 300 ppi pixels. Kobalt caps `margin_pixels`, `top_margin_pixels` and `bottom_margin_pixels` at one quarter of the shorter screen edge, rounded down to a multiple of 3 units. A temporary reduction to fit text on a short page leaves these values unchanged. Older builds cap all three at 120. |
@@ -101,7 +102,9 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 ### Text presets
 
 - Each entry stores `id`, `name`, `font_face`, `half_points`, `line_spacing`, `text_alignment`, `hyphenation`, `weight_steps`, `font_weight` and `font_optical_size`. Bundled examples also store `example`.
-- Sizes are in half points, so a preset looks the same at every screen density.
+- Sizes are in points, so a preset looks the same at every screen density. `half_points` counts half points. The optional Boolean `extra_quarter_point` adds a quarter point: 8.75 pt is `half_points: 17` with `extra_quarter_point: true`. Kobalt writes it only when it is true. It has no effect at 48 pt.
+- `line_spacing` is a whole percentage from 80 to 300. An invalid value uses 150.
+- Builds up to 1.0 beta 12 ignore `extra_quarter_point`, so 8.75 pt loads as 8.5 pt. They replace a `line_spacing` below 100 with 150. They write these values back when they save settings. A book with a line spacing below 100 opens at 100% in those builds.
 - A preset never stores margins or Styling values.
 - The array order is the order in the Text panel. New custom presets go first. Loading puts custom presets before examples and keeps the order in each group. Use, rename and update do not change the order.
 - Builds up to 1.0 beta 12 keep only the first eight presets and drop the rest when they save settings.

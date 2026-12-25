@@ -1589,7 +1589,7 @@ void textPresetsTour(Fixture &fixture, const Scene &scene, bool screenshots)
                      textpresets::examples().size() + 1);
         const auto saved = textpresets::load(storage::readJson(fixture.paths.preferences()));
         QCOMPARE(saved.first().name, QString("Evening"));
-        QCOMPARE(saved.first().halfPoints, 23);
+        QCOMPARE(saved.first().quarterPoints, 46);
     }
     QVERIFY(fixture.press("textPresetAll"));
     QTRY_VERIFY(fixture.visible("textPresetGallery"));

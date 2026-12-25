@@ -1379,8 +1379,8 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
         widowsOrphans_ = "publisher";
     pixels_ = qBound(minimumFontPixels(), saved.value("font_pixels").toInt(defaultFontPixels()),
                      maximumFontPixels());
-    spacing_ =
-            qBound(100, saved.value("line_spacing").toInt(defaultLineSpacing), maximumLineSpacing);
+    spacing_ = qBound(minimumLineSpacing, saved.value("line_spacing").toInt(defaultLineSpacing),
+                      maximumLineSpacing);
     paragraphSpacing_ = appearance::paragraphSpacing(saved.value("paragraph_spacing"));
     paragraphIndent_ = appearance::paragraphIndent(saved.value("paragraph_indent"));
     skipOpeningIndent_ = saved.value("paragraph_indent_skip_opening").toBool(true);
@@ -1906,7 +1906,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     if (!engine_ || (gapPercent != 0 && (gapPercent < 100 || gapPercent > 300)) || columnSpacing < 0
         || (!gapPercent && columnSpacing > maximumLegacyColumnSpacingPixels()) || columns < 1
         || columns > 2 || pixels < minimumFontPixels() || pixels > maximumFontPixels()
-        || spacing < 100 || spacing > maximumLineSpacing || margin < 0
+        || spacing < minimumLineSpacing || spacing > maximumLineSpacing || margin < 0
         || margin > pageMarginBound(size.width()) || topMargin < 0
         || topMargin > pageMarginBound(size.width()) || bottomMargin < 0
         || bottomMargin > pageMarginBound(size.width()) || weight < 0 || weight > 12

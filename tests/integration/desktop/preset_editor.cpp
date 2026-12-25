@@ -138,7 +138,7 @@ void DesktopTests::settingsTextPresetActions()
         entry.example = false;
         entry.id = QString("custom-%1").arg(full.size());
         entry.name = QString("Custom %1").arg(full.size());
-        entry.halfPoints = 30;
+        entry.quarterPoints = 60;
         full.prepend(entry);
     }
     const auto id = full.first().id;
@@ -153,7 +153,7 @@ void DesktopTests::settingsTextPresetActions()
     fixture.window.openBook(book);
     QTRY_COMPARE(opened.count(), 1);
     QTRY_VERIFY(fixture.readingReady());
-    QCOMPARE(textpresets::capture(fixture.state()).halfPoints, 30);
+    QCOMPARE(textpresets::capture(fixture.state()).quarterPoints, 60);
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("navigationText"));
     QVERIFY(fixture.press("navigationText"));
@@ -194,7 +194,7 @@ void DesktopTests::settingsTextPresetActions()
     QVERIFY(actions());
     QVERIFY(fixture.press("textPresetUpdateFrom"));
     QTRY_VERIFY(!fixture.visible("textPresetActions"));
-    QTRY_COMPARE(saved().value(0).halfPoints, 31);
+    QTRY_COMPARE(saved().value(0).quarterPoints, 62);
     QCOMPARE(saved().first().id, id);
     QCOMPARE(saved().first().name, QString("Evening"));
     const auto updated = saved();
@@ -228,14 +228,14 @@ void DesktopTests::settingsTextPresetActions()
     QTRY_VERIFY(!fixture.visible("textPresetGallery"));
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.readingReady());
-    QCOMPARE(textpresets::capture(fixture.state()).halfPoints, 31);
+    QCOMPARE(textpresets::capture(fixture.state()).quarterPoints, 62);
     const auto next = fixture.directory.filePath("new.epub");
     QVERIFY(copyAsOtherBook(book, next));
     fixture.window.openBook(next);
     QTRY_COMPARE(opened.count(), 2);
     QTRY_VERIFY(fixture.readingReady());
-    QCOMPARE(textpresets::capture(fixture.state()).halfPoints,
-             textpresets::examples().first().halfPoints);
+    QCOMPARE(textpresets::capture(fixture.state()).quarterPoints,
+             textpresets::examples().first().quarterPoints);
 }
 
 // An old editor's deferred close must spare its replacement, even after a text size change.
@@ -536,7 +536,7 @@ void DesktopTests::settingsTextPresetFullList()
         entry.example = false;
         entry.id = textpresets::newId(full);
         entry.name = QString("A long preset name %1").arg(full.size());
-        entry.halfPoints = 18 + full.size() / examples.size();
+        entry.quarterPoints = 2 * (18 + full.size() / examples.size());
         full.append(entry);
     }
     textpresets::store(options, full);

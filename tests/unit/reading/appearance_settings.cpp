@@ -1127,11 +1127,86 @@ int main()
             "A book-specific legacy setting or a fresh profile enabled global Bold reading");
     for (const auto density : { 212, 227, 265, 300 }) {
         readingPpi.store(density);
-        require(defaultFontPixels() == halfPointPixels(22), "Default text size is not 11 points");
-        require(minimumFontPixels() == halfPointPixels(12)
-                        && maximumFontPixels() == halfPointPixels(96),
+        require(defaultFontPixels() == quarterPointPixels(44),
+                "Default text size is not 11 points");
+        require(minimumFontPixels() == quarterPointPixels(24)
+                        && maximumFontPixels() == quarterPointPixels(192),
                 "Engine size limits do not match the 6 to 48 point controls");
     }
+    // Every press of plus or minus gives other pixels, up to the end of the
+    // range, and the size it shows is the size read back from those pixels.
+    for (const int density : { 100, 144, 167, 212, 213, 227, 265, 287, 288, 300, 320, 450, 600 }) {
+        readingPpi.store(density);
+        for (int size = 24; size <= 192; size += 4)
+            require(pixelQuarterPoints(quarterPointPixels(size)) == size,
+                    "A whole point size read back as another size");
+        for (int size = 24; density >= 144 && size <= 192; size += 2)
+            require(pixelQuarterPoints(quarterPointPixels(size)) == size,
+                    "A half point size read back as another size");
+        for (int size = 24; density >= 288 && size <= 192; ++size)
+            require(pixelQuarterPoints(quarterPointPixels(size)) == size,
+                    "A quarter point size read back as another size");
+        for (const bool fine : { false, true }) {
+            // Books can hold any pixel size, also one that no step gives.
+            for (int pixels = minimumFontPixels(); pixels <= maximumFontPixels(); ++pixels) {
+                const int size = pixelQuarterPoints(pixels);
+                for (const int direction : { -1, 1 }) {
+                    const int limit = direction > 0 ? maximumFontPixels() : minimumFontPixels();
+                    const int next = steppedQuarterPoints(size, direction, fine);
+                    const int nextPixels = quarterPointPixels(next);
+                    require(pixels == limit || (nextPixels - pixels) * direction > 0,
+                            "A size step kept the same pixels or went the wrong way");
+                    require(next >= minimumQuarterPoints && next <= maximumQuarterPoints
+                                    && pixelQuarterPoints(nextPixels) == next,
+                            "The size changed when it was read back");
+                }
+            }
+        }
+        // Fine steps skip no size that this screen can show, below 288 ppi.
+        if (density <= 288) {
+            int size = minimumQuarterPoints, steps = 0;
+            for (int next; (next = steppedQuarterPoints(size, 1, true)) != size; size = next)
+                ++steps;
+            require(size == maximumQuarterPoints
+                            && steps == maximumFontPixels() - minimumFontPixels(),
+                    "Fine steps left out a pixel size");
+        }
+    }
+    readingPpi.store(300);
+    // The normal steps: half a point, and one point from 32 pt.
+    require(steppedQuarterPoints(44, 1, false) == 46 && steppedQuarterPoints(44, -1, false) == 42
+                    && steppedQuarterPoints(126, 1, false) == 128
+                    && steppedQuarterPoints(128, 1, false) == 132
+                    && steppedQuarterPoints(130, -1, false) == 126
+                    && steppedQuarterPoints(192, 1, false) == 192
+                    && steppedQuarterPoints(24, -1, false) == 24,
+            "The normal text size steps changed");
+    // A saved 8.75 pt returns to the normal sizes on the next press.
+    require(steppedQuarterPoints(35, 1, false) == 36 && steppedQuarterPoints(35, -1, false) == 34
+                    && steppedQuarterPoints(35, 1, true) == 36
+                    && steppedQuarterPoints(36, -1, true) == 35
+                    && steppedQuarterPoints(128, 1, true) == 129,
+            "A quarter point size steps to the wrong size");
+    // The one-time conversion of old line spacing leaves current values alone.
+    for (const int spacing : { 80, 90, 99 }) {
+        auto current = qt::object({ { "line_spacing", spacing }, { "line_spacing_version", 1 } });
+        appearance::migrateLineSpacing(current);
+        require(current.value("line_spacing").toInt() == spacing,
+                "The line spacing conversion changed a current value");
+        current["font_pixels"] = quarterPointPixels(35);
+        QJsonObject remembered;
+        appearance::rememberTextLayout(remembered, current);
+        const auto next = appearance::bookDefaults(remembered);
+        require(next.value("line_spacing").toInt() == spacing
+                        && next.value("font_pixels").toInt() == quarterPointPixels(35),
+                "A new book did not take over the last fine text choices");
+    }
+    require(!appearance::cleanPreferences(qt::object({ { "fine_typography", "yes" } }))
+                            .contains("fine_typography")
+                    && appearance::cleanPreferences(qt::object({ { "fine_typography", true } }))
+                               .value("fine_typography")
+                               .toBool(),
+            "Settings cleanup did not check the fine typography choice");
     readingPpi.store(300);
     // Both orientations use the physical short edge, before reserving the strips.
     require(maximumMarginDesign({ 1440, 1920 }) == 360 && maximumMarginDesign({ 1920, 1440 }) == 360

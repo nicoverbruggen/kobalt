@@ -1215,6 +1215,8 @@
 "settings.publisher_page_numbers_description" = "Use the print edition's page labels when available.";
 "settings.sideloaded_fonts_first" = "Show sideloaded fonts first";
 "settings.sideloaded_fonts_first_description" = "List your own fonts before recommended fonts in every typeface picker.";
+"settings.fine_typography" = "More text size and line spacing options";
+"settings.fine_typography_description" = "Change the text size in steps of 0.25 pt and set line spacing as low as 80%.";
 "settings.section_nitpicks" = "Nitpicks";
 "settings.nitpicks_progress" = "Progress and time remaining";
 "settings.nitpicks_page_numbers" = "Page numbers";

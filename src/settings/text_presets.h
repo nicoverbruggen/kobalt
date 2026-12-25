@@ -18,14 +18,14 @@ inline constexpr int maximumCount = 48;
 inline constexpr int maximumName = 24;
 
 // A saved set of text choices. It holds only typography, never margins or
-// Styling, and stores the size in half points so it looks the same at every
+// Styling, and stores the size in points so it looks the same at every
 // screen density. Applying a preset copies its values into the book; a later
 // edit of the preset does not change books that used it.
 struct Preset
 {
     QString id, name;
     QString fontFace, alignment, hyphenation;
-    int halfPoints = 22, lineSpacing = 150, weightSteps = 0, fontWeight = 450, opticalSize = 0;
+    int quarterPoints = 44, lineSpacing = 150, weightSteps = 0, fontWeight = 450, opticalSize = 0;
     bool example = false;
 
     bool operator==(const Preset &other) const;
@@ -64,6 +64,6 @@ bool nameTaken(const QVector<Preset> &presets, const QString &name, const QStrin
 // inherit_text_layout choice.
 QString newBookChoice(const QJsonObject &preferences);
 
-// The displayed size, such as "11 pt" or "10.5 pt".
-QString sizeLabel(int halfPoints);
+// The displayed size, such as "11 pt", "10.5 pt" or "8.75 pt".
+QString sizeLabel(int quarterPoints);
 } // namespace kobalt::textpresets

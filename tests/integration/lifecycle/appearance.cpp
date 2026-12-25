@@ -876,7 +876,7 @@ void ReaderLifecycleTests::appearanceCloseDuringPreview()
         QTRY_VERIFY(larger->isEnabled());
         larger->click();
         if (!shutdown)
-            expectedPixels = halfPointPixels(size->value());
+            expectedPixels = quarterPointPixels(size->value());
     } else
         text->click();
     if (edit)
@@ -983,13 +983,13 @@ void ReaderLifecycleTests::appearanceDragsDuringPreview()
     watch();
     QCOMPARE(weight->value(), thickness + 1);
     // Text size snaps to stops, so keep the value the finger lands on.
-    const int halfPoints = size->value();
+    const int points = size->value();
     // An earlier row may have saved a large size for this book.
-    const bool smaller = halfPoints > (size->minimum() + size->maximum()) / 2;
+    const bool smaller = points > (size->minimum() + size->maximum()) / 2;
     dragAcross(canvas, size, smaller ? .8 : .3, smaller ? .2 : .8, watch);
     watch();
     const int landed = size->value();
-    QVERIFY(landed != halfPoints);
+    QVERIFY(landed != points);
     QVERIFY2(disabled.isEmpty(), qPrintable(disabled.join(',')));
     // The latest values stay on the controls while the preview renders.
     QCoreApplication::processEvents();
@@ -1015,7 +1015,7 @@ void ReaderLifecycleTests::appearanceDragsDuringPreview()
                                      && !inspectReader(host)["appearance_panel_open"].toBool(),
                              15000);
     QCOMPARE(host.session()->state()["weight_steps"].toInt(), thickness + 1);
-    QCOMPARE(host.session()->state()["font_pixels"].toInt(), kobalt::halfPointPixels(landed));
+    QCOMPARE(host.session()->state()["font_pixels"].toInt(), kobalt::quarterPointPixels(landed));
     QVERIFY(host.session()->state()["font_pixels"] != original["font_pixels"]);
 }
 

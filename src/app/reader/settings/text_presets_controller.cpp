@@ -99,7 +99,7 @@ private:
 
 QString presetDetail(const Preset &preset)
 {
-    return textpresets::sizeLabel(preset.halfPoints) + QStringLiteral(" · ")
+    return textpresets::sizeLabel(preset.quarterPoints) + QStringLiteral(" · ")
             + strings::percentage(preset.lineSpacing);
 }
 
@@ -597,7 +597,7 @@ TextSampleRequest TextPresetsController::sampleRequest(const Preset &preset)
     request.face =
             preset.fontFace.isEmpty() ? QString::fromLatin1(defaultFontFace) : preset.fontFace;
     request.ppi = sampleCanvasPpi;
-    request.pixels = qRound(preset.halfPoints * sampleCanvasPpi / 144.0);
+    request.pixels = qRound(preset.quarterPoints * sampleCanvasPpi / 288.0);
     request.lineSpacing = preset.lineSpacing;
     request.alignment = preset.alignment;
     // Automatic hyphenation follows the book, and the sample has no rules.

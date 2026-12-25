@@ -47,6 +47,9 @@ public:
     TextPresetSection &presetSection() const;
     QString fontFamily() const;
     void onFontRequested(QObject *context, const std::function<void()> &requested);
+    // Offers quarter-point text sizes and line spacing below 100%, or the
+    // normal steps. A saved value outside the normal choices stays as it is.
+    void setFineTypography(bool enabled);
     void bindTypography(QObject *context, AppearanceController &appearanceEdit);
     void syncTypography(ReaderSession &settings,
                         const std::function<void(const ui::SampleAppearance &)> &updateSample,

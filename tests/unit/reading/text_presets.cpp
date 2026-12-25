@@ -24,10 +24,10 @@ int main()
                     && shipped[2].name == "Modern" && shipped[3].name == "Classic"
                     && shipped[1].fontFace == "NV Ancizar Serif" && shipped[1].lineSpacing == 140
                     && shipped[2].fontFace == "NV Jost" && shipped[3].fontFace == "NV Garamond"
-                    && shipped[1].halfPoints == 23 && shipped[1].weightSteps == 2
-                    && shipped[3].halfPoints == 23 && shipped[3].weightSteps == 2,
+                    && shipped[1].quarterPoints == 46 && shipped[1].weightSteps == 2
+                    && shipped[3].quarterPoints == 46 && shipped[3].weightSteps == 2,
             "The example presets changed their names or fonts");
-    require(shipped[0].fontFace == defaultFontFace && shipped[0].halfPoints == 22
+    require(shipped[0].fontFace == defaultFontFace && shipped[0].quarterPoints == 44
                     && shipped[0].lineSpacing == defaultLineSpacing,
             "Kobalt no longer matches the book defaults");
     auto editorialValues = values(shipped[0]);
@@ -82,6 +82,73 @@ int main()
                     && normalized.value(listKey).toArray().size() == maximumCount,
             "The settings cleanup did not normalize the preset list");
 
+    // Public betas wrote whole half points and at least 100% line spacing.
+    // Their entries load unchanged and are written back byte for byte.
+    {
+        const auto beta = qt::object({ { "id", "beta" },
+                                       { "name", "Beta" },
+                                       { "font_face", "Libron" },
+                                       { "half_points", 23 },
+                                       { "line_spacing", 100 },
+                                       { "text_alignment", "left" },
+                                       { "hyphenation", "off" },
+                                       { "weight_steps", 0 },
+                                       { "font_weight", 450 },
+                                       { "font_optical_size", 0 } });
+        QJsonArray saved{ beta };
+        for (const int size : { 12, 22, 96 }) {
+            auto entry = beta;
+            entry["id"] = QString("beta-%1").arg(size);
+            entry["half_points"] = size;
+            saved.append(entry);
+        }
+        auto profile = qt::object({ { listKey, saved } });
+        const auto loaded = load(profile);
+        require(loaded.size() == 4 && loaded[0].quarterPoints == 46 && loaded[0].lineSpacing == 100
+                        && loaded[1].quarterPoints == 24 && loaded[2].quarterPoints == 44
+                        && loaded[3].quarterPoints == 192,
+                "A preset from a public beta changed its text");
+        clean(profile);
+        require(profile.value(listKey).toArray() == saved,
+                "Cleaning rewrote a preset from a public beta");
+
+        // A quarter point keeps a whole half_points, which older builds need.
+        auto fine = loaded[0];
+        fine.quarterPoints = 35;
+        fine.lineSpacing = 90;
+        store(profile, { fine });
+        auto entry = profile.value(listKey).toArray().first().toObject();
+        require(entry.value("half_points") == QJsonValue(17)
+                        && entry.value("extra_quarter_point") == QJsonValue(true)
+                        && entry.value("line_spacing") == QJsonValue(90),
+                "A fine text size was not stored as a half point and a quarter");
+        clean(profile);
+        require(load(profile) == QVector<Preset>{ fine } && sizeLabel(35).contains("8.75")
+                        && suggestedName({}, fine) == "Libron 8.75",
+                "A fine text size did not round-trip");
+
+        const auto reload = [&](const char *key, const QJsonValue &value) {
+            auto changed = entry;
+            changed[key] = value;
+            return load(qt::object({ { listKey, QJsonArray{ changed } } }));
+        };
+        for (const auto &invalid :
+             { QJsonValue(false), QJsonValue(1), QJsonValue("true"), QJsonValue() })
+            require(reload("extra_quarter_point", invalid).value(0).quarterPoints == 34,
+                    "An invalid quarter point changed the size");
+        require(reload("half_points", 96).value(0).quarterPoints == 192,
+                "A quarter point went past the largest size");
+        for (const auto &invalid : { QJsonValue(17.5), QJsonValue(11), QJsonValue(97) })
+            require(reload("half_points", invalid).isEmpty(), "An invalid size was kept");
+        for (const int spacing : { 80, 99, 100, 300 })
+            require(reload("line_spacing", spacing).value(0).lineSpacing == spacing,
+                    "A valid line spacing was replaced");
+        for (const auto &invalid :
+             { QJsonValue(79), QJsonValue(301), QJsonValue(90.5), QJsonValue("90") })
+            require(reload("line_spacing", invalid).value(0).lineSpacing == defaultLineSpacing,
+                    "An invalid line spacing was kept");
+    }
+
     // Check the on-disk list before the user edits another preset.
     {
         QTemporaryDir dir;
@@ -110,26 +177,26 @@ int main()
     const auto previousPpi = readingPpi.load();
     auto large = shipped[2];
     large.id = "large";
-    large.halfPoints = 30;
+    large.quarterPoints = 60;
     for (const int ppi : { 300, 212, 450 }) {
         readingPpi = ppi;
         auto state = values(large);
         state["margin_pixels"] = 99;
         require(matches(large, state) && !matches(shipped[2], state),
                 "A preset did not match its own values");
-        require(capture(state).halfPoints == 30, "The size changed with screen density");
+        require(capture(state).quarterPoints == 60, "The size changed with screen density");
         state["line_spacing"] = 141;
         require(!matches(large, state), "A changed line spacing still matched");
     }
     for (const int density : { 100, 120, 143, 144, 167, 212, 300, 600 }) {
         readingPpi = density;
-        for (int size = minimumHalfPoints; size <= maximumHalfPoints; ++size) {
-            large.halfPoints = size;
+        for (int size = minimumQuarterPoints; size <= maximumQuarterPoints; ++size) {
+            large.quarterPoints = size;
             auto state = values(large);
             require(matches(large, state),
                     "The preset missed its applied size after pixel rounding");
-            state["font_pixels"] = halfPointPixels(size) + readingPixels(4);
-            if (size < maximumHalfPoints)
+            state["font_pixels"] = quarterPointPixels(size) + readingPixels(4);
+            if (size < maximumQuarterPoints)
                 require(!matches(large, state), "A visibly larger size still matched the preset");
         }
     }
@@ -182,7 +249,7 @@ int main()
     require(newBookChoice(choosing) == "modern", "A preset was not kept for new books");
     const auto defaults = appearance::bookDefaults(choosing);
     require(defaults.value("font_face").toString() == "NV Jost"
-                    && defaults.value("font_pixels").toInt() == halfPointPixels(22)
+                    && defaults.value("font_pixels").toInt() == quarterPointPixels(44)
                     && defaults.value("line_spacing").toInt() == defaultLineSpacing,
             "New books did not start with the chosen preset");
     choosing[newBookKey] = "deleted";
@@ -196,7 +263,7 @@ int main()
     mine.example = false;
     Preset changedClassic = shipped[3];
     changedClassic.name = "Evening";
-    changedClassic.halfPoints = 30;
+    changedClassic.quarterPoints = 60;
     const auto restored = restoreExamples({ mine, changedClassic });
     require(restored.mid(1) == shipped && restored[0] == mine,
             "Restoring did not keep the user's presets before the examples");

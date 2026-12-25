@@ -2293,7 +2293,7 @@ int main(int argc, char **argv)
     require(granular.open(bytes, QSize(600, 800), defaults.state(), &error), qPrintable(error));
     require(granular.fontSize() == 45 && granular.spacing() == 121,
             "Single-unit typography was not restored");
-    require(defaults.style(kobalt::halfPointPixels(80), 121), "Cannot select 40 point text");
+    require(defaults.style(kobalt::quarterPointPixels(160), 121), "Cannot select 40 point text");
     const auto largeImage = hash(defaults.image(0));
     require(defaults.style(kobalt::maximumFontPixels(), 121)
                     && hash(defaults.image(0)) != largeImage,

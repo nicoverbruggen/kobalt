@@ -14,6 +14,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "ui/controls/indicators/battery_indicator.h"
+#include "model/appearance.h"
 #include "support/percentage_text.h"
 #include "support/diagnostics.h"
 #include "ui/input/input.h"
@@ -1065,7 +1066,7 @@ QImage ReadingPage::snapshot(bool sleeping) const
 
 int ReadingPage::ReflowLayout::lineHeight() const
 {
-    return qMax(1, qRound(qMax(1, fontPixels) * qMax(100, lineSpacing) / 100.0));
+    return qMax(1, qRound(qMax(1, fontPixels) * qMax(minimumLineSpacing, lineSpacing) / 100.0));
 }
 
 void ReadingPage::ReflowLayout::paintText(QPainter &painter, const QRect &text,

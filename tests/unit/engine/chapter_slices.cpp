@@ -8,6 +8,7 @@
 #include <QGuiApplication>
 #include <cstdio>
 #include <utility>
+#include <koblaze.h>
 
 using namespace kobalt;
 
@@ -618,6 +619,39 @@ void jumpAfterTurnBack()
         require(prepared[0] == prepared[1], "A turn back still counts after a jump");
     }
 }
+
+// The first layout of a book that opens far in a chapter lays out much text,
+// and uses the fast shaping for it.
+void shapingOfFirstLayout()
+{
+    QByteArray body;
+    for (int i = 0; i < 700; ++i)
+        body += "<p>" + prose(i, 3 + i % 5) + "</p>";
+    const auto files = styledBook("p { margin: 0 }", body);
+    setChapterModeOverride(1);
+    qputenv("KOBALT_CHAPTER_PAGES", "4");
+    const auto restore = qScopeGuard([] {
+        setChapterModeOverride(-1);
+        qunsetenv("KOBALT_CHAPTER_PAGES");
+    });
+    auto state = settings;
+    for (const bool far : { false, true }) {
+        EngineDocument model(test::readerFonts());
+        bool fast = false;
+        QString error;
+        // The opening asks during its layouts whether it has to stop.
+        require(model.openResources(test::memoryResources(files), test::resourceSizes(files),
+                                    { 600, 800 }, state, &error, {}, nullptr, {}, {},
+                                    [&] {
+                                        fast |= koblazeWordWidths();
+                                        return false;
+                                    }),
+                qPrintable(error));
+        require(fast == far, "The first layout of a slice uses the wrong shaping");
+        require(model.goToFraction(0.9), "Cannot go to the end of the chapter");
+        state = model.state();
+    }
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -628,6 +662,7 @@ int main(int argc, char **argv)
     startOnEmptyPage();
     steadyNumbers();
     jumpAfterTurnBack();
+    shapingOfFirstLayout();
     countPreviousChapter();
     findRevealedPages();
     sameTurns();

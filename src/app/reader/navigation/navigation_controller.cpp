@@ -484,6 +484,8 @@ NavigationController::ReturnAction NavigationController::returnAction(bool publi
     ReturnAction result;
     if (returnToSearchResults) {
         result.text = strings::get("search_panel.back_to_results");
+        if (compactLabel)
+            result.compact = strings::get("search_panel.search");
     } else if (!linkHistory.isEmpty()) {
         const auto &visit = linkHistory.last();
         refreshReturnPage();

@@ -100,7 +100,8 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening, LibraryOpening
         return true;
 #ifdef KOBALT_PACKAGE_READER
     // The asset check runs after every start and can take a while. Until it
-    // knows whether this installation needs validation, Nickel opens the book.
+    // ends on an installation that was validated before, Nickel opens the book.
+    // A new installation is Pending before that check starts.
     if (environment_.validation == Validation::CheckingAssets
         || environment_.validation == Validation::Failed)
         return false;

@@ -30,6 +30,7 @@
 #include <QCoreApplication>
 #include <QPointer>
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <utility>
 
@@ -64,6 +65,25 @@ struct ReaderEnvironment
                                      QString::fromLatin1(kobaltCommit) };
     Validation validation = Validation::CheckingAssets;
     QJsonObject sampleSettings;
+    std::shared_ptr<AssetBundle> validationAssets;
+    // The coordinator shows or closes the validation window.
+    std::function<void()> validationChanged;
+
+    // The window can show before the asset check ends. A new package has no
+    // record of an earlier check, so that check reads every file and can take
+    // many seconds. The window uses fonts that were checked on their own.
+    bool loadValidationFonts()
+    {
+        return validationAssets && ui::initializeOpeningFonts(*validationAssets);
+    }
+
+    // The worker makes `assets` available before it reads the interface fonts,
+    // and they arrive here later still. Until then, a font that does not load
+    // says nothing about the installation.
+    bool canValidateInstallation() const
+    {
+        return validation == Validation::Pending && assetsAvailable() && !preparingOpeningFonts;
+    }
 
     void installationFailed(const QString &message)
     {
@@ -71,6 +91,8 @@ struct ReaderEnvironment
             return;
         validation = Validation::Failed;
         sampleSettings = {};
+        if (validationChanged)
+            validationChanged();
         const bool revert = !activationToken.isEmpty();
         auto *alert = new NativeErrorAlert(qApp);
         alert->request(message + QStringLiteral("\n\n")
@@ -257,6 +279,9 @@ struct ReaderEnvironment
         preparingOpeningFonts = false;
         cancelOpeningFontWait();
         finishHomeFontWait(false);
+#ifdef KOBALT_PACKAGE_READER
+        validationAssets.reset();
+#endif
         assets.invalidate();
         ui::setPreparedOpeningFonts(assets, {});
         if (assetsChanged)
@@ -314,10 +339,12 @@ struct ReaderEnvironment
                     if (generation != assetGeneration.load())
                         return;
                     DiagnosticOperation operation("asset-verification");
-                    const bool valid = current() && assets.verify(current);
 #ifdef KOBALT_PACKAGE_READER
                     const bool validated = current() && installation.validated(activationToken);
+                    if (!validated && current())
+                        announceInstallation(generation);
 #endif
+                    const bool valid = current() && assets.verify(current);
                     auto fonts = valid ? ui::readOpeningFonts(assets, current) : ui::OpeningFonts{};
                     // Home can be the first screen after boot or USB. Read the
                     // preference under the same storage permit as the assets.
@@ -401,6 +428,41 @@ struct ReaderEnvironment
     }
 
 #ifdef KOBALT_PACKAGE_READER
+    // Runs on the worker, before the asset check. Taps on books wait from here
+    // on, so Nickel cannot open one behind the validation window.
+    void announceInstallation(quint64 generation)
+    {
+        const auto current = [this, generation] {
+            return generation == assetGeneration.load()
+                    && (validation == Validation::CheckingAssets
+                        || validation == Validation::Pending);
+        };
+        qt::invoke(
+                qApp,
+                [this, current] {
+                    if (current())
+                        validation = Validation::Pending;
+                },
+                Qt::QueuedConnection);
+        // The running check holds the lock of `assets` until it ends, so the
+        // window must not read its fonts through that bundle.
+        const auto early = std::make_shared<AssetBundle>(assets.root(), installation.version);
+        const auto fonts = ui::readSplashFonts(*early);
+        if (!fonts)
+            return;
+        qt::invoke(
+                qApp,
+                [this, current, early, fonts] {
+                    if (!current())
+                        return;
+                    ui::setPreparedOpeningFonts(*early, fonts);
+                    validationAssets = early;
+                    if (validationChanged)
+                        validationChanged();
+                },
+                Qt::QueuedConnection);
+    }
+
     void updatePackage(QObject *context, update::Operation op, const QString &receipt,
                        std::function<void(update::Result)> done,
                        std::function<void(update::Phase, int)> showProgress = {},

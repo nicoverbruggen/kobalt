@@ -100,6 +100,8 @@ set(kobo_radios_test_sources "${kobo_pewter}/radios.cpp")
 set(kobo_library_tab_test_sources "${kobo_pewter}/library_tab.cpp")
 set(kobo_nickel_page_test_sources "${kobo_pewter}/nickel_page.cpp")
 set(kobo_settings_screen_test_sources "${kobo_pewter}/settings_screen.cpp")
+# Startup validation exists only in a package, so its test needs those definitions.
+set(kobo_validation_test_sources "${kobo_pewter}/installation_validation.cpp")
 set(kobo_custom_pins_test_sources "${KOBALT_ROOT}/tests/unit/storage/custom_pins.cpp")
 set(kobo_custom_pins_test_definitions
     KOBALT_TEST_CUSTOM_PIN_SVG=\"${KOBALT_ROOT}/tests/fixtures/custom-pins/cat.svg\")
@@ -115,7 +117,7 @@ set(kobo_test_sources ${kobo_wifi_idle_test_sources} ${kobo_progress_test_source
     ${kobo_native_ui_test_sources} ${kobo_tile_cover_test_sources} ${kobo_event_history_test_sources}
     ${kobo_radios_test_sources} ${kobo_library_tab_test_sources} ${kobo_nickel_page_test_sources}
     ${kobo_settings_screen_test_sources} ${kobo_grayscale_test_sources}
-    ${kobo_custom_pins_test_sources} ${kobo_save_wait_test_sources} ${kobo_saved_words_test_sources})
+    ${kobo_validation_test_sources} ${kobo_custom_pins_test_sources} ${kobo_save_wait_test_sources} ${kobo_saved_words_test_sources})
 # The Qt5 refresh test fakes the display driver call itself. It compiles its
 # own copy of two adapter sources and does not use pewter's Nickel.
 set(kobo_sdk_test_sources "")

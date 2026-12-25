@@ -228,6 +228,9 @@ private:
     CheckForUpdate updateCheck();
     void installUpdate(const QString &receipt, UpdateChannel channel);
     void validateInstallation();
+    // Whether nothing of Kobalt or Nickel's sleep and USB screens is in the way.
+    bool canShowValidation() const;
+    void showValidationWindow();
     void closeValidationWindow();
     QPointer<UpdateWindow> validationWindow;
     bool validationQueued = false;

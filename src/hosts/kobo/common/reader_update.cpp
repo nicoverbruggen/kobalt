@@ -1,8 +1,10 @@
 #ifdef KOBALT_PACKAGE_READER
 #  include "reader_coordinator.h"
+#  include "library_session.h"
 #  include "native_lifecycle.h"
 #  include "native_progress.h"
 #  include "reader_environment.h"
+#  include "hosts/kobo/display/screen_density.h"
 #  include "app/reader_window.h"
 #  include "native_sync_network.h"
 #  include "support/diagnostics.h"
@@ -84,11 +86,34 @@ void ReaderCoordinator::closeValidationWindow()
     }
 }
 
+bool ReaderCoordinator::canShowValidation() const
+{
+    return !library && !updating && !busy && !run.reader && !lifecycle->blocked()
+            && !lifecycle->draining && !NativeLifecycle::suspended();
+}
+
+void ReaderCoordinator::showValidationWindow()
+{
+    NativeFontScaleScope building;
+    ui::setDensity(currentScreenDensity());
+    ui::setLargeText(nativeFontScale());
+    auto *window = new UpdateWindow(UpdateWindow::Mode::Validation);
+    validationWindow = window;
+    connect(this, &QObject::destroyed, window, &QObject::deleteLater);
+    window->setFixedWidth(QGuiApplication::primaryScreen()->availableGeometry().width() * 4 / 5);
+    window->show();
+    window->raise();
+    diagnostic("installation-window", { { "assets_checked", environment_.assetsAvailable() } });
+}
+
 void ReaderCoordinator::validateInstallation()
 {
     if (environment_.validation != Validation::Pending)
         return;
-    if (!canPreload() || !environment_.assetsAvailable()) {
+    if (!canPreload() || !environment_.canValidateInstallation()) {
+        // The asset check or the font read can still be running. Show the window meanwhile.
+        if (!validationWindow && canShowValidation() && environment_.loadValidationFonts())
+            showValidationWindow();
         // Resume an interrupted opening only after Nickel returns the screen
         // and verification has finished on the current mount.
         if (!validationQueued && !lifecycle->shuttingDown()) {
@@ -109,13 +134,8 @@ void ReaderCoordinator::validateInstallation()
     auto preferences = environment_.sampleSettings;
     prepareInterface(preferences);
     environment_.validation = Validation::Rendering;
-    auto *screen = QGuiApplication::primaryScreen();
-    auto *window = new UpdateWindow(UpdateWindow::Mode::Validation);
-    validationWindow = window;
-    connect(this, &QObject::destroyed, window, &QObject::deleteLater);
-    window->setFixedWidth(screen->availableGeometry().width() * 4 / 5);
-    window->show();
-    window->raise();
+    if (!validationWindow)
+        showValidationWindow();
 
     // A real book cannot claim this session. Keep building its controls
     // behind the modal while the engine draws the sample in memory.
@@ -125,8 +145,8 @@ void ReaderCoordinator::validateInstallation()
     const auto lease = preload.lease;
     const QPointer<ReaderCoordinator> guard(this);
     openValidationBook(
-            *preload.session, screen->size(), environment_.sampleSettings, lease,
-            [guard, lease](ValidationResult outcome) {
+            *preload.session, QGuiApplication::primaryScreen()->size(), environment_.sampleSettings,
+            lease, [guard, lease](ValidationResult outcome) {
                 if (!guard || guard->preload.lease != lease)
                     return;
                 auto &self = *guard;

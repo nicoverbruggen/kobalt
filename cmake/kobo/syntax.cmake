@@ -411,7 +411,7 @@ foreach(lane qt5 qt6 qt5-eval qt6-eval)
     file(MAKE_DIRECTORY "${work}/${lane}")
     write_response_file("${work}/${lane}/cxx.rsp" ${lane_target} ${warnings} ${kobo_code_options} ${lane_defines} ${kobalt_includes} ${lane_qt} ${${sdk}_cxx_library} ${${sdk}_system_includes})
     write_response_file("${work}/${lane}/c.rsp" ${lane_target} ${warnings} ${kobo_code_options} ${lane_defines} ${kobalt_includes} ${lane_qt} ${${sdk}_system_includes})
-    write_response_file("${work}/${lane}/test.rsp" ${lane_target} ${warnings} ${qt_defines} ${animation_defines}
+    write_response_file("${work}/${lane}/test.rsp" ${lane_target} ${warnings} ${qt_defines} ${animation_defines} ${${sdk}_defines}
         "-I${root}" "-I${root}/src" "-I${root}/tests/support" "-I${generated}" "-I${moc}" ${lane_qt} ${${sdk}_cxx_library} ${${sdk}_system_includes})
 endforeach()
 
@@ -429,6 +429,7 @@ foreach(source IN LISTS kobo_progress_test_sources)
 endforeach()
 list(TRANSFORM kobo_custom_pins_test_definitions PREPEND "-D" OUTPUT_VARIABLE custom_pin_defines)
 write_response_file("${work}/custom-pin-test.rsp" ${custom_pin_defines})
+write_response_file("${work}/validation-test.rsp" ${shared_definitions})
 
 # One stamp per lane and source, and one phony target per lane. Ninja reruns
 # a source when it, a header in its depfile or its response file changes. The
@@ -459,6 +460,10 @@ foreach(lane qt5 qt6 qt5-eval qt6-eval)
                 # Keep string-valued definitions quoted, including source paths with spaces.
                 set(source_defines "@\"${work}/custom-pin-test.rsp\"")
                 ninja_path(extra_response "${work}/custom-pin-test.rsp")
+            elseif(source IN_LIST kobo_validation_test_sources)
+                # It includes the reader's environment as a package builds it.
+                set(source_defines "@\"${work}/validation-test.rsp\"")
+                ninja_path(extra_response "${work}/validation-test.rsp")
             endif()
             string(APPEND ninja "build ${stamp_line}: ${lane}_${kind} ${source_line} | ${response} ${extra_response}\n"
                 "  source = ${relative}\n  defines = ${source_defines}\n")

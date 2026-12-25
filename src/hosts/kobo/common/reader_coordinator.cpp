@@ -385,6 +385,16 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     // screen draws, and never while a reader owns them. Input cannot arrive
     // while the device sleeps or powers off.
     homeSleep->setFontSource(environment_, [this] { return loadInterfaceFonts(); });
+#ifdef KOBALT_PACKAGE_READER
+    environment_.validationChanged = [guard = QPointer<ReaderCoordinator>(this)] {
+        if (!guard)
+            return;
+        if (guard->environment_.validation == Validation::Failed)
+            guard->closeValidationWindow();
+        else
+            guard->validateInstallation();
+    };
+#endif
     lifecycle->sleep = [this] {
         if (lifecycle->shuttingDown())
             return;
@@ -541,6 +551,10 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     };
     lifecycle->prepareShutdown = [this](NativeLifecycle::Shutdown mode,
                                         std::function<void()> ready) {
+#ifdef KOBALT_PACKAGE_READER
+        // The window can wait for the asset check without a preload to cancel.
+        closeValidationWindow();
+#endif
         homeNavigation.cancel();
         authorization->setBlocked(true);
         timer.stop();

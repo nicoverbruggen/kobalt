@@ -349,6 +349,18 @@ if(KOBALT_BUILD_TESTS)
     set_tests_properties(pewter.system-grayscale PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 30)
     list(APPEND tests kobalt-grayscale-tests)
+    add_executable(kobalt-validation-tests ${kobo_validation_test_sources})
+    set_target_properties(kobalt-validation-tests PROPERTIES AUTOMOC OFF ENABLE_EXPORTS ON)
+    target_compile_definitions(kobalt-validation-tests PRIVATE ${kobo_definitions}
+        ${kobo_package_definitions} KOBALT_VERSION="${KOBALT_VERSION}")
+    target_include_directories(kobalt-validation-tests PRIVATE "${KOBALT_ROOT}" "${source}"
+        "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_options(kobalt-validation-tests PRIVATE ${kobo_warning_options})
+    target_link_libraries(kobalt-validation-tests PRIVATE kobalt-test-code ${kobalt_libraries})
+    add_test(NAME pewter.installation-validation COMMAND kobalt-validation-tests "${KOBALT_ASSETS}")
+    set_tests_properties(pewter.installation-validation PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
+        ENVIRONMENT "${test_environment}" TIMEOUT 120)
+    list(APPEND tests kobalt-validation-tests)
     add_executable(kobalt-custom-pins-tests ${kobo_custom_pins_test_sources})
     set_target_properties(kobalt-custom-pins-tests PROPERTIES AUTOMOC OFF)
     target_compile_definitions(kobalt-custom-pins-tests PRIVATE ${kobo_custom_pins_test_definitions})

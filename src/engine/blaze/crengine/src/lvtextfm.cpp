@@ -7061,7 +7061,68 @@ static int getDetachedAccentShift( formatted_text_fragment_t * pbuffer, formatte
     return -((LVFont *)prev_src->t.font)->getCharWidth(letter) / 2 - accent.originX - accent.blackBoxX / 2;
 }
 
-void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * marks, ldomMarkedRangeList *bookmarks )
+// Blaze: find the first and last visible word of a line. Returns false if it shows no text. Ruby is
+// an inline box that holds text. The text of any other inline box has lines of its own.
+static bool visibleTextExtent( const formatted_text_fragment_t * pbuffer, const formatted_line_t * frmline,
+        int & start, int & end )
+{
+    bool found = false;
+    for ( int i = 0; i < frmline->word_count; i++ ) {
+        const formatted_word_t & word = frmline->words[i];
+        src_text_fragment_t * src = &pbuffer->srctext[word.src_text_index];
+        if ( (src->flags & LTEXT_HAS_EXTRA) && getLTextExtraProperty(src, LTEXT_EXTRA_CSS_HIDDEN) )
+            continue;
+        if ( word.flags & LTEXT_WORD_IS_INLINE_BOX ) {
+            if ( widensColumn((ldomNode *)src->object) )
+                continue;
+        }
+        else if ( word.flags & (LTEXT_WORD_IS_IMAGE|LTEXT_WORD_IS_PAD) )
+            continue;
+        else {
+            bool blank = true;
+            for ( int j = 0; j < word.t.len && blank; j++ ) {
+                const lChar32 c = src->t.text[word.t.start + j];
+                blank = c == ' ' || c == UNICODE_NO_BREAK_SPACE || c == UNICODE_CJK_IDEOGRAPHIC_SPACE;
+            }
+            if ( blank )
+                continue;
+        }
+        const int left = (int)frmline->x + word.x;
+        const int right = left + word.width;
+        start = found ? std::min(start, left) : left;
+        end = found ? std::max(end, right) : right;
+        found = true;
+    }
+    return found;
+}
+
+// Blaze: tell the host where a line is. `origin` is the paragraph's start on the inline axis.
+static void reportTextLine( LVDrawBuf * buf, ldomNode * block, const formatted_text_fragment_t * pbuffer,
+        const formatted_line_t * frmline, bool vertical, int origin, int edge )
+{
+    int textStart, textEnd;
+    if ( !visibleTextExtent(pbuffer, frmline, textStart, textEnd) )
+        return;
+    int start = 0;
+    int end = pbuffer->width;
+    // This includes the floats of other blocks that reach into this one.
+    for ( int i = 0; i < pbuffer->floatcount; i++ ) {
+        const embedded_float_t * flt = pbuffer->floats[i];
+        if ( flt->y >= (int)(frmline->y + frmline->height) || flt->y + (int)flt->height <= (int)frmline->y )
+            continue;
+        if ( flt->is_right )
+            end = std::min(end, (int)flt->x);
+        else
+            start = std::max(start, flt->x + (int)flt->width);
+    }
+    lvTextLine line = { block, vertical, origin + start, origin + end,
+                        origin + textStart, origin + textEnd,
+                        start > 0, end < (int)pbuffer->width, edge };
+    buf->OnTextLine(line);
+}
+
+void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * marks, ldomMarkedRangeList *bookmarks,
+                           ldomNode * block )
 {
     int i, j;
     formatted_line_t * frmline;
@@ -7557,6 +7618,10 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                     }
                 }
             }
+
+            if ( block && buf->WantsTextLines() )
+                reportTextLine( buf, block, m_pbuffer, frmline, is_vertical, is_vertical ? y : x,
+                    is_vertical ? line_x - (int)frmline->height : line_y + (int)frmline->baseline );
 
             // process marks
 #ifndef CR_USE_INVERT_FOR_SELECTION_MARKS

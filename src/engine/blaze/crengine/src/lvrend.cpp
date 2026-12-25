@@ -11613,9 +11613,9 @@ void DrawDocument( LVDrawBuf & drawbuf, ldomNode * enode, int x0, int y0, int dx
                         crop_rc.top -= fmt.getTopOverflow();
                         crop_rc.bottom += fmt.getBottomOverflow();
                         ldomMarkedRangeList nmarks( marks, rc, &crop_rc );
-                        txform->Draw( &drawbuf, draw_x, draw_y, &nmarks, nbookmarks );
+                        txform->Draw( &drawbuf, draw_x, draw_y, &nmarks, nbookmarks, enode );
                     } else {
-                        txform->Draw( &drawbuf, draw_x, draw_y, marks, nbookmarks );
+                        txform->Draw( &drawbuf, draw_x, draw_y, marks, nbookmarks, enode );
                     }
                     if (nbookmarks)
                         delete nbookmarks;

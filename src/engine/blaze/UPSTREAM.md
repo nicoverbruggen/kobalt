@@ -1815,11 +1815,13 @@ The document lists its embedded fonts without reading them. `koblazeReadFontsFor
 
 ### Reports to the host
 
-**Summary:** the engine tells the host about drawn images and unsupported formatting, and can take image sources from the host.
+**Summary:** the engine tells the host about drawn images, lines of text and unsupported formatting, and can take image sources from the host.
 
 The draw buffer reports when an image puts visible ink on the page, and when clipped text or an image uses formatting that Blaze does not support. A resource container can supply an image source, so that the host gives image sizes before it reads the pixels. Tables report when they are drawn.
 
-**Code:** [lvdrawbuf.h](crengine/include/lvdrawbuf.h), [lvdrawbuf.cpp](crengine/src/lvdrawbuf.cpp), `CreateImageSource` in [lvstream.h](crengine/include/lvstream.h), and [lvimg.cpp](crengine/src/lvimg.cpp).
+If the draw buffer asks for them, the formatter reports the place of each drawn line that shows text, after its background and before its glyphs. Kobalt draws its ruled lines there. The report has the final block, the extent of the paragraph without the floats beside the line, the extent of the words, and the baseline or the edge of a vertical column. List markers are not reported. The report does not change the layout.
+
+**Code:** [lvdrawbuf.h](crengine/include/lvdrawbuf.h), [lvdrawbuf.cpp](crengine/src/lvdrawbuf.cpp), `reportTextLine` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp), `CreateImageSource` in [lvstream.h](crengine/include/lvstream.h), and [lvimg.cpp](crengine/src/lvimg.cpp).
 
 **Upstream:** not upstream.
 

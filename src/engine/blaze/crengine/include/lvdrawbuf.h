@@ -37,6 +37,19 @@ enum cr_rotate_angle_t {
 
 class LVFont;
 class GLDrawBuf; // workaround for no-rtti builds
+struct ldomNode;
+
+/// Blaze: where a line of text is on the draw buffer. The inline axis runs along the text:
+/// screen X in horizontal text and screen Y in vertical text. The other axis has the edge.
+struct lvTextLine {
+    ldomNode * block;  ///< final node that owns the line
+    bool vertical;     ///< the inline axis is screen Y
+    int start, end;    ///< inline extent of the paragraph, without the floats beside the line
+    int textStart, textEnd; ///< inline extent of the visible words
+    bool startAtFloat; ///< a float limits the start
+    bool endAtFloat;   ///< a float limits the end
+    int edge;          ///< baseline of a horizontal line, left edge of a vertical column
+};
 
 /// Abstract drawing buffer
 class LVDrawBuf : public CacheableObject
@@ -49,6 +62,10 @@ public:
     virtual void SetUnsupportedFormatting(bool unsupported) { (void)unsupported; }
     // Blaze: report alpha-bearing image pixels after scaling and clipping, without a second decode.
     virtual void OnImageDrawn(bool visiblePixels) { (void)visiblePixels; }
+    // Blaze: the host can draw below each line of text. The report comes after the line's
+    // background and before its glyphs. List markers and lines without text are not reported.
+    virtual bool WantsTextLines() const { return false; }
+    virtual void OnTextLine(const lvTextLine & line) { (void)line; }
 
 #if 0
     // GL draw buffer support

@@ -599,7 +599,8 @@ public:
 
     lString32Collection * GetInlineBoxLinks( ldomNode * node );
 
-    void Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * marks = NULL,  ldomMarkedRangeList *bookmarks = NULL );
+    void Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * marks = NULL,  ldomMarkedRangeList *bookmarks = NULL,
+               ldomNode * block = NULL ); // Blaze: the lines of this block are reported to the buffer
 
     bool isReusable() { return m_pbuffer->is_reusable; }
     void requestLightFormatting() { m_pbuffer->light_formatting = true; }

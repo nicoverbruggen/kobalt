@@ -175,6 +175,31 @@ static void checkNativeSourcesAcrossWholeBook()
                                .arg(kobalt::nickel::nativeChapterReads() - reads)));
 }
 
+// Nickel can store only the file name for the start of a chapter. The entry in
+// the contents points to an element inside that file.
+static void checkNativeChapterStart()
+{
+    auto files = kobalt::test::engineBook(false, 3, 6);
+    files["OEBPS/c2.xhtml"].replace("<body>", "<body><div id=\"start\">");
+    files["OEBPS/c2.xhtml"].replace("</body>", "</div></body>");
+    files["OEBPS/toc.ncx"].replace("c2.xhtml", "c2.xhtml#start");
+    const auto codec = kobalt::nickel::positionCodec();
+    kobalt::EngineDocument model(kobalt::test::readerFonts());
+    QString error;
+    require(model.openResources(kobalt::test::memoryResources(files),
+                                kobalt::test::resourceSizes(files), QSize(600, 800), {}, &error),
+            qPrintable(error));
+    require(model.goToPlatform(codec, "OEBPS/c2.xhtml", &error), qPrintable(error));
+    const auto opened = model.chapterProgress();
+    require(model.platformPosition(codec, &error) == "OEBPS/c2.xhtml",
+            "Opening the start of a chapter changed Nickel's position");
+    require(opened.title == "Chapter 2" && opened.page == 1 && opened.pages > 1,
+            qPrintable("Nickel's chapter start shows " + opened.title));
+    require(model.go(model.page()) && model.chapterProgress().title == opened.title
+                    && model.chapterProgress().pages == opened.pages,
+            "A page turn changed the chapter of Nickel's chapter start");
+}
+
 static void checkNativeWhitespace()
 {
     const auto codec = kobalt::nickel::positionCodec();
@@ -1812,6 +1837,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     checkEpubCfiPassages();
     checkDeferredCjkFont();
+    checkNativeChapterStart();
     checkNativeWhitespace();
     checkNestedNativeIds();
     checkCachedNativeSources();

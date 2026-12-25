@@ -420,6 +420,9 @@ private:
     // Sets the current and next entries of `links` around `position`.
     ChapterSelection chapterAround(const QVector<ChapterLink> &links,
                                    const QString &position) const;
+    // The same for one exact place in the source.
+    ChapterSelection chapterAt(const QVector<ChapterLink> &links,
+                               const ldomXPointerEx &current) const;
     int chapterEndPage(const QVector<ChapterLink> &links, int next) const;
     ChapterSelection chapterSelectionAt(const QVector<ChapterLink> &links, const QString &position,
                                         int page) const;

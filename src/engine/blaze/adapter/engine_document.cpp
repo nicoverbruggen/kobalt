@@ -2857,6 +2857,21 @@ static bool previousShownCharacter(ldomXPointerEx &position)
     return false;
 }
 
+// The first visible text or image in or after an element. Empty for a position
+// in text or on an image, which already is content.
+static ldomXPointerEx firstContentFrom(const ldomXPointerEx &position)
+{
+    if (!position.isElement() || position.isImage() || position.getOffset() > 0)
+        return {};
+    auto content = position;
+    while (content.nextTextOrImage()) {
+        if (content.isVisible()
+            && (content.isImage() || !qstring(content.getNode()->getText()).trimmed().isEmpty()))
+            return content;
+    }
+    return {};
+}
+
 ldomXPointerEx EngineDocument::chapterOpeningHeading(const ChapterLink &link,
                                                      const ldomXPointerEx &target) const
 {
@@ -3322,13 +3337,37 @@ bool EngineDocument::hasChapterPlace(const ChapterLink &link, const ldomXPointer
 ChapterSelection EngineDocument::chapterAround(const QVector<ChapterLink> &links,
                                                const QString &position) const
 {
-    ChapterSelection result;
     if (!engine_)
-        return result;
+        return {};
     auto *doc = engine_->getDocument();
-    const ldomXPointerEx current(doc->createXPointer(cre(position)));
-    if (current.isNull())
+    const ldomXPointerEx pointer(doc->createXPointer(cre(position)));
+    if (pointer.isNull())
+        return {};
+    const auto result = chapterAt(links, pointer);
+    // Nickel and links can give the start of a file, while the entry points to
+    // an element inside it. The chapter is then the one of the first content,
+    // as after a page turn. A selected entry keeps its own position.
+    if (result.next < 0 || !pointer.isElement() || !inWindow(pointer.getNode())
+        || (result.current >= 0 && links[result.current].position == position))
         return result;
+    const auto content = [&] {
+#ifdef KOBLAZE_SOURCE_TEXT
+        const KoblazeSourceText sourceText(slices() ? doc : nullptr);
+#endif
+        return firstContentFrom(pointer);
+    }();
+    // Content on a later page does not name the chapter of an empty page.
+    if (content.isNull() || chapterPosition(links, result.next).compare(content) > 0
+        || engine_->placedPage(content) != engine_->placedPage(pointer))
+        return result;
+    return chapterAt(links, content);
+}
+
+ChapterSelection EngineDocument::chapterAt(const QVector<ChapterLink> &links,
+                                           const ldomXPointerEx &current) const
+{
+    ChapterSelection result;
+    auto *doc = engine_->getDocument();
     // Lists from chapters() and chapterGraph() for this layout are sorted
     // already, so a binary search compares only a few retained positions.
     const auto *index = chapterIndexFor(links);

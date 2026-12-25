@@ -38,7 +38,7 @@
 namespace kobalt {
 namespace {
 QMutex mutex;
-std::atomic<int> retainedFontBytes{ 0 }, nativeFontBytes{ 0 }, previewBytes{ 0 };
+std::atomic<int> retainedFontBytes{ 0 }, previewBytes{ 0 };
 QString logPath, markerPath;
 bool paused = false, detailed = true;
 bool syncing = true;
@@ -445,7 +445,6 @@ void addMemory(QJsonObject &fields)
             fields[it.key()] = it.value();
     }
     fields["private_font_bytes"] = retainedFontBytes.load();
-    fields["native_fallback_font_bytes"] = nativeFontBytes.load();
     fields["font_preview_bitmap_bytes"] = previewBytes.load();
     fields["resource_sample_monotonic_ms"] = double(monotonicMilliseconds());
     // Keep pressure evidence even in release logs. The available value is not
@@ -465,8 +464,7 @@ void addMemory(QJsonObject &fields)
     for (const auto *key :
          { "resource_sample_monotonic_ms", "rss_kib", "peak_rss_kib", "virtual_kib", "data_kib",
            "available_kib", "free_kib", "threads", "fd_count", "fd_highest", "fd_soft_limit",
-           "fd_hard_limit", "memory_pressure", "private_font_bytes", "native_fallback_font_bytes",
-           "font_preview_bitmap_bytes" })
+           "fd_hard_limit", "memory_pressure", "private_font_bytes", "font_preview_bitmap_bytes" })
         if (fields.contains(key))
             resources[key] = fields.value(key);
     const auto snapshot = QJsonDocument(resources).toJson(QJsonDocument::Compact) + '\n';
@@ -495,11 +493,6 @@ void setDiagnosticFontBytes(qint64 bytes)
 void setDiagnosticPreviewBytes(int bytes)
 {
     previewBytes.store(bytes);
-}
-
-void setDiagnosticNativeFontBytes(qint64 bytes)
-{
-    nativeFontBytes.store(int(bytes));
 }
 
 void setDiagnosticsSync(bool enabled)

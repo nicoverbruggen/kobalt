@@ -10,7 +10,6 @@
 #include "app/reader/settings/appearance_preview.h"
 #include "ui/style/qt_font.h"
 #include "ui/style/fonts.h"
-#include <QLineEdit>
 #include <QTemporaryDir>
 #include <QFile>
 #include "ui/style/look.h"
@@ -21,9 +20,22 @@
 #include <QVariant>
 #include <QPainter>
 #include <QtMath>
-#include <QRawFont>
 #include <cstdio>
 #include "check.h"
+
+namespace {
+// Tells which file a family draws with, by comparing with the same bytes
+// registered under a name of their own.
+bool drawsWithFile(const QFont &font, const QString &path, const QString &name)
+{
+    using namespace kobalt::ui;
+    require(registerPrivateInterfaceFont(path, name), "Cannot register the comparison font");
+    auto reference = font;
+    reference.setFamily(name);
+    const auto drawn = renderPrivateText("iiiiWWWW", font).image;
+    return !drawn.isNull() && drawn == renderPrivateText("iiiiWWWW", reference).image;
+}
+} // namespace
 
 void checkFonts()
 {
@@ -53,7 +65,10 @@ void checkFonts()
             require(registerPrivateInterfaceFont(path, family), "Cannot register refresh fixture");
             QImage previous, tinted;
             if (loaded) {
-                require(nativeEditorFontData(changed) == regular,
+                require(drawsWithFile(changed,
+                                      kobalt::test::readerAssets().file(
+                                              "fonts/ebook-supplemental/NV_Bitter-Regular.ttf"),
+                                      "Original folder font"),
                         "Cannot load original font bytes");
                 previous = renderPrivateText("iiiiWWWW", changed).image;
                 tinted = tintedPrivateText(previous, Qt::gray);
@@ -63,10 +78,13 @@ void checkFonts()
             if (loaded)
                 require(tintedPrivateText(previous, Qt::gray).constBits() != tinted.constBits(),
                         "Forgetting a font retained its tinted line");
-            require(nativeEditorFontData(changed).isEmpty(),
+            require(!privateInterfaceFontRegistered(family),
                     "Removed font registration survived refresh");
             require(registerPrivateInterfaceFont(path, family)
-                            && nativeEditorFontData(changed) == bold,
+                            && drawsWithFile(changed,
+                                             kobalt::test::readerAssets().file(
+                                                     "fonts/ebook-supplemental/NV_Bitter-Bold.ttf"),
+                                             "Replacement folder font"),
                     "Reopening retained stale font bytes or a stale lazy reader");
             if (loaded)
                 require(renderPrivateText("iiiiWWWW", changed).image != previous,
@@ -95,7 +113,7 @@ void checkFonts()
                     "An unrelated folder refresh retried a failed font");
             forgetPrivateInterfaceFonts(folder.path());
             require(registerPrivateInterfaceFont(path, family)
-                            && !nativeEditorFontData(QFont(family)).isEmpty(),
+                            && privateFontCovers(QFont(family), "Reading"),
                     "The refreshed folder did not register its repaired font");
             forgetPrivateInterfaceFonts(folder.path());
         }
@@ -105,33 +123,12 @@ void checkFonts()
                 "Cannot retain the dictionary canary font");
         QFont font(alias);
         font.setPixelSize(36);
-        QFile editorFace(kobalt::test::readerAssets().file("fonts/NotoSansMath-Regular.ttf"));
-        require(editorFace.open(QIODevice::ReadOnly)
-                        && nativeEditorFontData(font) == editorFace.readAll(),
-                "A private TrueType face must remain available for a native editor");
-        require(nativeEditorFontData(QFont("Unregistered editor family")).isEmpty(),
-                "An unknown editor family must not silently load an unrelated font");
-        require(registerPrivateInterfaceFont(
-                        kobalt::test::readerAssets().file("fonts/NotoSansMath-Regular.ttf"), alias),
-                "Preparing a native editor must not change private preview registration");
-        require(nativeEditorFontData(font, QString::fromUtf8("A\xF4\x8F\xBF\xBF")).isEmpty(),
-                "An uncovered word must not import the private face into Qt");
-        const auto bytes = nativeEditorFontData(font);
-        const auto nativeFamily = QRawFont(bytes, 36, QFont::PreferNoHinting).familyName();
-        require(!nativeFamily.isEmpty(), "The editor fixture has no native font family");
-        QFont editorFont(nativeFamily);
-        editorFont.setPixelSize(36);
-        require(QRawFont::fromFont(editorFont).familyName() != nativeFamily,
-                "The private editor fixture was already registered with Qt");
-        QLineEdit editor;
-        prepareNativeEditor(&editor);
-        editor.setFont(editorFont);
-        editor.setText(QStringLiteral("Reading"));
-        editor.grab();
-        require(QRawFont::fromFont(editor.font()).familyName() == nativeFamily,
-                "Showing a native editor must load its selected private face");
-        require(!kobalt::ui::registerEditorFont(editorFont),
-                "Reopening the editor must not register its face again");
+        require(privateFontCovers(font, QStringLiteral("Reading")),
+                "A registered face must cover the letters that it has");
+        require(!privateFontCovers(font, QString::fromUtf8("A\xF4\x8F\xBF\xBF")),
+                "A word with a letter that the face lacks must not count as covered");
+        require(!privateFontCovers(QFont("Unregistered family"), QStringLiteral("Reading")),
+                "An unknown family must not count as covering a word");
         PagedText preview;
         preview.resize(500, 150);
         preview.setMargins({});

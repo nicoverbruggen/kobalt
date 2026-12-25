@@ -9,9 +9,9 @@
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include <QGridLayout>
-#include <QLineEdit>
 #include "ui/controls/buttons/button.h"
 #include "ui/controls/paging.h"
+#include "ui/controls/text_field.h"
 
 namespace kobalt::ui {
 ChoiceModal::ChoiceModal(QWidget *parent, const ModalContent &content,
@@ -96,7 +96,7 @@ QLineEdit *ChoiceModal::addPageKeypad(const QString &prefix, const QString &plac
     layout->setContentsMargins(chrome::inset, 0, chrome::inset, bottom);
     ui::setTreeLook(descriptionLabel(), ui::looks::font(chrome::labelText));
     layout->setSpacing(metrics::notice::cardGap);
-    auto *number = new QLineEdit(entry);
+    auto *number = new ui::TextField(entry);
     number->setObjectName(prefix + "Number");
     number->setAccessibleName(titleLabel()->text());
     number->setAttribute(Qt::WA_InputMethodEnabled, false);

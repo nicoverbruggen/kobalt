@@ -339,11 +339,11 @@ kobalt_regressions(engine
     engine/local_reader engine/document_word_count engine/document_cache engine/large_book_storage
     engine/image_decode_cache engine/spine_item_rows engine/alternate_layout)
 kobalt_regressions(component
-    ui/ui app/about/acknowledgments app/reader/settings/kosync_ui)
+    ui/ui ui/controls/text_field app/about/acknowledgments app/reader/settings/kosync_ui)
 target_sources(kobalt-page-animation-tests PRIVATE "${KOBALT_ROOT}/src/hosts/kobo/display/page_animation.cpp")
 target_include_directories(kobalt-page-animation-tests PRIVATE "${KOBALT_ROOT}" "${source}")
 foreach(target kobalt-reader-ui-tests kobalt-reader-lifecycle-tests kobalt-ui-tests
-        kobalt-kosync-ui-tests kobalt-acknowledgments-tests)
+        kobalt-kosync-ui-tests kobalt-text-field-tests kobalt-acknowledgments-tests)
     target_link_libraries(${target} PRIVATE kobalt-reader-inputs)
 endforeach()
 target_sources(kobalt-ui-tests PRIVATE
@@ -394,6 +394,7 @@ target_sources(kobalt-ui-tests PRIVATE
     "${KOBALT_ROOT}/tests/unit/ui/style/widget_theme.cpp")
 target_link_libraries(kobalt-ui-tests PRIVATE Qt6::GuiPrivate)
 target_link_libraries(kobalt-kosync-ui-tests PRIVATE Qt6::Test)
+target_link_libraries(kobalt-text-field-tests PRIVATE Qt6::Test)
 kobalt_regressions(session
     reading/reading_book reading/bookmark_session reading/highlight_session reading/reader_session
     hosts/kobo/validation_book)

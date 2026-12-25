@@ -432,7 +432,7 @@ void applyLook(QWidget *widget)
     // margins that the widget's own code sets, as the sheets' frame widths
     // and contents rectangles did. Remember the inset to change it later.
     // A scroll area places its viewport by its own viewport margins, which
-    // only its class can set; see NoteText.
+    // only its class can set; see TextBox.
     auto *field = qobject_cast<QLineEdit *>(widget);
     if (field || (qobject_cast<QFrame *>(widget) && !qobject_cast<QAbstractScrollArea *>(widget))) {
         const auto inset = padding + borders;

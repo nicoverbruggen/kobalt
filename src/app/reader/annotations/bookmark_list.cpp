@@ -28,13 +28,13 @@
 #include <QPainter>
 #include <algorithm>
 #include <climits>
-#include <QLineEdit>
 #include <QGridLayout>
 #include <QStackedLayout>
 #include <QVBoxLayout>
 #include <QTimer>
 #include <QStyle>
 #include "ui/dialogs/action_menu.h"
+#include "ui/controls/text_field.h"
 #include "storage/bookmark_store.h"
 #include "support/reading_density.h"
 
@@ -447,8 +447,7 @@ void BookmarkList::openPin(const BookmarkRow &row)
         else
             showPinHelp();
     });
-    auto *input = new QLineEdit(card);
-    kobalt::ui::prepareNativeEditor(input);
+    auto *input = new ui::TextField(card);
     input->setObjectName("pinName");
     input->setMaxLength(128);
     input->setText(row.pinName.isEmpty() ? row.chapter : row.pinName);

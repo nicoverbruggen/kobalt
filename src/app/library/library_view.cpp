@@ -11,7 +11,7 @@
 #include "ui/controls/icons.h"
 #include "ui/controls/loading.h"
 #include "ui/controls/paging.h"
-#include "ui/controls/query_edit.h"
+#include "ui/controls/text_field.h"
 #include "ui/controls/rows/list_row.h"
 #include "ui/controls/labels/interface_label.h"
 #include "ui/dialogs/action_menu.h"
@@ -65,10 +65,10 @@ inline constexpr int throttleMilliseconds = 1000;
 constexpr View modeViews[] = { View::Home, View::List, View::Grid };
 
 namespace {
-class LibrarySearchEdit final : public QLineEdit
+class LibrarySearchEdit final : public ui::TextField
 {
 public:
-    using QLineEdit::QLineEdit;
+    using TextField::TextField;
 
 protected:
     void mousePressEvent(QMouseEvent *event) override
@@ -76,7 +76,7 @@ protected:
         // The canvas forwards taps as mouse events. Qt only assigns click
         // focus automatically for a spontaneous mouse press.
         setFocus(Qt::MouseFocusReason);
-        QLineEdit::mousePressEvent(event);
+        TextField::mousePressEvent(event);
     }
 };
 
@@ -113,7 +113,6 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
                        strings::get("library.close_search"));
     closeSearch->hide();
     query = new LibrarySearchEdit(this);
-    kobalt::ui::prepareNativeEditor(query);
     query->setObjectName("librarySearchQuery");
     query->setMaxLength(128);
     query->setPlaceholderText(strings::get("library.search_placeholder"));

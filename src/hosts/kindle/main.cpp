@@ -33,6 +33,7 @@
 #include <QWindow>
 #include <QScreen>
 #include <QSocketNotifier>
+#include <QStyleHints>
 #include <QTimer>
 #include <cerrno>
 #include <csignal>
@@ -144,6 +145,9 @@ int main(int argc, char **argv)
     app.setOrganizationName(QStringLiteral("Kobalt"));
     app.setApplicationVersion(QStringLiteral(KOBALT_VERSION));
     app.setStyle(QStringLiteral("Fusion"));
+    // Text fields draw a steady cursor. Without this, Qt would still repaint
+    // it, and so refresh the screen, twice a second.
+    QGuiApplication::styleHints()->setCursorFlashTime(0);
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Kobalt Kindle reader"));
     parser.addHelpOption();

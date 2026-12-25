@@ -15,7 +15,6 @@
 #include "ui/style/fonts.h"
 #include <QFileInfo>
 #include <QJsonObject>
-#include <QLineEdit>
 #include <QDir>
 #include <QFile>
 #include "ui/style/metrics.h"
@@ -30,31 +29,9 @@ void checkPrivateInterfaceText(const kobalt::AssetBundle &assets);
 
 void checkFontPreview()
 {
-    {
-        int loads = 0;
-        kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
-            if (event.value("event").toString() == "font-native-fallback-load")
-                ++loads;
-        });
-        QLineEdit editor;
-        editor.setFont(kobalt::ui::interfaceFont(24));
-        kobalt::ui::prepareNativeEditor(&editor);
-        editor.setText("Latin text");
-        editor.resize(400, 80);
-        QPixmap image(editor.size());
-        editor.render(&image);
-        require(loads == 0, "Latin editor loaded script fallback fonts");
-        editor.setText(QString::fromUtf8("مرحبا"));
-        editor.render(&image);
-        require(loads == 1, "Arabic editor did not load exactly its needed fallback");
-        editor.render(&image);
-        require(loads == 1, "Unchanged editor registered its fallback again");
-        require(kobalt::ui::initializeInterfaceFonts(kobalt::test::readerAssets()),
-                "Cannot reset editor fonts");
-        editor.render(&image);
-        require(loads == 2, "Existing editor lost its fallback after asset reinitialization");
-        kobalt::setDiagnosticObserver({});
-    }
+    // Earlier checks can have loaded fallback faces.
+    require(kobalt::ui::initializeInterfaceFonts(kobalt::test::readerAssets()),
+            "Cannot reset the interface fonts");
     checkPrivateInterfaceText(kobalt::test::readerAssets());
     {
         // A line break is not a missing glyph. Labels measure their whole

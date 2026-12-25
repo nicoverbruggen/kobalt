@@ -5,7 +5,6 @@
 #include "settings/preferences.h"
 #include "app/reader/settings/sleep_editor.h"
 #include "app/reader/settings/sleep_gallery.h"
-#include <QLineEdit>
 #include "ui/controls/buttons/button.h"
 #include "app/reader/settings/dialogs/tap_zones_dialog.h"
 #include "ui/controls/options/described_option.h"
@@ -28,6 +27,7 @@
 #include "platform/api/display_refresh.h"
 #include "ui/style/metrics.h"
 #include "ui/style/fonts.h"
+#include "ui/controls/text_field.h"
 #include "reading/appearance_settings.h"
 #include "settings/page_navigation.h"
 #include "render/sleep_frame.h"
@@ -1545,8 +1545,7 @@ void Reader::editSleepGreeting()
     dialog->setDimmed(true);
     dialog->setGeometry(rect());
     auto *card = dialog->card();
-    auto *editor = new QLineEdit(card);
-    ui::prepareNativeEditor(editor);
+    auto *editor = new ui::TextField(card);
     editor->setObjectName("sleepGreetingInput");
     dialog->setFocusProxy(editor);
     editor->setMaxLength(sleep::greetingLength);

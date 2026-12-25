@@ -6,6 +6,7 @@
 #include "support/strings.h"
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/text.h"
+#include "ui/controls/text_box.h"
 #include "ui/dialogs/choice_modal.h"
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
@@ -18,7 +19,6 @@
 #include <QKeyEvent>
 #include <QTextDocument>
 #include <QPushButton>
-#include <QTextEdit>
 #include <QVBoxLayout>
 
 namespace kobalt {
@@ -26,15 +26,6 @@ namespace chrome = ui::metrics::chrome;
 namespace notice = ui::metrics::notice;
 
 namespace {
-// A text box whose border and padding sit around its viewport. A scroll
-// area places its viewport by its viewport margins, not its contents margins.
-class NoteText final : public QTextEdit
-{
-public:
-    using QTextEdit::QTextEdit;
-    using QTextEdit::setViewportMargins;
-};
-
 // The text box shows four lines, or two when the keyboard leaves less room.
 constexpr int roomyLines = 4, tightLines = 2;
 // A longer passage ends with an ellipsis on its last shown line.
@@ -49,8 +40,8 @@ int boxPadding()
 // Whole lines, so that a box scrolled to the cursor never cuts a line.
 int boxHeight(const QTextEdit *editor, int lines)
 {
-    const int line = QFontMetrics(editor->font()).lineSpacing();
-    return lines * line + 2 * boxPadding() + 2 * int(ui::metrics::control::border);
+    return lines * ui::interfaceLineHeight(editor->font()) + 2 * boxPadding()
+            + 2 * int(ui::metrics::control::border);
 }
 } // namespace
 
@@ -111,7 +102,7 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     textLayout->setContentsMargins(notice::cardMargins.left(), notice::cardGap,
                                    notice::cardMargins.right(), notice::cardGap);
     textLayout->setSpacing(ui::px(8));
-    auto *noteText = new NoteText(textRow);
+    auto *noteText = new ui::TextBox(textRow);
     editor = noteText;
     platform::setNoteEditor(platform::readerRoot(parent), editor);
     editor->installEventFilter(this);
@@ -134,7 +125,6 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
                         .inked(ui::Tone::Ink));
     const int inset = boxPadding() + int(ui::metrics::control::border);
     noteText->setViewportMargins(inset, inset, inset, inset);
-    editor->document()->setDocumentMargin(0);
     editor->setPlainText(note);
     // The text box can change characters, such as no-break spaces.
     original = text();
@@ -222,6 +212,7 @@ void NoteEditor::save()
     saving_ = true;
     const auto note = committedText();
     editor->setReadOnly(true);
+    editor->viewport()->update();
     dialog->primaryButton()->setEnabled(false);
     dialog->secondaryButton()->setEnabled(false);
     saveRequested(note);
@@ -237,6 +228,7 @@ void NoteEditor::setError(const QString &message)
 {
     saving_ = false;
     editor->setReadOnly(false);
+    editor->viewport()->update();
     dialog->primaryButton()->setEnabled(true);
     dialog->secondaryButton()->setEnabled(true);
     if (!error)

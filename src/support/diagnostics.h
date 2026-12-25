@@ -11,7 +11,6 @@ namespace kobalt {
 QString diagnosticErrorCode(const QString &reason);
 // Owners publish counters; the worker samples them without touching GUI caches.
 void setDiagnosticFontBytes(qint64 bytes);
-void setDiagnosticNativeFontBytes(qint64 bytes);
 void setDiagnosticPreviewBytes(int bytes);
 void pauseDiagnostics(bool paused);
 // True only for detailed diagnostics or an evaluation observer. Callers must

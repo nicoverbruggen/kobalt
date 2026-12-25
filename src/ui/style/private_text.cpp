@@ -833,36 +833,26 @@ bool faceCoversText(FT_Face face, const uint *characters, int count)
 }
 } // namespace
 
+bool privateFontCovers(const QFont &font, const QString &text)
+{
+    if (!interfaceFamily(font) && !registeredFace(font))
+        return false;
+    const auto characters = text.toUcs4();
+    return faceCoversText(primaryFace(font), characters.constData(), characters.size());
+}
+
 QFont brandFontForText(int pixels, const QString &text)
 {
     const auto display = brandFont(pixels);
     if (!needsPrivateText(text, display))
         return display;
-    const auto characters = text.toUcs4();
-    const auto covers = [&](const QFont &font) {
-        return faceCoversText(primaryFace(font), characters.constData(), characters.size());
-    };
-    if (covers(display))
+    if (privateFontCovers(display, text))
         return display;
     auto fallback = display;
     const auto libron = QStringLiteral("Libron");
     fallback.setFamily(privateInterfaceFontRegistered(libron) ? libron
                                                               : QStringLiteral("IBM Plex Sans"));
-    return covers(fallback) ? fallback : display;
-}
-
-QByteArray nativeEditorFontData(const QFont &font, const QString &word)
-{
-    const auto *registered = registeredFace(font);
-    if (!registered)
-        return {};
-    const auto face = fonts().face(registered->file, registered->index);
-    if (!face || face->num_faces != 1 || QByteArray(FT_Get_Font_Format(face)) != "TrueType")
-        return {};
-    for (const auto character : word.toUcs4())
-        if (!FT_Get_Char_Index(face, character))
-            return {};
-    return fonts().sources.value(registered->file);
+    return privateFontCovers(fallback, text) ? fallback : display;
 }
 
 bool registerPrivateInterfaceFont(const QString &path, const QString &expectedFamily)
@@ -1047,7 +1037,9 @@ struct PrivateTextHit
     qreal x = -1;
     int offset = -1;
     int start = 0, end = 0;
-    QRectF bounds;
+    QRectF bounds{};
+    // The place of each shaped cluster, in visual order. Its end is not known yet.
+    QVector<PrivateTextCell> *cells = nullptr;
 };
 
 static PrivateText layoutPrivateText(const QString &input, const QFont &font, int weight,
@@ -1058,7 +1050,8 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
                                      const QVector<PrivateTextStyle> &styles = {},
                                      QRect *inkBounds = nullptr,
                                      TextDigits digits = TextDigits::Default,
-                                     PrivateTextHit *hit = nullptr)
+                                     PrivateTextHit *hit = nullptr,
+                                     const QPair<int, int> &part = {})
 {
     struct Rendering
     {
@@ -1089,7 +1082,7 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
         QDataStream key(&cacheKey, QIODevice::WriteOnly);
         key << quint8('L') << fonts().description(font) << quint8(steps) << rasterize
             << quint8(emphasis) << quint8(direction) << quint8(digits) << boldRanges
-            << underlineRanges << quint32(styles.size());
+            << underlineRanges << part << quint32(styles.size());
         for (const auto &style : styles)
             key << qint32(style.start) << qint32(style.length) << fonts().description(style.font)
                 << style.color << qint32(style.baselineShift) << style.image.cacheKey()
@@ -1258,6 +1251,8 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
     QRect bounds;
     qint64 pen = 0;
     int maximumLineDescent = 0;
+    // Without a part, the whole line is drawn.
+    const bool whole = part.first >= part.second;
     uint previousCluster = uint(-1);
     const auto retainBackground = [&](qint64 start, const PrivateTextStyle *style) {
         if (rasterize && style && style->background.isValid() && pen > start) {
@@ -1407,7 +1402,11 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
                     }
                 }
             }
-            if (rasterize && pen < 16384 * 64) {
+            const bool shown = whole
+                    ? pen < 16384 * 64
+                    : pen + positions[i].x_advance >= qint64(part.first - pixels) * 64
+                            && pen <= qint64(part.second + pixels) * 64;
+            if (rasterize && shown) {
                 const FT_Pos strength = !steps && !bold ? 0
                         : bold ? qMax(pixels * 64 * steps / 256, pixels * 64 / 24)
                                : pixels * 64 * steps / 256;
@@ -1439,7 +1438,17 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
             if (info[i].cluster < uint(count) && QChar::isSpace(characters[int(info[i].cluster)])) {
                 pen += qRound64(runFont.wordSpacing() * 64);
             }
-            if (hit && info[i].cluster < uint(count) && pen > glyphStart) {
+            if (hit && hit->cells && info[i].cluster < uint(count)) {
+                const int offset = utf16Offsets[int(info[i].cluster)];
+                const qreal left = glyphStart / 64.0, right = pen / 64.0;
+                auto &cells = *hit->cells;
+                if (!cells.isEmpty() && cells.last().start == offset) {
+                    cells.last().left = qMin(cells.last().left, left);
+                    cells.last().right = qMax(cells.last().right, right);
+                } else {
+                    cells.append({ offset, offset, left, right, bool(run.level & 1) });
+                }
+            } else if (hit && info[i].cluster < uint(count) && pen > glyphStart) {
                 const int offset = utf16Offsets[int(info[i].cluster)];
                 if (hit->x * 64 >= glyphStart && hit->x * 64 < pen) {
                     hit->offset = offset;
@@ -1461,7 +1470,12 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
             cacheLayout(cacheKey, result);
         return result;
     }
-    bounds = bounds.united(QRect(0, -pixels, result.advance, pixels));
+    // A long line in a text field draws only the part that shows.
+    if (whole)
+        bounds = bounds.united(QRect(0, -pixels, result.advance, pixels));
+    else
+        bounds = bounds.intersected(QRect(part.first - pixels, bounds.top(),
+                                          part.second - part.first + 2 * pixels, bounds.height()));
     for (auto &background : backgrounds) {
         background.first = QRect(background.first.x(), -result.lineAscent, background.first.width(),
                                  result.lineHeight);
@@ -1524,6 +1538,15 @@ PrivateText renderPrivateText(const QString &text, const QFont &font, int weight
 {
     return layoutPrivateText(text, font, weight, boldRanges, true, underlineRanges, emphasis,
                              direction, styles);
+}
+
+PrivateText renderPrivateTextPart(const QString &text, const QFont &font, int left, int right,
+                                  const QVector<QPair<int, int>> &underlineRanges,
+                                  Qt::LayoutDirection direction)
+{
+    return layoutPrivateText(text, font, -1, {}, true, underlineRanges,
+                             PrivateTextEmphasis::Synthetic, direction, {}, nullptr,
+                             TextDigits::Default, nullptr, { left, qMax(left + 1, right) });
 }
 
 QMap<QString, QString> privateInterfaceFontFiles()
@@ -1737,6 +1760,60 @@ QRectF privateTextRangeBounds(const QString &text, const QFont &font, int start,
     layoutPrivateText(text, font, -1, {}, false, {}, PrivateTextEmphasis::FontFace, direction,
                       styles, nullptr, TextDigits::Default, &hit);
     return hit.bounds;
+}
+
+QVector<PrivateTextCell> privateTextCells(const QString &text, const QFont &font,
+                                          const QVector<QPair<int, int>> &underlineRanges,
+                                          Qt::LayoutDirection direction)
+{
+    QVector<PrivateTextCell> clusters;
+    PrivateTextHit hit;
+    hit.cells = &clusters;
+    layoutPrivateText(text, font, -1, {}, false, underlineRanges, PrivateTextEmphasis::Synthetic,
+                      direction, {}, nullptr, TextDigits::Default, &hit);
+    std::sort(clusters.begin(), clusters.end(),
+              [](const PrivateTextCell &a, const PrivateTextCell &b) { return a.start < b.start; });
+    for (int i = 0; i < clusters.size(); ++i)
+        clusters[i].end = i + 1 < clusters.size() ? clusters[i + 1].start : int(text.size());
+
+    // One cluster can hold several letters, such as a ligature, and Qt can see
+    // one letter where the font has several clusters. Give each letter a cell.
+    QVector<PrivateTextCell> cells;
+    QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme, text);
+    boundaries.toStart();
+    int next = 0;
+    for (int start = 0, end = boundaries.toNextBoundary(); end >= 0;
+         start = end, end = boundaries.toNextBoundary()) {
+        const int first = cells.size();
+        while (next < clusters.size() && clusters[next].start < end) {
+            const auto &cluster = clusters[next++];
+            if (cells.size() == first) {
+                cells.append({ start, end, cluster.left, cluster.right, cluster.rightToLeft });
+            } else {
+                cells.last().left = qMin(cells.last().left, cluster.left);
+                cells.last().right = qMax(cells.last().right, cluster.right);
+            }
+        }
+        if (cells.size() > first || cells.isEmpty())
+            continue;
+        // This letter shares the cluster of the one before it.
+        cells.append({ start, end, -1, -1, cells.last().rightToLeft });
+    }
+    // Divide each shared cluster evenly between its letters.
+    for (int i = 0; i < cells.size();) {
+        int after = i + 1;
+        while (after < cells.size() && cells[after].left < 0)
+            ++after;
+        const auto whole = cells[i];
+        const qreal part = (whole.right - whole.left) / (after - i);
+        for (int letter = i; after - i > 1 && letter < after; ++letter) {
+            const int place = whole.rightToLeft ? after - 1 - letter : letter - i;
+            cells[letter].left = whole.left + place * part;
+            cells[letter].right = whole.left + (place + 1) * part;
+        }
+        i = after;
+    }
+    return cells;
 }
 
 QSize measurePrivateTextSize(const QString &text, const QFont &font)

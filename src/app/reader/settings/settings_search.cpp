@@ -7,7 +7,7 @@
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/paging.h"
-#include "ui/controls/query_edit.h"
+#include "ui/controls/text_field.h"
 #include "ui/controls/rows/list_header.h"
 #include "ui/style/look.h"
 #include <QGuiApplication>
@@ -78,7 +78,7 @@ SettingsSearch::SettingsSearch(QWidget *parent, const KeyboardFactory &makeKeybo
     back->setFixedWidth(chrome::cellWidth);
     bar->addWidget(back);
     connect(back, &QPushButton::clicked, this, &SettingsSearch::dismiss);
-    query = new ui::QueryEdit(heading);
+    query = new ui::TextField(heading);
     query->setObjectName("settingsSearchQuery");
     query->setPlaceholderText(strings::get("settings.search"));
     query->setAccessibleName(query->placeholderText());

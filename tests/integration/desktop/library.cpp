@@ -683,9 +683,15 @@ void DesktopTests::libraryOnboarding()
             QFont font(entry.first);
             font.setBold(variant.contains("Bold"));
             font.setItalic(variant.contains("Italic"));
-            QFile face(assets->file("fonts/ebook-core/" + entry.second + '-' + variant + ".ttf"));
-            QVERIFY2(face.open(QIODevice::ReadOnly), qPrintable(face.fileName()));
-            QVERIFY2(ui::nativeEditorFontData(font) == face.readAll(), qPrintable(face.fileName()));
+            const auto face =
+                    assets->file("fonts/ebook-core/" + entry.second + '-' + variant + ".ttf");
+            // The same file under a name of its own must draw the same letters.
+            const auto name = entry.first + ' ' + variant + " file";
+            QVERIFY2(ui::registerPrivateInterfaceFont(face, name), qPrintable(face));
+            QFont reference(name);
+            const auto drawn = ui::renderPrivateText("Reading", font).image;
+            QVERIFY(!drawn.isNull());
+            QVERIFY2(drawn == ui::renderPrivateText("Reading", reference).image, qPrintable(face));
         }
     }
     scale = 1.25;

@@ -4,6 +4,8 @@ Label `keyboard`. Build `mac-tests`, then run `ctest --preset mac -L keyboard` f
 
 These checks cover the widget keyboard layouts, Shift and Caps Lock, accents, symbols, placement and lifetime. Each symbol key shows the character it types, including the ampersand. The checked symbols key shows “ABC” in light and dark themes. Desktop uses the widget keyboard. Kobo uses Nickel's keyboard through the native adapter. Android keeps its native keyboard. `component.kosync-ui`, in [KOSync](kosync.md), also types through the real widget keyboard in the account editors.
 
+`component.text-field` checks the fields that receive the text. A field must draw every script that Kobalt has a face for with the same pixels as a label. The check also covers taps and the cursor in each script, extending and dragging a selection, double and triple taps, scrolling through 2048 characters, passwords, placeholders, composed text and the questions that Android's input methods ask. For the note editor it checks wrapping, movement by drawn row, scrolling and that typing in one row does not repaint the rows far from it.
+
 The [Pewter keyboard checks](kobo.md#native-allocations) exercise both Kobo adapters. They cover language changes queued before dismissal: the keyboard must stay hidden and use the chosen language when explicitly reopened.
 
 The rounded-corner checks inspect the composited keyboard, because a capture of the isolated widget fills the exposed corners with that widget's own palette.

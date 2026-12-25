@@ -26,12 +26,12 @@
 #include "ui/controls/labels/interface_label.h"
 #include "ui/style/look.h"
 #include "ui/style/theme.h"
+#include "ui/controls/text_field.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include <QHideEvent>
 #include <QHBoxLayout>
 #include <QVariant>
-#include <QLineEdit>
 #include <QLocale>
 #include <QPainter>
 #include <QStyle>
@@ -970,8 +970,7 @@ void KosyncPage::edit(int field)
     editorDialog->setDimmed(true);
     editorDialog->setGeometry(overlayParent_->rect());
     auto *card = editorDialog->card();
-    auto *editor = new QLineEdit(card);
-    kobalt::ui::prepareNativeEditor(editor);
+    auto *editor = new ui::TextField(card);
     editor->setObjectName("kosyncInput");
     // Native keys have no click focus. Keep their focus fallback on the input
     // instead of repainting the modal backdrop on every press and release.
@@ -987,14 +986,8 @@ void KosyncPage::edit(int field)
     editor->setAccessibleName(titleText);
     editor->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase
                                 | (field == 2 ? Qt::ImhSensitiveData : Qt::ImhNone));
-    if (field == 2) {
-        // Qt can select U+25CF, absent from the bundled interface font on PocketBook.
-        // Use the same U+2022 bullet as the password row.
-        // Without a background here, some styles paint their own over the look's.
-        editor->setStyleSheet(QStringLiteral(
-                "QLineEdit { lineedit-password-character: 8226; background-color: transparent; }"));
+    if (field == 2)
         editor->setEchoMode(QLineEdit::Password);
-    }
     ui::setLook(editor,
                 ui::looks::font(metrics::chrome::labelText)
                         .edged(metrics::control::border, ui::Tone::Disabled)

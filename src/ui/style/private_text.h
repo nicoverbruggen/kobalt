@@ -50,9 +50,9 @@ bool keepPrivateInterfaceFamilies(const QStringList &families);
 void retryFailedPrivateInterfaceFonts();
 // GUI-thread only, between readers. Forget a replaced host folder and text derived from its faces.
 void forgetPrivateInterfaceFonts(const QString &directory);
-// A native editor needs a Qt face. Only single-face TrueType files are safe
-// to pass to Qt's font loader; private previews keep their existing renderer.
-QByteArray nativeEditorFontData(const QFont &font, const QString &word = {});
+// Whether the bundled or registered face of this font has every letter of the
+// text, so that no fallback face takes part in drawing it.
+bool privateFontCovers(const QFont &font, const QString &text);
 // Bundled interface and fallback font files by name, for font previews.
 QMap<QString, QString> privateInterfaceFontFiles();
 
@@ -125,6 +125,26 @@ int privateTextOffsetAt(const QString &text, const QFont &font, qreal x,
 QRectF privateTextRangeBounds(const QString &text, const QFont &font, int start, int end,
                               Qt::LayoutDirection direction,
                               const QVector<PrivateTextStyle> &styles);
+
+// One letter with its marks, as a cursor moves past it. Its left and right
+// edges are in pixels from the left edge of the line.
+struct PrivateTextCell
+{
+    int start, end;
+    qreal left, right;
+    bool rightToLeft;
+};
+
+// The letters of one line in text order. Pass the same ranges and direction
+// as when drawing the line, because both can change where letters stand.
+QVector<PrivateTextCell> privateTextCells(const QString &text, const QFont &font,
+                                          const QVector<QPair<int, int>> &underlineRanges = {},
+                                          Qt::LayoutDirection direction = Qt::LayoutDirectionAuto);
+// Draws only the letters between left and right, in pixels from the left edge
+// of the line, for a line that can be much wider than what shows of it.
+PrivateText renderPrivateTextPart(const QString &text, const QFont &font, int left, int right,
+                                  const QVector<QPair<int, int>> &underlineRanges = {},
+                                  Qt::LayoutDirection direction = Qt::LayoutDirectionAuto);
 QSize measurePrivateTextSize(const QString &text, const QFont &font);
 // Returns the furthest grapheme end after start and at or before limit whose
 // text fits width, or start when none fits. ends lists every grapheme end in

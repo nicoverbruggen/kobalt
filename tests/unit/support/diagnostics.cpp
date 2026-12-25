@@ -346,7 +346,6 @@ static void checkDiagnostics(QCoreApplication &app)
         qFatal("Observer lost fields or sampled memory on the caller");
     kobalt::setDiagnosticObserver({});
     kobalt::setDiagnosticFontBytes(123456);
-    kobalt::setDiagnosticNativeFontBytes(654321);
     QJsonObject sampledMemory;
     std::atomic<bool> sampled{ false };
     kobalt::sampleDiagnosticMemory([&](QJsonObject fields) {
@@ -363,7 +362,6 @@ static void checkDiagnostics(QCoreApplication &app)
         || !sampledMemory.value("peak_rss_kib").isDouble())
         qFatal("Explicit performance memory sample was lost");
     if (sampledMemory.value("private_font_bytes").toInt() != 123456
-        || sampledMemory.value("native_fallback_font_bytes").toInt() != 654321
         || sampledMemory.value("fd_soft_limit").toDouble() <= 0
         || !sampledMemory.value("resource_sample_monotonic_ms").isDouble())
         qFatal("Resource sample lost published font counters, descriptor limit or timestamp");
@@ -407,7 +405,6 @@ static void checkDiagnostics(QCoreApplication &app)
     }
     kobalt::setDiagnosticSystem(kobalt::platform::processDiagnosticSystem());
     kobalt::setDiagnosticFontBytes(0);
-    kobalt::setDiagnosticNativeFontBytes(0);
     if (syncCalls.load() != beforeNormal)
         qFatal("Memory sampling requested a storage sync");
     {

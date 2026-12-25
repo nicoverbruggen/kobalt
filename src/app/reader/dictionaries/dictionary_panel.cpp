@@ -11,7 +11,7 @@
 #include "ui/controls/rows/list_header.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/panel.h"
-#include "ui/controls/query_edit.h"
+#include "ui/controls/text_field.h"
 #include "ui/dialogs/action_menu.h"
 #include "ui/style/theme.h"
 #include "support/strings.h"
@@ -24,7 +24,6 @@
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include <QPainter>
-#include <QRawFont>
 #include <QRegularExpression>
 #include <QGuiApplication>
 #include <QInputMethod>
@@ -43,27 +42,6 @@ QString attributionColor(const QWidget *widget)
     const auto ink = ui::themeColors(widget).ink;
     return QString("rgba(%1,%2,%3,128)").arg(ink.red()).arg(ink.green()).arg(ink.blue());
 }
-
-class LookupWordLabel final : public ui::PrivateTextLabel
-{
-public:
-    using ui::PrivateTextLabel::PrivateTextLabel;
-
-    void useEditorRendering(bool value) { native = value; }
-
-protected:
-    void paintEvent(QPaintEvent *event) override
-    {
-        if (native) {
-            QPainter painter(this);
-            ui::paintLabelText(painter, this);
-        } else
-            ui::PrivateTextLabel::paintEvent(event);
-    }
-
-private:
-    bool native = false;
-};
 
 class EditLookupWord final : public QAbstractButton
 {
@@ -119,7 +97,7 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     dictionary->setObjectName("dictionarySelect");
     dictionary->setDropdownIndicator(true);
     dictionary->setRule(Qt::LeftEdge);
-    headword = new LookupWordLabel(this);
+    headword = new ui::PrivateTextLabel(this);
     headword->setObjectName("dictionaryWord");
     headword->setTextFormat(Qt::PlainText);
     headword->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -136,7 +114,7 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     edit->setAccessibleName(strings::get("dictionary_panel.edit_lookup"));
     edit->setEnabled(bool(keyboardFactory));
     connect(edit, &QPushButton::clicked, this, [this] { editQuery(); });
-    query = new ui::QueryEdit(this);
+    query = new ui::TextField(this);
     query->setObjectName("dictionaryQuery");
     query->setMaxLength(256);
     query->setAccessibleName(strings::get("dictionary_panel.lookup_word"));
@@ -341,19 +319,9 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
     this->word = word.simplified();
     // The word appears as it does in the book. A word the book face cannot draw
     // in full uses the interface sans, so fallback glyphs never mix in one word.
-    QFont book = bookFont(chrome::titleText);
-    if (keyboardFactory && !bookFamily.isEmpty() && ui::registerEditorFont(book, this->word))
-        book = ui::renewedFont(book);
-    // QRawFont checks this face alone; QFontMetrics also counts fallback fonts.
-    const auto bookRaw = QRawFont::fromFont(book);
-    bool covered = !bookFamily.isEmpty() && bookRaw.familyName() == book.family();
-    for (const auto character : this->word.toUcs4())
-        if (covered && !bookRaw.supportsCharacter(character))
-            covered = false;
+    const QFont book = bookFont(chrome::titleText);
+    const bool covered = !bookFamily.isEmpty() && ui::privateFontCovers(book, this->word);
     headwordFont = covered ? book : ui::interfaceFont(chrome::titleText);
-    if (keyboardFactory && !covered)
-        ui::registerEditorFont(headwordFont);
-    headwordFont = ui::renewedFont(headwordFont);
     headword->setFont(headwordFont);
     query->setFont(headwordFont);
     const auto typography = ui::looks::font(chrome::titleText)
@@ -362,13 +330,6 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
                                     .slanted(false);
     ui::setTreeLook(headword, ui::Look(typography).transparent());
     ui::setTreeLook(query, ui::Look(typography).unedged().padded(0).filled(ui::Tone::Paper));
-    const auto characters = this->word.toUcs4();
-    const QFontMetrics nativeMetrics(headwordFont);
-    // Keep the private fallback for scripts the host's editor font cannot draw.
-    static_cast<LookupWordLabel *>(headword)->useEditorRendering(
-            keyboardFactory
-            && std::all_of(characters.cbegin(), characters.cend(),
-                           [&](uint character) { return nativeMetrics.inFontUcs4(character); }));
     const auto dictionaryName = result.dictionary.isEmpty()
             ? strings::get("dictionary_panel.dictionary_unavailable")
             : result.dictionary;

@@ -14,7 +14,7 @@
 #include "ui/controls/text.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/panel.h"
-#include "ui/controls/query_edit.h"
+#include "ui/controls/text_field.h"
 #include "ui/style/theme.h"
 #include "support/strings.h"
 #include "search_panel.h"
@@ -79,7 +79,7 @@ SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     back->setObjectName("searchBack");
     back->setRule(Qt::RightEdge);
     back->setAccessibleName(strings::get("common.back"));
-    query = new ui::QueryEdit(this);
+    query = new ui::TextField(this);
     query->setObjectName("searchQuery");
     query->setMaxLength(256);
     ui::setLook(query,

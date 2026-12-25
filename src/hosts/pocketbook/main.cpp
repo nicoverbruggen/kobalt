@@ -58,6 +58,7 @@
 #include <QUrl>
 #include <QScreen>
 #include <QSaveFile>
+#include <QStyleHints>
 #include <QTimer>
 #include <QThread>
 #include <QWindow>
@@ -1307,6 +1308,9 @@ int main(int argc, char **argv)
     if (claim == pocketbook::ProfileClaim::Available && parallel)
         splash = std::async([&assets] { return ui::readSplashFonts(assets); });
     PocketBookApplication app(argc, argv);
+    // Text fields draw a steady cursor. Without this, Qt would still repaint
+    // it, and so refresh the screen, twice a second.
+    QGuiApplication::styleHints()->setCursorFlashTime(0);
     mark("qt_screen");
     if (splash.valid()) {
         mainthread::blocking("PocketBook splash fonts");

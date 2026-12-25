@@ -320,4 +320,15 @@ The reader centers the arrow in the return button. It aligns the caption using 7
   - The layout follows the host's default Qt locale: German uses QWERTZ, French uses AZERTY except in Canada, and Dutch and other languages use QWERTY. Other writing systems and input methods are not implemented.
   - Tap Shift for one uppercase letter or accented character. Double-tap Shift for Caps Lock; its arrow gains a bar underneath. Tap Shift again to return to lowercase. Space consumes a one-shot Shift. Delete and the symbol page keep the letter case. A new editor starts in lowercase.
 - Hosts that use the widget keyboard call `ui::makeWidgetKeyboard` (`src/ui/controls/keyboard.h`), which implements `KeyboardFactory`. The supplied parent decides placement, the supplied editor receives text, and the controller owns its panel. The editor is a `QLineEdit`, or a `QTextEdit` for text of several lines, such as an annotation note. `setSubmitText` changes the submit label. The panel publishes its bounds so editors stay above it.
-- Kobo uses the native keyboard adapter in `src/hosts/kobo/common/native_keyboard.h` and the selected Nickel adapter. It uses Nickel's `QLineEdit` receiver for single-line editors and its `QTextEdit` receiver for text boxes. With a text field focused, Left and Right move the insertion point. The optional key-repaint hook keeps its rendering compatible with the reader theme.
+- Kobo uses the native keyboard adapter in `src/hosts/kobo/common/native_keyboard.h` and the selected Nickel adapter. It uses Nickel's `QLineEdit` receiver for single-line editors and its `QTextEdit` receiver for text boxes. With a text field focused, Left and Right move the cursor. The optional key-repaint hook keeps its rendering compatible with the reader theme.
+
+## Text fields
+
+Single-line fields use `ui::TextField` (`src/ui/controls/text_field.h`), and the note editor uses `ui::TextBox` (`src/ui/controls/text_box.h`). They are a `QLineEdit` and a `QTextEdit`, because Nickel's keyboard needs these types. Qt keeps the text, cursor position, selection, undo history and input method. Kobalt draws the text, and so also scrolls it, wraps notes, places the cursor and finds the letter under a tap. Qt would use the widths of its own fonts for these. Use these classes for every new field.
+
+- `EditorLine` (`src/ui/controls/editor_line.h`) shapes one line with the private text library and gives the drawing, the cursor and taps the same letter positions. The bundled CJK collection loads only when the text needs it, and labels and fields share its bytes.
+- Right-to-left text starts at the right edge. Up, Down, Home, End, Page Up and Page Down in a note follow the drawn rows.
+- The cursor does not blink, because every blink would refresh an e-ink screen. Kindle and PocketBook also turn off Qt's own blink timer, which would keep repainting the cursor. On Kobo that timer belongs to Nickel.
+- Password fields show a bullet for each character, also for text that an input method is still composing.
+- A text field does not accept dragged text.
+- Before the private faces are ready, Qt draws the field.

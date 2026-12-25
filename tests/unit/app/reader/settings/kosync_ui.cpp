@@ -17,6 +17,7 @@
 #include "ui/style/private_text.h"
 #include <QLabel>
 #include "ui/controls/keyboard.h"
+#include "ui/controls/text_field.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QLineEdit>
@@ -736,7 +737,8 @@ int main(int argc, char **argv)
     editor = page->editorDialog->findChild<QLineEdit *>("kosyncInput");
     reveal = page->editorDialog->findChild<QPushButton *>("kosyncPasswordReveal");
     require(editor->echoMode() == QLineEdit::Password && !reveal->isChecked()
-                    && editor->displayText() == QString(editor->text().size(), QChar(0x2022))
+                    && static_cast<ui::TextField *>(editor)->shownText()
+                            == QString(editor->text().size(), QChar(0x2022))
                     && editor->text() == "private-test-password",
             "reopening keeps the saved input masked");
     reveal->click();

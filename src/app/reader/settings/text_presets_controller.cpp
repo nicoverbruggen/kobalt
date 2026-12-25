@@ -27,10 +27,10 @@
 #include "ui/style/font_preview.h"
 #include "ui/style/metrics.h"
 #include "ui/style/scale.h"
+#include "ui/controls/text_field.h"
 
 #include <QKeyEvent>
 #include <QLabel>
-#include <QLineEdit>
 #include <QPainter>
 #include <QVBoxLayout>
 #include <utility>
@@ -44,10 +44,10 @@ namespace {
 // Nickel clears a QLineEdit's selection immediately before forwarding a key.
 // Keep that selection for the synchronous key delivery, but let a tap or a
 // later event leave the cursor wherever the user put it.
-class PresetNameEdit final : public QLineEdit
+class PresetNameEdit final : public ui::TextField
 {
 public:
-    explicit PresetNameEdit(QWidget *parent) : QLineEdit(parent)
+    explicit PresetNameEdit(QWidget *parent) : TextField(parent)
     {
         connect(this, &QLineEdit::textChanged, this, [this] { forgetSelection(); });
         connect(this, &QLineEdit::selectionChanged, this, [this] {
@@ -71,7 +71,7 @@ protected:
         if (platform::nativeKeyboardEditor(this) && !hasSelectedText() && start >= 0)
             setSelection(start, length);
         forgetSelection();
-        QLineEdit::keyPressEvent(event);
+        TextField::keyPressEvent(event);
         if (hasSelectedText()) {
             start = selectionStart();
             length = selectedText().size();
@@ -82,7 +82,7 @@ protected:
     void mousePressEvent(QMouseEvent *event) override
     {
         forgetSelection();
-        QLineEdit::mousePressEvent(event);
+        TextField::mousePressEvent(event);
     }
 
 private:
@@ -490,7 +490,6 @@ void TextPresetsController::editName(const QString &id)
     dialog->setGeometry(surface.rect());
     auto *card = dialog->card();
     auto *editor = new PresetNameEdit(card);
-    ui::prepareNativeEditor(editor);
     editor->setObjectName("textPresetNameInput");
     dialog->setFocusProxy(editor);
     editor->setMaxLength(textpresets::maximumName);

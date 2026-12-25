@@ -328,25 +328,28 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
             header[it.key()] = it.value();
     }
     std::unique_ptr<kobalt::scenario::Journal> journal;
-    if (canRun) {
-        journal = std::make_unique<kobalt::scenario::Journal>(journalPath, header);
-        options.started = [&](const QString &id) { journal->started(id); };
-        options.finished = [&](const QJsonObject &result) { journal->finished(result); };
-    }
+    if (canRun)
+        journal = std::make_unique<kobalt::scenario::Journal>(scenarioWriter, journalPath, header);
     QVector<QJsonObject> results;
     QElapsedTimer duration;
     duration.start();
     for (int pass = 0; canRun && pass < (variants ? 2 : 1); ++pass) {
-        if (variants)
+        QString variant;
+        if (variants) {
             kobalt::renderingMode::setOverride(pass);
-        for (auto result : kobalt::scenario::run(file, host, options)) {
-            if (variants) {
-                const QString variant = QString::fromLatin1(pass ? "chapter" : "whole-book");
-                result["variant"] = variant;
-                result["id"] = result.value("id").toString() + QLatin1Char('.') + variant;
-            }
-            results.append(result);
+            variant = QString::fromLatin1(pass ? "chapter" : "whole-book");
         }
+        const auto suffix = variants ? QLatin1Char('.') + variant : QString();
+        options.started = [&, suffix](const QString &id) { journal->started(id + suffix); };
+        options.finished = [&, variant, suffix](QJsonObject result) {
+            if (variants) {
+                result["variant"] = variant;
+                result["id"] = result.value("id").toString() + suffix;
+            }
+            journal->finished(result);
+            results.append(result);
+        };
+        kobalt::scenario::run(file, host, options);
     }
     if (variants)
         kobalt::renderingMode::setOverride(-1);

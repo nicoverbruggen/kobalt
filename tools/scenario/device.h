@@ -33,7 +33,7 @@ struct DeviceRun
     // Close the window without waiting for someone to read the result.
     bool unattended = false;
     QJsonObject catalog, header;
-    storage::RecordWriter writer;
+    storage::RecordWriter writer{ storage::RecordWriter::Delivery::All };
 };
 } // namespace scenario
 } // namespace kobalt

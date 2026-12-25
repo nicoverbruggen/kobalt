@@ -147,6 +147,12 @@ void DesktopTests::scenarioResultFile()
     QFile old(isolated + "/old");
     QVERIFY(old.open(QIODevice::WriteOnly));
     old.close();
+    // A read-only profile still exists after cleanup fails. Do not reuse it.
+    const auto permissions = QFile::permissions(isolated);
+    QVERIFY(QFile::setPermissions(isolated, QFile::ReadOwner | QFile::ExeOwner));
+    if (!QFileInfo(isolated).isWritable())
+        selectProfile("{}", {});
+    QVERIFY(QFile::setPermissions(isolated, permissions));
     selectProfile("{}", isolated);
     QVERIFY(!old.exists());
     selectProfile(R"({"filter":"reading."})", {});
@@ -217,13 +223,25 @@ void DesktopTests::scenarioJournal()
     QVERIFY(directory.isValid());
     const auto path = Journal::path(directory.path());
     QVERIFY(Journal::stoppedIn(path).isEmpty());
-    const auto journal = std::make_unique<Journal>(
-            path, QJsonObject{ { "kind", "kobalt-device-run" }, { "commit", "abc" } });
-    QTRY_COMPARE(Journal::stoppedIn(path), QString("start"));
+    kobalt::storage::RecordWriter writer(kobalt::storage::RecordWriter::Delivery::All);
+    auto journal = std::make_unique<Journal>(
+            writer, path, QJsonObject{ { "kind", "kobalt-device-run" }, { "commit", "abc" } });
+    QTRY_COMPARE(Journal::stoppedIn(path), QString("run"));
     journal->started("page.turn");
     // The line is on the disk before the scenario starts.
     QCOMPARE(Journal::stoppedIn(path), QString("page.turn"));
     journal->finished({ { "id", "page.turn" }, { "status", "completed" } });
+    QTRY_COMPARE(Journal::stoppedIn(path), QString("run"));
+    bool done = false;
+    kobalt::scenario::saveStoppedReport(writer, directory.path(), [&](bool ok) { done = ok; });
+    QTRY_VERIFY(done);
+    QFile stored(directory.filePath("validation-report.json"));
+    QVERIFY(stored.open(QIODevice::ReadOnly));
+    const auto between = QJsonDocument::fromJson(stored.readAll()).object();
+    stored.close();
+    QCOMPARE(between.value("run").toObject().value("stopped_in").toString(), QString("run"));
+    QCOMPARE(between.value("results").toArray().last().toObject().value("status").toString(),
+             QString("failed"));
     journal->started("check.search");
     QCOMPARE(Journal::stoppedIn(path), QString("check.search"));
     QFile file(path);
@@ -234,11 +252,10 @@ void DesktopTests::scenarioJournal()
     QVERIFY(file.write("{\"id\":\"check.sea") > 0);
     file.close();
     QCOMPARE(Journal::stoppedIn(path), QString("check.search"));
-    kobalt::storage::RecordWriter writer(kobalt::storage::RecordWriter::Delivery::All);
-    bool done = false;
+    journal.reset();
+    done = false;
     kobalt::scenario::saveStoppedReport(writer, directory.path(), [&](bool ok) { done = ok; });
     QTRY_VERIFY(done);
-    QFile stored(directory.filePath("validation-report.json"));
     QVERIFY(stored.open(QIODevice::ReadOnly));
     const auto report = QJsonDocument::fromJson(stored.readAll()).object();
     stored.close();

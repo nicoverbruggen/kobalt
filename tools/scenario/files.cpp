@@ -80,7 +80,19 @@ bool writeStoppedReport(const QString &directory)
                   { "status", "failed" },
                   { "samples", QJsonArray() },
                   { "reason", "Kobalt stopped or restarted during this scenario" } }));
-    header["stopped_in"] = running.isEmpty() ? QStringLiteral("run") : running;
+    else {
+        const auto reason = results.isEmpty()
+                ? QStringLiteral("Kobalt stopped before the first scenario")
+                : QStringLiteral("Kobalt stopped after %1, before it saved the results")
+                          .arg(results.last().value("id").toString());
+        running = QStringLiteral("run");
+        results.append(qt::object({ { "id", running },
+                                    { "kind", "run" },
+                                    { "status", "failed" },
+                                    { "samples", QJsonArray() },
+                                    { "reason", reason } }));
+    }
+    header["stopped_in"] = running;
     header["result_count"] = results.size();
     header["outcomes"] = outcomes(results);
     return writeReport(directory, header, results);
@@ -123,7 +135,8 @@ bool await(const std::function<void(std::function<void(bool)>)> &post)
 }
 } // namespace
 
-Journal::Journal(const QString &path, const QJsonObject &header) : file(path)
+Journal::Journal(storage::RecordWriter &writer, const QString &path, const QJsonObject &header)
+    : writer(writer), file(path)
 {
     postFileWork(
             writer,
@@ -169,9 +182,11 @@ QString Journal::stoppedIn(const QString &path)
     while (!input.atEnd()) {
         const auto line = QJsonDocument::fromJson(input.readLine()).object();
         if (line.contains("id"))
-            id = line.value("id").toString();
+            id = line.value("status").toString() == QLatin1String("running")
+                    ? line.value("id").toString()
+                    : QString();
     }
-    return id.isEmpty() ? QStringLiteral("start") : id;
+    return id.isEmpty() ? QStringLiteral("run") : id;
 }
 
 QJsonObject outcomes(const QVector<QJsonObject> &results)
@@ -216,10 +231,9 @@ void saveResults(storage::RecordWriter &writer, const QString &path, const QJson
                 if (!writeResults(path, header, results)
                     || !writeReport(directory, header, results))
                     return false;
-                // The results replace the journal. Every line of it was posted
-                // before this, and all writers share one thread.
-                QFile::remove(Journal::path(directory));
-                return true;
+                // A leftover journal would make the next start report a stopped run.
+                const auto journal = Journal::path(directory);
+                return !QFile::exists(journal) || QFile::remove(journal);
             },
             std::move(done));
 }
@@ -260,8 +274,8 @@ QString checkProfile(const QString &directory)
         return {};
     const auto profile = profileDirectory(directory);
     // A run that stopped can leave any state behind. A paired run brings its own.
-    if (!file.value("isolated_profile").toBool())
-        QDir(profile).removeRecursively();
+    if (!file.value("isolated_profile").toBool() && !QDir(profile).removeRecursively())
+        return {};
     // A package that was unpacked by hand has no profile folder yet.
     return QDir().mkpath(profile) ? profile : QString();
 }

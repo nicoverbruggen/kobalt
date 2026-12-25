@@ -33,7 +33,8 @@ QString checkProfile(const QString &directory);
 class Journal
 {
 public:
-    Journal(const QString &path, const QJsonObject &header);
+    // The host's Delivery::All writer outlives the run and its last sync.
+    Journal(storage::RecordWriter &writer, const QString &path, const QJsonObject &header);
     // Returns once the line is on the disk, so that the write does not overlap
     // the scenario. Application events run while it waits.
     void started(const QString &id);
@@ -41,13 +42,13 @@ public:
 
     static QString path(const QString &directory);
     // The scenario in which the run of this journal stopped. Empty without a
-    // journal. A run that stopped between two scenarios names the last one.
+    // journal. Returns "run" if no scenario was active.
     static QString stoppedIn(const QString &path);
 
 private:
     void append(const QJsonObject &line, std::function<void(bool)> done);
 
-    storage::RecordWriter writer{ storage::RecordWriter::Delivery::All };
+    storage::RecordWriter &writer;
     const QString file;
 };
 

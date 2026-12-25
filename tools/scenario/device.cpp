@@ -218,7 +218,7 @@ void DeviceRun::start(QWidget &window, ReaderLifecycleController &controller, QG
                     return;
                 }
                 CloseWatch watch(window);
-                Journal journal(Journal::path(directory), header);
+                Journal journal(writer, Journal::path(directory), header);
                 Options options;
                 options.checks = true;
                 options.scratchProfile = true;

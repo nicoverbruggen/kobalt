@@ -1854,6 +1854,7 @@
 "benchmark.timings" = "Timings: %1 measured, %2 failed, %3 skipped.";
 /* Arguments: the scenario identifier */
 "benchmark.stopped_in" = "The last run stopped during %1, so its results are incomplete. A new run will replace them.";
+"benchmark.stopped" = "The last run stopped before it could save all results. A new run will replace them.";
 "benchmark.start_again" = "Start again";
 "benchmark.first_failure" = "The first failure was %1.";
 "benchmark.first_failure_reason" = "The first failure was %1: %2.";

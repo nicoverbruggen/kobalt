@@ -83,9 +83,11 @@ inline ReaderNotice benchmarkStoppedNotice(const QString &scenario, const QStrin
                                            const BenchmarkTitles &titles,
                                            std::function<void()> startAgain)
 {
+    const auto message = scenario == QLatin1String("run")
+            ? strings::get("benchmark.stopped")
+            : strings::get("benchmark.stopped_in").arg(scenario);
     return { titles.failed,
-             strings::get("benchmark.stopped_in").arg(scenario) + QStringLiteral("\n\n")
-                     + strings::get("benchmark.connect").arg(folder),
+             message + QStringLiteral("\n\n") + strings::get("benchmark.connect").arg(folder),
              QStringLiteral("benchmarkNotice"), strings::get("benchmark.start_again"),
              std::move(startAgain) };
 }

@@ -150,7 +150,7 @@ private:
     void runScenarios(const QString &path, bool again);
     void showScenarioNotice(const kobalt::ReaderNotice &notice);
     bool scenariosStarted = false, scenariosPlaying = false;
-    storage::RecordWriter scenarioWriter;
+    storage::RecordWriter scenarioWriter{ storage::RecordWriter::Delivery::All };
     // A copy of the last opening before the run, so scenarios can open the
     // same book again.
     std::unique_ptr<NativeOpening> scenarioOpening;

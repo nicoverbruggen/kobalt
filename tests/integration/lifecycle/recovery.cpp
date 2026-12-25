@@ -265,6 +265,8 @@ void ReaderLifecycleTests::benchmarkNoticeAfterRun()
             benchmarkStoppedNotice("check.search", folder, titles, [&started] { ++started; });
     QVERIFY(stopped.title == titles.failed && stopped.message.contains("check.search")
             && stopped.message.contains(folder));
+    const auto between = benchmarkStoppedNotice("run", folder, titles, {});
+    QVERIFY(between.message.contains(strings::get("benchmark.stopped")));
     const auto aborted = benchmarkNotice({ completed, failed, skipped }, true, folder, titles);
     QCOMPARE(aborted.title, titles.failed);
     // A scenario file without a title gets the general one.

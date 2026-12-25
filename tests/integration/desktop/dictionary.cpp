@@ -587,8 +587,27 @@ void DesktopTests::dictionaryBookSearchUnicode()
     QTRY_VERIFY(fixture.widget("searchResult0")->isEnabled());
     QVERIFY(fixture.widget("searchResult0")->accessibleName().contains(longTerm));
     QVERIFY(fixture.press("searchBack"));
-    panel->open("Hello", {}, { 100, 100, 40, 40 });
+
+    // A lookup from a long highlight must not search a truncated phrase or split a character.
+    const auto prefix = QString(255, 'a');
+    const auto letter = QString::fromUtf8("𐐀");
+    panel->open(prefix + letter, {}, { 100, 100, 40, 40 });
     QVERIFY(fixture.lookupAction("dictionarySearch", "dictionaryMenuSearch"));
+    QCOMPARE(query->text(), prefix);
+    QCOMPARE(status->text(), strings::get("search_panel.search_this_book"));
+    auto *keyboard = fixture.widget("search")->findChild<QWidget *>("widgetKeyboard");
+    QVERIFY(keyboard && keyboard->isVisible());
+    QVERIFY(fixture.visible("searchPreviousResults"));
+    query->setText("Hello");
+    QVERIFY(fixture.press("searchSubmit"));
+    QTRY_VERIFY(fixture.visible("searchResult0"));
+    QVERIFY(fixture.press("searchBack"));
+
+    const auto atLimit = prefix.left(254) + letter;
+    panel->open(atLimit, {}, { 100, 100, 40, 40 });
+    QVERIFY(fixture.lookupAction("dictionarySearch", "dictionaryMenuSearch"));
+    QCOMPARE(query->text(), atLimit);
+    QVERIFY(!keyboard->isVisible());
     // Closing immediately must reject late batches and keep the keyboard hidden.
     QVERIFY(fixture.press("searchBack"));
     panel->open("Hello", {}, { 100, 100, 40, 40 });

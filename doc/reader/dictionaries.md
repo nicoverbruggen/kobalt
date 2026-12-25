@@ -48,7 +48,7 @@
   - Tap the page outside the lookup to dismiss it. Closing the lookup, hiding the reader or selecting another passage discards an unfinished edit.
 
 - Tap the magnifying glass or choose Search in book from the More menu to search the current book.
-  - The search field contains the current lookup word or phrase, including a submitted edit, and results load without opening the keyboard. Cancelled edits keep the previous lookup term. Search in book is hidden while editing.
+  - The search field contains the current lookup word or phrase, including a submitted edit, and results load without opening the keyboard. If the passage is too long to fit, Search shows its beginning and opens the keyboard. Edit the phrase and tap Search. Cancelled edits keep the previous lookup term. Search in book is hidden while editing.
   - On devices with a browser, More also offers Search the Web and Search Wikipedia. Search the Web uses the provider selected in Settings > System > Dictionary and defaults to DuckDuckGo Lite. Search Wikipedia uses the English edition. Both open the lookup word or phrase in the browser. Narrow panels also use More. Where these actions have separate buttons, they use compact cells.
   - On Kobo, both actions open a browser pop-up. Tap the close button to return to the dictionary panel and its selected word.
   - The dictionary's name wraps or shortens before the lookup word does. The action is available even when no definition was found. Selecting a result and Return to original position use the normal book-search controls.

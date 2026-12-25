@@ -33,7 +33,10 @@ public:
 
     // `originalPage` is the zero-based page that Return to original position opens.
     void setOrigin(bool returnAvailable, int originalPage, const QString &printedPage);
-    // A supplied lookup query replaces the field and runs the normal search.
+
+    bool fitsQuery(const QString &text) const { return text.size() <= query->maxLength(); }
+
+    // A lookup that fits runs immediately. Longer passages open for editing.
     void open(const QString &initialQuery = {}, bool resume = false);
     // Excerpts are book text, so they use the family the book is displayed in.
     void setExcerptFont(const QString &family);

@@ -467,10 +467,17 @@ void SearchPanel::open(const QString &initialQuery, bool resume)
     raise();
     if (resume) {
         resumeResults();
-    } else if (!initialQuery.isEmpty()) {
+    } else if (!initialQuery.isEmpty() && fitsQuery(initialQuery)) {
         query->setText(initialQuery);
         run();
     } else {
+        if (!initialQuery.isEmpty()) {
+            // QLineEdit would truncate the passage even in the middle of a surrogate pair.
+            auto prefix = initialQuery.left(query->maxLength());
+            if (!prefix.isEmpty() && prefix.at(prefix.size() - 1).isHighSurrogate())
+                prefix.chop(1);
+            query->setText(prefix);
+        }
         redraw();
         query->setFocus();
         keyboard->show();

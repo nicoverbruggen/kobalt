@@ -1689,7 +1689,9 @@ void Reader::openSearch(const QString &query, bool resume)
     const bool zenMenu = zenMode() && topControls->isVisible();
     navigationController->clearSearchReturn();
     dismissControls(false);
-    const auto &origin = navigationController->prepareSearch(query);
+    // Keep the previous results' origin while a long lookup is still being edited.
+    const auto &origin =
+            navigationController->prepareSearch(searchPanel->fitsQuery(query) ? query : QString());
     searchPanel->setExcerptFont(bookFace());
     searchPanel->setChapters(session->chapters());
     const auto safe = safeArea();

@@ -163,7 +163,8 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     connect(dialog->primaryButton(), &QPushButton::clicked, this, &NoteEditor::save);
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, [this] { close(); });
     dialog->dismissed = [this] { dismiss(); };
-    dialog->setFocusPolicy(Qt::StrongFocus);
+    // Tapping a key or the card keeps the focus, and so the cursor, in the note.
+    dialog->setFocusProxy(editor);
     place();
     dialog->show();
     dialog->raise();

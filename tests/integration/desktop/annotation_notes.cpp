@@ -190,6 +190,13 @@ void DesktopTests::annotationNotes()
     QTest::keyClick(editorText(), Qt::Key_Return, Qt::ShiftModifier);
     QVERIFY(fixture.visible("noteEditor"));
     editorText()->insertPlainText(QStringLiteral("Another line"));
+    // Without the focus the note hides its cursor.
+    auto *key = fixture.widget("noteEditor")->findChild<QPushButton *>("widgetKey1_1");
+    QVERIFY(key && fixture.click(key));
+    QVERIFY(editorText()->toPlainText().endsWith("Another linew"));
+    QVERIFY2(fixture.window.readerWindow()->focusWidget() == editorText(),
+             "Tapping a key takes the focus from the note");
+    editorText()->textCursor().deletePreviousChar();
     auto *done = fixture.widget("noteEditor")->findChild<QPushButton *>("widgetKeyboardDone");
     QVERIFY(done && fixture.click(done));
     QTRY_VERIFY(!fixture.visible("noteEditor"));

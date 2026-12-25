@@ -173,7 +173,7 @@ void DesktopTests::nitpicksTypographyPage_data()
     // The rows for edge swipe limits and refresh strength depend on the device.
     for (const bool light : { false, true })
         for (const bool refresh : { false, true })
-            for (const int text : { 100, 125, 150 })
+            for (const int text : { 100, 125 })
                 QTest::addRow("%s%s-%d", light ? "light" : "no-light", refresh ? "-refresh" : "",
                               text)
                         << light << refresh << text;

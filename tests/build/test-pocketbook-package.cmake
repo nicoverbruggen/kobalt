@@ -6,6 +6,7 @@ if(NOT IS_ABSOLUTE "${TEST_TMP_ROOT}")
     message(FATAL_ERROR "Set TEST_TMP_ROOT to an absolute path")
 endif()
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+include("${CMAKE_CURRENT_LIST_DIR}/embedded_files.cmake")
 string(RANDOM nonce)
 set(tmp "${TEST_TMP_ROOT}/pocketbook-${nonce}")
 # Only the loader strings and the common asset manifest matter to the assembler.
@@ -56,6 +57,12 @@ check_variant(ON FALSE)
 set(parts "the host cannot report whether the reader is busy\nthe sync server has no progress\n:/eval/tools/eval/scenarios.json\n")
 foreach(abi softfp armhf)
     file(APPEND "${tmp}/${abi}/applications/kobalt/bin/kobalt" "${parts}")
+endforeach()
+# The code names the catalog, but none of the files are embedded yet.
+check_variant(ON FALSE)
+foreach(abi softfp armhf)
+    append_embedded_files("${tmp}/${abi}/applications/kobalt/bin/kobalt" scenarios.json
+        kobalt-benchmark.kepub.epub kobalt-validation.ifo kobalt-validation.idx kobalt-validation.dict)
 endforeach()
 check_variant(ON TRUE)
 # Without its marker file, the same runtime must not become a normal package.

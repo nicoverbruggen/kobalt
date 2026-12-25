@@ -469,7 +469,7 @@ Kobalt saves the open book with a time limit when you connect USB or power off. 
 1. For the USB check, leave the benchmark book open when the run ends. Connect the Kobo to the computer, choose Connect and collect the results.
 2. For the power-off check, leave the book open when the run ends and turn the Kobo off. Turn it on, do not open a book, then connect it and collect the results.
 
-The collect script reads the event log after the last `scenario-run-end` event and writes the outcomes to `manual-checks.json`.
+The collect script reads the event log after the last `scenario-run-end` event and writes the outcomes to `manual-checks.json`. If the run stopped, both saves are `not checked`.
 
 | Check | Passes on | Fails on |
 | --- | --- | --- |

@@ -29,9 +29,11 @@ endfunction()
 # A package with the parts that the installer needs.
 set(package "${work}/package")
 file(WRITE "${package}/.adds/kobalt/scenarios/scenarios.json" "{}\n")
-file(ARCHIVE_CREATE OUTPUT "${work}/kobo.zip" PATHS "${package}/.adds" FORMAT zip WORKING_DIRECTORY "${package}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${work}/kobo.zip" --format=zip .adds
+    WORKING_DIRECTORY "${package}" COMMAND_ERROR_IS_FATAL ANY)
 file(WRITE "${package}/kobalt/launcher/target" "kindle\n")
-file(ARCHIVE_CREATE OUTPUT "${work}/kindle.zip" PATHS "${package}/kobalt" FORMAT zip WORKING_DIRECTORY "${package}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${work}/kindle.zip" --format=zip kobalt
+    WORKING_DIRECTORY "${package}" COMMAND_ERROR_IS_FATAL ANY)
 
 set(kobo "${work}/kobo")
 set(diagnostics "${kobo}/.adds/kobalt/diagnostics")
@@ -84,6 +86,10 @@ run(OFF -DACTION=install "-DDEVICE=${kobo}" "-DPACKAGE=${work}/kobo.zip")
 expect("results that were not collected")
 
 # A reader that restarted during a scenario, while it wrote its last line.
+file(APPEND "${diagnostics}/events.jsonl" [=[{"event":"shutdown-save-start"}
+{"event":"shutdown-save-complete"}
+{"event":"scenario-run-start"}
+]=])
 file(WRITE "${diagnostics}/scenarios-running.jsonl" "${header}\n"
     [=[{"id":"page.turn","status":"running"}
 {"id":"page.turn","kind":"e2e","status":"completed","samples":[10]}
@@ -97,7 +103,8 @@ if(NOT stopped STREQUAL "check.two" OR NOT failed MATCHES "Kobalt stopped or res
     message(FATAL_ERROR "The report does not say where the run stopped:\n${report}")
 endif()
 expect("Result: STOPPED during check.two" "Checks: 0 passed, 1 failed" "Timings: 1 measured"
-    "FAIL  check.two: Kobalt stopped or restarted")
+    "FAIL  check.two: Kobalt stopped or restarted"
+    "USB connect save: not checked" "Power-off save: not checked")
 run(ON -DACTION=install "-DDEVICE=${kobo}" "-DPACKAGE=${work}/kobo.zip" -DREPLACE=ON)
 if(EXISTS "${diagnostics}/scenarios-running.jsonl" OR EXISTS "${diagnostics}/scenarios.jsonl")
     message(FATAL_ERROR "Results of the earlier run are still on the Kobo")
@@ -136,9 +143,10 @@ endforeach()
 # Memory is a difference, so the system can make it negative.
 file(WRITE "${diagnostics}/scenarios.jsonl"
     "{\"kind\":\"kobalt-device-run\",\"result_count\":1}\n"
-    "{\"id\":\"memory.book\",\"kind\":\"memory\",\"unit\":\"KiB\",\"status\":\"completed\",\"samples\":[-12]}\n")
-run(ON -DACTION=collect "-DDEVICE=${kobo}" "-DOUTPUT=${work}/samples")
-expect("Result: PASSED" "Timings: 1 measured, 0 failed, 0 skipped")
+    "{\"id\":\"memory.book\",\"kind\":\"memory\",\"unit\":\"KiB\",\"status\":\"completed\",\"samples\":[-12288,1024,-4096,-20480]}\n")
+run(ON -DACTION=collect "-DDEVICE=${kobo}" "-DOUTPUT=${work}/samples"
+    "-DREFERENCE=${diagnostics}/scenarios.jsonl")
+expect("Result: PASSED" "Timings: 1 measured, 0 failed, 0 skipped" "memory.book" "-8 MiB      -8 MiB")
 
 # Kindle and PocketBook keep their results next to the reader.
 foreach(family kindle pocketbook)

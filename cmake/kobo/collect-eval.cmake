@@ -47,7 +47,8 @@ endforeach()
 list(FIND events scenario-run-end start)
 set(usb "not checked")
 set(power "not checked")
-if(start GREATER_EQUAL 0)
+# A stopped run has no end event. Any saves after the last end belong to an older run.
+if(start GREATER_EQUAL 0 AND NOT EXISTS "${OUTPUT}/scenarios-running.jsonl")
     # Only events after the last run count.
     list(LENGTH events total)
     set(index ${total})

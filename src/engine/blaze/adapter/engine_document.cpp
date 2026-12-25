@@ -1651,6 +1651,7 @@ bool EngineDocument::go(int page)
 {
     if (!engine_ || page < 0 || page >= pages())
         return false;
+    lastTurn_ = 0;
     // goToPage updates its bookmark before marking the position initialized.
     // Resolve the lazy initial/restored position first, or it can reset this jump.
     engine_->getCurPage();
@@ -1686,6 +1687,7 @@ int EngineDocument::turnTarget(int from, int delta) const
 
 bool EngineDocument::goTo(const QString &position)
 {
+    lastTurn_ = 0;
     const QString prefix = QStringLiteral("#_doc_fragment_");
     const bool printed = position.startsWith(prefix);
     const int item = printed ? position.mid(prefix.size()).section('_', 0, 0).toInt()

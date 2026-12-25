@@ -587,6 +587,37 @@ void steadyNumbers()
     steadyNumbers("pages without text",
                   "p { margin: 1em 25% } div, div + p { page-break-before: always }", plates);
 }
+
+// Work ahead prepares the slice before after a turn back. A jump ends that:
+// near the end of a slice the next one is due, as for a reader who never
+// turned back.
+void jumpAfterTurnBack()
+{
+    // Every page starts inside a paragraph, so the slice grows.
+    const auto files = styledBook("p { margin: 0 30% }",
+                                  QByteArray("<p>" + prose(5, 4) + "</p>").repeated(260));
+    for (const bool byPosition : { false, true }) {
+        QStringList prepared;
+        for (const bool turnBack : { false, true }) {
+            EngineDocument model(test::readerFonts());
+            open(model, files);
+            model.setChapterSlices(4);
+            require(model.showSpineItems(0, 0) && model.go(0), "Cannot open the chapter");
+            const int last = model.pages() - 1;
+            if (turnBack)
+                require(model.turnInWindow(1) && model.turnInWindow(-1), "Cannot turn back");
+            require(byPosition ? model.goTo(model.pageStart(last)) : model.go(last),
+                    "Cannot jump in the slice");
+            const auto before = model.pageStart(0) + ' ' + QString::number(model.pages());
+            const auto page = pageRecord(model);
+            model.prepareAhead([] { return true; });
+            require(pageRecord(model) == page, "Work ahead moved the page");
+            prepared.append(model.pageStart(0) + ' ' + QString::number(model.pages()));
+            require(prepared.last() != before, "Work ahead did not prepare the next slice");
+        }
+        require(prepared[0] == prepared[1], "A turn back still counts after a jump");
+    }
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -596,6 +627,7 @@ int main(int argc, char **argv)
     farPlaces();
     startOnEmptyPage();
     steadyNumbers();
+    jumpAfterTurnBack();
     countPreviousChapter();
     findRevealedPages();
     sameTurns();

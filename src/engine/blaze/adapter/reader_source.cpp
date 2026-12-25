@@ -2789,7 +2789,7 @@ bool EngineDocument::adoptAhead(int first, int last)
     next->interrupt_ = interrupt_;
     next->nativeLocation_ = nativeLocation_;
     next->emptyUnitDirection_ = emptyUnitDirection_;
-    next->lastTurn_ = lastTurn_;
+    next->lastTurn_ = 0;
     // The reader did not wait for this spine item.
     next->windowLoadMs_ = 0;
     // Move the departed unit into the same spare slot. Neither document
@@ -2885,7 +2885,10 @@ bool EngineDocument::turnInWindow(int delta)
 {
     if (!engine_ || !delta)
         return false;
+    // The moves of the turn itself forget the direction. It comes back at the
+    // end of the turn.
     lastTurn_ = delta;
+    const QScopedValueRollback<int> turned(lastTurn_);
     // On the extra pages after the end of a slice, the next slice is due.
     // prepareAhead() usually did this already.
     if (delta > 0

@@ -582,9 +582,10 @@ private:
     // The same for the slice before, when the reader goes back.
     bool enterPreviousSlice(const std::function<bool()> &current);
     bool replaceSlice(const std::function<bool()> &current, const std::function<bool()> &layout);
-    // The direction of the last turn, and how many pages after the start of
-    // the slice before it the last slice started.
+    // The direction of the turn that reached this page, or 0 after a jump.
     int lastTurn_ = 0;
+    // How many pages after the start of the slice before it the last slice
+    // started.
     int sliceMoved_ = 0;
     // Set while a slice is laid out ahead: true stops that layout.
     std::function<bool()> sliceInterrupt_;

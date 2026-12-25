@@ -13,6 +13,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <climits>
 #include <cmath>
 #include <fb2def.h>
@@ -1593,6 +1594,8 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
 {
     const int shown = page();
     const auto shownPlace = roughPlace();
+    // The reader stays on this page, so the last turn is still the last one.
+    const QScopedValueRollback<int> turned(lastTurn_);
     // The pages are the same in both slices, so the page on screen moves by
     // the pages between the two starts. When the new slice does not have it
     // among its pages, find it by its place.

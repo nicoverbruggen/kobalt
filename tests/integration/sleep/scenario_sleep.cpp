@@ -653,6 +653,13 @@ int main(int argc, char **argv)
         };
         kobalt::scenario::Options checks;
         checks.filter = "check.";
+        require(kobalt::scenario::run(
+                        check({ QJsonObject{ { "type", "x" }, { "into", "checkField" } } }),
+                        checking, checks)
+                                .isEmpty()
+                        && field->text().isEmpty(),
+                "a check never plays on the reader's own profile");
+        checks.scratchProfile = true;
         require(kobalt::scenario::run(check({}), checking).isEmpty(), "checks are opt-in");
         results = kobalt::scenario::run(
                 check({ QJsonObject{ { "remember", "start" }, { "widget", "checkOption" } },

@@ -81,18 +81,10 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
     QFile source(path);
     const auto bytes = source.open(QIODevice::ReadOnly) ? source.readAll() : QByteArray();
     const auto file = QJsonDocument::fromJson(bytes).object();
-    kobalt::scenario::Options options;
-    options.filter = file.value("filter").toString();
-    // A check that only needs to see each scenario work can run fewer repetitions.
-    if (file.value("repeat_scale").toDouble() > 0)
-        options.repeatScale = file.value("repeat_scale").toDouble();
+    auto options = kobalt::scenario::fileOptions(file);
     const auto books = file.value("books").toObject();
     const auto pairId = file.value("pair_id").toString();
     const bool variants = file.value("chapter_variants").toBool();
-    // An installed package validates the build: the timings, then the checks.
-    // A filter, a paired run and `"checks": false` leave the checks out.
-    options.checks = options.filter.isEmpty() && pairId.isEmpty() && !variants
-            && file.value("checks").toBool(true);
     if (!pairId.isEmpty() || options.checks) {
         const auto digest = books.value("benchmark").toObject().value("sha256").toString();
         if (!kobalt::scenario::pairedBook(QStringLiteral("/mnt/onboard"), run.filePath, digest)) {
@@ -312,12 +304,11 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
     // opened as a whole, then in chapter mode. The first scenario of a run
     // must open the book again, so that the choice applies.
     // The profile is chosen on startup. A new suite can arrive over USB before
-    // a restart. Never play a paired run on the reader's own profile.
-    const bool isolated = environment_.paths.directory
+    // a restart, so check what this one selects against the profile in use.
+    options.scratchProfile = environment_.paths.directory
             == kobalt::scenario::profileDirectory(QString::fromLatin1(configDir));
     const bool canRun =
-            (isolated
-             || (!file.value("isolated_profile").toBool() && pairId.isEmpty() && !options.checks))
+            (options.scratchProfile || !kobalt::scenario::needsScratchProfile(file, options))
             && (pairId.isEmpty() || openKey == QLatin1String("benchmark"));
     auto header = kobalt::qt::object({ { "kind", "kobalt-device-run" },
                                        { "target", QString("qt%1").arg(QT_VERSION >> 16) },
@@ -326,7 +317,7 @@ void ReaderCoordinator::runScenarios(const QString &path, bool again)
     header["commit"] = QString::fromLatin1(kobaltCommit);
     header["modified"] = bool(KOBALT_COMMIT_MODIFIED);
     header["book"] = openKey;
-    header["isolated_profile"] = isolated;
+    header["isolated_profile"] = options.scratchProfile;
     header["pair_id"] = pairId;
     header["suite_sha256"] = QString::fromLatin1(
             QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());

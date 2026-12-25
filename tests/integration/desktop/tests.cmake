@@ -84,7 +84,7 @@ register_desktop_tests(fast
     memoryLimitWarning)
 register_desktop_tests(integration diagnostics)
 register_desktop_tests(fast
-    storageDiagnostics scenarioCacheRemoval scenarioResultFile scenarioJournal scenarioClosing scenarioSelection timingEvents)
+    storageDiagnostics scenarioCacheRemoval scenarioResultFile scenarioJournal scenarioClosing scenarioSelection scenarioScratchProfile timingEvents)
 register_desktop_tests(integration
     features stylesheet bookmarks pinnedBookmarks customPinnedBookmarks resourceFolders
     bookmarkMerge bookmarkActionsOnReopen bookmarkSaveRetry annotations annotationImmediatelySaveHighlight annotationModeFeedback

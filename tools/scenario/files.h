@@ -19,9 +19,11 @@ bool pairedBook(const QString &root, const QString &path, const QString &sha256)
 QString profileDirectory(const QString &directory);
 
 // Select the disposable profile at startup, or return an empty string to
-// keep the reader's own profile. The default run and the device checks use
-// the disposable one, which starts empty on every start of the reader. A filter
-// for other scenarios keeps the reader's own.
+// keep the reader's own profile. The default run and every run that needs the
+// disposable one use it. It starts empty on every start of the reader. A filter
+// that selects no device check keeps the reader's own. The result is also empty
+// when the disposable profile cannot be created, and the player then refuses
+// the run.
 QString checkProfile(const QString &directory);
 
 // Follows a run on disk, so that a crash, a hang or a forced restart does not

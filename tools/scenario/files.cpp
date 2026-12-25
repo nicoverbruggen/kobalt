@@ -1,4 +1,5 @@
 #include "files.h"
+#include "player.h"
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
 #include <QCoreApplication>
@@ -254,9 +255,8 @@ QString checkProfile(const QString &directory)
     if (!source.open(QIODevice::ReadOnly))
         return {};
     const auto file = QJsonDocument::fromJson(source.readAll()).object();
-    const auto filter = file.value("filter").toString();
-    if (!file.value("isolated_profile").toBool() && !filter.isEmpty()
-        && !filter.startsWith(QLatin1String("check.")))
+    const auto options = fileOptions(file);
+    if (!options.filter.isEmpty() && !needsScratchProfile(file, options))
         return {};
     const auto profile = profileDirectory(directory);
     // A run that stopped can leave any state behind. A paired run brings its own.

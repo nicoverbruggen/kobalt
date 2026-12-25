@@ -349,6 +349,7 @@ private:
         };
         kobalt::scenario::Options options;
         options.filter = filter;
+        options.scratchProfile = true;
         options.repeatScale = repetitions / 5.0;
         if (watch)
             options.started = [](const QString &id) {

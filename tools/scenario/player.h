@@ -89,6 +89,9 @@ struct Options
     double repeatScale = 1;
     // The key of the book that is already open, if any.
     QString openBook;
+    // Whether the host reads and writes the scratch profile. A run that needs
+    // it plays nothing without it.
+    bool scratchProfile = false;
     // Without a filter, also runs the device checks. They come after every
     // timed scenario, so they cannot change a timing.
     bool checks = false;
@@ -100,6 +103,15 @@ struct Options
     // scenario that was interrupted. Optional.
     std::function<bool()> closing;
 };
+
+// The filter, repetitions and device checks that a scenario file asks for. The
+// host fills in the rest.
+Options fileOptions(const QJsonObject &file);
+
+// Whether this run must not touch the reader's own profile: it plays a device
+// check, or it is the default or a paired run. A filter that could name a check
+// counts too.
+bool needsScratchProfile(const QJsonObject &file, const Options &options);
 
 // The scenarios of `file` that a run with these options plays, in order.
 QVector<QJsonObject> selected(const QJsonObject &file, const Options &options);

@@ -59,6 +59,7 @@ private slots:
     void scenarioJournal();
     void scenarioClosing();
     void scenarioSelection();
+    void scenarioScratchProfile();
     void timingEvents();
     void startup();
     void libraryOnboarding();

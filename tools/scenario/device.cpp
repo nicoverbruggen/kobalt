@@ -221,6 +221,7 @@ void DeviceRun::start(QWidget &window, ReaderLifecycleController &controller, QG
                 header["result_count"] = int(results.size());
                 header["outcomes"] = outcomes(results);
                 saveResults(writer, directory + "/scenarios.jsonl", header, results,
+                options.scratchProfile = true;
                             [finish, results, folder, titles](bool saved) {
                                 if (!saved)
                                     qCritical("Could not save benchmark results");

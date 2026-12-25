@@ -1054,6 +1054,34 @@ bool wanted(const QString &id, const QString &filter)
 }
 } // namespace
 
+Options fileOptions(const QJsonObject &file)
+{
+    Options options;
+    options.filter = file.value("filter").toString();
+    // A check that only needs to see each scenario work can run fewer repetitions.
+    if (file.value("repeat_scale").toDouble() > 0)
+        options.repeatScale = file.value("repeat_scale").toDouble();
+    // An installed package validates the build: the timings, then the checks.
+    // A filter, a paired run and `"checks": false` leave the checks out.
+    options.checks = options.filter.isEmpty() && file.value("pair_id").toString().isEmpty()
+            && !file.value("chapter_variants").toBool() && file.value("checks").toBool(true);
+    return options;
+}
+
+bool needsScratchProfile(const QJsonObject &file, const Options &options)
+{
+    const QLatin1String checks("check.");
+    if (options.checks || file.value("isolated_profile").toBool()
+        || !file.value("pair_id").toString().isEmpty()
+        || (!options.filter.isEmpty() && wanted(checks, options.filter)))
+        return true;
+    for (const auto &scenario : selected(file, options))
+        if (scenario.value("kind").toString() == QLatin1String("check")
+            || scenario.value("id").toString().startsWith(checks))
+            return true;
+    return false;
+}
+
 QVector<QJsonObject> selected(const QJsonObject &file, const Options &options)
 {
     QVector<QJsonObject> timed, checks;
@@ -1072,6 +1100,8 @@ QVector<QJsonObject> selected(const QJsonObject &file, const Options &options)
 QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Options &options)
 {
     QVector<QJsonObject> results;
+    if (!options.scratchProfile && needsScratchProfile(file, options))
+        return results;
     // Keep normal warning/error and lifecycle syncs in the measurements.
     // Older baselines that disabled them are not directly comparable.
     // Nor may a run reach a sync server: it would measure the network and

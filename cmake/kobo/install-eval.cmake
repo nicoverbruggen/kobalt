@@ -48,9 +48,7 @@ file(REMOVE "${DEVICE}/.adds/kobalt/diagnostics/scenarios.jsonl"
 # reader's own, so each run starts from an empty one.
 set(check_profile "${DEVICE}/.adds/kobalt/scenarios/profile")
 file(REMOVE_RECURSE "${check_profile}")
-if(NOT DEFINED SCENARIO_FILTER OR SCENARIO_FILTER MATCHES "^check\\.")
-    file(MAKE_DIRECTORY "${check_profile}")
-endif()
+file(MAKE_DIRECTORY "${check_profile}")
 file(GLOB dictionaries "${DEVICE}/.kobo/dict/dicthtml*.zip")
 if(NOT dictionaries)
     message(WARNING "No dictionary is installed on the Kobo. The dictionary scenarios will be skipped.")

@@ -153,6 +153,27 @@ void DesktopTests::scenarioResultFile()
     selectProfile(R"({"filter":"reading.","isolated_profile":"true"})", {});
     selectProfile(R"({"isolated_profile":true})", isolated);
     selectProfile(R"({"filter":"check.","isolated_profile":false})", isolated);
+    // Every filter that selects a check, as the player matches it.
+    const auto filtered = [](const char *filter) {
+        return QByteArray(R"({"filter":")") + filter + R"(","scenarios":[
+            {"id":"page.turn","kind":"e2e"},
+            {"id":"check.search","kind":"check","opt_in":true},
+            {"id":"reading.state","kind":"check"}]})";
+    };
+    for (const auto *filter : { "check", "c", "check.search", "check.search.more",
+                                "page.turn,check.search", "reading.", "reading.state" })
+        selectProfile(filtered(filter), isolated);
+    for (const auto *filter : { "page.", "page.turn", "page.turn," })
+        selectProfile(filtered(filter), {});
+    // A file in the way stands for a profile that cannot be created.
+    QVERIFY(QDir(isolated).removeRecursively());
+    QFile blocked(isolated);
+    QVERIFY(blocked.open(QIODevice::WriteOnly));
+    blocked.close();
+    for (const auto *filter : { "check", "check.", "page.turn,check.search" })
+        selectProfile(filtered(filter), {});
+    selectProfile("{}", {});
+    QVERIFY(blocked.remove());
 
     kobalt::storage::RecordWriter writer(kobalt::storage::RecordWriter::Delivery::All);
     QSemaphore release;
@@ -255,6 +276,7 @@ void DesktopTests::scenarioClosing()
         finished << result.value("id").toString();
     };
     options.closing = [&] { return closing; };
+    options.scratchProfile = true;
     kobalt::scenario::Host host;
     host.reader = []() -> QWidget * { return nullptr; };
     host.busy = [] { return false; };
@@ -285,6 +307,56 @@ void DesktopTests::scenarioSelection()
     QCOMPARE(ids(), QString("page.turn memory.peak check.search"));
     options.filter = "reading.";
     QCOMPARE(ids(), QString("reading.open"));
+}
+
+// Without the scratch profile, a run that selects a check plays nothing at all.
+// The scenario file can change after the reader chose its profile.
+void DesktopTests::scenarioScratchProfile()
+{
+    using namespace kobalt::scenario;
+    const auto file = [](const QJsonObject &settings) {
+        auto result = QJsonDocument::fromJson(R"({"scenarios":[
+            {"id":"page.turn","kind":"e2e","steps":[{"wait_ms":1}]},
+            {"id":"check.search","kind":"check","opt_in":true,"steps":[{"wait_ms":1}]}]})")
+                              .object();
+        for (auto it = settings.begin(); it != settings.end(); ++it)
+            result[it.key()] = it.value();
+        return result;
+    };
+    Host host;
+    host.reader = []() -> QWidget * { return nullptr; };
+    host.busy = [] { return false; };
+    const auto played = [&](const QJsonObject &catalog, bool scratch) {
+        QStringList started;
+        auto options = fileOptions(catalog);
+        options.scratchProfile = scratch;
+        options.started = [&](const QString &id) { started << id; };
+        run(catalog, host, options);
+        return started.join(' ');
+    };
+    const auto filter = [&](const char *text) { return file({ { "filter", text } }); };
+    for (const auto *text : { "check", "check.", "c", "check.search", "check.search," })
+        QCOMPARE(played(filter(text), false), QString());
+    QCOMPARE(played(filter("check"), true), QString("check.search"));
+    QCOMPARE(played(filter("page.turn,check.search"), false), QString());
+    QCOMPARE(played(filter("page.turn,check.search"), true), QString("page.turn check.search"));
+    QCOMPARE(played(file({}), false), QString());
+    QCOMPARE(played(file({ { "pair_id", "pair" } }), false), QString());
+    QCOMPARE(played(file({ { "isolated_profile", true }, { "checks", false } }), false), QString());
+    // Timings keep working on the reader's own profile.
+    QCOMPARE(played(filter("page."), false), QString("page.turn"));
+
+    // The reader started with a file for timings. Then a file with checks arrived.
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(QDir().mkpath(directory.filePath("scenarios")));
+    QFile saved(directory.filePath("scenarios/scenarios.json"));
+    QVERIFY(saved.open(QIODevice::WriteOnly));
+    QVERIFY(saved.write(QJsonDocument(filter("page.")).toJson()) > 0);
+    saved.close();
+    const bool scratch = checkProfile(directory.path()) == profileDirectory(directory.path());
+    QVERIFY(!scratch);
+    QCOMPARE(played(filter("check"), scratch), QString());
 }
 
 // Opening and closing a book write "reader-shown" and "book-close" with

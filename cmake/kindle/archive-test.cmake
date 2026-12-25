@@ -46,11 +46,22 @@ file(WRITE "${input}/device-eval" "")
 archive(FALSE)
 archive(FALSE -DEVAL=ON)
 file(WRITE "${fixture}-softfp/package/device-eval" "")
+# A runtime without the scenario player cannot become an evaluation package.
+archive(FALSE -DEVAL=ON)
+foreach(runtime "${input}" "${fixture}-softfp/package")
+    file(RENAME "${runtime}/kobalt/bin/kobalt" "${runtime}/normal-reader")
+    file(WRITE "${runtime}/kobalt/bin/kobalt" "the host cannot report whether the reader is busy\nthe sync server has no progress\n:/eval/tools/eval/scenarios.json\n")
+endforeach()
 archive(TRUE -DEVAL=ON)
 if(NOT EXISTS "${fixture}/Kobalt-kindle-eval.zip" OR EXISTS "${fixture}/Kobalt-kindle-universal.zip")
     message(FATAL_ERROR "Evaluation runtimes must only produce the evaluation ZIP")
 endif()
 file(REMOVE "${input}/device-eval" "${fixture}-softfp/package/device-eval")
+# Without its marker file, the same runtime must not become a normal package.
+archive(FALSE)
+foreach(runtime "${input}" "${fixture}-softfp/package")
+    file(RENAME "${runtime}/normal-reader" "${runtime}/kobalt/bin/kobalt")
+endforeach()
 
 # A dirty incremental install must not leak profiles, logs or extra binaries.
 archive(TRUE)

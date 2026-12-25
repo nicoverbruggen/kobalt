@@ -83,6 +83,8 @@ if(result EQUAL 0)
         file(TOUCH "${stage}/zip/.adds/kobalt/diagnostics-enabled")
         list(APPEND members kobalt-eval)
     endif()
+    include("${CMAKE_CURRENT_LIST_DIR}/../check-evaluation.cmake")
+    kobalt_check_evaluation("${stage}/zip" "${EVAL}" .adds/kobalt/releases/current/package/libraries/kobalt.so)
     execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${OUTPUT}" --format=zip ${members}
         WORKING_DIRECTORY "${stage}/zip" RESULT_VARIABLE result)
 endif()

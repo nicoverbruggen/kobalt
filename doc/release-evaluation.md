@@ -327,7 +327,7 @@ A Kobo runs the same scenario file through the same built-in player. `bash cmake
 - the scenario file in `.adds/kobalt/scenarios/`;
 - `.adds/kobalt/diagnostics-enabled`, which adds the state and session reports.
 
-The release packages never contain these. Only books marked `"package": true` in the scenario file go into the package. The other books are not used on a Kobo, because the player cannot open them there.
+The release packages never contain these. Packaging fails when a normal package has the player, its sync server, the scenario file or the benchmark book, and when an evaluation package lacks one. `cmake/check-evaluation.cmake` holds that check for all three families. Only books marked `"package": true` in the scenario file go into the package. The other books are not used on a Kobo, because the player cannot open them there.
 
 Evaluation ZIPs identify the source commit and modified state in `.adds/kobalt/scenarios/build.json`. The results header records them again, along with the opened book key, the SHA-256 digest of the installed scenario file, the scratch profile flag, the result count and elapsed `duration_ms`. Each scenario has its own `duration_ms`, separate from the operation samples. An installer can set `isolated_profile` to true and supply the same random `pair_id` in both scenario files. The paired player runs only when it started with the scratch profile and the open book matches both the installed path `/mnt/onboard/kobalt-eval/kobalt-benchmark.kepub.epub` and the catalog SHA-256 digest. Opening a different book leaves the results alone.
 

@@ -155,6 +155,8 @@ file(WRITE "${stage}/Kobalt-build.json"
     "{\n  \"experimental\": true,\n  \"version\": \"${version}\",\n  \"buildNumber\": ${build_number},\n  \"commit\": \"${commit}\",\n  \"modified\": ${modified},\n  \"executable_sha256\": {\"kindle-armhf\": \"${hash_kindle-armhf}\", \"kindle-softfp\": \"${hash_kindle-softfp}\"},\n  \"target\": \"kindle\",\n  \"verification\": \"Experimental; package generation does not certify hardware support.\"\n}\n")
 list(APPEND members Kobalt-build.json documents/Kobalt.sh)
 list(SORT members)
+include("${root}/cmake/check-evaluation.cmake")
+kobalt_check_evaluation("${stage}" "${EVAL}" kobalt/runtime/kindle-armhf/bin/kobalt kobalt/runtime/kindle-softfp/bin/kobalt)
 set(archive "${BUILD}/${archive_name}")
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${stage}/archive.zip" --format=zip
     "--mtime=2000-01-01 00:00:00 UTC" ${members}

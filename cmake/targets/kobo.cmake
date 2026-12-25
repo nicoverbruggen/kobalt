@@ -214,6 +214,7 @@ add_custom_command(OUTPUT "${package_file}"
         "-DOTA_REQUIRED=${kobo_ota_required}" "-DOTA_CONFIGURED=${kobo_update_configured}"
         -P "${kobo_build_dir}/package.cmake"
     DEPENDS kobalt-bootstrap ${kobo_targets} ${KOBALT_ASSET_INPUTS} "${kobo_build_dir}/package.cmake"
+        "${KOBALT_ROOT}/cmake/check-evaluation.cmake"
         "${KOBALT_ROOT}/tools/eval/scenarios.json" VERBATIM)
 add_custom_target(package DEPENDS "${package_file}")
 

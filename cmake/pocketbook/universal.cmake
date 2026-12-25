@@ -75,6 +75,8 @@ foreach(dir applications system/bin)
     file(COPY "${root}/src/hosts/pocketbook/kobalt.app" DESTINATION "${stage}/${dir}"
         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 endforeach()
+include("${root}/cmake/check-evaluation.cmake")
+kobalt_check_evaluation("${stage}" "${EVAL}" applications/kobalt/bin/kobalt applications/kobalt/bin-armhf/kobalt)
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${stage}/package.zip" --format=zip applications system
     WORKING_DIRECTORY "${stage}" COMMAND_ERROR_IS_FATAL ANY)
 file(RENAME "${stage}/package.zip" "${OUTPUT}")

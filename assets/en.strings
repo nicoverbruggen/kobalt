@@ -2334,6 +2334,7 @@
 "kosync.to" = "To";
 "kosync.device" = "Device";
 "kosync.synced" = "Synced";
+"kosync.whole_book_percent" = "Percentages are for the whole book, not the main text.";
 "kosync.same_chapter" = "Same chapter";
 "kosync.today_at" = "Today at %1";
 "kosync.send_metadata" = "Send document metadata";

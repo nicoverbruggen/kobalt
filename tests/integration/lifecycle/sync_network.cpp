@@ -450,6 +450,9 @@ void ReaderLifecycleTests::verifyKosyncChoice(const QString &decision)
     QVERIFY(invalid || view->scale() != reader::SyncChoiceView::Scale::Pages);
     QVERIFY(host.window()->rect().contains(dialog->card()->geometry()));
     QVERIFY(view->height() >= view->heightForWidth(view->width()));
+    // This book has no separate main text, so its percentages need no note.
+    QCOMPARE(host.session()->mainPages(), host.session()->bookPages());
+    QVERIFY(!dialog->findChild<QLabel *>("kosyncChoiceNote"));
     QCOMPARE(view->visibleRegion().boundingRect(), view->rect());
     QCOMPARE(host.session()->state().value("position").toString(), localPosition);
     const auto title = invalid ? "kosync.resume_title"

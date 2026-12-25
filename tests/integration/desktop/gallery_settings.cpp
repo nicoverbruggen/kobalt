@@ -403,6 +403,12 @@ void ScreenshotTests::kosyncChoice()
         QCOMPARE(title->text(),
                  strings::get(jump.direction > 0 ? "kosync.ahead_title" : "kosync.behind_title"));
         QVERIFY(!dialog->descriptionLabel()->isVisible());
+        // The pages of this book count only its main text.
+        const auto *note = dialog->findChild<QLabel *>("kosyncChoiceNote");
+        QVERIFY(note);
+        // A phone in landscape leaves the note out when the choice needs the room.
+        QVERIFY(note->isVisible() || screenshotDevice(preset) == "phone-landscape");
+        QVERIFY(note->isHidden() || note->height() >= note->heightForWidth(note->width()));
         // Forward makes the jump the bold action; backward makes staying bold and focused.
         QCOMPARE(dialog->primaryButton()->text(),
                  strings::get(jump.direction > 0 ? "kosync.jump_ahead" : "kosync.go_back"));

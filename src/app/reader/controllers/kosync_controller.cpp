@@ -12,10 +12,12 @@
 #include "reading/highlight_session.h"
 #include "reading/bookmark_session.h"
 #include "support/strings.h"
+#include "ui/controls/labels/interface_label.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "ui/dialogs/modal_action.h"
 #include "ui/dialogs/action_menu.h"
 #include "ui/dialogs/choice_modal.h"
+#include "ui/style/look.h"
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -1381,6 +1383,18 @@ void KosyncController::openChoice(const kosync::Progress &remote,
         auto *view = new SyncChoiceView(details);
         view->setJump(jump);
         layout->addWidget(view);
+        // The page counts only the main text when it has a boundary, so its
+        // percentage can differ from the ones here.
+        ui::InterfaceLabel *note = nullptr;
+        if (session->mainPages() != session->bookPages()) {
+            note = new ui::InterfaceLabel(strings::get("kosync.whole_book_percent"), details);
+            note->setObjectName("kosyncChoiceNote");
+            note->setWordWrap(true);
+            ui::setTreeLook(note,
+                            ui::looks::font(ui::metrics::chrome::descriptionText).captionInk());
+            note->setContentsMargins(0, ui::metrics::syncChoice::ruleGap, 0, 0);
+            layout->addWidget(note);
+        }
         auto *rows = guard->card()->rows();
         rows->insertWidget(rows->count() - 1, details);
         // A layout shows a widget added to a visible card only on the
@@ -1402,6 +1416,11 @@ void KosyncController::openChoice(const kosync::Progress &remote,
         if (direction < 0)
             stay->setFocus(Qt::OtherFocusReason);
         guard->fitCard();
+        // A phone in landscape has room for the choice only.
+        if (note && guard->card()->height() > guard->height()) {
+            note->hide();
+            guard->fitCard();
+        }
         callbacks.refresh();
     };
     if (description)

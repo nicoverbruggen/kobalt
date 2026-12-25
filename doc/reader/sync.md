@@ -99,6 +99,7 @@ The Automatic sync settings row appears only when Automatic sync is selected. Ta
 - From and To rows name both chapters with their percentages, to one decimal; the destination is bold, and From reads Same chapter when both are in one chapter.
   - With nested contents, each row names the parent entry under the chapter. Device and Synced rows follow a dotted rule. A long device name wraps to two lines and is then cut.
   - The sync time reads Today at, Yesterday at, or the date and time.
+  - The percentages count the whole book. If the reading pages count only the main text of this book, a line above the buttons says so.
 
 - Forward, Jump ahead is the bold action. Backward, Stay here is bold and focused, and Go back is the other action. Unresolvable positions show no graph, an unavailable chapter and the title Resume synced reading?, with Stay here and Use synced position. Missing device names or timestamps are stated as unavailable.
 

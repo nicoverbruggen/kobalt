@@ -13,6 +13,7 @@
 #include "reading/bookmark_session.h"
 #include "support/strings.h"
 #include "ui/controls/labels/interface_label.h"
+#include "ui/controls/panel.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "ui/dialogs/modal_action.h"
 #include "ui/dialogs/action_menu.h"
@@ -1385,21 +1386,32 @@ void KosyncController::openChoice(const kosync::Progress &remote,
         layout->addWidget(view);
         // The page counts only the main text when it has a boundary, so its
         // percentage can differ from the ones here.
-        ui::InterfaceLabel *note = nullptr;
+        ui::Panel *note = nullptr;
         if (session->mainPages() != session->bookPages()) {
-            note = new ui::InterfaceLabel(strings::get("kosync.whole_book_percent"), details);
-            note->setObjectName("kosyncChoiceNote");
-            note->setWordWrap(true);
-            ui::setTreeLook(note,
-                            ui::looks::font(ui::metrics::chrome::descriptionText).captionInk());
-            note->setContentsMargins(0, ui::metrics::syncChoice::ruleGap, 0, 0);
-            layout->addWidget(note);
+            note = new ui::Panel(guard->card());
+            note->setDividers(Qt::TopEdge);
+            auto *text = new ui::InterfaceLabel(strings::get("kosync.whole_book_percent"), note);
+            text->setObjectName("kosyncChoiceNote");
+            text->setWordWrap(true);
+            text->setBalancedWrapping(true);
+            text->setAlignment(Qt::AlignCenter);
+            ui::setTreeLook(
+                    text,
+                    ui::looks::font(ui::metrics::chrome::descriptionText).slanted().captionInk());
+            auto *block = new QVBoxLayout(note);
+            block->setContentsMargins(ui::metrics::chrome::inset, ui::metrics::syncChoice::ruleGap,
+                                      ui::metrics::chrome::inset, ui::metrics::syncChoice::ruleGap);
+            block->addWidget(text);
         }
         auto *rows = guard->card()->rows();
         rows->insertWidget(rows->count() - 1, details);
+        if (note)
+            rows->insertWidget(rows->count() - 1, note);
         // A layout shows a widget added to a visible card only on the
         // next event loop turn. fitCard() must measure it now.
         details->show();
+        if (note)
+            note->show();
         // Forward, the jump is the bold action. Backward, staying is
         // bold and focused, so the safer choice is the default.
         const auto title = direction > 0 ? strings::key("kosync.ahead_title")
@@ -1416,9 +1428,10 @@ void KosyncController::openChoice(const kosync::Progress &remote,
         if (direction < 0)
             stay->setFocus(Qt::OtherFocusReason);
         guard->fitCard();
-        // A phone in landscape has room for the choice only.
-        if (note && guard->card()->height() > guard->height()) {
-            note->hide();
+        // A phone in landscape has room for the choice only. The card would
+        // move the note to a page of its own, so remove it.
+        if (note && (note->isHidden() || guard->card()->height() > guard->height())) {
+            delete note;
             guard->fitCard();
         }
         callbacks.refresh();

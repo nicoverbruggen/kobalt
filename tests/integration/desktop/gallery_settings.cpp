@@ -405,10 +405,20 @@ void ScreenshotTests::kosyncChoice()
         QVERIFY(!dialog->descriptionLabel()->isVisible());
         // The pages of this book count only its main text.
         const auto *note = dialog->findChild<QLabel *>("kosyncChoiceNote");
-        QVERIFY(note);
         // A phone in landscape leaves the note out when the choice needs the room.
-        QVERIFY(note->isVisible() || screenshotDevice(preset) == "phone-landscape");
-        QVERIFY(note->isHidden() || note->height() >= note->heightForWidth(note->width()));
+        QVERIFY(note || screenshotDevice(preset) == "phone-landscape");
+        if (note) {
+            QVERIFY(note->isVisible());
+            QVERIFY(note->height() >= note->heightForWidth(note->width()));
+            QVERIFY(note->font().italic());
+            QCOMPARE(note->alignment(), Qt::AlignCenter);
+            // Its block spans the card, between the choice and the actions.
+            const auto *block = note->parentWidget();
+            QCOMPARE(block->parentWidget(), dialog->card());
+            QVERIFY(block->width() > view->width());
+            QVERIFY(block->y() >= view->mapTo(dialog->card(), QPoint(0, view->height())).y());
+            QVERIFY(block->geometry().bottom() < dialog->secondaryButton()->y());
+        }
         // Forward makes the jump the bold action; backward makes staying bold and focused.
         QCOMPARE(dialog->primaryButton()->text(),
                  strings::get(jump.direction > 0 ? "kosync.jump_ahead" : "kosync.go_back"));

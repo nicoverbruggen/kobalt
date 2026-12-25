@@ -14,6 +14,14 @@
 #include <QUuid>
 
 namespace kobalt::crosspoint {
+QString wireId(const QString &id)
+{
+    if (id.startsWith("cp:"))
+        return id.mid(3);
+    const QUuid uuid(id);
+    return uuid.isNull() ? id : uuid.toString().mid(1, 36).remove(QLatin1Char('-'));
+}
+
 namespace {
 QByteArray member(QFile &file, ZipResourceIndex &index, const QString &name)
 {
@@ -174,14 +182,6 @@ struct Chapter
         return found;
     }
 };
-
-QString wireId(const QString &id)
-{
-    if (id.startsWith("cp:"))
-        return id.mid(3);
-    const QUuid uuid(id);
-    return uuid.isNull() ? id : uuid.toString().mid(1, 36).remove(QLatin1Char('-'));
-}
 
 QString hash(const QString &value)
 {
@@ -508,7 +508,8 @@ ClippingPlan planClippings(const QString &path, const QByteArray &digest, QVecto
 }
 
 void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray &remote,
-                   const QHash<QString, double> &percent, const Review &decision)
+                   const QHash<QString, double> &percent, const Review &decision,
+                   const QString &editedPin)
 {
     QHash<QString, QJsonObject> rows;
     QHash<QString, QString> ids;
@@ -540,6 +541,10 @@ void planBookmarks(ClippingPlan &plan, QVector<Bookmark> local, const QJsonArray
         // Keep the lookup const. Reading a missing field with mutable operator[]
         // would insert it and make a new bookmark look like a server record.
         const auto remoteRow = rows.take(id);
+        if (!editedPin.isEmpty() && mark.localId == editedPin) {
+            plan.bookmarks.append(mark);
+            continue;
+        }
         const auto row =
                 old["deleted"].toInt() && remoteRow["deleted"].toInt() ? QJsonObject() : remoteRow;
         if (counts.value(position) > 1 || !policy.acceptsName(mark.name)

@@ -64,6 +64,7 @@ public:
             return qt::later(50, this, [this] { prepare(); });
         generation = highlights->generation();
         editedNote = highlights->editedNote();
+        editedPin = bookmarks->editedPin();
         bookmarkGeneration = bookmarks->editGeneration();
         pull(0, false);
     }
@@ -81,7 +82,7 @@ private:
     QByteArray document;
     AnnotationScope scope;
     std::shared_ptr<HighlightStore> snapshot;
-    QString editedNote;
+    QString editedNote, editedPin;
     quint64 generation = 0, bookmarkGeneration = 0;
     QJsonArray remote, remoteBookmarks;
     QSet<QString> ids;
@@ -111,7 +112,8 @@ private:
         return parent() && !parent()->property("cancelled").toBool() && sameAccount() && session
                 && highlights && bookmarks && highlights->generation() == generation
                 && bookmarks->editGeneration() == bookmarkGeneration
-                && (highlights->editedNote().isEmpty() || highlights->editedNote() == editedNote);
+                && (highlights->editedNote().isEmpty() || highlights->editedNote() == editedNote)
+                && (bookmarks->editedPin().isEmpty() || bookmarks->editedPin() == editedPin);
     }
 
     void requestFailed(const QString &error)
@@ -210,7 +212,8 @@ private:
         exchangeWriter().post(
                 [path = session->syncPath(), digest = session->syncDigest(), store = snapshot,
                  items = remote, pins = remoteBookmarks, marks, percent, result, state,
-                 decision = decision, scope = scope, editedNote = editedNote] {
+                 decision = decision, scope = scope, editedNote = editedNote,
+                 editedPin = editedPin] {
                     QVector<Highlight> local;
                     QStringList ids;
                     for (const auto &h : store->highlights())
@@ -221,7 +224,7 @@ private:
                         return false;
                     *result =
                             planClippings(path, digest, local, items, *state, decision, editedNote);
-                    planBookmarks(*result, marks, pins, percent, decision);
+                    planBookmarks(*result, marks, pins, percent, decision, editedPin);
                     // Keep the sent values before the network can lose an acknowledgement.
                     auto &pending = result->pending;
                     if (!pending.isEmpty()
@@ -256,43 +259,59 @@ private:
             return verifyBookmarks();
         if (session->busy())
             return qt::later(50, this, [this] { verify(); });
-        const auto row = plan.incoming.at(checked++);
+        const auto row = plan.incoming.at(checked);
         const auto layout = session->layoutRevision();
-        session->textRange(
-                row.start, row.end,
-                [guard = QPointer<Exchange>(this), row, layout](TextRange range) {
+        session->textRange(row.start, row.end,
+                           [guard = QPointer<Exchange>(this), row, layout](TextRange range) {
+                               if (!guard)
+                                   return;
+                               // A layout change invalidates both queries. Retry the same passage.
+                               if (!guard->current() || guard->session->layoutRevision() != layout)
+                                   return guard->verify();
+                               if (range.text.simplified() != row.text.simplified())
+                                   return guard->skipPassage();
+                               guard->checkOverlap(row, layout);
+                           });
+    }
+
+    void skipPassage()
+    {
+        const auto key = "h" + wireId(plan.incoming.at(checked++).id);
+        plan.state.insert(key, previous.value(key));
+        ++plan.skipped;
+        verify();
+    }
+
+    void checkOverlap(const Highlight &row, quint64 layout)
+    {
+        // Include earlier imports in this exchange. A move may overlap its own old range.
+        int replace = -1;
+        QVector<QPair<QString, QString>> others;
+        others.reserve(plan.local.size());
+        for (int i = 0; i < plan.local.size(); ++i) {
+            const auto &h = plan.local.at(i);
+            if (h.id == row.id)
+                replace = i;
+            else
+                others.append({ h.start, h.end });
+        }
+        if (replace < 0 && plan.local.size() >= HighlightStore::maxHighlights)
+            return skipPassage();
+        session->intersectingRanges(
+                row.start, row.end, std::move(others),
+                [guard = QPointer<Exchange>(this), row, layout, replace](QVector<int> hits) {
                     if (!guard)
                         return;
-                    // The answer is empty when the page was laid out again
-                    // before it arrived. Ask about the same passage once more.
-                    if (guard->session && guard->session->layoutRevision() != layout) {
-                        --guard->checked;
+                    if (!guard->current() || !guard->session->canReadLayout(layout))
                         return guard->verify();
-                    }
-                    auto &plan = guard->plan;
-                    int replace = -1;
-                    bool duplicate = false;
-                    for (int i = 0; i < plan.local.size(); ++i) {
-                        const auto &h = plan.local[i];
-                        if (h.id == row.id)
-                            replace = i;
-                        else if (h.start == row.start && h.end == row.end)
-                            duplicate = true;
-                    }
-                    if (range.text.simplified() != row.text.simplified() || duplicate
-                        || (replace < 0 && plan.local.size() >= HighlightStore::maxHighlights)) {
-                        ++plan.skipped;
-                        auto key = "h"
-                                + (row.id.startsWith("cp:") ? row.id.mid(3)
-                                                            : QString(row.id).remove('-'));
-                        plan.state.insert(key, guard->previous.value(key));
-                    } else {
-                        if (replace < 0)
-                            plan.local.append(row);
-                        else
-                            plan.local[replace] = row;
-                        plan.changed = true;
-                    }
+                    if (!hits.isEmpty())
+                        return guard->skipPassage();
+                    if (replace < 0)
+                        guard->plan.local.append(row);
+                    else
+                        guard->plan.local[replace] = row;
+                    guard->plan.changed = true;
+                    ++guard->checked;
                     guard->verify();
                 });
     }

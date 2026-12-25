@@ -221,6 +221,9 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
             showHighlightError();
         });
     };
+    bookmarks->pinBeingEdited = [this] {
+        return bookmarkList.built() ? bookmarkList.built()->editedPin() : QString();
+    };
     bookmarks->changed = [this] {
         if (bookmarkList.shown() && bookmarkList->bookmarksShown()) {
             bookmarkList->showBookmarks(bookmarkRows());

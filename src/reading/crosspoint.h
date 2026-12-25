@@ -20,6 +20,7 @@ namespace crosspoint {
 inline constexpr int maxItemIdLength = 64;
 inline constexpr AnnotationSyncPolicy policy{ true, true, 4096, 128 };
 bool supportsBook(const QString &identity);
+QString wireId(const QString &id);
 
 // A choice applies only to the scoped pair the reader compared.
 struct Review
@@ -48,7 +49,8 @@ ClippingPlan planClippings(const QString &, const QByteArray &, QVector<Highligh
                            const QJsonArray &, QJsonObject state = {}, const Review &decision = {},
                            const QString &editedNote = {});
 void planBookmarks(ClippingPlan &, QVector<Bookmark>, const QJsonArray &,
-                   const QHash<QString, double> &, const Review &decision = {});
+                   const QHash<QString, double> &, const Review &decision = {},
+                   const QString &editedPin = {});
 using Done = std::function<void(QString, kosync::AnnotationResult, QVector<Review>)>;
 void synchronize(QObject *, kosync::Client &, ReaderSession &, HighlightSession &,
                  BookmarkSession &, Done, Review decision = {});

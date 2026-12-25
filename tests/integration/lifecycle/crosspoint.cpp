@@ -533,7 +533,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     clipping["text"] = "rainbow";
     clipping["start_offset"] = QJsonValue::Null;
     clipping["end_offset"] = QJsonValue::Null;
-    QJsonArray rows{ clipping };
+    QJsonArray rows{ clipping }, pinRows;
     int writes = 0, reads = 0;
     bool loseReply = false, offline = false, holdPatch = false, stale = false;
     int failedPulls = 0, heldPulls = 0;
@@ -570,13 +570,14 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
                       answer = { { "updated", true } };
                   return;
               }
-              if (pins)
+              if (pins) {
+                  QVERIFY(header.startsWith("get "));
                   answer = { { "sync_version", 2 },
                              { "document", QString::fromLatin1(digest) },
-                             { "cursor", 0 },
+                             { "cursor", int(pinRows.size()) },
                              { "more", false },
-                             { "items", QJsonArray() } };
-              else if (header.startsWith("get ")) {
+                             { "items", pinRows } };
+              } else if (header.startsWith("get ")) {
                   const bool first = header.contains("?cursor=0&limit=8");
                   QVERIFY(first || header.contains("?cursor=1&limit=8"));
                   if (holdPull) {
@@ -1124,6 +1125,73 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         run();
         QCOMPARE(rows.last().toObject().value("deleted").toInt(), 1);
         QVERIFY(marks->highlights().isEmpty());
+
+        // A server move and a new passage both overlap a saved word. Retrying
+        // must neither upload the old range nor delete the unpaired passage.
+        auto word = clipping, moved = clipping, extra = clipping;
+        word["id"] = "word";
+        word["text"] = "world";
+        moved["id"] = "moved";
+        extra["id"] = "extra";
+        extra["text"] = "world!";
+        rows = { word, moved };
+        run();
+        QCOMPARE(marks->highlights().size(), 2);
+        moved["text"] = "Hello, world!";
+        rows = { word, moved, extra };
+        const auto beforeOverlap = writes;
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            run(strings::get("crosspoint.partial").arg(strings::get("crosspoint.result").arg(2)));
+            QCOMPARE(writes, beforeOverlap);
+            QCOMPARE(marks->highlights().size(), 2);
+            Highlight kept;
+            QVERIFY(marks->detail("cp:moved", &kept));
+            QCOMPARE(kept.text, QString("rainbow"));
+        }
+        word["deleted"] = 1;
+        rows = { word, moved };
+        run();
+        Highlight accepted;
+        QVERIFY(marks->detail("cp:moved", &accepted));
+        QCOMPARE(accepted.text, moved["text"].toString());
+
+        // Modify keeps the original name while open. Saving just the icon
+        // leaves a remote rename for the next pull.
+        live["deleted"] = 0;
+        pinRows = { live };
+        pin.icon = "map";
+        QVERIFY(pins->applySync({ pin }));
+        QTRY_VERIFY(!pins->saving());
+        run();
+        auto *list =
+                dynamic_cast<BookmarkList *>(host.window()->findChild<QWidget *>("bookmarkList"));
+        QVERIFY(list);
+        BookmarkRow entry{ pin.position, pin.chapter, pin.excerpt, pin.created, 0 };
+        entry.pinName = pin.name;
+        entry.pinIcon = pin.icon;
+        entry.localId = pins->bookmarks().first().localId;
+        list->showBookmarks({ entry });
+        auto *more = list->findChild<QPushButton *>("bookmarkMore0");
+        QVERIFY(more);
+        more->click();
+        auto *modify = host.window()->findChild<QPushButton *>("bookmarkPin");
+        QVERIFY(modify);
+        modify->click();
+        QCOMPARE(pins->editedPin(), entry.localId);
+        live["name"] = "Renamed";
+        pinRows = { live };
+        run();
+        QCOMPARE(pins->bookmarks().first().name, pin.name);
+        auto *icon = host.window()->findChild<QPushButton *>("pinIcon_flag");
+        auto *save = host.window()->findChild<QPushButton *>("pinSave");
+        QVERIFY(icon && save && save->isVisible());
+        icon->click();
+        save->click();
+        QTRY_VERIFY(pins->editedPin().isEmpty() && !pins->saving());
+        list->hide();
+        run();
+        QCOMPARE(pins->bookmarks().first().name, QString("Renamed"));
+        QCOMPARE(pins->bookmarks().first().icon, QString("flag"));
 
         // A pending reading choice must not block an independent pause pull.
         QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));

@@ -55,6 +55,8 @@ public:
 
     QWidget *pinDialog() const { return pinPopup.data(); }
 
+    QString editedPin() const { return pinPopup ? pinLocalId : QString(); }
+
     QWidget *pinHelpDialog() const { return pinHelp.data(); }
 
     std::function<bool(const QString &)> canSyncPinName;
@@ -128,6 +130,7 @@ private:
     KeyboardFactory makeKeyboard;
     std::unique_ptr<KeyboardController> keyboard;
     QPointer<ui::ModalOverlay> pinPopup;
+    QString pinLocalId;
     QPointer<ui::ModalOverlay> pinHelp;
     void showPinHelp();
     void showPinErrors();

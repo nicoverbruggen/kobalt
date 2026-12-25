@@ -121,6 +121,11 @@ public:
 
     AnnotationSyncPolicy syncPolicy;
 
+    // Leave the bookmark and its sync pairing alone while the editor holds a draft.
+    std::function<QString()> pinBeingEdited;
+
+    QString editedPin() const { return pinBeingEdited ? pinBeingEdited() : QString(); }
+
     quint64 editGeneration() const { return generation; }
 
     bool applySync(QVector<Bookmark> rows, AnnotationPairings changes = {})

@@ -312,6 +312,7 @@ void BookmarkList::closePin()
         pinPopup->hide();
         pinPopup->deleteLater();
         pinPopup.clear();
+        pinLocalId.clear();
     }
 }
 
@@ -387,6 +388,8 @@ void BookmarkList::openRowActions(const BookmarkRow &row)
                                   }));
     auto *menu = new ui::ActionMenu(parentWidget(), {}, actions);
     pinPopup = menu;
+    // The menu already holds the name that Modify will put in the editor.
+    pinLocalId = row.localId;
     menu->setObjectName("bookmarkRowActions");
     menu->dismissed = [this] { closePin(); };
     menu->setDimmed(true);
@@ -428,6 +431,7 @@ void BookmarkList::openPin(const BookmarkRow &row)
                                 { strings::get("common.cancel"), "pinCancel" },
                                 { strings::get("common.save"), "pinSave" });
     pinPopup = dialog;
+    pinLocalId = row.localId;
     dialog->setObjectName("pinEditor");
     dialog->setDimmed(true);
     dialog->installEventFilter(this);

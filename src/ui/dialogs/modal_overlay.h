@@ -8,6 +8,9 @@
 #include "popup_card.h"
 
 namespace kobalt::ui {
+// One tile of the pattern that dims what lies behind a modal card.
+const QImage &backdropTile(int pitch, const QColor &fade, const QColor &pattern);
+
 // The input barrier can pattern the background for settings choices. Transparent
 // overlays keep local refreshes for progress and anchored reading tools.
 class ModalOverlay : public QWidget, public WidgetTraits

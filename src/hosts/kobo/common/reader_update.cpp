@@ -1,6 +1,7 @@
 #ifdef KOBALT_PACKAGE_READER
 #  include "reader_coordinator.h"
 #  include "library_session.h"
+#  include "home_sleep_screen.h"
 #  include "native_lifecycle.h"
 #  include "native_progress.h"
 #  include "reader_environment.h"
@@ -86,6 +87,23 @@ void ReaderCoordinator::closeValidationWindow()
     }
 }
 
+void ReaderCoordinator::finishValidationWindow()
+{
+    if (!validationWindow)
+        return;
+    const int rest = UpdateWindow::minimumMs - int(validationWindow->shown.elapsed());
+    if (rest <= 0) {
+        closeValidationWindow();
+        return;
+    }
+    // Sleep, USB and shutdown can still close it sooner.
+    auto *window = validationWindow.data();
+    qt::later(rest, window, [guard = QPointer<ReaderCoordinator>(this), window] {
+        if (guard && guard->validationWindow == window)
+            guard->closeValidationWindow();
+    });
+}
+
 bool ReaderCoordinator::canShowValidation() const
 {
     return !library && !updating && !busy && !run.reader && !lifecycle->blocked()
@@ -100,10 +118,31 @@ void ReaderCoordinator::showValidationWindow()
     auto *window = new UpdateWindow(UpdateWindow::Mode::Validation);
     validationWindow = window;
     connect(this, &QObject::destroyed, window, &QObject::deleteLater);
-    window->setFixedWidth(QGuiApplication::primaryScreen()->availableGeometry().width() * 4 / 5);
+    window->coverScreen(nativeScreen());
     window->show();
     window->raise();
+    window->shown.start();
+    qt::later(UpdateWindow::validationSeconds * 1000, window,
+              [guard = QPointer<ReaderCoordinator>(this), window] {
+                  if (guard && guard->validationWindow == window)
+                      guard->validationTimedOut();
+              });
     diagnostic("installation-window", { { "assets_checked", environment_.assetsAvailable() } });
+}
+
+void ReaderCoordinator::validationTimedOut()
+{
+    diagnostic("installation-timeout", { { "validation", int(environment_.validation) } },
+               DiagnosticSeverity::Warning);
+    // The sample passed and a worker confirms the installation. A failure here
+    // could restore the previous version during that. Wait for its result
+    // without the window, so that Nickel is available again.
+    if (environment_.validation == Validation::Saving) {
+        closeValidationWindow();
+        return;
+    }
+    environment_.installationFailed(strings::get("native_ui.validation_timeout"));
+    cancelPreload();
 }
 
 void ReaderCoordinator::validateInstallation()
@@ -170,7 +209,10 @@ void ReaderCoordinator::validateInstallation()
                 environment.acceptInstallation(guard, [guard](bool accepted, bool current) {
                     auto &self = *guard;
                     auto &environment = self.environment_;
-                    self.closeValidationWindow();
+                    if (accepted && current)
+                        self.finishValidationWindow();
+                    else
+                        self.closeValidationWindow();
                     if (!accepted) {
                         if (!current) {
                             environment.validation = Validation::Pending;

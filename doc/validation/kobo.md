@@ -22,7 +22,7 @@ The [independent update tests](../building.md#kobo-update-verification) run the 
 
 `session.validation-book` checks new, repeat and upgraded starts, an unwritable validation record, and a pending OTA installation. It blocks the profile database and checks the rendered page, copied text settings, cancellation and a missing sample. `ui.updateWindowTakesTouch` checks that the validation dialog has no actions and ignores Escape.
 
-On both firmware families, install a fresh package, then upgrade it with saved settings and reading progress. Check that **Validating Kobalt installation** covers Nickel until the sample finishes. Try to open a book and the Library during the check. Interrupt the sample with sleep and USB, then check that it runs again. Open a book after the dialog closes. Check the settings and reading position, and restart to check that the dialog does not return. With a build that cannot render the sample, check the startup error and the previous version and profile after OTA rollback.
+On both firmware families, install a fresh package, then upgrade it with saved settings and reading progress. Check that **Validating Kobalt installation** covers Nickel until the sample finishes. Start once with a USB cable connected, and connect one during the check on another start: **Computer detected** must stay below the dialog and work after it closes. Try to open a book and the Library during the check. Interrupt the sample with sleep and USB, then check that it runs again. Open a book after the dialog closes. Check the settings and reading position, and restart to check that the dialog does not return. With a build that cannot render the sample, check the startup error and the previous version and profile after OTA rollback.
 
 ## System grayscale
 

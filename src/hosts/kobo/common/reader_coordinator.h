@@ -235,6 +235,9 @@ private:
     bool canShowValidation() const;
     void showValidationWindow();
     void closeValidationWindow();
+    // Keeps a window that only just appeared readable before it closes.
+    void finishValidationWindow();
+    void validationTimedOut();
     QPointer<UpdateWindow> validationWindow;
     bool validationQueued = false;
     void verifyUpdateRestart(UpdateWindow *window, PackagePermit permit);

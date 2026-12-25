@@ -4,9 +4,16 @@
 #include "support/strings.h"
 #include "ui/style/fonts.h"
 #include "ui/dialogs/modal_action.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/style/theme.h"
+#include "support/qt_compat.h"
 #include "ui/controls/labels/interface_label.h"
+#include <QApplication>
+#include <QEvent>
 #include <QPainterPath>
+#include <QScreen>
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QProgressBar>
 #include <QPainter>
@@ -44,6 +51,10 @@ class UpdateWindow final : public QDialog
 {
 public:
     enum class Mode { Update, Validation };
+    // A validation that takes longer has failed. The window names this limit.
+    static constexpr int validationSeconds = 60;
+    // A shorter validation would only flash this window on the screen.
+    static constexpr int minimumMs = 3000;
 
     explicit UpdateWindow(Mode mode = Mode::Update)
         : QDialog(nullptr, Qt::Dialog | Qt::FramelessWindowHint)
@@ -56,11 +67,18 @@ public:
         ignoreNativeFontScale(this);
         setWindowModality(Qt::ApplicationModal);
         setAttribute(Qt::WA_DeleteOnClose);
-        setStyleSheet("QDialog#kobaltUpdateWindow { border: 3px solid black; }"
+        setStyleSheet("QWidget#kobaltUpdateCard { background: white; border: 3px solid black; }"
                       "QDialog, QLabel, QPushButton { background: white; color: black; }"
                       "QProgressBar { background: white; border: 2px solid black; }"
                       "QProgressBar::chunk { background: black; }");
-        auto *frame = new QVBoxLayout(this);
+        auto *outer = new QVBoxLayout(this);
+        outer->setContentsMargins(0, 0, 0, 0);
+        // A QFrame would add the border to the margins below.
+        card = new QWidget(this);
+        card->setAttribute(Qt::WA_StyledBackground);
+        card->setObjectName("kobaltUpdateCard");
+        outer->addWidget(card);
+        auto *frame = new QVBoxLayout(card);
         frame->setContentsMargins(3, 3, 3, 3);
         frame->setSpacing(0);
         auto *layout = new QVBoxLayout;
@@ -80,12 +98,13 @@ public:
         heading->addWidget(icon, 0, Qt::AlignVCenter);
         heading->addWidget(title, 1);
         layout->addLayout(heading);
-        label = new ui::InterfaceLabel(strings::get("about.update_prepare"), this);
+        label = new ui::InterfaceLabel(
+                validating ? strings::get("native_ui.validating_wait").arg(validationSeconds)
+                           : strings::get("about.update_prepare"),
+                this);
         label->setFont(ui::interfaceFont(ui::metrics::chrome::descriptionText));
         label->setWordWrap(true);
         layout->addWidget(label);
-        if (validating)
-            label->hide();
         bar = new UpdateProgressBar(this);
         bar->setTextVisible(false);
         bar->setFixedHeight(ui::px(22));
@@ -117,6 +136,28 @@ public:
     }
 
     std::function<void()> retry;
+    // Runs from the moment the window shows.
+    QElapsedTimer shown;
+
+    // Covers the whole screen, so nothing behind the card can be tapped. The
+    // device does not composite windows, so this paints a dimmed copy of it.
+    void coverScreen(const QImage &behind)
+    {
+        const QRect screen = QGuiApplication::primaryScreen()->geometry();
+        backdrop = QPixmap(screen.size());
+        backdrop.fill(Qt::white);
+        QPainter painter(&backdrop);
+        painter.drawImage(0, 0, behind);
+        const auto &colors = ui::themeColors(false);
+        painter.fillRect(backdrop.rect(),
+                         QBrush(ui::backdropTile(qMax(1, int(ui::metrics::notice::backdropPitch)),
+                                                 colors.modalFade, colors.modalPattern)));
+        painter.end();
+        card->setFixedWidth(screen.width() * 4 / 5);
+        layout()->setAlignment(card, Qt::AlignCenter);
+        setGeometry(screen);
+        qApp->installEventFilter(this);
+    }
 
     void progress(update::Phase phase, int percent)
     {
@@ -166,6 +207,25 @@ public:
             QDialog::reject();
     }
 
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        if (backdrop.isNull())
+            QDialog::paintEvent(event);
+        else
+            QPainter(this).drawPixmap(0, 0, backdrop);
+    }
+
+    // Nickel's USB prompt is part of its main window and stays below this one.
+    // A separate window that shows later would cover it.
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::Show && object != this && object->isWidgetType()
+            && static_cast<QWidget *>(object)->isWindow())
+            qt::later(0, this, [this] { raise(); });
+        return QDialog::eventFilter(object, event);
+    }
+
 private:
     static QPixmap packageIcon(int size)
     {
@@ -202,6 +262,8 @@ private:
         adjustSize();
     }
 
+    QWidget *card;
+    QPixmap backdrop;
     ui::ActionButton *retryButton;
     QLabel *label;
     QProgressBar *bar;

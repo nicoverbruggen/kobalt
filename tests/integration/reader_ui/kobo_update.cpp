@@ -26,17 +26,26 @@ void ReaderUiTests::updateWindowTakesTouch()
     {
         QPointer<nickel::UpdateWindow> validation =
                 new nickel::UpdateWindow(nickel::UpdateWindow::Mode::Validation);
-        validation->setFixedWidth(1072 * 4 / 5);
+        validation->coverScreen({});
         validation->show();
         QVERIFY(QTest::qWaitForWindowExposed(validation));
+        const auto screen = QGuiApplication::primaryScreen()->geometry();
+        QCOMPARE(validation->geometry(), screen);
+        auto *card = validation->findChild<QWidget *>("kobaltUpdateCard");
+        QVERIFY(card && card->width() < screen.width());
         QCOMPARE(validation->windowModality(), Qt::ApplicationModal);
         auto *bar = validation->findChild<QProgressBar *>();
         QVERIFY(bar && bar->isVisible() && bar->value() < bar->minimum());
-        bool title = false;
+        bool title = false, notice = false;
         for (auto *label : validation->findChildren<QLabel *>())
             if (label->isVisible() && label->text() == strings::get("native_ui.validating"))
                 title = true;
-        QVERIFY(title);
+            else if (label->isVisible()
+                     && label->text()
+                             == strings::get("native_ui.validating_wait")
+                                        .arg(nickel::UpdateWindow::validationSeconds))
+                notice = true;
+        QVERIFY(title && notice);
         for (auto *button : validation->findChildren<QPushButton *>())
             QVERIFY(!button->isVisible());
         QTest::keyClick(validation, Qt::Key_Escape);
@@ -73,6 +82,9 @@ void ReaderUiTests::updateWindowTakesTouch()
         QTest::touchEvent(window.data(), device).release(0, point);
     };
     window->finish(strings::get("about.update_failed"), true, true);
+    // The buttons reach the 3 px border.
+    QCOMPARE(window->findChild<QPushButton *>("closeUpdate")->mapTo(window.data(), QPoint()).x(),
+             3);
     tap("retryDownload");
     QCOMPARE(retries, 1);
     window->finish(strings::get("about.update_recovery"), true);

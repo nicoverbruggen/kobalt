@@ -204,7 +204,7 @@ On fw4 and fw6:
 
 ## USB
 
-1. `PlugWorkflowManager` emits `usbPlugPermissionRequest` and `connectConfirmationPermissionRequest`.
+1. `PlugWorkflowManager::plugged()` records the charging event and emits `usbPlugPermissionRequest` and `connectConfirmationPermissionRequest`. If no listener refuses, it calls `doPluggedConnection()`, which calls `reject()` on every visible top-level dialog and shows the prompt. With a cable at startup, this happens before Kobalt’s coordinator exists. Disassembly of 4.46.23852 and five firmware 5 and 6 builds shows the same order.
 2. The "Computer detected" `ConfirmationDialog` shows over the current page. The page stays current.
 3. Connect emits `aboutToConnect`, then `aboutToClear`, then pushes the connected screen, a full-screen `DragonQuiltedView`.
 4. Unplug emits `aboutToUnplug`, then `aboutToClear` twice, rebuilds the nav footer and the library, then emits `doneProcessing`.

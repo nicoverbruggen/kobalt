@@ -48,6 +48,7 @@ protected:
         painter.drawPolyline(triangle);
     }
 };
+} // namespace
 
 const QImage &backdropTile(int pitch, const QColor &fade, const QColor &pattern)
 {
@@ -75,7 +76,6 @@ const QImage &backdropTile(int pitch, const QColor &fade, const QColor &pattern)
     cached = { pitch, fade.rgba(), pattern.rgba(), std::move(tile) };
     return cached.image;
 }
-} // namespace
 
 ModalOverlay::ModalOverlay(QWidget *parent) : QWidget(parent), WidgetTraits(this)
 {

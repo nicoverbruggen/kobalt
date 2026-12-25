@@ -295,10 +295,12 @@ void PreferencesStore::abandonFailedDraft()
 
 bool PreferencesStore::discardQueued()
 {
-    // USB handoff retires this writer. Dropped jobs have no completion.
+    // USB retires this writer. A dropped job has no completion, so retract
+    // any pending sleep privacy change before the reader goes away.
     discarded = true;
     failedDraft = {};
-    draftDone = {};
+    if (draftDone)
+        std::exchange(draftDone, {})(false);
     queued = deferred = draft = afterDraft = {};
     writing = failedApplied = false;
     return writer.discardQueued();

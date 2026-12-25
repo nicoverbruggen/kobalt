@@ -708,25 +708,30 @@ void Reader::applySettings()
     const auto next = settingsEdit.preferencesForSave(*general, preferences, services.display,
                                                       orientation->settings());
     const bool hideBook = general->systemPage.draft().hideBookOnSleep;
+    const bool privacyChanged = hideBook != book->hideBookOnSleepScreen();
+    // Home can take over sleep or power-off while the writer still has the draft.
     sleepController->setPendingHide(hideBook);
-    const auto finish = [this, hideBook, panel = QPointer<SettingsPanel>(general)](
+    if (privacyChanged && hideBook && services.lifecycle.sleepPrivacyChanged)
+        services.lifecycle.sleepPrivacyChanged(book->identity(), true);
+    const auto finish = [this, hideBook, privacyChanged, panel = QPointer<SettingsPanel>(general)](
                                 const QJsonObject &applied, bool saved) {
         sleepController->setPendingHide(false);
-        if (!appearanceEdit->savingSettings())
+        const bool saving = appearanceEdit->savingSettings();
+        // A saving transition waits for this acknowledgement before its final book checkpoint.
+        if (saving && saved && privacyChanged) {
+            book->setHideBookOnSleepScreen(hideBook);
+            if (!closing())
+                book->queueCheckpoint();
+        }
+        // Only a successful reveal or an abandoned hide makes the book public again.
+        if (privacyChanged && !book->hideBookOnSleepScreen()
+            && services.lifecycle.sleepPrivacyChanged)
+            services.lifecycle.sleepPrivacyChanged(book->identity(), false);
+        if (!saving)
             return;
-        // A saving transition waits for this acknowledgement before its final
-        // book checkpoint. A USB handoff that discards writes drops this callback.
         if (saved && services.display.setSystemGrayscale)
             services.display.setSystemGrayscale(
                     applied.value(appearance::systemGrayscaleKey).toBool());
-        if (saved && hideBook != book->hideBookOnSleepScreen()) {
-            book->setHideBookOnSleepScreen(hideBook);
-            if (services.lifecycle.sleepPrivacyChanged)
-                services.lifecycle.sleepPrivacyChanged(book->identity(), hideBook);
-            if (!closing()) {
-                book->queueCheckpoint();
-            }
-        }
         if (closing() || !panel || panel != general) {
             appearanceEdit->cancelSettingsSave();
             return;

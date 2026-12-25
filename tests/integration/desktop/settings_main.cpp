@@ -544,6 +544,8 @@ void DesktopTests::settingsWriterPrivacy_data()
     QTest::addColumn<QString>("failure");
     QTest::newRow("sleep") << QString("sleep") << false << QString();
     QTest::newRow("reveal") << QString("sleep") << true << QString();
+    QTest::newRow("revoked") << QString("revoked") << false << QString();
+    QTest::newRow("failed-reveal") << QString("revoked") << true << QString("persistent");
     QTest::newRow("saving-usb") << QString("usb") << false << QString();
     QTest::newRow("retry-usb") << QString("usb") << false << QString("once");
     QTest::newRow("open-shutdown") << QString("open") << false << QString();
@@ -557,13 +559,17 @@ void DesktopTests::settingsWriterPrivacy_data()
     QTest::newRow("deadline-usb") << QString("deadline") << false << QString();
 }
 
-// Keep the book private while a submitted Settings edit is in flight.
+// The reader and Home must both keep the book private while Settings saves.
 void DesktopTests::settingsWriterPrivacy()
 {
     QFETCH(QString, handoff);
     QFETCH(QString, failure);
     const auto state = std::make_shared<test::SleepPresentationState>();
-    Fixture fixture(false, false, false, true, false, false, [state](ReaderHostServices &services) {
+    QHash<QString, bool> homePrivacy;
+    Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.lifecycle.sleepPrivacyChanged = [&](const QString &identity, bool hidden) {
+            homePrivacy.insert(identity, hidden);
+        };
         services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
@@ -615,6 +621,7 @@ void DesktopTests::settingsWriterPrivacy()
     QVERIFY(revealSettingsOption(fixture, "settingsHideBookOnSleepScreen"));
     QVERIFY(fixture.press("settingsHideBookOnSleepScreen"));
     QTRY_VERIFY(reader->flushBeforeStandby());
+    QCOMPARE(homePrivacy.value(identity), initiallyHidden);
 
     const auto original = storage::readJson(fixture.paths.preferences());
     if (handoff == "open") {
@@ -668,6 +675,7 @@ void DesktopTests::settingsWriterPrivacy()
     QVERIFY(fixture.press("settingsClose"));
     QVERIFY(fixture.visible("settingsPanel"));
     QVERIFY(reader->pendingStorageSave());
+    QVERIFY(homePrivacy.value(identity));
 
     if (handoff != "sleep") {
         // Queue the repair after the first draft write and before any retries.
@@ -680,12 +688,18 @@ void DesktopTests::settingsWriterPrivacy()
                     {});
         const auto completions = std::make_shared<int>(0);
         const auto done = [completions] { ++*completions; };
-        if (handoff == "disposal")
-            reader->finishStorageSave([done, persistent](bool saved) {
-                done();
-                QCOMPARE(saved, !persistent);
-            });
-        else if (handoff == "shutdown")
+        const bool revoked = handoff == "revoked";
+        if (revoked)
+            reader->revokeNativeReading();
+        if (handoff == "disposal" || revoked) {
+            reader->finishStorageSave(
+                    [done, persistent](bool saved) {
+                        done();
+                        QCOMPARE(saved, !persistent);
+                    },
+                    !revoked);
+            QVERIFY(homePrivacy.value(identity));
+        } else if (handoff == "shutdown")
             reader->prepareShutdown(done, !interactive);
         else
             reader->prepareUsb(done, handoff != "discard");
@@ -697,6 +711,7 @@ void DesktopTests::settingsWriterPrivacy()
         release.release();
         if (interactive) {
             QTRY_VERIFY(reader->findChild<QPushButton *>("closeSaveRetry"));
+            QVERIFY(homePrivacy.value(identity));
             QCOMPARE(*completions, 0);
             auto *notice = reader->findChild<QWidget *>("closeSaveError");
             QVERIFY(notice);
@@ -733,6 +748,7 @@ void DesktopTests::settingsWriterPrivacy()
     }
     QVERIFY(!timedOut.load());
     if (persistent || discard) {
+        QCOMPARE(homePrivacy.value(identity), initiallyHidden);
         if (persistent) {
             QFile settings(fixture.paths.preferences());
             QVERIFY(settings.open(QIODevice::ReadOnly));
@@ -741,11 +757,12 @@ void DesktopTests::settingsWriterPrivacy()
             QCOMPARE(storage::readJson(fixture.paths.preferences()), original);
         }
         const auto saved = storage::readBookState(fixture.paths, identity).object;
-        QVERIFY(!saved.value("hide_book_on_sleep_screen").toBool());
+        QCOMPARE(saved.value("hide_book_on_sleep_screen").toBool(), initiallyHidden);
         if (persistent)
             QCOMPARE(saved.value("position").toString(), position);
         return;
     }
+    QCOMPARE(homePrivacy.value(identity), !initiallyHidden);
     QCOMPARE(storage::readPreferences(fixture.paths.preferences())
                      .object.value("hide_nonlinear_fragments"),
              QJsonValue(expected));

@@ -618,6 +618,36 @@ void movedBook()
                                     .status
                             == storage::ReadStatus::Missing,
             "Another book took a record that is not its own");
+    // The longer identity leaves less space for optional page estimates.
+    const QByteArray large(64, 'd');
+    const QString shortName = "file:///a.epub";
+    QJsonObject full{ { "schema", 1 },
+                      { "book", shortName },
+                      { "fingerprint", QString::fromLatin1(large) },
+                      { "position", "kept" },
+                      { "page_estimate", QJsonObject{ { "read", "" } } } };
+    const int used = QJsonDocument(full).toJson(QJsonDocument::Compact).size();
+    full["page_estimate"] = QJsonObject{ { "read", QString(storage::maxJsonBytes - used, 'x') } };
+    require(storage::writeBookState(paths, shortName, full), "Write a full book record");
+    const auto copy = storage::readOpeningBookState(paths, "file:///another/folder/a.epub", large);
+    require(copy.status == storage::ReadStatus::Ok && copy.object.value("position") == "kept"
+                    && !copy.object.value("page_estimate").toObject().contains("read")
+                    && storage::readBookState(paths, shortName).object == full,
+            "A longer path lost the reading position or changed the original book");
+    full.remove("page_estimate");
+    const QByteArray essential(64, 'e');
+    full["fingerprint"] = QString::fromLatin1(essential);
+    full["position"] = "";
+    full["position"] = QString(
+            storage::maxJsonBytes - QJsonDocument(full).toJson(QJsonDocument::Compact).size(), 'x');
+    require(storage::writeBookState(paths, shortName, full), "Write a full record without hints");
+    const QString destination = "file:///new/folder/a.epub";
+    require(storage::readOpeningBookState(paths, destination, essential).status
+                            == storage::ReadStatus::DatabaseError
+                    && storage::readBookState(paths, destination).status
+                            == storage::ReadStatus::Missing
+                    && storage::readBookState(paths, shortName).object == full,
+            "A failed copy looked like a new book or changed the original record");
     storage::closeProfile();
 }
 

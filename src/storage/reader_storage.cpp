@@ -522,6 +522,34 @@ JsonRead readBookState(const Paths &paths, const QString &identity, const QStrin
     return result;
 }
 
+void trimBookState(QJsonObject &checkpoint)
+{
+    const auto fits = [&checkpoint] {
+        return QJsonDocument(checkpoint).toJson(QJsonDocument::Compact).size() <= maxJsonBytes;
+    };
+    if (checkpoint.contains("main_text_hints") && !fits())
+        checkpoint.remove("main_text_hints");
+    // The page estimate is optional and can be rebuilt. Its read spine items
+    // go first, then the whole record.
+    if (checkpoint.contains("page_estimate") && !fits()) {
+        auto estimate = checkpoint.value("page_estimate").toObject();
+        estimate.remove("read");
+        checkpoint["page_estimate"] = estimate;
+        if (!fits())
+            checkpoint.remove("page_estimate");
+    }
+    // Image views are optional. Trim their oldest entries rather than letting
+    // them prevent a reading-position checkpoint from fitting its record limit.
+    auto views = checkpoint.value("image_views").toArray();
+    while (!views.isEmpty() && !fits()) {
+        views.removeAt(0);
+        if (views.isEmpty())
+            checkpoint.remove("image_views");
+        else
+            checkpoint["image_views"] = views;
+    }
+}
+
 JsonRead readOpeningBookState(const Paths &paths, const QString &identity,
                               const QByteArray &fingerprint)
 {
@@ -553,6 +581,7 @@ JsonRead readOpeningBookState(const Paths &paths, const QString &identity,
                 continue;
             query.finish();
             moved["book"] = identity;
+            trimBookState(moved);
             return recordTransaction(paths.directory, "book:" + identity, {}, maxJsonBytes, &stored,
                                      &moved, &db);
         }

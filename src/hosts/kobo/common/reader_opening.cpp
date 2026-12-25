@@ -704,11 +704,13 @@ void ReaderCoordinator::findMovedBook(const QJsonObject &globalPreferences, bool
     const auto epoch = generation;
     const bool queued = lastBook->tryPost([guard, epoch, globalPreferences, inspected,
                                            paths = environment_.paths, identity = run.identity] {
-        // A failure leaves the record missing or unreadable. Loading checks it again.
-        storage::readOpeningBookState(paths, identity, inspected->publication.fingerprint());
+        const auto result = storage::readOpeningBookState(paths, identity,
+                                                          inspected->publication.fingerprint());
+        const bool ok = result.status == storage::ReadStatus::Ok
+                || result.status == storage::ReadStatus::Missing;
         qt::invoke(
                 qApp,
-                [guard, epoch, globalPreferences, inspected] {
+                [guard, epoch, globalPreferences, inspected, ok] {
                     if (!guard || epoch != guard->generation || !guard->busy || !guard->run.opening
                         || !guard->run.loading || guard->run.reader)
                         return;
@@ -718,6 +720,12 @@ void ReaderCoordinator::findMovedBook(const QJsonObject &globalPreferences, bool
                         return;
                     }
                     guard->run.openingStep("moved-book");
+                    // A failed copy can leave the destination missing. Opening
+                    // it as a new book would lose the original reading position.
+                    if (!ok) {
+                        guard->fail(strings::get("error.saved_data_unavailable"));
+                        return;
+                    }
                     guard->loadResources(globalPreferences, true, inspected);
                 },
                 Qt::QueuedConnection);

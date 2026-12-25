@@ -7,7 +7,7 @@ Each book has one record in `kobalt.sqlite`: `book_state(identity, format, revis
 - The Android and desktop libraries read main-text progress from `percent`, regardless of the scope selected for Stats.
 - Global layout preferences stay in the [reader settings file](settings.md).
 - Bookmarks and annotations live in their own tables, not in this record.
-- A file that is opened without a record can be a moved, renamed or copied book. Kobalt then looks for records with the same `fingerprint` and copies the one that was read last, according to the reading history. Without a history, it takes the record that was added last. The whole record is copied and only `book` changes. After that, each path keeps its own record. This applies to `file://` identities only. A book that was reset has a record, so it starts at the beginning.
+- A file that is opened without a record can be a moved, renamed or copied book. Kobalt then looks for records with the same `fingerprint` and copies the one that was read last, according to the reading history. Without a history, it takes the record that was added last. The copy gets the new `book` identity. If a longer path takes the copy over 16 KiB, Kobalt trims optional fields in the same order as for a checkpoint. After that, each path keeps its own record. This applies to `file://` identities only. A book that was reset has a record, so it starts at the beginning.
 - Legacy JSON book state uses a host prefix, the SHA-256 of the UTF-8 book identity and `.json`. Its `schema` is 1. Profile preparation imports these files; see [Database and recovery](database.md#profile-migration-and-cleanup).
 
 ## Checkpoints

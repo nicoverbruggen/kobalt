@@ -9,7 +9,6 @@
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include <QCoreApplication>
-#include <QJsonDocument>
 #include <utility>
 
 namespace kobalt {
@@ -137,33 +136,9 @@ QJsonObject ReadingBook::persistedCheckpoint(const QJsonObject &state) const
                              "rough_item_pages_estimated",
                              "chapter_load_ms" })
         checkpoint.remove(key);
-    const auto fits = [&checkpoint] {
-        return QJsonDocument(checkpoint).toJson(QJsonDocument::Compact).size()
-                <= storage::maxJsonBytes;
-    };
-    // Never carry publisher boundaries over from a replaced file. Drop this
-    // optional record first if it would displace any reading data.
-    if (!state.contains("main_text_hints") || (checkpoint.contains("main_text_hints") && !fits()))
+    if (!state.contains("main_text_hints"))
         checkpoint.remove("main_text_hints");
-    // The page estimate is optional and can be rebuilt. Its read spine items
-    // go first, then the whole record.
-    if (checkpoint.contains("page_estimate") && !fits()) {
-        auto estimate = checkpoint.value("page_estimate").toObject();
-        estimate.remove("read");
-        checkpoint["page_estimate"] = estimate;
-        if (!fits())
-            checkpoint.remove("page_estimate");
-    }
-    // Image views are optional. Trim their oldest entries rather than letting
-    // them prevent a reading-position checkpoint from fitting its record limit.
-    auto views = checkpoint.value("image_views").toArray();
-    while (!views.isEmpty() && !fits()) {
-        views.removeAt(0);
-        if (views.isEmpty())
-            checkpoint.remove("image_views");
-        else
-            checkpoint["image_views"] = views;
-    }
+    storage::trimBookState(checkpoint);
     return checkpoint;
 }
 

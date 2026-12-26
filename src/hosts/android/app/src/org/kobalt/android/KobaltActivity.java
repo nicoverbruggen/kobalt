@@ -425,6 +425,26 @@ public class KobaltActivity extends QtActivity {
         if (kind < 0 || kind >= UserFolders.KINDS.length) return "";
         return getSharedPreferences("user-folders", MODE_PRIVATE).getString(UserFolders.KINDS[kind] + "-label", "");
     }
+    static java.util.List<UserFolders.Entry> listResourceFolder(Cursor cursor, Function<String, String> documentUri,
+            BiFunction<Cursor, String, Object> extra) throws java.io.IOException {
+        if (!completeListing(cursor, extra)) throw new java.io.IOException("Cannot read the selected folder");
+        ArrayList<UserFolders.Entry> entries = new ArrayList<>();
+        while (entries.size() < 2049 && cursor.moveToNext()) entries.add(new UserFolders.Entry(cursor.getString(0),
+                documentUri.apply(cursor.getString(1)), DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2)),
+                cursor.isNull(3) ? -1 : cursor.getLong(3), cursor.isNull(4) ? 0 : cursor.getLong(4)));
+        return entries;
+    }
+
+    private static Object folderExtra(Cursor cursor, String key) {
+        Bundle extras = cursor.getExtras();
+        return DocumentsContract.EXTRA_LOADING.equals(key) ? extras.getBoolean(key) : extras.getString(key);
+    }
+
+    private static boolean completeListing(Cursor cursor, BiFunction<Cursor, String, Object> extra) {
+        return cursor != null && !Boolean.TRUE.equals(extra.apply(cursor, DocumentsContract.EXTRA_LOADING))
+                && extra.apply(cursor, DocumentsContract.EXTRA_ERROR) == null;
+    }
+
     // Called on the reader opening worker after the previous reader has retired.
     public boolean refreshUserFolders() {
         boolean fontsChanged = false;
@@ -435,18 +455,14 @@ public class KobaltActivity extends QtActivity {
                 String id = DocumentsContract.isTreeUri(document) && !key.contains("/document/")
                         ? DocumentsContract.getTreeDocumentId(document) : DocumentsContract.getDocumentId(document);
                 Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(document, id);
-                java.util.List<UserFolders.Entry> entries = new java.util.ArrayList<>();
                 try (Cursor cursor = getContentResolver().query(children, new String[] {
                         DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                         DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
                         DocumentsContract.Document.COLUMN_LAST_MODIFIED }, null, null, null)) {
-                    if (cursor == null) throw new java.io.IOException("Cannot read the selected folder");
-                    while (entries.size() < 2049 && cursor.moveToNext()) entries.add(new UserFolders.Entry(cursor.getString(0),
-                            DocumentsContract.buildDocumentUriUsingTree(document, cursor.getString(1)).toString(),
-                            DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2)),
-                            cursor.isNull(3) ? -1 : cursor.getLong(3), cursor.isNull(4) ? 0 : cursor.getLong(4)));
+                    return listResourceFolder(cursor,
+                            child -> DocumentsContract.buildDocumentUriUsingTree(document, child).toString(),
+                            KobaltActivity::folderExtra);
                 }
-                return entries;
             }
             public InputStream open(String key) throws java.io.IOException {
                 return getContentResolver().openInputStream(Uri.parse(key));
@@ -541,11 +557,7 @@ public class KobaltActivity extends QtActivity {
                     id -> resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id),
                             columns, null, null, null),
                     id -> DocumentsContract.buildDocumentUriUsingTree(tree, id).toString(),
-                    (cursor, key) -> {
-                        Bundle extras = cursor.getExtras();
-                        return DocumentsContract.EXTRA_LOADING.equals(key)
-                                ? extras.getBoolean(key) : extras.getString(key);
-                    });
+                    KobaltActivity::folderExtra);
         } catch (Exception error) {
             return null;
         }
@@ -563,9 +575,7 @@ public class KobaltActivity extends QtActivity {
                 // A partial listing must not delete books that were not reached.
                 if (visited++ == 20000) return null;
                 try (Cursor cursor = query.apply(folders.removeFirst())) {
-                    if (cursor == null
-                            || Boolean.TRUE.equals(extra.apply(cursor, DocumentsContract.EXTRA_LOADING))
-                            || extra.apply(cursor, DocumentsContract.EXTRA_ERROR) != null) return null;
+                    if (!completeListing(cursor, extra)) return null;
                     while (cursor.moveToNext()) {
                         String id = cursor.getString(0), name = cursor.getString(1), type = cursor.getString(2);
                         if (id == null || name == null || name.startsWith(".")) continue;

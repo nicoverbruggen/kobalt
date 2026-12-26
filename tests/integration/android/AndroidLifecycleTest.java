@@ -84,6 +84,19 @@ public class AndroidLifecycleTest {
         assertEquals(List.of("moveToNext", "close"), read);
     }
 
+    @Test public void onlyCompleteResourceListingsCanReplaceTheCache() throws Exception {
+        List<String> read = new ArrayList<>();
+        try (Cursor cursor = listingCursor(read)) {
+            assertThrows(java.io.IOException.class, () -> KobaltActivity.listResourceFolder(cursor, id -> id,
+                    (c, key) -> DocumentsContract.EXTRA_LOADING.equals(key) ? Boolean.TRUE : null));
+            assertThrows(java.io.IOException.class, () -> KobaltActivity.listResourceFolder(cursor, id -> id,
+                    (c, key) -> DocumentsContract.EXTRA_ERROR.equals(key) ? "Unavailable" : null));
+            assertTrue(read.isEmpty());
+            assertTrue(KobaltActivity.listResourceFolder(cursor, id -> id, (c, key) -> null).isEmpty());
+            assertEquals(List.of("moveToNext"), read);
+        }
+    }
+
     @Test public void folderListingRecognizesBookSuffixesEvenWithGenericMimeTypes() {
         String[] names = {"Note.mD", "Text.txt", "Book.EPUB3", "Draft.MARKDOWN", ".hidden.md"};
         int[] row = {-1};

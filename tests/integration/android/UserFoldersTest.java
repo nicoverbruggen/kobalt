@@ -97,6 +97,14 @@ public final class UserFoldersTest {
         check(read(root, "dictionaries/words.dict").equals("uncompressed definitions"), "Plain dictionary body missing");
         check(!Files.exists(root.resolve("dictionaries/._words.ifo")), "AppleDouble dictionary mirrored");
         check(read(root, "fonts/family/Regular.ttf").equals("font bytes"), "Nested fonts not mirrored");
+        source.folders.remove("family");
+        source.file("family", "Regular.ttf", "font", "updated font", 2);
+        byte[] complete = source.bytes.put("font", "updated".getBytes(StandardCharsets.UTF_8));
+        fails(() -> cache.sync(1, "fonts", source));
+        check(read(root, "fonts/family/Regular.ttf").equals("font bytes"), "Short read replaced the working font");
+        source.bytes.put("font", complete);
+        check(cache.sync(1, "fonts", source) && read(root, "fonts/family/Regular.ttf").equals("updated font"),
+                "Short read prevented a retry with the same provider metadata");
         cache.sync(2, "", source);
         check(!Files.exists(root.resolve("custom-pins")) && Files.exists(root.resolve("fonts")), "Clearing one folder changed another");
         source.folders.put("icons", new ArrayList<>());

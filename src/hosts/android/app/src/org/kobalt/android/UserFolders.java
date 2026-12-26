@@ -130,6 +130,8 @@ final class UserFolders {
                             }
                             output.write(buffer, 0, count);
                         }
+                        if (file.entry.size >= 0 && used != file.entry.size)
+                            throw new IOException("Incomplete copy of " + file.path);
                     }
                 }
             }

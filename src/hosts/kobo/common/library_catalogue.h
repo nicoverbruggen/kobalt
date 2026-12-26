@@ -6,12 +6,24 @@
 #include "native_recent.h"
 #include "nickel_database.h"
 #include "reader_host_services.h"
+#include "library/book_metadata.h"
 #include "library/library_store.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 
 namespace kobalt::nickel {
+inline QImage librarySleepCover(const QString &fullPath, const QString &thumbnail, QSize screen)
+{
+    const QFileInfo full(fullPath);
+    if (!fullPath.isEmpty() && full.isFile() && !full.isSymLink()) {
+        const auto cover = readNativeSleepCover(fullPath, screen);
+        if (!cover.isNull())
+            return cover;
+    }
+    return thumbnail.isEmpty() ? QImage() : library::readShelfCover(thumbnail);
+}
+
 // The scanner and the file filter share one connection for this worker's lifetime.
 inline NickelDatabase &libraryDatabase()
 {
@@ -61,6 +73,7 @@ inline QVector<library::Scanner::HostBook> catalogueBooks(const QSqlDatabase &da
         library::Scanner::HostBook match;
         auto &book = match.book;
         book.nativeId = id;
+        book.nativeImageId = query.value(3).toString();
         book.key = path;
         book.folder = root;
         book.name = file.fileName();
@@ -77,8 +90,7 @@ inline QVector<library::Scanner::HostBook> catalogueBooks(const QSqlDatabase &da
             book.opened = time.isValid() ? time.toMSecsSinceEpoch() : 1;
             book.percent = qMax(0, nativeSleepPercent(query.value(5), query.value(7)));
         }
-        const auto cover =
-                nativeCoverPath(query.value(3).toString(), QStringLiteral("N3_LIBRARY_GRID"));
+        const auto cover = nativeCoverPath(book.nativeImageId, QStringLiteral("N3_LIBRARY_GRID"));
         if (!cover.isEmpty()) {
             const QFileInfo thumbnail(cover);
             if (thumbnail.isFile() && !thumbnail.isSymLink() && thumbnail.size() <= 128 * 1024)

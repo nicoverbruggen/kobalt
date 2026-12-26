@@ -201,6 +201,25 @@ QAction *alternative(QMenu &menu)
     return nullptr;
 }
 
+// A catalogue book uses Nickel's full cover for sleep and the grid image as a fallback.
+static void checkLibrarySleepCover(const QTemporaryDir &directory)
+{
+    using kobalt::nickel::librarySleepCover;
+    const auto full = directory.filePath("abc - N3_FULL.parsed");
+    const auto grid = directory.filePath("abc - N3_LIBRARY_GRID.parsed");
+    const QSize screen(900, 1200);
+    QImage cover(1200, 1600, QImage::Format_RGB32);
+    cover.fill(Qt::black);
+    require(cover.scaled(150, 200).save(grid, "PNG"), "Save shelf thumbnail");
+    require(librarySleepCover(full, grid, screen).size() == QSize(150, 200),
+            "Keep the shelf thumbnail when no full cover is available");
+    require(cover.save(full, "PNG"), "Save full cover");
+    require(librarySleepCover(full, grid, screen).size() == screen,
+            "Sleep used a shelf thumbnail instead of the full cover");
+    require(librarySleepCover(full, {}, screen).size() == screen,
+            "A full cover works without a thumbnail");
+}
+
 static void checkRecentVolumes(QSqlDatabase database, const QString &directory)
 {
     using kobalt::nickel::recentVolumes;
@@ -235,6 +254,7 @@ static void checkRecentVolumes(QSqlDatabase database, const QString &directory)
     require(host.size() == 8, "Include unread books and skip missing files in the Library");
     for (const auto &entry : host) {
         const auto &book = entry.book;
+        require(book.nativeImageId == "abc", "Keep the cover ID even without a grid image");
         require(book.nativeId == "file://" + book.key && ids.contains(book.nativeId)
                         && book.key.contains(" #?") && !entry.supported,
                 "Keep Nickel's literal identity for shared books");
@@ -345,6 +365,7 @@ int main(int argc, char **argv)
     require(argc == 3, "EPUB and document module fixtures");
     QTemporaryDir directory;
     require(directory.isValid(), "temporary directory");
+    checkLibrarySleepCover(directory);
     const QString path = directory.path() + "/book.epub";
     require(QFile::copy(QString::fromLocal8Bit(argv[1]), path), "copy EPUB fixture");
     identity = "file://" + path;

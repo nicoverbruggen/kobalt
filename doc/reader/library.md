@@ -126,6 +126,8 @@ Kobalt keeps your Markdown position and annotations in its profile. Empty files,
 
 - A shared book keeps its exact Nickel ContentID. For a local document, the identity is a literal `file://` path.
 
-- Sleep and power-off while the library shows draw the [sleep screen](sleep.md) that Home gets, for the library's most recently opened book instead of Nickel's last-read book. The title, author and progress come from the library, and the cover from the book or the device catalogue, so it also works for books that Nickel does not know. Before the library has opened any book, the sleep screen shows Kobalt's logo with the status bookmark instead of Nickel's last book: black on white while asleep, white on black when powered off. This screen does not follow the sleep style.
+- Sleep and power-off while the library shows draw the [sleep screen](sleep.md) that Home gets, for the library's most recently opened book instead of Nickel's last-read book. The title, author and progress come from the library.
+  - For a book in My Books, Kobalt uses Nickel’s full-size cover when available and the shelf thumbnail otherwise. For a local book, Kobalt reads the cover from the book.
+  - Before you open the first book from the library, the sleep screen shows Kobalt’s logo with the status bookmark. It uses black on white while asleep and white on black when powered off. This screen does not follow the sleep style.
 - A book from the library shows its own sleep screen, as when opened from My Books. USB and power-off close a book from the library and save the library first; sleep keeps it open.
 - While the library shows, Nickel's own dialogs, such as the USB connection question, open above it, as they do above an open book, and Nickel's screen does not draw through it. Sleep goes straight from the library to the sleep screen, and wake straight back.

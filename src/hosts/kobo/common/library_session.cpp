@@ -250,8 +250,8 @@ QImage LibrarySession::cover(const QString &identity, QSize screen) const
     if (!book)
         return {};
     if (!book->nativeId.isEmpty()) {
-        const auto path = store.coverPath(book->cover);
-        return path.isEmpty() ? QImage() : library::readShelfCover(path);
+        const auto full = nativeCoverPath(book->nativeImageId, QStringLiteral("N3_FULL"));
+        return librarySleepCover(full, store.coverPath(book->cover), screen);
     }
     QFile file(book->key);
     if (!file.open(QIODevice::ReadOnly))

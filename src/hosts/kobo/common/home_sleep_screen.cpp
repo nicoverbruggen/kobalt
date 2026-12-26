@@ -15,8 +15,6 @@
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "support/percentage_text.h"
-#include <QFile>
-#include <QImageReader>
 #include <QApplication>
 #include <QWidget>
 #include <QEvent>
@@ -55,21 +53,6 @@ QImage nativeScreen()
             return widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
         }
     return {};
-}
-
-// Decodes no larger than the screen needs.
-QImage readCover(const QString &path, QSize screen)
-{
-    QFile file(path);
-    if (path.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > 20 * 1024 * 1024)
-        return {};
-    QImageReader reader(&file);
-    const QSize size = reader.size();
-    if (size.isEmpty() || size.width() > 8192 || size.height() > 8192)
-        return {};
-    if (size.width() > screen.width() || size.height() > screen.height())
-        reader.setScaledSize(size.scaled(screen, Qt::KeepAspectRatio));
-    return reader.read();
 }
 
 } // namespace
@@ -504,7 +487,8 @@ bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &requestedI
     } else if (look.mode == sleep::Mode::Cover) {
         const auto cover = fromLibrary
                 ? (library.cover ? library.cover(identity, size) : QImage())
-                : readCover(nativeCoverPath(book.imageId, QStringLiteral("N3_FULL")), size);
+                : readNativeSleepCover(nativeCoverPath(book.imageId, QStringLiteral("N3_FULL")),
+                                       size);
         if (!cover.isNull()) {
             shot.image = sleep::coverBackground(cover, size);
             shot.coverArea = sleep::coverArea(cover.size(), size);

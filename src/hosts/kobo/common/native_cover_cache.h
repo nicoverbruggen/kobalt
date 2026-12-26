@@ -1,4 +1,6 @@
 #pragma once
+#include <QFile>
+#include <QImageReader>
 #include <QString>
 
 namespace kobalt::nickel {
@@ -17,6 +19,21 @@ inline QString nativeCoverPath(const QString &imageId, const QString &variant)
                    .arg(hash & 0xff)
                    .arg((hash & 0xff00) >> 8)
             + imageId + QStringLiteral(" - ") + variant + QStringLiteral(".parsed");
+}
+
+// Decodes no larger than the screen needs.
+inline QImage readNativeSleepCover(const QString &path, QSize screen)
+{
+    QFile file(path);
+    if (path.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > 20 * 1024 * 1024)
+        return {};
+    QImageReader reader(&file);
+    const QSize size = reader.size();
+    if (size.isEmpty() || size.width() > 8192 || size.height() > 8192)
+        return {};
+    if (size.width() > screen.width() || size.height() > screen.height())
+        reader.setScaledSize(size.scaled(screen, Qt::KeepAspectRatio));
+    return reader.read();
 }
 
 } // namespace kobalt::nickel

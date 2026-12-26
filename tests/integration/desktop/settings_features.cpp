@@ -15,6 +15,10 @@ void DesktopTests::settingsDebugMode()
 {
     Fixture fixture;
     QVERIFY(fixture.prepared);
+    auto options = storage::readJson(fixture.paths.preferences());
+    options[renderingMode::preferenceKey] = "fast";
+    options["debug_mode"] = false;
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), options));
     QVERIFY(writeBook(fixture.directory.path(), "links.epub", test::linkBook()));
     const auto path = fixture.directory.path() + "/links.epub";
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -74,6 +78,29 @@ void DesktopTests::settingsDebugMode()
     auto fields = pickerFields();
     QVERIFY2(fields.contains("headerFooterField_time"), qPrintable(fields.join(", ")));
     QVERIFY2(!debugFields(fields), qPrintable(fields.join(", ")));
+
+    // A saved Faster opens as Hybrid. Visiting Settings must not overwrite it.
+    QVERIFY(openSettings());
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsRendering"));
+    auto *row = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsRendering"));
+    QVERIFY(row);
+    QCOMPARE(row->caption(), strings::get("settings.rendering_hybrid").toUpper());
+    QVERIFY(closeSettings());
+    QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave());
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value(renderingMode::preferenceKey),
+             QJsonValue("fast"));
+    QVERIFY(openSettings());
+    QVERIFY(setDebugMode(true));
+    QVERIFY(revealSettingsOption(fixture, "settingsRendering"));
+    row = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsRendering"));
+    QVERIFY(row);
+    QCOMPARE(row->caption(), strings::get("settings.rendering_fast").toUpper());
+    QVERIFY(setDebugMode(false));
+    QCOMPARE(row->caption(), strings::get("settings.rendering_hybrid").toUpper());
+    QVERIFY(closeSettings());
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value(renderingMode::preferenceKey),
+                 QJsonValue("hybrid"));
 
     // Debug mode is off: no Debug tab, and Faster is not an engine choice.
     QVERIFY(openSettings());

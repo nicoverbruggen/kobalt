@@ -24,6 +24,10 @@ void SystemPage::Draft::loadPreferences(const QJsonObject &preferences, PowerSup
     pagination = renderingMode::paginationValues().at(int(renderingMode::pagination(preferences)));
     saveWords = preferences.value("save_looked_up_words").toBool(true);
     debug = features::debugMode(preferences);
+    // Outside debug mode, show Hybrid but keep a previously saved Faster
+    // until the user chooses a renderer or restores defaults.
+    preserveHiddenFast = !debug
+            && preferences.value(renderingMode::preferenceKey).toString() == QLatin1String("fast");
     grayscale = preferences.value(appearance::systemGrayscaleKey).toBool();
     grayscaleConfirmed = preferences.value(appearance::systemGrayscaleConfirmedKey).toBool();
     if (power.wifiPowerSaver)
@@ -36,7 +40,7 @@ void SystemPage::Draft::loadPreferences(const QJsonObject &preferences, PowerSup
 void SystemPage::Draft::applyToPreferences(QJsonObject &next, PowerSupport power) const
 {
     next[websearch::preference] = webSearchProvider;
-    next[renderingMode::preferenceKey] = rendering;
+    next[renderingMode::preferenceKey] = preserveHiddenFast ? QStringLiteral("fast") : rendering;
     next[renderingMode::paginationKey] = pagination;
     next["save_looked_up_words"] = saveWords;
     next[features::debugModeKey] = debug;
@@ -89,6 +93,7 @@ void SystemPage::restoreDefaults(bool wifiSupported)
     value.grayscale = false;
     value.pagination = QStringLiteral("default");
     value.rendering = renderingMode::value(renderingMode::Mode::Hybrid);
+    value.preserveHiddenFast = false;
     setDraft(value);
 }
 
@@ -177,6 +182,11 @@ void SystemPage::showDictionaryOptions(bool hasStore, bool browserAvailable)
 void SystemPage::bindChoices(SettingsPanel &panel, const std::function<void()> &changed)
 {
     actions.debugChanged = [this, changed](bool on) {
+        if (on && initial.preserveHiddenFast) {
+            initial.preserveHiddenFast = false;
+            initial.rendering = renderingMode::value(renderingMode::Mode::Fast);
+            changed();
+        }
         if (!on && initial.rendering == QLatin1String("fast")) {
             initial.rendering = renderingMode::value(renderingMode::Mode::Hybrid);
             changed();
@@ -196,6 +206,7 @@ void SystemPage::bindChoices(SettingsPanel &panel, const std::function<void()> &
     };
     actions.rendering = [this, &panel, changed] {
         panel.showRenderingModes(initial.rendering, [this, changed](const QString &mode) {
+            initial.preserveHiddenFast = false;
             initial.rendering = mode;
             changed();
         });

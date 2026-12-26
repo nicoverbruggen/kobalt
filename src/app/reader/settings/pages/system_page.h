@@ -50,6 +50,7 @@ public:
         bool hideBookOnSleep = false, wifiPowerSaver = false, disableStandby = false, debug = false;
         QString webSearchProvider, rendering;
         QString pagination = QStringLiteral("default");
+        bool preserveHiddenFast = false;
 
         // The host owns opening and Library visibility. Sleep privacy belongs to the book.
         void loadPreferences(const QJsonObject &preferences, PowerSupport power);

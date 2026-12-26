@@ -451,6 +451,9 @@ bool recordTransaction(const QString &directory, const QString &name, const QStr
                         next.remove("dictionary_id");
                     else
                         next["dictionary_id"] = choice;
+                    // The stored choice and the incoming checkpoint can each fit
+                    // on their own, but together exceed the record limit.
+                    trimBookState(next);
                     if (QJsonDocument(next).toJson(QJsonDocument::Compact).size() > maxBytes)
                         return false;
                 }
@@ -601,9 +604,12 @@ bool writeBookState(const Paths &paths, const QString &identity, const QJsonObje
 }
 
 namespace {
-bool writeBookEdit(const Paths &paths, const QString &identity, const QJsonObject &book,
+bool writeBookEdit(const Paths &paths, const QString &identity, QJsonObject book,
                    const QString &legacy, BookStateEdit edit)
 {
+    // The reader adds its dictionary choice after preparing the checkpoint.
+    if (edit == BookStateEdit::DictionaryChoice)
+        trimBookState(book);
     if (book.value("book").toString() != identity
         || (book.contains("schema") && book.value("schema").toDouble(-1) != 1)
         || QJsonDocument(book).toJson(QJsonDocument::Compact).size() > maxJsonBytes)

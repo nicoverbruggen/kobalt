@@ -846,6 +846,36 @@ int main(int argc, char **argv)
                     && storage::readBookState(paths, identity).object == edited,
             "A stale position snapshot restored a cleared dictionary choice");
     {
+        // Either snapshot can be full when a dictionary choice and a checkpoint overlap.
+        auto full = edited;
+        full.remove("dictionary_id");
+        full["page_estimate"] =
+                QJsonObject{ { "version", 1 },
+                             { "read", QJsonArray{ QJsonArray{ 0, 15, 20, 34, 41, 52 } } } };
+        full["extra"] = "";
+        const auto room =
+                storage::maxJsonBytes - QJsonDocument(full).toJson(QJsonDocument::Compact).size();
+        full["extra"] = QString(room, 'x');
+        auto expected = selected;
+        expected["extra"] = full.value("extra");
+        expected["page_estimate"] = QJsonObject{ { "version", 1 } };
+        require(storage::writeBookState(paths, identity, full),
+                "Fill a book record with an estimate");
+        require(storage::writeBookDictionaryChoice(paths, identity, choice)
+                        && storage::readBookState(paths, identity).object == expected,
+                "A full stored estimate blocked a dictionary change");
+        full["position"] = "/body/p[52]";
+        expected["position"] = full.value("position");
+        require(storage::writeReadingActivity(paths, identity, full, {}, {})
+                        && storage::readBookState(paths, identity).object == expected,
+                "A full activity snapshot lost the new position or dictionary choice");
+        full["dictionary_id"] = "another";
+        expected["dictionary_id"] = "another";
+        require(storage::writeBookDictionaryChoice(paths, identity, full)
+                        && storage::readBookState(paths, identity).object == expected,
+                "A full reader snapshot blocked a dictionary change");
+    }
+    {
         // A native unread reset is the exception: the reader's record
         // replaces the stored one, so the choice comes from the reader's record.
         const ReadingProgress reading{ identity, "native-position", 1000, 1, true };

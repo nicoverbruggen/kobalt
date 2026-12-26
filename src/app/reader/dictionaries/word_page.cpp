@@ -125,7 +125,8 @@ QFont WordPage::bookFont(int pixels) const
 // The headword and the sentence use the book's face, as in the dictionary
 // sheet. The definition uses the dictionary font settings.
 void WordPage::setFonts(const QString &family, const QString &definitionFamily,
-                        int definitionPercent, Qt::Alignment definitionAlignment)
+                        int definitionPercent, Qt::Alignment definitionAlignment,
+                        int definitionWeight)
 {
     bookFamily = family;
     headword->setFont(bookFont(chrome::titleText));
@@ -138,7 +139,8 @@ void WordPage::setFonts(const QString &family, const QString &definitionFamily,
     if (!family.isEmpty())
         contextLook.typeface(ui::Face::Named, family);
     ui::setTreeLook(context, contextLook);
-    ReadingCard::setBodyFont(*definition, family, definitionFamily, definitionPercent);
+    ReadingCard::setBodyFont(*definition, family, definitionFamily, definitionPercent,
+                             definitionWeight);
     definition->setTextAlignment(definitionAlignment);
     // The first line's leading sits above its capitals. Give the last line the
     // same space below, so the definition has even padding in its section.

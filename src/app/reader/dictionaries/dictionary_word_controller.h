@@ -86,6 +86,7 @@ public:
         QString bookFace, dictionaryFace;
         int dictionarySize;
         Qt::Alignment alignment;
+        int dictionaryWeight;
     };
 
     void attachWords(BookmarkList &marks, WordList &words, WordList &library, WordPage &page,

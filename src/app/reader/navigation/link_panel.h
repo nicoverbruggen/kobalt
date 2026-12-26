@@ -15,7 +15,7 @@ class LinkPanel : public ReadingCard
 public:
     explicit LinkPanel(QWidget *parent);
     void setTextStyle(const QString &bookFamily, const QString &customFamily, int percent,
-                      Qt::Alignment alignment);
+                      Qt::Alignment alignment, int weight = -1);
     void open(const LinkDetails &details, const QRect &reference, const QRect &readingArea = {});
     void dismiss();
     std::function<void()> dismissed;

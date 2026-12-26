@@ -144,9 +144,9 @@ int ReadingCard::bodyLineHeight(int percent, bool customFont)
 }
 
 void ReadingCard::setBodyFont(ui::PagedText &text, const QString &bookFamily,
-                              const QString &customFamily, int percent)
+                              const QString &customFamily, int percent, int weight)
 {
-    text.setTextFont(bodyFont(customFamily.isEmpty() ? bookFamily : customFamily, percent));
+    text.setTextFont(bodyFont(customFamily.isEmpty() ? bookFamily : customFamily, percent), weight);
     text.setMinimumLineHeight(bodyLineHeight(percent, !customFamily.isEmpty()));
 }
 

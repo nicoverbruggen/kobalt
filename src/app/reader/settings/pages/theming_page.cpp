@@ -130,7 +130,7 @@ void ThemingPage::build(QWidget *page, bool colorDisplay, bool colorSchemes)
                     if (requested)
                         requested(row);
                 },
-                false, chrome::themingRowHeight);
+                row == Row::DictionaryFont, chrome::themingRowHeight);
     };
     section(content, themeRows, "settingsThemingDetailsHeading",
             strings::get("settings.theme_details"));
@@ -372,7 +372,7 @@ Qt::Alignment ThemingPage::Fonts::alignment() const
 }
 
 void ThemingPage::showFonts(const Fonts &fonts, const QString &mainFace,
-                            const QString &dictionaryDefault,
+                            const QString &dictionaryDefault, int dictionaryWeight,
                             const std::function<void(ui::CaptionButton *, const QString &)> &sample)
 {
     const auto dictionaryFace =
@@ -383,6 +383,10 @@ void ThemingPage::showFonts(const Fonts &fonts, const QString &mainFace,
                                               : fontDisplayName(fonts.dictionaryFace))
                                              .toUpper());
     sample(dictionaryFontButton, dictionaryFace);
+    dictionaryFontButton->setTypefacePreviewWeight(dictionaryWeight);
+    dictionaryFontButton->setDescription(
+            strings::get(fonts.dictionaryFace.isEmpty() ? "settings.dictionary_weight_default"
+                                                        : "settings.dictionary_weight_custom"));
     dictionaryFontSizeButton->setCaption(dictionaryFontSizeLabel(fonts.dictionarySize).toUpper());
     dictionaryAlignmentButton->setCaption(
             dictionaryAlignmentLabel(fonts.dictionaryAlignment).toUpper());

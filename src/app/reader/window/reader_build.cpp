@@ -1497,7 +1497,8 @@ QWidget *Reader::buildBookmarkList()
                     return DictionaryWordController::WordStyle{ bookFace(),
                                                                 settingsEdit.fonts.dictionaryFace,
                                                                 settingsEdit.fonts.dictionarySize,
-                                                                settingsEdit.fonts.alignment() };
+                                                                settingsEdit.fonts.alignment(),
+                                                                dictionaryWeight() };
                 },
                 [this] { annotationOverlays.popover.hideIfBuilt(); },
                 [this](const QString &position) { goToPassage(position); });

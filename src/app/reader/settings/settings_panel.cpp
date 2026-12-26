@@ -1324,7 +1324,7 @@ ui::RadioList *SettingsPanel::openChoiceSheet(const QString &name, const QString
                                               const QString &hint, const QString &titleName,
                                               QVariantList inputs)
 {
-    inputs << title;
+    inputs << title << hint;
     inputs.append(choiceSheetAppearance(parentWidget()));
     auto &saved = choiceSheets[name];
     if (!saved.overlay || !saved.list || saved.inputs != inputs) {
@@ -1357,7 +1357,7 @@ void SettingsPanel::presentChoices(int current, std::function<void(int)> chosen)
 }
 
 void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, bool customFont,
-                                            std::function<void(int)> chosen)
+                                            std::function<void(int)> chosen, int weight)
 {
     if (sheet)
         return;
@@ -1367,7 +1367,7 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
             isPhoneScreen(parentWidget()->size(), ui::density()) || ui::textScale() > 1;
     auto *choices = openChoiceSheet("settingsDictionaryFontSize",
                                     strings::get("settings.dictionary_font_size"), {}, {},
-                                    { family, customFont, compact,
+                                    { family, customFont, compact, weight,
                                       ui::privateLayoutKey(ReadingCard::bodyFont(family, 100)) });
     if (choices->options().isEmpty()) {
         choices->setMinimumRowHeight(metrics::list::oneLine);
@@ -1385,6 +1385,7 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
             layout->setContentsMargins(padding, padding, padding, padding);
             auto *label = new ui::SampleLabel(preview);
             label->optical = true;
+            label->setAppearance({ weight });
             label->setTextFormat(Qt::PlainText);
             label->setFont(font);
             label->setText(sample);
@@ -1411,7 +1412,7 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
 }
 
 void SettingsPanel::showTextWeights(bool headerFooter, int current, const QFont &sampleFont,
-                                    std::function<void(int)> chosen)
+                                    std::function<void(int)> chosen, int dictionaryWeight)
 {
     if (sheet)
         return;
@@ -1419,9 +1420,16 @@ void SettingsPanel::showTextWeights(bool headerFooter, int current, const QFont 
             QString::fromLatin1(headerFooter ? "settingsHeaderFooterWeight" : "settingsUiWeight");
     const auto title = strings::get("settings.ui_font_weight");
     const int base = ui::interfaceBaseWeight();
-    auto *choices =
-            openChoiceSheet(name, title, {}, name + QStringLiteral("Title"), { sampleFont, base });
     const QVector<int> weights{ 0, 2, 4, 6, 8 };
+    QString hint;
+    if (!headerFooter && dictionaryWeight > current) {
+        hint = strings::get(dictionaryWeight >= weights.last()
+                                    ? "settings.dictionary_weight_limit"
+                                    : "settings.dictionary_weight_minimum")
+                       .arg(dictionaryWeight);
+    }
+    auto *choices = openChoiceSheet(name, title, hint, name + QStringLiteral("Title"),
+                                    { sampleFont, base });
     ThemingPage::populateWeights(choices, name, weights, headerFooter, sampleFont, base);
     presentChoices(weights.indexOf(current),
                    [weights, chosen](int index) { chosen(weights[index]); });

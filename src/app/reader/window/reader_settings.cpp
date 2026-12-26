@@ -917,6 +917,8 @@ void Reader::applyBoldReading(bool enabled)
     next["bold_reading"] = mode;
     applyPreferences(next);
     appearanceEdit->applyBoldReading(mode);
+    if (general && general->pageIsBuilt(SettingsPage::Theming))
+        showSettingsFonts(SettingsPage::Theming);
     refresh();
 }
 
@@ -1098,6 +1100,19 @@ void Reader::applyTheme(bool dark)
         openingStages["theme_root_reset"] = resetRoot;
         openingStages["themed_widgets"] = themed;
     }
+}
+
+int Reader::dictionaryWeight() const
+{
+    const auto &fonts = settingsEdit.fonts;
+    // Compare the two user settings in outline steps. The UI renderer's
+    // baseline and a variable font's weight axis are separate.
+    if (!fonts.dictionaryFace.isEmpty() || session->thickness() <= fonts.uiWeight)
+        return fonts.uiWeight;
+    // Settings can show the preview before the new book frame arrives.
+    const auto requested = session->requestedAppearance();
+    return requested.fields().value("bold_reading").toString("off") == "off" ? session->thickness()
+                                                                             : fonts.uiWeight;
 }
 
 // Resolve the displayed book face and retain its bytes for GUI text. Publisher
@@ -1323,15 +1338,17 @@ void Reader::openThemingChoice(ThemingPage::Row row)
         openSettingsFont("ui_mono_font_face");
         break;
     case Row::UiWeight:
-        general->showTextWeights(false, settingsEdit.fonts.uiWeight, ui::interfaceFont(),
-                                 [this](int steps) {
-                                     if (settingsEdit.fonts.uiWeight != steps) {
-                                         settingsEdit.fonts.uiWeight = steps;
-                                         applyInterfaceFonts();
-                                     }
-                                     showSettingsFonts();
-                                     refresh();
-                                 });
+        general->showTextWeights(
+                false, settingsEdit.fonts.uiWeight, ui::interfaceFont(),
+                [this](int steps) {
+                    if (settingsEdit.fonts.uiWeight != steps) {
+                        settingsEdit.fonts.uiWeight = steps;
+                        applyInterfaceFonts();
+                    }
+                    showSettingsFonts();
+                    refresh();
+                },
+                dictionaryWeight());
         break;
     case Row::HeaderFooterFont:
         openSettingsFont("header_footer_font_face");
@@ -1359,12 +1376,14 @@ void Reader::openThemingChoice(ThemingPage::Row row)
                 ? bookFace()
                 : settingsEdit.fonts.dictionaryFace;
         registerPickerFonts(family);
-        general->showDictionaryFontSizes(settingsEdit.fonts.dictionarySize, family,
-                                         !settingsEdit.fonts.dictionaryFace.isEmpty(),
-                                         [this](int percent) {
-                                             settingsEdit.fonts.dictionarySize = percent;
-                                             showSettingsFonts();
-                                         });
+        general->showDictionaryFontSizes(
+                settingsEdit.fonts.dictionarySize, family,
+                !settingsEdit.fonts.dictionaryFace.isEmpty(),
+                [this](int percent) {
+                    settingsEdit.fonts.dictionarySize = percent;
+                    showSettingsFonts();
+                },
+                dictionaryWeight());
         break;
     }
     case Row::DictionaryAlignment:
@@ -1795,7 +1814,7 @@ void Reader::showSettingsFonts(SettingsPage section)
         panel->systemPage.showChoices();
     } else if (section == SettingsPage::Theming) {
         panel->themingPage.showFonts(settingsEdit.fonts, settingsEdit.theme.mainFace, bookFace(),
-                                     sample);
+                                     dictionaryWeight(), sample);
     } else if (section == SettingsPage::Defaults) {
         panel->defaultsPage.showFonts(settingsEdit.defaultFace, settingsEdit.fallbackFaces,
                                       fallbackFontDefaults(session->fontFaces()), sample);
@@ -1885,6 +1904,9 @@ void Reader::openSettingsFont(const QString &key)
                                                     qt::object({ { key, family } }));
                 }
                 showSettingsFonts();
+                // The longer Default description can add a second page.
+                if (isDictionary && selected.isEmpty() != family.isEmpty())
+                    fitSettings();
                 refresh();
             },
             settingsVisible() ? general->nitpicksPage.sideloadedFirst()

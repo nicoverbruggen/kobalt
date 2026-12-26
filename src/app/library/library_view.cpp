@@ -993,7 +993,8 @@ void LibraryView::showWords()
     wordPage->setFonts(bookFamily, dictionaryFamily,
                        preferences.value("dictionary_font_size").toInt(100),
                        appearance::dictionaryTextAlignment(
-                               preferences.value("dictionary_alignment").toString()));
+                               preferences.value("dictionary_alignment").toString()),
+                       preferences.value("ui_added_weight").toInt());
     if (!wordList->isVisible())
         wordList->showLoading();
     wordList->show();

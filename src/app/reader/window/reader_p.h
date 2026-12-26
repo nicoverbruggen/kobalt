@@ -915,6 +915,7 @@ private:
     void applyTheme(bool dark);
     void registerPickerFonts(const QString &family = {});
     QString bookFace();
+    int dictionaryWeight() const;
 
     void startClock();
     void startClock(const QDateTime &now);

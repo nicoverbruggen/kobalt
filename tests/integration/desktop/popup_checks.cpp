@@ -234,6 +234,7 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
     if (customFont) {
         auto preferences = storage::readJson(fixture.paths.preferences());
         preferences["dictionary_font_face"] = "Libron";
+        preferences["ui_added_weight"] = 4;
         preferences["dictionary_font_size"] = 140;
         preferences["dictionary_alignment"] = "center";
         QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
@@ -308,6 +309,8 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
     QVERIFY(fixture.selectWord(page, readingPoint(0)));
     QTRY_VERIFY(dictionary->isVisible());
     const auto lookupFont = definition->textFont();
+    if (customFont)
+        QCOMPARE(definition->textWeight(), 4);
     if (customFont) {
         QCOMPARE(lookupFont.family(), QStringLiteral("Libron"));
         QCOMPARE(lookupFont.pixelSize(), ReadingCard::bodyFont("Libron", 140).pixelSize());
@@ -505,6 +508,7 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
     QTRY_VERIFY(footnote->isVisible());
     QCOMPARE(noteText->textFont().family(), lookupFont.family());
     QCOMPARE(noteText->textFont().pixelSize(), lookupFont.pixelSize());
+    QCOMPARE(noteText->textWeight(), definition->textWeight());
     QCOMPARE(footnote->width(), page->width());
     QVERIFY(fixture.visible("linkOpen"));
     QVERIFY(fixture.press("linkResize"));

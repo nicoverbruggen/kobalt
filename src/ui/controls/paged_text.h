@@ -23,12 +23,15 @@ public:
     void setHtml(const QString &html);
     void setPlainText(const QString &text);
     void clear();
-    void setTextFont(const QFont &font);
+    // A negative weight uses the renderer's default for this family.
+    void setTextFont(const QFont &font, int weight = -1);
     void setTextAlignment(Qt::Alignment alignment);
     // Minimum leading relative to the font. Zero keeps the source formatting.
     void setMinimumLineHeight(int percent);
 
     QFont textFont() const { return document.font(); }
+
+    int textWeight() const { return weight; }
 
     void setMargins(const QMargins &value);
     // Layout waits until the page count or a paint needs it, so a panel can
@@ -62,6 +65,7 @@ protected:
 
 private:
     mutable PrivateRichText document;
+    int weight = -1;
     mutable int current = 0;
     mutable bool stale = true;
     mutable QSize layoutSize, fitSize;

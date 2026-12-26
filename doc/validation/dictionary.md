@@ -8,6 +8,8 @@ These checks cover word lookup, dictionary editing, dictionary book search, down
 
 These checks use a controlled keyboard. They do not establish physical Kobo or Android keyboard and touch behavior.
 
+`desktop.dictionaryAppearance` compares the dictionary definition with its size preview and the UI weight picker. It covers a book heavier than the highest UI choice, the preview when you toggle Bold Reading and a switch from Default to the same font by name. The `dictionaryWeights` gallery case shows the settings and lookups together.
+
 `model.dictionary-store` also checks folder dictionaries with plain and compressed definitions, StarDict metadata, Unicode lookup, index invalidation and selection alongside other dictionaries. Kindle smoke tests use a nested StarDict folder in the isolated profile. No external dictionary is required.
 
 The download fixture fires the active network reply’s inactivity timer to check the failure state without waiting for the real timeout. Stopping a transfer from Settings clears progress without marking the row as failed. For an optional end-to-end check, pass a local catalogue ZIP named after its ID as the only argument to `kobalt-dictionary-store-tests`. Use `pl-pl.zip` to check Polish capitalization and inflections. The controlled reply streams the file through the download worker. The ZIP must match the catalogue size and checksum.

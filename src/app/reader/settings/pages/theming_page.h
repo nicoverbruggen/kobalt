@@ -65,6 +65,7 @@ public:
     int groupBottom(const QWidget *row, int bottom) const;
     void setTheme(const InterfaceStyle &style, Display display);
     void showFonts(const Fonts &fonts, const QString &mainFace, const QString &dictionaryDefault,
+                   int dictionaryWeight,
                    const std::function<void(ui::CaptionButton *, const QString &)> &sample);
 
     static QString dictionaryAlignmentLabel(const QString &alignment);

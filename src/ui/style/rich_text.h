@@ -40,7 +40,8 @@ public:
 
     Word wordAt(const QPointF &point) const;
     QVector<QRectF> rangeRectangles(QPair<int, int> range, const QRectF &clip) const;
-    void draw(QPainter &painter, const QRectF &clip, const QPalette &palette) const;
+    void draw(QPainter &painter, const QRectF &clip, const QPalette &palette,
+              int weight = -1) const;
 
 private:
     struct Data;

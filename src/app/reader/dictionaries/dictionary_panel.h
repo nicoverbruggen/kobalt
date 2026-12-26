@@ -39,7 +39,7 @@ public:
 
     void setLanguage(const QString &language);
     // The resolved book face supplies the header and default definition text.
-    void setBookFont(const QString &family);
+    void setBookFont(const QString &family, int weight = 0);
     void setDefinitionFont(const QString &family, int percent);
     void setDefinitionAlignment(Qt::Alignment alignment);
 
@@ -85,6 +85,7 @@ private:
     QString definitionHtml, sourceText, renderedHtml;
     QString webSearchProvider;
     int definitionPercent = 100;
+    int definitionWeight = 0;
     QFont headwordFont;
     QFont bookFont(int pixels) const;
     ui::Panel *dropdown;

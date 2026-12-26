@@ -288,10 +288,11 @@ void CaptionButton::paintEvent(QPaintEvent *)
         }
         if (!rowSample && previewWidth) {
             painter.setFont(previewFont);
+            painter.setPen(ink);
             drawOpticalText(
                     painter,
                     QRect(width() - chrome::actionRight - previewWidth, 0, previewWidth, height()),
-                    QStringLiteral("Aa"), true, {});
+                    QStringLiteral("Aa"), true, { previewWeight });
         }
         if (!note.isEmpty()) {
             painter.setFont(noteFont);

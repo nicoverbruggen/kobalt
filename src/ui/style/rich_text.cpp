@@ -592,7 +592,8 @@ QVector<QRectF> PrivateRichText::rangeRectangles(QPair<int, int> range, const QR
     return rectangles;
 }
 
-void PrivateRichText::draw(QPainter &painter, const QRectF &clip, const QPalette &palette) const
+void PrivateRichText::draw(QPainter &painter, const QRectF &clip, const QPalette &palette,
+                           int weight) const
 {
     painter.save();
     painter.setClipRect(clip, Qt::IntersectClip);
@@ -609,8 +610,8 @@ void PrivateRichText::draw(QPainter &painter, const QRectF &clip, const QPalette
                     && (!style.background.isValid() || style.background.alpha() == 0)))
                 style.color = palette.color(QPalette::WindowText);
         const auto rendered =
-                renderPrivateText(line.text, line.font, -1, {}, {}, PrivateTextEmphasis::FontFace,
-                                  line.direction, styles);
+                renderPrivateText(line.text, line.font, weight, {}, {},
+                                  PrivateTextEmphasis::FontFace, line.direction, styles);
         if (!rendered.image.isNull())
             painter.drawImage(line.baseline + rendered.origin, rendered.image);
     }

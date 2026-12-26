@@ -522,6 +522,8 @@ private slots:
     void lightGestureFeedback();
     void dictionarySettings_data();
     void dictionarySettings();
+    void dictionaryWeights_data();
+    void dictionaryWeights();
     void loadingScreens_data();
     void loadingScreens();
     void saving_data();

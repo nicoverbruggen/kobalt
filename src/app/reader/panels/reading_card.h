@@ -19,7 +19,7 @@ public:
     static QFont bodyFont(const QString &family, int percent);
     static int bodyLineHeight(int percent, bool customFont = false);
     static void setBodyFont(ui::PagedText &text, const QString &bookFamily,
-                            const QString &customFamily, int percent);
+                            const QString &customFamily, int percent, int weight);
     void setCardMode(bool available, bool preferExpanded);
     std::function<void(bool)> cardSizeChanged;
 

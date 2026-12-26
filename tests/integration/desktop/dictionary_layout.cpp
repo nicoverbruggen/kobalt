@@ -1,5 +1,6 @@
 #include "app/reader/settings/dialogs/settings_font_sheet.h"
 #include "ui/controls/paged_text.h"
+#include "ui/controls/labels/sample_label.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
 #include "app/reader/settings/settings_panel.h"
@@ -39,14 +40,30 @@ void DesktopTests::dictionarySafeArea()
 
 void DesktopTests::dictionaryAppearance_data()
 {
-    bookmarks_data();
+    QTest::addColumn<bool>("dark");
+    QTest::addColumn<int>("thickness");
+    QTest::addColumn<int>("uiWeight");
+    QTest::newRow("book") << false << 6 << 2;
+    QTest::newRow("ui-limit") << false << 8 << 4;
+    QTest::newRow("above-ui-range") << true << 12 << 4;
+    QTest::newRow("ui") << false << 2 << 6;
+    QTest::newRow("equal") << true << 8 << 8;
+    QTest::newRow("regular") << false << 0 << 0;
 }
 
+// Compare the selected thickness with the UI setting, including the cached previews.
 void DesktopTests::dictionaryAppearance()
 {
     QFETCH(bool, dark);
+    QFETCH(int, thickness);
+    QFETCH(int, uiWeight);
     Fixture fixture(dark);
     QVERIFY(fixture.prepared);
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences["last_text_layout"] =
+            QJsonObject{ { "weight_steps", thickness }, { "font_face", "Libron" } };
+    preferences["ui_added_weight"] = uiWeight;
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
@@ -65,6 +82,12 @@ void DesktopTests::dictionaryAppearance()
     QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
     QTRY_VERIFY(fixture.visible("dictionary"));
     QCOMPARE(definition->textFont().family(), bodyFace);
+    QCOMPARE(fixture.state().value("weight_steps").toInt(), thickness);
+    QCOMPARE(definition->textWeight(), qMax(thickness, uiWeight));
+    definition->setHtml("<p>Test <b>definition</b></p>");
+    const auto rendered = definition->grab().toImage();
+    definition->setTextFont(definition->textFont(), thickness || uiWeight ? 0 : 6);
+    QVERIFY(definition->grab().toImage() != rendered);
     QVERIFY(fixture.dismissDictionary());
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
@@ -72,14 +95,63 @@ void DesktopTests::dictionaryAppearance()
     QVERIFY(!fixture.visible("settingsDictionaryFontSize"));
     QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
     QVERIFY(fixture.press("settingsTheming"));
+    const auto checkHint = [&](bool expected) {
+        QVERIFY(revealSettingsOption(fixture, "settingsUiWeight"));
+        QVERIFY(fixture.press("settingsUiWeight"));
+        auto *popup = fixture.widget("settingsUiWeightPopup");
+        QVERIFY(popup && popup->isVisible());
+        const auto hint = strings::get(thickness >= 8 ? "settings.dictionary_weight_limit"
+                                                      : "settings.dictionary_weight_minimum")
+                                  .arg(thickness);
+        bool found = false;
+        for (auto *label : popup->findChildren<QLabel *>())
+            found |= label->text() == hint && label->isVisible();
+        QCOMPARE(found, expected);
+        for (int steps : { 0, 2, 4, 6, 8 }) {
+            auto *option = fixture.widget(qPrintable(QString("settingsUiWeight%1").arg(steps)));
+            QVERIFY(option && option->isEnabled());
+        }
+        QTest::keyClick(popup, Qt::Key_Escape);
+        QTRY_VERIFY(!fixture.visible("settingsUiWeightPopup"));
+    };
+    checkHint(thickness > uiWeight);
+    if (thickness == 6) {
+        // Keep the same Theming page while Bold Reading suspends and restores Thickness.
+        QVERIFY(revealSettingsOption(fixture, "settingsDictionaryFont"));
+        const auto row = [&] { return fixture.widget("settingsDictionaryFont")->grab().toImage(); };
+        const auto original = row();
+        for (bool bold : { true, false }) {
+            QVERIFY(fixture.press("settingsBack"));
+            QVERIFY(fixture.press("settingsDisplay"));
+            QVERIFY(revealSettingsOption(fixture, "settingsBionicReading"));
+            QVERIFY(fixture.press("settingsBionicReading"));
+            QTRY_COMPARE(fixture.state().value("bold_reading").toString(),
+                         bold ? QStringLiteral("bold") : QStringLiteral("off"));
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QVERIFY(fixture.press("settingsSystem"));
+            QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+            QVERIFY(fixture.press("settingsTheming"));
+            QVERIFY(revealSettingsOption(fixture, "settingsDictionaryFont"));
+            QCOMPARE(row() != original, bold);
+            checkHint(!bold);
+        }
+        // A live edit can overtake Thickness and remove the hint.
+        QVERIFY(revealSettingsOption(fixture, "settingsUiWeight"));
+        QVERIFY(fixture.press("settingsUiWeight"));
+        QVERIFY(fixture.press("settingsUiWeight8"));
+        QTRY_VERIFY(!fixture.visible("settingsUiWeightPopup"));
+        uiWeight = 8;
+        checkHint(false);
+    }
     QVERIFY(revealSettingsOption(fixture, "settingsDictionaryFontSize"));
     QVERIFY(fixture.press("settingsDictionaryFontSize"));
     QTRY_VERIFY(fixture.visible("settingsDictionaryFontSizePopup"));
     auto *defaultPreview = fixture.widget("settingsDictionaryFontPreview100");
     QVERIFY(defaultPreview);
-    auto *defaultSample = defaultPreview->findChild<QLabel *>();
+    auto *defaultSample = dynamic_cast<ui::SampleLabel *>(defaultPreview->findChild<QLabel *>());
     QVERIFY(defaultSample);
     QCOMPARE(defaultSample->font().family(), bodyFace);
+    QCOMPARE(defaultSample->sampleAppearance().weight, qMax(thickness, uiWeight));
     QVERIFY(fixture.press("settingsDictionaryFontSize100"));
     QVERIFY(revealSettingsOption(fixture, "settingsDictionaryFont"));
     auto *fontOption = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsDictionaryFont"));
@@ -99,10 +171,16 @@ void DesktopTests::dictionaryAppearance()
     QVERIFY(chosen);
     QVERIFY(fixture.press(qPrintable(chosen->objectName())));
     QTRY_VERIFY(!fixture.visible("settingsFontPopup"));
+    checkHint(false);
     QVERIFY(revealSettingsOption(fixture, "settingsDictionaryFontSize"));
     QVERIFY(fixture.press("settingsDictionaryFontSize"));
     QTRY_VERIFY(fixture.visible("settingsDictionaryFontSizePopup"));
     auto *popup = fixture.widget("settingsDictionaryFontSizePopup");
+    auto *preview = fixture.widget("settingsDictionaryFontPreview100");
+    QVERIFY(preview);
+    auto *sampleLabel = dynamic_cast<ui::SampleLabel *>(preview->findChild<QLabel *>());
+    QVERIFY(sampleLabel);
+    QCOMPARE(sampleLabel->sampleAppearance().weight, uiWeight);
     for (int percent : appearance::dictionaryFontSizes) {
         auto *option =
                 fixture.widget(qPrintable(QString("settingsDictionaryFontSize%1").arg(percent)));
@@ -132,6 +210,7 @@ void DesktopTests::dictionaryAppearance()
     definition = dynamic_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
     QVERIFY(definition);
     QCOMPARE(definition->textFont().family(), QString("Libron"));
+    QCOMPARE(definition->textWeight(), uiWeight);
     QCOMPARE(definition->textFont().pixelSize(), ReadingCard::bodyFont("Libron", 140).pixelSize());
     definition->setHtml(QStringLiteral("<p align='left'>Short definition.</p>"));
     const auto sample = definition->grab().toImage();

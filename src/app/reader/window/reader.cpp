@@ -1803,7 +1803,7 @@ void Reader::presentLink(const LinkDetails &details, QRect bounds, ui::PanelTimi
         if (details.kind == kobalt::LinkKind::Footnote) {
             linkPanel->setTextStyle(bookFace(), settingsEdit.fonts.dictionaryFace,
                                     settingsEdit.fonts.dictionarySize,
-                                    settingsEdit.fonts.alignment());
+                                    settingsEdit.fonts.alignment(), dictionaryWeight());
         }
         linkPanel->open(details, bounds.translated(page->mapTo(this, QPoint(0, page->topHeight()))),
                         readingCardArea());
@@ -1891,7 +1891,7 @@ void Reader::rememberReadingCardSize(bool expanded)
 void Reader::showDictionaryVisit(bool record)
 {
     dictionaryPanel->setChoices(dictionaryWords->choices());
-    dictionaryPanel->setBookFont(bookFace());
+    dictionaryPanel->setBookFont(bookFace(), dictionaryWeight());
     dictionaryPanel->setCardMode(ReadingCard::availableFor(size(), readingPpi.load()),
                                  readingCardsExpanded());
     dictionaryWords->showVisit(lookupBounds, readingCardArea(), lookupVertical, record);

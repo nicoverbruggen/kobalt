@@ -48,6 +48,14 @@ public:
     // Typeface rows reserve an Aa sample before their chevron.
     void setTypefacePreview(const QString &face);
 
+    void setTypefacePreviewWeight(int steps)
+    {
+        if (previewWeight != steps) {
+            previewWeight = steps;
+            update();
+        }
+    }
+
     void setSample(QWidget *sample);
 
     QWidget *sample() const { return rowSample; }
@@ -92,6 +100,7 @@ private:
     QWidget *rowSample = nullptr;
     QFont previewFont;
     int previewDensity = 0;
+    int previewWeight = 0;
     Edges rule;
     bool chevron = false, iconVisible = true, valueCaption = false;
     // The width of the row sample or typeface preview, or 0 without one.

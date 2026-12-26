@@ -2102,6 +2102,12 @@
 "settings.disable_reader_standby_title" = "Disable standby while reading?";
 "settings.disable_reader_standby_warning" = "Disabling standby can significantly reduce battery life. It may help with intermittent freezes or missed page turns on some devices, but is generally not recommended. You can still put the device to sleep. Are you sure you want to disable standby?";
 "settings.dictionary_font" = "Font";
+"settings.dictionary_weight_default" = "Uses your book font, matching your book's thickness or UI Font Weight, whichever is heavier.";
+"settings.dictionary_weight_custom" = "Uses the font weight from Main UI Typography.";
+/* Arguments: %1 is the book's thickness in steps. */
+"settings.dictionary_weight_minimum" = "Definitions and footnotes use your book's thickness of +%1. Choose a higher weight to make them heavier.";
+/* Arguments: %1 is the book's thickness in steps. */
+"settings.dictionary_weight_limit" = "Definitions and footnotes use your book's thickness of +%1. These options won't change their weight.";
 "settings.dictionary_font_size" = "Font size";
 "settings.dictionary_alignment" = "Text alignment";
 "settings.dictionary_alignment_default" = "Default";

@@ -54,9 +54,10 @@ void PagedText::setPlainText(const QString &text)
     update();
 }
 
-void PagedText::setTextFont(const QFont &font)
+void PagedText::setTextFont(const QFont &font, int steps)
 {
     cancelWordHold();
+    weight = steps;
     document.setFont(font);
     stale = true;
     update();
@@ -301,7 +302,7 @@ void PagedText::paintEvent(QPaintEvent *)
     const int start = current * layoutSize.height();
     painter.translate(margins.left(), margins.top() - start);
     const QRectF clip(0, start, layoutSize.width(), layoutSize.height());
-    document.draw(painter, clip, palette());
+    document.draw(painter, clip, palette(), weight);
     const auto selection = wordSelection();
     if (selection.first < selection.second) {
         painter.setClipRect(clip.adjusted(-margins.left(), 0, margins.right(), 0));

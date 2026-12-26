@@ -113,6 +113,9 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
   - System > Dictionary contains Automatically save looked-up words and Web search provider. Choose DuckDuckGo Lite or Google for the dictionary’s Search the Web action. DuckDuckGo Lite is the default and works without JavaScript.
   - Theming > Dictionary and Footnotes contains Font, Font size and Text alignment. These settings apply to dictionary definitions, definitions in My Words and footnote panels.
   - Font defaults to the current book’s resolved body font and its normal reading-font fallback.
+    - With Default, definitions and footnotes use the higher of the book’s Thickness and the added weight in Main UI Typography. Choosing a font explicitly uses only UI Font Weight, even when you select the same font as the book.
+    - The font and size previews show this weight. When the book is heavier, the UI Font Weight picker explains which choices can change definitions and footnotes. All choices still apply to the interface.
+    - Only the added steps count. Variable weight, the base weight of the interface and Header and Footer settings do not affect this calculation. Bold Reading suspends the book’s Thickness. Without an open book, My Words uses UI Font Weight.
   - Text alignment offers Default, Left, Center and Right. Default follows the source formatting.
   - Font size offers Small, Standard, Large and Extra large at 80, 100, 120 and 140 percent.
     - Font names preview their typefaces, and each size shows a short definition in the chosen font. Large and Extra large use at least 110 and 120 percent line height.

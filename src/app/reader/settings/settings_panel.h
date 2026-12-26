@@ -171,9 +171,9 @@ public:
     // sheetShown().
     void presentSheet();
     void showTextWeights(bool headerFooter, int current, const QFont &sampleFont,
-                         std::function<void(int)> chosen);
+                         std::function<void(int)> chosen, int dictionaryWeight = 0);
     void showDictionaryFontSizes(int current, const QString &family, bool customFont,
-                                 std::function<void(int)> chosen);
+                                 std::function<void(int)> chosen, int weight = 0);
     void showDictionaryAlignments(const QString &current,
                                   std::function<void(const QString &)> chosen);
     void showWebSearchProviders(const QString &current,

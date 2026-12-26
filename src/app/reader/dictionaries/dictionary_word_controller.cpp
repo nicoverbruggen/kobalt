@@ -682,7 +682,8 @@ void DictionaryWordController::openWord(WordList &source, const SavedWord &word)
 {
     const auto request = source.selectionId();
     const auto style = wordStyle();
-    wordPage->setFonts(style.bookFace, style.dictionaryFace, style.dictionarySize, style.alignment);
+    wordPage->setFonts(style.bookFace, style.dictionaryFace, style.dictionarySize, style.alignment,
+                       style.dictionaryWeight);
     wordPage->setGeometry(bookmarkList->rect());
     if (word.book != wordsBook()) {
         wordPage->open(word, {}, strings::get("words.open_book_first"));

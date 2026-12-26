@@ -71,9 +71,9 @@ int LinkPanel::rowTop() const
 }
 
 void LinkPanel::setTextStyle(const QString &bookFamily, const QString &customFamily, int percent,
-                             Qt::Alignment alignment)
+                             Qt::Alignment alignment, int weight)
 {
-    setBodyFont(*text, bookFamily, customFamily, percent);
+    setBodyFont(*text, bookFamily, customFamily, percent, weight);
     text->setTextAlignment(alignment);
 }
 

@@ -407,20 +407,20 @@ QFont DictionaryPanel::bookFont(int pixels) const
     return font;
 }
 
-void DictionaryPanel::setBookFont(const QString &family)
+void DictionaryPanel::setBookFont(const QString &family, int weight)
 {
-    if (bookFamily == family)
+    if (bookFamily == family && definitionWeight == weight)
         return;
     bookFamily = family;
-    if (definitionFamily.isEmpty())
-        setDefinitionFont({}, definitionPercent);
+    definitionWeight = weight;
+    setDefinitionFont(definitionFamily, definitionPercent);
 }
 
 void DictionaryPanel::setDefinitionFont(const QString &family, int percent)
 {
     definitionFamily = family;
     definitionPercent = percent;
-    setBodyFont(*text, bookFamily, family, percent);
+    setBodyFont(*text, bookFamily, family, percent, definitionWeight);
     arrange();
 }
 

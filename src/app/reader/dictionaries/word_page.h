@@ -20,7 +20,7 @@ public:
     // replaces the button; by default it says the book is not on this device.
     void open(const SavedWord &word, const QString &action, const QString &note = {});
     void setFonts(const QString &bookFamily, const QString &definitionFamily, int definitionPercent,
-                  Qt::Alignment definitionAlignment);
+                  Qt::Alignment definitionAlignment, int definitionWeight = 0);
 
     const SavedWord &word() const { return current; }
 

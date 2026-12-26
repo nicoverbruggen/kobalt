@@ -169,6 +169,78 @@ void ScreenshotTests::readingCards()
     checkReadingCards(preset, dark, true);
 }
 
+void ScreenshotTests::dictionaryWeights_data()
+{
+    screenshotVariants();
+}
+
+// Show the reading and custom fonts, including a book heavier than every UI choice.
+void ScreenshotTests::dictionaryWeights()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    const auto name = screenshotVariant(preset, dark);
+
+    struct Scenario
+    {
+        int thickness;
+        bool custom;
+    };
+
+    // Keep the family the same so the two lookups differ only in added weight.
+    for (const auto [thickness, custom] : { Scenario{ 6, false }, { 12, false }, { 6, true } }) {
+        Fixture fixture(dark, false, false, true, false, false, defineEveryWord);
+        QVERIFY(fixture.prepared);
+        auto saved = storage::readJson(fixture.paths.preferences());
+        saved["last_text_layout"] =
+                QJsonObject{ { "weight_steps", thickness }, { "font_face", "Libron" } };
+        saved["ui_added_weight"] = 2;
+        if (custom)
+            saved["dictionary_font_face"] = "Libron";
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), saved));
+        selectPreview(fixture, preset);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE(opened.count(), 1);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        if (thickness != 12) {
+            openPrologueBody(fixture);
+            QVERIFY(fixture.selectWord(fixture.widget("readingPage"), fixture.wordPoint()));
+            QTRY_VERIFY(fixture.visible("dictionary"));
+            QVERIFY(capture(
+                    fixture,
+                    name + (custom ? "-dictionary-weight-custom" : "-dictionary-weight-book")));
+            QVERIFY(fixture.dismissDictionary());
+        }
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+        QVERIFY(fixture.press("settingsTheming"));
+        if (thickness != 12) {
+            QVERIFY(revealSettingsOption(fixture, "settingsDictionaryFont"));
+            QVERIFY(capture(fixture,
+                            name
+                                    + (custom ? "-dictionary-weight-custom-row"
+                                              : "-dictionary-weight-book-row")));
+            if (custom)
+                continue;
+            QVERIFY(revealSettingsOption(fixture, "settingsDictionaryFontSize"));
+            QVERIFY(fixture.press("settingsDictionaryFontSize"));
+            QTRY_VERIFY(fixture.visible("settingsDictionaryFontSizePopup"));
+            QVERIFY(capture(fixture, name + "-dictionary-weight-sizes"));
+            QVERIFY(fixture.press("settingsDictionaryFontSize100"));
+        }
+        QVERIFY(revealSettingsOption(fixture, "settingsUiWeight"));
+        QVERIFY(fixture.press("settingsUiWeight"));
+        QTRY_VERIFY(fixture.visible("settingsUiWeightPopup"));
+        QVERIFY(capture(fixture,
+                        name
+                                + (thickness == 12 ? "-dictionary-weight-limit"
+                                                   : "-dictionary-weight-minimum")));
+    }
+}
+
 void ScreenshotTests::dictionary_data()
 {
     screenshotVariants();

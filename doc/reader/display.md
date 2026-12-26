@@ -28,6 +28,7 @@ The shared reader decides when to request a screen cleanup and supplies refresh 
 - Closing the menu with a tap on the page or the title requests one full cleanup to clear ghosting. In dark mode, returning from the menu also requests cleanup when it closes another way.
   - In light mode, closing a reading-menu panel another way, or jumping from Chapters or Search, does not flash.
   - Jumping from Chapters, Navigate preview, Bookmarks, Annotations, Saved Words, Search, Links or Return to page keeps the open panel visible (with the tapped row highlighted) until the destination page is ready, then transitions directly to the new page in one update without showing the previous page again.
+- Closing a book from the reading menu keeps Back highlighted until the library replaces the menu. A sync prompt, finish prompt or save error replaces the menu if the reader needs an answer. Open Settings and appearance panels apply their changes before the book closes.
 - Zen Mode is the exception: every way out of its menu requests one full cleanup, and turning Zen Mode on or off requests one when Settings closes.
   - In Zen Mode, opening Chapters or Bookmarks and returning from Settings to the menu submit the whole screen in one update, as opening the reading bars does, instead of one update per group.
 - Refresh the screen, on the Display tab, decides which page turns also flash.

@@ -11,6 +11,9 @@ public:
     QSize sizeHint() const override;
     void setArrowOnly(bool enabled);
     void setDivider(bool visible);
+    void setExitPending(bool pending);
+
+    bool pressedForPaint() const { return exitPending || (isEnabled() && isDown()); }
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -20,6 +23,7 @@ private:
     const int glyph = ui::metrics::chrome::backIcon;
     QRect arrowInk;
     QLabel *title = nullptr;
+    bool exitPending = false;
     bool arrowOnly = false, divider = false;
 };
 } // namespace kobalt::reader

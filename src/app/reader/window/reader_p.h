@@ -944,6 +944,7 @@ private:
     void finishJump(bool search = false, QAbstractButton *source = nullptr);
     void completePendingJump();
     void clearPendingJump();
+    void hideMenuForExitDialog();
     enum class PendingJumpDismiss { None, Controls, Search };
     PendingJumpDismiss pendingJumpDismiss = PendingJumpDismiss::None;
     QPointer<QAbstractButton> pendingJumpButton;

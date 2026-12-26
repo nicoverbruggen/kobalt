@@ -24,17 +24,16 @@ public:
 protected:
     void paintEvent(QPaintEvent *) override
     {
-        const auto *button = qobject_cast<QPushButton *>(parentWidget());
+        const auto *button = static_cast<ReturnButton *>(parentWidget());
         // A large interface scale can leave the button only the arrow's cell.
-        if (button && button->width() <= int(metrics::chrome::cellWidth))
+        if (button->width() <= int(metrics::chrome::cellWidth))
             return;
         QPainter painter(this);
         painter.setFont(font());
-        const bool pressed = button && button->isEnabled() && button->isDown();
-        const auto colors = button ? button->palette() : palette();
-        painter.setPen(!isEnabled()
-                               ? ui::labelInk(this)
-                               : colors.color(pressed ? QPalette::Window : QPalette::WindowText));
+        const bool pressed = button->pressedForPaint();
+        const auto colors = button->palette();
+        painter.setPen(pressed ? colors.color(QPalette::Active, QPalette::Window)
+                               : ui::labelInk(this));
         const auto bounds = contentsRect().adjusted(margin(), margin(), -margin(), -margin());
         // Move a quarter of the way from the capital center to the lowercase
         // center. Round once so Back and Library keep the same baseline.
@@ -108,12 +107,24 @@ QSize ReturnButton::sizeHint() const
     return { content.width(), qMax(content.height(), int(metrics::chrome::actionHeight)) };
 }
 
+// The reader disables input during the save. Keep the press visible until
+// the host replaces the menu or the reader needs an answer.
+void ReturnButton::setExitPending(bool pending)
+{
+    if (exitPending == pending)
+        return;
+    exitPending = pending;
+    update();
+    title->update();
+}
+
 void ReturnButton::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    const bool pressed = isEnabled() && isDown();
-    const auto paper = palette().color(QPalette::Window);
-    const auto ink = ui::labelInk(this);
+    const bool pressed = pressedForPaint();
+    const auto paper = palette().color(QPalette::Active, QPalette::Window);
+    const auto ink =
+            pressed ? palette().color(QPalette::Active, QPalette::WindowText) : ui::labelInk(this);
     painter.fillRect(rect(), pressed ? ink : paper);
     // Zen mode shows the arrow alone, centered in its cell.
     const QRect iconCell = arrowOnly ? rect() : QRect(0, 0, metrics::chrome::cellWidth, height());

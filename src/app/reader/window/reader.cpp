@@ -159,6 +159,9 @@ std::shared_ptr<PreparedControls> Reader::park(QWidget *parent)
     DiagnosticOperation timing("reader-window-move");
     setAttribute(Qt::WA_DeleteOnClose, false);
     hide();
+    // The toolbar belongs to the next book too. Reset it off screen.
+    if (!topControls->isHidden())
+        hideControls(false);
     setParent(parent);
     parked = true;
     return services.display.preparedControls;
@@ -1554,8 +1557,13 @@ void Reader::closeEvent(QCloseEvent *event)
             return;
         if (cancelRecentBooks)
             cancelRecentBooks();
-        if (topControls->isVisible() || appearanceEdit->panelOpen() || settingsVisible())
+        if (appearanceEdit->panelOpen() || settingsVisible())
             dismissControls();
+        else if (topControls->isVisible()) {
+            dismissRecentBooks();
+            hideRevealedLinks();
+            toolbarComposition.exitAction->setExitPending(true);
+        }
         hostLifecycle->finishExit();
         return;
     }
@@ -2596,6 +2604,7 @@ void Reader::showControls()
 void Reader::hideControls(bool returnToPage)
 {
     clearPendingJump();
+    toolbarComposition.exitAction->setExitPending(false);
     dismissRecentBooks();
     platform::setNavigationDismissal(this, false);
     if (pageScrubber)
@@ -3224,6 +3233,7 @@ BookLifecycleController::ExitUi Reader::exitUi() const
 
 void Reader::abandonExitActions()
 {
+    toolbarComposition.exitAction->setExitPending(false);
     abandonReload();
     // An abandoned close keeps the cache. The next Return asks nothing.
     cacheEviction = 0;

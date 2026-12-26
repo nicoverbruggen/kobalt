@@ -73,9 +73,13 @@ void ReaderLifecycleTests::progressChoiceKeepAndGo()
     // Another device saved a position later in the book.
     const ReadingProgress synced{ identity, "OEBPS/c3.xhtml#kobo.8.1:7", sameTimestamp ? 100 : 200,
                                   1, true };
+    if (closeBook) {
+        QVERIFY(clickAt(canvas, host.window()->rect().center()));
+        QTRY_VERIFY(panelVisible(host.window(), "readingMenuReturn"));
+    }
     host.progress->publish(synced);
     if (closeBook)
-        host.window()->close();
+        QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("readingMenuReturn")));
     else
         host.window()->progressTick();
     QWidget *card = nullptr;

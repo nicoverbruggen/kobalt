@@ -370,10 +370,17 @@ bool Reader::dismissSaveError()
     return true;
 }
 
+void Reader::hideMenuForExitDialog()
+{
+    if (exitPending() && topControls->isVisible())
+        hideControls(false);
+}
+
 void Reader::showSaveError(BookLifecycleController::SaveError error)
 {
     if (closeSaveError)
         return;
+    hideMenuForExitDialog();
     const bool transition = closing();
     if (transition)
         setEnabled(true);
@@ -420,6 +427,7 @@ void Reader::showSaveError(BookLifecycleController::SaveError error)
 
 void Reader::showExitSyncWait()
 {
+    hideMenuForExitDialog();
     const auto brand = readerBrandName(services.hardware.brand);
     const auto title = brand.isEmpty() ? strings::get("closing.sync_title")
                                        : strings::get("closing.sync_title_brand").arg(brand);
@@ -474,6 +482,8 @@ void Reader::showProgressChoice()
         dismissProgressChoice();
         return;
     }
+    // A visible menu normally defers this prompt, but the exit needs its answer.
+    hideMenuForExitDialog();
     if (progressBlocked() || importingProgress)
         return;
     if (syncDialog) {
@@ -679,6 +689,8 @@ void Reader::showProgressDebug()
 
 void Reader::showFinishChoice(bool saved)
 {
+    if (saved)
+        hideMenuForExitDialog();
     if (!saved) {
         page->notice = strings::get("reader.could_not_save_reading_position");
         page->refreshContent();

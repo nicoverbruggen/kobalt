@@ -1063,3 +1063,97 @@ void ReaderLifecycleTests::closeWithoutWaitingForHost()
     QVERIFY(host.progress->current == written);
     QCOMPARE(storage::readBookState(paths, identity).object.value("position"), position);
 }
+
+// Back stays black until the library or a save dialog replaces the menu.
+void ReaderLifecycleTests::closeKeepsMenuUntilExitCompletes()
+{
+    const auto paths = testPaths();
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    host.progress = std::make_shared<test::HostProgress>();
+    const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
+    host.progress->current = { identity, "OEBPS/c1.xhtml", 100, 1, true };
+    host.positions = nickel::positionCodec();
+    QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
+    host.open(textBook, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    QVERIFY(host.session()->turn(1));
+    QTRY_VERIFY(!host.session()->busy() && !host.book()->savesPending());
+
+    auto *page = host.window()->findChild<QWidget *>("readingPage");
+    QVERIFY(page);
+    QVERIFY(click(canvas, page));
+    auto *controls = host.window()->findChild<QWidget *>("readingMenuControlsTop");
+    QVERIFY(controls);
+    QTRY_VERIFY(controls->isVisible());
+    auto *back = controls->findChild<QPushButton *>("readingMenuReturn");
+    QVERIFY(back && back->isVisible());
+    const auto background = [back] { return back->grab().toImage().pixelColor(4, 4); };
+    const auto paper = background();
+
+    // Qt can paint the page under a control. Only an exposed page is a
+    // separate reading frame between the menu and the library.
+    struct PageFrames : QObject
+    {
+        QWidget *menu;
+        int exposed = 0;
+
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            if (event->type() == QEvent::Paint && !menu->isVisible())
+                ++exposed;
+            return false;
+        }
+    } frames;
+
+    frames.menu = controls;
+    page->installEventFilter(&frames);
+
+    host.progress->holdFinish = true;
+    const auto release = qScopeGuard([&] {
+        host.progress->holdFinish = false;
+        if (host.progress->finishDone)
+            host.progress->completeFinish(true);
+    });
+    QVERIFY(click(canvas, back));
+    QTRY_VERIFY(host.progress->finishDone);
+    QCoreApplication::processEvents();
+    QVERIFY(controls->isVisible());
+    QVERIFY(background().lightness() < paper.lightness() / 2);
+    QCOMPARE(frames.exposed, 0);
+    QCOMPARE(closed.count(), 0);
+
+    // If a save error dialog appears during closing, the menu hides and Back releases.
+    host.progress->holdFinish = false;
+    host.progress->completeFinish(false);
+    QPushButton *keepReading = nullptr;
+    QTRY_VERIFY((keepReading = host.window()->findChild<QPushButton *>("closeSaveReturn"))
+                != nullptr);
+    QVERIFY(!controls->isVisible());
+    QCOMPARE(background(), paper);
+    QVERIFY(click(canvas, keepReading));
+    QTRY_VERIFY(!host.window()->findChild<QWidget *>("closeSaveError"));
+    QCOMPARE(closed.count(), 0);
+
+    // A normal close from the menu keeps Back held down until the close completes.
+    QVERIFY(click(canvas, page));
+    QTRY_VERIFY(controls->isVisible());
+    QCoreApplication::processEvents();
+    frames.exposed = 0;
+    host.progress->holdFinish = true;
+    QVERIFY(click(canvas, back));
+    QTRY_VERIFY(host.progress->finishDone);
+    QCoreApplication::processEvents();
+    QVERIFY(controls->isVisible());
+    QVERIFY(background().lightness() < paper.lightness() / 2);
+    QCOMPARE(frames.exposed, 0);
+    host.progress->holdFinish = false;
+    host.progress->completeFinish(true);
+    QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+    QCOMPARE(frames.exposed, 0);
+}

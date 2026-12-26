@@ -279,6 +279,7 @@ private slots:
     void slowCloseSave_data();
     void slowCloseSave();
     void closeWithoutWaitingForHost();
+    void closeKeepsMenuUntilExitCompletes();
     void sleepCancelsPendingExit_data();
     void sleepCancelsPendingExit();
     void exitResumesWithTheApp();

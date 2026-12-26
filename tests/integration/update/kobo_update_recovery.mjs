@@ -58,13 +58,16 @@ try {
     assert.equal(await read('releases/current/' + library), 'new');
     assert.throws(() => run('prepare'));
     // The fallback can disappear between the restart check and first boot.
-    await rename(join(root, 'releases/rollback/package'), join(root, 'detached'));
-    assert.throws(() => run('start'), { status: 1 });
-    await assert.rejects(read('releases/.trial/attempt'), { code: 'ENOENT' });
-    assert.equal(await read('releases/current/' + library), 'new');
-    assert.equal(await read('releases/rollback/userdata_backup/.settings'), 'original');
-    assert.equal(await read('userdata/.settings'), 'original');
-    await rename(join(root, 'detached'), join(root, 'releases/rollback/package'));
+    for (const path of ['releases/rollback/package', 'releases/rollback']) {
+        await rename(join(root, path), join(root, 'detached'));
+        assert.throws(() => run('start'), { status: 1 }, path);
+        assert.throws(() => run('recover'), { status: 1 }, path);
+        await assert.rejects(read('releases/.trial/attempt'), { code: 'ENOENT' });
+        assert.equal(await read('releases/current/' + library), 'new');
+        assert.equal(await read('userdata/.settings'), 'original');
+        await rename(join(root, 'detached'), join(root, path));
+        assert.equal(await read('releases/rollback/userdata_backup/.settings'), 'original');
+    }
     const failedAttempt = run('start').split(' ')[1];
     assert.ok(failedAttempt);
     // Restoring the profile must not undo changes made during a trial.
@@ -123,7 +126,7 @@ try {
         ['releases/rollback/userdata_backup', 'userdata'],
         ['releases/rollback', 'releases/current'],
     ];
-    const checkBoundary = async (count, attempted) => {
+    const checkBoundary = async (steps, attempted) => {
         const device = await mkdtemp(join(root, 'restart-'));
         for (const [path, name, value] of [
             ['releases/current/package', 'version', 'old'],
@@ -134,7 +137,7 @@ try {
             await mkdir(join(device, path), { recursive: true });
             await writeFile(join(device, path, name), value);
         }
-        for (const [from, to] of moves.slice(0, count)) {
+        for (const [from, to] of steps) {
             await rename(join(device, from), join(device, to));
             if (from === 'releases/incoming') {
                 if (attempted)
@@ -151,10 +154,13 @@ try {
         assert.equal(await readFile(join(device, 'userdata/settings'), 'utf8'), 'original');
     };
     for (let count = 0; count <= moves.length; count++) {
-        await checkBoundary(count, false);
+        await checkBoundary(moves.slice(0, count), false);
         if (count >= 3)
-            await checkBoundary(count, true);
+            await checkBoundary(moves.slice(0, count), true);
     }
+    // Recovery can itself stop after restoring the old reader when the
+    // incoming release was never published. Only failed-profile remains.
+    await checkBoundary([...moves.slice(0, 2), ...moves.slice(4)], false);
 } finally {
     await rm(root, { recursive: true, force: true });
 }

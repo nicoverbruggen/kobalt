@@ -419,6 +419,8 @@ bool Transaction::recover()
     const Kind previous = kind(rollback);
     if (previous != Kind::Directory && previous != Kind::Missing)
         return false;
+    if (previous == Kind::Directory && kind(rollback + "/package") != Kind::Directory)
+        return false;
     // Once the trial ran, userdata can belong to a newer schema. A missing
     // backup is safe only after recovery moved the failed profile aside
     // and restored the snapshot. Check before moving either live directory.
@@ -429,10 +431,16 @@ bool Transaction::recover()
         if (previous == Kind::Missing) {
             if (!restored)
                 return false;
-        } else if (kind(rollback + "/package") != Kind::Directory
-                   || (!restored && kind(rollback + '/' + snapshot) != Kind::Directory)) {
+        } else if (!restored && kind(rollback + '/' + snapshot) != Kind::Directory) {
             return false;
         }
+    } else if (previous == Kind::Missing && kind(trial + '/' + snapshot) != Kind::Directory
+               && kind(trial + "/failed-release") != Kind::Directory
+               && kind(trial + "/failed-profile") != Kind::Directory) {
+        // Before the first boot, rollback can be absent while the snapshot
+        // is still in .trial or after recovery put the old release back.
+        // Otherwise current may be the untested reader with no fallback.
+        return false;
     }
     if (previous == Kind::Directory) {
         if (kind(current) == Kind::Directory && !move(current, trial + "/failed-release"))

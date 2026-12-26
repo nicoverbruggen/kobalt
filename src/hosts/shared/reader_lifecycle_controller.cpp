@@ -872,12 +872,15 @@ void ReaderLifecycleController::release()
     }
     opening.reset();
     openingDiagnostics.reset();
+    ++activeDrains;
     QPointer<ReaderLifecycleController> guard(this);
     ReaderSession::drain([guard] {
         if (!guard)
             return;
         releaseResourceConnections([guard] {
             if (!guard)
+                return;
+            if (--guard->activeDrains > 0)
                 return;
             guard->lease.reset();
             guard->current.clear();
@@ -902,9 +905,12 @@ void ReaderLifecycleController::release()
 
 void ReaderLifecycleController::finishRelease()
 {
+    // USB or shutdown can start another drain while a recent-book save is
+    // pending. Whichever finishes last must report the close exactly once.
+    if (activeDrains > 0 || recentWait.waiting())
+        return;
     if (!recentWriter.idle()) {
-        if (!recentWait.waiting())
-            recentWait.after([this] { finishRelease(); });
+        recentWait.after([this] { finishRelease(); });
         return;
     }
     recentStore.clear();

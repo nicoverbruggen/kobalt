@@ -143,6 +143,7 @@ signals:
 private:
     enum class Phase { Idle, Opening, Reading, Closing, Releasing, CheckingRecent };
     Phase phase = Phase::Idle;
+    int activeDrains = 0;
     storage::Paths paths;
     storage::RecordWriter recentWriter;
     SaveWait recentWait{ this };

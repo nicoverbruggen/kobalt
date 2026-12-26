@@ -55,6 +55,8 @@ public:
     std::function<void(const QString &)> selected;
     std::function<void()> back, changed;
 
+    QAbstractButton *activatedButton() const { return activated.data(); }
+
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *) override;
@@ -76,6 +78,7 @@ private:
     QVector<int> parents, visible;
     QVector<bool> expanded;
     QVector<QPushButton *> buttons;
+    QPointer<QAbstractButton> activated;
     QVector<QPushButton *> disclosures, previews;
     QVector<QLabel *> labels;
     QString current;

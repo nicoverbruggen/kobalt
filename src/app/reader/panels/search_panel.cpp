@@ -110,8 +110,10 @@ SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     original =
             ui::makeCaptionButton(this, nullptr, "searchOriginal",
                                   strings::get("search_panel.return_to_original_position"), [this] {
-                                      if (returnToStart)
+                                      if (returnToStart) {
+                                          activated = original;
                                           returnToStart();
+                                      }
                                   });
     previous = ui::makeButton(this, nullptr, "searchPreviousResults",
                               strings::get("search_panel.show_previous_results"),
@@ -923,6 +925,7 @@ void SearchPanel::redraw(bool refreshDetails)
                 restoreStart.clear();
                 firstResult = resultPage * pageSize;
                 stop();
+                activated = resultRows[row].button;
                 selected(hit);
             }
         });

@@ -612,8 +612,10 @@ void ChapterContents::redraw()
         labels.append(button->titleLabel());
         connect(button, &QPushButton::clicked, this, [this, row] {
             const int index = itemIndex(row);
-            if (index >= 0 && !items[index].value.isEmpty() && selected)
+            if (index >= 0 && !items[index].value.isEmpty() && selected) {
+                activated = buttons[row];
                 selected(items[index].value);
+            }
         });
     }
     panelEvents.mark("chapters-rows-ready", buttons.size());

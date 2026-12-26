@@ -87,6 +87,8 @@ public:
 
     bool annotationsShown() const { return annotations; }
 
+    QAbstractButton *activatedButton() const { return activated.data(); }
+
     // The Words tab shows `view` below this list's strip. The strip's action
     // cell then opens every book's words.
     void setWordsView(WordList *view);
@@ -147,6 +149,7 @@ private:
     ui::CellButton *moreButton;
     WordLayoutButton *wordsLayout = nullptr;
     QPointer<ui::ModalOverlay> sortPopup;
+    QPointer<QAbstractButton> activated;
     void openSort();
     void closeSort();
 

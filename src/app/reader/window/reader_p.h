@@ -892,7 +892,8 @@ private:
     void updateLinkReturn();
     bool openLink(QPoint point, bool direct = false, quint32 sourceTime = 0);
     void presentLink(const LinkDetails &details, QRect bounds, ui::PanelTiming &timing);
-    void goToPassage(const QString &target, bool pinnedShortcut = false);
+    void goToPassage(const QString &target, bool pinnedShortcut = false,
+                     QAbstractButton *source = nullptr);
     std::unique_ptr<DictionaryWordController> dictionaryWords;
 
     void dismissLookup(bool keepGesture = false);
@@ -939,6 +940,13 @@ private:
     void showControls();
     // returnToPage is false when another view replaces the menu, such as Search.
     void dismissControls(bool returnToPage = true);
+    void hideControls(bool returnToPage = true);
+    void finishJump(bool search = false, QAbstractButton *source = nullptr);
+    void completePendingJump();
+    void clearPendingJump();
+    enum class PendingJumpDismiss { None, Controls, Search };
+    PendingJumpDismiss pendingJumpDismiss = PendingJumpDismiss::None;
+    QPointer<QAbstractButton> pendingJumpButton;
     void toggleLight();
     void fitSettings(bool opening = false);
     void openSettings();

@@ -91,7 +91,7 @@ public:
 
     // Detach panel callbacks before discarding the overlay. Hiding the
     // results to visit a match still allows its highlight to arrive.
-    void attachSearch(SearchPanel &panel, std::function<void()> dismiss,
+    void attachSearch(SearchPanel &panel, std::function<void(bool jumped)> dismiss,
                       std::function<bool()> readerHidden);
     // Reopening results keeps the original scope. A dictionary query starts a new trip.
     const SearchOrigin &prepareSearch(const QString &query);

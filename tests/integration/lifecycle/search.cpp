@@ -79,7 +79,8 @@ void ReaderLifecycleTests::searchPanelReuseDropsOldDetails()
             *host.session(), [] { return false; }, linkPanel, searchPanel);
     const auto attach = [&] {
         searchPanel.adopt(&panel);
-        navigation.attachSearch(panel, [&] { navigation.stopSearch(); }, [] { return false; });
+        navigation.attachSearch(
+                panel, [&](bool) { navigation.stopSearch(); }, [] { return false; });
     };
     attach();
     const auto origin = navigation.prepareSearch("reader");

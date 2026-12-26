@@ -56,6 +56,7 @@ private slots:
     void popupAfterRefresh();
     void navigationDismissalWaitsForPanel_data();
     void navigationDismissalWaitsForPanel();
+    void jumpKeepsPanelUntilPageReady();
     void uneditedPanelTransitions_data();
     void uneditedPanelTransitions();
     void progressDefaultNavigate_data();

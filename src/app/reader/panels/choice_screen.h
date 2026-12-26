@@ -73,6 +73,8 @@ public:
 
     bool isFontPicker() const { return mode == Mode::Fonts; }
 
+    QAbstractButton *activatedButton() const { return contents->activatedButton(); }
+
     void setFontGeometry(const QRect &bounds);
 
 protected:

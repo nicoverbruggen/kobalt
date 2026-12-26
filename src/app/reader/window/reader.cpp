@@ -1622,6 +1622,7 @@ void Reader::updateOrientationBlock()
 
 void Reader::closeSearch()
 {
+    clearPendingJump();
     navigationController->stopSearch();
     const bool searchOpen = searchPanel.shown();
     if (searchOpen)
@@ -1812,13 +1813,62 @@ void Reader::presentLink(const LinkDetails &details, QRect bounds, ui::PanelTimi
     }
 }
 
-void Reader::goToPassage(const QString &target, bool pinnedShortcut)
+void Reader::goToPassage(const QString &target, bool pinnedShortcut, QAbstractButton *source)
 {
+    if (pendingJumpDismiss != PendingJumpDismiss::None) {
+        if (pendingJumpButton)
+            pendingJumpButton->setDown(true);
+        return;
+    }
     if (!navigationController->goToPassage(target, pinnedShortcut))
         return;
-    dismissLookup();
-    dismissControls();
-    refresh();
+    finishJump(false, source);
+}
+
+void Reader::clearPendingJump()
+{
+    pendingJumpDismiss = PendingJumpDismiss::None;
+    if (pendingJumpButton) {
+        pendingJumpButton->setDown(false);
+        pendingJumpButton.clear();
+    }
+}
+
+void Reader::finishJump(bool search, QAbstractButton *source)
+{
+    if (session->busy()) {
+        clearPendingJump();
+        pendingJumpDismiss = search ? PendingJumpDismiss::Search : PendingJumpDismiss::Controls;
+        if (source) {
+            pendingJumpButton = source;
+            pendingJumpButton->setDown(true);
+        }
+        return;
+    }
+    clearPendingJump();
+    if (search) {
+        closeSearch();
+    } else {
+        dismissLookup();
+        dismissControls();
+    }
+}
+
+void Reader::completePendingJump()
+{
+    const auto pending = std::exchange(pendingJumpDismiss, PendingJumpDismiss::None);
+    clearPendingJump();
+    if (pending == PendingJumpDismiss::Search) {
+        if (searchPanel.built()) {
+            searchPanel->stop();
+            searchPanel.hideIfBuilt();
+        }
+        topControls->hide();
+        updateOrientationBlock();
+    } else if (pending == PendingJumpDismiss::Controls) {
+        dismissLookup();
+        hideControls(true);
+    }
 }
 
 void Reader::dismissLookup(bool keepGesture)
@@ -2064,11 +2114,7 @@ void Reader::configureNavigation()
         panel->setEdges(navigation->panelEdge());
     navigation->returnRequested = pageScrubber->returnRequested = [this] {
         navigationController->returnToOrigin([this] { openSearch({}, true); },
-                                             [this] {
-                                                 dismissLookup();
-                                                 dismissControls();
-                                             },
-                                             [this] { refresh(); });
+                                             [this] { finishJump(); }, [] {});
     };
     navigation->stayRequested = pageScrubber->stayRequested = [this] {
         navigationController->stay();
@@ -2547,8 +2593,9 @@ void Reader::showControls()
     }
 }
 
-void Reader::dismissControls(bool returnToPage)
+void Reader::hideControls(bool returnToPage)
 {
+    clearPendingJump();
     dismissRecentBooks();
     platform::setNavigationDismissal(this, false);
     if (pageScrubber)
@@ -2580,6 +2627,11 @@ void Reader::dismissControls(bool returnToPage)
     // A pending exit can show the sync prompt before refresh updates navigation.
     if (exitPending())
         syncNavigation();
+}
+
+void Reader::dismissControls(bool returnToPage)
+{
+    hideControls(returnToPage);
     refresh();
 }
 
@@ -2753,8 +2805,10 @@ void Reader::showChapters(ContentsList mode)
                 choices->showPrintedPageInput(
                         pages, hasOtherLabels,
                         [this](const QString &position) {
+                            if (pendingJumpDismiss != PendingJumpDismiss::None)
+                                return;
                             if (navigationController->goToContents(position, true))
-                                dismissControls();
+                                finishJump();
                         },
                         [this] { showChapters(ContentsList::PrintedPages); });
                 return;
@@ -2766,8 +2820,13 @@ void Reader::showChapters(ContentsList mode)
     // A jump from the contents can be undone with Return to page, like a
     // link or a jump from the scrubber.
     choices->selected = [this, auxiliary](const QString &value) {
+        if (pendingJumpDismiss != PendingJumpDismiss::None) {
+            if (pendingJumpButton)
+                pendingJumpButton->setDown(true);
+            return;
+        }
         if (navigationController->goToContents(value, auxiliary))
-            dismissControls();
+            finishJump(false, choices->activatedButton());
     };
     choosingTypography = false;
     menu->hide();

@@ -48,6 +48,8 @@ public:
     // Discard the query, excerpts and editor before returning the panel to the host.
     void releaseBook();
 
+    QAbstractButton *activatedButton() const { return activated.data(); }
+
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *) override;
@@ -100,6 +102,7 @@ private:
     };
 
     QVector<ResultRow> resultRows;
+    QPointer<QAbstractButton> activated;
     int resultPage = 0, pageSize = 1, resultPageCount = 1;
     int firstResult = 0;
     QString restoreStart;

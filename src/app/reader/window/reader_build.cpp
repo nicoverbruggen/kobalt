@@ -787,7 +787,14 @@ QWidget *Reader::buildSearchPanel()
                                   services.integrations.keyboard));
     searchPanel->pageLabel = pageLabel();
     navigationController->attachSearch(
-            *searchPanel.built(), [this] { closeSearch(); }, [this] { return lifecycleHidden; });
+            *searchPanel.built(),
+            [this](bool jumped) {
+                if (jumped)
+                    finishJump(true, searchPanel->activatedButton());
+                else
+                    closeSearch();
+            },
+            [this] { return lifecycleHidden; });
     syncLocationUnits();
     return searchPanel.built();
 }
@@ -1344,9 +1351,12 @@ void Reader::buildScrubber()
                 return marked;
             },
             [this](bool jumped) {
-                if (jumped)
+                if (jumped) {
                     flashAfterPagePreview = true;
-                dismissControls();
+                    finishJump();
+                } else {
+                    dismissControls();
+                }
             });
     pageScrubber->printedLabel = [this](int page) {
         return publisherPagesEnabled() ? session->navigationPrintedPage(page, false) : QString();
@@ -1454,11 +1464,12 @@ QWidget *Reader::buildBookmarkList()
     bookmarkList->setSortOrder(preferences.value("marks_sort").toString("position"));
     bookmarkList->sortRequested = [this](const QString &order) { saveMarksSort(order); };
     bookmarkList->selected = [this](const QString &position) {
+        auto *source = bookmarkList->activatedButton();
         if (bookmarkList->annotationsShown()) {
             if (const auto *item = highlights->find(position))
-                goToPassage(item->start);
+                goToPassage(item->start, false, source);
         } else {
-            goToPassage(position);
+            goToPassage(position, false, source);
         }
     };
     bookmarkList->tabRequested = [this](bool annotations) {

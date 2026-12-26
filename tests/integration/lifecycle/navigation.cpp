@@ -529,3 +529,118 @@ void ReaderLifecycleTests::lightReplacesDefaultMenu()
     QCOMPARE(storage::readJson(paths.preferences()).value("default_menu_view").toString(),
              menuView);
 }
+
+// Jumping from Chapters or Search keeps the panel and tapped row highlighted
+// until the destination page is ready, then switches directly to the new page.
+void ReaderLifecycleTests::jumpKeepsPanelUntilPageReady()
+{
+    QTemporaryDir directory;
+    QVERIFY(test::writeBook(directory.path(), "chapters.epub", test::engineBook(false, 4, 10)));
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(directory.filePath("chapters.epub"), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    auto *reader = host.window();
+    Canvas canvas(reader, nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    const auto initialImage = page->image.cacheKey();
+
+    // Chapters jump: hold the worker so we can observe the waiting state.
+    QVERIFY(clickAt(canvas, reader->rect().center()));
+    QVERIFY(click(canvas, reader->findChild<QWidget *>("navigationChapters")));
+    auto *choices = reader->findChild<QWidget *>("choices");
+    QTRY_VERIFY(choices && choices->isVisible());
+    auto *chapter2 = reader->findChild<QPushButton *>("chapter2");
+    auto *chapter1 = reader->findChild<QPushButton *>("chapter1");
+    QVERIFY(chapter2 && chapter1);
+
+    int pagePaintsWhileWaiting = 0;
+
+    struct PaintCounter : QObject
+    {
+        int *count;
+
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            if (event->type() == QEvent::Paint)
+                ++*count;
+            return false;
+        }
+    } counter;
+
+    counter.count = &pagePaintsWhileWaiting;
+
+    auto gate = std::make_shared<QSemaphore>();
+    qt::invoke(engineWorker(), [gate] { gate->acquire(); }, Qt::QueuedConnection);
+    auto release = qScopeGuard([gate] { gate->release(); });
+
+    page->installEventFilter(&counter);
+    QVERIFY(click(canvas, chapter2));
+    QCoreApplication::processEvents();
+    QVERIFY(host.session()->busy());
+    QVERIFY(choices->isVisible());
+    QVERIFY(chapter2->isDown());
+    QCOMPARE(page->image.cacheKey(), initialImage);
+    QCOMPARE(pagePaintsWhileWaiting, 0);
+
+    // A second tap while waiting must be ignored.
+    QVERIFY(click(canvas, chapter1));
+    QCoreApplication::processEvents();
+    QVERIFY(choices->isVisible());
+    QVERIFY(chapter2->isDown());
+
+    page->removeEventFilter(&counter);
+    release.dismiss();
+    gate->release();
+    QTRY_VERIFY(!host.session()->busy());
+    QTRY_VERIFY(!choices->isVisible());
+    QVERIFY(!reader->findChild<QWidget *>("readingMenuControlsTop")->isVisible());
+    QVERIFY(!chapter2->isDown());
+    QVERIFY(page->image.cacheKey() != initialImage);
+
+    // Search jump: panel stays visible with the tapped row down until ready.
+    const auto beforeSearch = page->image.cacheKey();
+    QVERIFY(clickAt(canvas, reader->rect().center()));
+    auto *searchOpen = reader->findChild<QPushButton *>("readingMenuSearchOpen");
+    QTRY_VERIFY(searchOpen && searchOpen->isVisible());
+    QVERIFY(click(canvas, searchOpen));
+    auto *query = reader->findChild<QLineEdit *>("searchQuery");
+    QTRY_VERIFY(query && query->isVisible());
+    auto *searchPanel = query->parentWidget();
+    QVERIFY(searchPanel && searchPanel->isVisible());
+    query->setText("chapter");
+    emit query->returnPressed();
+    QPushButton *result0 = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((result0 = reader->findChild<QPushButton *>("searchResult0"))
+                                     && result0->isVisible() && result0->isEnabled(),
+                             10000);
+
+    auto searchGate = std::make_shared<QSemaphore>();
+    qt::invoke(engineWorker(), [searchGate] { searchGate->acquire(); }, Qt::QueuedConnection);
+    auto releaseSearch = qScopeGuard([searchGate] { searchGate->release(); });
+
+    pagePaintsWhileWaiting = 0;
+    page->installEventFilter(&counter);
+    QVERIFY(click(canvas, result0));
+    QCoreApplication::processEvents();
+    QVERIFY(host.session()->busy());
+    QVERIFY(query->isVisible());
+    QVERIFY(result0->isDown());
+    QCOMPARE(page->image.cacheKey(), beforeSearch);
+    QCOMPARE(pagePaintsWhileWaiting, 0);
+
+    page->removeEventFilter(&counter);
+    releaseSearch.dismiss();
+    searchGate->release();
+    QTRY_VERIFY(!host.session()->busy());
+    QTRY_VERIFY(!query->isVisible());
+    QVERIFY(!reader->findChild<QWidget *>("readingMenuControlsTop")->isVisible());
+    QVERIFY(!result0->isDown());
+    QVERIFY(page->image.cacheKey() != beforeSearch);
+}

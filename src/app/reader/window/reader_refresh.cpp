@@ -185,6 +185,8 @@ void Reader::refresh()
         && nextImage.cacheKey() != previousPageImage)
         book->countPageTurn();
     showPageImage(nextImage);
+    if (pendingJumpDismiss != PendingJumpDismiss::None && !session->busy())
+        completePendingJump();
     syncAppearancePreview();
     syncLinkDiscovery();
     syncAnnotations();
@@ -294,7 +296,7 @@ void Reader::syncFrameState()
         session->requestPagination();
         updateMenuSession();
     }
-    if (choices.shown() && !choosingTypography) {
+    if (choices.shown() && !choosingTypography && pendingJumpDismiss == PendingJumpDismiss::None) {
         choices->refreshChapters(session->chapters());
         syncChapterBoundaries();
         choices->setChapterPosition(displayedBookPosition());
@@ -306,6 +308,7 @@ void Reader::syncFrameState()
     // A new page or layout invalidates the held text, but not the gesture.
     // A decoded image keeps the text geometry and its pending lookup.
     if (!restoringBrowserLookup && !appearanceEdit->panelOpen()
+        && !(pendingJumpDismiss != PendingJumpDismiss::None && session->busy())
         && (session->busy() || annotation->draft.viewport() != annotationViewportKey()))
         dismissLookup(true);
     navigationController->finishPassage();

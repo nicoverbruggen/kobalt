@@ -252,6 +252,8 @@ bool NavigationController::goToPassage(const QString &target, bool pinnedShortcu
 
 bool NavigationController::goToContents(const QString &value, bool auxiliary)
 {
+    if (session.busy() || inactive())
+        return false;
     const auto origin = currentVisit();
     if (!(auxiliary ? session.goTo(value) : session.goToChapter(value.toInt())))
         return false;
@@ -292,7 +294,8 @@ bool NavigationController::currentSearch(quint64 epoch) const
     return epoch == searchEpoch && !readerHidden();
 }
 
-void NavigationController::attachSearch(SearchPanel &panel, std::function<void()> dismiss,
+void NavigationController::attachSearch(SearchPanel &panel,
+                                        std::function<void(bool jumped)> dismiss,
                                         std::function<bool()> hidden)
 {
     readerHidden = std::move(hidden);
@@ -325,18 +328,27 @@ void NavigationController::attachSearch(SearchPanel &panel, std::function<void()
                                   finished(std::move(resolved));
                               });
     };
-    panel.dismissed = dismiss;
+    panel.dismissed = [dismiss] { dismiss(false); };
     panel.returnToStart = [this, dismiss] {
+        if (session.busy() || inactive())
+            return;
         // The previous results keep their origin until a new query replaces them.
         const auto origin = searchOrigin;
-        dismiss();
+        stopSearch();
+        clearSearchReturn();
         if (session.state().value("position").toString() != origin.position)
             session.goTo(origin.position);
+        dismiss(true);
     };
     panel.selected = [this, dismiss](SearchHit hit) {
-        dismiss();
+        if (session.busy() || inactive())
+            return;
+        stopSearch();
+        clearSearchReturn();
         pendingSearchHit = { hit.start, hit.end };
-        session.goTo(hit.start, true);
+        if (!session.goTo(hit.start, true))
+            pendingSearchHit = {};
+        dismiss(true);
     };
 }
 
@@ -550,9 +562,9 @@ void NavigationController::returnToOrigin(const std::function<void()> &openSearc
     const auto index = returnIndex();
     if (index < 0)
         return;
-    dismiss();
     if (session.goTo(linkHistory[index].position))
         returningTo = index;
+    dismiss();
     refresh();
 }
 

@@ -9,6 +9,7 @@
 #include "ui/controls/paging.h"
 #include "ui/controls/text_field.h"
 #include "ui/controls/rows/list_header.h"
+#include "ui/panel_timing.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include "ui/style/private_text.h"
@@ -282,13 +283,29 @@ void SettingsSearch::addPage(SettingsPage page, const QString &path, QWidget *co
     }
 }
 
-void SettingsSearch::open()
+void SettingsSearch::open(const QList<SettingsPage> &pages)
 {
+    pending = pages;
+    ui::afterNextPaint(query, [this, current = generation] { indexNextPage(current); });
     platform::readerRoot(this)->installEventFilter(this);
     show();
     filter();
     query->setFocus();
     keyboard->show();
+}
+
+void SettingsSearch::indexNextPage(unsigned current)
+{
+    if (current != generation || pending.isEmpty())
+        return;
+    // Building a settings section creates and styles widgets. Stay on the GUI
+    // thread, but let the keyboard handle input between sections.
+    indexPage(pending.takeFirst());
+    if (!pending.isEmpty()) {
+        qt::invoke(this, [this, current] { indexNextPage(current); }, Qt::QueuedConnection);
+    } else if (!query->text().isEmpty()) {
+        filter();
+    }
 }
 
 void SettingsSearch::endEditing()
@@ -300,6 +317,8 @@ void SettingsSearch::endEditing()
 
 void SettingsSearch::dismiss()
 {
+    ++generation;
+    pending.clear();
     platform::readerRoot(this)->removeEventFilter(this);
     endEditing();
     hide();
@@ -315,9 +334,10 @@ void SettingsSearch::filter()
     const auto terms = words(query->text());
     matches.clear();
     first = 0;
-    message->setText(strings::get(terms.isEmpty() ? "settings.search_hint"
-                                                  : "search_panel.no_matches_found"));
-    if (!terms.isEmpty()) {
+    message->setText(strings::get(terms.isEmpty()             ? "settings.search_hint"
+                                          : pending.isEmpty() ? "search_panel.no_matches_found"
+                                                              : "search_panel.searching"));
+    if (!terms.isEmpty() && pending.isEmpty()) {
         QVector<int> scores(entries.size());
         for (int i = 0; i < entries.size(); ++i) {
             const auto &entry = entries[i];

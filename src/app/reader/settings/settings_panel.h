@@ -400,6 +400,7 @@ private:
     SettingsSearch *search = nullptr;
     QPointer<QWidget> searchMark;
     void openSearch();
+    void indexSearchPage(SettingsPage page);
     void revealSetting(SettingsPage page, const QString &name);
     void clearSearchMark();
     QBoxLayout *headingLayout = nullptr;

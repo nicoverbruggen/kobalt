@@ -128,6 +128,8 @@ The opt-in `panel.percentage-format`, `panel.stats`, `panel.appearance.text.prep
 
 `panel-open` events time a panel from the input that opens it until its first paint has finished. They record `total_ms`, the synchronous `open_ms` and `paint_ms`, plus `range_ms` and `lookup_ms` for the dictionary and `details_ms` for a footnote. Settings splits its synchronous part into `build_ms` (ensuring the Settings panel is attached), `prepare_ms`, `fonts_ms` (the font rows), `controls_ms`, `fit_ms` (fitting the rows) and `open_ms`, which is then the reader refresh. `page-turn-painted` records the turn until the page paints. `render_ms` ends when the reader starts to paint: it covers the engine's page and the wait on the GUI thread. `paint_ms` covers the changed area, the paint and the flush. On some screens the flush only queues the update, and the screen composes it on the GUI thread later. That time is not part of the event, but a following input waits for it.
 
+Settings Search reports its own `panel-open` event with `panel` set to `settings-search`. `build_ms` covers creating or reusing the search controls. `open_ms` includes showing the keyboard. Indexing starts after the search field paints, so this event measures opening the panel. It does not measure when the results are ready.
+
 `reader-shown` times a book opening from the open request until the first reader page has painted. `total_ms` covers these stages.
 
 - On Kobo, `prepare_ms` measures the time before loading the reading state. It is separate from `engine_ms`.

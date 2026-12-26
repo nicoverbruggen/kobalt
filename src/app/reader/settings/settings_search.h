@@ -25,7 +25,8 @@ public:
                   const QString &description = {});
     void addPage(SettingsPage page, const QString &path, QWidget *content);
     QWidget *markResult(QWidget *row);
-    void open();
+    void open(const QList<SettingsPage> &pages);
+    std::function<void(SettingsPage)> indexPage;
     void dismiss();
     std::function<void()> closed;
     std::function<void(SettingsPage, const QString &)> selected;
@@ -43,6 +44,8 @@ private:
     };
 
     QVector<Entry> entries;
+    QList<SettingsPage> pending;
+    unsigned generation = 0;
     QVector<int> matches;
     int first = 0, perPage = 1;
     ui::Panel *heading;
@@ -54,6 +57,7 @@ private:
     std::unique_ptr<KeyboardController> keyboard;
     std::function<void(QWidget *)> prepare;
 
+    void indexNextPage(unsigned current);
     void filter();
     void arrange();
     void endEditing();

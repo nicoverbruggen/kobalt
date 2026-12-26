@@ -1068,6 +1068,7 @@ void SettingsPanel::setZenSync(bool ready, bool enabled, const QString &last,
 
 void SettingsPanel::openSearch()
 {
+    ui::PanelTiming timing("settings-search");
     clearSearchMark();
     if (!search) {
         search = new SettingsSearch(this, inputs.keyboard, [this](QWidget *row) {
@@ -1081,55 +1082,61 @@ void SettingsPanel::openSearch()
         search->selected = [this](SettingsPage page, const QString &name) {
             revealSetting(page, name);
         };
+        search->indexPage = [this](SettingsPage page) { indexSearchPage(page); };
         if (widgetCreated)
             widgetCreated(search);
     }
-    // Build deferred sections on the first search, never on a normal Settings
-    // opening. Read the rows again each time since feature visibility can change.
-    for (int i = 0; i < settingsTabButtons.size(); ++i) {
-        auto *tab = settingsTabButtons[i];
-        const auto page = SettingsPage(i);
-        if (tab->isHidden())
-            continue;
+    timing.stage("build");
+    // Read the rows again each time since feature visibility can change.
+    QList<SettingsPage> pages;
+    for (int i = 0; i < settingsTabButtons.size(); ++i)
+        if (!settingsTabButtons[i]->isHidden())
+            pages.append(SettingsPage(i));
+    for (const auto &subpage : subpages)
+        if (subpage.page != SettingsPage::Battery)
+            pages.append(subpage.page);
+    heading->hide();
+    sections->hide();
+    search->setGeometry(rect());
+    search->open(pages);
+    timing.finish(search);
+}
+
+void SettingsPanel::indexSearchPage(SettingsPage page)
+{
+    if (const auto *subpage = subpageFor(page)) {
+        auto *parent = settingsPages->widget(int(subpage->parent));
+        auto *button = parent->findChild<QAbstractButton *>(subpage->button);
+        if (!button || button->isHidden())
+            return;
+        ensurePage(page);
+        const auto path = settingsTabButtons[int(subpage->parent)]->label + QStringLiteral(" › ")
+                + button->text();
+        if (page == SettingsPage::Normalization)
+            search->addEntry(page, path, "settingsNormalizationPresetHeading",
+                             strings::get("settings.normalization_preset"),
+                             strings::get("settings.beautifier_description"));
+        search->addPage(page, path, settingsPages->widget(int(page)));
+    } else {
+        auto *tab = settingsTabButtons[int(page)];
         // The catalog and About have no list of setting rows. Leave their
         // contents deferred until the reader chooses one of these destinations.
         if (page == SettingsPage::Dictionaries) {
             search->addEntry(page, tab->label, {}, tab->accessibleName());
-            continue;
+            return;
         }
         if (page == SettingsPage::About) {
             if (inputs.checkForUpdate)
                 search->addEntry(page, tab->label, "manageUpdates",
                                  strings::get("about.manage_updates_button"));
-            continue;
+            return;
         }
         ensurePage(page);
         if (page == SettingsPage::Kosync)
             kosync->addSearchEntries(*search, tab->label);
         else
-            search->addPage(page, tab->label, settingsPages->widget(i));
+            search->addPage(page, tab->label, settingsPages->widget(int(page)));
     }
-    for (const auto &subpage : subpages) {
-        // Only the Battery information button is searchable. The graph and activity rows are live data.
-        if (subpage.page == SettingsPage::Battery)
-            continue;
-        ensurePage(subpage.page);
-        auto *parent = settingsPages->widget(int(subpage.parent));
-        auto *button = parent->findChild<QAbstractButton *>(subpage.button);
-        if (!button || button->isHidden())
-            continue;
-        const auto path = settingsTabButtons[int(subpage.parent)]->label + QStringLiteral(" › ")
-                + button->text();
-        if (subpage.page == SettingsPage::Normalization)
-            search->addEntry(subpage.page, path, "settingsNormalizationPresetHeading",
-                             strings::get("settings.normalization_preset"),
-                             strings::get("settings.beautifier_description"));
-        search->addPage(subpage.page, path, settingsPages->widget(int(subpage.page)));
-    }
-    heading->hide();
-    sections->hide();
-    search->setGeometry(rect());
-    search->open();
 }
 
 void SettingsPanel::revealSetting(SettingsPage page, const QString &name)

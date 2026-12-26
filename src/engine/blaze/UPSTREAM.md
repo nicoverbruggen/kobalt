@@ -1793,7 +1793,7 @@ The reader stylesheet sets `-cr-reader-line-height` on text blocks. The declarat
 
 When chapter-start spacing drops a forced-break margin, Blaze keeps the part occupied by an overhanging float. Opening block floats wait for the first in-flow block's top margin to collapse. Their positions use the same remaining margin as the text. If a later block clears a chapter-opening float, the forced page break stays before the float. Rendering policy version 32 repaginates with that space.
 
-When no margin is left, the first content after the break carries it. The height of a box without text, such as an empty box with a background, also counts as that content. Otherwise the break moves below the box: the box starts on the page before, and a break after the box leaves a blank page. Rendering policy version 50 repaginates such boxes. Reproduced in Blaze ([chapter slices test](../../../tests/unit/engine/chapter_slices.cpp)).
+When no margin is left, the first content after the break carries it. The height of a box without text, such as an empty box with a background, also counts as that content. Otherwise the break moves below the box: the box starts on the page before, and a break after the box leaves a blank page. Rendering policy version 51 repaginates such boxes. Reproduced in Blaze ([chapter slices test](../../../tests/unit/engine/chapter_slices.cpp)).
 
 **Code:** [lvrend.cpp](crengine/src/lvrend.cpp), [lvstsheet.cpp](crengine/src/lvstsheet.cpp), [lvstyles.cpp](crengine/src/lvstyles.cpp), and [page_layout.cpp](../../../tests/unit/engine/page_layout.cpp).
 

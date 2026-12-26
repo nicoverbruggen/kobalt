@@ -285,8 +285,8 @@ public:
     }
 
     // With the koblaze fork only, experimental. A spine item that is shown
-    // alone is laid out in slices of about `pages` pages of text, so that no
-    // layout is longer than that. Each slice starts on a new page. Zero lays
+    // alone is laid out in slices of about `pages` pages of text. A slice can
+    // grow to reach a distant position or find a page to end on. Zero lays
     // out a spine item as a whole. Takes effect when a spine item is shown.
     void setChapterSlices(int pages)
     {

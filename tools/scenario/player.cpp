@@ -893,8 +893,10 @@ public:
                 dynamic_cast<ReaderWindow *>(host.reader ? host.reader() : nullptr);
         if (reader) {
             const auto gone = [&] { return !target || !reader || host.reader() != reader.data(); };
+            // The close guard's 400 ms timer starts after the close repaint and
+            // display flush finish, which can exceed 800 ms on slow e-ink panels.
             if (!waitUntil([&] { return gone() || !reader->automation().closeGuardActive(); },
-                           2 * ui::metrics::contents::closeGuardMilliseconds))
+                           ui::metrics::contents::closeGuardMilliseconds + 3000))
                 return name + " stayed behind the close guard";
             if (gone())
                 return name + " disappeared before the press";

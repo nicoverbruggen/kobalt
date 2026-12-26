@@ -264,6 +264,17 @@ int main(int argc, char **argv)
                     && storage::readPreview(redirected, "another").isNull()
                     && QFile::exists(unrelated),
             "A linked ancestor redirected preview IO");
+    const auto covers = old.filePath("activity-covers");
+    require(storage::writePreview(covers, "cover", grey, PreviewStore::storageLimit),
+            "Could not create an Activity cover");
+    const bool cleared = storage::removePreviewFiles(redirected);
+    require(!storage::readPreview(legacy, "another").isNull()
+                    && !storage::readPreview(covers, "cover").isNull() && !cleared,
+            "A linked ancestor redirected preview cleanup");
+    require(storage::removePreviewFiles(legacy) && storage::readPreview(legacy, "another").isNull()
+                    && storage::readPreview(covers, "cover").isNull()
+                    && QFile::exists(old.filePath("personal.preview")),
+            "Preview cleanup did not remove only generated tiles and Activity covers");
     const auto destinationLink = old.filePath(cacheName("destination-link") + ".preview");
     require(QFile::link(unrelated, destinationLink), "Could not link destination");
     require(!storage::writePreview(legacy, "destination-link", grey, 1)

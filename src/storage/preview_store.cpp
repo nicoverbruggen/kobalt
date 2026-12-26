@@ -210,6 +210,7 @@ public:
                     child = ::openat(descriptor, name.constData(),
                                      O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
             }
+            missing = child < 0 && errno == ENOENT;
             ::close(descriptor);
             descriptor = child;
         }
@@ -225,6 +226,8 @@ public:
     MigrationDirectory &operator=(const MigrationDirectory &) = delete;
 
     bool valid() const { return descriptor >= 0; }
+
+    bool absent() const { return missing; }
 
     MigrationState state() const
     {
@@ -277,7 +280,7 @@ public:
         return ok;
     }
 
-    bool pngFiles(QList<QByteArray> *files) const
+    bool files(QList<QByteArray> *files, QList<QByteArray> *subdirectories = nullptr) const
     {
         const int duplicate = ::fcntl(descriptor, F_DUPFD_CLOEXEC, 3);
         if (duplicate < 0)
@@ -296,7 +299,8 @@ public:
                 break;
             }
             const QByteArray name(entry->d_name);
-            if (!name.toLower().endsWith(".png"))
+            const bool preview = subdirectories != nullptr;
+            if (preview ? name.startsWith('.') : !name.toLower().endsWith(".png"))
                 continue;
             struct stat info;
             if (::fstatat(descriptor, name.constData(), &info, AT_SYMLINK_NOFOLLOW)) {
@@ -305,7 +309,11 @@ public:
                 ok = false;
                 break;
             }
-            if (S_ISREG(info.st_mode))
+            if (preview && S_ISDIR(info.st_mode))
+                subdirectories->append(name);
+            if (S_ISREG(info.st_mode)
+                && (!preview
+                    || generatedName(QString::fromLatin1(name), QStringLiteral(".preview"))))
                 files->append(name);
         }
         return ::closedir(directory) == 0 && ok;
@@ -320,8 +328,33 @@ public:
         return !S_ISREG(info.st_mode) || ::unlinkat(descriptor, name.constData(), 0) == 0;
     }
 
+    bool removePreviews(bool includeSubdirectories) const
+    {
+        QList<QByteArray> previews, subdirectories;
+        if (!files(&previews, &subdirectories))
+            return false;
+        bool ok = true;
+        for (const auto &name : previews)
+            ok = remove(name) && ok;
+        if (includeSubdirectories) {
+            for (const auto &name : subdirectories) {
+                const MigrationDirectory child(descriptor, name);
+                ok = (child.absent() || (child.valid() && child.removePreviews(false))) && ok;
+            }
+        }
+        return ok;
+    }
+
 private:
+    MigrationDirectory(int parent, const QByteArray &name)
+        : descriptor(::openat(parent, name.constData(),
+                              O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)),
+          missing(descriptor < 0 && errno == ENOENT)
+    {
+    }
+
     int descriptor = -1;
+    bool missing = false;
 };
 } // namespace
 
@@ -337,7 +370,7 @@ bool migratePreviews(const QString &directory, bool requireScan)
     if (state == MigrationState::Complete || state == MigrationState::Scanning)
         return true;
     QList<QByteArray> files;
-    if (!cache.pngFiles(&files))
+    if (!cache.files(&files))
         return false;
     // Persist pending reconciliation before deleting anything, including when
     // a previous run stopped between removal and scan completion.
@@ -353,17 +386,8 @@ bool migratePreviews(const QString &directory, bool requireScan)
 bool removePreviewFiles(const QString &directory)
 {
     mainthread::BlockingOperation blockingOperation("preview-remove");
-    QStringList folders{ directory };
-    for (const auto &info :
-         QDir(directory).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks))
-        folders.append(info.absoluteFilePath());
-    bool ok = true;
-    for (const auto &folder : folders)
-        for (const auto &info : QDir(folder).entryInfoList({ QStringLiteral("*.preview") },
-                                                           QDir::Files | QDir::NoSymLinks))
-            if (generatedName(info.fileName(), QStringLiteral(".preview")))
-                ok = QFile::remove(info.absoluteFilePath()) && ok;
-    return ok;
+    const MigrationDirectory cache(directory, false);
+    return cache.absent() || (cache.valid() && cache.removePreviews(true));
 }
 
 bool previewMigrationNeedsScan(const QString &directory)

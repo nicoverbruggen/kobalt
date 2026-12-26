@@ -1441,7 +1441,7 @@ void ReadingPage::mouseReleaseEvent(QMouseEvent *event)
         return;
     }
     annotationToggle.cancelRight();
-    if (!kobalt::ui::isPointerMouse(event) || event->button() != Qt::LeftButton)
+    if (!tracking || !kobalt::ui::isPointerMouse(event) || event->button() != Qt::LeftButton)
         return;
     latest = kobalt::ui::mousePosition(event);
     updatePointer();

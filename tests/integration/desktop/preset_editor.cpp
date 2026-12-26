@@ -1,5 +1,6 @@
 #include "app/reader/settings/text_presets_controller.h"
 #include "app/reader/settings/text_preset_gallery.h"
+#include "app/reader/settings/text_preset_style.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "suite.h"
 #include "platform/api/keyboard_state.h"
@@ -180,6 +181,14 @@ void DesktopTests::settingsTextPresetActions()
     QVERIFY(fixture.press("textPresetLimitOk"));
     QTRY_VERIFY(!fixture.visible("textPresetLimit"));
     QCOMPARE(saved(), full);
+    auto *gallery = static_cast<reader::TextPresetGallery *>(fixture.widget("textPresetGallery"));
+    const auto firstPage = gallery->visibleIds();
+    QVERIFY(fixture.drag(grid, custom, save));
+    QTRY_VERIFY(gallery->visibleIds() != firstPage);
+    QVERIFY(!QTest::qWaitFor([&] { return fixture.visible("textPresetActions"); },
+                             2 * reader::presetStyle::holdMilliseconds));
+    QVERIFY(fixture.press("textPresetGalleryPrevious"));
+    QTRY_COMPARE(gallery->visibleIds(), firstPage);
     QVERIFY(actions());
     QVERIFY(fixture.press("textPresetRename"));
     QTRY_VERIFY(fixture.visible("textPresetNameInput"));
@@ -343,6 +352,17 @@ void DesktopTests::settingsTextPresetLandscape()
     if (preset != 5) {
         QVERIFY(fixture.press("textPresetToggle"));
         QTRY_VERIFY(fixture.visible("textPresetAll"));
+        if (preset == 4) {
+            auto *card = fixture.widget("textPreset_modern");
+            QVERIFY(card && card->isVisible());
+            QVERIFY(fixture.visible("appearanceNext"));
+            const auto start = card->rect().center();
+            QVERIFY(fixture.drag(card, start, start - QPoint(card->width(), 0)));
+            QTRY_VERIFY(fixture.widget("appearancePrevious")->isEnabled());
+            QVERIFY(!QTest::qWaitFor([&] { return fixture.visible("textPresetActions"); },
+                                     2 * reader::presetStyle::holdMilliseconds));
+            QVERIFY(fixture.press("appearancePrevious"));
+        }
         QVERIFY(fixture.press("textPresetAll"));
         QTRY_VERIFY(fixture.visible("textPresetGallery"));
         if (preset == 4) {

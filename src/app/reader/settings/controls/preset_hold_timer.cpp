@@ -36,6 +36,8 @@ bool HoldTimer::eventFilter(QObject *, QEvent *event)
             return true;
         }
         break;
+    case QEvent::TouchCancel:
+    case QEvent::UngrabMouse:
     case QEvent::Hide:
         timer.stop();
         break;

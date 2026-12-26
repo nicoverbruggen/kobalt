@@ -426,6 +426,10 @@ void DesktopTests::menuGestureTapZones_data()
     QTest::newRow("top-bottom-rtl") << QString("top_bottom") << true << taps << -1 << 1 << down;
     QTest::newRow("one-handed") << QString("one_handed") << false << taps << 1 << 1 << up;
     QTest::newRow("one-handed-rtl") << QString("one_handed") << true << taps << 1 << 1 << down;
+    QTest::newRow("top-bottom-tap")
+            << QString("top_bottom") << false << taps << 0 << 0 << QString("tap");
+    QTest::newRow("one-handed-combined")
+            << QString("one_handed") << false << taps << 0 << 0 << QString("tap_or_swipe");
     QTest::newRow("taps-only") << QString("left_right") << false << QString("taps_only") << -1 << 1
                                << up;
     QTest::newRow("swipes-only") << QString("one_handed") << false << QString("swipes_only") << 0
@@ -474,9 +478,18 @@ void DesktopTests::menuGestureTapZones()
     QVERIFY(fixture.turnPage(1));
     QVERIFY(fixture.turnPage(1));
 
-    auto *page = fixture.widget("readingPage");
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     QVERIFY(page && page->isVisible());
     QVERIFY(!fixture.visible("readingMenuControlsTop"));
+    if (gesture == "tap" || gesture == "tap_or_swipe") {
+        const int initial = fixture.state().value("page").toInt();
+        QVERIFY(page->topHeight() > 0);
+        test::skipPageTurnWindow();
+        QVERIFY(fixture.click(page, QPoint(page->width() / 2, page->topHeight() / 2)));
+        QTRY_VERIFY(fixture.visible("readingMenuControlsTop"));
+        QCOMPARE(fixture.state().value("page").toInt(), initial);
+        return;
+    }
     // The scaled desktop canvas can round adjacent points to the same pixel.
     const QPoint midpoint((page->width() + 1) / 2, (page->height() + 1) / 2);
     const QPoint before = midpoint - (layout == "top_bottom" ? QPoint(0, 1) : QPoint(1, 0));

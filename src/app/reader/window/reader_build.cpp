@@ -2230,9 +2230,8 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
         return;
     }
     const auto menuTap = pageNavigation::menuTap(pageNavigation::menuGesture(preferences));
-    // Device previews keep the centered title available alongside the menu swipe.
-    if ((!devicePreview || (menuTap == tapZones::MenuTap::Disabled && tapZones::inMenuSwipeZone(x)))
-        && point.y() < page->topHeight()) {
+    // The centered title opens the menu in every tap-zone layout.
+    if ((!devicePreview || tapZones::inMenuSwipeZone(x)) && point.y() < page->topHeight()) {
         openMenu();
         return;
     }

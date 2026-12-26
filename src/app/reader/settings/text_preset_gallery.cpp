@@ -41,9 +41,18 @@ public:
             const auto id = presetAt(pressed);
             if (id.isEmpty() || !this->gallery->held)
                 return;
-            held = true;
+            cancelPress();
             this->gallery->held(id);
         });
+    }
+
+    void cancelPress()
+    {
+        hold.stop();
+        if (pressed >= 0) {
+            pressed = -1;
+            update();
+        }
     }
 
     QRect cell(int slot) const
@@ -87,6 +96,14 @@ public:
     }
 
 protected:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::TouchCancel || event->type() == QEvent::UngrabMouse
+            || event->type() == QEvent::Hide)
+            cancelPress();
+        return QWidget::event(event);
+    }
+
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
@@ -103,23 +120,30 @@ protected:
 
     void mousePressEvent(QMouseEvent *event) override
     {
+        if (event->button() != Qt::LeftButton)
+            return QWidget::mousePressEvent(event);
         event->accept();
         pressed = tileAt(event->pos());
-        held = false;
-        hold.start();
+        if (pressed >= 0)
+            hold.start();
         update();
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (tileAt(event->pos()) != pressed)
+            cancelPress();
+        QWidget::mouseMoveEvent(event);
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
-        hold.stop();
+        if (event->button() != Qt::LeftButton)
+            return QWidget::mouseReleaseEvent(event);
         const int tile = tileAt(event->pos());
-        const bool wasHeld = held;
         const int was = pressed;
-        held = false;
-        pressed = -1;
-        update();
-        if (tile < 0 || wasHeld || tile != was)
+        cancelPress();
+        if (tile < 0 || tile != was)
             return;
         if (gallery->canSave && tile == 0) {
             if (gallery->saveRequested)
@@ -226,7 +250,6 @@ private:
     TextPresetGallery *gallery;
     QTimer hold;
     int pressed = -1;
-    bool held = false;
 };
 
 TextPresetGallery::TextPresetGallery(QWidget *parent) : ui::Panel(parent)
@@ -368,6 +391,7 @@ int TextPresetGallery::pageCount() const
 
 void TextPresetGallery::showPage(int target)
 {
+    grid->cancelPress();
     page = qBound(0, target, pageCount() - 1);
     pager->setPage(page, pageCount());
     grid->update();
@@ -381,6 +405,7 @@ void TextPresetGallery::resizeEvent(QResizeEvent *event)
     // Keep All on its current page when the grid changes. The new-book
     // chooser follows the selected preset instead.
     if (perPage() != arrangedPerPage) {
+        grid->cancelPress();
         arrangedPerPage = perPage();
         page = qBound(0, canSave ? page : selectedPage(), pageCount() - 1);
         pager->setPage(page, pageCount());

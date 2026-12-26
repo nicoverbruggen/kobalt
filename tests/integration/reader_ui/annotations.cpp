@@ -400,6 +400,11 @@ void ReaderUiTests::annotationHandlesDragAndCancel()
     QVERIFY(cancelled);
     QTest::mouseRelease(&page, Qt::LeftButton, Qt::NoModifier, last.center());
     QCOMPARE(finishes, 2);
+    QTest::mousePress(&page, Qt::LeftButton, Qt::NoModifier, first.center());
+    page.cancelHold();
+    QTest::mouseRelease(&page, Qt::LeftButton, Qt::NoModifier, first.center() + QPoint(150, 80));
+    QCOMPARE(boundary, 1);
+    QCOMPARE(finishes, 2);
     QCOMPARE(taps, 0);
     QVERIFY(QTest::qWaitForWindowExposed(&page));
     auto *device = QTest::createTouchDevice();

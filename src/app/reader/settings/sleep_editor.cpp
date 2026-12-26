@@ -381,6 +381,7 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
         bookOnly_ = checklistOption(this, "sleepArrangeBookOnly",
                                     strings::get("sleep.arrange_book_only"),
                                     strings::get("sleep.arrange_book_only_description"), true);
+        bookOnly_->setEnabled(setup_.bookAvailable);
         bookOnly_->setChecked(setup_.bookOnly);
         connect(bookOnly_, &QCheckBox::toggled, this,
                 [this](bool checked) { setup_.bookOnly = checked; });

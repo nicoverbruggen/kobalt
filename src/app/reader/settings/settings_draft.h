@@ -11,13 +11,24 @@ namespace kobalt {
 class ReaderSession;
 
 namespace reader {
-// One draft per open book. Page controls can be built lazily or replaced
+QStringList fallbackFontDefaults(const QStringList &families);
+
+// One draft per Settings panel. Page controls can be built lazily or replaced
 // while an edit is still pending.
 struct SettingsDraft
 {
     void loadTheme(const QJsonObject &preferences, const ReaderSession &session);
     void load(SettingsPanel &panel, const QJsonObject &preferences, const ReaderSession &session,
               const ReaderDisplay &display, bool hideBook);
+    void load(SettingsPanel &panel, const QJsonObject &preferences, const QJsonObject &state,
+              const QStringList &available, const QVector<ReadingFont> &catalog,
+              const ReaderDisplay &display, bool hideBook);
+    void loadTheme(const QJsonObject &preferences, const QStringList &available,
+                   const QVector<ReadingFont> &catalog);
+    void chooseFont(SettingsPanel &panel, const QString &key, QVector<ReadingFont> fonts,
+                    const QStringList &available, const QStringList &nativeFamilies,
+                    const QString &bookFace, bool sideloadedFirst,
+                    std::function<void(const QString &, bool)> changed);
     void restoreDefaults(SettingsPanel &panel, bool canTurnOffWifi);
     void detach(SettingsPanel &panel);
     void attach(SettingsPanel &panel) const;

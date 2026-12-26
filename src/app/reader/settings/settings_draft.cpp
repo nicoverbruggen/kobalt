@@ -1,4 +1,7 @@
 #include "settings_draft.h"
+#include "engine/font_defaults.h"
+#include "support/strings.h"
+#include "ui/style/fonts.h"
 #include "assets/font_catalog.h"
 #include "model/page_turn_animation.h"
 #include "reading/appearance_settings.h"
@@ -10,11 +13,11 @@
 
 namespace kobalt::reader {
 namespace {
-bool interfaceFontFits(const ReaderSession &session, const QString &family)
+bool interfaceFontFits(const QVector<ReadingFont> &catalog, const QString &family)
 {
     if (family.isEmpty())
         return true;
-    for (const auto &font : session.fontCatalog())
+    for (const auto &font : catalog)
         if (font.family == family)
             return fitsInterfaceFont(font);
     return true;
@@ -24,11 +27,16 @@ bool interfaceFontFits(const ReaderSession &session, const QString &family)
 
 void SettingsDraft::loadTheme(const QJsonObject &preferences, const ReaderSession &session)
 {
+    loadTheme(preferences, session.fontFaces(), session.fontCatalog());
+}
+
+void SettingsDraft::loadTheme(const QJsonObject &preferences, const QStringList &available,
+                              const QVector<ReadingFont> &catalog)
+{
     customTheme = customInterfaceStyle(preferences);
-    const auto available = session.fontFaces();
     fonts = ThemingPage::Fonts::load(preferences, available);
     for (auto *face : { &customTheme.mainFace, &fonts.monoFace, &fonts.stripFace })
-        if (!available.contains(*face) || !interfaceFontFits(session, *face))
+        if (!available.contains(*face) || !interfaceFontFits(catalog, *face))
             face->clear();
     const auto savedTheme = savedThemeId(preferences);
     theme = savedTheme == "custom" ? customTheme : themePreset(savedTheme);
@@ -39,8 +47,15 @@ void SettingsDraft::loadTheme(const QJsonObject &preferences, const ReaderSessio
 void SettingsDraft::load(SettingsPanel &panel, const QJsonObject &preferences,
                          const ReaderSession &session, const ReaderDisplay &display, bool hideBook)
 {
-    const auto state = session.state();
-    const auto available = session.fontFaces();
+    load(panel, preferences, session.state(), session.fontFaces(), session.fontCatalog(), display,
+         hideBook);
+}
+
+void SettingsDraft::load(SettingsPanel &panel, const QJsonObject &preferences,
+                         const QJsonObject &state, const QStringList &available,
+                         const QVector<ReadingFont> &catalog, const ReaderDisplay &display,
+                         bool hideBook)
+{
     restoringDefaults = false;
     restoringPresets = false;
     restoringBook = false;
@@ -51,7 +66,7 @@ void SettingsDraft::load(SettingsPanel &panel, const QJsonObject &preferences,
     defaultFace = preferences.value("default_font_face").toString(defaultFontFace);
     if (!defaultFace.isEmpty() && !available.contains(defaultFace))
         defaultFace = defaultFontFace;
-    loadTheme(preferences, session);
+    loadTheme(preferences, available, catalog);
     panel.selectTheme(savedThemeId(preferences), theme);
     panel.nitpicksPage.load(preferences);
     hideTabLabelsOption.set(preferences.value("hide_tab_labels").toBool(false));
@@ -233,5 +248,90 @@ appearance::Patch SettingsDraft::bookPatch(const QJsonObject &preferences,
             settings[it.key()] = it.value();
     }
     return appearance::Patch(settings);
+}
+
+QStringList fallbackFontDefaults(const QStringList &families)
+{
+    return { QString(defaultFontFace),
+             families.contains(publisherSansFontFace) ? QString(publisherSansFontFace)
+                                                      : QString("IBM Plex Sans"),
+             QString(monospaceFontFace) };
+}
+
+void SettingsDraft::chooseFont(SettingsPanel &panel, const QString &key,
+                               QVector<ReadingFont> catalog, const QStringList &available,
+                               const QStringList &nativeFamilies, const QString &bookFace,
+                               bool sideloadedFirst,
+                               std::function<void(const QString &, bool)> changed)
+{
+    const bool isDefault = key == "default_font_face";
+    const bool isUi = key == "ui_font_face", isMono = key == "ui_mono_font_face",
+               isHeaderFooter = key == "header_footer_font_face",
+               isDictionary = key == "dictionary_font_face";
+    int index = -1;
+    for (int family = 0; family < int(appearance::fallbackFontKeys.size()); ++family)
+        if (key == appearance::fallbackFontKeys[family])
+            index = family;
+    if (!isDefault && !isUi && !isMono && !isHeaderFooter && !isDictionary && index < 0)
+        return;
+    const QStringList titles{ strings::get("settings.serif_font"),
+                              strings::get("settings.sans_font"),
+                              strings::get("settings.mono_font") };
+    const auto selected = isDefault ? defaultFace
+            : isUi                  ? theme.mainFace
+            : isMono                ? fonts.monoFace
+            : isHeaderFooter        ? fonts.stripFace
+            : isDictionary          ? fonts.dictionaryFace
+                                    : fallbackFaces.value(key).toString();
+
+    for (int row = catalog.size() - 1; row >= 0; --row)
+        if (catalog[row].origin == FontOrigin::BuiltIn
+            && !nativeFamilies.contains(catalog[row].family, Qt::CaseInsensitive))
+            catalog.removeAt(row);
+    // Keep oversized sideloaded fonts in the list so the sheet can explain
+    // why they are unavailable for the interface.
+    const bool interfaceChoice = isUi || isMono || isHeaderFooter;
+    if (interfaceChoice)
+        for (int row = catalog.size() - 1; row >= 0; --row)
+            if (!fitsInterfaceFont(catalog[row]) && catalog[row].origin != FontOrigin::Sideloaded)
+                catalog.removeAt(row);
+    catalog = orderedReadingFonts(std::move(catalog), { selected });
+    catalog.prepend({ QString(), {}, FontOrigin::Recommended, {}, {} });
+    panel.showFontChoices(
+            isDefault                ? strings::get("reader.default_font")
+                    : isUi           ? strings::get("settings.ui_font")
+                    : isMono         ? strings::get("settings.ui_mono_font")
+                    : isHeaderFooter ? strings::get("settings.header_footer_font")
+                    : isDictionary   ? strings::get("settings.dictionary_font")
+                                     : titles[index],
+            catalog, selected,
+            isDefault
+                    ? strings::get("reader.publisher_fonts")
+                    : strings::get("settings.font_default_value")
+                              .arg(fontDisplayName(
+                                      isUi                     ? QString("IBM Plex Sans")
+                                              : isMono         ? QString("IBM Plex Mono")
+                                              : isHeaderFooter ? ui::defaultHeaderFooterFontFamily()
+                                              : isDictionary
+                                              ? bookFace
+                                              : fallbackFontDefaults(available)[index])),
+            interfaceChoice,
+            [this, key, selected, isDefault, isUi, isMono, isHeaderFooter, isDictionary,
+             changed](const QString &family) {
+                if (isDefault)
+                    defaultFace = family;
+                else if (isUi)
+                    theme.mainFace = family;
+                else if (isMono)
+                    fonts.monoFace = family;
+                else if (isHeaderFooter)
+                    fonts.stripFace = family;
+                else if (isDictionary)
+                    fonts.dictionaryFace = family;
+                else
+                    fallbackFaces[key] = family;
+                changed(family, family != selected);
+            },
+            sideloadedFirst);
 }
 } // namespace kobalt::reader

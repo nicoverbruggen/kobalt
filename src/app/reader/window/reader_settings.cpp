@@ -1,4 +1,4 @@
-#include <QKeyEvent>
+#include "app/reader/settings/dialogs/control_choice.h"
 #include "reading/remaining_time.h"
 #include "settings/preferences.h"
 #include "render/page_content.h"
@@ -36,16 +36,6 @@ namespace metrics = kobalt::ui::metrics;
 using kobalt::platform::textRefresh;
 using kobalt::ui::buttonIcon;
 using kobalt::ui::ControlIcon;
-
-namespace {
-QStringList fallbackFontDefaults(const QStringList &families)
-{
-    return { QString(defaultFontFace),
-             families.contains(publisherSansFontFace) ? QString(publisherSansFontFace)
-                                                      : QString("IBM Plex Sans"),
-             QString(monospaceFontFace) };
-}
-} // namespace
 
 kobalt::headerfooter::Values Reader::chromeValues(ChromeFields fields)
 {
@@ -605,7 +595,7 @@ void Reader::openControl(ControlsPage::Row row)
     using Row = ControlsPage::Row;
     switch (row) {
     case Row::PageNavigation:
-        openPageNavigation();
+        openControlChoice(row, pageNavigationPopup);
         break;
     case Row::HardwareButtons: {
         const auto buttons = buttonControls();
@@ -619,40 +609,29 @@ void Reader::openControl(ControlsPage::Row row)
         openTapZones();
         break;
     case Row::LongPress:
-        openLongPressDuration();
+        openControlChoice(row, longPressPopup);
         break;
     case Row::MenuView:
-        openMenuView();
+        openControlChoice(row, menuViewPopup);
         break;
     case Row::TappableLinks:
-        openTappableLinks();
+        openControlChoice(row, tappableLinksPopup);
         break;
     case Row::FootnoteDetection:
-        openFootnoteDetection();
+        openControlChoice(row, footnoteDetectionPopup);
         break;
     case Row::AnnotationInteraction:
-        openAnnotationInteraction();
+        openControlChoice(row, annotationInteractionPopup);
         break;
     case Row::ChapterGroups:
-        openChapterGroups();
+        openControlChoice(row, chapterGroupsPopup);
         break;
     }
 }
 
 pageButtons::Buttons Reader::buttonControls() const
 {
-    auto buttons = services.hardware.buttonControls
-            ? pageButtons::held(services.hardware.buttonControls(),
-                                services.hardware.pageButtonsRotated
-                                        && services.hardware.pageButtonsRotated())
-            : pageButtons::Buttons{};
-    for (auto &button : buttons) {
-        QKeyEvent event(QEvent::KeyPress, button.key, Qt::NoModifier);
-        const int nativeDirection = services.hardware.pageButtonDirection(&event);
-        if (nativeDirection)
-            button.defaultDirection = nativeDirection;
-    }
-    return buttons;
+    return heldButtonControls(services.hardware);
 }
 
 void Reader::saveButtonControls(const QJsonObject &actions)
@@ -1812,93 +1791,36 @@ void Reader::showSettingsFonts(SettingsPage section)
 
 void Reader::openSettingsFont(const QString &key)
 {
-    const bool isDefault = key == "default_font_face";
     const bool isUi = key == "ui_font_face", isMono = key == "ui_mono_font_face",
                isHeaderFooter = key == "header_footer_font_face",
                isDictionary = key == "dictionary_font_face";
-    int index = -1;
-    for (int family = 0; family < int(appearance::fallbackFontKeys.size()); ++family)
-        if (key == appearance::fallbackFontKeys[family])
-            index = family;
     const bool fromStripPanel = isHeaderFooter && !settingsVisible() && headerFooterView
             && headerFooterView->isVisible();
-    if ((!isDefault && !isUi && !isMono && !isHeaderFooter && !isDictionary && index < 0)
-        || (!settingsVisible() && !fromStripPanel))
+    if (!settingsVisible() && !fromStripPanel)
         return;
     ensureSettings();
-    auto *panel = general;
-    const QStringList titles{ strings::get("settings.serif_font"),
-                              strings::get("settings.sans_font"),
-                              strings::get("settings.mono_font") };
-    const auto selected = isDefault ? settingsEdit.defaultFace
-            : isUi                  ? settingsEdit.theme.mainFace
-            : isMono                ? settingsEdit.fonts.monoFace
-            : isHeaderFooter        ? settingsEdit.fonts.stripFace
-            : isDictionary          ? settingsEdit.fonts.dictionaryFace
-                                    : settingsEdit.fallbackFaces.value(key).toString();
-    auto fonts = session->fontCatalog();
-    const auto nativeFamilies = services.display.fontFamilies();
-    for (int row = fonts.size() - 1; row >= 0; --row)
-        if (fonts[row].origin == FontOrigin::BuiltIn
-            && !nativeFamilies.contains(fonts[row].family, Qt::CaseInsensitive))
-            fonts.removeAt(row);
-    // Interface families stay in memory. Larger ones are left out, except
-    // custom fonts, which show why they cannot be chosen.
-    const bool interfaceChoice = isUi || isMono || isHeaderFooter;
-    if (interfaceChoice)
-        for (int row = fonts.size() - 1; row >= 0; --row)
-            if (!fitsInterfaceFont(fonts[row]) && fonts[row].origin != FontOrigin::Sideloaded)
-                fonts.removeAt(row);
-    fonts = orderedReadingFonts(std::move(fonts), { selected });
-    fonts.prepend({ QString(), {}, FontOrigin::Recommended, {}, {} });
-    panel->showFontChoices(
-            isDefault                ? strings::get("reader.default_font")
-                    : isUi           ? strings::get("settings.ui_font")
-                    : isMono         ? strings::get("settings.ui_mono_font")
-                    : isHeaderFooter ? strings::get("settings.header_footer_font")
-                    : isDictionary   ? strings::get("settings.dictionary_font")
-                                     : titles[index],
-            fonts, selected,
-            isDefault
-                    ? strings::get("reader.publisher_fonts")
-                    : strings::get("settings.font_default_value")
-                              .arg(fontDisplayName(
-                                      isUi                     ? QString("IBM Plex Sans")
-                                              : isMono         ? QString("IBM Plex Mono")
-                                              : isHeaderFooter ? ui::defaultHeaderFooterFontFamily()
-                                              : isDictionary
-                                              ? bookFace()
-                                              : fallbackFontDefaults(session->fontFaces())[index])),
-            interfaceChoice,
-            [this, key, selected, isDefault, isUi, isMono, isHeaderFooter, isDictionary,
-             fromStripPanel](const QString &family) {
-                if (isDefault)
-                    settingsEdit.defaultFace = family;
-                else if (isUi)
-                    settingsEdit.theme.mainFace = family;
-                else if (isMono)
-                    settingsEdit.fonts.monoFace = family;
-                else if (isHeaderFooter)
-                    settingsEdit.fonts.stripFace = family;
-                else if (isDictionary)
-                    settingsEdit.fonts.dictionaryFace = family;
-                else
-                    settingsEdit.fallbackFaces[key] = family;
-                if (isUi && family != selected)
-                    markThemeCustom();
-                else if ((isMono || isHeaderFooter) && family != selected)
-                    applyInterfaceFonts();
-                if (fromStripPanel && family != selected) {
-                    preferenceStore->persistApplied(qt::object({ { key, preferences.value(key) } }),
-                                                    qt::object({ { key, family } }));
-                }
-                showSettingsFonts();
-                // The longer Default description can add a second page.
-                if (isDictionary && selected.isEmpty() != family.isEmpty())
-                    fitSettings();
-                refresh();
-            },
-            settingsVisible() ? general->nitpicksPage.sideloadedFirst()
-                              : preferences.value("sideloaded_fonts_first").toBool());
+    const bool sideloadedFirst = settingsVisible()
+            ? general->nitpicksPage.sideloadedFirst()
+            : preferences.value("sideloaded_fonts_first").toBool();
+    const bool defaultDictionary = settingsEdit.fonts.dictionaryFace.isEmpty();
+    settingsEdit.chooseFont(*general, key, session->fontCatalog(), session->fontFaces(),
+                            services.display.fontFamilies(), bookFace(), sideloadedFirst,
+                            [this, key, isUi, isMono, isHeaderFooter, isDictionary, fromStripPanel,
+                             defaultDictionary](const QString &family, bool changed) {
+                                if (isUi && changed)
+                                    markThemeCustom();
+                                else if ((isMono || isHeaderFooter) && changed)
+                                    applyInterfaceFonts();
+                                if (fromStripPanel && changed) {
+                                    preferenceStore->persistApplied(
+                                            qt::object({ { key, preferences.value(key) } }),
+                                            qt::object({ { key, family } }));
+                                }
+                                showSettingsFonts();
+                                // The longer Default description can add a second page.
+                                if (isDictionary && defaultDictionary != family.isEmpty())
+                                    fitSettings();
+                                refresh();
+                            });
 }
 } // namespace kobalt::reader

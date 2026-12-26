@@ -881,6 +881,8 @@ void Window::sleepOrWake()
             reader->sleepReader();
             reader->sleepViewReady();
         } else {
+            if (start->libraryShown())
+                start->library()->prepareForSleep();
             showPowerFrame(libraryPowerFrame(false), tr("Asleep"));
         }
     } else if (lockOnWake->isChecked() && powerState == PowerState::Asleep) {
@@ -915,6 +917,8 @@ void Window::togglePower()
                                              previewBattery().percent,
                                              reader::SleepStatus::PoweredOff);
         } else {
+            if (start->libraryShown())
+                start->library()->prepareForSleep();
             image = libraryPowerFrame(true);
         }
         showPowerFrame(image, tr("Powered off"));
@@ -1099,7 +1103,10 @@ QWidget *Window::libraryWidget()
 
 void Window::openBook(const QString &path, const QString &position, const QString &fingerprint)
 {
-    openSelection(shell::StartScreen::Origin::Direct, path, position, fingerprint);
+    start->finishSettingsForOpen([this, path, position, fingerprint](bool ok) {
+        if (ok)
+            openSelection(shell::StartScreen::Origin::Direct, path, position, fingerprint);
+    });
 }
 
 void Window::openSelection(shell::StartScreen::Origin origin, const QString &path,

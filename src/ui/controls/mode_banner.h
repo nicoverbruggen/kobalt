@@ -13,7 +13,8 @@ namespace kobalt::ui {
 class ModeBanner : public QWidget
 {
 public:
-    ModeBanner(const QString &title, const QString &text, QWidget *parent);
+    ModeBanner(const QString &title, const QString &text, QWidget *parent,
+               Qt::Alignment alignment = Qt::AlignLeft);
 
     QLabel *titleLabel() const;
 
@@ -31,6 +32,7 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
+    const bool centered;
     QLabel *heading = nullptr, *helper = nullptr;
 
     int titleWidth() const;

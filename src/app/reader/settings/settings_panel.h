@@ -42,8 +42,11 @@
 #include <memory>
 
 namespace kobalt {
-class AboutPage;
+namespace ui {
+class ModeBanner;
 }
+class AboutPage;
+} // namespace kobalt
 
 namespace kobalt::reader {
 class SettingsFontSheet;
@@ -82,6 +85,7 @@ struct SettingsPanelInputs
     // built in a holder before it moves there.
     QWidget *window = nullptr;
     KeyboardFactory keyboard;
+    bool library = false;
     PageAnimationSupport animationSupport = PageAnimationSupport::Unavailable;
     bool screenRefreshSupported = false;
     bool systemGrayscale = false;
@@ -151,10 +155,13 @@ public:
     void showMessage(const QString &text);
     void clearMessage();
 
+    bool hasBook() const { return !inputs.library; }
+
     bool pageIsBuilt(SettingsPage page) const;
     // Repeated requests for the same section reuse its controls and bindings.
     void ensurePage(SettingsPage page);
     void dismissConfirmations();
+    void goBack();
     // Receives a confirmed choice for Open books automatically in Kobalt.
     // Turning it off asks first; turning it on applies at once.
     std::function<void(bool)> automaticOpeningChosen;
@@ -349,6 +356,7 @@ protected:
 private:
     QStackedWidget *settingsPages = nullptr;
     QLabel *settingsError = nullptr;
+    ui::ModeBanner *libraryHint = nullptr;
     QSet<const QWidget *> fittedPages;
     QMetaObject::Connection pageConnection;
     void dismissRestore();

@@ -73,6 +73,9 @@ void DefaultsPage::build(QWidget *content, const std::function<void(Restore)> &a
 void DefaultsPage::bind(const Actions &bindings)
 {
     actions = bindings;
+    resetBook->setEnabled(!bindings.library);
+    if (bindings.library)
+        resetBook->setCaption({});
 }
 
 void DefaultsPage::setNewBookText(const QString &caption)

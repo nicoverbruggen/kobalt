@@ -47,6 +47,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         modalFillsPages
         libraryActionButtons
         libraryPressKeepsBookIdentity
+        librarySettingsCaptions
         libraryAbout libraryTrialUpdates libraryUpdateSettings updateWindowTakesTouch updateWindowKeepsLargePrintOut
         libraryFolderPicker
         libraryScanCaption

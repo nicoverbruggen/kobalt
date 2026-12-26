@@ -261,7 +261,10 @@ QImage LibrarySession::cover(const QString &identity, QSize screen) const
 
 QImage LibrarySession::screen()
 {
-    return isVisible() ? grab().toImage().convertToFormat(QImage::Format_RGB32) : QImage();
+    // The power screen takes its image before sleep(). Never capture account details.
+    if (!isVisible() || !start->library()->canCaptureForSleep())
+        return {};
+    return grab().toImage().convertToFormat(QImage::Format_RGB32);
 }
 
 LibrarySession::~LibrarySession()
@@ -460,6 +463,7 @@ void LibrarySession::showEvent(QShowEvent *event)
 void LibrarySession::sleep()
 {
     asleep = true;
+    start->library()->prepareForSleep();
     if (auto *window = controller.reading() ? controller.window() : nullptr)
         window->sleepReader();
 }

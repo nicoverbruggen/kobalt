@@ -39,6 +39,7 @@ public:
         sleep::Look preset{};
         // Arrange only: the position belongs to the open book.
         bool bookOnly = false;
+        bool bookAvailable = true;
         // Text and theme for the preview, as the gallery draws it.
         sleep::Snapshot sample{};
         QSize screen{};

@@ -122,6 +122,8 @@ private slots:
     void touchCursor();
     void touchCursorOutsideReader();
     void libraryAbout();
+    void librarySettings();
+    void libraryGlobalSettings();
     void libraryPageButtons();
     void hardwarePageButtons_data();
     void hardwarePageButtons();
@@ -578,6 +580,8 @@ private slots:
     void screens();
     void otaTrial_data();
     void otaTrial();
+    void librarySettings_data();
+    void librarySettings();
     void libraryAbout_data();
     void libraryAbout();
     void pocketbookIntegration_data();

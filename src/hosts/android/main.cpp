@@ -162,6 +162,10 @@ public:
                 start->library()->showNotice(strings::get("library.remove_book"),
                                              strings::get("library.remove_copy_failed"));
         });
+        connect(start, &shell::StartScreen::libraryThemeApplied, this, [this](bool dark) {
+            setPalette(start->palette());
+            android::setLibraryDark(dark);
+        });
         start->setSingleBooksAreCopies(true);
         start->setResourceFolders(android::resourceFolderLabels, android::chooseResourceFolder);
         applyLibraryTheme();
@@ -255,7 +259,13 @@ public:
                             return;
                         }
                         libraryOpen.cancel();
-                        openBook(path, {}, shell::StartScreen::Origin::Direct, std::move(finish));
+                        const auto open = [this, path, finish = std::move(finish)](bool ok) {
+                            if (ok)
+                                openBook(path, {}, shell::StartScreen::Origin::Direct, finish);
+                            else if (finish)
+                                finish(false);
+                        };
+                        start->finishSettingsForOpen(open);
                         return;
                     }
                     const auto selection = libraryOpen.complete(request);
@@ -295,6 +305,9 @@ public:
                 [] { android::setPageButtonsAvailable(false); });
         connect(qApp, &QGuiApplication::applicationStateChanged, this,
                 [this, textScale = services.display.textScale](Qt::ApplicationState state) {
+                    if ((state == Qt::ApplicationHidden || state == Qt::ApplicationSuspended)
+                        && start->libraryShown())
+                        start->library()->prepareForSleep();
                     // The system font size can change in Settings while Kobalt is in the background.
                     if (state == Qt::ApplicationActive && layout->currentWidget() == start
                         && start->libraryShown())
@@ -450,11 +463,7 @@ private:
 
     void applyLibraryTheme()
     {
-        const auto preferences = controller.preferences();
-        const bool dark = preferences.value("dark_mode").toBool(false);
-        start->applyLibraryTheme(preferences, controller.fontInputs(), colorSchemes);
-        setPalette(start->palette());
-        android::setLibraryDark(dark);
+        start->applyLibraryTheme(controller.preferences(), controller.fontInputs(), colorSchemes);
     }
 
     void returnToLibrary()

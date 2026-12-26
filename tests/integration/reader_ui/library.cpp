@@ -5,6 +5,7 @@
 #include "app/about/update_settings_modal.h"
 #include "app/library/book_pages.h"
 #include "app/library/library_view.h"
+#include "app/library/library_settings.h"
 #include "app/about/acknowledgments.h"
 #include "library/arrangement.h"
 #include "library/library_store.h"
@@ -12,9 +13,12 @@
 #include "hosts/shared/start_screen.h"
 #include "hosts/shared/window_geometry.h"
 #include "support/diagnostics.h"
+#include "settings/preferences.h"
+#include "model/appearance.h"
 #include "support/strings.h"
 #include "tests/support/host_presentation.h"
 #include "ui/controls/buttons/button.h"
+#include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/loading.h"
 #include "ui/dialogs/action_menu.h"
 #include "ui/style/look.h"
@@ -215,6 +219,11 @@ void ReaderUiTests::libraryPressKeepsBookIdentity()
     QCOMPARE(opened.size(), count);
 }
 
+static void enableLibrarySettings(library::LibraryView &view)
+{
+    view.createSettings = [&view] { return new library::LibrarySettings(view, {}, {}, {}); };
+}
+
 // Checks the Library action buttons and More menu: frames, labels in each state, icons, accessible names, dismissal and callbacks.
 void ReaderUiTests::libraryActionButtons_data()
 {
@@ -228,6 +237,7 @@ void ReaderUiTests::libraryActionButtons()
     ui::setDensity(ppi);
     library::Index index;
     library::LibraryView view(index, {});
+    enableLibrarySettings(view);
     view.resize(ui::px(1072), ui::px(1448));
     view.setDark(dark);
     view.show();
@@ -329,6 +339,19 @@ void ReaderUiTests::libraryActionButtons()
         QCOMPARE(labeled.copy(0, 0, labelLeft, row->height()),
                  blank.copy(0, 0, labelLeft, row->height()));
     }
+    // A descender must not move the rest of the label above the icon.
+    auto *settings = menu->action("libraryMoreSettings");
+    QVERIFY(settings && settings->isVisible());
+    const auto image = settings->grab().toImage();
+    const int left = ui::metrics::chrome::inset + ui::metrics::control::iconSize
+            + ui::metrics::chrome::selectorGap;
+    QRect initial;
+    for (int y = settings->height() / 4; y < 3 * settings->height() / 4; ++y)
+        for (int x = left; x < left + ui::metrics::chrome::labelText / 2; ++x)
+            if (qAbs(qGray(image.pixel(x, y)) - paper.red()) > 96)
+                initial |= QRect(x, y, 1, 1);
+    QVERIFY(!initial.isEmpty());
+    QVERIFY(qAbs(initial.top() + initial.bottom() + 1 - settings->height()) <= 3);
     capture("more");
     QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier,
                       QPoint(ui::px(8), view.height() - ui::px(8)));
@@ -350,11 +373,59 @@ void ReaderUiTests::libraryActionButtons()
     QCOMPARE(rescanned, 1);
 }
 
+void ReaderUiTests::librarySettingsCaptions()
+{
+    library::Index index;
+    library::LibraryView view(index, {});
+    enableLibrarySettings(view);
+    view.setReaderPreferences({ { "slightly_larger_text", true }, { "default_font_face", "" } });
+    view.resize(1072, 1448);
+    view.show();
+    const auto click = [&](const char *name) {
+        auto *button = view.findChild<QAbstractButton *>(name);
+        QVERIFY2(button && button->isVisible(), name);
+        button->click();
+    };
+    click("libraryMore");
+    click("libraryMoreSettings");
+    auto *size =
+            dynamic_cast<ui::CaptionButton *>(view.findChild<QPushButton *>("settingsTextSize"));
+    QVERIFY(size && size->caption().contains("115"));
+    click("settingsSystem");
+    auto *sleep =
+            dynamic_cast<ui::CaptionButton *>(view.findChild<QPushButton *>("settingsSleepScreen"));
+    QVERIFY(sleep && !sleep->isEnabled());
+    QCOMPARE(sleep->caption(), strings::get("settings.unsupported_caption"));
+    click("settingsTheming");
+    auto *dictionary = dynamic_cast<ui::CaptionButton *>(
+            view.findChild<QPushButton *>("settingsDictionaryFont"));
+    QVERIFY(dictionary);
+    QCOMPARE(dictionary->typefacePreview(), QString(defaultFontFace));
+    QVERIFY(view.dismiss());
+    auto *settings =
+            dynamic_cast<library::LibrarySettings *>(view.findChild<QWidget *>("librarySettings"));
+    QVERIFY(settings);
+    QJsonObject saved;
+    settings->save = [&](const QJsonObject &, const QJsonObject &next,
+                         std::function<void(bool)> done) {
+        saved = next;
+        done(true);
+    };
+    click("settingsDefaults");
+    click("settingsRestoreDefaults");
+    click("settingsConfirmDefaults");
+    click("settingsClose");
+    QVERIFY(!saved.isEmpty());
+    QVERIFY(!saved.contains("slightly_larger_text"));
+    QVERIFY(!saved.contains(appearance::interfaceTextSizeKey));
+}
+
 // A trial has no channel picker. Scheduling a check leaves the regular channel alone.
 void ReaderUiTests::libraryTrialUpdates()
 {
     library::Index index;
     library::LibraryView view(index, {});
+    enableLibrarySettings(view);
     QJsonObject preferences{ { "update_channel", "beta" } };
     view.updatePreference = updatePreferencesFor(
             [&] { return preferences; },
@@ -375,7 +446,8 @@ void ReaderUiTests::libraryTrialUpdates()
         button->click();
     };
     click("libraryMore");
-    click("libraryMoreAbout");
+    click("libraryMoreSettings");
+    click("settingsAbout");
     auto *badge = view.findChild<QLabel *>("aboutOtaTrial");
     QVERIFY(badge && badge->isVisible());
     QCOMPARE(badge->text(), QStringLiteral("OTA TRIAL"));
@@ -417,6 +489,7 @@ void ReaderUiTests::libraryUpdateSettings()
 
     library::Index index;
     library::LibraryView view(index, {});
+    enableLibrarySettings(view);
     int installed = 0;
     int checked = 0;
     QJsonObject preferences;
@@ -436,6 +509,7 @@ void ReaderUiTests::libraryUpdateSettings()
     auto *menu = dynamic_cast<ui::ActionMenu *>(view.findChild<QWidget *>("libraryMoreSheet"));
     QVERIFY(menu);
     menu->actions().last()->click();
+    view.findChild<QPushButton *>("settingsAbout")->click();
     auto *manage = view.findChild<QPushButton *>("manageUpdates");
     QVERIFY(manage);
     manage->click();
@@ -480,6 +554,7 @@ void ReaderUiTests::libraryAbout()
         const auto resetScale = qScopeGuard([] { ui::setLargeText(1); });
         library::Index index;
         library::LibraryView view(index, {});
+        enableLibrarySettings(view);
         view.setDark(dark);
         view.resize(ui::px(1072), ui::px(1448));
         view.show();
@@ -493,13 +568,15 @@ void ReaderUiTests::libraryAbout()
             auto *menu =
                     dynamic_cast<ui::ActionMenu *>(view.findChild<QWidget *>("libraryMoreSheet"));
             QVERIFY(menu);
-            QCOMPARE(menu->actions().last()->objectName(), QString("libraryMoreAbout"));
-            QCOMPARE(menu->actions().last()->accessibleName(), strings::get("library.about"));
+            QVERIFY(!menu->action("libraryMoreAbout"));
+            QCOMPARE(menu->actions().last()->objectName(), QString("libraryMoreSettings"));
+            QCOMPARE(menu->actions().last()->accessibleName(), strings::get("settings.title"));
             menu->actions().last()->click();
             QVERIFY(!menu->isVisible());
+            view.findChild<QPushButton *>("settingsAbout")->click();
         };
         showAbout();
-        auto *about = view.findChild<QWidget *>("libraryAbout");
+        auto *about = view.findChild<QWidget *>("librarySettings");
         QVERIFY(about && about->isVisible());
         const auto captureDirectory = qEnvironmentVariable("KOBALT_CAPTURE_MODALS");
         if (!captureDirectory.isEmpty() && scale == 1 && ppi == 300) {
@@ -555,37 +632,15 @@ void ReaderUiTests::libraryAbout()
             QVERIFY2(hit && (hit == about || about->isAncestorOf(hit)),
                      "About must remain above the empty Library after resizing");
             QCOMPARE(about->palette().color(QPalette::Window), QColor(ui::themeColors(dark).paper));
-            auto *back = about->findChild<QPushButton *>("libraryAboutBack");
-            QVERIFY(about->rect().contains(back->geometry()));
-            auto *title = about->findChild<QWidget *>("libraryAboutTitle");
-            QVERIFY(title);
-            const auto inkCenter = [dark](const QImage &image) {
-                int top = image.height(), bottom = -1;
-                const int paper = dark ? 0 : 255;
-                for (int y = 0; y < image.height(); ++y)
-                    for (int x = 0; x < image.width(); ++x)
-                        if (qAbs(qGray(image.pixel(x, y)) - paper) > 96) {
-                            top = qMin(top, y);
-                            bottom = qMax(bottom, y);
-                        }
-                return (top + bottom) / 2.0;
-            };
-            const auto arrow = back->grab().toImage();
-            // Ignore the Back cell's trailing vertical divider.
-            const auto arrowInk = arrow.copy(0, 0, arrow.width() - ui::px(8), arrow.height());
-            const qreal centerDifference =
-                    qAbs(inkCenter(title->grab().toImage()) - inkCenter(arrowInk));
-            QVERIFY2(centerDifference <= ui::px(2),
-                     qPrintable(QString("Title/arrow ink centers differ by %1 pixels")
-                                        .arg(centerDifference)));
             auto *body = about->findChild<QWidget *>("about");
             QVERIFY(body);
-            auto *clip = body->parentWidget();
+            auto *clip = about->findChild<QWidget *>("settingsPageClip");
+            QVERIFY(clip);
             const auto exposed = [clip](QWidget *widget) {
                 return clip->rect().contains(QRect(widget->mapTo(clip, QPoint()), widget->size()));
             };
-            auto *next = about->findChild<QPushButton *>("libraryAboutNext");
-            auto *previous = about->findChild<QPushButton *>("libraryAboutPrevious");
+            auto *next = about->findChild<QPushButton *>("settingsOptionsNext");
+            auto *previous = about->findChild<QPushButton *>("settingsOptionsPrevious");
             while (previous->isVisible() && previous->isEnabled())
                 previous->click();
             bool versionSeen = false, commitSeen = false, actionSeen = false, buildSeen = false;
@@ -618,44 +673,38 @@ void ReaderUiTests::libraryAbout()
                                     .arg(clip->width())
                                     .arg(clip->height())));
         }
-        auto *acknowledgments =
-                dynamic_cast<Acknowledgments *>(about->findChild<QWidget *>("acknowledgments"));
-        QVERIFY(acknowledgments);
         view.resize(ui::px(1072), ui::px(1448));
         QCoreApplication::processEvents();
-        showAbout();
         about->findChild<QPushButton *>("openAcknowledgments")->click();
+        auto *acknowledgments = about->findChild<QWidget *>("acknowledgments");
+        QVERIFY(acknowledgments);
         QVERIFY(acknowledgments->isVisible());
         view.resize(ui::px(1000), ui::px(600));
         QCoreApplication::processEvents();
-        auto *hint = about->findChild<QWidget *>("libraryAboutContinuationHint");
-        QVERIFY(hint && hint->isVisible());
-        const auto creditsFrame = about->grab().toImage();
-        hint->hide();
-        QCOMPARE(about->grab().toImage(), creditsFrame);
         acknowledgments->findChild<QPushButton *>("acknowledgment0")->click();
         QVERIFY(acknowledgments->findChild<QWidget *>("licenseText")->isVisible());
         view.resize(ui::px(1072), ui::px(1448));
         QCoreApplication::processEvents();
         view.resize(ui::px(1000), ui::px(600));
         QCoreApplication::processEvents();
-        QVERIFY(hint->isVisible());
-        const auto licenseFrame = about->grab().toImage();
-        hint->hide();
-        QCOMPARE(about->grab().toImage(), licenseFrame);
         QVERIFY(view.dismiss());
         QVERIFY(acknowledgments->isVisible());
         QVERIFY(!acknowledgments->findChild<QWidget *>("licenseText")->isVisible());
         QVERIFY(view.dismiss());
         QVERIFY(!acknowledgments->isVisible());
         QVERIFY(about->isVisible());
+        QVERIFY(about->findChild<QPushButton *>("settingsBack")->isVisible());
+        QVERIFY(view.dismiss());
+        QVERIFY(about->findChild<QPushButton *>("settingsAbout")->isVisible());
         QVERIFY(view.dismiss());
         QVERIFY(!about->isVisible());
         QVERIFY(!view.dismiss());
         QCOMPARE(opened, 0);
         QVERIFY(index.books.isEmpty() && index.folders.isEmpty());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         showAbout();
-        about->findChild<QPushButton *>("libraryAboutBack")->click();
+        about = view.findChild<QWidget *>("librarySettings");
+        about->findChild<QPushButton *>("settingsClose")->click();
         QVERIFY(!about->isVisible());
     }
 }

@@ -24,6 +24,7 @@ public:
         std::function<void()> newBookTextRequested;
         std::function<void(const QString &)> fontRequested;
         std::function<void(Restore)> restoreConfirmed;
+        bool library = false;
     };
 
     void build(QWidget *content, const std::function<void(Restore)> &askRestore);

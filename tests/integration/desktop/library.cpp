@@ -1,10 +1,15 @@
 #include "ui/controls/rows/list_row.h"
+#include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/paged_text.h"
 #include "ui/controls/loading.h"
 #include "suite.h"
 
 #include "fixture.h"
 #include "settings/page_navigation.h"
+#include "settings/preferences.h"
+#include "settings/text_presets.h"
+#include "model/sleep_settings.h"
+#include <QLineEdit>
 #include "hosts/shared/library_progress.h"
 #include <QCheckBox>
 
@@ -358,7 +363,8 @@ void DesktopTests::libraryUpdateRetry()
     };
     const auto update = [&] {
         select("libraryMore");
-        select("libraryMoreAbout");
+        select("libraryMoreSettings");
+        select("settingsAbout");
         select("manageUpdates");
     };
     for (const bool automatic : { true, false }) {
@@ -1299,6 +1305,282 @@ void DesktopTests::libraryAtStart()
     QVERIFY(start->libraryShown());
 }
 
+void DesktopTests::libraryGlobalSettings()
+{
+    Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
+        services.integrations.kosyncHttp = [] {
+            return std::make_unique<ChoiceProgressHttp>(
+                    std::make_shared<QByteArray>(R"({"authorized":"OK"})"));
+        };
+    });
+    QVERIFY(fixture.prepared);
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
+    QVERIFY(start && start->libraryShown());
+    auto *view = start->library();
+    QTRY_VERIFY(view->isVisible() && view->width() > 600);
+    const auto click = [view](const char *name) {
+        for (auto *button : view->findChildren<QAbstractButton *>(name))
+            if (button->isVisible() && button->isEnabled()) {
+                button->click();
+                return;
+            }
+        QFAIL(name);
+    };
+    click("libraryMore");
+    click("libraryMoreSettings");
+    click("settingsKosync");
+    const auto edit = [&](const char *field, const QString &text) {
+        click(field);
+        QPointer<QLineEdit> input = view->findChild<QLineEdit *>("kosyncInput");
+        QVERIFY(input);
+        input->setText(text);
+        click("kosyncEditSave");
+        QTRY_VERIFY(!input);
+    };
+    edit("kosyncServer", "https://fixture.invalid");
+    edit("kosyncUsername", "reader");
+    click("kosyncPassword");
+    QPointer<QLineEdit> revealed = view->findChild<QLineEdit *>("kosyncInput");
+    QVERIFY(revealed);
+    revealed->setText("test-password");
+    click("kosyncPasswordReveal");
+    QCOMPARE(revealed->echoMode(), QLineEdit::Normal);
+    QVERIFY(!view->canCaptureForSleep());
+    auto *sleep = fixture.window.findChild<QAction *>("desktopSleep");
+    QVERIFY(sleep && sleep->isEnabled());
+    sleep->trigger();
+    sleep->trigger();
+    QVERIFY(!revealed || !revealed->isVisible());
+    QTRY_VERIFY(!revealed);
+    edit("kosyncPassword", "test-password");
+    click("kosyncLogin");
+    auto *finish = view->findChild<QAbstractButton *>("kosyncStart");
+    QTRY_VERIFY(finish && finish->isVisible());
+    click("kosyncStart");
+    auto *now = view->findChild<QAbstractButton *>("kosyncNow");
+    QVERIFY(now && !now->isEnabled());
+    click("kosyncDeviceOptions");
+    edit("kosyncDeviceName", "Library reader");
+    QTRY_COMPARE(storage::readJson(fixture.paths.syncAccount()).value("device_name").toString(),
+                 QString("Library reader"));
+    click("kosyncBack");
+    click("kosyncAutomatic");
+    QTRY_VERIFY(view->findChild<QWidget *>("kosyncAutomaticPopup"));
+    click("kosyncManualSmartSync");
+    QTRY_VERIFY(!storage::readJson(fixture.paths.syncAccount()).value("automatic").toBool());
+    click("kosyncAutomatic");
+    click("kosyncAutomaticOn");
+    QTRY_VERIFY(storage::readJson(fixture.paths.syncAccount()).value("automatic").toBool());
+    click("settingsSystem");
+    click("settingsSleepScreen");
+    auto *grid = view->findChild<QWidget *>("sleepGalleryGrid");
+    QVERIFY(grid);
+    QTRY_VERIFY(grid->isVisible() && grid->width() > 100);
+    auto *previous = view->findChild<QAbstractButton *>("sleepGalleryPrevious");
+    QVERIFY(previous);
+    while (previous->isEnabled())
+        previous->click();
+    click("sleepGalleryNext");
+    click("sleepGalleryNext");
+    const QPoint night(grid->width() * 3 / 4, grid->height() * 3 / 4);
+    QTest::mousePress(grid, Qt::LeftButton, Qt::NoModifier, night);
+    QTRY_VERIFY(view->findChild<QWidget *>("sleepGreeting"));
+    QTest::mouseRelease(grid, Qt::LeftButton, Qt::NoModifier, night);
+    auto *greeting = view->findChild<QLineEdit *>("sleepGreetingInput");
+    QVERIFY(greeting);
+    greeting->setText("Night test");
+    click("sleepGreetingSave");
+    QTRY_VERIFY(!view->findChild<QWidget *>("sleepGreeting"));
+    click("sleepGalleryPrevious");
+    const QPoint seal(grid->width() / 4, grid->height() * 3 / 4);
+    QTest::mousePress(grid, Qt::LeftButton, Qt::NoModifier, seal);
+    QTRY_VERIFY(view->findChild<QWidget *>("sleepArrange"));
+    QTest::mouseRelease(grid, Qt::LeftButton, Qt::NoModifier, seal);
+    auto *only = view->findChild<QAbstractButton *>("sleepArrangeBookOnly");
+    QVERIFY(only && !only->isEnabled());
+    click("sleepEditorDone");
+    click("sleepGalleryPrevious");
+    QTest::mouseClick(grid, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(grid->width() * 3 / 4, grid->height() / 4));
+    QTRY_VERIFY(view->findChild<QWidget *>("sleepEditor"));
+    click("sleepEditorBackdropNext");
+    click("sleepEditorDone");
+    QVERIFY(start->dismissModal());
+    click("settingsClose");
+    QTRY_VERIFY(!view->findChild<QWidget *>("settingsPanel"));
+    QVERIFY(view->canCaptureForSleep());
+    const auto saved = storage::readPreferencesOnly(fixture.paths.preferences()).object;
+    QVERIFY(sleep::design(saved) == sleep::Design::Custom);
+    QVERIFY(saved.contains(sleep::customKey));
+    QCOMPARE(saved.value(sleep::greetingKey).toString(), QString("Night test"));
+
+    auto account = storage::readJson(fixture.paths.syncAccount());
+    account["last_sync"] = "2026-01-01T10:00:00Z";
+    QVERIFY(storage::writeJson(fixture.paths.syncAccount(), account));
+    click("libraryMore");
+    click("libraryMoreSettings");
+    click("settingsKosync");
+    auto *last = view->findChild<QLabel *>("kosyncLastSync");
+    const auto never = strings::get("kosync.last_synced").arg(strings::get("kosync.never"));
+    QVERIFY(last && last->text() != never);
+    click("kosyncDeviceOptions");
+    click("kosyncMatching");
+    click("kosyncFilename");
+    click("kosyncBack");
+    QCOMPARE(last->text(), never);
+    // A direct open bypasses the Library menu, even with Sync on screen.
+    click("settingsDisplay");
+    click("settingsDarkMode");
+    click("settingsKosync");
+    QSignalSpy applied(start, &shell::StartScreen::libraryThemeApplied);
+    QPointer<QWidget> accountPage = view->findChild<QWidget *>("librarySettings");
+    QVERIFY(accountPage);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QVERIFY(!accountPage);
+    QVERIFY(!applied.isEmpty() && applied.first().first().toBool());
+    QVERIFY(fixture.state().value("dark_mode").toBool());
+}
+
+// Check that a Library edit survives a failed save without replacing a concurrent update.
+void DesktopTests::librarySettings()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
+    QVERIFY(start && start->libraryShown());
+    auto *view = start->library();
+    QTRY_VERIFY(view->isVisible() && view->width() > 600);
+    const auto path = fixture.paths.preferences();
+    const auto read = [&] { return storage::readPreferences(path).object; };
+    const auto before = read();
+    const auto click = [&view](const char *name) {
+        for (auto *button : view->findChildren<QAbstractButton *>(name))
+            if (button->isVisible() && button->isEnabled()) {
+                button->click();
+                return;
+            }
+        QFAIL(name);
+    };
+    const auto open = [&] {
+        click("libraryMore");
+        click("libraryMoreSettings");
+        QTRY_VERIFY(view->findChild<QWidget *>("settingsPanel"));
+        QVERIFY(!fixture.window.readerWindow());
+    };
+    open();
+    click("settingsDefaults");
+    auto *reset = view->findChild<QAbstractButton *>("settingsRestoreBookDefaults");
+    QVERIFY(reset && !reset->isEnabled());
+    click("settingsDefaultFont");
+    auto *font = view->findChild<QWidget *>("settingsFontPopup");
+    QVERIFY(font && font->isVisible());
+    QVERIFY(start->dismissModal());
+    click("settingsRestoreDefaults");
+    QVERIFY(start->dismissModal());
+    click("settingsSystem");
+    auto *privacy = view->findChild<QAbstractButton *>("settingsHideBookOnSleepScreen");
+    QVERIFY(privacy && !privacy->isEnabled());
+    click("settingsTheming");
+    QVERIFY(start->dismissModal());
+    QVERIFY(view->findChild<QAbstractButton *>("settingsTheming")->isVisible());
+    click("settingsControls");
+    click("settingsStyling");
+    click("settingsDisplay");
+    click("settingsColumnsSettings");
+    QVERIFY(start->dismissModal());
+    QVERIFY(view->findChild<QWidget *>("settingsPanel")->isVisible());
+    QVERIFY(start->dismissModal());
+    QTRY_VERIFY(!view->findChild<QWidget *>("settingsPanel"));
+    QCOMPARE(read(), before);
+
+    open();
+    click("settingsDarkMode");
+    BlockedFile discard(path);
+    QVERIFY(discard.active());
+    click("settingsClose");
+    QTRY_VERIFY(view->findChild<QAbstractButton *>("librarySettingsDiscard"));
+    QVERIFY(discard.restore());
+    click("librarySettingsDiscard");
+    QTRY_VERIFY(!view->findChild<QWidget *>("settingsPanel"));
+    QCOMPARE(read(), before);
+    QVERIFY(!ui::darkTheme(view));
+
+    open();
+    click("settingsSearch");
+    auto *query = view->findChild<QLineEdit *>("settingsSearchQuery");
+    QVERIFY(query);
+    query->setText("page navigation");
+    QTRY_VERIFY(view->findChild<QAbstractButton *>("settingsSearchResult0")
+                && view->findChild<QAbstractButton *>("settingsSearchResult0")->isVisible());
+    click("settingsSearchResult0");
+    click("settingsPageNavigation");
+    click("reverseSwipeDirection");
+    QVERIFY(start->dismissModal());
+    click("settingsDefaults");
+    click("settingsTextForNewBooks");
+    click("settingsTextForNewBooks_0");
+    click("settingsDisplay");
+    click("settingsDarkMode");
+    view->updatePreference.setAutomatic(true);
+    QVERIFY(storage::drainWriterThread());
+    BlockedFile block(path);
+    QVERIFY(block.active());
+    click("settingsClose");
+    QTRY_VERIFY(view->findChild<QAbstractButton *>("librarySettingsRetry"));
+    QVERIFY(block.restore());
+    click("librarySettingsRetry");
+    QTRY_VERIFY(!view->findChild<QWidget *>("settingsPanel"));
+    QVERIFY(read().value("dark_mode").toBool());
+    QVERIFY(read().value(pageNavigation::reverseSwipesKey).toBool());
+    QCOMPARE(textpresets::newBookChoice(read()), QString("book"));
+    QVERIFY(read().value("automatic_update_checks").toBool());
+    QVERIFY(view->readerPreferences().value("dark_mode").toBool());
+    open();
+    auto *dark = view->findChild<QAbstractButton *>("settingsDarkMode");
+    QVERIFY(dark && dark->isChecked());
+    click("settingsSystem");
+    click("settingsTheming");
+    click("settingsIconColor");
+    click("settingsIconColor_color");
+    QCOMPARE(ui::tabIconColor(dark), ui::IconColor::Variety);
+    click("settingsThemingTextSize");
+    click("uiTextSizeLarger");
+    click("uiTextSizeApply");
+    const auto caption = [view](const char *name) {
+        auto *row = dynamic_cast<ui::CaptionButton *>(view->findChild<QPushButton *>(name));
+        return row ? row->caption() : QString();
+    };
+    QTRY_VERIFY(caption("settingsThemingTextSize").contains("105"));
+    QVERIFY(start->dismissModal());
+    click("settingsDisplay");
+    QCOMPARE(caption("settingsTextSize"), caption("settingsThemingTextSize"));
+    click("settingsClose");
+    QTRY_VERIFY(!start->library()->findChild<QWidget *>("settingsPanel"));
+    QCOMPARE(start->library()->readerPreferences().value(appearance::interfaceTextSizeKey).toInt(),
+             105);
+    QVERIFY(!fixture.window.readerWindow());
+    QVERIFY(!start->dismissModal());
+    view = start->library();
+    open();
+    QCOMPARE(ui::tabIconColor(view->findChild<QWidget *>("settingsDisplay")),
+             ui::IconColor::Variety);
+    click("settingsClose");
+    QTRY_VERIFY(!view->findChild<QWidget *>("settingsPanel"));
+
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(fixture.readingReady());
+    QVERIFY(fixture.state().value("dark_mode").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsDefaults"));
+    QVERIFY(revealSettingsOption(fixture, "settingsRestoreBookDefaults"));
+    QVERIFY(fixture.widget("settingsRestoreBookDefaults")->isEnabled());
+}
+
 // The Library canvas paints the About credits and routes Back without opening a reader.
 void DesktopTests::libraryAbout()
 {
@@ -1310,8 +1592,9 @@ void DesktopTests::libraryAbout()
     auto *view = start->library();
     QTRY_VERIFY(view->isVisible() && view->width() > 600);
     view->findChild<QPushButton *>("libraryMore")->click();
-    view->findChild<QPushButton *>("libraryMoreAbout")->click();
-    auto *about = view->findChild<QWidget *>("libraryAbout");
+    view->findChild<QPushButton *>("libraryMoreSettings")->click();
+    view->findChild<QPushButton *>("settingsAbout")->click();
+    auto *about = view->findChild<QWidget *>("librarySettings");
     QTRY_VERIFY(about && about->isVisible());
     QVERIFY(!fixture.window.readerWindow());
     QCoreApplication::processEvents();

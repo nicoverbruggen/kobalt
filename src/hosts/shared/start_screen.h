@@ -11,6 +11,7 @@
 
 namespace kobalt {
 class ReaderLifecycleController;
+class DictionaryManager;
 struct EngineFontInputs;
 enum class OpeningStage;
 } // namespace kobalt
@@ -67,6 +68,7 @@ public:
     bool dismissModal();
     void showLibrary();
     bool libraryShown() const;
+    void finishSettingsForOpen(std::function<void(bool)> ready);
     // Applies the platform's text size to the interface. A library built at
     // another size is built again, because views read sizes when they are
     // built. The rebuilt library starts on its first page, outside search.
@@ -114,6 +116,7 @@ signals:
     void openingCancelled();
     // Independent of the Library view, which a text-size change replaces.
     void booksChanged();
+    void libraryThemeApplied(bool dark);
     // From the library: open one of its books, add a folder, or open and add
     // a single book.
     void bookRequested(QString key);
@@ -159,6 +162,7 @@ private:
 
     QHash<QString, UpdateEdit> updateEdits;
     std::unique_ptr<storage::RecordWriter> preferenceWrites;
+    std::unique_ptr<DictionaryManager> dictionaryDownloads;
     void saveUpdatePreference(const QString &key, const QJsonValue &value);
     std::function<QStringList()> resourceFolderLabels;
     std::function<void(int, bool)> chooseResourceFolder;
@@ -167,7 +171,7 @@ private:
     // A host can supply settings before the shelf exists. Without a snapshot
     // the Library reads the profile on first use, even if it is empty.
     QJsonObject readerPreferences;
-    bool hasReaderPreferences = false;
+    bool hasReaderPreferences = false, libraryColorSchemes = false;
     bool libraryRepairPending = false;
     bool dark = false, hostScaled = false, singleBooksAreCopies = false;
 

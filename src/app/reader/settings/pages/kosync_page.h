@@ -86,6 +86,8 @@ public:
 
     bool reviewingSetup() const { return setupPending_ && !accountEdited_ && view_ == View::Setup; }
 
+    void setBookAvailable(bool available) { bookAvailable_ = available; }
+
     void setCancellable(bool enabled) { cancellable_ = enabled; }
 
     // Zen mode's settings page offers Sync now and Sync mode on their
@@ -164,6 +166,7 @@ private:
             *deviceNameButton_, *matchingButton_;
     ui::DescribedOption *metadataOption_, *annotationsOption_;
     bool crosspoint_ = false;
+    bool bookAvailable_ = true;
     QPushButton *login_, *logout_, *sync_;
     ui::CaptionButton *modeButton_, *review_;
     int reviewCount_ = 0;

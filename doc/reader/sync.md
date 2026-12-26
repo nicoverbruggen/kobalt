@@ -6,7 +6,7 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 
 ## KOSync accounts
 
-- Open Settings → Sync to sign in with an existing KOSync account.
+- Open Settings → Sync to sign in with an existing KOSync account. You can also sign in and set the schedule from Library → More → Settings → Sync. Open a book to use Sync now.
   - Enter your server URL, username and password. Until a server is set, the field starts with `https://`.
   - Saving only that prefix leaves the server unset. The server can use HTTP or HTTPS. HTTPS is the default. HTTP sends authentication and progress without encryption; use it only on a trusted network.
   - Include a path prefix if the server is hosted under one. Do not include credentials, a query or a fragment in the URL. Kobalt does not register new accounts. Device name defaults to the detected model followed by “(Kobalt)”.

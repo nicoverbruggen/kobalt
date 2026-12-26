@@ -88,7 +88,7 @@ The selected SDK stays in the CMake cache. Use a fresh output directory when cha
 Use `--screen` on Mac or Linux to launch into a specific view. Start the path with `library` or `reader`, followed by slash-separated QWidget object names. Kobalt presses each intermediate control and leaves the last widget visible. A reader path opens the checked-in Type Tester by default. Pass an EPUB path as a positional argument to use another book. For example, run these from the repository root on macOS:
 
 ```sh
-build/desktop-mac/Kobalt.app/Contents/MacOS/Kobalt --screen library/libraryMore/libraryMoreAbout/aboutVersion
+build/desktop-mac/Kobalt.app/Contents/MacOS/Kobalt --screen library/libraryMore/libraryMoreSettings/settingsAbout/aboutVersion
 build/desktop-mac/Kobalt.app/Contents/MacOS/Kobalt --screen reader/readingPage/readingMenuSettings/settingsAbout/aboutVersion
 ```
 

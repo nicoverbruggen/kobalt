@@ -303,6 +303,7 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
     preview->setFixedHeight(sampleHeight + 2 * ui::px(stylingPreviewPadding));
     preview->setProperty("preferred_height", preview->height());
     previewRows->addWidget(preview);
+    preview->setVisible(panel.hasBook());
     stylingPreview = preview;
     stylingFeature = feature;
     stylingChoice = paragraph || wordSpacing ? 0 : current;

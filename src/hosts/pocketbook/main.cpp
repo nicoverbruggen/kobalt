@@ -214,6 +214,9 @@ public:
                             reader->wakeReader();
                         }
                     }
+                    if (state == Qt::ApplicationHidden && start && start->libraryShown()
+                        && get_keylock() > 0)
+                        start->library()->prepareForSleep();
                     updateSleepMode();
                     if (state == Qt::ApplicationActive) {
                         // The task switcher can foreground Kobalt without a launcher request.
@@ -471,9 +474,13 @@ public:
             || !HomeProgress::supportsFileName(QFileInfo(path).fileName()))
             return false;
         if (controller.idle()) {
-            // A Recent switch may still be reading the next book's progress.
-            releaseFrame();
-            openExternalBook(path);
+            start->finishSettingsForOpen([this, path](bool ok) {
+                if (!ok || closing)
+                    return;
+                // A Recent switch may still be reading the next book's progress.
+                releaseFrame();
+                openExternalBook(path);
+            });
             SetActiveTask(GetCurrentTask(), 0);
             return true;
         }

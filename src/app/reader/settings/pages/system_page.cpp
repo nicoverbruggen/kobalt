@@ -237,7 +237,8 @@ bool SystemPage::sleepScreenEnabled() const
 void SystemPage::showSleep(const QString &timeout, const QString &design)
 {
     sessionTimeoutButton->setCaption(timeout.toUpper());
-    sleepScreenButton->setCaption(design);
+    if (sleepScreenEnabled())
+        sleepScreenButton->setCaption(design);
 }
 
 void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, const Router &router)
@@ -340,7 +341,7 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
             settingsOption(systemPage, "settingsHideBookOnSleepScreen",
                            strings::get("settings.hide_book_on_sleep_screen"),
                            strings::get("settings.hide_book_on_sleep_screen_description"));
-    hideBookOnSleepOption->setEnabled(inputs.sleepScreenSupported);
+    hideBookOnSleepOption->setEnabled(inputs.sleepScreenSupported && !inputs.library);
     hideBookOnSleepOption->setLeadingIcon(ui::ControlIcon::EyeClosed);
     hideBookOnSleepOption->setVisible(inputs.brand != ReaderBrand::PocketBook);
     systemRows->addWidget(hideBookOnSleepOption);
@@ -377,7 +378,8 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
                                  });
     debugModeOption =
             settingsOption(systemPage, "settingsDebugMode", strings::get("settings.debug_mode"),
-                           strings::get("settings.debug_mode_description"));
+                           strings::get(inputs.library ? "library.debug_mode_description"
+                                                       : "settings.debug_mode_description"));
     debugModeOption->setLeadingIcon(ui::ControlIcon::Debug);
     systemRows->addWidget(debugModeOption);
     QObject::connect(debugModeOption, &QCheckBox::toggled, systemPage,

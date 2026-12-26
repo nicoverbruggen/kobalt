@@ -6,8 +6,10 @@
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "app/library/library_view.h"
+#include "app/library/library_settings.h"
 #include "library/library_store.h"
 #include "model/appearance.h"
+#include "reading/appearance_settings.h"
 #include "settings/preferences.h"
 #include "settings/features.h"
 #include "canvas.h"
@@ -97,6 +99,51 @@ void StartScreen::buildLibrary()
             emit markUnreadRequested(key);
         else
             store.setMark(key, mark);
+    };
+    view->createSettings = [this] {
+        auto host = controller ? controller->libraryServices(view->size()) : ReaderHostServices{};
+        if (keyboard)
+            host.integrations.keyboard = keyboard;
+        const auto inputs = controller ? controller->fontInputs() : EngineFontInputs{};
+        auto dictionary = host.integrations.dictionary;
+        auto *settings = new library::LibrarySettings(
+                *view, std::move(host), inputs,
+                storage::Paths{ store.profileDirectory() }.syncAccount());
+        settings->dictionaryManager = [this, dictionary] {
+            if (!dictionaryDownloads)
+                dictionaryDownloads = std::make_unique<DictionaryManager>(
+                        store.profileDirectory() + "/dictionaries", dictionary());
+            return dictionaryDownloads.get();
+        };
+        settings->save = [this, inputs](const QJsonObject &before, const QJsonObject &after,
+                                        std::function<void(bool)> done) {
+            if (!preferenceWrites)
+                preferenceWrites = std::make_unique<storage::RecordWriter>(
+                        storage::RecordWriter::Delivery::All);
+            const auto path = storage::Paths{ store.profileDirectory() }.preferences();
+            auto saved = std::make_shared<QJsonObject>();
+            preferenceWrites->post(
+                    [path, before, after, saved] {
+                        if (!storage::updatePreferences(path, before, after))
+                            return false;
+                        const auto updated = storage::readPreferencesOnly(path);
+                        if (updated.status != storage::ReadStatus::Ok)
+                            return false;
+                        *saved = appearance::readerPreferences(updated.object, {});
+                        return true;
+                    },
+                    [this, saved, done, inputs](bool ok) {
+                        qt::invoke(
+                                this,
+                                [this, saved, done, inputs, ok] {
+                                    done(ok);
+                                    if (ok)
+                                        applyLibraryTheme(*saved, inputs, libraryColorSchemes);
+                                },
+                                Qt::QueuedConnection);
+                    });
+        };
+        return settings;
     };
     view->settingsChanged = [this](const library::Settings &settings) {
         store.setSettings(settings);
@@ -339,6 +386,15 @@ bool StartScreen::libraryShown() const
     return view && !openingSurface && currentWidget() == canvas;
 }
 
+// External launches bypass the Library menu, even while Settings is saving.
+void StartScreen::finishSettingsForOpen(std::function<void(bool)> ready)
+{
+    if (libraryShown())
+        view->finishSettingsForOpen(this, std::move(ready));
+    else
+        ready(true);
+}
+
 void StartScreen::setReaderPreferences(const QJsonObject &preferences)
 {
     readerPreferences = preferences;
@@ -350,6 +406,7 @@ void StartScreen::setReaderPreferences(const QJsonObject &preferences)
 void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const EngineFontInputs &inputs,
                                     bool colorSchemes)
 {
+    libraryColorSchemes = colorSchemes;
     setReaderPreferences(preferences);
     setProperty(ui::softerDividersProperty,
                 preferences.value(appearance::softerDividersKey).toBool());
@@ -390,6 +447,7 @@ void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const Engine
         view->setFont(ui::interfaceFont());
     }
     setDark(preferences.value("dark_mode").toBool(), colorSchemes ? style.palette : QString());
+    emit libraryThemeApplied(dark);
 }
 
 void StartScreen::setDark(bool value, const QString &paletteId)

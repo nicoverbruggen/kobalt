@@ -2,6 +2,7 @@
 #include "app/reader/settings/dialogs/ruled_lines_sheet.h"
 #include "app/reader/settings/dialogs/styling_sheet.h"
 #include "ui/controls/paging.h"
+#include "ui/controls/mode_banner.h"
 #include "reading/reading_progress.h"
 #include "ui/controls/buttons/button.h"
 #include "ui/controls/buttons/tab_button.h"
@@ -354,6 +355,13 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsError->setWordWrap(true);
     settingsError->hide();
     generalRows->addWidget(settingsError);
+    if (inputs.library) {
+        libraryHint =
+                new ui::ModeBanner(strings::get("library.title"),
+                                   strings::get("library.settings_hint"), this, Qt::AlignHCenter);
+        libraryHint->setObjectName("librarySettingsHint");
+        generalRows->addWidget(libraryHint);
+    }
     connect(settingsPages, &QStackedWidget::currentChanged, this, [this](int index) {
         if (isVisible() && (!listMode || sectionOpen || zen || subpageFor(SettingsPage(index))))
             ensurePage(SettingsPage(index));
@@ -809,7 +817,10 @@ void SettingsPanel::showThemeChoices(ThemeChoice kind, const InterfaceStyle &sty
     auto *choices = openChoiceSheet(name, title);
     ThemingPage::populateThemes(choices, name, ids, kind, style,
                                 { inputs.colorDisplay, inputs.colorSchemes, inputs.brand });
-    presentChoices(ids.indexOf(current), [ids, chosen](int index) { chosen(ids[index]); });
+    presentChoices(ids.indexOf(current), [ids, current, chosen](int index) {
+        if (ids[index] != current)
+            chosen(ids[index]);
+    });
 }
 
 void SettingsPanel::styleTabs(bool list)
@@ -871,7 +882,12 @@ void SettingsPanel::styleRailEdge(bool rail)
 
 int SettingsPanel::fitContent(QSize availableSize)
 {
-    const int headingHeight = chrome::actionHeight;
+    int fixedHeight = chrome::actionHeight;
+    if (libraryHint) {
+        const int height = libraryHint->preferredHeight(availableSize.width());
+        libraryHint->setFixedHeight(height);
+        fixedHeight += height;
+    }
     const bool narrow = isNarrowWidth(availableSize.width(), ui::density());
     const bool shortScreen =
             !narrow && parentWidget() && isShortHeight(parentWidget()->height(), ui::density());
@@ -919,7 +935,7 @@ int SettingsPanel::fitContent(QSize availableSize)
         return availableSize.height();
     }
     if (rail)
-        fitRail(availableSize.height() - headingHeight);
+        fitRail(availableSize.height() - fixedHeight);
     const int fullWidth = qMax(1, availableSize.width() - (rail ? tabRail->width() : 0));
     const int leaveHeight = zenPage.fitLeave(
             zenPageShown, availableSize.width() > availableSize.height(), widgetCreated);
@@ -943,7 +959,7 @@ int SettingsPanel::fitContent(QSize availableSize)
             normalization ? normalizationPage.fitPreset(frame.left(), contentWidth) : 0;
     optionsClip->move(0, presetHeight);
     const int availableHeight =
-            qMax(1, availableSize.height() - headingHeight - leaveHeight - presetHeight);
+            qMax(1, availableSize.height() - fixedHeight - leaveHeight - presetHeight);
     if (battery)
         batteryView.fit(availableHeight - optionsPager->height());
     const int contentHeight = dictionaries ? availableHeight : measure(contentWidth);
@@ -1008,7 +1024,7 @@ int SettingsPanel::fitContent(QSize availableSize)
     }
     pagedRows = pageRows();
     showOptionsPage(optionPage);
-    return panelHeight + headingHeight + leaveHeight + presetHeight;
+    return panelHeight + fixedHeight + leaveHeight + presetHeight;
 }
 
 QVector<QRect> SettingsPanel::pageRows() const
@@ -1066,6 +1082,16 @@ void SettingsPanel::setZenSync(bool ready, bool enabled, const QString &last,
         refitRequested();
 }
 
+void SettingsPanel::goBack()
+{
+    if (search && search->isVisible())
+        search->dismiss();
+    else if (backButton->isVisible())
+        backButton->click();
+    else
+        closeButton->click();
+}
+
 void SettingsPanel::openSearch()
 {
     ui::PanelTiming timing("settings-search");
@@ -1090,7 +1116,7 @@ void SettingsPanel::openSearch()
     // Read the rows again each time since feature visibility can change.
     QList<SettingsPage> pages;
     for (int i = 0; i < settingsTabButtons.size(); ++i)
-        if (!settingsTabButtons[i]->isHidden())
+        if (!settingsTabButtons[i]->isHidden() && settingsTabButtons[i]->isEnabled())
             pages.append(SettingsPage(i));
     for (const auto &subpage : subpages)
         if (subpage.page != SettingsPage::Battery)
@@ -1766,7 +1792,8 @@ void SettingsPanel::showRuledLines(const StylingPage::RuledLines &choice,
             [this, open, chosen = std::move(chosen)](const StylingPage::RuledLines &next) {
                 if (*open && sheet.data() == open->data())
                     chosen(next);
-            });
+            },
+            hasBook());
     *open = popup;
     openStyleSample(popup);
     presentStyleSample();
@@ -1917,7 +1944,9 @@ ui::ChoiceModal *SettingsPanel::restoreConfirmation(DefaultsPage::Restore which)
         return confirmation(
                 restoreDialog, "settingsRestoreConfirmation",
                 { strings::get(
-                          "reader.your_reading_position_stays_the_same_the_defaults_apply_when_you_c"),
+                          inputs.library
+                                  ? "library.restore_appearance_detail"
+                                  : "reader.your_reading_position_stays_the_same_the_defaults_apply_when_you_c"),
                   strings::get("reader.restore_appearance_defaults_prompt"),
                   {},
                   "settingsRestoreTitle" },
@@ -2077,7 +2106,7 @@ void SettingsPanel::showDictionaries(bool visible)
 
 void SettingsPanel::refreshDebugTab()
 {
-    const bool visible = systemPage.debugMode();
+    const bool visible = !inputs.library && systemPage.debugMode();
     auto *button = settingsTabButtons[int(SettingsPage::Debug)];
     if (button->isVisibleTo(this) == visible && button->isEnabled() == visible)
         return;

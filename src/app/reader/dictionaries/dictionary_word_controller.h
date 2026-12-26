@@ -1,5 +1,6 @@
 #pragma once
 #include "app/reader/controllers/overlay_manager.h"
+#include "dictionary_settings.h"
 #include "platform/api/dictionary_service.h"
 #include "platform/api/sync_network.h"
 #include "storage/saved_words.h"
@@ -121,9 +122,7 @@ private:
     const QJsonObject &preferences;
     std::unique_ptr<DictionaryService> dictionary;
     DictionaryManager *downloads = nullptr;
-    std::unique_ptr<SyncNetwork> dictionaryNetwork;
-    QPointer<DictionariesPage> settingsPage;
-    QMetaObject::Connection transferChanged, transferProgress, offerWifi;
+    DictionarySettings settings;
     OverlayPiece<DictionaryPanel> &dictionaryPanel;
     QPointer<ui::ButtonFeedback> feedback;
     std::function<bool()> canShowFeedback;

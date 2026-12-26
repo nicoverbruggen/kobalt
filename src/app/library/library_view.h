@@ -25,7 +25,9 @@ class LoadingIndicator;
 } // namespace kobalt::ui
 
 namespace kobalt::library {
-class AboutScreen;
+void applyLibraryPalette(QWidget *root, bool dark);
+
+class LibrarySettings;
 class BookPages;
 class FolderPage;
 class SortSheet;
@@ -51,6 +53,11 @@ public:
     QImage cachedCover(const QString &key, bool readFile = false) const;
 
     bool isScanning() const { return scanning; }
+
+    bool canCaptureForSleep() const { return !general; }
+
+    void prepareForSleep();
+    void finishSettingsForOpen(QObject *host, std::function<void(bool)> ready);
 
     void setDark(bool dark);
     void setKeyboardFactory(KeyboardFactory factory);
@@ -89,6 +96,7 @@ public:
     CheckForUpdate checkForUpdate;
     UpdateChannelPreference updatePreference;
     std::function<void()> addFolder, openFile, rescan, exitApp, openPocketBookIntegration;
+    std::function<LibrarySettings *()> createSettings;
     bool exitToHome = false;
     std::function<void(const Settings &settings)> settingsChanged;
     // On Android a book opened on its own is Kobalt's copy, which removal
@@ -120,7 +128,8 @@ private:
     SortSheet *sortSheet = nullptr;
     ui::ActionMenu *moreSheet = nullptr;
     FolderPage *folderPage = nullptr;
-    AboutScreen *about = nullptr;
+    LibrarySettings *general = nullptr;
+    void showSettings();
     std::unique_ptr<SavedWords> savedWords;
     QString savedWordsDirectory;
     // Firmware 4's GCC 4.9 has no std::optional.
@@ -149,7 +158,6 @@ private:
     void confirmRemove(const QString &key);
     void showFolders();
     void showResourceFolders();
-    void showAbout();
     void closeOverlay();
     // The user closed the topmost sheet or dialog.
     void dismissOverlay();

@@ -986,11 +986,7 @@ private:
                          std::function<void(int)> chosen, bool focus = true);
     void closePopup(QPointer<kobalt::ui::ModalOverlay> &slot);
     void openTapZones();
-    void openLongPressDuration();
-    void openPageNavigation();
-    void openTappableLinks();
-    void openFootnoteDetection();
-    void openAnnotationInteraction();
+    void openControlChoice(ControlsPage::Row row, QPointer<ui::ModalOverlay> &slot);
     // Quick annotation mode enters annotation mode for each held selection
     // and leaves it when that selection ends.
     bool quickAnnotations() const;
@@ -999,8 +995,6 @@ private:
     void showMenuGesture();
     void openMenuGesture();
     void openSwipeLimits();
-    void openMenuView();
-    void openChapterGroups();
     void applyAutomaticOpening(bool enabled);
     void applyShowKobaltLibrary(bool enabled);
     void updateReturnButton();
@@ -1042,8 +1036,6 @@ private:
     // every option, so only the others are drawn again.
     void showAdvancedText(int changed = -1);
     StylingSamples stylingSamples;
-    static QString refreshExplanation(kobalt::ScreenRefresh mode);
-    static QString refreshLabel(kobalt::ScreenRefresh mode);
     void showScreenRefresh();
     void openPageTurnRefreshStrength();
     void openScreenRefresh();

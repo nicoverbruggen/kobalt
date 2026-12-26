@@ -706,7 +706,7 @@ void KosyncPage::setLastSync(const QDateTime &time)
 
 bool KosyncPage::syncEnabled() const
 {
-    return syncReady() && !busy_;
+    return bookAvailable_ && syncReady() && !busy_;
 }
 
 QString KosyncPage::lastSyncText() const
@@ -827,6 +827,7 @@ void KosyncPage::present()
             : pending             ? "kosync.choose"
             : detail              ? "kosync.attention"
             : lastTime_.isValid() ? "kosync.success"
+            : !bookAvailable_     ? "kosync.connected"
                                   : "kosync.ready";
     headline_->setText(strings::get(title));
     headline_->setVisible(main || login || paused);
@@ -847,16 +848,19 @@ void KosyncPage::present()
                                                           : ControlIcon::Sync;
     symbol_->setIcon(icon);
     const bool first = main && !detail && !lastTime_.isValid();
-    description_->setVisible((login && !detail) || paused || pending || first);
+    description_->setVisible((login && !detail) || paused || pending || first
+                             || (main && !bookAvailable_ && !detail));
     if (paused)
         description_->setText(strings::get("kosync.paused")
                                       .arg(username_,
                                            system_.isEmpty()
                                                    ? strings::get("kosync.system_compatible")
                                                    : system_));
-    else if (first)
-        description_->setText(strings::get(mode_ == kosync::Mode::Automatic ? "kosync.no_sync_yet"
-                                                                            : "kosync.first_sync"));
+    else if (first || (main && !bookAvailable_ && !detail))
+        description_->setText(strings::get(!bookAvailable_ ? "library.sync_hint"
+                                                   : mode_ == kosync::Mode::Automatic
+                                                   ? "kosync.no_sync_yet"
+                                                   : "kosync.first_sync"));
     else if (pending)
         description_->setText(strings::get("kosync.compare_again"));
     else if (login)
@@ -872,7 +876,7 @@ void KosyncPage::present()
     review_->setVisible(main && reviewCount_ > 0 && !pending);
     review_->setEnabled(!busy_);
     sync_->parentWidget()->setVisible(main);
-    sync_->setEnabled(main && (!busy_ || cancel));
+    sync_->setEnabled(bookAvailable_ && main && (!busy_ || cancel));
     const auto action = strings::get(cancel ? "kosync.cancel_sync" : "kosync.sync_now");
     if (sync_->text() != action || sync_->icon().isNull()) {
         sync_->setText(action);
@@ -914,11 +918,13 @@ void KosyncPage::present()
     modeButton_->setVisible(main || setup);
     scheduleRow_->setVisible(main && mode_ == kosync::Mode::Automatic);
     tip_->setVisible(setup);
-    tip_->setText(strings::get(mode_ == kosync::Mode::Automatic ? "kosync.first_auto"
-                                                                : "kosync.first_manual"));
+    tip_->setText(strings::get(!bookAvailable_                            ? "library.sync_hint"
+                                       : mode_ == kosync::Mode::Automatic ? "kosync.first_auto"
+                                                                          : "kosync.first_manual"));
     primary(start_, setup || paused);
-    start_->setText(strings::get(setup && mode_ == kosync::Mode::Automatic ? "kosync.start"
-                                                                           : "kosync.finish"));
+    start_->setText(strings::get(bookAvailable_ && setup && mode_ == kosync::Mode::Automatic
+                                         ? "kosync.start"
+                                         : "kosync.finish"));
     later_->setVisible(setup);
     logout_->setVisible(account || paused);
     for (auto *button : { serverButton_, usernameButton_, typeButton_, passwordButton_,

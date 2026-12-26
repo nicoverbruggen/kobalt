@@ -133,6 +133,74 @@ void ScreenshotTests::screens()
     captureReturnPressed(fixture, name);
 }
 
+void ScreenshotTests::librarySettings_data()
+{
+    screenshotVariants();
+}
+
+void ScreenshotTests::librarySettings()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    QVERIFY(storage::writeJson(fixture.paths.syncAccount(),
+                               { { "schema", 1 },
+                                 { "server", "https://127.0.0.1" },
+                                 { "username", "reader" },
+                                 { "key", QString(32, 'a') },
+                                 { "device_id", "local" },
+                                 { "automatic", false } }));
+    selectPreview(fixture, preset);
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
+    auto *view = start->library();
+    QTRY_COMPARE(view->size(), librarySize(preset));
+    const auto prefix = screenshotDevice(preset) + '-' + screenshotTheme(dark);
+    view->findChild<QPushButton *>("libraryMore")->click();
+    auto *entry = view->findChild<QPushButton *>("libraryMoreSettings");
+    QVERIFY(entry);
+    if (!entry->isVisible())
+        view->pageButton(1);
+    QTRY_VERIFY(entry->isVisible());
+    QVERIFY(capture(fixture, prefix + "-library-more"));
+    entry->click();
+    auto *settings = view->findChild<QWidget *>("librarySettings");
+    QTRY_VERIFY(settings && settings->isVisible());
+    auto *hint = settings->findChild<QWidget *>("librarySettingsHint");
+    QVERIFY(hint && hint->isVisible());
+    QCOMPARE(hint->mapTo(settings, QPoint(0, hint->height())).y(), settings->height());
+    const auto labels = hint->findChildren<QLabel *>();
+    QCOMPARE(labels.size(), 2);
+    const auto content = labels.first()->geometry().united(labels.last()->geometry());
+    QVERIFY(qAbs(content.center().x() - hint->rect().center().x()) <= 1);
+    QVERIFY(capture(fixture, prefix + "-library-settings"));
+    auto *defaults = settings->findChild<QPushButton *>("settingsDefaults");
+    QVERIFY(defaults && defaults->isVisible());
+    defaults->click();
+    QVERIFY(capture(fixture, prefix + "-library-settings-defaults"));
+    auto *back = settings->findChild<QPushButton *>("settingsBack");
+    if (back->isVisible())
+        back->click();
+    auto *system = settings->findChild<QPushButton *>("settingsSystem");
+    QVERIFY(system && system->isVisible());
+    system->click();
+    QVERIFY(capture(fixture, prefix + "-library-settings-system"));
+    auto *sleepRow = settings->findChild<QPushButton *>("settingsSleepScreen");
+    QVERIFY(sleepRow && sleepRow->isEnabled());
+    sleepRow->click();
+    auto *gallery = settings->findChild<QWidget *>("sleepGallery");
+    QTRY_VERIFY(gallery && gallery->isVisible());
+    QVERIFY(capture(fixture, prefix + "-library-settings-sleep"));
+    QVERIFY(start->dismissModal());
+    if (back->isVisible())
+        back->click();
+    auto *sync = settings->findChild<QPushButton *>("settingsKosync");
+    QVERIFY(sync && sync->isEnabled());
+    sync->click();
+    QVERIFY(capture(fixture, prefix + "-library-settings-sync"));
+    QVERIFY(!fixture.window.readerWindow());
+}
+
 // Captures the Library About screen without creating a reader or opening a book.
 void ScreenshotTests::libraryAbout_data()
 {
@@ -154,13 +222,21 @@ static void captureAbout(int preset, bool dark, bool trial)
     QTRY_COMPARE(view->size(), librarySize(preset));
     view->updatePreference.trial = trial;
     view->findChild<QPushButton *>("libraryMore")->click();
-    view->findChild<QPushButton *>("libraryMoreAbout")->click();
-    QTRY_VERIFY(view->findChild<QWidget *>("libraryAbout")->isVisible());
+    auto *entry = view->findChild<QPushButton *>("libraryMoreSettings");
+    QVERIFY(entry);
+    if (!entry->isVisible())
+        view->pageButton(1);
+    QTRY_VERIFY(entry->isVisible());
+    entry->click();
+    auto *tab = view->findChild<QPushButton *>("settingsAbout");
+    QVERIFY(tab);
+    tab->click();
+    QTRY_VERIFY(view->findChild<QWidget *>("about")->isVisible());
     QVERIFY(!fixture.window.readerWindow());
     const auto prefix = screenshotDevice(preset) + '-' + screenshotTheme(dark);
     const auto name = prefix + (trial ? "-library-about-trial" : "-library-about");
-    auto *next = view->findChild<QPushButton *>("libraryAboutNext");
-    auto *counter = view->findChild<QLabel *>("libraryAboutPage");
+    auto *next = view->findChild<QPushButton *>("settingsOptionsNext");
+    auto *counter = view->findChild<QLabel *>("settingsOptionsPage");
     QVERIFY(next && counter);
     for (int page = 1; page <= 20; ++page) {
         QVERIFY(capture(fixture, name + (page == 1 ? QString() : '-' + QString::number(page))));

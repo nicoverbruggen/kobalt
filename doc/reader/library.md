@@ -46,6 +46,8 @@ The reader checks the selected book again before closing. If it is unavailable o
 
 - On the Mac, File → Add Library Folder also adds a folder. The Folders screen pages long folder lists and the controls below them. Its arrows and hardware page buttons wrap between pages.
 
+- Choose **More > Settings** to change reader preferences without opening a book. Close Settings to save your changes and return to the Library. Sync account changes take effect immediately. Sleep and power-off previews use a sample cover and reading progress. On Kobo, Page and Overlay use the cover instead of capturing Library Settings while it is open. Open a book to sync its progress, reset its text settings, hide it during sleep or move a sleep status for that book only.
+
 - The header shows Library and the number of books, with Search and More cells.
   - The Library is the root screen and has no Back cell. Below it, the sort caption opens the sort and filter choices, and three cells switch between the views: Home, List and Cover grid.
   - The view is one setting for the whole library, and Cover grid is the default. The sort applies to List and Cover grid; on Home the caption reads Now reading and opens nothing. Views show pages, not a scrolling list.
@@ -80,9 +82,9 @@ The reader checks the selected book again before closing. If it is unavailable o
   - The Stats scope setting affects Stats and the sleep screen. The Library keeps showing main-text progress. Chapter percentages use the same rule within the chapter. Progress bars use the corresponding fraction. Reflow can change percentages because it changes pagination.
   - Existing Library percentages update when each book next saves its position.
 
-- More opens Add folder, Open a single book, Library folders and About Kobalt.
-  - Android also offers [Resource Folders](android.md#resource-folders) for dictionaries, fonts and custom icons. About Kobalt is the last item. It shows the same version, Qt version, build identifier and acknowledgments as About in reader Settings. It works before any book or folder is added.
-  - Back returns to the Library. In Acknowledgments, Back returns from a license to the projects, then to About. These actions share a framed card with the book menus and a patterned backdrop over the library.
+- More opens Add folder, Open a single book, Library folders and Settings.
+  - Android also offers [Resource Folders](android.md#resource-folders) for dictionaries, fonts and custom icons.
+  - Settings > About shows the version, Qt version, build identifier and acknowledgments even in an empty Library. Back returns from a license to the projects, then to About. Close Settings to return to the Library.
   - Tapping outside closes the menu without opening a book. Library folders lists each folder with its number of books. Remove a folder to take its books out of the library; the files and reading progress stay on the device.
   - Check for new books at start is on by default. Rescan all folders checks every folder now.
 

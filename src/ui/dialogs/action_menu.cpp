@@ -68,7 +68,11 @@ protected:
         }
         const auto title = elideInterfaceText(text(), painter.font(), available);
         if (item.description.isEmpty()) {
-            drawOpticalText(painter, QRect(textLeft, 0, available, height()), title);
+            const QRect label(textLeft, 0, available, height());
+            if (needsPrivateText(title, painter.font()))
+                drawSegmentPrivateText(painter, label, title, Qt::AlignLeft);
+            else
+                drawOpticalText(painter, label, title);
         } else {
             const auto detailFont = interfaceFont(metrics::chrome::descriptionText);
             const auto detail = elideInterfaceText(item.description, detailFont, available);

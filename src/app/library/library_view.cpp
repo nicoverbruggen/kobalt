@@ -2,7 +2,8 @@
 #include "ui/controls/buttons/caption_dropdown.h"
 #include "library_view.h"
 #include "ui/style/widget_theme.h"
-#include "about_screen.h"
+#include "library_settings.h"
+#include "support/qt_compat.h"
 #include "book_pages.h"
 #include "library_action_button.h"
 #include "sort_sheet.h"
@@ -353,16 +354,21 @@ QImage LibraryView::cachedCover(const QString &key, bool readFile) const
 void LibraryView::setDark(bool value)
 {
     dark = value;
-    const auto colors = ui::readerPalette(palette(), dark, ui::interfacePalette(this),
-                                          ui::softerDividers(this));
-    ui::WidgetTheme::setDark(this, dark);
-    ui::applyReaderPalette(this, colors);
-    for (auto *widget : findChildren<QWidget *>()) {
+    applyLibraryPalette(this, dark);
+}
+
+void applyLibraryPalette(QWidget *root, bool dark)
+{
+    const auto colors = ui::readerPalette(root->palette(), dark, ui::interfacePalette(root),
+                                          ui::softerDividers(root));
+    ui::WidgetTheme::setDark(root, dark);
+    ui::applyReaderPalette(root, colors);
+    for (auto *widget : root->findChildren<QWidget *>()) {
         ui::applyReaderPalette(widget, colors);
         if (auto *button = qobject_cast<QPushButton *>(widget))
             ui::refreshButtonIcon(button);
     }
-    QWidget::update();
+    root->update();
 }
 
 void LibraryView::showNotice(const QString &title, const QString &message,
@@ -414,13 +420,34 @@ void LibraryView::showOverlay(ui::ModalOverlay *modal)
     modal->setFocus();
 }
 
+// Resume after the old Sync client has retired and the host has applied the saved theme.
+void LibraryView::finishSettingsForOpen(QObject *host, std::function<void(bool)> ready)
+{
+    if (!general) {
+        ready(true);
+        return;
+    }
+    general->finishForOpen([host, ready](bool ok) {
+        qt::invoke(host, [ready, ok] { ready(ok); }, Qt::QueuedConnection);
+    });
+}
+
+void LibraryView::prepareForSleep()
+{
+    if (general)
+        general->prepareForSleep();
+}
+
 void LibraryView::pageButton(int direction)
 {
-    if (!isVisible() || !isEnabled() || overlay || (sortSheet && sortSheet->isVisible())
-        || (moreSheet && moreSheet->isVisible()))
+    if (!isVisible() || !isEnabled() || overlay || (sortSheet && sortSheet->isVisible()))
         return;
-    if (about && about->isVisible()) {
-        about->pageButton(direction);
+    if (moreSheet && moreSheet->isVisible()) {
+        ui::turnVisiblePageControl(moreSheet, direction);
+        return;
+    }
+    if (general) {
+        general->pageButton(direction);
         return;
     }
     ui::turnVisiblePageControl(
@@ -434,8 +461,8 @@ bool LibraryView::dismiss()
         dismissOverlay();
         return true;
     }
-    if (about && about->isVisible()) {
-        about->dismiss();
+    if (general) {
+        general->dismiss();
         return true;
     }
     if (folderPage && folderPage->isVisible()) {
@@ -598,8 +625,8 @@ void LibraryView::arrange(bool showPager)
     empty->setGeometry(0, chrome::actionHeight, width(), qMax(1, height() - chrome::actionHeight));
     if (folderPage)
         folderPage->setGeometry(rect());
-    if (about)
-        about->setGeometry(rect());
+    if (general)
+        general->setGeometry(rect());
     if (wordList) {
         wordList->setGeometry(rect());
         wordPage->setGeometry(rect());
@@ -808,15 +835,14 @@ void LibraryView::showMoreSheet()
             items.append(ui::actionItem(
                     strings::get("library.my_words"), "libraryMoreWords", ui::ControlIcon::Note,
                     [this] { showWords(); }, true));
-        items.append(ui::actionItem(
-                strings::get("library.about"), "libraryMoreAbout", ui::ControlIcon::About,
-                [this] { showAbout(); }, true));
         if (chooseResourceFolder)
-            items.insert(items.size() - 1,
-                         ui::actionItem(
-                                 strings::get("library.resource_folders"),
-                                 "libraryMoreResourceFolders", ui::ControlIcon::Folders,
-                                 [this] { showResourceFolders(); }, true));
+            items.append(ui::actionItem(
+                    strings::get("library.resource_folders"), "libraryMoreResourceFolders",
+                    ui::ControlIcon::Folders, [this] { showResourceFolders(); }, true));
+        if (createSettings)
+            items.append(ui::actionItem(
+                    strings::get("settings.title"), "libraryMoreSettings",
+                    ui::ControlIcon::Settings, [this] { showSettings(); }, true));
         if (openPocketBookIntegration)
             items.append(ui::actionItem(
                     strings::get("pocketbook.integration"), "libraryPocketBookIntegration",
@@ -890,13 +916,20 @@ void LibraryView::showResourceFolders()
     modal->setFocus();
 }
 
-void LibraryView::showAbout()
+void LibraryView::showSettings()
 {
-    if (!about)
-        about = new AboutScreen(this, checkForUpdate, updatePreference, providerIds);
-    about->setGeometry(rect());
+    if (general || !createSettings)
+        return;
+    general = createSettings();
+    general->closed = [this] {
+        general->hide();
+        general->deleteLater();
+        general = nullptr;
+        more->setFocus();
+    };
+    general->setGeometry(rect());
     setDark(dark);
-    about->open();
+    general->open();
 }
 
 void LibraryView::showFolders()

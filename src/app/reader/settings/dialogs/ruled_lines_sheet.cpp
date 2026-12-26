@@ -80,13 +80,14 @@ int RuledLinesSheet::previewWidth(const QWidget *parent)
 }
 
 RuledLinesSheet::RuledLinesSheet(QWidget *parent, const Choice &choice,
-                                 std::function<void(const Choice &)> chosen)
+                                 std::function<void(const Choice &)> chosen, bool showPreview)
     : StyleSampleSheet(parent), choice(choice), chosen(std::move(chosen))
 {
     openCard("settingsRuledLines", strings::get("settings.ruled_lines"));
     auto *rows = card()->rows();
     preview = new Preview(card());
     rows->addWidget(preview);
+    preview->setVisible(showPreview);
     auto *body = new QWidget(card());
     grid = new QGridLayout(body);
     grid->setContentsMargins(chrome::inset, ui::px(24), chrome::inset, ui::px(24));

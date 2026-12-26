@@ -6,7 +6,7 @@ Label `library`. Build `mac-tests`, then run `ctest --preset mac -L library` fro
 
 `model.library` holds the profile writer busy when the Library save timer fires. It checks that the next event runs while storage is busy, the settings reach storage while the Library is open, and closing saves the most recent edit. It also checks that progress saves and edits to other folders leave unchanged folder rows alone. Its scan fixtures cover background refresh of individually added books, folder removal during a scan and thumbnail cleanup after catalogue saves. Folder order and labels survive reopening. Import accepts literal UTF-8 and escaped U+FEFF in book keys. Removing an imported book whose key starts with U+FEFF preserves the book with the otherwise identical key.
 
-These checks cover Library onboarding, folder scanning, covers, list and grid layouts, the scan caption, action buttons, Library page buttons, text inheritance for new books and reopening finished books. `model.library` checks the catalogue model. The `desktop` checks drive the Kobalt Library and reader, and the `ui` checks measure Library widgets in pixels. `session.reading-book`, in [Storage and history](storage.md), checks reopening finished books in the session.
+These checks cover Library onboarding, reader settings without an open book, folder scanning, covers, list and grid layouts, the scan caption, action buttons, Library page buttons, text inheritance for new books and reopening finished books. `model.library` checks the catalogue model. The `desktop` checks drive the Kobalt Library and reader, and the `ui` checks measure Library widgets in pixels. `session.reading-book`, in [Storage and history](storage.md), checks reopening finished books in the session.
 
 `model.library` checks the order of recent books after reopening, hiding and removal. A dismissed book stays out of Recent books when only the host catalogue still lists it. A newer opening restores it. The test checks that missing files and directories make room for older books and that file checks stop when the row is full. `desktop.readerHistorySourceKeys` simulates an Android document provider that loses and regains access.
 
@@ -23,6 +23,12 @@ For a mixed shelf, put a UTF-8 `.md` file and a `.markdown` file in the same fol
 The landscape phone list check opens each of the four cells on consecutive pages and checks the book order.
 
 The Kobalt Library checks its My Words menu and fonts with a host preference snapshot that differs from the saved profile, including after a text-size change rebuilds the view. The theming gallery returns from a book to the Library and checks the saved preset’s typeface, palette and toolbar icons. The Kobalt Library also applies these settings at startup.
+
+`desktop.librarySettings` opens Settings from an empty Library. It checks disabled book actions, search, nested dialogs, save failures, concurrent preference changes and the text size shown on both pages. It opens a book to check the saved theme and the book reset action.
+
+`desktop.libraryGlobalSettings` changes the Sync device name, sync mode and a custom sleep design on an empty shelf. It checks that Sync now and the per-book sleep position switch stay disabled. It verifies that sleep closes the password editor and that Settings blocks sleep captures. Changing the matching method clears the last sync time.
+
+`ui.librarySettingsCaptions` checks the legacy 115% text size, restoring defaults, the dictionary font with Publisher fonts selected and the sleep caption on unsupported devices.
 
 The About checks open the screen from an empty Library without requesting a book. They cover shared version fields, project-row painting through the shared canvas, project paging, nested Back navigation, both themes, portrait and landscape sizes, and interface text at 100% and 125%. The gallery includes the Library entry and all About pages.
 

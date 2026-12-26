@@ -15,7 +15,7 @@ class RuledLinesSheet final : public StyleSampleSheet
 public:
     using Choice = StylingPage::RuledLines;
     RuledLinesSheet(QWidget *parent, const Choice &choice,
-                    std::function<void(const Choice &)> chosen);
+                    std::function<void(const Choice &)> chosen, bool showPreview = true);
 
     StylingPage::Feature feature() const override { return StylingPage::Feature::RuledLines; }
 

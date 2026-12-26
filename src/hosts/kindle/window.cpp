@@ -350,6 +350,8 @@ void Window::sleepingChanged(bool sleeping)
             reader->sleepReader();
             reader->sleepViewReady();
             standby.start();
+        } else if (start->libraryShown()) {
+            start->library()->prepareForSleep();
         }
         updateSleepView();
     } else {

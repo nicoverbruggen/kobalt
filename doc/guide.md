@@ -14,6 +14,8 @@ This guide explains how Kobalt works, what it does with your reading data, how i
 
 - To find a setting, open **Settings** and tap the magnifying glass. Type a word from the name or description, such as `spacing`. Tap a result to go to its page. A line marks the setting so you can find it before you make a change.
 
+- In Kobalt Library, choose **More > Settings** to change reader preferences. Open a book to change settings for that book.
+
 - Kobalt keeps its reader settings, bookmarks, highlights and notes in `.adds/kobalt/userdata/` on your Kobo. For books in My Books, it also tells Kobo's software where you are, so the Home screen, your library and Kobo's sync show the right progress.
 
 ## What Kobalt cannot do

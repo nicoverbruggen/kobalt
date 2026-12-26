@@ -6,6 +6,7 @@
 #include "page_checksum.h"
 #include <QFile>
 #include <QGuiApplication>
+#include <climits>
 #include <cstdio>
 #include <utility>
 #include <koblaze.h>
@@ -667,6 +668,35 @@ void searchBetweenDetails()
                     "The details of a result made the search repeat or skip others");
         }
     }
+    // Other work can stop a search at any result, also at one that the slice only
+    // lays out for the next one. The details then move the layout.
+    int stopped = 0;
+    for (const int row : { 2, 3, 5 }) {
+        EngineDocument model(test::readerFonts());
+        open(model, files);
+        model.setChapterSlices(4);
+        require(model.showSpineItems(0, 0) && model.go(0), "Cannot open the chapter");
+        QVector<SearchHit> hits;
+        SearchBatch batch;
+        int detailed = 0;
+        for (int call = 0; !batch.done && hits.size() <= 2 * expected.size(); ++call) {
+            int checks = call % 2 ? 4 + call % 29 : INT_MAX;
+            batch = model.searchText("lantern", batch.cursor, 40, SearchScope::Book, {}, false,
+                                     [&checks] { return --checks > 0; });
+            hits += batch.hits;
+            stopped += checks <= 0;
+            // Only after new results, so that a slow machine gets further.
+            if (!batch.done && checks <= 0 && hits.size() > detailed) {
+                detailed = hits.size();
+                model.searchDetails(hits.mid(hits.size() / row, 1), SearchScope::Book, {});
+            }
+        }
+        if (starts(hits) != expected)
+            std::printf("details of row 1/%d: %d results of %d\n", row, int(hits.size()),
+                        int(expected.size()));
+        require(starts(hits) == expected, "A search that stops often repeats or skips results");
+    }
+    require(stopped > 20, "The search did not stop");
 }
 
 // The first layout of a book that opens far in a chapter lays out much text,

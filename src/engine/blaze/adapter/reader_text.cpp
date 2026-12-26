@@ -2578,19 +2578,23 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             continue;
         }
         if (document->slices()
-            && (cursor.slice < document->sliceFirst_ || cursor.slice >= document->sliceEnd_)) {
+            && (cursor.slice < document->sliceFirst_ || cursor.slice >= document->sliceEnd_
+                || (cursor.layoutStart >= 0 && cursor.layoutStart != document->sliceFirst_))) {
+            // The details of a hit can leave another slice in this document.
+            const SliceStart start{ cursor.layoutStart, cursor.layoutTop };
+            const int place = qMax(cursor.slice, cursor.lastHit);
             bool shown = false;
 #ifdef KOBLAZE_CANCEL_CHECK
             try {
                 const StopCheck check(current);
                 document->sliceInterrupt_ = [&check] { return check.requested(); };
-                shown = document->showSliceAt(cursor.slice);
+                shown = document->showSliceFrom(start, place);
             } catch (const KoblazeRenderCancelled &) {
                 shown = false;
             }
             document->sliceInterrupt_ = nullptr;
 #else
-            shown = document->showSliceAt(cursor.slice);
+            shown = document->showSliceFrom(start, place);
 #endif
             if (!shown) {
                 // Stopped for other work: the document may hold half a
@@ -2601,14 +2605,15 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             }
         }
         if (document->slices()) {
-            // The details of a hit can leave another layout around this place.
-            // Search it from its start, and leave out the hits already found.
+            // The slice can still start at another place than before. Search it
+            // from its start, and leave out the hits already found.
             if (cursor.layoutStart >= 0 && cursor.layoutStart != document->sliceFirst_) {
                 cursor.block = cursor.offset = 0;
                 cursor.previousStart.clear();
                 cursor.previousEnd.clear();
             }
             cursor.layoutStart = document->sliceFirst_;
+            cursor.layoutTop = document->sliceTop_;
         }
         // The items of that document from this one on, before the next
         // that the search reaches in another document.
@@ -2631,15 +2636,19 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             const int item = spineItemIndex(hit.start);
             if (item < cursor.item || item > last)
                 continue;
-            // A part also lays out some text of the next part, which that
-            // part finds again.
             if (document->slices()) {
                 const int before = document->textBefore(hit.start);
                 // A growing slice still contains the text already searched.
-                if (before < qMax(cursor.slice, document->sliceFirst_) || before <= cursor.lastHit
-                    || (before >= document->sliceEnd_
-                        && document->sliceEnd_ < document->spineItemText()))
+                if (before < qMax(cursor.slice, document->sliceFirst_) || before <= cursor.lastHit)
                     continue;
+                // A part also lays out some text of the next part. Its hits are
+                // for that part: when the search goes on after them, a longer
+                // layout of this part would lose them.
+                if (before >= document->sliceEnd_
+                    && document->sliceEnd_ < document->spineItemText()) {
+                    batch.done = true;
+                    break;
+                }
                 cursor.lastHit = before;
             }
             // Deferred rows get their page and chapter in searchDetails().
@@ -2656,7 +2665,10 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
         if (batch.done && document->slices() && document->sliceEnd_ < document->spineItemText()) {
             // The next part of the same spine item.
             cursor.slice = document->sliceEnd_;
-            cursor.layoutStart = -1;
+            if (document->sliceCut_) {
+                cursor.layoutStart = document->sliceEnd_;
+                cursor.layoutTop = document->sliceEndTop_;
+            }
             cursor.previousStart.clear();
             cursor.previousEnd.clear();
             cursor.block = cursor.offset = 0;

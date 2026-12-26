@@ -164,6 +164,13 @@ struct ReaderLocationProbe
     // this one starts.
     static void forgetSliceStarts(EngineDocument &model) { model.sliceHistory_.clear(); }
 
+    // The characters in the slice that a search has its layout in, or 0.
+    static int searchedSlice(const EngineDocument &model)
+    {
+        const auto *document = model.lookupUnit_.document.get();
+        return document ? document->sliceEnd_ - document->sliceFirst_ : 0;
+    }
+
     static int lastTurn(const EngineDocument &model) { return model.lastTurn_; }
 
     static const EngineDocument *ahead(const EngineDocument &model) { return model.ahead_.get(); }
@@ -1663,6 +1670,35 @@ void jumpPastForcedEnd()
             "Cannot jump to the next slice");
     require(shown > 0 && model.roughPages().page > shown,
             "A jump to a later slice kept the page number");
+}
+
+// The details of an early result move the layout that a search uses. The search
+// goes back to its own slice, and does not lay out the text up to there again.
+void searchAfterEarlyDetails()
+{
+    QByteArray body;
+    for (int i = 0; i < 1200; ++i)
+        body += "<p>The reader turns the page and the text goes on without a break in it.</p>";
+    test::BookFiles files;
+    files["text.xhtml"] = test::publisherHtml(body);
+    files = test::publisherPackage("en", "Search", files, "<itemref idref=\"text.xhtml\"/>");
+    EngineDocument model(test::readerFonts());
+    openFiles(model, files);
+    const int limit = 4 * Probe::sliceSize(model);
+    require(Probe::spineItemText(model) > 3 * limit, "The chapter is too short");
+    QVector<SearchHit> hits;
+    SearchBatch batch;
+    int longest = 0;
+    do {
+        batch = model.searchText("reader", batch.cursor, 40, SearchScope::Book, {}, false);
+        longest = qMax(longest, Probe::searchedSlice(model));
+        hits += batch.hits;
+        // An early result that is not in the slice on screen.
+        if (!batch.done && !batch.hits.isEmpty())
+            model.searchDetails(hits.mid(hits.size() / 4, 1), SearchScope::Book, {});
+    } while (!batch.done && hits.size() <= 1200);
+    require(hits.size() == 1200, "The search repeated or skipped a result");
+    require(longest > 0 && longest <= limit, "The search laid out the text before its place again");
 }
 
 // The direction of a turn does not count for the next book.
@@ -4252,6 +4288,7 @@ int main(int argc, char **argv)
     searchSplitWords();
     keptObservations();
     jumpPastForcedEnd();
+    searchAfterEarlyDetails();
     reopenAfterTurnBack();
 #endif
     // The chapter action uses the engine worker, which stops when the app quits.

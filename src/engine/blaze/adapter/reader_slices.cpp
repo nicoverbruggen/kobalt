@@ -1804,6 +1804,21 @@ bool EngineDocument::showSliceAt(int before)
     return true;
 }
 
+bool EngineDocument::showSliceFrom(const SliceStart &start, int before)
+{
+    // showSliceAt() forgets the starts after the place that it shows. From an
+    // early place it would lay out all text up to `before` in one slice.
+    if (start.first >= 0 && start.first <= before && start.first != sliceFirst_
+        && start.first != sliceEnd_) {
+        sliceHistory_.append({ sliceFirst_, sliceTop_ });
+        while (!sliceHistory_.isEmpty() && sliceHistory_.last().first >= start.first)
+            sliceHistory_.removeLast();
+        if (!layoutSlice(start.first, 0, 0, start.top, before))
+            return false;
+    }
+    return showSliceAt(before);
+}
+
 double EngineDocument::textFraction(int item, const QString &position, bool previous,
                                     const std::function<bool()> &current) const
 {

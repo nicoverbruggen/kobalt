@@ -16,6 +16,16 @@ Create the [local build settings file](#ota-urls) before your first build.
 
 Application builds do not use Python, compile Qt or read prepared libraries or assets from another checkout. Worktrees share the dependency cache. [Screen review](screen-review.md#before-and-after) also shares builds of the unmodified base. Configuration selects the dependency set for the compiler and SDK. When the cache does not have that set yet, configuration downloads the selected third-party archives, verifies their SHA-256 checksums and compiles the libraries before it continues. Exported source bundles use their local `application/upstream/` archives instead. Missing or changed bundled archives fail configuration without a network fallback, also when the cache already has the set. For another local archive directory, set the CMake `KOBALT_SOURCE_ARCHIVES` path. Network access is required for uncached sources and Android Gradle packages.
 
+## Commit signing
+
+This rule applies only to commits with the committer email `mail@nicoverbruggen.be`. Git records the author and committer separately. The person who pushes can be different from both.
+
+On each machine Nico uses, configure Git signing and signature verification, enable `commit.gpgSign`, then run `bash tools/git/install-hooks.sh` from the checkout. The installer copies [the pre-push hook](../tools/git/pre-push) into the clone's Git directory. Linked worktrees share it. Skip setup once installed. If you already use a different hook or a custom hooks directory, the installer leaves it alone. Arrange for both checks to read the full pre-push input before publishing.
+
+Unattended work can use `--no-gpg-sign` on feature branches. Wait for Nico to unlock the machine or approve 1Password before integration. Before a fast-forward, run `bash tools/git/pre-push --check develop <feature-branch>`. If a signature cannot be verified, check the local trust configuration. For unsigned commits, use authorized `git cherry-pick -S` on `develop`. Sign direct commits on `develop` too.
+
+The hook checks the commits entering the remote `develop` branch. It leaves other branches alone. Use a full clone when creating `develop` on a remote. A shallow clone can only check the history it has. Run `bash tools/git/test.sh` to test setup and local pushes without a signing key.
+
 ## Prepare build dependencies
 
 ### Native SDK

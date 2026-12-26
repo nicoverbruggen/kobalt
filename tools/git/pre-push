@@ -1,0 +1,39 @@
+#!/bin/bash
+# Check the commits entering develop, including commits below the tip.
+set -euo pipefail
+
+check_range() {
+    local base=$1 tip=$2 commits oid email
+    local revisions=("$tip")
+    if [[ ! $base =~ ^0+$ ]]; then
+        revisions+=("^$base")
+    fi
+    if ! commits=$(git --no-replace-objects log --no-show-signature --format='%H %ce' "${revisions[@]}" --); then
+        echo "Cannot list the commits entering develop. Fetch the destination branch and try again." >&2
+        exit 1
+    fi
+    while read -r oid email; do
+        [[ $email == mail@nicoverbruggen.be ]] || continue
+        if ! git --no-replace-objects verify-commit "$oid" </dev/null >/dev/null 2>&1; then
+            echo "Cannot verify the signature on $oid. Check Git trust settings or sign the commit before integrating into develop." >&2
+            exit 1
+        fi
+    done <<< "$commits"
+}
+
+# Use the same check before a local fast-forward.
+if [[ ${1:-} == --check ]]; then
+    if [[ $# != 3 ]]; then
+        echo "Usage: tools/git/pre-push --check <base> <tip>" >&2
+        exit 1
+    fi
+    base=$(git rev-parse --verify --end-of-options "$2^{commit}")
+    tip=$(git rev-parse --verify --end-of-options "$3^{commit}")
+    check_range "$base" "$tip"
+    exit 0
+fi
+
+while read -r local_ref local_oid remote_ref remote_oid; do
+    [[ $remote_ref == refs/heads/develop && $local_ref != '(delete)' ]] || continue
+    check_range "$remote_oid" "$local_oid"
+done

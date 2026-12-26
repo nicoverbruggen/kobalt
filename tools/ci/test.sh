@@ -7,6 +7,7 @@ for script in tools/ci/*.sh platforms/prepare-dependencies.sh cmake/prepare-depe
 mkdir -p build
 scratch=$(mktemp -d "$root/build/release-check.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
+bash tools/git/test.sh
 # The SDK is opt-in. Preparing e-readers alone must not switch Android or CI.
 (
     source cmake/kobuild.sh

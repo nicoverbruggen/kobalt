@@ -25,6 +25,8 @@ unset(ENV{KOBALT_PAGE_SPLITTER_EXPECT})
 unset(ENV{KOBALT_GALLERY_SCENE})
 unset(ENV{KOBALT_GALLERY_CASE})
 unset(ENV{KOBALT_GALLERY_HOSTILE})
+# With --stop-on-failure, the last test must still be waiting when the third fails.
+set(ENV{CTEST_PARALLEL_LEVEL} 1)
 set(ENV{KOBALT_STRICT_MAIN_THREAD} 1)
 file(WRITE "${root}/child.cmake" [=[
 message("KOBALT-GUARD-v1 violation fixture-edit")

@@ -182,7 +182,8 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 
 ## Feature toggles
 
-- `disable_navigate`, `disable_stats`, `disable_annotations`, `disable_bookmarks`, `disable_kosync`, `disable_words`, `disable_highlight_links`, `disable_activity` and `disable_menu_book_progress` are Booleans, default false. They hide parts of the interface.
+- `disable_recent_books`, `disable_navigate`, `disable_stats`, `disable_annotations`, `disable_bookmarks`, `disable_kosync`, `disable_words`, `disable_highlight_links`, `disable_activity` and `disable_menu_book_progress` are Booleans, default false. They hide parts of the interface.
+- `disable_recent_books` hides the reading menu button and skips background preparation of the list. It does not erase reading history.
 - `disable_kosync` also stops KOSync activity. `disable_words` also stops saving looked-up words.
 - `disable_highlight_links` hides manual link discovery. It does not change `tappable_links`, long-press Follow link or saved annotations.
 - Hiding Stats also hides Activity. The Activity value itself does not change.

@@ -160,10 +160,12 @@ void SystemPage::showPowerManagement(bool visible)
         wifiPowerSaverOption->setVisible(visible);
 }
 
-void SystemPage::showFeatures(const QStringList &hidden, bool words)
+void SystemPage::showFeatures(const QStringList &labels, const QStringList &hidden, bool words)
 {
     if (!disabledFeaturesButton)
         return;
+    // Search indexes the description, never the current selection in the caption.
+    disabledFeaturesButton->setAccessibleDescription(labels.join(", "));
     disabledFeaturesButton->setCaption(
             hidden.isEmpty() ? strings::get("settings.hidden_features_none") : hidden.join(", "));
     saveWordsOption->setVisible(words);

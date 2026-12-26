@@ -82,7 +82,7 @@ public:
     void focusStandby();
 
     void showPowerManagement(bool visible);
-    void showFeatures(const QStringList &hidden, bool words);
+    void showFeatures(const QStringList &labels, const QStringList &hidden, bool words);
     void showDictionaryOptions(bool hasStore, bool browserAvailable);
     void bindChoices(SettingsPanel &panel, const std::function<void()> &changed);
     static QString renderingModeLabel(const QString &mode);

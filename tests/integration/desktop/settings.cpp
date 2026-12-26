@@ -71,6 +71,11 @@ void DesktopTests::settingsSearch()
     QVERIFY(!fixture.visible("settingsSearchMark"));
     QVERIFY(fixture.press("settingsSearch"));
     QVERIFY(query->text().isEmpty());
+    query->setText("recent books");
+    QCOMPARE(first->text(), strings::get("settings.hidden_features"));
+    QVERIFY(fixture.press("settingsSearchResult0"));
+    QTRY_VERIFY(onPage("settingsDisabledFeatures"));
+    QVERIFY(fixture.press("settingsSearch"));
     query->setText("hybrid engine");
     QCOMPARE(first->text(), strings::get("settings.pagination"));
     QVERIFY(first->accessibleDescription().contains(

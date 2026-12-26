@@ -106,6 +106,7 @@ struct FeatureOption
 };
 
 constexpr FeatureOption featureOptions[] = {
+    { features::RecentBooks, "features.recent_books", ui::ControlIcon::Books },
     { features::Navigate, "features.navigate", ui::ControlIcon::Compass },
     { features::Stats, "features.stats", ui::ControlIcon::Graph },
     { features::Activity, "features.activity", ui::ControlIcon::Calendar },
@@ -2100,12 +2101,14 @@ void SettingsPanel::refreshDebugTab()
 
 void SettingsPanel::updateFeatureOptions()
 {
-    QStringList hidden;
-    for (const auto &entry : featureOptions)
+    QStringList labels, hidden;
+    for (const auto &entry : featureOptions) {
+        labels.append(strings::get(entry.label));
         if (!features::enabled(featurePreferences, entry.feature))
-            hidden.append(strings::get(entry.label));
+            hidden.append(labels.last());
+    }
     const bool navigate = features::enabled(featurePreferences, features::Navigate);
-    systemPage.showFeatures(hidden, features::enabled(featurePreferences, features::Words));
+    systemPage.showFeatures(labels, hidden, features::enabled(featurePreferences, features::Words));
     controlsPage.showFeatures(navigate,
                               features::enabled(featurePreferences, features::Annotations));
     auto *syncTab = settingsTabButtons[int(SettingsPage::Kosync)];

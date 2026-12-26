@@ -679,7 +679,7 @@ void Reader::saveButtonControls(const QJsonObject &actions)
 
 bool Reader::recentBooksEnabled() const
 {
-    return recentBooks && openRecentBook;
+    return recentBooks && openRecentBook && features::enabled(preferences, features::RecentBooks);
 }
 
 bool Reader::settingsVisible() const
@@ -782,6 +782,9 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         flashAfterZenSwitch = true;
     const bool pageLabelsChanged =
             publisherPagesEnabled() != next.value("publisher_page_numbers").toBool();
+    if (recentBooksEnabled() && !features::enabled(next, features::RecentBooks)
+        && cancelRecentBooks)
+        cancelRecentBooks();
     preferences = next;
     if (zenChanged && !zenMode() && services.hardware.menuRadios && topControls->isVisible())
         updateMenuStatus(true);

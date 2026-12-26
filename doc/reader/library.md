@@ -4,9 +4,9 @@ The library is the starting screen on Android and in the desktop app.
 
 ## Recent books
 
-When the reader supports book switching, the reading menu always shows **Recent books**, even with no previous books. Tap the books button to see recent covers and titles. The panel shows as many books as fit in one row. Wider screens show more books. Dotted outlines mark unused spaces. If no other books are available, the panel shows a message instead. Tap a cover to resume that book. To close the panel, tap the books button again or tap outside the panel.
+When the reader supports book switching, the reading menu shows **Recent books**, by default, even with no previous books. To hide it, check Recent books in Settings > System > Hidden features. Tap the books button to see recent covers and titles. The panel shows as many books as fit in one row. Wider screens show more books. Dotted outlines mark unused spaces. If no other books are available, the panel shows a message instead. Tap a cover to resume that book. To close the panel, tap the books button again or tap outside the panel.
 
-After the first page appears, Kobalt prepares one row of titles and covers in the background. If you open the panel during the check, it shows the results as soon as the check finishes. Kobalt keeps local titles and covers in memory while the book stays open.
+If the button is enabled, Kobalt displays the first page and then prepares one row of titles and covers in the background. If you open the panel during the check, it shows the results as soon as the check finishes. Kobalt keeps local titles and covers in memory while the book stays open.
 
 Kobalt refreshes the list after a Library change or a removal. On Kobo, a sync or USB storage change also refreshes the list from My Books the next time you open the panel. Kobalt checks document provider access each time you open the panel.
 

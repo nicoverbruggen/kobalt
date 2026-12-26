@@ -29,7 +29,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
 - Settings fills the screen below the top toolbar and covers the reading tab bar while open.
 - Search settings opens from the magnifying glass in the Settings header outside Zen mode. Type one or more words in any order. Results update as you type. Search ignores case. In titles and descriptions, Kobalt accepts one mistyped, missing, extra or transposed letter in a search word of four letters or more. You can also use part of a section name if you spell it correctly.
   - Tap a result to show its tab and page. A vertical line marks the row. The Dictionaries result opens the whole tab and has no row to mark. The setting does not open or change. Back from search returns to the previous page.
-  - Search skips hidden rows and tabs, current values and individual dictionary downloads. It does not open dialogs to search their choices.
+  - Search skips hidden rows and tabs, current values and individual dictionary downloads. It does not open dialogs to search their choices. Search for a feature name such as Recent books to find the Hidden features checklist.
 - Long settings pages use the shared Previous and Next pager below the list, with a page count. The pager has the same width as the list. The tab rail keeps the full panel height and does not shrink when the pager appears.
 - A window narrower than 3.4 inches shows the sections as a list instead, each row with its icon beside its name.
   - Choosing one opens its page at full width, with the section name as the title and a back cell in place of the close cell; back returns to the list.
@@ -148,7 +148,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
 ## Hidden features
 
 - System > Feature Visibility > Hidden features follows System Integration.
-  - It shows the hidden feature names, or None. It opens the Hidden features checklist. Navigation and Stats come first. Activity sits under Stats. Reading menu progress hides the strip above the reading menu tabs. Next are the toolbar features KOSync, Annotations and Bookmarks, followed by Highlight links and My Words.
+  - It shows the hidden feature names, or None. It opens the Hidden features checklist. Recent books comes first, followed by Navigation and Stats. Activity sits under Stats. Reading menu progress hides the strip above the reading menu tabs. Next are the toolbar features KOSync, Annotations and Bookmarks, followed by Highlight links and My Words.
   - Hiding Stats also hides Activity. Showing Stats again restores the separate Activity choice. Reading history continues in either case. Each row shows the feature icon on the left and its checkbox on the right. Tapping anywhere on the row toggles the checkbox.
   - Done accepts the checklist; Cancel or tapping outside discards its changes. Accepted items are hidden when Settings closes. The remaining toolbar actions and tabs fill the available space. Navigate and Stats choices also disappear from the default menu view selector.
   - In Controls, hiding Navigate hides the Navigate Panel section. Minimal and Standard stay available under Default menu style. An incompatible default menu view resets to Minimal. Related feature options return to their defaults. Unchecking an item restores its UI.

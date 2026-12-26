@@ -270,16 +270,18 @@ void DesktopTests::settingsFeatures()
     saved["dense_stats_chart"] = true;
     saved["navigation_bar_buttons"] = "pages";
     QVERIFY(storage::writeJson(fixture.paths.preferences(), saved));
-    const char *keys[] = { "disable_navigate",           "disable_stats",
-                           "disable_menu_book_progress", "disable_kosync",
-                           "disable_annotations",        "disable_bookmarks",
-                           "disable_highlight_links",    "disable_words" };
+    const char *keys[] = { "disable_recent_books", "disable_navigate",
+                           "disable_stats",        "disable_menu_book_progress",
+                           "disable_kosync",       "disable_annotations",
+                           "disable_bookmarks",    "disable_highlight_links",
+                           "disable_words" };
     for (int pass = 0; pass < 2; ++pass) {
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(path);
         QTRY_COMPARE(opened.count(), 1);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QVERIFY(fixture.press("readingPage"));
+        QCOMPARE(fixture.visible("readingMenuRecentBooks"), pass == 0);
         if (pass) {
             QVERIFY(!fixture.visible("navigationSeek"));
             QVERIFY(!fixture.visible("navigationStats"));
@@ -293,19 +295,25 @@ void DesktopTests::settingsFeatures()
         QVERIFY(revealSettingsOption(fixture, "settingsDisabledFeatures"));
         auto *featuresButton =
                 static_cast<ui::CaptionButton *>(fixture.widget("settingsDisabledFeatures"));
-        const auto allHidden =
-                QStringList{
-                    strings::get("features.navigate"),  strings::get("features.stats"),
-                    strings::get("features.activity"),  strings::get("features.menu_book_progress"),
-                    strings::get("features.kosync"),    strings::get("features.annotations"),
-                    strings::get("features.bookmarks"), strings::get("features.highlight_links"),
-                    strings::get("features.words")
-                }
-                        .join(", ");
+        const auto allHidden = QStringList{ strings::get("features.recent_books"),
+                                            strings::get("features.navigate"),
+                                            strings::get("features.stats"),
+                                            strings::get("features.activity"),
+                                            strings::get("features.menu_book_progress"),
+                                            strings::get("features.kosync"),
+                                            strings::get("features.annotations"),
+                                            strings::get("features.bookmarks"),
+                                            strings::get("features.highlight_links"),
+                                            strings::get("features.words") }
+                                       .join(", ");
         QCOMPARE(featuresButton->caption(),
                  pass ? allHidden : strings::get("settings.hidden_features_none"));
         QVERIFY(fixture.press("settingsDisabledFeatures"));
         QTRY_VERIFY(fixture.visible("settingsDisabledFeaturesPopup"));
+        auto *recent = fixture.widget("settingsDisableFeature_disable_recent_books");
+        auto *navigate = fixture.widget("settingsDisableFeature_disable_navigate");
+        QVERIFY(recent && navigate && recent->isVisible());
+        QVERIFY(recent->y() < navigate->y());
         if (!pass) {
             auto *activity = qobject_cast<QCheckBox *>(
                     fixture.widget("settingsDisableFeature_disable_activity"));
@@ -361,6 +369,7 @@ void DesktopTests::settingsFeatures()
         QVERIFY(!storage::readJson(fixture.paths.preferences()).value("disable_activity").toBool());
         QVERIFY(!fixture.visible("readingMenuControlsTop"));
         QVERIFY(fixture.press("readingPage"));
+        QCOMPARE(fixture.visible("readingMenuRecentBooks"), pass == 1);
         QCOMPARE(fixture.visible("navigationSeek"), pass == 1);
         QCOMPARE(fixture.visible("navigationStats"), pass == 1);
         QCOMPARE(fixture.visible("readingMenuAnnotate"), pass == 1);

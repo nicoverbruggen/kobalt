@@ -620,6 +620,55 @@ void jumpAfterTurnBack()
     }
 }
 
+// The details of some results can lay out another slice between two batches of
+// a search. The next batch still goes on where the search was.
+void searchBetweenDetails()
+{
+    QByteArray body;
+    for (int i = 0; i < 400; ++i)
+        body += "<p>" + prose(i, 3 + i % 5) + "</p>";
+    const auto files = styledBook("p { margin:0 }", body);
+    const auto starts = [](const QVector<SearchHit> &hits) {
+        QStringList result;
+        for (const auto &hit : hits)
+            result.append(hit.start);
+        return result;
+    };
+    EngineDocument whole(test::readerFonts());
+    open(whole, files);
+    // One call stops after a few milliseconds, also without a slice.
+    QVector<SearchHit> all;
+    SearchBatch part;
+    do {
+        part = whole.searchText("lantern", part.cursor, 512, SearchScope::Book, {}, false);
+        all += part.hits;
+    } while (!part.done);
+    const auto expected = starts(all);
+    require(expected.size() > 400, "The fixture needs more search results");
+    for (const bool visible : { true, false }) {
+        for (const int maximum : { 7, 40 }) {
+            EngineDocument model(test::readerFonts());
+            open(model, files);
+            model.setChapterSlices(25);
+            QString error;
+            require(model.showSpineItems(0, 0, &error) && model.go(0), qPrintable(error));
+            QVector<SearchHit> hits;
+            SearchBatch batch;
+            do {
+                batch = model.searchText("lantern", batch.cursor, maximum, SearchScope::Book, {},
+                                         false);
+                hits += batch.hits;
+                // The rows on screen are from this batch or an earlier one.
+                const auto rows = visible ? batch.hits.mid(0, 8) : hits.mid(hits.size() / 2, 1);
+                if (!batch.done && !batch.hits.isEmpty())
+                    model.searchDetails(rows, SearchScope::Book, {});
+            } while (!batch.done && hits.size() <= 2 * expected.size());
+            require(starts(hits) == expected,
+                    "The details of a result made the search repeat or skip others");
+        }
+    }
+}
+
 // The first layout of a book that opens far in a chapter lays out much text,
 // and uses the fast shaping for it.
 void shapingOfFirstLayout()
@@ -663,6 +712,7 @@ int main(int argc, char **argv)
     steadyNumbers();
     jumpAfterTurnBack();
     shapingOfFirstLayout();
+    searchBetweenDetails();
     countPreviousChapter();
     findRevealedPages();
     sameTurns();

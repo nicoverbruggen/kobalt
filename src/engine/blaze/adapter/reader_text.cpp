@@ -2574,6 +2574,7 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             ++cursor.item;
             cursor.firstItem = cursor.lastItem = -1;
             cursor.block = cursor.offset = cursor.slice = 0;
+            cursor.layoutStart = cursor.lastHit = -1;
             continue;
         }
         if (document->slices()
@@ -2598,6 +2599,16 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
                     lookupUnit_ = {};
                 break;
             }
+        }
+        if (document->slices()) {
+            // The details of a hit can leave another layout around this place.
+            // Search it from its start, and leave out the hits already found.
+            if (cursor.layoutStart >= 0 && cursor.layoutStart != document->sliceFirst_) {
+                cursor.block = cursor.offset = 0;
+                cursor.previousStart.clear();
+                cursor.previousEnd.clear();
+            }
+            cursor.layoutStart = document->sliceFirst_;
         }
         // The items of that document from this one on, before the next
         // that the search reaches in another document.
@@ -2625,10 +2636,11 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             if (document->slices()) {
                 const int before = document->textBefore(hit.start);
                 // A growing slice still contains the text already searched.
-                if (before < qMax(cursor.slice, document->sliceFirst_)
+                if (before < qMax(cursor.slice, document->sliceFirst_) || before <= cursor.lastHit
                     || (before >= document->sliceEnd_
                         && document->sliceEnd_ < document->spineItemText()))
                     continue;
+                cursor.lastHit = before;
             }
             // Deferred rows get their page and chapter in searchDetails().
             if (details)
@@ -2644,6 +2656,7 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
         if (batch.done && document->slices() && document->sliceEnd_ < document->spineItemText()) {
             // The next part of the same spine item.
             cursor.slice = document->sliceEnd_;
+            cursor.layoutStart = -1;
             cursor.previousStart.clear();
             cursor.previousEnd.clear();
             cursor.block = cursor.offset = 0;
@@ -2653,6 +2666,7 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             cursor.item = last + 1;
             cursor.firstItem = cursor.lastItem = -1;
             cursor.block = cursor.offset = cursor.slice = 0;
+            cursor.layoutStart = cursor.lastHit = -1;
         } else if (budget.elapsed() >= 8) {
             break;
         }

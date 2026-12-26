@@ -134,6 +134,9 @@ struct SearchCursor
     // part with a layout has text to search. Where the part that the search
     // is in starts, as a count of the text before it.
     int slice = 0;
+    // The start of the layout whose blocks the cursor counts, and the text
+    // before the last hit. The next batch can get a layout with another start.
+    int layoutStart = -1, lastHit = -1;
     // Normalization can map adjacent matches to the same source range.
     QString previousStart, previousEnd;
     // Keep block offsets in the same document throughout this search.

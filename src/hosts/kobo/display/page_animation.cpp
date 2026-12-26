@@ -3,6 +3,7 @@
 #include "model/page_turn_animation.h"
 #include "support/diagnostics.h"
 #include "support/reading_density.h"
+#include <algorithm>
 #include <array>
 #include <vector>
 #include <cerrno>
@@ -19,6 +20,44 @@ thread_local QSize pendingRotationSize;
 
 namespace {
 thread_local PageAnimation animation;
+
+// Nickel can combine several flushes and then split the damage again. Adjust
+// the rectangles that actually reach the driver, including deferred updates.
+int submitDisplayUpdate(int fd, unsigned long request, void *argument)
+{
+    const auto send = nextAnimationIoctl;
+    if (!argument || request != PageAnimation::sendImx)
+        return send(fd, request, argument);
+
+    std::array<uint32_t, 18> update{};
+    std::memcpy(update.data(), argument, sizeof(update));
+    // An alternate source rectangle must keep its own size and coordinates.
+    constexpr uint32_t alternateBuffer = 0x100;
+    if (!update[9] || (update[8] & alternateBuffer)
+        || !((update[0] | update[1] | update[2] | update[3]) & 7))
+        return send(fd, request, argument);
+
+    const QSize screen = refreshScreenSize(fd);
+    if (screen.isEmpty())
+        return send(fd, request, argument);
+    const auto width = uint32_t(screen.width()), height = uint32_t(screen.height());
+    auto &top = update[0], &left = update[1], &w = update[2], &h = update[3];
+    if (left >= width || top >= height || !w || !h || w > width - left || h > height - top)
+        return send(fd, request, argument);
+
+    // The ditherer processes whole 8-pixel blocks.
+    const auto right = std::min(width, (left + w + 7) & ~7u);
+    const auto bottom = std::min(height, (top + h + 7) & ~7u);
+    left &= ~7u;
+    top &= ~7u;
+    w = right - left;
+    h = bottom - top;
+    const int result = send(fd, request, update.data());
+    // mxcfb returns the selected waveform and marker in the request.
+    if (result == 0)
+        std::memcpy(argument, update.data(), sizeof(update));
+    return result;
+}
 } // namespace
 
 void PageAnimation::arm(int direction, const QRect &update, bool dark, bool vertical,
@@ -291,8 +330,15 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
     const int count = pageTurn::sweepBandCount(submitted.size());
     // On mxcfb, NickelDissolve leaves the remainder at the right edge,
     // even when that band is submitted first.
+    // Align shared edges in framebuffer coordinates. The driver hook rounds
+    // the outer edges, so adjacent dithered bands never share a block.
+    const bool dithered = imx && original[9];
+    const int origin = vertical_ ? update_.top() : update_.left();
     const auto edge = [&](int column) {
-        return imx && column < count ? (length / count) * column : length * column / count;
+        if (!imx || column == 0 || column == count)
+            return length * column / count;
+        const int start = (length / count) * column;
+        return dithered ? ((origin + start) & ~7) - origin : start;
     };
     for (int i = 0; i < count; ++i) {
         const int column = direction > 0 ? count - 1 - i : i;
@@ -371,7 +417,8 @@ int submitPageAnimation(int fd, unsigned long request, void *argument)
             return 0;
         }
     }
-    return animation.submit(nextAnimationIoctl, fd, request, argument);
+    return animation.submit(nextAnimationIoctl ? submitDisplayUpdate : nullptr, fd, request,
+                            argument);
 }
 } // namespace kobalt
 

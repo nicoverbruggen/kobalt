@@ -56,7 +56,7 @@ constexpr quint64 heuristic = bit(129), partialMode = bit(130), full = bit(131),
 // Both 4.38 and 4.46 use attribute 149 for ordered dithering. The older
 // Qt 5.2 SDK enum predates two waveform entries, so use the firmware bit.
 constexpr quint64 orderedDither = bit(149);
-QPointer<QWidget> readerWindow, pageWidget, paintedImage;
+QPointer<QWidget> readerWindow, pageWidget, paintedImage, sleepFrame;
 
 QRect takePaintedImage(QWindow *window)
 {
@@ -211,6 +211,19 @@ bool deferBookRelease(QWindow *window, const QRegion &region, const FlushFlags &
     return false;
 }
 } // namespace
+
+bool ownsDisplayUpdate()
+{
+    if (!qApp || QThread::currentThread() != qApp->thread())
+        return false;
+    if (platform::readerOwnsScreen(readerWindow))
+        return true;
+    // A child dialog has its own refresh policy but still draws Kobalt pixels.
+    if (readerWindow && readerWindow->isWindow() && readerWindow->isVisible()
+        && detail::partOf(readerWindow, QApplication::activeModalWidget()))
+        return true;
+    return SleepRefresh::matchesFrame(sleepFrame, nullptr, {}, readerWindow);
+}
 
 QWidget *readerRefreshWindow()
 {
@@ -752,6 +765,11 @@ void applyPagePolicy(QWidget *widget, bool clean)
 
 void prepareImagePaint(QWidget *widget, QPainter &painter, ImageSurface image)
 {
+    if (image == ImageSurface::SleepFrame) {
+        // Home can show a sleep image before the first book opens.
+        installPageAnimationHook();
+        sleepFrame = widget;
+    }
     const auto backend = refreshBackend(readerWindow);
     if (backend == RefreshBackend::Mtk) {
         if (pageAnimationPanel() == AnimationPanel::Mono)

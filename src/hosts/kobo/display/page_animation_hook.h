@@ -1,6 +1,6 @@
 #pragma once
 
 namespace kobalt {
-// Called on the GUI thread when the first Kobalt reader is created.
+// Install once on the GUI thread for the first reader or sleep frame.
 void installPageAnimationHook();
 } // namespace kobalt

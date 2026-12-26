@@ -420,6 +420,14 @@ void checkSleepRefresh()
     const auto rotated = sleepFrameTransform(home.size().transposed(), home.size(), 90);
     const QRect status = rotated.mapRect(QRect(180, 260, 24, 12));
     require(status == QRect(28, 180, 12, 24), "Charging damage missed the rotated battery");
+    // Power updates can reach the driver after the reader has disappeared.
+    QImage sleepCanvas(16, 16, QImage::Format_RGB32);
+    QPainter sleepPainter(&sleepCanvas);
+    prepareImagePaint(&frame, sleepPainter, ImageSurface::SleepFrame);
+    require(ownsDisplayUpdate(), "Visible sleep frame lost display corrections");
+    frame.hide();
+    require(!ownsDisplayUpdate(), "Hidden sleep frame retained display corrections");
+    frame.show();
     SleepRefresh request;
     for (int abi = 0; abi < abis; ++abi) {
         auto send = [&](QBackingStore &store) {
@@ -778,6 +786,21 @@ void checkReaderRefresh()
     QBackingStore store(reader.windowHandle()), stockStore(stock.windowHandle());
     store.resize(reader.size());
     stockStore.resize(stock.size());
+    require(!ownsDisplayUpdate(), "Applied reader padding to stock Nickel");
+    setReaderRefreshWindow(&reader);
+    require(ownsDisplayUpdate(), "Reader updates missed the display hook");
+    {
+        QDialog child(&reader);
+        child.setModal(true);
+        child.show();
+        require(ownsDisplayUpdate(), "Reader dialog lost display corrections");
+        QDialog other(&stock);
+        other.setModal(true);
+        other.show();
+        require(!ownsDisplayUpdate(), "Nickel dialog inherited display corrections");
+    }
+    setReaderRefreshWindow(nullptr);
+    require(!ownsDisplayUpdate(), "Reader padding leaked into Nickel");
     setReaderRefreshWindow(&reader);
     kobalt::nextAnimationIoctl = [](int, unsigned long, void *) { return 0; };
     nativeFlush = captureSingleFlush<FlushFlags>;
@@ -927,6 +950,7 @@ void checkReaderRefresh()
     opening.show();
     QApplication::processEvents();
     setReaderRefreshWindow(&embedded);
+    require(!ownsDisplayUpdate(), "Nickel dialog exposed the covered reader");
     requestScreenCleanup(&embedded);
     const auto paint = [&] {
         flushReader(&stockStore, damage, stockStore.window(), {}, { { damage, text | partial } });

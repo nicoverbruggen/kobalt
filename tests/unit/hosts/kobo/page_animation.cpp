@@ -11,6 +11,7 @@
 namespace {
 QByteArray driver;
 QByteArray panelProduct;
+QSize displaySize;
 bool enabled = true;
 
 struct Call
@@ -152,6 +153,11 @@ int submit(int, unsigned long request, void *argument)
 } // namespace
 
 namespace kobalt {
+QSize refreshScreenSize(int)
+{
+    return displaySize;
+}
+
 PageAnimationSupport pageAnimationSupport()
 {
     return animationSupport(driver, enabled, nextAnimationIoctl != nullptr);
@@ -247,6 +253,7 @@ int main(int argc, char **argv)
                                                    0x1234 };
                 for (size_t i = 8; i < original.size(); ++i)
                     original[i] = uint32_t(100 + i);
+                original[9] = 0; // Test undithered bands at an arbitrary origin.
                 calls.clear();
                 failAt = -1;
                 animation.arm(direction, rect, dark, false,
@@ -335,6 +342,60 @@ int main(int argc, char **argv)
                         "Colour sweep should return after the final submission wait");
             }
     }
+
+    // Nickel may combine adjacent picture and text flushes before splitting
+    // them into a plain top strip and a dithered bottom strip.
+    driver = "mxc_epdc_fb";
+    panelProduct = "io";
+    displaySize = QSize(1264, 1680);
+    const auto imxUpdate = [&](QRect rect, uint32_t dither, QRect expected, uint32_t flags = 0) {
+        std::array<uint32_t, 18> update{ uint32_t(rect.y()),
+                                         uint32_t(rect.x()),
+                                         uint32_t(rect.width()),
+                                         uint32_t(rect.height()),
+                                         257,
+                                         0,
+                                         123,
+                                         0x1000,
+                                         flags,
+                                         dither,
+                                         7 };
+        auto wanted = update;
+        wanted[0] = uint32_t(expected.y());
+        wanted[1] = uint32_t(expected.x());
+        wanted[2] = uint32_t(expected.width());
+        wanted[3] = uint32_t(expected.height());
+        calls.clear();
+        require(kobalt_animation_ioctl(1, PageAnimation::sendImx, update.data()) == 0
+                        && calls.size() == 1 && calls.front().data == wanted,
+                "Incorrect i.MX request after the final damage split");
+    };
+    const QRect top(96, 96, 266, 44), bottom(96, 140, 208, 52);
+    imxUpdate(top, 0, top);
+    imxUpdate(bottom, 3, QRect(96, 136, 208, 56));
+    const QRect battery(950, 66, 127, 85);
+    for (uint32_t mode : { 1u, 2u, 3u })
+        imxUpdate(battery, mode, QRect(944, 64, 136, 88));
+    imxUpdate(QRect(174, 66, 127, 85), 3, QRect(168, 64, 136, 88));
+    imxUpdate(QRect(980, 69, 81, 22), 3, QRect(976, 64, 88, 32));
+    imxUpdate(QRect(9, 9, 1, 1), 3, QRect(8, 8, 8, 8));
+    imxUpdate(QRect(1261, 1677, 3, 3), 3, QRect(1256, 1672, 8, 8));
+    imxUpdate(battery, 0, battery);
+    imxUpdate(battery, 3, battery, 0x100);
+    // The driver can write its chosen waveform and marker back to Nickel.
+    nextAnimationIoctl = [](int, unsigned long, void *argument) {
+        auto *words = static_cast<uint32_t *>(argument);
+        words[4] = 2;
+        words[6] = 456;
+        return 0;
+    };
+    std::array<uint32_t, 18> returned{ 66, 950, 127, 85, 257, 0, 123, 0x1000, 0, 3, 7 };
+    kobalt_animation_ioctl(1, PageAnimation::sendImx, returned.data());
+    require(returned[4] == 2 && returned[6] == 456, "Lost mxcfb results after rounding");
+    nextAnimationIoctl = submit;
+    displaySize = {};
+    imxUpdate(battery, 3, battery);
+
     // On the Libra 2 the right edge gets the extra four pixels in both
     // directions. Nickel keeps the last marker for any later wait.
     for (int direction : { -1, 1 }) {
@@ -356,6 +417,30 @@ int main(int argc, char **argv)
                     "Only the last submitted band should use Nickel's marker");
         }
     }
+    // Exercise both the sweep and the final ioctl with an offset page.
+    displaySize = QSize(1264, 1680);
+    for (bool vertical : { false, true })
+        for (int direction : { -1, 1 }) {
+            std::array<uint32_t, 18> update{ 7, 3, 1258, 1668, 6, 0, 456, 0, 0, 3 };
+            calls.clear();
+            armPageAnimation(direction, QRect(3, 7, 1258, 1668), false, SweepMode::Partial,
+                             vertical);
+            require(kobalt_animation_ioctl(1, PageAnimation::sendImx, update.data()) == 0
+                            && pageAnimationSucceeded() && calls.size() == 12,
+                    "Dithered Libra 2 sweep failed");
+            QRegion covered;
+            for (const auto &call : calls) {
+                const auto &data = call.data;
+                const QRect band{ int(data[1]), int(data[0]), int(data[2]), int(data[3]) };
+                require(!((data[0] | data[1] | data[2] | data[3]) & 7) && data[9] == 3,
+                        "Dithered band split a block or lost its dithering");
+                require((covered & band).isEmpty(), "Dithered bands overlap");
+                covered += band;
+            }
+            require(covered == QRegion(QRect(QPoint(), displaySize)),
+                    "Dithered bands missed part of the rounded page");
+        }
+    displaySize = {};
     // A full-mode turn must not change the following Standard sweep.
     for (bool imx : { false, true }) {
         PageAnimation animation;

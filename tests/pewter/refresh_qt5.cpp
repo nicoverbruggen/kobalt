@@ -109,6 +109,11 @@ AnimationPanel pageAnimationPanel()
     return panel;
 }
 
+QSize refreshScreenSize(int)
+{
+    return {};
+}
+
 void installPageAnimationHook() { }
 
 bool diagnosticsActive()

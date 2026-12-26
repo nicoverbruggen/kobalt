@@ -70,6 +70,13 @@ void beginPageRepair();
 bool endPageRepair();
 extern PageAnimation::Ioctl nextAnimationIoctl;
 
+namespace platform {
+bool ownsDisplayUpdate();
+} // namespace platform
+
+// Empty when Nickel owns the screen or the driver cannot report its size.
+QSize refreshScreenSize(int fd);
+
 // Expected size of the Qt 5 rotation clear before the next backing store flush.
 extern thread_local QSize pendingRotationSize;
 } // namespace kobalt

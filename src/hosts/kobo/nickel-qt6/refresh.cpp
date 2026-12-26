@@ -48,7 +48,7 @@ KeyboardRefreshCache keyboardPixels;
 AnnotationRepair annotationRepair;
 // An MTK lookup inside a backing-store flush belongs to this window.
 QWindow *flushingWindow = nullptr;
-QPointer<QWidget> paintedImage, pendingSleepFrame;
+QPointer<QWidget> paintedImage, pendingSleepFrame, sleepFrame;
 QRect flushingImage;
 
 QRect takePaintedImage(QWindow *window)
@@ -309,6 +309,19 @@ void endOpeningFeedback(bool presented)
         if (parent && previous.window && parent->windowHandle() == previous.window)
             parent->update(previous.area);
     }
+}
+
+bool ownsDisplayUpdate()
+{
+    if (!qApp || QThread::currentThread() != qApp->thread())
+        return false;
+    if (platform::readerOwnsScreen(readerWindow))
+        return true;
+    // A child dialog has its own refresh policy but still draws Kobalt pixels.
+    if (readerWindow && readerWindow->isWindow() && readerWindow->isVisible()
+        && detail::partOf(readerWindow, QApplication::activeModalWidget()))
+        return true;
+    return SleepRefresh::matchesFrame(sleepFrame, nullptr, {}, readerWindow);
 }
 
 QWidget *readerRefreshWindow()
@@ -838,6 +851,11 @@ void applyPagePolicy(QWidget *widget, bool clean)
 
 void prepareImagePaint(QWidget *widget, QPainter &, ImageSurface image)
 {
+    if (image == ImageSurface::SleepFrame) {
+        // Home can show a sleep image before the first book opens.
+        installPageAnimationHook();
+        sleepFrame = widget;
+    }
     const auto backend = refreshBackend(readerWindow);
     if (backend == RefreshBackend::Mtk) {
         if (animationPanel(qgetenv("PRODUCT"), "hwtcon") != AnimationPanel::Mono)

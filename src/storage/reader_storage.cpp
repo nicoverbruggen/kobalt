@@ -1077,15 +1077,21 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
                     != ReadStatus::Ok)
             skip(source);
     }
-    if (annotationDatabaseEnabled()) {
+    if (annotationDatabaseEnabled() && QFileInfo(paths.annotations()).isSymLink()) {
+        skip(paths.annotations());
+    } else if (annotationDatabaseEnabled()) {
         const QDir annotations(paths.annotations());
         const auto folders =
                 annotations.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
         for (const auto &folder : folders) {
             if (folder.fileName() == ".index")
                 continue;
-            const auto metadata =
-                    readJsonFile(folder.filePath() + "/book.json", BookmarkStore::maxFileBytes);
+            const auto bookFile = folder.filePath() + "/book.json";
+            if (QFileInfo(bookFile).isSymLink()) {
+                skip(folder.filePath());
+                continue;
+            }
+            const auto metadata = readJsonFile(bookFile, BookmarkStore::maxFileBytes);
             const auto identity = metadata.object.value("identity").toString();
             const auto fingerprint = metadata.object.value("fingerprint").toString().toLatin1();
             if (metadata.status != ReadStatus::Ok

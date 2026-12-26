@@ -285,10 +285,10 @@ bool BookmarkStore::readFolder(const QString &folder, QString *error)
             *error = problem;
         return false;
     }
-    // An explicit list with the wrong type is damaged data, not an empty list.
-    // Preserve its bytes by refusing edits after this failed load.
+    // Legacy lists can lack a version. Never replace a newer format on edit.
+    const auto version = object.value("version");
     const auto list = object.value("bookmarks");
-    if (!list.isUndefined() && !list.isArray()) {
+    if ((!version.isUndefined() && version != QJsonValue(formatVersion)) || !list.isArray()) {
         if (error)
             *error = "invalid";
         return false;
@@ -371,7 +371,10 @@ bool BookmarkStore::load(QString *error)
             if (name == key_) {
                 continue;
             }
-            const auto saved = QFileInfo(candidate + "/bookmarks.json").lastModified();
+            const QFileInfo file(candidate + "/bookmarks.json");
+            if (!file.exists())
+                continue;
+            const auto saved = file.lastModified();
             if (newest.isEmpty() || saved > modified) {
                 newest = name;
                 modified = saved;

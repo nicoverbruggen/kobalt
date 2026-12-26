@@ -536,10 +536,33 @@ struct Source
     bool database = false;
 };
 
-Source source(Connection &c, const AnnotationBook &book, int kind)
+// A moved or copied book can be read without editing its annotations. The
+// last session remembers that path without moving the original copy's lists.
+Source lastEdition(Connection &c, const AnnotationBook &book)
+{
+    if (!book.identity.startsWith("file://"))
+        return {};
+    QSqlQuery q(c.db);
+    check(q.prepare(
+                  "SELECT CAST(book AS BLOB),observed,CAST(fingerprint AS BLOB) FROM reading_sessions "
+                  "WHERE identity=CAST(? AS TEXT) ORDER BY observed DESC,started DESC,rowid DESC LIMIT 1"),
+          "invalid-database");
+    q.addBindValue(profileBytes(book.identity));
+    check(q.exec(), "invalid-database");
+    if (q.next()) {
+        const auto key = BookmarkStore::bookKey(book.identity, q.value(2).toByteArray());
+        if (!key.isEmpty() && key == storage::profileText(q.value(0)))
+            return { key, {}, q.value(1).toLongLong(), true };
+    }
+    check(!q.lastError().isValid(), "invalid-database");
+    return {};
+}
+
+Source source(Connection &c, const AnnotationBook &book, int kind, const Source &last)
 {
     const QString own = book.root + '/' + book.key;
     const QFileInfo ownFile(own + '/' + listName(kind) + ".json");
+    check(!ownFile.isSymLink(), "invalid-metadata");
     if (ownFile.exists())
         return { book.key, own, ownFile.lastModified().toMSecsSinceEpoch(), false };
     if (!book.identity.startsWith("file://"))
@@ -547,12 +570,18 @@ Source source(Connection &c, const AnnotationBook &book, int kind)
     Source best;
     QSqlQuery q(c.db);
     q.setForwardOnly(true);
+    // An edit at a different path cannot make an old session here more recent.
     check(q.prepare(
-                  "SELECT CAST(lists.book AS BLOB),lists.updated FROM books JOIN lists ON lists.book=books.book "
-                  "WHERE books.identity=CAST(? AS TEXT) AND lists.kind=? AND lists.book<>? "
-                  "ORDER BY lists.updated DESC,lists.book LIMIT 1"),
+                  "SELECT CAST(book AS BLOB),seen FROM ("
+                  "SELECT lists.book,lists.updated AS seen FROM books JOIN lists ON lists.book=books.book "
+                  "WHERE books.identity=CAST(? AS TEXT) AND lists.kind=? "
+                  "UNION ALL SELECT book,? FROM lists WHERE book=? AND kind=?) "
+                  "WHERE book<>? ORDER BY seen DESC,book LIMIT 1"),
           "invalid-database");
     q.addBindValue(storage::profileBytes(book.identity));
+    q.addBindValue(kind);
+    q.addBindValue(last.updated);
+    q.addBindValue(last.key);
     q.addBindValue(kind);
     q.addBindValue(book.key);
     check(q.exec(), "invalid-database");
@@ -561,8 +590,8 @@ Source source(Connection &c, const AnnotationBook &book, int kind)
     check(!q.lastError().isValid(), "invalid-database");
     q.finish();
 
-    const auto folders =
-            QDir(book.root).entryList({ "file-*" }, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    const auto folders = QDir(book.root).entryList(
+            { "file-*" }, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDir::Name);
     if (folders.isEmpty())
         return best;
     QSqlQuery migrated(c.db);
@@ -572,7 +601,7 @@ Source source(Connection &c, const AnnotationBook &book, int kind)
             continue;
         const QString folder = book.root + '/' + folders[i];
         const QFileInfo file(folder + '/' + listName(kind) + ".json");
-        if (!file.exists())
+        if (file.isSymLink() || !file.exists() || QFileInfo(folder + "/book.json").isSymLink())
             continue;
         const qint64 modified = file.lastModified().toMSecsSinceEpoch();
         if (!best.key.isEmpty() && modified <= best.updated)
@@ -603,8 +632,11 @@ void metadata(const QString &folder)
         return;
     check(read.status == storage::ReadStatus::Ok, "invalid-metadata");
     check(read.object.value("version") == QJsonValue(1), "unsupported-format");
-    check(read.object.value("identity").isString() && read.object.value("title").isString()
-                  && read.object.value("fingerprint").isString(),
+    const auto identity = read.object.value("identity").toString();
+    const auto fingerprint = read.object.value("fingerprint");
+    check(!identity.isEmpty() && read.object.value("title").isString() && fingerprint.isString()
+                  && BookmarkStore::bookKey(identity, fingerprint.toString().toLatin1())
+                          == QFileInfo(folder).fileName(),
           "invalid-metadata");
 }
 
@@ -630,10 +662,17 @@ void ensureBook(Connection &c, const AnnotationBook &book, const LegacyReader &r
         return;
     }
     check(afterLock == 0, "invalid-database");
-    metadata(book.root + '/' + book.key);
+    // A linked legacy directory may belong to another profile. Do not mark
+    // either list as imported while its own source is inaccessible.
+    const auto folder = book.root + '/' + book.key;
+    check(!QFileInfo(book.root).isSymLink() && !QFileInfo(folder).isSymLink()
+                  && !QFileInfo(folder + "/book.json").isSymLink(),
+          "invalid-metadata");
+    metadata(folder);
     putBook(c, book);
+    const auto last = lastEdition(c, book);
     for (int kind : { bookmarkKind, highlightKind }) {
-        const Source selected = source(c, book, kind);
+        const Source selected = source(c, book, kind, last);
         QVector<Highlight> rows;
         AnnotationDatabaseState state;
         if (selected.database)

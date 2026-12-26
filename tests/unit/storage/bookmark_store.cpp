@@ -126,6 +126,16 @@ int main()
     // An edited sideloaded file has a new fingerprint: its bookmarks follow the path.
     const QByteArray edited = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
     {
+        QTemporaryDir library;
+        BookmarkStore first(library.path(), "file:///notes.epub", fingerprint, "Notes");
+        require(first.save() && QFile::remove(first.folder() + "/bookmarks.json"),
+                "Cannot prepare a predecessor without a bookmark list");
+        BookmarkStore next(library.path(), "file:///notes.epub", edited, "Notes");
+        require(next.load() && next.bookmarks().isEmpty() && next.adoptedFrom().isEmpty()
+                        && next.save(),
+                "A missing bookmark file blocked a changed book's first bookmark save");
+    }
+    {
         BookmarkStore store(root.path(), "file:///mnt/onboard/a.epub", edited, "A");
         require(store.load() && store.bookmarks().size() == 2
                         && store.adoptedFrom() == "file-" + QString::fromLatin1(fingerprint),
@@ -339,6 +349,7 @@ int main()
     // A failed load must not turn the old data into an editable empty list.
     for (const auto &original :
          { QByteArray("{\"bookmarks\": ["), QByteArray("{\"bookmarks\": null}"),
+           QByteArray(R"({"version":2,"bookmarks":[]})"), QByteArray(R"({"version":1})"),
            QByteArray("{\"bookmarks\": \"wrong type\"}"), QByteArray("{\"bookmarks\": {}}"),
            QByteArray(BookmarkStore::maxFileBytes + 1, 'x') }) {
         QTemporaryDir damagedRoot;

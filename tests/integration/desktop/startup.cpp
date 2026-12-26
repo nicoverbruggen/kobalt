@@ -116,6 +116,13 @@ void DesktopTests::reading()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
     QCOMPARE(fixture.state().value("position").toString(), position);
+    auto *reopened = fixture.window.readerWindow();
+    QVERIFY(reopened);
+    QVERIFY(fixture.click(reopened->findChild<QWidget *>("readingPage")));
+    auto *again = reopened->findChild<QPushButton *>("readingMenuReturn");
+    QTRY_VERIFY(again && again->isVisible());
+    QVERIFY(again->updatesEnabled());
+    QCOMPARE(again->grab().toImage().pixelColor(5, 5), ui::themeColors(dark).paper);
 }
 
 // Live polling must not write the explicit checkpoint report.

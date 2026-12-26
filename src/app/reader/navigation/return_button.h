@@ -24,6 +24,7 @@ private:
     QRect arrowInk;
     QLabel *title = nullptr;
     bool exitPending = false;
+    bool paintedDown = false;
     bool arrowOnly = false, divider = false;
 };
 } // namespace kobalt::reader

@@ -105,7 +105,8 @@ On Kobo, [installation validation](kobo-ota.md#first-boot-and-recovery) must fin
 - Closing a book waits for local reading data and for Nickel's progress and reading time to finish saving.
   - On Kobo, as in Nickel's own reader, one short transaction on the interface thread ends Nickel's reading session and saves the progress and the reading time together. Nickel's event engine keeps the session's events and saves them on its own schedule.
   - The close never waits for Nickel's event thread, which runs with idle priority and can wait seconds for the processor while the device is busy, for example during a sync after a restart.
-- The reading page stays visible with input disabled while Kobalt waits.
+- When you close from the reading menu, the menu stays visible with the return button pressed until the next screen or a dialog appears. Kobalt keeps the painted press through release to avoid refreshing the same button twice. The next book starts with the button released.
+- Kobalt disables input while it saves.
   - If an ordinary close is still waiting after seven seconds, the reader offers Keep reading or Retry save and close. When Kobalt has already saved the place in the book and only Nickel's records wait, it also offers Close without waiting.
   - That closes the book at once. Kobo’s reading time and progress or Tolino’s built-in reader progress might still be waiting to update.
 - Nickel's database can stay busy for a while after a restart or a USB connection, which is when this wait is most likely. An outstanding write can still finish.

@@ -114,6 +114,10 @@ void ReturnButton::setExitPending(bool pending)
     if (exitPending == pending)
         return;
     exitPending = pending;
+    // Button temporarily disables updates while it delivers the click. A second
+    // update of the pressed pixels can stall the save callback on e-ink.
+    // A quick tap or a keyboard click may still need its first pressed paint.
+    holdReleasePaint(pending && paintedDown && !updatesEnabled());
     update();
     title->update();
 }
@@ -122,6 +126,7 @@ void ReturnButton::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     const bool pressed = pressedForPaint();
+    paintedDown = isEnabled() && isDown();
     const auto paper = palette().color(QPalette::Active, QPalette::Window);
     const auto ink =
             pressed ? palette().color(QPalette::Active, QPalette::WindowText) : ui::labelInk(this);

@@ -1252,6 +1252,8 @@ void Reader::buildToolbar()
 {
     auto &prepared = *services.display.preparedControls;
     toolbarComposition = std::exchange(prepared.toolbar, ToolbarComposition{});
+    // The Library can reuse the toolbar without parking the old reader.
+    toolbarComposition.exitAction->setExitPending(false);
     topControls = toolbarComposition.panel;
     if (topControls->parentWidget() != this)
         topControls->setParent(this);

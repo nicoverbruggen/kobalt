@@ -1120,10 +1120,15 @@ void ReaderLifecycleTests::closeKeepsMenuUntilExitCompletes()
         if (host.progress->finishDone)
             host.progress->completeFinish(true);
     });
-    QVERIFY(click(canvas, back));
+    const auto point = canvas.mapFromScene(back->mapTo(canvas.surface(), back->rect().center()));
+    QTest::mousePress(canvas.viewport(), Qt::LeftButton, Qt::NoModifier, point);
+    QTRY_VERIFY(back->isDown());
+    QVERIFY(background().lightness() < paper.lightness() / 2);
+    QTest::mouseRelease(canvas.viewport(), Qt::LeftButton, Qt::NoModifier, point);
     QTRY_VERIFY(host.progress->finishDone);
     QCoreApplication::processEvents();
     QVERIFY(controls->isVisible());
+    QVERIFY(!back->updatesEnabled());
     QVERIFY(background().lightness() < paper.lightness() / 2);
     QCOMPARE(frames.exposed, 0);
     QCOMPARE(closed.count(), 0);
@@ -1135,18 +1140,20 @@ void ReaderLifecycleTests::closeKeepsMenuUntilExitCompletes()
     QTRY_VERIFY((keepReading = host.window()->findChild<QPushButton *>("closeSaveReturn"))
                 != nullptr);
     QVERIFY(!controls->isVisible());
+    QVERIFY(back->updatesEnabled());
     QCOMPARE(background(), paper);
     QVERIFY(click(canvas, keepReading));
     QTRY_VERIFY(!host.window()->findChild<QWidget *>("closeSaveError"));
     QCOMPARE(closed.count(), 0);
 
-    // A normal close from the menu keeps Back held down until the close completes.
+    // A quick tap still needs its first pressed paint after release.
     QVERIFY(click(canvas, page));
     QTRY_VERIFY(controls->isVisible());
     QCoreApplication::processEvents();
     frames.exposed = 0;
     host.progress->holdFinish = true;
     QVERIFY(click(canvas, back));
+    QVERIFY(back->updatesEnabled());
     QTRY_VERIFY(host.progress->finishDone);
     QCoreApplication::processEvents();
     QVERIFY(controls->isVisible());

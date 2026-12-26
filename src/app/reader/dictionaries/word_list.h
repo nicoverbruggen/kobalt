@@ -35,6 +35,7 @@ public:
     enum class Scope { Book, Library };
     WordList(QWidget *parent, Scope scope);
     void showLoading();
+    void showLoadError();
 
     // A selected word can still be waiting for its page label.
     quint64 selectionId() const { return selectionRequest; }
@@ -80,7 +81,8 @@ private:
     quint64 pageRequest = 0, selectionRequest = 0;
     void readPage(int first, int count);
     QString order = QStringLiteral("newest"), book, excerptFamily, glossFamily;
-    bool loading = false, largeWords = true;
+    QString emptyStatus;
+    bool largeWords = true;
     int page = 0;
     QVector<int> pageStarts;
     QHash<QString, int> pages;

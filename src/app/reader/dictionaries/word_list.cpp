@@ -176,7 +176,15 @@ WordList::WordList(QWidget *parent, Scope scope) : ui::Panel(parent), scope(scop
 void WordList::showLoading()
 {
     if (all.isEmpty()) {
-        loading = true;
+        emptyStatus = strings::get("words.loading");
+        redraw();
+    }
+}
+
+void WordList::showLoadError()
+{
+    if (all.isEmpty()) {
+        emptyStatus = strings::get("words.update_failed");
         redraw();
     }
 }
@@ -185,7 +193,7 @@ void WordList::setWords(QVector<SavedWord> words, SavedWords *detailsSource)
 {
     const bool changedList = all.size() != words.size();
     all = std::move(words);
-    loading = false;
+    emptyStatus.clear();
     if (source != detailsSource)
         cancelPendingSelection();
     source = detailsSource;
@@ -429,6 +437,7 @@ void WordList::readPage(int first, int count)
 void WordList::redraw()
 {
     if (scope == Scope::Library) {
+        count->setVisible(emptyStatus.isEmpty());
         count->setText(all.size() == 1 ? strings::get("words.count_one")
                                        : strings::get("words.count").arg(all.size()));
         QString shown = strings::get("words.all_books");
@@ -437,8 +446,8 @@ void WordList::redraw()
                 shown = word.title.isEmpty() ? strings::get("words.untitled") : word.title;
                 break;
             }
-        filter->setCaption(ui::CaptionDropdown::Mode::Choices, shown, !loading && !all.isEmpty());
-        sortButton->setEnabled(!loading && !all.isEmpty());
+        filter->setCaption(ui::CaptionDropdown::Mode::Choices, shown, !all.isEmpty());
+        sortButton->setEnabled(!all.isEmpty());
         arrange();
     }
     page = qBound(0, page, qMax(1, int(pageStarts.size())) - 1);
@@ -446,9 +455,9 @@ void WordList::redraw()
     const int end = pageStarts.value(page + 1, items.size());
     const int shown = end - first;
     readPage(first, shown);
-    empty->setText(strings::get(loading ? "words.loading" : "words.empty"));
+    empty->setText(emptyStatus.isEmpty() ? strings::get("words.empty") : emptyStatus);
     empty->setVisible(items.isEmpty());
-    emptyHint->setVisible(items.isEmpty() && !loading);
+    emptyHint->setVisible(items.isEmpty() && emptyStatus.isEmpty());
     pager->setVisible(pageStarts.size() > 1);
     pager->setPage(page, qMax(1, int(pageStarts.size())), {}, true);
     const int height = rowHeight();

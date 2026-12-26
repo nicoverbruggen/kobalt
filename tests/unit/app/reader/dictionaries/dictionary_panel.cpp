@@ -25,6 +25,26 @@ void checkDictionaryPanel(QApplication &app, QWidget &reader)
 {
     {
         kobalt::DictionaryPanel panel(&reader);
+        panel.setCardMode(true, true);
+        panel.open("Trevelyan", {}, QRect(100, 100, 40, 40), false, 0, {}, reader.rect());
+        panel.setSaved(false);
+        QVector<bool> changes;
+        panel.saveToggled = [&](bool save) { changes.append(save); };
+        auto *more = panel.findChild<QPushButton *>("dictionaryActions");
+        require(more && more->isVisible(), "Dictionary actions are available");
+        more->click();
+        auto *save = reader.findChild<QPushButton *>("dictionaryMenuSave");
+        require(save && save->isVisible() && save->accessibleName() == "Save to My Words",
+                "The menu offers to save the word while its status is pending");
+        // The asynchronous check found an earlier entry while More was open.
+        panel.setSaved(true);
+        require(save->isEnabled(), "The displayed Save action can still be clicked");
+        save->click();
+        require(!save->isVisible() && changes.isEmpty(),
+                "Save must leave the existing word and its context alone");
+    }
+    {
+        kobalt::DictionaryPanel panel(&reader);
         kobalt::DictionaryResult entry;
         entry.received = true;
         entry.dictionary = "English monolingual";

@@ -234,20 +234,27 @@ void DictionaryWordController::attachDictionary(std::function<bool()> available,
         return guard && panel && guard->dictionaryPanel.is(panel.data()) && available();
     };
     canShowFeedback = canRequest;
-    dictionaryPanel->requested = [this, canRequest, present](const QString &query) {
-        if (!canRequest())
+    const auto lookupAgain = [this, canRequest, present](QString query, bool nested) {
+        if (!canRequest()
+            || (nested && (dictionaryVisit.query.isEmpty() || query == dictionaryVisit.query)))
             return;
-        dictionaryVisit = { query, lookup(query) };
+        // A native lookup can dismiss the visit before returning its result.
+        const auto epoch = selectionEpoch;
+        QPointer<DictionaryWordController> guard(this);
+        const auto result = lookup(query);
+        if (!guard || guard->selectionEpoch != epoch || !canRequest())
+            return;
+        if (nested) {
+            dictionaryVisit.page = dictionaryPanel->definitionPage();
+            dictionaryVisit.definitionWord = dictionaryPanel->definitionWord();
+            dictionaryHistory.append(std::move(dictionaryVisit));
+        }
+        dictionaryVisit = { query, result };
         present(true);
     };
-    dictionaryPanel->nestedRequested = [this, canRequest, present](const QString &query) {
-        if (!canRequest() || dictionaryVisit.query.isEmpty() || query == dictionaryVisit.query)
-            return;
-        dictionaryVisit.page = dictionaryPanel->definitionPage();
-        dictionaryVisit.definitionWord = dictionaryPanel->definitionWord();
-        dictionaryHistory.append(std::move(dictionaryVisit));
-        dictionaryVisit = { query, lookup(query) };
-        present(true);
+    dictionaryPanel->requested = [lookupAgain](const QString &query) { lookupAgain(query, false); };
+    dictionaryPanel->nestedRequested = [lookupAgain](const QString &query) {
+        lookupAgain(query, true);
     };
     dictionaryPanel->backRequested = [this, canRequest, present] {
         if (!canRequest() || dictionaryHistory.isEmpty())
@@ -255,7 +262,8 @@ void DictionaryWordController::attachDictionary(std::function<bool()> available,
         dictionaryVisit = dictionaryHistory.takeLast();
         present(false);
     };
-    dictionaryPanel->chosen = [this, canRequest, present, writeError](const QString &id) {
+    dictionaryPanel->chosen = [this, canRequest, present, writeError,
+                               lookupAgain](const QString &id) {
         if (!canRequest())
             return;
         const auto previous = dictionaryPanel->shownDictionary();
@@ -270,7 +278,7 @@ void DictionaryWordController::attachDictionary(std::function<bool()> available,
             return;
         }
         book.saveDictionaryChoice(
-                id, [this, previous, canRequest, present, writeError](bool saved) {
+                id, [this, previous, canRequest, lookupAgain, writeError](bool saved) {
                     if (!saved) {
                         if (!previous.isEmpty()) {
                             QString ignored;
@@ -281,10 +289,7 @@ void DictionaryWordController::attachDictionary(std::function<bool()> available,
                     }
                     if (!canRequest() || !dictionaryPanel.shown())
                         return;
-                    dictionaryVisit.result = lookup(dictionaryVisit.query);
-                    dictionaryVisit.page = 0;
-                    dictionaryVisit.definitionWord = {};
-                    present(true);
+                    lookupAgain(dictionaryVisit.query, false);
                 });
     };
     if (savedWords)
@@ -584,7 +589,14 @@ void DictionaryWordController::updateLookupSavedState(bool record)
         });
         return;
     }
-    savedWords->record(word);
+    QPointer<DictionaryWordController> guard(this);
+    savedWords->record(word, [guard, epoch](bool ok) {
+        if (ok || !guard || guard->savedLookupEpoch != epoch || guard->dictionaryPanel.hidden())
+            return;
+        // A failed update can leave an older entry in My Words.
+        guard->updateLookupSavedState(false);
+        guard->showWordNotice(strings::get("words.update_failed"));
+    });
     dictionaryPanel->setSaved(true, true);
 }
 
@@ -626,8 +638,10 @@ void DictionaryWordController::reloadWords()
         savedWords->load(
                 wordsBook(),
                 [guard, request](bool ok, QVector<SavedWord> words) {
-                    if (!guard || !ok || guard->listRequest != request || !guard->wordList)
+                    if (!guard || guard->listRequest != request || !guard->wordList)
                         return;
+                    if (!ok)
+                        return guard->wordList->showLoadError();
                     QStringList positions;
                     for (const auto &word : words)
                         positions.append(word.position);
@@ -655,8 +669,11 @@ void DictionaryWordController::reloadWords()
         savedWords->load(
                 {},
                 [guard, request](bool ok, QVector<SavedWord> words) {
-                    if (guard && ok && guard->listRequest == request && guard->allWords)
-                        guard->allWords->setWords(std::move(words), guard->savedWords.get());
+                    if (!guard || guard->listRequest != request || !guard->allWords)
+                        return;
+                    if (!ok)
+                        return guard->allWords->showLoadError();
+                    guard->allWords->setWords(std::move(words), guard->savedWords.get());
                 },
                 SavedWords::Fields::List);
 }

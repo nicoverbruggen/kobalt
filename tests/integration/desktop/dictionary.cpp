@@ -235,8 +235,30 @@ void DesktopTests::dictionaryNestedLookup()
     QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, at);
     QCOMPARE(provider->queries.size(), 1);
     QCOMPARE(definition->grab().toImage(), unmarked);
+    // A nested lookup offers Save again if the automatic insert fails.
+    const auto sql = [&](const QString &statement) {
+        return storage::profileTransaction(fixture.paths.directory, [&](QSqlDatabase &db) {
+            return QSqlQuery(db).exec(statement);
+        });
+    };
+    QVERIFY(sql("CREATE TRIGGER refuse_word BEFORE INSERT ON saved_words WHEN NEW.word='quartz' "
+                "BEGIN SELECT RAISE(ABORT,'word'); END"));
+    const auto cleanup = qScopeGuard([&] { sql("DROP TRIGGER IF EXISTS refuse_word"); });
     QVERIFY(hold(linked, "quartz"));
     QVERIFY(fixture.visible("dictionaryBack"));
+    auto *save = qobject_cast<QPushButton *>(fixture.widget("dictionarySave"));
+    QVERIFY(save);
+    QTRY_VERIFY(!save->isChecked());
+    QTRY_VERIFY(fixture.visible("wordNotice"));
+    auto *feedback = fixture.widget("wordNotice")->findChild<QLabel *>("buttonFeedbackText");
+    QVERIFY(feedback && feedback->isVisible());
+    QCOMPARE(feedback->text(), strings::get("words.update_failed"));
+    QVERIFY(sql("DROP TRIGGER refuse_word"));
+    QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
+    QTRY_COMPARE(feedback->text(), strings::get("words.added"));
+    QVERIFY(feedback->isVisible());
+    QVERIFY(save->isChecked());
+    QTRY_VERIFY(!fixture.visible("wordNotice"));
     QVERIFY(!pointFor(QStringLiteral("漢")).isNull());
     const auto missing = pointFor("missing");
     QVERIFY(!missing.isNull());
@@ -245,6 +267,7 @@ void DesktopTests::dictionaryNestedLookup()
 
     QVERIFY(fixture.press("dictionaryBack"));
     QCOMPARE(headword->text(), QStringLiteral("quartz"));
+    QTRY_VERIFY(save->isChecked());
     QVERIFY(fixture.press("dictionaryBack"));
     QCOMPARE(headword->text(), original);
     QCOMPARE(definition->page(), 1);
@@ -264,12 +287,28 @@ void DesktopTests::dictionaryNestedLookup()
     // Native lookup can cover and uncover the reader before returning a result.
     // The reader is visible again, but the dismissed visit must stay closed.
     QTRY_VERIFY(!reader->automation().closeGuardActive());
-    provider->duringLookup = [reader] {
+    const auto cover = [reader] {
         reader->hide();
         reader->show();
     };
+    provider->duringLookup = cover;
     QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
     QTRY_COMPARE(provider->queries.size(), 4);
+    QVERIFY(reader->isVisible());
+    QVERIFY(!fixture.visible("dictionary"));
+
+    // Editing an open definition can also reenter the reader during lookup.
+    provider->duringLookup = {};
+    QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
+    QTRY_VERIFY(fixture.visible("dictionary"));
+    QVERIFY(fixture.editDictionary());
+    auto *query = qobject_cast<QLineEdit *>(fixture.widget("dictionaryQuery"));
+    QVERIFY(query && query->isVisible());
+    query->setText("quartz");
+    provider->duringLookup = cover;
+    QTest::keyClick(query, Qt::Key_Return);
+    QCOMPARE(provider->queries.size(), 6);
+    QCOMPARE(provider->queries.last(), QString("quartz"));
     QVERIFY(reader->isVisible());
     QVERIFY(!fixture.visible("dictionary"));
 }

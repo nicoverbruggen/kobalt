@@ -441,14 +441,16 @@ void DictionaryPanel::openActions()
     }
     QVector<ui::ActionMenuItem> items;
     if (saveAvailable) {
-        auto action = ui::actionItem(
-                strings::get(saved ? "dictionary_panel.remove_from_words"
-                                   : "dictionary_panel.save_to_words"),
-                "dictionaryMenuSave",
-                saved ? ui::ControlIcon::WordsSaved : ui::ControlIcon::WordsAdd, [this] {
-                    if (saveToggled)
-                        saveToggled(!saved);
-                });
+        auto action =
+                ui::actionItem(strings::get(saved ? "dictionary_panel.remove_from_words"
+                                                  : "dictionary_panel.save_to_words"),
+                               "dictionaryMenuSave",
+                               saved ? ui::ControlIcon::WordsSaved : ui::ControlIcon::WordsAdd,
+                               [this, target = !saved] {
+                                   // The saved-word check can finish while this menu is open.
+                                   if (saveAvailable && saved != target && saveToggled)
+                                       saveToggled(target);
+                               });
         action.description = saved ? strings::get("dictionary_panel.word_saved")
                                    : strings::get("dictionary_panel.word_unsaved");
         items.append(std::move(action));

@@ -700,6 +700,22 @@ void DesktopTests::libraryOnboarding()
     view->findChild<QPushButton *>("libraryMore")->click();
     auto *openWords = view->findChild<QPushButton *>("libraryMoreWords");
     QVERIFY(openWords && openWords->isVisible());
+    // An unreadable word list must not look like a load that never finishes.
+    const auto sql = [&](const QString &statement) {
+        return storage::profileTransaction(
+                directory.path(), [&](QSqlDatabase &db) { return QSqlQuery(db).exec(statement); });
+    };
+    QVERIFY(sql("ALTER TABLE saved_words RENAME TO unavailable_words"));
+    openWords->click();
+    auto *message = view->findChild<QLabel *>("wordListEmpty");
+    QVERIFY(message);
+    QTRY_COMPARE(message->text(), strings::get("words.update_failed"));
+    QVERIFY(message->isVisible());
+    QVERIFY(sql("ALTER TABLE unavailable_words RENAME TO saved_words"));
+    QVERIFY(start.dismissModal());
+    view->findChild<QPushButton *>("libraryMore")->click();
+    openWords = view->findChild<QPushButton *>("libraryMoreWords");
+    QVERIFY(openWords && openWords->isVisible());
     openWords->click();
     auto *layout = view->findChild<QPushButton *>("myWordsLayout");
     QVERIFY(layout && layout->isVisible());

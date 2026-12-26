@@ -1007,8 +1007,11 @@ void LibraryView::showWords()
     savedWords->load(
             {},
             [guard, folder](bool ok, QVector<SavedWord> words) {
-                if (guard && ok && guard->wordList && guard->index.restrictedFolder == folder)
-                    guard->wordList->setWords(std::move(words), guard->savedWords.get());
+                if (!guard || !guard->wordList || guard->index.restrictedFolder != folder)
+                    return;
+                if (!ok)
+                    return guard->wordList->showLoadError();
+                guard->wordList->setWords(std::move(words), guard->savedWords.get());
             },
             SavedWords::Fields::List, folder);
 }

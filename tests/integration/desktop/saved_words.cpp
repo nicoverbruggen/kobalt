@@ -502,6 +502,22 @@ void DesktopTests::savedWords()
     QVERIFY(fixture.press("readingMenuBookmarks"));
     QTRY_VERIFY(fixture.visible("wordsTab"));
     QVERIFY(fixture.widget("annotationsTab")->x() < fixture.widget("wordsTab")->x());
+    if (!dark) {
+        const auto sql = [&](const QString &statement) {
+            return storage::profileTransaction(fixture.paths.directory, [&](QSqlDatabase &db) {
+                return QSqlQuery(db).exec(statement);
+            });
+        };
+        QVERIFY(sql("ALTER TABLE saved_words RENAME TO unavailable_words"));
+        QVERIFY(fixture.press("wordsTab"));
+        auto *list = fixture.widget("wordList");
+        QVERIFY(list && list->isVisible());
+        auto *message = list->findChild<QLabel *>("wordListEmpty");
+        QVERIFY(message);
+        QTRY_COMPARE(message->text(), strings::get("words.update_failed"));
+        QVERIFY(message->isVisible());
+        QVERIFY(sql("ALTER TABLE unavailable_words RENAME TO saved_words"));
+    }
     QVERIFY(fixture.press("wordsTab"));
     QTRY_VERIFY(fixture.visible("largeWord0"));
     auto *layout = qobject_cast<QPushButton *>(fixture.widget("wordsLayout"));

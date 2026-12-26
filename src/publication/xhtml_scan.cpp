@@ -177,7 +177,9 @@ void PageEstimateMeasurer::start(const QString &name)
         ++skip_;
         return;
     }
-    if (wordSkip_ || name == QLatin1String("rt") || name == QLatin1String("rp"))
+    // The SVG subtree uses skip_ alone, including its closing tag.
+    if (name != QLatin1String("svg")
+        && (wordSkip_ || name == QLatin1String("rt") || name == QLatin1String("rp")))
         ++wordSkip_;
     if (!wordSkip_
         && (blockNames().contains(name) || name == QLatin1String("br")

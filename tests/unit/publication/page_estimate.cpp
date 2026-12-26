@@ -344,6 +344,12 @@ void blocks()
             "A list item is counted and indented");
     require(item.blocks.last().end == item.characters, "The last block ends the text");
     require(!measurePageEstimate("<html><body><p>Open").parsed, "Malformed XHTML must be reported");
+    const auto ruby = measurePageEstimate(
+            "<html><body><p><ruby>One<rt><svg xmlns='http://www.w3.org/2000/svg'>"
+            "<title>Ignore this</title></svg></rt> two<rt>Ignore this</rt></ruby> three</p>"
+            "</body></html>");
+    require(ruby.parsed && ruby.words == 3,
+            "An SVG in a ruby annotation must not hide following words from the count");
 
     // Parts of any size give the same result as the whole.
     for (const int size : { 1, 7, 64 }) {

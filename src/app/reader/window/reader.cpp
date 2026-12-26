@@ -1562,7 +1562,8 @@ void Reader::closeEvent(QCloseEvent *event)
             return;
         if (cancelRecentBooks)
             cancelRecentBooks();
-        if (appearanceEdit->panelOpen() || settingsVisible())
+        if (appearanceEdit->panelOpen() || settingsVisible()
+            || (topControls->isVisible() && !closingFromMenu))
             dismissControls();
         else if (topControls->isVisible()) {
             dismissRecentBooks();

@@ -330,6 +330,7 @@ struct ReaderBookState
     // double tap, but only if it was pressed within the guard time of the
     // first. Closing Settings can hold the GUI longer than that on a device.
     bool closeGuarded = false;
+    bool closingFromMenu = false;
     int closeGuardGeneration = 0;
     // Source timestamps of the newest press and of the press that armed the
     // close guard. Zero when the platform gives no timestamp.

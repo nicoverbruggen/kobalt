@@ -47,6 +47,7 @@
 #include <QHBoxLayout>
 #include <QSlider>
 #include <QScreen>
+#include <QScopedValueRollback>
 #include <QVBoxLayout>
 #include <utility>
 
@@ -1267,6 +1268,8 @@ void Reader::buildToolbar()
             dismissControls();
             returnHome();
         } else {
+            QScopedValueRollback<bool> fromMenu(closingFromMenu);
+            closingFromMenu = true;
             close();
         }
     });

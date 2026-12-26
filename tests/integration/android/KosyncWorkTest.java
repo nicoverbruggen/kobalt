@@ -60,6 +60,9 @@ public class KosyncWorkTest {
         account.put("key", basic);
         assertFalse(KosyncWork.accountMatches(job, account));
         assertTrue(KosyncWork.accountMatches(job, account.put("schema", 2)));
+        expected.put("server", "https://example.invalid/my%20books");
+        account.put("server", "https://example.invalid/my books");
+        assertTrue(KosyncWork.accountMatches(job, account));
     }
 
     // Exercise the real HTTP transport against a disposable loopback server.
@@ -111,7 +114,9 @@ public class KosyncWorkTest {
             assertTrue(observed.contains("accept: application/vnd.koreader.v1+json"));
             assertTrue(observed.contains("x-auth-user: fixture"));
             assertTrue(observed.contains("x-auth-key: dummy"));
+            account.put("server", account.getString("server") + "/my books");
             assertEquals(200, KosyncWork.request(account, "PUT", "/syncs/progress", "{\"progress\":\"position\"}", () -> true, deadline).status);
+            assertTrue(received.get(1).startsWith("PUT /prefix/my%20books/syncs/progress "));
             assertTrue(received.get(1).endsWith("{\"progress\":\"position\"}"));
             assertEquals(302, KosyncWork.request(account, "GET", "/redirect", null, () -> true, deadline).status);
             assertThrows(IllegalStateException.class, () -> KosyncWork.request(account, "PUT", "/syncs/progress", "{}", () -> false, deadline));
@@ -184,6 +189,7 @@ public class KosyncWorkTest {
     @Test public void missingProgressContract() throws Exception {
         assertEquals(0, parse(200, "{}").length());
         assertEquals(0, parse(200, "[]").length());
+        assertEquals(0, parse(200, "[ \n ]").length());
         assertEquals(0, parse(404, "{\"status\":\"not found\"}").length());
         assertNull(parse(404, "{}"));
         assertNull(parse(404, "{\"status\":\"not found\",\"extra\":true}"));

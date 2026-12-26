@@ -46,8 +46,10 @@ public:
         setObjectName("crosspointExchange");
         document = account.filenameMatching() ? reader.syncFilenameDigest() : reader.syncDigest();
         scope.provider = "crosspoint";
+        // Existing pairings use QUrl's display form, including decoded spaces.
+        const auto server = QUrl(account.server()).toString();
         scope.accountDocumentHash = QString::fromLatin1(
-                QCryptographicHash::hash((account.server() + QChar(0) + account.username()).toUtf8()
+                QCryptographicHash::hash((server + QChar(0) + account.username()).toUtf8()
                                                  + QByteArray(1, 0) + document,
                                          QCryptographicHash::Sha256)
                         .toHex());

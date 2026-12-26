@@ -97,6 +97,12 @@ QUrl serverUrl(const QString &text)
 }
 
 namespace {
+QString savedServerText(const QJsonObject &account)
+{
+    // Older clients saved QUrl's display form, which decodes spaces in paths.
+    return account.value("server").toString().replace(' ', QStringLiteral("%20"));
+}
+
 bool officialServer(const QUrl &url)
 {
     return url.scheme() == "https" && url.host() == "sync.koreader.rocks" && url.port(443) == 443
@@ -220,7 +226,7 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
     if (overridden)
         writable_ = false;
     const auto &object = read.object;
-    const auto url = serverUrl(object.value("server").toString());
+    const auto url = serverUrl(savedServerText(object));
     const auto key = object.value("key").toString().toLatin1();
     if (read.status != storage::ReadStatus::Ok || !validAccount(object, url, key)) {
         writable_ = false;
@@ -320,10 +326,10 @@ bool writeAccount(const QString &path, const Account &account)
     auto object = previous.object;
     if (account.type != ServerType::Standard || account.key.isEmpty()
         || object.value("username").toString() != account.username
-        || serverUrl(object.value("server").toString()) != account.server)
+        || serverUrl(savedServerText(object)) != account.server)
         object.remove("crosspoint_fallback");
     object["schema"] = accountSchema(account.key);
-    object["server"] = account.server.toString();
+    object["server"] = account.server.toString(QUrl::EncodeSpaces);
     object["username"] = account.username;
     object["key"] = QString::fromLatin1(account.key);
     if (account.type == ServerType::Automatic)
@@ -534,7 +540,7 @@ std::function<bool()> Client::syncTimeWrite() const
         // Another client may have changed or removed the account. Never
         // restore old credentials or overwrite its settings just for a date.
         if (object.value("schema").toDouble() != accountSchema(key)
-            || object.value("server").toString() != server.toString()
+            || savedServerText(object) != server.toString(QUrl::EncodeSpaces)
             || object.value("username").toString() != username
             || object.value("key").toString().toLatin1() != key
             || object.value("device_id").toString() != device
@@ -545,6 +551,7 @@ std::function<bool()> Client::syncTimeWrite() const
                 QDateTime::fromString(object.value("last_sync").toString(), Qt::ISODate);
         if (existing.isValid() && existing >= stamp)
             return true;
+        object["server"] = server.toString(QUrl::EncodeSpaces);
         object["last_sync"] = stamp.toUTC().toString(Qt::ISODate);
         return writeAccountFile(path, object);
     };
@@ -679,7 +686,7 @@ void Client::queueServerSystem()
                              offered = annotationChoice_ == AnnotationChoice::Off] {
         const auto read = storage::readJsonFile(path);
         auto object = read.object;
-        const auto savedServer = serverUrl(object.value("server").toString());
+        const auto savedServer = serverUrl(savedServerText(object));
         if (read.status != storage::ReadStatus::Ok || savedServer != server
             || !validAccount(object, savedServer, key)
             || object.value("username").toString() != username
@@ -734,9 +741,11 @@ void Client::loginAt(const QUrl &url, const QString &system, const QString &user
                         login](int status, QJsonObject object, QString error) {
                            // KOReader accepts HTTP 200 here. Grimmory names the user
                            // instead of returning the reference server's authorized field.
-                           const bool authorized = object.value("authorized").toString() == "OK"
-                                   || (object.size() == 1 && object.value("username").isString()
-                                       && object.value("username").toString() == username);
+                           const auto user = object.value("username");
+                           const bool authorized = object.contains("authorized")
+                                   ? object.value("authorized").toString() == "OK"
+                                           && (user.isUndefined() || user.toString() == username)
+                                   : object.size() == 1 && user.toString() == username;
                            if (error.isEmpty() && (status != 200 || !authorized))
                                error = detail::failure("kosync.invalid_response", "sign-in",
                                                        qt::object({ { "stage", "authorization" },

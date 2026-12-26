@@ -1499,16 +1499,16 @@ void ReaderLifecycleTests::kosyncCrosspointBookmarkPlace()
     auto paths = testPaths();
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    QVERIFY(storage::writeJson(
-            paths.syncAccount(),
-            { { "schema", 1 },
-              { "server", QString("http://127.0.0.1:%1").arg(server.serverPort()) },
-              { "username", "reader" },
-              { "key", QString(32, 'a') },
-              { "device_id", "mac" },
-              { "server_system", "crosspoint" },
-              { "crosspoint_sync_v2", true },
-              { "automatic", false } }));
+    const auto serverName = QString("http://127.0.0.1:%1/my books").arg(server.serverPort());
+    QVERIFY(storage::writeJson(paths.syncAccount(),
+                               { { "schema", 1 },
+                                 { "server", serverName },
+                                 { "username", "reader" },
+                                 { "key", QString(32, 'a') },
+                                 { "device_id", "mac" },
+                                 { "server_system", "crosspoint" },
+                                 { "crosspoint_sync_v2", true },
+                                 { "automatic", false } }));
     const auto path = profile + "/places.epub";
     QVERIFY(test::writeBook(profile, "places.epub", test::columnPairsBook(3, 8)));
     const auto identity = QUrl::fromLocalFile(path).toString();
@@ -1588,6 +1588,17 @@ void ReaderLifecycleTests::kosyncCrosspointBookmarkPlace()
     // The page in a chapter without a layout is an estimate from its text.
     QVERIFY(sent.value("First 2") >= 1. / 11 && sent.value("First 2") <= 3. / 11);
     QCOMPARE(sent.value("Second 6"), 9. / 11);
+
+    // Earlier clients paired bookmarks using the display URL. Reopening an
+    // account with an encoded path must keep those pairings in the same scope.
+    const auto identityBytes = serverName.toUtf8() + '\0' + "reader" + '\0' + session.syncDigest();
+    const auto scope = QCryptographicHash::hash(identityBytes, QCryptographicHash::Sha256).toHex();
+    const auto snapshot = marks.syncSnapshot();
+    QVERIFY(snapshot);
+    QJsonObject pairs;
+    QVERIFY(AnnotationDatabase::exchangeState(
+            snapshot->syncBook(), { "crosspoint", QString::fromLatin1(scope) }, &pairs, false));
+    QCOMPARE(pairs.size(), 2);
 }
 
 void ReaderLifecycleTests::kosyncCrosspointBooks_data()

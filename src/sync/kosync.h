@@ -49,7 +49,7 @@ public:
     bool setSetupAnnotations(bool enabled);
     bool finishSetup(bool annotations);
 
-    QString server() const { return server_.toString(); }
+    QString server() const { return server_.toString(QUrl::EncodeSpaces); }
 
     QString username() const { return username_; }
 

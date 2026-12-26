@@ -183,8 +183,13 @@ public final class KosyncWork extends Worker {
         }
     }
 
+    private static String savedServer(JSONObject account) throws org.json.JSONException {
+        // Earlier readers saved decoded spaces in the server path.
+        return account.getString("server").replace(" ", "%20");
+    }
+
     private void recordSuccess(JSONObject account, JSONObject job) throws Exception {
-        String identity = account.getString("server") + "\u0000" + account.getString("username") + "\u0000"
+        String identity = savedServer(account) + "\u0000" + account.getString("username") + "\u0000"
                 + account.getString("device_id") + "\u0000" + hex(MessageDigest.getInstance("SHA-256")
                     .digest(account.getString("key").getBytes(StandardCharsets.US_ASCII)));
         // Only informational state, separate from the reader's exclusive profile.
@@ -216,7 +221,8 @@ public final class KosyncWork extends Worker {
         JSONObject expected = job.getJSONObject("account");
         String key = account.getString("key");
         if (account.getInt("schema") != (key.startsWith("Basic ") ? 2 : 1)) return false;
-        for (String field : new String[] { "server", "username", "device_id" })
+        if (!expected.getString("server").equals(savedServer(account))) return false;
+        for (String field : new String[] { "username", "device_id" })
             if (!expected.getString(field).equals(account.getString(field))) return false;
         return expected.getString("key_sha256").equals(hex(MessageDigest.getInstance("SHA-256")
                     .digest(account.getString("key").getBytes(StandardCharsets.US_ASCII))))
@@ -264,7 +270,7 @@ public final class KosyncWork extends Worker {
             return missing || grimmoryMissing ? new JSONObject() : null;
         }
         if (reply.status != 200) return null;
-        if (reply.body.trim().equals("[]")) return new JSONObject();
+        if (reply.body.trim().matches("\\[[ \t\r\n]*\\]")) return new JSONObject();
         JSONObject object = new JSONObject(reply.body);
         if (object.length() == 0) return object;
         Object position = object.opt("progress"), percent = object.opt("percentage");
@@ -303,7 +309,7 @@ public final class KosyncWork extends Worker {
         if (!current.getAsBoolean()) throw new IllegalStateException("Cancelled sync");
         if (System.nanoTime() / 1000000 >= deadline)
             throw new java.net.SocketTimeoutException("Sync deadline");
-        URI base = new URI(account.getString("server"));
+        URI base = new URI(savedServer(account));
         if (!("https".equals(base.getScheme()) || "http".equals(base.getScheme()))
                 || base.getHost() == null || base.getUserInfo() != null || base.getQuery() != null
                 || base.getFragment() != null) throw new IllegalArgumentException("Invalid server");

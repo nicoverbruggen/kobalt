@@ -569,6 +569,11 @@ void grimmoryChecks(const QString &path)
     client.login("https://sync.example/api/koreader", "reader", "secret", done);
     wait(client);
     require(error.isEmpty() && client.signedIn(), "Grimmory authorizes the requested username");
+    error = "unchanged";
+    network.response = R"({"username":"reader","authorized":"OK"})";
+    client.login("https://sync.example/api/koreader", "reader", "secret", done);
+    wait(client);
+    require(error.isEmpty(), "An authorization can also echo the requested username");
     kosync::Progress parsed;
     auto progress =
             QJsonDocument::fromJson(
@@ -583,9 +588,11 @@ void grimmoryChecks(const QString &path)
     require(kosync::parseProgress(progress, &parsed) && parsed.found && parsed.timestamp == 0,
             "a null optional timestamp does not invalidate a usable position");
     for (const auto &body : { QByteArray(R"({"username":"another"})"),
+                              QByteArray(R"({"username":"another","authorized":"OK"})"),
                               QByteArray(R"({"username":"reader","authorized":"NO"})"),
                               QByteArray(R"({"username":123})") }) {
         network.response = body;
+        error.clear();
         client.login("https://sync.example/api/koreader", "reader", "secret", done);
         wait(client);
         require(!error.isEmpty(), "incorrect or contradictory authorization is rejected");
@@ -1170,6 +1177,32 @@ int main(int argc, char **argv)
     require(kosync::serverUrl(" http://127.0.0.1:8080/kosync/// ").toString()
                     == "http://127.0.0.1:8080/kosync",
             "HTTP server keeps its scheme, port and normalized prefix");
+    {
+        Network network;
+        const auto path = directory.path() + "/encoded.json";
+        const QString url = "https://sync.example/my%20books";
+        kosync::Client client(path, nullptr, &network);
+        network.response = R"({"authorized":"OK"})";
+        client.login(url, "reader", "secret", [](QString) { });
+        wait(client);
+        require(client.signedIn(), "Sign in under a URL prefix containing an encoded space");
+        require(network.last.url().toEncoded() == "https://sync.example/my%20books/users/auth"
+                        && storage::readJson(path).value("server").toString() == url,
+                "The request and the account file both use the encoded server path");
+        kosync::Client reopened(path, nullptr, &network);
+        require(reopened.signedIn() && reopened.server() == url,
+                "An encoded server prefix survives reopening the account");
+        require(reopened.recordSyncSuccess() && reopened.persistSyncTime()
+                        && kosync::Client(path).lastSync().isValid(),
+                "The sync timestamp is saved for the same encoded server");
+        auto legacy = storage::readJson(path);
+        legacy["server"] = "https://sync.example/my books";
+        require(storage::writeJson(path, legacy), "Save a server as earlier clients did");
+        kosync::Client previous(path, nullptr, &network);
+        require(previous.signedIn() && previous.server() == url && previous.setDeviceName("Reader")
+                        && storage::readJson(path).value("server").toString() == url,
+                "A saved URL with a decoded space is usable and corrected on the next edit");
+    }
     {
         Network http;
         const QByteArray document("900150983cd24fb0d6963f7d28e17f72");

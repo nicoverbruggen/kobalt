@@ -764,6 +764,35 @@ int main(int argc, char **argv)
         requireWholeBookPages(negative, 3, "A negative margin moved a chapter's pages");
     }
     {
+        // A box without text starts on the page that its forced page break
+        // asks for. The page after it has no blank page before it.
+        const QByteArray css = "p { margin:1em 0 } .plate { height:200px; background:#f00; "
+                               "page-break-before:always }";
+        for (const QByteArray &plate :
+             { QByteArray("<div class=\"plate\"></div>"), QByteArray("<p class=\"plate\"></p>"),
+               QByteArray("<div class=\"plate\" style=\"page-break-after:always\"></div>") }) {
+            EngineDocument model(test::readerFonts());
+            open(model,
+                 styledBook(css,
+                            "<p>" + prose(1, 5) + "</p>" + plate + "<p>" + prose(2, 5) + "</p>"));
+            QVector<int> shown;
+            for (int page = 0; page < model.pages(); ++page) {
+                const auto image = model.image(page).convertToFormat(QImage::Format_RGB32);
+                int y = 0;
+                while (y < image.height()
+                       && image.pixelColor(image.width() / 2, y) != QColor(255, 0, 0))
+                    ++y;
+                if (y < image.height())
+                    shown.append(page);
+            }
+            require(shown == QVector<int>({ 1 }), "A box did not start a page at its page break");
+            QByteArray body;
+            for (int i = 0; i < 60; ++i)
+                body += "<p>" + prose(i, 3 + i % 5) + "</p>" + (i % 3 ? QByteArray() : plate);
+            requireWholeBookPages(styledBook(css, body), 4, "A page showed twice after a box");
+        }
+    }
+    {
         // A box taller than its text can still reach onto a page whose first
         // text is the paragraph after it. A slice cannot start there.
         QByteArray body;

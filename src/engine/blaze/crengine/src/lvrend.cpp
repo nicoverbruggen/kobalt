@@ -7000,7 +7000,7 @@ public:
 
     void addSpaceToContext( int starty, int endy, int line_h,
             bool split_avoid_before, bool split_avoid_inside, bool split_avoid_after,
-            bool skip_float_checks=false, bool float_clearance=false ) {
+            bool skip_float_checks=false, bool take_page_break=false ) {
         // Add vertical space by adding multiple lines of height line_h
         // (as an alternative to adding a single huge line), ensuring
         // given split_avoid flags, and avoiding split on the floats met
@@ -7054,7 +7054,7 @@ public:
                 flags |= RN_SPLIT_BEFORE_AVOID | RN_SPLIT_AFTER_AVOID;
             if ( !skip_float_checks && (hasFloatRunningAtY(y0) || hasCarriedInitialLetterAtY(y0)) )
                 flags |= RN_SPLIT_BEFORE_AVOID;
-            if ( is_first && float_clearance )
+            if ( is_first && take_page_break )
                 flags = takePendingPageBreak(flags, y0, line_dir_flag);
             flags |= line_dir_flag;
             context.AddLine(y0, y1, flags);
@@ -7167,8 +7167,10 @@ public:
             // but this has to be done if not done by pushVerticalMargin()
             resetFloatsLevelToTopLevel();
         }
+        // Blaze: this space can be all that a box shows, such as an empty box with
+        // a height. A forced page break above the box comes before the space.
         addSpaceToContext( flowPos(), flowPos() + height, line_h,
-                           split_avoid_before, split_avoid_inside, split_avoid_after );
+                           split_avoid_before, split_avoid_inside, split_avoid_after, false, true );
         advanceFlowPos( height );
         last_split_after_flag = split_avoid_after ? RN_SPLIT_AVOID : RN_SPLIT_AUTO;
         if ( !seen_content_since_page_split ) {

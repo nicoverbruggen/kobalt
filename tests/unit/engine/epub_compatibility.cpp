@@ -915,6 +915,29 @@ void checkUtf16ReadBoundaries(bool bigEndian)
             "A bounded seek must read both halves of the pair when the stream returns two bytes");
 }
 
+void checkPrefixedClosingTags()
+{
+    for (const auto &tag : { QByteArray("style"), QByteArray("script") }) {
+        for (const int remaining : { 10, 513, XML_CHAR_BUFFER_SIZE }) {
+            const QByteArray prefix(remaining - 5, 'x');
+            const QByteArray name = prefix + ":" + tag;
+            QByteArray xml = "<html xmlns='http://www.w3.org/1999/xhtml'><head xmlns:" + prefix
+                    + "='http://www.w3.org/1999/xhtml'><" + name + ">";
+            // Split the closing tag or make it larger than the entire buffer.
+            if (remaining < XML_CHAR_BUFFER_SIZE)
+                xml = xml.leftJustified(XML_CHAR_BUFFER_SIZE - remaining);
+            xml += "</" + name + "></head><body><p>Kingfisher</p></body></html>";
+            EngineDocument engine(test::readerFonts());
+            openPublication(engine,
+                            test::publisherPackage("en", "Prefixed tags",
+                                                   { { "chapter.xhtml", xml } },
+                                                   "<itemref idref='chapter.xhtml'/>"));
+            require(hasSingleSearchHit(engine, "Kingfisher"),
+                    "Text after the prefixed closing tag must remain readable");
+        }
+    }
+}
+
 // The chapter's encoding must not change which Unicode text the reader can find.
 void checkUtf16SupplementaryCharacters()
 {
@@ -1838,6 +1861,7 @@ int main(int argc, char **argv)
     require(optional.readOptional("missing", 8192).isEmpty()
                     && optional.readBounded("present", 8) == "ok",
             "Optional chapter probe blocked another member");
+    checkPrefixedClosingTags();
     checkInlinePrintedPages();
     checkDtbookChapterWindow();
     checkCodecs();

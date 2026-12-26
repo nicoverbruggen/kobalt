@@ -3146,11 +3146,13 @@ bool LVXMLParser::Parse()
                     // only at its matching closing tag, as <style> may contain comments
                     // (which can contain anything, so tags) and even tags
                     // (eg. "background-image:url('data:image/svg+xml;utf8,<svg><path...")
-                    m_in_html_style_tag = true;
                     m_html_style_tag_name = tagns;
                     if ( !m_html_style_tag_name.empty() )
                         m_html_style_tag_name.append(1, ':');
                     m_html_style_tag_name << tagname;
+                    // Blaze: if the end tag cannot fit in the lookahead buffer,
+                    // let the normal XML parser read the name across refills.
+                    m_in_html_style_tag = m_html_style_tag_name.length() <= XML_CHAR_BUFFER_SIZE - 3;
                 }
                 else if ( (m_citags || m_svgOnly) && tagname.length() == 6 && ( (m_callback->getFlags() & TXTFLG_CASE_SENSITIVE_TAGS_ATTRS) ?
                                tagname == U"script" : ( tagname[0] == U'S' || tagname[0] == U's') &&
@@ -3161,11 +3163,12 @@ bool LVXMLParser::Parse()
                                                       ( tagname[5] == U'T' || tagname[5] == U't') ) ) {
                     // Handle content as text, but don't stop just at any '<',
                     // only at its matching closing tag, as <script> may contain tags
-                    m_in_html_script_tag = true;
                     m_html_script_tag_name = tagns;
                     if ( !m_html_script_tag_name.empty() )
                         m_html_script_tag_name.append(1, ':');
                     m_html_script_tag_name << tagname;
+                    // Blaze: use the same end-tag limit as for style.
+                    m_in_html_script_tag = m_html_script_tag_name.length() <= XML_CHAR_BUFFER_SIZE - 3;
                 }
 
                 m_state = ps_attr;
@@ -5732,8 +5735,6 @@ void LVTextFileBase::clearCharBuffer()
 int LVTextFileBase::fillCharBuffer()
 {
     int available = m_read_buffer_len - m_read_buffer_pos;
-    if ( available > (XML_CHAR_BUFFER_SIZE>>3) )
-        return available; // don't update if more than 1/8 of buffer filled
     if (m_buf_len - m_buf_pos < MIN_BUF_DATA_SIZE) {
         const bool utf16 = m_enc_type == ce_utf16_be || m_enc_type == ce_utf16_le;
         // A successful stream read can return only part of a UTF-16 pair.
@@ -5743,8 +5744,10 @@ int LVTextFileBase::fillCharBuffer()
                 && m_buf_fpos + m_buf_len < m_stream_size) {
         }
     }
-    if ( m_read_buffer_len > (XML_CHAR_BUFFER_SIZE - (XML_CHAR_BUFFER_SIZE>>3)) ) {
-        memcpy( m_read_buffer, m_read_buffer+m_read_buffer_pos, available * sizeof(lChar32) );
+    // Blaze: a long qualified closing tag may need more than 1/8 of
+    // the buffer. Its unread prefix can overlap the destination.
+    if ( m_read_buffer_pos > 0 ) {
+        memmove( m_read_buffer, m_read_buffer+m_read_buffer_pos, available * sizeof(lChar32) );
         m_read_buffer_pos = 0;
         m_read_buffer_len = available;
     }
@@ -5774,15 +5777,20 @@ bool LVXMLParser::ReadText()
     bool flgBreak = false; // set when this text node should end
     int nbCharToSkipOnFlgBreak = 0;
     bool splitParas = false;
+    // Blaze: a qualified </prefix:style> or </prefix:script> may need
+    // more than ten characters before we can recognize the closing tag.
+    const int readAhead = m_in_html_style_tag ? m_html_style_tag_name.length() + 3
+                        : m_in_html_script_tag ? m_html_script_tag_name.length() + 3
+                        : 10;
     while ( !flgBreak ) {
-        // We might have to peek at a few chars further away in the buffer:
-        // be sure we have 10 chars available (to get '</script') so we
-        // don't uneedlessly loop 8 times with needMoreData=true.
-        #define TEXT_READ_AHEAD_NEEDED_SIZE 10
         bool hasNoMoreData = false;
         int available = m_read_buffer_len - m_read_buffer_pos;
-        if ( available < TEXT_READ_AHEAD_NEEDED_SIZE ) {
-            available = fillCharBuffer();
+        if ( available < readAhead ) {
+            int previous;
+            do {
+                previous = available;
+                available = fillCharBuffer();
+            } while ( available > previous && available < readAhead );
             if ( available <= 0 ) {
                 m_eof = true;
                 hasNoMoreData = true;
@@ -5803,13 +5811,8 @@ bool LVXMLParser::ReadText()
                 if ( done )
                     return false;
             }
-            else {
-                // fillCharBuffer() ensures there's quite a bit of data available.
-                // If we're now with not much available, we're sure there's no more data to read
-                if ( available < TEXT_READ_AHEAD_NEEDED_SIZE ) {
-                    hasNoMoreData = true;
-                }
-            }
+            else if ( available < readAhead )
+                hasNoMoreData = true;
         }
         // Walk buffer without updating m_read_buffer_pos
         const lChar32 *begin = m_read_buffer + m_read_buffer_pos;
@@ -5846,7 +5849,7 @@ bool LVXMLParser::ReadText()
                     if ( ptr + 1 < end ) {
                         if ( ptr[1] == '/' ) {
                             int taglen = m_html_style_tag_name.length();
-                            if ( ptr + taglen + 2 < end ) {
+                            if ( end - ptr > taglen + 2 ) {
                                 const lChar32 * buf = ptr + 2;
                                 lString32 tag(buf, taglen);
                                 lChar32 tagend = ptr[taglen + 2];
@@ -5869,7 +5872,7 @@ bool LVXMLParser::ReadText()
                     if ( ptr + 1 < end ) {
                         if ( ptr[1] == '/' ) {
                             int taglen = m_html_script_tag_name.length();
-                            if ( ptr + taglen + 2 < end ) {
+                            if ( end - ptr > taglen + 2 ) {
                                 const lChar32 * buf = ptr + 2;
                                 lString32 tag(buf, taglen);
                                 lChar32 tagend = ptr[taglen + 2];

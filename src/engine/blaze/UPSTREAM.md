@@ -878,6 +878,20 @@ Reproduced in stock KOReader with two control EPUBs. In the first, the image are
 
 **Upstream:** present upstream.
 
+### A prefixed closing tag can stall chapter opening
+
+**Summary:** the parser can keep reading the same characters when a closing style or script tag crosses the input buffer boundary.
+
+The parser waited for ten characters. A name with a namespace prefix can need more. With ten characters left before the end of the buffer, the parser could neither recognize the closing tag nor refill the buffer. Blaze asks for the length of the qualified name plus the delimiters. The [EPUB compatibility test](../../../tests/unit/engine/epub_compatibility.cpp) splits both closing tags at this position and searches for the next paragraph.
+
+**Code:** `LVXMLParser::ReadText` in [lvxml.cpp](crengine/src/lvxml.cpp).
+
+The refill also stopped with more than 512 unread characters, even when the closing tag needed more. Blaze moves the unread prefix to the start of the buffer and reads until the tag fits or the buffer stops growing. The test also splits a closing tag with 513 characters left.
+
+If the closing tag exceeds the entire 4,096-character buffer, Blaze uses the normal XML parser for that element. It reads names across refills. The test verifies that the next paragraph survives in this case too.
+
+**Upstream:** the fixed lookahead, the 512-character refill limit and the single-buffer match are present at `a459d926` by source inspection.
+
 ### UTF-16 separates supplementary characters into two values
 
 The UTF-16 decoders pass each 16-bit unit to the document as a separate Unicode value. Blaze combines a high and low surrogate into one code point in either byte order. If a buffer ends between the units, the decoder waits for the remaining bytes, including when a stream returns a short read. A byte-limited read leaves an incomplete pair for the next read. Seeking now fills the buffer with the bytes actually read before decoding the requested range.

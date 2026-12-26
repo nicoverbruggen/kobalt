@@ -1567,8 +1567,9 @@ bool EngineDocument::advanceSlice(int target, int shown)
         } while (!sliceCut_ && visiblePages_ > 0 && visiblePages_ <= previous);
         return true;
     }
-    sliceMoved_ = visiblePages_;
-    leaveSlice(visiblePages_, sliceEnd_);
+    // A slice with a forced end shows all its pages.
+    sliceMoved_ = visiblePages_ > 0 ? visiblePages_ : pages();
+    leaveSlice(sliceMoved_, sliceEnd_);
     return layoutSlice(sliceEnd_, 0, 0, sliceEndTop_, target);
 }
 

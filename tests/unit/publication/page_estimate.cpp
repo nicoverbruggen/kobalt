@@ -160,6 +160,10 @@ struct ReaderLocationProbe
 
     static bool layoutSlice(EngineDocument &model, int first) { return model.layoutSlice(first); }
 
+    // Without a recorded start, a turn back lays out a slice that ends where
+    // this one starts.
+    static void forgetSliceStarts(EngineDocument &model) { model.sliceHistory_.clear(); }
+
     static const EngineDocument *ahead(const EngineDocument &model) { return model.ahead_.get(); }
 
     static bool hasChapter(const EngineDocument &model, int item)
@@ -1625,6 +1629,38 @@ void keptObservations()
             "Cannot change the font size");
     require(Probe::map(model).observations() < observed,
             "Another font size kept the observed pages");
+}
+
+// A slice that ends at a given place shows all its pages. A jump from one of
+// them to the slice after it is not a step to the same page.
+void jumpPastForcedEnd()
+{
+    QByteArray body;
+    for (int i = 0; i < 300; ++i)
+        body += "<p>The reader turns the page and the text goes on without a break in it.</p>";
+    test::BookFiles files;
+    files["text.xhtml"] = test::publisherHtml(body);
+    files = test::publisherPackage("en", "Slices", files, "<itemref idref=\"text.xhtml\"/>");
+    EngineDocument model(test::readerFonts());
+    openFiles(model, files);
+    while (model.refinePageEstimate()) { }
+    while (Probe::sliceFirst(model) == 0 || model.page() < 1) {
+        require(model.turnInWindow(1), "The fixture is too short to read on");
+        model.roughPages();
+    }
+    const auto later = model.pageStart(1);
+    const int start = Probe::sliceFirst(model);
+    require(model.go(0), "Cannot go to the start of the slice");
+    Probe::forgetSliceStarts(model);
+    require(model.turnInWindow(-1) && Probe::sliceEnd(model) == start
+                    && Probe::visiblePages(model) == 0 && model.pages() > 2,
+            "The slice before does not end where the next one starts");
+    require(model.go(1), "Cannot go back in the slice");
+    const int shown = model.roughPages().page;
+    require(model.goTo(later) && Probe::sliceFirst(model) == start && model.page() == 1,
+            "Cannot jump to the next slice");
+    require(shown > 0 && model.roughPages().page > shown,
+            "A jump to a later slice kept the page number");
 }
 
 // Each layout gives the page estimate its real pages: a slice with the
@@ -4202,6 +4238,7 @@ int main(int argc, char **argv)
     searchLongItem();
     searchSplitWords();
     keptObservations();
+    jumpPastForcedEnd();
 #endif
     // The chapter action uses the engine worker, which stops when the app quits.
     qt::later(0, &app, [&] {

@@ -1813,7 +1813,8 @@ public:
                 // general loop handles the start of a fragment, consume plain
                 // letters and isolated spaces until a character needs full
                 // processing. Keep the second space for the collapse logic.
-                const bool batch = src->object && !breaks && len >= 16 && !preformatted && !nowrap
+                const bool batch = src->object && !breaks && !css_wm_is_vertical(m_writing_mode)
+                        && len >= 16 && !preformatted && !nowrap
                         && !(src->flags & LTEXT_LOCKED_SPACING) && !has_css_line_breaking_tweaks
                         && src->lang_cfg->keepsAsciiLettersAndSpaces();
 #endif

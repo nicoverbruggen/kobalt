@@ -469,6 +469,8 @@ static void checkVerticalSpacing()
           "Upright Latin letters did not get their own slots" },
         { "ja", "口<span style='text-orientation:upright'>A B</span>口", 4 * em,
           "A space between upright letters did not get a full slot" },
+        { "ja", "口<span style='text-orientation:upright'>ABCDEFGHIJKLMNOP</span>口", 17 * em,
+          "A long upright Latin run lost upright slots" },
         { "ja", "口<span style='text-orientation:sideways'>三三</span>口", 3 * em,
           "Sideways ideographs are not set solid" },
         { "zh-TW", "口“口”口", 4 * em, "Chinese quotation marks lost their half-em slots" },

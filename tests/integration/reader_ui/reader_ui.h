@@ -143,6 +143,8 @@ private slots:
     void stripSizesIgnoreInterfaceText();
     void chapterPageSurvivesLongTitles_data();
     void chapterPageSurvivesLongTitles();
+    void pageCountBesideLongTitle_data();
+    void pageCountBesideLongTitle();
     void connectionsBusyState();
     void batteryTextAlignment_data();
     void batteryTextAlignment();

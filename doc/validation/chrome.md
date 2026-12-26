@@ -12,7 +12,7 @@ The lifecycle clock checks count calls to the host clock formatter. A page turn 
 
 The reading-time status and Stats visibility checks run in Accurate and Hybrid. In Hybrid, the menu shows an hourglass until the page count finishes.
 
-Set `KOBALT_READING_TIME_CAPTURE_DIR` to an absolute directory to capture the status strip in `lifecycle.readingTimeStatus`. Set `KOBALT_CAPTURE_HEADER_FOOTER` to a workspace directory to save the strip images of `ui.chapterPageSurvivesLongTitles`.
+Set `KOBALT_READING_TIME_CAPTURE_DIR` to an absolute directory to capture the status strip in `lifecycle.readingTimeStatus`. Set `KOBALT_CAPTURE_HEADER_FOOTER` to a workspace directory to save the strip images of `ui.chapterPageSurvivesLongTitles` and `ui.pageCountBesideLongTitle`.
 
 `model.header-footer` checks its texts for the turn time, progress, failure and both time formats. `desktop.headerFooterChapterMode` opens the book fixture in chapter mode with the book page, the chapter page, the page turn time and the chapter load time in the strips. It waits for the asynchronous page estimate after the first frame, then checks that both page fields show a page and a total, and that forward turns add one page, also across a chapter start. It checks that both time fields show milliseconds and that the chapter title does not contain the load time. It runs in debug mode, so the field list offers both times; `desktop.settingsDebugMode` checks that the list leaves them out otherwise. Set `KOBALT_CHAPTER_PAGE_CAPTURES` to an absolute directory to save the six-inch reader at a chapter start, in the middle of the chapter and at the start of the next chapter, with normal and 125% interface text.
 

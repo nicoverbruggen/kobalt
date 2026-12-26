@@ -95,6 +95,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         buttonFeedbackPointsInsideButton
         paletteSwitchKeepsSheetColors
         chapterPageSurvivesLongTitles
+        pageCountBesideLongTitle
         batteryTextAlignment
         annotationPaintPreservesText
         annotationDamageBatchesLogicalUpdate

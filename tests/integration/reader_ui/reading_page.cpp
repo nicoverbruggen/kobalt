@@ -520,6 +520,66 @@ void ReaderUiTests::chapterPageSurvivesLongTitles()
     }
 }
 
+void ReaderUiTests::pageCountBesideLongTitle_data()
+{
+    variants();
+}
+
+// A title opposite a page count gets the space left after the count and the gap.
+void ReaderUiTests::pageCountBesideLongTitle()
+{
+    QFETCH(bool, dark);
+    QFETCH(int, ppi);
+    const auto restore = qScopeGuard([density = ui::density()] { ui::setDensity(density); });
+    ui::setDensity(ppi);
+    ReadingPage page(nullptr, [] { });
+    ui::WidgetTheme::setDark(&page, dark);
+    page.resize(ui::px(1072), ui::px(1448));
+    page.setFont(ui::headerFooterFont());
+    auto palette = page.palette();
+    palette.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
+    palette.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
+    page.setPalette(palette);
+    using headerfooter::Field;
+    page.chrome.slotFields = { Field::ChapterPage, Field::Nothing, Field::Chapter,
+                               Field::BookTitle,   Field::Nothing, Field::BookPage };
+    headerfooter::Values values;
+    values.title = values.chapter =
+            QStringLiteral("A history of the world in a hundred objects ").repeated(4);
+    values.page = values.chapterPage = 162;
+    values.pages = values.chapterPages = 483;
+    for (int slot = 0; slot < headerfooter::slotCount; ++slot)
+        page.slotContents[slot] =
+                headerfooter::content(page.chrome.slotFields[slot], values, false);
+    page.refreshStrips();
+    const auto header = page.headerImage();
+    const auto footer = page.footerImage();
+    const auto captures = qEnvironmentVariable("KOBALT_CAPTURE_HEADER_FOOTER");
+    if (!captures.isEmpty()) {
+        QVERIFY(QDir().mkpath(captures));
+        const auto suffix = QString("-%1-%2.png").arg(dark ? "dark" : "light").arg(ppi);
+        QVERIFY(header.save(captures + "/header" + suffix));
+        QVERIFY(footer.save(captures + "/footer" + suffix));
+    }
+
+    // Pre-fit only the titles. The counts must paint exactly as they do with room to spare.
+    for (int slot : { 2, 3 }) {
+        auto font = page.font();
+        font.setPixelSize(slot == 2 ? page.headerTextPixels() : page.footerTextPixels());
+        const int gap = ui::metrics::reading::headerTextGap;
+        const int ribbon = slot == 2 ? qRound(page.width() * .036) + gap : 0;
+        const int count = qCeil(ui::halfSpacedWidth(font, page.slotContents[slot == 2 ? 0 : 5].text,
+                                                    ui::TextDigits::Tabular));
+        const int room = page.width() - 2 * ui::metrics::reading::headerSide - gap - ribbon - count;
+        auto &title = page.slotContents[slot];
+        title.text = ui::headerFooterText(title, font, room);
+        QVERIFY(title.text.endsWith(QChar(0x2026)));
+    }
+    page.refreshStrips();
+    QCOMPARE(footer, page.footerImage());
+    QCOMPARE(header, page.headerImage());
+}
+
 void ReaderUiTests::batteryTextAlignment_data()
 {
     variants();

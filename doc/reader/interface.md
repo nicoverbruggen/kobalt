@@ -204,7 +204,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
 
 - Layout has a Header and footer row.
   - Its button shows the preset in force, left-aligned and vertically centered, and opens the Header and footer view. The header and the footer have three slots each: left, center and right. A center slot is centered on the page.
-  - When the slots do not fit, the side slots get less space first.
+  - When the slots do not fit, the side slots get less space first. With the center empty, Kobalt shortens a book title, chapter title or author name to keep the page count on the opposite side visible.
 
 - Each slot shows one field.
   - The field picker shows these groups in order.

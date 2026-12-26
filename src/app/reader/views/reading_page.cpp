@@ -1519,7 +1519,17 @@ void ReadingPage::paintSlots(QPainter &painter, const QRect &bounds, bool footer
         rightRoom = edge - right - gap - ribbon;
     } else if (widths[0] && widths[2] && widths[0] + widths[2] + gap > leftRoom - ribbon) {
         const int shared = leftRoom - ribbon - gap;
-        leftRoom = shared * widths[0] / (widths[0] + widths[2]);
+        // A long name can take an ellipsis. Keep the opposite page count intact.
+        const auto name = [](Field field) {
+            return field == Field::BookTitle || field == Field::Chapter || field == Field::Author;
+        };
+        const auto leftField = chrome.slotFields[first], rightField = chrome.slotFields[first + 2];
+        if (name(leftField) && headerfooter::pageCount(rightField) && widths[2] <= shared)
+            leftRoom = shared - widths[2];
+        else if (name(rightField) && headerfooter::pageCount(leftField) && widths[0] <= shared)
+            leftRoom = widths[0];
+        else
+            leftRoom = shared * widths[0] / (widths[0] + widths[2]);
         rightRoom = shared - leftRoom;
     }
     const auto ink = palette().color(QPalette::WindowText), paper = pagePaper();

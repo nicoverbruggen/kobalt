@@ -60,7 +60,9 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # Version 48: repaginate vertical text with inline blocks or floats, and tall table rows with centered cells
 # or with blocks that cross the writing mode.
 # Version 49: repaginate forced page breaks above negative margins, and slices after blocks taller than their text.
-set(rendering_version 49)
+# Version 50: repaginate multi-page inline boxes, lines that fit only a repeated hyphen
+# and MathML operators without italic correction. The parsed book remains valid.
+set(rendering_version 50)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

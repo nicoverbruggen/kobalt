@@ -432,6 +432,38 @@ void inlineVerseBreaks()
     }
 }
 
+void longVerse()
+{
+    kobalt::readingPpi.store(96);
+    const auto read = [&](const QByteArray &style, int count) {
+        const auto body = "<section><blockquote>" + QByteArray("<p>Verse</p>").repeated(count - 1)
+                + "<p>Kingfisher</p></blockquote></section>";
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc, body, "blockquote{display:" + style + ";margin:0}p{line-height:40px}", {},
+             QSize(500, 800));
+        const int last = doc.pages() - 1;
+        require(last >= 0 && doc.go(last), "Cannot reach the last page of verse");
+        const auto hits = doc.searchPage("Kingfisher", last).hits;
+        require(hits.size() == 1, "The last verse is missing from the final page");
+        const auto rects = doc.rangeRects(hits.first().start, hits.first().end);
+        require(!rects.isEmpty() && !ink(doc.image(last).copy(rects.first())).isEmpty(),
+                "The last verse must remain visible on the final page");
+        return doc.pages();
+    };
+    // At 40px per line, these cross the signed and unsigned 16-bit limits.
+    for (int count : { 900, 1800 }) {
+        const int reference = read("block", count);
+        require(reference > 40 && read("inline-block", count) == reference,
+                "An inline block must keep the full height of a long poem");
+        if (count == 1800) {
+            for (const auto *align : { "top", "bottom" })
+                require(read(QByteArray("inline-block;vertical-align:") + align, count)
+                                == reference,
+                        "A vertical alignment must not truncate a long poem");
+        }
+    }
+}
+
 void tallTableBreaks()
 {
     kobalt::readingPpi.store(96);
@@ -985,6 +1017,24 @@ void tallLinesFitOnAPage()
             "A list marker left the baseline of a tall first line");
 }
 
+// Polish repeats a hyphen at a line break. A hyphen on a line by itself must
+// still advance to the next letter, even when it barely fits the first line.
+void hyphenAlone()
+{
+    kobalt::readingPpi.store(96);
+    const auto render = [](const QByteArray &lang, const QByteArray &text = "-WWW",
+                           const QByteArray &indent = "790px") {
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc, "<p lang='" + lang + "'>" + text + "</p>", "p{text-indent:" + indent + "}");
+        return doc.image(0);
+    };
+    const auto english = render("en");
+    require(ink(english).width() > 750, "The hyphen and the letters must be on separate lines");
+    require(render("pl") == english, "A lone hyphen must not repeat on the next line");
+    require(render("pl", "A-WWW", "755px") != render("en", "A-WWW", "755px"),
+            "Polish must still repeat the hyphen after a letter");
+}
+
 // In a box narrower than one letter, every letter gets a line of its own.
 // The space between two words must not get one too: a line of only a space
 // shows blank and has no position of its own.
@@ -1066,10 +1116,12 @@ int main(int argc, char **argv)
     noBlankPagesFromWhitespace();
     tallLinesFitOnAPage();
     noLineOfOnlyASpace();
+    hyphenAlone();
     wrapperMargins();
     pageExcerptsKeepTheirLastLine();
     inlineBoxAcrossPages();
     inlineVerseBreaks();
+    longVerse();
     tallTableBreaks();
     staggeredTableColumns(false);
     staggeredTableColumns(true);

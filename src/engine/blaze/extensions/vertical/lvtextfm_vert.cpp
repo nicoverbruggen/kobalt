@@ -2154,16 +2154,18 @@ void processParagraphVertical( LVFormatter* fmt, int start, int end, bool isLast
 
             bool hasInlineBoxes = firstInlineBoxPos >= 0 && firstInlineBoxPos < endp;
             addLineVertical( fmt, pos, endp, y, para, pos==0, wrapPos>=fmt->m_length-1, preFormattedOnly, isLastPara, hasInlineBoxes);
-            pos = wrapPos + 1;
+            int nextPos = wrapPos + 1;
 
             #if (USE_LIBUNIBREAK==1)
-            if ( fmt->m_srcs[wrapPos]->lang_cfg->duplicateRealHyphenOnNextLine() && pos > 0 && pos < fmt->m_length-1 ) {
+            // Blaze: a forced break after a lone hyphen must still advance.
+            if ( endp > pos + 1 && nextPos < fmt->m_length-1 && fmt->m_srcs[wrapPos]->lang_cfg->duplicateRealHyphenOnNextLine() ) {
                 if ( fmt->m_text[wrapPos] == '-' || fmt->m_text[wrapPos] == UNICODE_HYPHEN ) {
-                    pos--;
-                    fmt->m_flags[pos] &= ~LCHAR_ALLOW_WRAP_AFTER;
+                    nextPos--;
+                    fmt->m_flags[nextPos] &= ~LCHAR_ALLOW_WRAP_AFTER;
                 }
             }
             #endif
+            pos = nextPos;
         }
     }
 

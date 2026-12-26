@@ -2868,7 +2868,9 @@ public:
                                         && end == fmt.getHeight() )
                                     src->o.lines = new LVArray<InlineBoxBreak>(breaks);
                             }
-                            fmt.setBaseline(baseline);
+                            // Blaze: keep a multi-page box's baseline inside the signed
+                            // field. A negative baseline adds a second copy of its height.
+                            fmt.setBaseline(baseline > 32767 ? 32767 : baseline);
                             RENDER_RECT_SET_FLAG(fmt, BOX_IS_RENDERED);
                             // We'll have alignLine() do the fmt.setX/Y once it is fully positioned
 
@@ -4683,7 +4685,9 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                         // been computed in fmt->measureText().
                         word->o.baseline = srcline->o.baseline;
                         top_to_baseline = word->o.baseline;
-                        baseline_to_bottom = word->o.height - word->o.baseline;
+                        // Blaze: use the full box height, even after reopening a cached
+                        // layout. The compact word only holds a 16-bit image height.
+                        baseline_to_bottom = srcline->o.height - word->o.baseline;
                         is_initial_letter_inline_box = getInitialLetterInlineBoxPseudoElem((ldomNode *) srcline->object) != NULL;
                         // We can't really ensure strut_confined with inline-block boxes,
                         // or we could miss content (it would be overwritten by next lines)
@@ -4756,6 +4760,14 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                         // We don't care about y/height/baseline
                         word->y = srcline->valign_dy;
                         adjust_line_box = false;
+                    }
+                    else if ( (word->flags & LTEXT_WORD_IS_INLINE_BOX) && end == start + 1
+                            && srcline->o.height > 32767 && !css_wm_is_vertical(fmt->m_writing_mode)
+                            && (vertical_align_flag == LTEXT_VALIGN_TOP || vertical_align_flag == LTEXT_VALIGN_BOTTOM) ) {
+                        // Blaze: a solitary multi-page box fills the line. There is
+                        // nothing else to align it to, and its descent may not fit
+                        // the temporary 16-bit offsets for delayed alignment.
+                        word->y = 0;
                     }
                     else if ( vertical_align_flag == LTEXT_VALIGN_TOP ) {
                         // was (before we delayed computation):
@@ -6526,23 +6538,24 @@ void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLa
             // Best position to end this line found.
             bool hasInlineBoxes = firstInlineBoxPos >= 0 && firstInlineBoxPos < endp;
             addLineHorizontal( fmt, pos, endp, x, para, pos==0, wrapPos>=fmt->m_length-1, preFormattedOnly, isLastPara, hasInlineBoxes);
-            pos = wrapPos + 1; // start of next line
+            int nextPos = wrapPos + 1;
 
             #if (USE_LIBUNIBREAK==1)
-            // (Only when using libunibreak, which we trust decisions to wrap on hyphens.)
-            if ( fmt->m_srcs[wrapPos]->lang_cfg->duplicateRealHyphenOnNextLine() && pos > 0 && pos < fmt->m_length-1 ) {
+            // Blaze: a forced break after a lone hyphen must still advance.
+            if ( endp > pos + 1 && nextPos < fmt->m_length-1 && fmt->m_srcs[wrapPos]->lang_cfg->duplicateRealHyphenOnNextLine() ) {
                 if ( fmt->m_text[wrapPos] == '-' || fmt->m_text[wrapPos] == UNICODE_HYPHEN ) {
-                    pos--; // Have that last hyphen also at the start of next line
+                    nextPos--; // Have that last hyphen also at the start of next line
                            // (small caveat: the duplicated hyphen at start of next
                            // line won't be part of the highlighted text)
                     // And forbid a break after this duplicated hyphen (this avoids
                     // a possible infinite loop and out of memory when no allowed
                     // wrap is found on next line, as we would continuously AddLine()
                     // lines with only this hyphen)
-                    fmt->m_flags[pos] &= ~LCHAR_ALLOW_WRAP_AFTER;
+                    fmt->m_flags[nextPos] &= ~LCHAR_ALLOW_WRAP_AFTER;
                 }
             }
             #endif
+            pos = nextPos;
         }
 
     }

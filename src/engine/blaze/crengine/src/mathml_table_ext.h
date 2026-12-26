@@ -527,9 +527,11 @@ void CCRTable::MathML_fixupTableLayout() {
                 LVFontRef font = mo_node->getFont();
                 lString32 txt = mo_node->getText();
                 int italic_correction;
-                font->getGlyphExtraMetric(glyph_metric_math_italics_correction, txt.lastChar(), italic_correction, true);
-                italic_correction_over = italic_correction / 2;
-                italic_correction_under = italic_correction / 2;
+                // Blaze: a font without this metric leaves the output untouched.
+                if ( font->getGlyphExtraMetric(glyph_metric_math_italics_correction, txt.lastChar(), italic_correction, true) ) {
+                    italic_correction_over = italic_correction / 2;
+                    italic_correction_under = italic_correction / 2;
+                }
                 if ( mo_node->hasAttribute(attr_Mlargeop) )
                     is_core_largeop = true;
                 if ( mo_node->hasAttribute(attr_Mtransform) && mo_node->getAttributeValue(attr_Mtransform) == U"hstretch" )

@@ -808,6 +808,14 @@ Reproduced in Blaze: `<math><msup/></math>` in a chapter crashed while the book 
 
 **Upstream:** the same access is present at `a459d926` by source inspection.
 
+### Scripts over and under an operator without italic correction
+
+**Summary:** a font can omit the italic correction for a MathML operator. Blaze keeps the default zero shift if the metric lookup fails.
+
+**Code:** [mathml_table_ext.h](crengine/src/mathml_table_ext.h). The [MathML test](../../../tests/unit/engine/mathml.cpp) lays out operators with scripts.
+
+**Upstream:** at `a459d926` the operator branch reads the result even when the lookup leaves it unset.
+
 ### An empty MathML string quote never finishes parsing
 
 **Summary:** `<ms lquote="">` replaces the empty string in a loop that has no end.
@@ -920,6 +928,16 @@ When the frame has a local palette, only its pixels use that palette. The surrou
 
 **Upstream:** the same loop is present at `a459d926` by source inspection.
 
+### A line with only a hyphen can repeat forever
+
+**Summary:** some languages repeat a hyphen at the start of the next line. If only the hyphen fits, the formatter can keep starting at the same character.
+
+Forbidding a normal break at the repeated hyphen does not prevent a forced break there. Blaze repeats the hyphen only if the line also held another character. The [page layout test](../../../tests/unit/engine/page_layout.cpp) uses a first-line indent that leaves room for just the hyphen. The rest of the paragraph has the full width, so the extra hyphen was visible on the second line.
+
+**Code:** [lvtextfm.cpp](crengine/src/lvtextfm.cpp) and [lvtextfm_vert.cpp](extensions/vertical/lvtextfm_vert.cpp).
+
+**Upstream:** the horizontal formatter at `a459d926` also backs up over a lone hyphen. The vertical formatter is local.
+
 ### Oversized keep-together groups can leave widows and orphans
 
 **Summary:** when a paragraph with `break-inside: avoid` spans pages, the fallback can isolate its first or last line even when the protected lines would fit together.
@@ -968,7 +986,11 @@ Clipping alone can split a glyph across two pages. The recorded upstream formatt
 
 Upstream tables collect single-column cell breaks only when the outer context requests lines. Inline boxes use a context that collects footnote IDs, so a table in an inline box loses its breaks. Blaze collects table lines when measuring horizontal inline boxes. Rows and inline boxes with footnote links keep the existing pagination. Kobalt turns off footnote link collection while page notes are off.
 
-**Code:** inline box measurement and painting in [lvtextfm.cpp](crengine/src/lvtextfm.cpp) and line registration in [lvrend.cpp](crengine/src/lvrend.cpp).
+Reproduced in Blaze with the [long verse test](../../../tests/unit/engine/page_layout.cpp). The final verse disappeared from a 36,000 px inline block because its baseline wrapped to a negative number. At 72,000 px the line height also wrapped. The recorded upstream formatter uses a signed 16-bit baseline and 16-bit heights. Blaze limits the stored baseline to 32,767 px and uses the full height of the box when sizing the line. The cached element record keeps its existing fields.
+
+When such a box fills a line by itself, Blaze places it directly. Delaying placement for `vertical-align: top` or `bottom` would put the distance below the baseline in a signed 16-bit field. The same test checks both alignments.
+
+**Code:** inline box measurement and painting in [lvtextfm.cpp](crengine/src/lvtextfm.cpp), source and line heights in [lvtextfm.h](crengine/include/lvtextfm.h) and line registration in [lvrend.cpp](crengine/src/lvrend.cpp).
 
 **Upstream:** present upstream.
 

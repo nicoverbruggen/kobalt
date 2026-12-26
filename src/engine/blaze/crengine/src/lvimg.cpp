@@ -1152,8 +1152,11 @@ public:
         const bool defined_transparent = m_pImage->defined_transparent_color;
         const int colorTableColorCount = GetColorTableColorCount();
         const lUInt32 * __restrict pColorTable = GetColorTable();
-        const lUInt32 background = (pColorTable && background_color < colorTableColorCount)
-            ? pColorTable[background_color] : GIF_DEFAULT_PALETTE_COLOR_VALUE(background_color);
+        // Blaze: the screen background always uses the global palette.
+        // The same index in a frame's local palette can be a different color.
+        const lUInt32 *screen = m_pImage->GetColorTable();
+        const lUInt32 background = (screen && background_color < m_pImage->GetColorTableColorCount())
+            ? screen[background_color] : GIF_DEFAULT_PALETTE_COLOR_VALUE(background_color);
         const auto drawRow = [&](int y, const unsigned char *pixels) {
             for (int x = 0; x < w; ++x)
                 line[x] = background;
@@ -1162,7 +1165,7 @@ public:
                     const unsigned char b = pixels[x];
                     if (defined_transparent && b == transparent_color)
                         line[x + m_left] = 0xFF000000;
-                    else if (b != background_color)
+                    else
                         line[x + m_left] = (pColorTable && b < colorTableColorCount)
                             ? pColorTable[b] : GIF_DEFAULT_PALETTE_COLOR_VALUE(b);
                 }
@@ -1630,7 +1633,8 @@ int LVGifFrame::DecodeFromBuffer( const unsigned char * buf, int buf_size, int &
     m_flg_interlaced = (p[8]&0x40)?1:0;
     m_bpp = (p[8]&0x7) + 1;
 
-    if (m_bpp==1)
+    // Blaze: a local table with two colors has its own one-bit indices.
+    if (m_bpp==1 && !m_flg_ltc)
         m_bpp = m_pImage->m_bpp;
     else if (m_bpp!=m_pImage->m_bpp && !m_flg_ltc)
         return 0; // wrong color table

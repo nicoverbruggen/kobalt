@@ -1138,7 +1138,8 @@ public:
 
 void checkInterlacedGifRows()
 {
-    const auto check = [](const char *hex, int height, int left, int top, int width) {
+    const auto check = [](const char *hex, int height, int left, int top, int width,
+                          lUInt32 lastColor = 0x0000ff) {
         auto bytes = QByteArray::fromHex(hex);
         auto source =
                 LVCreateStreamImageSource(LVCreateMemoryStream(bytes.data(), bytes.size(), false));
@@ -1147,7 +1148,7 @@ void checkInterlacedGifRows()
         InterlacedGifPixels actual;
         require(source->Decode(&actual) && actual.rows == (1 << height) - 1,
                 "Interlaced GIF did not emit every row");
-        const lUInt32 stripes[] = { 0xff0000, 0x00ff00, 0x0000ff };
+        const lUInt32 stripes[] = { 0xff0000, 0x00ff00, lastColor };
         for (int y = 0; y < height; ++y) {
             for (int x = 0; x < 4; ++x) {
                 const bool inFrame = y >= top && y < top + 3 && x >= left && x < left + width;
@@ -1162,6 +1163,14 @@ void checkInterlacedGifRows()
           3, 0, 0, 4);
     check("47494638396104000500810000112233ff000000ff000000ff2c01000100020003004002050cc3711455003b",
           5, 1, 1, 2);
+    // The logical screen uses the global palette even when the frame has its own.
+    check("47494638396104000500810000112233ff000000ff000000ff2c0100010002000300c1"
+          "abcdefff000000ff000000ff02050cc3711455003b",
+          5, 1, 1, 2);
+    // Local index zero is red. Its global counterpart is the background color.
+    check("47494638396104000500810000112233ff000000ff000000ff2c0100010002000300c0"
+          "ff000000ff0002050441100c53003b",
+          5, 1, 1, 2, 0xff0000);
 }
 
 // Fills the stack below the caller with one byte value.

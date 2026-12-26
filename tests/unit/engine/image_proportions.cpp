@@ -133,6 +133,22 @@ int main(int argc, char **argv)
           ".fit { object-fit: contain; }" },
         { "zero width", "<img src='art.png' width='0' height='100' style='max-height:50px'/>", {} },
         { "zero maximum", "<img src='art.png' width='300' height='100' style='max-width:0'/>", {} },
+        { "background auto",
+          "<div style='height:80px;background-image:url(art.png);background-repeat:no-repeat;"
+          "background-size:auto'>Text</div>",
+          { 40, 40 } },
+        { "background zero width",
+          "<div style='height:80px;background-image:url(art.png);background-repeat:no-repeat;"
+          "background-size:0px auto'>Text</div>",
+          {} },
+        { "background zero height",
+          "<div style='height:80px;background-image:url(art.png);background-repeat:no-repeat;"
+          "background-size:auto 0px'>Text</div>",
+          {} },
+        { "background zero and length",
+          "<div style='height:80px;background-image:url(art.png);background-repeat:no-repeat;"
+          "background-size:0px 10px'>Text</div>",
+          {} },
         { "external SVG img",
           "<img src='art.svg' width='300' height='100' style='max-width:150px'/>",
           { 50, 50 } },
@@ -190,6 +206,23 @@ int main(int argc, char **argv)
                 qPrintable(error));
         require(model.pages() > 0 && !model.image(0).isNull(),
                 "An SVG with a zero intrinsic side did not lay out");
+        const auto background = [&](const QByteArray &svg) {
+            data["art.svg"] = svg;
+            data["c.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                              "<p style='background-image:url(art.svg);background-size:contain'>"
+                              "Caption</p></body></html>";
+            require(model.openResources(kobalt::test::memoryResources(data),
+                                        kobalt::test::resourceSizes(data), { 800, 1000 }, settings,
+                                        &error),
+                    qPrintable(error));
+            const auto page = model.image(0);
+            require(!page.isNull(), "Cannot paint the SVG background fixture");
+            return page;
+        };
+        const auto thin = background(data.value("art.svg"));
+        require(redBounds(thin).isEmpty()
+                        && !redBounds(background(base.value("art.svg"))).isEmpty(),
+                "Only a background with two positive sides should draw");
     }
     const int originalPpi = kobalt::readingPpi.load();
     int failures = 0;

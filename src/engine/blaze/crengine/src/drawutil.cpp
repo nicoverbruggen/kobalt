@@ -1726,6 +1726,10 @@ static void drawBackgroundImage(ldomNode *enode, LVDrawBuf &drawbuf, int x0, int
             // does for <img> elements.
             int img_w = scaleForRenderDPI(native_img_w);
             int img_h = scaleForRenderDPI(native_img_h);
+            // Blaze: a fractional SVG side can round to zero. There are no
+            // pixels to paint and no aspect ratio for contain, cover or auto.
+            if ( img_w <= 0 || img_h <= 0 )
+                return;
 
             // See if background-size specified and we need to adjust image native size
             // (if both auto, use image native size)
@@ -1774,6 +1778,11 @@ static void drawBackgroundImage(ldomNode *enode, LVDrawBuf &drawbuf, int x0, int
                     // These will compute to 0 if (css_val_unspecified, css_generic_auto) when really not specified
                     new_w = lengthToPx(enode, style->background_size[0], container_w);
                     new_h = lengthToPx(enode, style->background_size[1], container_h);
+                    // Blaze: an explicit zero suppresses the image. Only auto
+                    // takes the intrinsic side or derives it from the other side.
+                    if ( (new_w == 0 && bg_w.type != css_val_unspecified)
+                            || (new_h == 0 && bg_h.type != css_val_unspecified) )
+                        return;
                     if ( new_w == 0 ) {
                         if ( new_h == 0 ) { // keep image native size
                             new_h = img_h;

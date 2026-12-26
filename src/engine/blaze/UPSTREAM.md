@@ -826,7 +826,11 @@ An SVG dimension can round to zero in the raster viewport. `getStyledImageSize` 
 
 Reproduced in Blaze with integer checks enabled: an SVG with `width='0.4'` in an `img` with `width:100px` divided by zero. The [image proportions test](../../../tests/unit/engine/image_proportions.cpp) lays out such an SVG with a thin width and with a thin height.
 
-**Code:** `imageSideFromRatio` and `getStyledImageSize` in [lvrend.cpp](crengine/src/lvrend.cpp).
+The same test reproduced a division by zero in `drawBackgroundImage` with `background-size:contain`. Blaze skips a background whose raster image has no pixels before it calculates the scale.
+
+An explicit zero in `background-size` also suppresses the background. At `a459d926` the sizing code treats zero as `auto`. Before the fix a 40 × 40 PNG with `background-size:0px auto` still painted at its full size.
+
+**Code:** `imageSideFromRatio` and `getStyledImageSize` in [lvrend.cpp](crengine/src/lvrend.cpp), and `drawBackgroundImage` in [drawutil.cpp](crengine/src/drawutil.cpp).
 
 **Upstream:** the same divisions are present at `a459d926` by source inspection.
 
@@ -910,7 +914,9 @@ Reproduced through EPUB import and document search. The UTF-8 edition found the 
 
 Reproduced with a bounded receiver on Blaze's inherited decoder. A 4 × 3 frame emitted rows 0, 4 and 2. An offset frame in a 4 × 5 screen emitted row 1 twice and missed row 3. The fixtures in [tests/unit/engine/epub_compatibility.cpp](../../../tests/unit/engine/epub_compatibility.cpp) check that every row arrives once and has the expected pixels.
 
-**Code:** `LVGifFrame::Draw` in [lvimg.cpp](crengine/src/lvimg.cpp).
+When the frame has a local palette, only its pixels use that palette. The surrounding screen takes its background from the global palette. An offset frame with a different local color at the background index reproduced the wrong color in the surrounding rows. Blaze also keeps a two-color local table at its declared size. Both palette mistakes are present at `a459d926` by source inspection.
+
+**Code:** `LVGifFrame::Draw` and `LVGifFrame::DecodeFromBuffer` in [lvimg.cpp](crengine/src/lvimg.cpp).
 
 **Upstream:** the same loop is present at `a459d926` by source inspection.
 

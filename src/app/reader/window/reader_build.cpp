@@ -2095,11 +2095,22 @@ void Reader::connectLightGestures()
 
 void Reader::connectPageInput()
 {
+    page->canPreviewHold = [this] {
+        return !topControls->isVisible() && !readingToolOpen() && !annotation->gesturePending()
+                && !annotation->hasSelection() && !(quickAnnotations() && annotation->mode());
+    };
     page->annotationDragStarted = [this](QPoint point, int boundary) {
         return beginAnnotationDrag(point, boundary);
     };
     page->annotationDragMoved = [this](QPoint point) { moveAnnotationDrag(point); };
-    page->annotationDragFinished = [this](bool cancelled) { finishAnnotationDrag(cancelled); };
+    page->annotationDragFinished = [this](ReadingPage::DragEnd reason) {
+        if (reason != ReadingPage::DragEnd::ShortTap)
+            finishAnnotationDrag(reason == ReadingPage::DragEnd::Cancelled);
+        else if (quickAnnotations() && annotation->mode())
+            leaveAnnotations(false);
+        else
+            clearAnnotationDraft();
+    };
     page->annotationEndHandleTapped = [this] { return toggleAnnotationPageActions(); };
     page->annotationRequested = [this] {
         if (!usesAnnotationToggle() || annotation->saving() || !isEnabled() || !isVisible()

@@ -377,8 +377,8 @@ void ReaderUiTests::annotationHandlesDragAndCancel()
         return true;
     };
     page.annotationDragMoved = [&](QPoint point) { moved = point; };
-    page.annotationDragFinished = [&](bool value) {
-        cancelled = value;
+    page.annotationDragFinished = [&](ReadingPage::DragEnd reason) {
+        cancelled = reason != ReadingPage::DragEnd::Released;
         ++finishes;
     };
     QTest::mousePress(&page, Qt::LeftButton, Qt::NoModifier, first.center());

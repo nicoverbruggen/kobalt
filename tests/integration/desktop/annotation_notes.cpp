@@ -833,6 +833,12 @@ void DesktopTests::annotationSelection()
     QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
     QVERIFY(!fixture.visible("annotationHeader"));
     const int bodyPage = fixture.state().value("page").toInt();
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuControlsTop"));
+    latePageTap(page, QPoint(page->width() * 3 / 4, page->height() / 2));
+    QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+    QVERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("page").toInt(), bodyPage);
     QVERIFY(fixture.turnPage(-1));
     QTRY_VERIFY(fixture.state().value("page").toInt() < bodyPage
                 && !fixture.state().value("busy").toBool());
@@ -857,8 +863,9 @@ void DesktopTests::annotationSelection()
     QTRY_VERIFY(!fixture.state().value("annotation_dragging").toBool());
     QVERIFY2(page->annotationContains(through.center() - QPoint(0, page->topHeight())),
              "Dragging before the line's first word must include through");
-    QVERIFY(fixture.click(page, division.center()));
+    latePageTap(page, division.center());
     QTRY_VERIFY(fixture.visible("annotationCancel"));
+    QVERIFY(page->annotationContains(through.center() - QPoint(0, page->topHeight())));
     QVERIFY(fixture.press("annotationCancel"));
     QVERIFY(fixture.turnPage(1));
     QTRY_VERIFY(fixture.state().value("page").toInt() == bodyPage

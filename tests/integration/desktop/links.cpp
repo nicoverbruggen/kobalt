@@ -634,8 +634,9 @@ void DesktopTests::revealedLinkPress()
     QCOMPARE(taps, 2);
     page.revealLinks({});
     QTest::mousePress(&page, Qt::LeftButton, Qt::NoModifier, at);
-    QTRY_COMPARE(holds, 1);
+    finishPageHold(&page);
     QTest::mouseRelease(&page, Qt::LeftButton, Qt::NoModifier, at);
+    QCOMPARE(holds, 1);
 }
 
 // Checks footnote hit targets: circular boundaries, overlapping targets, exact-link priority and disabled modes.
@@ -718,6 +719,9 @@ void DesktopTests::directLinkFeedback()
     });
     Fixture fixture(false);
     QVERIFY(fixture.prepared);
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences["annotation_interaction"] = "quick";
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
     auto files = test::linkBook();
     files["OEBPS/first.xhtml"].replace("<p>Visit a <a", "<p style='text-align:center'>Visit a <a");
     files["OEBPS/first.xhtml"].replace(" ops:type='noteref'", "");
@@ -750,6 +754,20 @@ void DesktopTests::directLinkFeedback()
     QCOMPARE(page->snapshot().pixel(note), beforeNote.pixel(note));
     QTRY_VERIFY(fixture.visible("linkPanel"));
     QVERIFY(page->snapshot().pixel(note) != beforeNote.pixel(note));
+    QVERIFY(fixture.press("linkClose"));
+    QTRY_VERIFY(!fixture.visible("linkPanel"));
+    latePageTap(page, note);
+    QTRY_VERIFY(fixture.visible("linkPanel"));
+
+    // The same delayed tap on exposed paper only dismisses the footnote.
+    auto *reader = fixture.window.readerWindow();
+    const QPoint outside(page->width() * 3 / 4, page->height() * 3 / 4);
+    QCOMPARE(reader->childAt(page->mapTo(reader, outside)), page);
+    latePageTap(page, outside);
+    QTRY_VERIFY(!fixture.visible("linkPanel"));
+    QVERIFY(!fixture.visible("readingMenuControlsTop"));
+    QVERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("position"), openedState.value("position"));
 }
 
 // Checks the direct link-tap choices: footnote and website routing, target sizes, page-tap priority and link reveal.

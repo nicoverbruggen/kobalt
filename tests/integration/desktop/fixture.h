@@ -394,6 +394,18 @@ private:
 // Activity's today in every fixture. Captures and checks use this date.
 inline const QDate activityToday(2026, 11, 14);
 
+// Deliver the timeout before a queued short release.
+inline void latePageTap(QWidget *page, QPoint point)
+{
+    QTest::mousePress(page, Qt::LeftButton, Qt::NoModifier, point);
+    auto *timer = page->findChild<QTimer *>("readingPageHoldTimer");
+    QVERIFY(timer && timer->isActive());
+    QTimerEvent event(timer->id());
+    QCoreApplication::sendEvent(timer, &event);
+    QTest::lastMouseTimestamp += 85;
+    QTest::mouseRelease(page, Qt::LeftButton, Qt::NoModifier, point);
+}
+
 // For setup gestures, deliver the armed hold timer's event before releasing the mouse.
 // Leave non-default durations to the tests that exercise the long-press setting.
 inline void finishPageHold(QWidget *page)
@@ -402,6 +414,8 @@ inline void finishPageHold(QWidget *page)
     if (!timer || !timer->isActive() || !timer->isSingleShot()
         || timer->interval() != ui::metrics::lookup::holdMilliseconds)
         return;
+    // QTest uses its own clock. Advance it by the same interval as the timer.
+    QTest::lastMouseTimestamp += timer->interval();
     QTimerEvent event(timer->id());
     QCoreApplication::sendEvent(timer, &event);
 }
@@ -878,6 +892,7 @@ struct Fixture
         bool recognized = true;
         if (holdFirst) {
             finishPageHold(target);
+            QTest::mouseMove(canvas->viewport(), start + QPoint(1, 0));
             recognized = QTest::qWaitFor(
                     [this] { return state().value("annotation_dragging").toBool(); }, 2000);
         }
@@ -923,10 +938,9 @@ struct Fixture
         };
         QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, at);
         finishPageHold(page);
-        const bool ready = QTest::qWaitFor([&] { return recognized; }, 2000);
         QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, at);
         page->annotationDragStarted = original;
-        return ready;
+        return recognized;
     }
 
     bool startAnnotation(QWidget *target, QPoint position)

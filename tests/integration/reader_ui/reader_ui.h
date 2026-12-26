@@ -25,6 +25,8 @@ private slots:
     void pageTurnFilterSeparatesInputClocks();
     void holdSourceTime_data();
     void holdSourceTime();
+    void holdReleaseTime_data();
+    void holdReleaseTime();
     void holdInvalidatedTarget_data();
     void holdInvalidatedTarget();
     void holdInvalidationStopsTimer();

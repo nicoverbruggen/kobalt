@@ -28,13 +28,26 @@ public:
         QTimer::stop();
     }
 
+    // Both ends must use the source clock. Zero means the event has no
+    // timestamp. Unsigned subtraction permits a wrap, but not a backwards jump.
+    int sourceDuration(const QInputEvent *event) const
+    {
+        const quint32 releasedAt = quint32(event->timestamp());
+        const quint32 elapsed = releasedAt - pressedAt;
+        return pressedAt && releasedAt && elapsed < 0x80000000u ? int(elapsed) : -1;
+    }
+
+    bool beforeThreshold(const QInputEvent *event) const
+    {
+        const int elapsed = sourceDuration(event);
+        return elapsed >= 0 && elapsed < interval();
+    }
+
     bool finish(const QInputEvent *event)
     {
-        const quint32 elapsed = quint32(event->timestamp()) - pressedAt;
         // Source timestamps keep a queued release from turning a real hold into
         // a tap when painting blocks the GUI. Subtraction permits clock wrap.
-        const bool due = (isActive() || sourceTimeOnly) && elapsed < 0x80000000u
-                && elapsed >= quint32(interval());
+        const bool due = (isActive() || sourceTimeOnly) && sourceDuration(event) >= interval();
         stop();
         return due;
     }

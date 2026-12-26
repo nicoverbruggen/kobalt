@@ -8,6 +8,8 @@ These checks cover touch and pointer input, holds, swipes in paged lists, press 
 
 The word-selection check drags a highlight back across a slice boundary within one chapter and checks the selected words on both pages. Longer passages must retain the same source text, sentence context and endpoints as Accurate. An existing highlight whose start is outside the slice must still prevent an overlap. Publisher-hidden text stays excluded. Source-only selection uses the original block methods in memory and keeps the parsed-book and rendering cache formats.
 
+`ui.holdReleaseTime` delivers mouse and touch releases before and after the hold timer fires. It checks the configured threshold, missing timestamps, clock wrap and rejected selections. `lifecycle.shortTapAfterHoldTimeout` checks that an 85 ms tap turns one page when the word preview is pending or already visible. The desktop checks for dictionary dismissal, annotation selection and direct links also cover late taps with a panel, toolbar or draft open.
+
 `desktop.illustratedNavigation` opens the artwork from a chapter row, dismisses it without changing reading position and follows a publisher landmark.
 
 `lifecycle.remoteKeyActivityRequiresActiveReading` checks that a remote key press turns one page, including across a chapter boundary in Hybrid. Holding the key reports activity without turning again.

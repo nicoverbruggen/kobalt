@@ -324,7 +324,7 @@ void ReadingPage::cancelHold(bool cancelTurn)
     tracking = false;
     setPressedHandle(-1);
     if (annotationGesture.finishDrag() && annotationDragFinished)
-        annotationDragFinished(true);
+        annotationDragFinished(DragEnd::Cancelled);
     const bool active = brightnessGesture.active();
     brightnessGesture.cancel();
     if (active && lightFinished)
@@ -681,7 +681,15 @@ ReadingPage::ReadingPage(QWidget *parent, std::function<void()> cancelAnimation)
     holdTimer.setObjectName("readingPageHoldTimer");
     holdTimer.setSingleShot(true);
     holdTimer.setInterval(metrics::lookup::holdMilliseconds);
-    connect(&holdTimer, &QTimer::timeout, this, [this] { triggerHold(); });
+    connect(&holdTimer, &QTimer::timeout, this, [this] {
+        // Replacing a draft or closing a panel cannot be undone on a late tap.
+        // Wait for a move or release that confirms the hold in source time.
+        if (pressTime && holdTarget == HoldTarget::Current && annotationInputEnabled
+            && annotationDragStarted && canPreviewHold && !canPreviewHold())
+            holdAction = HoldAction::Deferred;
+        else
+            triggerHold();
+    });
 }
 
 void ReadingPage::triggerHold()
@@ -690,19 +698,26 @@ void ReadingPage::triggerHold()
         return;
     consumed = true;
     brightnessGesture.cancel();
-    if (holdTarget == HoldTarget::Stale)
+    if (holdTarget == HoldTarget::Stale) {
+        holdAction = HoldAction::OnRelease;
         return;
+    }
     if (imageHeld && imageHeld(origin.toPoint() - QPoint(0, topHeight())))
         return;
     if (annotationInputEnabled && annotationDragStarted) {
         QPointer<ReadingPage> guard(this);
         const bool dragging = annotationDragStarted(origin.toPoint() - QPoint(0, topHeight()), -1);
-        if (guard)
+        if (guard) {
             annotationGesture.setDragging(dragging);
+            if (!dragging) {
+                holdTarget = HoldTarget::Stale;
+                holdAction = HoldAction::OnRelease;
+            }
+        }
         return;
     }
-    if (held)
-        held(origin.toPoint() - QPoint(0, topHeight()));
+    // A non-draggable lookup has no preview to show before release.
+    holdAction = HoldAction::OnRelease;
 }
 
 void ReadingPage::setPanelBelowHeader(bool visible)
@@ -1344,18 +1359,15 @@ bool ReadingPage::event(QEvent *event)
             cancelHold();
         if (tracking) {
             latest = points.first();
-            updatePointer();
+            QPointer<ReadingPage> guard(this);
+            updatePointer(static_cast<QTouchEvent *>(event));
+            if (!guard)
+                return true;
         }
         if (!tracking || moved)
             holdTimer.stop();
-        if (event->type() == QEvent::TouchEnd) {
-            QPointer<ReadingPage> guard(this);
-            if (holdTimer.finish(static_cast<QTouchEvent *>(event)))
-                triggerHold();
-            if (!guard)
-                return true;
-            finishGesture();
-        }
+        if (event->type() == QEvent::TouchEnd)
+            finishGesture(static_cast<QTouchEvent *>(event));
         event->accept();
         return true;
     }
@@ -1374,6 +1386,7 @@ void ReadingPage::beginPointer(QPointF point, const QInputEvent *event)
     tracking = true;
     pressTime = quint32(event->timestamp());
     moved = consumed = false;
+    holdAction = HoldAction::None;
     annotationGesture.press();
     holdTarget = HoldTarget::Current;
     // A hold begun on a placeholder cannot turn into a viewer or lookup
@@ -1423,7 +1436,7 @@ void ReadingPage::mouseMoveEvent(QMouseEvent *event)
     if (!tracking || !kobalt::ui::isPointerMouse(event))
         return;
     latest = kobalt::ui::mousePosition(event);
-    updatePointer();
+    updatePointer(event);
 }
 
 void ReadingPage::mouseReleaseEvent(QMouseEvent *event)
@@ -1441,13 +1454,10 @@ void ReadingPage::mouseReleaseEvent(QMouseEvent *event)
     if (!tracking || !kobalt::ui::isPointerMouse(event) || event->button() != Qt::LeftButton)
         return;
     latest = kobalt::ui::mousePosition(event);
-    updatePointer();
     QPointer<ReadingPage> guard(this);
-    if (holdTimer.finish(event))
-        triggerHold();
-    if (!guard)
-        return;
-    finishGesture();
+    updatePointer(event);
+    if (guard)
+        finishGesture(event);
 }
 
 void ReadingPage::hideEvent(QHideEvent *event)
@@ -1593,8 +1603,15 @@ void ReadingPage::paintBar(QPainter &painter, int edge, bool atTop) const
             { palette().color(QPalette::WindowText), ui::themeColors(this).outline, pagePaper() });
 }
 
-void ReadingPage::updatePointer()
+void ReadingPage::updatePointer(const QInputEvent *event)
 {
+    if (holdAction == HoldAction::Deferred && !holdTimer.beforeThreshold(event)) {
+        holdAction = HoldAction::None;
+        QPointer<ReadingPage> guard(this);
+        triggerHold();
+        if (!guard || !tracking)
+            return;
+    }
     moved |= (latest - origin).manhattanLength() > metrics::lookup::moveTolerance;
     if (!revealedLinks.isEmpty()) {
         if (moved)
@@ -1637,10 +1654,12 @@ void ReadingPage::updatePointer()
     }
 }
 
-void ReadingPage::finishGesture()
+void ReadingPage::finishGesture(const QInputEvent *event)
 {
-    holdTimer.stop();
-    if (!tracking)
+    QPointer<ReadingPage> guard(this);
+    if (holdTimer.finish(event))
+        triggerHold();
+    if (!guard || !tracking)
         return;
     tracking = false;
     setPressedHandle(-1);
@@ -1664,11 +1683,25 @@ void ReadingPage::finishGesture()
             tapped(origin.toPoint());
         return;
     }
+    // A timeout can start a selection before Qt delivers a queued release.
+    // Only undo a stationary new selection. A handle drag has no hold threshold.
+    const bool shortTap = !moved && holdTimer.beforeThreshold(event);
+    if (holdAction == HoldAction::OnRelease) {
+        if (!shortTap) {
+            if (holdTarget == HoldTarget::Current && held)
+                held(origin.toPoint() - QPoint(0, topHeight()));
+            return;
+        }
+        consumed = false;
+    }
     if (annotationGesture.finishDrag()) {
         brightnessGesture.cancel();
+        const bool undo = shortTap && annotationGesture.boundary() < 0;
         if (annotationDragFinished)
-            annotationDragFinished(false);
-        return;
+            annotationDragFinished(undo ? DragEnd::ShortTap : DragEnd::Released);
+        if (!guard || !undo)
+            return;
+        consumed = false;
     }
     const bool brightnessActive = brightnessGesture.active();
     brightnessGesture.cancel();

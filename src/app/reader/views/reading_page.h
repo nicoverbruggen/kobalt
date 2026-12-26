@@ -170,10 +170,12 @@ public:
     QRegion annotationHandleHitRegion() const;
     // The full tap targets, even when the dots are drawn smaller.
     QRegion annotationHandleTapRegion() const;
+    std::function<bool()> canPreviewHold;
     // Boundary -1 starts a new drag; 0 and 1 move the source start and end.
     std::function<bool(QPoint, int)> annotationDragStarted;
     std::function<void(QPoint)> annotationDragMoved;
-    std::function<void(bool)> annotationDragFinished;
+    enum class DragEnd { Released, Cancelled, ShortTap };
+    std::function<void(DragEnd)> annotationDragFinished;
     std::function<bool()> annotationEndHandleTapped;
 
     bool annotationContains(QPoint point) const { return draftContour.contains(point); }
@@ -316,6 +318,8 @@ private:
     ui::HoldTimer holdTimer;
     enum class HoldTarget { Current, Stale };
     HoldTarget holdTarget = HoldTarget::Stale;
+    enum class HoldAction { None, Deferred, OnRelease };
+    HoldAction holdAction = HoldAction::None;
     QVector<QRect> selection, revealedLinks, draftAnnotations, savedAnnotations,
             candidateAnnotations;
     QRegion draftContour, annotationColorRegion;
@@ -350,8 +354,8 @@ private:
     bool tracking = false, moved = false, consumed = false;
     QPointF origin, latest;
     kobalt::ui::BrightnessGesture brightnessGesture;
-    void updatePointer();
-    void finishGesture();
+    void updatePointer(const QInputEvent *event);
+    void finishGesture(const QInputEvent *event);
     quint32 pressTime = 0, gestureTime = 0;
 };
 

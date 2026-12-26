@@ -81,7 +81,8 @@
   - Opening the annotations list resolves the saved passages' page numbers and book order when needed. The list shows Finding pages… while that work runs, with the tabs and close button still available. Page turns keep resolved locations for the current layout.
   - Reflow invalidates those locations; recoloring or restyling a saved passage preserves them.
 
-- Hold a word to select that word. A visible line break (`<br>`) separates words, even without spaces. Hold detection uses input timestamps when rendering delays delivery. Cancelling a contact cancels its pending hold, including in the library and font picker.
+- Hold a word to select that word. A visible line break (`<br>`) separates words, even without spaces. Cancelling a contact cancels its pending hold, including in the library and font picker.
+  - If a short tap ends before the hold threshold but the release arrives late, Kobalt clears any temporary word selection and handles the tap. It uses the press and release timestamps when both are available. Otherwise, the hold timer decides.
 - In normal reading, releasing it opens dictionary lookup. The selection has an outline and adjustment handles. Moving during the initial hold keeps the original word.
 - After release, drag either handle to select a phrase. Releasing a handle looks up the complete phrase in the selected dictionary, with line breaks and repeated spaces treated as one space. Lookup handles stay on the current page and do not enable highlight mode or save an annotation. Tap inside the selection for Dictionary and applicable link actions.
 - Normal selection menus offer dictionary lookup, applicable link actions and Clear selection, without annotation tools.

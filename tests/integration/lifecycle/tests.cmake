@@ -46,7 +46,7 @@ function(kobalt_add_regression name executable arguments timeout labels)
         OR name MATCHES "^lifecycle[.](appearanceTeardownStopsPanelCallbacks|appearanceCloseDuringPreview)$"
         OR name STREQUAL "lifecycle.lightReplacesDefaultMenu"
         OR name STREQUAL "lifecycle.annotationFramesKeepFirstPaintComplete"
-        OR name MATCHES "^lifecycle[.](pageButtonsAfterTouchUseDeliveryTime|pageFrameDuringHold|pageImageDuringHold|pageNumberDuringHold|pageGestureBurstIgnoresRapidTurns|pageTurnTimingIgnoresNoopNavigation)$"
+        OR name MATCHES "^lifecycle[.](pageButtonsAfterTouchUseDeliveryTime|pageFrameDuringHold|pageImageDuringHold|pageNumberDuringHold|shortTapAfterHoldTimeout|pageGestureBurstIgnoresRapidTurns|pageTurnTimingIgnoresNoopNavigation)$"
         OR name MATCHES "^lifecycle[.](closeWithPendingBookmark|sleepDuringTurnResumesReadingClock|pageTurnsResumeWhenReaderIsShownAfterSleep)$"
         OR name MATCHES "^lifecycle[.](readerUsesSelectedSleepScreen|sleepPrivateBookOverridesEveryDesign)$"
         OR name MATCHES "^lifecycle[.](finishChoiceSurvivesSleepAndRequiresActiveReader|finishPromptPersistence|progressPercentagesAgree)$"
@@ -81,7 +81,7 @@ foreach(check teardownRemovesApplicationFilter settingsTeardownReleasesConfirmat
         appearanceCloseDuringPreview appearanceSleepDuringFirstEdit appearanceDragsDuringPreview
         sleepDuringTurnResumesReadingClock pageTurnsResumeWhenReaderIsShownAfterSleep readerAsPageOfAnotherWindow sleepFinishesHighlightSave clockUpdatesOnlyReadingStrips clockStopsWhileReaderIsHidden preloadedBookOpensWithFreshHost closeWithPendingBookmark
         progressExitDuringSync slowCloseSave sleepCancelsPendingExit exitResumesWithTheApp sleepOpeningSaveFailure preSleepCloseAcknowledgedAfterWake retryFailedSaveAfterWake hybridTurnPreparationDuringExit layoutTimeEndsWhenWholeBookIsReady closeWaitsForLocalSave closeRetriesRequiredNativeSaves closeRetriesBusyDatabase quitAfterFailedLocalSaveRetry closeWritesPositionBeforeNativeTime sleepWritesPositionBeforeNativeTime revokedNativeDrainRetainsLocalSave
-        pageTurnTimingIgnoresNoopNavigation pageButtonsAfterTouchUseDeliveryTime pageFrameDuringHold pageImageDuringHold pageNumberDuringHold pageGestureBurstIgnoresRapidTurns exitThroughReaderAndReopen closeGuardUsesTapTime staleSearchReplyIgnored searchPanelReuseDropsOldDetails searchScopesAndPagination searchSurvivesReflow
+        pageTurnTimingIgnoresNoopNavigation pageButtonsAfterTouchUseDeliveryTime pageFrameDuringHold pageImageDuringHold pageNumberDuringHold shortTapAfterHoldTimeout pageGestureBurstIgnoresRapidTurns exitThroughReaderAndReopen closeGuardUsesTapTime staleSearchReplyIgnored searchPanelReuseDropsOldDetails searchScopesAndPagination searchSurvivesReflow
         searchHighlightClearsOnReflow
         settingsOrientationHandoff exactRotationLock rotationRoundTripKeepsReadingResponsive sleepRequestFreezesOrientationBeforeHandoff closePublishesHeldOrientationBeforeBackgroundPaint
         closeRestoresOrientationBeforeBackgroundPaint rotationOwnership readerUsesSelectedSleepScreen

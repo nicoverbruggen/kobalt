@@ -788,7 +788,7 @@ void DesktopTests::dictionaryDismissal_data()
 {
     QTest::addColumn<bool>("dark");
     QTest::addColumn<int>("action");
-    const QStringList actions{ "left", "centre", "right", "close", "hide-reader" };
+    const QStringList actions{ "left", "centre", "right", "close", "hide-reader", "late-right" };
     for (bool dark : { false, true })
         for (int action = 0; action < actions.size(); ++action)
             QTest::newRow(
@@ -837,10 +837,13 @@ void DesktopTests::dictionaryDismissal()
         const int y = dictionary->y() > 0 ? dictionary->y() - ui::px(24)
                                           : dictionary->geometry().bottom() + ui::px(24);
         const auto point =
-                page->mapFrom(reader, QPoint((1 + 4 * action) * reader->width() / 10, y));
+                page->mapFrom(reader, QPoint((1 + 4 * qMin(action, 2)) * reader->width() / 10, y));
         QVERIFY(!page->annotationContains(point - QPoint(0, page->topHeight())));
         QCOMPARE(reader->childAt(page->mapTo(reader, point)), page);
-        QVERIFY(fixture.click(page, point));
+        if (action == 5)
+            latePageTap(page, point);
+        else
+            QVERIFY(fixture.click(page, point));
     }
     QTRY_VERIFY(!fixture.visible("dictionary"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());

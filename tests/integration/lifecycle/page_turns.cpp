@@ -973,11 +973,55 @@ void ReaderLifecycleTests::pageNumberDuringHold()
     qt::invoke(engineWorker(), [gate] { gate->acquire(); }, Qt::QueuedConnection);
     const auto release = qScopeGuard([gate] { gate->release(); });
     QVERIFY(page->annotationDragStarted(point, -1));
-    page->annotationDragFinished(false);
+    page->annotationDragFinished(ReadingPage::DragEnd::Released);
     reader::ReaderTestAccess(host.window()).renumberPage();
     QVERIFY(!dictionary->isVisible());
     gate->release();
     QTRY_VERIFY(dictionary->isVisible());
+}
+
+// A short release must turn the page even if the word preview is already visible.
+void ReaderLifecycleTests::shortTapAfterHoldTimeout()
+{
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(textBook, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    auto *timer = page->findChild<QTimer *>("readingPageHoldTimer");
+    QVERIFY(timer);
+    QVERIFY(host.session()->go(2));
+    QTRY_VERIFY(!host.session()->busy());
+    for (bool waitForPreview : { true, false }) {
+        const int before = host.session()->page();
+        const QPoint point(page->width() * 3 / 4, page->height() / 2);
+        const auto send = [&](QEvent::Type type, ulong timestamp) {
+            QMouseEvent event(type, point, page->mapToGlobal(point), Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+                              Qt::NoModifier);
+            event.setTimestamp(timestamp);
+            QApplication::sendEvent(page, &event);
+        };
+        const ulong down = waitForPreview ? 1000 : 2000;
+        send(QEvent::MouseButtonPress, down);
+        QVERIFY(timer->isActive());
+        QTimerEvent timeout(timer->id());
+        QCoreApplication::sendEvent(timer, &timeout);
+        if (waitForPreview)
+            QTRY_VERIFY(!page->annotationHandleRect(true).isEmpty());
+        send(QEvent::MouseButtonRelease, down + 85);
+        QVERIFY(page->annotationHandleHitRegion().isEmpty());
+        QTRY_VERIFY(!host.session()->busy() && host.session()->page() == before + 1);
+        auto *dictionary = host.window()->findChild<QWidget *>("dictionary");
+        QVERIFY(!dictionary || !dictionary->isVisible());
+    }
 }
 
 void ReaderLifecycleTests::pageGestureBurstIgnoresRapidTurns()

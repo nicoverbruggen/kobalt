@@ -381,6 +381,8 @@ void ReaderUiTests::holdSourceTime_data()
     QTest::newRow("hold") << quint32(1000) << quint32(2000) << true;
     QTest::newRow("wrapped") << quint32(0xfffffff0u) << quint32(0x3d8u) << true;
     QTest::newRow("backwards") << quint32(1000) << quint32(900) << false;
+    QTest::newRow("missing-press") << quint32(0) << quint32(10085) << false;
+    QTest::newRow("missing-release") << quint32(0xfffff000u) << quint32(0) << false;
 }
 
 void ReaderUiTests::holdSourceTime()
@@ -410,6 +412,104 @@ void ReaderUiTests::holdSourceTime()
     timer.stopTimeout();
     timer.stop();
     QVERIFY(!timer.finish(&release));
+}
+
+static void pageContact(ReadingPage &page, const QPointingDevice *device, bool down,
+                        quint32 timestamp, QPoint point)
+{
+    if (!device) {
+        pointerEvent(&page, down ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, timestamp,
+                     point);
+        return;
+    }
+    QEventPoint contact(0, down ? QEventPoint::Pressed : QEventPoint::Released, point,
+                        page.mapToGlobal(point));
+    QMutableEventPoint::setPosition(contact, point);
+    QTouchEvent event(down ? QEvent::TouchBegin : QEvent::TouchEnd, device, Qt::NoModifier,
+                      { contact });
+    event.setTimestamp(timestamp);
+    QApplication::sendEvent(&page, &event);
+}
+
+// The timer can run before a queued release. Replay both orders without sleeping.
+void ReaderUiTests::holdReleaseTime_data()
+{
+    QTest::addColumn<bool>("touch");
+    QTest::addColumn<bool>("select");
+    QTest::addColumn<quint32>("down");
+    QTest::addColumn<quint32>("up");
+    QTest::addColumn<bool>("timeout");
+    QTest::addColumn<bool>("tap");
+    for (bool touch : { false, true }) {
+        for (bool select : { false, true }) {
+            const auto prefix =
+                    QByteArray(touch ? "touch-" : "mouse-") + (select ? "selection-" : "hold-");
+            const auto row = [&](const char *name, quint32 down, quint32 up, bool timeout,
+                                 bool tap) {
+                QTest::newRow((prefix + name).constData())
+                        << touch << select << down << up << timeout << tap;
+            };
+            row("short", 10000, 10085, true, true);
+            row("before-threshold", 10000, 11499, true, true);
+            row("threshold", 10000, 11500, true, false);
+            row("queued-hold", 10000, 11500, false, false);
+            row("missing-press", 0, 10085, false, true);
+            row("no-clock", 0, 0, true, false);
+            row("wrapped-tap", 0xfffffff0u, 69, true, true);
+        }
+    }
+}
+
+void ReaderUiTests::holdReleaseTime()
+{
+    QFETCH(bool, touch);
+    QFETCH(bool, select);
+    QFETCH(quint32, down);
+    QFETCH(quint32, up);
+    QFETCH(bool, timeout);
+    QFETCH(bool, tap);
+    ReadingPage page(nullptr, [] { });
+    page.resize(600, 800);
+    page.setLongPressDuration(1500);
+    page.setAnnotationInputEnabled(select);
+    int taps = 0, holds = 0, starts = 0, finishes = 0;
+    page.tapped = [&](QPoint) { ++taps; };
+    page.held = [&](QPoint) { ++holds; };
+    page.annotationDragStarted = [&](QPoint, int) {
+        ++starts;
+        return true;
+    };
+    page.annotationDragFinished = [&](ReadingPage::DragEnd reason) {
+        ++finishes;
+        if (reason == ReadingPage::DragEnd::Released)
+            ++holds;
+    };
+    const QPoint point(500, 400);
+    auto *device = touch ? QTest::createTouchDevice() : nullptr;
+    pageContact(page, device, true, down, point);
+    auto *timer = page.findChild<QTimer *>("readingPageHoldTimer");
+    QVERIFY(timer && timer->isActive());
+    if (timeout) {
+        QTimerEvent event(timer->id());
+        QCoreApplication::sendEvent(timer, &event);
+        QVERIFY(!timer->isActive());
+        QCOMPARE(starts, int(select));
+    }
+    pageContact(page, device, false, up, point);
+    QCOMPARE(taps, int(tap));
+    QCOMPARE(holds, int(!tap));
+    QCOMPARE(starts, finishes);
+
+    // A busy reader can decline to start the preview. Only a hold is consumed.
+    if (select && timeout) {
+        page.annotationDragStarted = [](QPoint, int) { return false; };
+        pageContact(page, device, true, down, point);
+        QTimerEvent event(timer->id());
+        QCoreApplication::sendEvent(timer, &event);
+        pageContact(page, device, false, up, point);
+        QCOMPARE(taps, 2 * int(tap));
+        QCOMPARE(starts, finishes);
+    }
 }
 
 // Checks that invalidating a hold target preserves duration, movement and cancellation rules for both input paths.
@@ -461,36 +561,22 @@ void ReaderUiTests::holdInvalidatedTarget()
         ++images;
         return false;
     };
-    auto *device = QTest::createTouchDevice();
-    const auto send = [&](bool down, quint32 timestamp, QPoint point) {
-        if (!touch) {
-            pointerEvent(&page, down ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease,
-                         timestamp, point);
-            return;
-        }
-        QEventPoint contact(0, down ? QEventPoint::Pressed : QEventPoint::Released, point,
-                            page.mapToGlobal(point));
-        QMutableEventPoint::setPosition(contact, point);
-        QTouchEvent event(down ? QEvent::TouchBegin : QEvent::TouchEnd, device, Qt::NoModifier,
-                          { contact });
-        event.setTimestamp(timestamp);
-        QApplication::sendEvent(&page, &event);
-    };
+    auto *device = touch ? QTest::createTouchDevice() : nullptr;
     const QPoint point(300, 400);
-    send(true, pressed, point);
+    pageContact(page, device, true, pressed, point);
     page.invalidateHoldTarget();
     page.invalidateHoldTarget(); // Repeated frame notifications must not change the outcome.
     if (cancel) {
         QTouchEvent event(QEvent::TouchCancel, device);
         QApplication::sendEvent(&page, &event);
     }
-    send(false, released, point + travel);
+    pageContact(page, device, false, released, point + travel);
     QCOMPARE(actualTaps, taps);
     QCOMPARE(actualSwipes, swipes);
     QCOMPARE(holds, 0);
     QCOMPARE(images, 0);
-    send(true, 3000, point);
-    send(false, 3709, point);
+    pageContact(page, device, true, 3000, point);
+    pageContact(page, device, false, 3709, point);
     QCOMPARE(holds, 1);
     QCOMPARE(images, 1);
     QCOMPARE(actualTaps, taps);
@@ -519,6 +605,39 @@ void ReaderUiTests::holdInvalidationStopsTimer()
     pointerEvent(&page, QEvent::MouseButtonRelease, 2030, { 300, 400 });
     QCOMPARE(taps, 1);
     QCOMPARE(holds, 0);
+
+    // The target may also change after the timer fires, with or without a draft.
+    page.canPreviewHold = [] { return false; };
+    int starts = 0;
+    page.annotationDragStarted = [&](QPoint, int) {
+        ++starts;
+        return true;
+    };
+    for (bool selection : { false, true }) {
+        page.setAnnotationInputEnabled(selection);
+        const int before = taps;
+        for (ulong duration : { 10u, 30u }) {
+            pointerEvent(&page, QEvent::MouseButtonPress, 3000, { 300, 400 });
+            QTimerEvent timeout(timer->id());
+            QCoreApplication::sendEvent(timer, &timeout);
+            page.invalidateHoldTarget();
+            pointerEvent(&page, QEvent::MouseButtonRelease, 3000 + duration, { 300, 400 });
+            QCOMPARE(taps, before + 1);
+            QCOMPARE(holds, 0);
+            QCOMPARE(starts, 0);
+        }
+    }
+
+    // A real hold can start a drag on the first move past the threshold.
+    pointerEvent(&page, QEvent::MouseButtonPress, 4000, { 300, 400 });
+    QTimerEvent timeout(timer->id());
+    QCoreApplication::sendEvent(timer, &timeout);
+    pointerEvent(&page, QEvent::MouseMove, 4010, { 301, 400 });
+    QCOMPARE(starts, 0);
+    pointerEvent(&page, QEvent::MouseMove, 4030, { 390, 400 });
+    QCOMPARE(starts, 1);
+    pointerEvent(&page, QEvent::MouseButtonRelease, 4040, { 390, 400 });
+    QCOMPARE(starts, 1);
 }
 
 // Checks that touching a text field gives it focus, and that touching a button leaves it there.

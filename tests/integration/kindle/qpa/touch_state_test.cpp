@@ -128,5 +128,23 @@ int main()
     check(!gate.deliver(true) && !gate.deliver(false), "Sleeping tap was delivered");
     gate.setBlocked(false, false);
     check(gate.deliver(true), "Completed sleeping tap blocked the next awake contact");
+
+    // Protocol A resets down after every packet. Sleep between two packets
+    // must not turn a finger still on the panel into a fresh press on wake.
+    kindle::ContactGate packetGate;
+    kindle::TouchState packet;
+    packet.contact(true);
+    packet.position(true, 12);
+    packet.position(false, 37);
+    check(packetGate.deliver(packet.down), "Initial packet was blocked");
+    packet.frameSent();
+    packet.down = false;
+    packetGate.setBlocked(true, packet.down);
+    packet.frameSent();
+    packetGate.setBlocked(false, packet.down);
+    packet.contact(true);
+    check(!packetGate.deliver(packet.down), "Held packet contact became a fresh wake press");
+    check(!packetGate.deliver(false), "A suppressed packet produced a release");
+    check(packetGate.deliver(true), "A fresh packet was blocked after lift");
     return 0;
 }

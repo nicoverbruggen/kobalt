@@ -83,6 +83,8 @@ private:
     shell::WidgetCanvas *canvas;
     QLabel *sleepView, *retirementView;
     QTimer standby;
+    ReaderLifecycleController::CloseReason exitReason =
+            ReaderLifecycleController::CloseReason::Shutdown;
     bool closing = false, failed = false;
     bool deviceFailure = false;
     bool exitFramePending = false, exitFrameReady = false;

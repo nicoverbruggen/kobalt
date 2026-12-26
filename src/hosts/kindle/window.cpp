@@ -128,7 +128,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     retirementView->hide();
     connect(device.get(), &Device::sleepingChanged, this, &Window::sleepingChanged);
     connect(device.get(), &Device::sleepFrameChanged, this, &Window::updateSleepView);
-    connect(device.get(), &Device::usbRequested, this, &QWidget::close);
+    connect(device.get(), &Device::usbRequested, this, [this] {
+        exitReason = ReaderLifecycleController::CloseReason::Usb;
+        close();
+    });
     connect(device.get(), &Device::lifecycleFailed, this, [this](const QString &error) {
         deviceFailure = true;
         qCritical().noquote() << error;
@@ -517,8 +520,10 @@ void Window::closeEvent(QCloseEvent *event)
         return;
     }
     event->ignore();
+    // The launcher needs the process to exit. There is no way to answer a
+    // save prompt behind the retirement frame or the screen saver.
     if (!std::exchange(closing, true))
-        controller.close();
+        controller.requestClose(exitReason);
 }
 
 bool Window::eventFilter(QObject *object, QEvent *event)

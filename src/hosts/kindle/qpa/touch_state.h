@@ -36,16 +36,19 @@ inline bool oasisPortraitGrip(int value, bool &oppositeGrip)
 struct ContactGate
 {
     bool blocked = false, waitingForLift = false;
+    // Protocol A clears down between packets. Only an empty report proves lift.
+    bool lastContact = false;
 
     void setBlocked(bool value, bool contactDown)
     {
         if (value && !blocked)
-            waitingForLift = contactDown;
+            waitingForLift = waitingForLift || contactDown || lastContact;
         blocked = value;
     }
 
     bool deliver(bool contactDown)
     {
+        lastContact = contactDown;
         const bool allowed = !blocked && !waitingForLift;
         if (blocked && contactDown)
             waitingForLift = true;

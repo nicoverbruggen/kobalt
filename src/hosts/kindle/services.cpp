@@ -139,7 +139,6 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device, const QString 
     result.lifecycle.suspended = [device] { return device->state().sleeping; };
     result.hardware.lightAvailable = [device] { return device->state().hasLight(); };
     result.display.rotatesReaderCanvas = true;
-    result.lifecycle.readerStandbySupported = true;
     result.integrations.kosyncSleepWake = true;
     result.integrations.kosyncWifiControl = true;
     auto networks = networkFactories(deviceCommands());

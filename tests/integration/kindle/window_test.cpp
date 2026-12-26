@@ -3,6 +3,7 @@
 #include "hosts/kindle/dictionary.h"
 #include "hosts/kindle/window.h"
 #include "hosts/shared/start_screen.h"
+#include "storage/profile_database.h"
 #include "storage/reader_storage.h"
 #include "support/book_fixtures.h"
 #include "support/engine_fixtures.h"
@@ -15,7 +16,9 @@
 #include <QApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QPushButton>
 #include <QSignalSpy>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -40,6 +43,8 @@ private slots:
     void finishedBookStartsAgain();
     void sleepDuringOpening_data();
     void sleepDuringOpening();
+    void sleepAndUsbExit_data();
+    void sleepAndUsbExit();
 
 private:
     std::unique_ptr<QTemporaryDir> directory;
@@ -175,6 +180,69 @@ void KindleWindowTests::sleepDuringOpening()
     window->simulatePowerEvent("outOfScreenSaver");
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 5000);
     QTRY_VERIFY(settled());
+}
+
+void KindleWindowTests::sleepAndUsbExit_data()
+{
+    QTest::addColumn<bool>("usb");
+    QTest::addColumn<bool>("refuseSave");
+    QTest::newRow("usb") << true << false;
+    QTest::newRow("usb-with-save-error") << true << true;
+    QTest::newRow("terminate-asleep-with-save-error") << false << true;
+}
+
+// The launcher must regain control even when a failed checkpoint would normally ask for Retry.
+void KindleWindowTests::sleepAndUsbExit()
+{
+    QFETCH(bool, usb);
+    QFETCH(bool, refuseSave);
+    show();
+    window->openBook(book);
+    QTRY_VERIFY_WITH_TIMEOUT(settled(), 30000);
+    QPointer<ReaderWindow> reader = window->readerWindow();
+    reader->checkpoint();
+    const auto saved = [&] { return window->savedState(book).value("position").toString(); };
+    const auto before = saved();
+    QVERIFY(!before.isEmpty());
+    if (refuseSave) {
+        QVERIFY(storage::profileTransaction(directory->filePath("profile"), [](QSqlDatabase &db) {
+            return QSqlQuery(db).exec(
+                    "CREATE TRIGGER refuse_checkpoint BEFORE UPDATE ON book_state "
+                    "BEGIN SELECT RAISE(ABORT,'test'); END");
+        }));
+    }
+    reader->automation().scriptedPageButton(1);
+    QTRY_VERIFY(settled() && state().value("position").toString() != before);
+    const auto after = state().value("position").toString();
+    QVERIFY(!after.isEmpty());
+    QSignalSpy closed(window.get(), &kindle::Window::bookClosed);
+    bool usbDeadline = false;
+    if (usb) {
+        window->simulatePowerEvent("userstoreIsLikelyToUnMount");
+        usbDeadline = reader && reader->findChild<QTimer *>("usbSaveDeadline");
+    } else {
+        window->simulatePowerEvent("goingToScreenSaver");
+        QVERIFY(reader->asleep());
+        window->close();
+    }
+    const auto retry = [&] {
+        return reader ? reader->findChild<QPushButton *>("closeSaveRetry") : nullptr;
+    };
+    QTRY_VERIFY(window->idle() || retry());
+    if (!window->idle()) {
+        // Let the controller finish before cleanup destroys the window on failure.
+        QVERIFY(storage::profileTransaction(directory->filePath("profile"), [](QSqlDatabase &db) {
+            return QSqlQuery(db).exec("DROP TRIGGER IF EXISTS refuse_checkpoint");
+        }));
+        retry()->click();
+        QTRY_VERIFY(window->idle());
+        QFAIL("Kindle exit is waiting for input behind the last frame");
+    }
+    if (usb && refuseSave)
+        QVERIFY(usbDeadline);
+    QCOMPARE(closed.count(), 1);
+    QVERIFY(!window->isVisible());
+    QCOMPARE(saved(), refuseSave ? before : after);
 }
 
 int main(int argc, char **argv)

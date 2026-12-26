@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hasAnnotations, wasSeen, reviewVerdict, completeFeedback } from './page/feedback.mjs';
+import { hasAnnotations, wasSeen, reviewVerdict, completeFeedback, feedbackRequest } from './page/feedback.mjs';
 import { bezel, zoomSteps, zoomIndex, hasBaseline, differsFromBaseline } from './page/view.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -75,9 +75,8 @@ test('server preserves reference pins and seen flags without modifying older rou
     });
     try {
         const base = await ready;
-        const put = async (body, id = item.id, round = 1) => fetch(`${base}/api/rounds/${round}/items/${encodeURIComponent(id)}`, {
-            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-        });
+        const put = async (body, id = item.id, round = 1) =>
+            fetch(`${base}/api/rounds/${round}/items/${encodeURIComponent(id)}`, feedbackRequest(body));
         assert.equal((await fetch(`${base}/feedback.mjs`)).status, 200);
         assert.equal((await put({ seen: true, pins: [] })).status, 200);
         let saved = JSON.parse(await fs.readFile(path.join(roundDir, 'feedback.json'), 'utf8')).items[item.id];
@@ -88,6 +87,15 @@ test('server preserves reference pins and seen flags without modifying older rou
         saved = JSON.parse(await fs.readFile(path.join(roundDir, 'feedback.json'), 'utf8')).items[item.id];
         assert.equal(saved.verdict, 'needs-changes');
         assert.deepEqual(saved.pins, [pin]);
+        // A request can end a buffer in the middle of a UTF-8 character.
+        const pins = Array.from({ length: 10 }, () => ({ ...pin, note: '章'.repeat(10000) }));
+        // The browser's keepalive limit applies to encoded bytes.
+        assert.equal(feedbackRequest({ pins: pins.slice(0, 2) }).keepalive, true);
+        assert.equal(feedbackRequest({ pins: pins.slice(0, 3) }).keepalive, false);
+        assert.equal((await put({ pins })).status, 200);
+        saved = JSON.parse(await fs.readFile(path.join(roundDir, 'feedback.json'), 'utf8')).items[item.id];
+        assert.ok(saved.pins.length === pins.length && saved.pins.every(p => p.note === pins[0].note),
+            'The server damaged a pin across request buffers');
         assert.equal((await put({ pins: [{ ...pin, target: 'invalid' }] })).status, 400);
         assert.equal((await put({ seen: 'yes', pins: [] })).status, 400);
         assert.equal((await put({ pins: [pin] }, 'no-reference')).status, 400);

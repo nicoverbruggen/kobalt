@@ -18,3 +18,9 @@ export function completeFeedback(entry) {
     const result = { ...entry, seen: true };
     return { ...result, verdict: reviewVerdict(result) };
 }
+export function feedbackRequest(entry) {
+    const body = JSON.stringify(entry);
+    // Browsers reject keepalive requests larger than 64 KiB.
+    const keepalive = new Blob([body]).size <= 64 * 1024;
+    return { method: 'PUT', keepalive, headers: { 'Content-Type': 'application/json' }, body };
+}

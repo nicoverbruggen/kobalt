@@ -1,4 +1,4 @@
-import { hasAnnotations, reviewVerdict, completeFeedback, sameAnnotations, wasSeen } from './feedback.mjs';
+import { hasAnnotations, reviewVerdict, completeFeedback, feedbackRequest, sameAnnotations, wasSeen } from './feedback.mjs';
 import { bezel, bezelRadius, zoomSteps, zoomIndex, hasBaseline, differsFromBaseline } from './view.mjs';
 // Screen review page. Shows one screen at a time next to its reference
 // capture and saves the verdict, the general note and pinned notes.
@@ -678,9 +678,7 @@ function flush() {
     pending = null;
     $('saved').textContent = 'Saving';
     $('saved').classList.remove('error');
-    saving = saving.then(() => api(`api/rounds/${number}/items/${encodeURIComponent(id)}`, {
-        method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    })).then(() => {
+    saving = saving.then(() => api(`api/rounds/${number}/items/${encodeURIComponent(id)}`, feedbackRequest(body))).then(() => {
         if (!pending) $('saved').textContent = 'Saved';
     }, error => {
         $('saved').textContent = `Not saved: ${error.message}`;

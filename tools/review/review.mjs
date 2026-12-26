@@ -443,6 +443,7 @@ function serve() {
                 const number = Number(match[1]), id = decodeURIComponent(match[2]);
                 if (number !== roundNumbers().at(-1)) return send(response, 409, { error: 'Only the latest round takes feedback' });
                 let text = '';
+                request.setEncoding('utf8');
                 for await (const chunk of request) {
                     text += chunk;
                     if (text.length > 4 * maxNote * maxPins) return send(response, 413, { error: 'Feedback is too large' });

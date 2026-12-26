@@ -248,9 +248,9 @@ Use the optional [Node.js server](../tools/ota/serve.mjs) with CMake on a truste
 ```sh
 id=$(node -p "require('node:crypto').randomBytes(24).toString('hex')")
 trial="http://192.168.1.40:8080/ota/trial/$id"
-KOBALT_UPDATE_API_URL="$trial" bash cmake/kobo/build.sh qt5
+KOBALT_BUILD_BACKEND=container KOBALT_UPDATE_API_URL="$trial" bash cmake/kobo/build.sh qt5
 # Install the first build. After advancing to the next commit, keep the same shell.
-KOBALT_UPDATE_API_URL="$trial" bash cmake/kobo/build.sh qt5
+KOBALT_BUILD_BACKEND=container KOBALT_UPDATE_API_URL="$trial" bash cmake/kobo/build.sh qt5
 node tools/ota/serve.mjs "$trial" build/kobo-qt5/Kobalt-nickel-qt5-diagnostic.zip
 ```
 

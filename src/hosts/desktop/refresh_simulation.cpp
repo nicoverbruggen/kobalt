@@ -104,8 +104,8 @@ void RefreshSimulation::readerOpened()
 
 bool RefreshSimulation::refreshPreviewActive() const
 {
-    return refreshPreviewPicker->currentData().toInt() != NoSimulation && controller.window()
-            && canPresent();
+    return refreshPreviewPicker->currentData().toInt() != NoSimulation && controller.reading()
+            && controller.window() && canPresent();
 }
 
 void RefreshSimulation::clear()

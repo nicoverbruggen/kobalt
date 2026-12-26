@@ -471,6 +471,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     connect(&controller, &ReaderLifecycleController::retiring, this, [this, holdReader] {
         if (controller.switchingBooks() && stack->currentWidget() == canvas)
             holdReader();
+        else
+            refreshSimulation->clear();
     });
     connect(start, &shell::StartScreen::openingPresented, this, [this] {
         reloadFrame->hide();
@@ -916,7 +918,10 @@ void Window::togglePower()
             image = libraryPowerFrame(true);
         }
         showPowerFrame(image, tr("Powered off"));
-        controller.close();
+        if (controller.reading())
+            controller.closeForShutdown();
+        else
+            controller.close();
     } else {
         powerState = PowerState::Awake;
         offScreen->hide();

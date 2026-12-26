@@ -146,6 +146,40 @@ void DesktopTests::deviceEmulation()
     QVERIFY(off->isVisible() && !sleep->isEnabled());
     shutdown->trigger();
     QVERIFY(off->isHidden());
+
+    // Power Off disables the reader. A failed save must not wait for a
+    // confirmation behind that screen or leave the Power On button disabled.
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QPointer<ReaderWindow> reader = fixture.window.readerWindow();
+    reader->checkpoint();
+    const auto current = fixture.state().value("position");
+    const auto sql = [&](const QString &statement) {
+        return storage::profileTransaction(fixture.paths.directory, [&](QSqlDatabase &db) {
+            return QSqlQuery(db).exec(statement);
+        });
+    };
+    QVERIFY(fixture.turnPage(1));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool()
+                && fixture.state().value("position") != current);
+    QVERIFY(sql("CREATE TRIGGER refuse_power_off BEFORE UPDATE ON book_state "
+                "BEGIN SELECT RAISE(ABORT,'test'); END"));
+    shutdown->trigger();
+    QVERIFY(off->isVisible());
+    const auto retry = [&] {
+        return reader ? reader->findChild<QPushButton *>("closeSaveRetry") : nullptr;
+    };
+    QTRY_VERIFY(fixture.window.idle() || retry());
+    if (!fixture.window.idle()) {
+        QVERIFY(sql("DROP TRIGGER refuse_power_off"));
+        retry()->click();
+        QTRY_VERIFY(fixture.window.idle());
+        QFAIL("Power Off left a save prompt behind the power screen");
+    }
+    QVERIFY(power->isEnabled());
+    power->click();
+    QVERIFY(off->isHidden() && picker->isEnabled());
 }
 
 void DesktopTests::refreshPreview()
@@ -371,6 +405,26 @@ void DesktopTests::refreshPreview()
     page->refreshContent(false, true);
     QVERIFY(fixture.turnPage(1));
     QVERIFY(settled());
+
+    // The white flash at 425 ms asks the reader for its current theme.
+    // Closing before that step must retire the animation with the reader.
+    QTRY_COMPARE(animation->state(), QTimeLine::NotRunning);
+    picker->setCurrentIndex(1);
+    QTRY_VERIFY(flash->isVisible());
+    flash->parentWidget()->repaint();
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(settled());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuControlsTop"));
+    revealControls();
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+    QTRY_VERIFY(!settled() && effect->duration() == 750);
+    beginStep(225);
+    reader->close();
+    QTRY_VERIFY(fixture.window.idle());
+    QVERIFY(settled());
+    QVERIFY(flash->isHidden());
 }
 
 // Reset requires confirmation, drains an open book, and removes only the active profile.

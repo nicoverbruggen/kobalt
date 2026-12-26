@@ -25,6 +25,8 @@ void paintLabelText(QPainter &painter, const QLabel *label);
 
 // Elides only the name in a field with a chapter or title and its page.
 QString headerFooterText(const headerfooter::Content &content, const QFont &font, int width);
+void drawHeaderFooterText(QPainter &painter, const QRect &area, int baseline, const QString &text,
+                          bool halfSpaces);
 
 // Balances each short paragraph without adding lines or changing its words.
 QString balancedInterfaceText(const QString &text, const QFont &font, int width);

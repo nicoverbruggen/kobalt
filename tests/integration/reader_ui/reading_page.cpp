@@ -578,6 +578,64 @@ void ReaderUiTests::pageCountBesideLongTitle()
     page.refreshStrips();
     QCOMPARE(footer, page.footerImage());
     QCOMPARE(header, page.headerImage());
+
+    // The same digits must sit on the same row in a title with descenders and in a count.
+    page.chrome.progressBar = false;
+    page.chrome.slotFields = { Field::BookTitle, Field::Time, Field::BookPage,
+                               Field::Chapter,   Field::Time, Field::ChapterPage };
+    reader::SlotMap preview(nullptr, false);
+    preview.setPalette(palette);
+    preview.resize(page.width(), preview.sizeHint().height());
+    preview.show();
+    for (int first : { 0, 3 }) {
+        page.slotContents[first].text = "162 gyp";
+        page.slotContents[first + 1].text = "162";
+        page.slotContents[first + 2].text = "162 / 162";
+    }
+    for (const int size : { 24, 26, 48 }) {
+        page.chrome.headerSize = size;
+        page.chrome.footerSize = headerfooter::maximumSize + headerfooter::smallSize - size;
+        preview.setSlots(page.chrome, page.slotContents);
+        page.refreshStrips();
+        for (bool bottom : { false, true }) {
+            const auto &strip = bottom ? page.footerImage() : page.headerImage();
+            auto font = page.font();
+            font.setPixelSize(bottom ? page.footerTextPixels() : page.headerTextPixels());
+            const int side = ui::metrics::reading::headerSide;
+            const int width = ui::interfaceTextWidth("162", font, ui::TextDigits::Tabular);
+            const auto sample = [&](int x) { return strip.copy(x, 0, width, strip.height()); };
+            const auto center = sample((strip.width() - width) / 2);
+            const int baseline = (strip.height() - ui::interfaceLineHeight(font)) / 2
+                    + ui::interfaceLineAscent(font);
+            QImage expected(center.size(), center.format());
+            expected.fill(palette.color(QPalette::Window));
+            QPainter painter(&expected);
+            painter.setFont(font);
+            painter.setPen(palette.color(QPalette::WindowText));
+            ui::drawTextAtBaseline(painter, 0, baseline, "162", ui::headerFooterTextWeight(),
+                                   ui::TextDigits::Tabular);
+            painter.end();
+            QCOMPARE(center, expected);
+            QCOMPARE(sample(side), center);
+            QCOMPARE(sample(strip.width() - side - width), center);
+
+            auto *cell = preview.cell(bottom ? 3 : 0);
+            const int top = bottom ? cell->height() - strip.height() : 0;
+            const int inset = ui::metrics::control::border * 2;
+            const auto shown = cell->grab().toImage().convertToFormat(strip.format());
+            QCOMPARE(shown.copy(side, top + inset, width, strip.height() - 2 * inset),
+                     center.copy(0, inset, width, strip.height() - 2 * inset));
+        }
+    }
+    // A temporary footer message uses the same centered line as a regular field.
+    page.chrome.slotFields[3] = page.chrome.slotFields[5] = Field::Nothing;
+    page.slotContents[3] = page.slotContents[5] = {};
+    page.slotContents[4].text = "Saving";
+    page.refreshStrips();
+    const auto message = page.footerImage();
+    page.notice = "Saving";
+    page.refreshStrips();
+    QCOMPARE(page.footerImage(), message);
 }
 
 void ReaderUiTests::batteryTextAlignment_data()

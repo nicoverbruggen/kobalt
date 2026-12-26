@@ -888,6 +888,38 @@ qreal halfSpacedWidth(const QFont &font, const QString &text, TextDigits digits)
     return width;
 }
 
+namespace {
+template <typename Draw>
+void forEachHalfSpacedWord(const QFont &font, qreal x, const QString &text, TextDigits digits,
+                           Draw draw)
+{
+    const qreal space = interfaceTextWidth(QStringLiteral(" "), font, digits) / 2.0;
+    for (const auto &word : text.split(' ')) {
+        const int width = interfaceTextWidth(word, font, digits);
+        draw(qRound(x), width, word);
+        x += width + space;
+    }
+}
+} // namespace
+
+void drawHeaderFooterText(QPainter &painter, const QRect &area, int baseline, const QString &text,
+                          bool halfSpaces)
+{
+    constexpr auto digits = TextDigits::Tabular;
+    const int weight = headerFooterTextWeight();
+    painter.save();
+    painter.setClipRect(area, Qt::IntersectClip);
+    if (halfSpaces) {
+        forEachHalfSpacedWord(painter.font(), area.x(), text, digits,
+                              [&](int x, int, const QString &word) {
+                                  drawTextAtBaseline(painter, x, baseline, word, weight, digits);
+                              });
+    } else {
+        drawTextAtBaseline(painter, area.x(), baseline, text, weight, digits);
+    }
+    painter.restore();
+}
+
 void drawHalfSpaced(QPainter &painter, qreal x, const QRect &bounds, const QString &text,
                     int weight, TextDigits digits)
 {
@@ -902,13 +934,11 @@ void drawHalfSpaced(QPainter &painter, qreal x, const QRect &bounds, const QStri
         }
         return;
     }
-    const qreal space = interfaceTextWidth(QStringLiteral(" "), painter.font(), digits) / 2.0;
-    for (const auto &word : text.split(' ')) {
-        const int width = interfaceTextWidth(word, painter.font(), digits);
-        drawInterfaceText(painter, QRect(qRound(x), bounds.y(), width, bounds.height()), word,
-                          Qt::AlignLeft | Qt::AlignVCenter, weight, {}, digits);
-        x += width + space;
-    }
+    forEachHalfSpacedWord(
+            painter.font(), x, text, digits, [&](int left, int width, const QString &word) {
+                drawInterfaceText(painter, QRect(left, bounds.y(), width, bounds.height()), word,
+                                  Qt::AlignLeft | Qt::AlignVCenter, weight, {}, digits);
+            });
 }
 
 // Some fonts report an x-height that does not match their glyphs. Measure

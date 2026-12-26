@@ -66,12 +66,9 @@ void paintValue(QPainter &painter, const QRect &bounds, const Content &content, 
     if (!text.isEmpty() && content.batteryIcon)
         ui::drawOpticalPrivateText(painter, QRect(x, bounds.y(), textWidth, bounds.height()), text,
                                    Qt::AlignLeft, ui::headerFooterTextWeight(), {}, stripDigits);
-    else if (!text.isEmpty() && halfSpaces)
-        ui::drawHalfSpaced(painter, x, bounds, text, ui::headerFooterTextWeight(), stripDigits);
     else if (!text.isEmpty())
-        ui::drawInterfaceText(painter, QRect(x, bounds.y(), textWidth, bounds.height()), text,
-                              Qt::AlignLeft | Qt::AlignVCenter, ui::headerFooterTextWeight(), {},
-                              stripDigits);
+        ui::drawHeaderFooterText(painter, QRect(x, bounds.y(), textWidth, bounds.height()),
+                                 ui::centeredTextBaseline(bounds, font), text, halfSpaces);
     if (content.batteryIcon) {
         const qreal width = body * int(metrics::panel::batteryBodyWidth)
                 / int(metrics::panel::batteryBodyHeight);

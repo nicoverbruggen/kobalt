@@ -1934,6 +1934,31 @@ int interfaceLineHeight(const QFont &font)
                            : QFontMetrics(font).height();
 }
 
+int centeredTextBaseline(const QRect &area, const QFont &font)
+{
+    // Measure the font once, independent of the words and fallback glyphs in the line.
+    if (fonts().library) {
+        const auto line = measurePrivateTextLayout(QStringLiteral("Mg"), font);
+        return area.top() + (area.height() - line.lineHeight) / 2 + line.lineAscent;
+    }
+    const QFontMetrics metrics(font);
+    return area.top() + (area.height() - metrics.height()) / 2 + metrics.ascent();
+}
+
+void drawTextAtBaseline(QPainter &painter, int x, int baseline, const QString &text, int weight,
+                        TextDigits digits)
+{
+    if (!needsPrivateText(text, painter.font())) {
+        painter.drawText(QPoint(x, baseline), text);
+        return;
+    }
+    const auto rendered = layoutPrivateText(text, painter.font(), weight, {}, true, {},
+                                            PrivateTextEmphasis::Synthetic, Qt::LayoutDirectionAuto,
+                                            {}, nullptr, digits);
+    painter.drawImage(QPoint(x, baseline + rendered.origin.y()),
+                      tintedPrivateText(rendered.image, painter.pen().color()));
+}
+
 int interfaceTextWidth(const QString &text, const QFont &font, TextDigits digits)
 {
     if (!needsPrivateText(text, font)) {

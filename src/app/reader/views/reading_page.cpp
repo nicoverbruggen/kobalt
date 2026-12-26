@@ -125,8 +125,9 @@ int contentWidth(const QFont &font, Field field, const Content &content, bool sl
 }
 
 // Draws one slot within `bounds`, eliding its text when it does not fit.
-void paintContent(QPainter &painter, const QRect &bounds, Field field, const Content &content,
-                  Qt::Alignment align, const QColor &ink, const QColor &paper, bool sleeping)
+void paintContent(QPainter &painter, const QRect &bounds, int baseline, Field field,
+                  const Content &content, Qt::Alignment align, const QColor &ink,
+                  const QColor &paper, bool sleeping)
 {
     if (sleeping && field == Field::Time) {
         const int size = qMin(painter.font().pixelSize(), qMin(bounds.width(), bounds.height()));
@@ -167,12 +168,9 @@ void paintContent(QPainter &painter, const QRect &bounds, Field field, const Con
             ui::drawOpticalPrivateText(painter, QRect(x, bounds.y(), width, bounds.height()), text,
                                        Qt::AlignLeft, ui::headerFooterTextWeight(), {},
                                        stripDigits);
-        else if (headerfooter::pageCount(field))
-            ui::drawHalfSpaced(painter, x, bounds, text, ui::headerFooterTextWeight(), stripDigits);
         else
-            ui::drawInterfaceText(painter, QRect(x, bounds.y(), width, bounds.height()), text,
-                                  Qt::AlignLeft | Qt::AlignVCenter, ui::headerFooterTextWeight(),
-                                  {}, stripDigits);
+            ui::drawHeaderFooterText(painter, QRect(x, bounds.y(), width, bounds.height()),
+                                     baseline, text, headerfooter::pageCount(field));
     }
     if (content.batteryIcon) {
         const qreal height = batteryBody(font);
@@ -1533,12 +1531,13 @@ void ReadingPage::paintSlots(QPainter &painter, const QRect &bounds, bool footer
         rightRoom = shared - leftRoom;
     }
     const auto ink = palette().color(QPalette::WindowText), paper = pagePaper();
+    const int baseline = ui::centeredTextBaseline(bounds, font);
     const auto drawSlot = [&](int slot, const QRect &box, Qt::Alignment align) {
         painter.save();
         if (chrome.greyscale[slot])
             painter.setOpacity(painter.opacity() * headerfooter::greyscaleOpacity);
-        paintContent(painter, box, chrome.slotFields[slot], slotContents[slot], align, ink, paper,
-                     sleeping);
+        paintContent(painter, box, baseline, chrome.slotFields[slot], slotContents[slot], align,
+                     ink, paper, sleeping);
         painter.restore();
     };
     drawSlot(first, QRect(left, bounds.y(), qMax(0, leftRoom), bounds.height()), Qt::AlignLeft);
@@ -1573,8 +1572,13 @@ void ReadingPage::paintFooter(QPainter &painter, bool sleeping) const
         const auto bounds = footerTextRect().translated(0, bottomHeight() - height());
         if (!notice.isEmpty()) {
             const int room = width() - 2 * slotSide(true);
-            ui::drawInterfaceText(painter, bounds, ui::elideInterfaceText(notice, font, room),
-                                  Qt::AlignCenter, ui::headerFooterTextWeight());
+            const auto text = ui::elideInterfaceText(notice, font, room);
+            const int x = (bounds.width() - ui::interfaceTextWidth(text, font)) / 2;
+            painter.save();
+            painter.setClipRect(bounds, Qt::IntersectClip);
+            ui::drawTextAtBaseline(painter, x, ui::centeredTextBaseline(bounds, font), text,
+                                   ui::headerFooterTextWeight(), ui::TextDigits::Default);
+            painter.restore();
         } else
             paintSlots(painter, bounds, true, sleeping);
     }

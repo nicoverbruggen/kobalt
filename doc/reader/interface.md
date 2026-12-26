@@ -284,7 +284,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
 | Header or footer text | Hidden | 24 px | 26 px | 28 px | 48 px |
 | Extra padding per enabled strip | 0 px | 12 px | 24 px | 36 px | 48 px |
 
-- Values are design pixels at 300 PPI. The + and − buttons adjust the value by one pixel. With padding off, Small and Medium each reserve 48 pixels per strip. Large reserves 56. Text is centered vertically, with separate space for the progress bar. A strip with three empty slots takes no space.
+- Values are design pixels at 300 PPI. The + and − buttons adjust the value by one pixel. With padding off, Small and Medium each reserve 48 pixels per strip. Large reserves 56. Each strip centers its font’s line height vertically, with separate space for the progress bar. Text shares one baseline across the strip. A percentage beside a battery icon stays centered on the icon. A strip with three empty slots takes no space.
 
 - Kobalt, the default, shows the time on the left and the chapter title centered in the header. The title is uppercase. The footer shows pages left in the chapter on the left and whole-book completion percentage on the right, without a progress bar.
 - Bookish shows the time and the chapter with its page in the header, and the title with the book page in the footer, in uppercase, with the progress bar.

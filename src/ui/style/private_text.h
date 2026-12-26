@@ -161,6 +161,9 @@ int interfaceTextWidth(const QString &text, const QFont &font,
                        TextDigits digits = TextDigits::Default);
 int interfaceLineHeight(const QFont &font);
 int interfaceLineAscent(const QFont &font);
+int centeredTextBaseline(const QRect &area, const QFont &font);
+void drawTextAtBaseline(QPainter &painter, int x, int baseline, const QString &text, int weight,
+                        TextDigits digits);
 QRect interfaceInkBounds(const QString &text, const QFont &font);
 QString elideInterfaceText(const QString &text, const QFont &font, int width,
                            TextDigits digits = TextDigits::Default);

@@ -96,11 +96,22 @@ Reconciler::Action Reconciler::observe(const Progress &remote, const QString &po
     // the same remote update comes back after a failed upload.
     if (changed || !remote.found || same)
         keptLocal_ = false;
-    if (!remote.found)
+    // The Android worker may have uploaded a different position on pause.
+    if (!remote.found || (changed && !same))
         uploaded_.clear();
     else if (same)
         uploaded_ = position;
     return position.isEmpty() || position == uploaded_ ? Action::Current : Action::Upload;
+}
+
+void Reconciler::uploaded(const QString &position)
+{
+    // The PUT superseded the previous GET. A later write can restore that
+    // position even on a server that does not return timestamps.
+    if (observed_.found && !samePosition(observed_.position, position))
+        observed_ = {};
+    uploaded_ = position;
+    keptLocal_ = false;
 }
 
 QJsonObject Reconciler::deferredBaseline() const

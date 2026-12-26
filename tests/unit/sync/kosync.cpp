@@ -1031,6 +1031,28 @@ int main(int argc, char **argv)
         kosync::Progress remote{ "local", "Kobalt", "this-device", 0.3, 100, true };
         require(sync.observe(remote, "local", "this-device") == Action::Current,
                 "unchanged position is not uploaded");
+        // Android can upload a later page on pause. The reader can then go
+        // back to the original page before the next foreground exchange.
+        auto resumed = sync;
+        const kosync::Progress deferred{ "later", "Kobalt", "this-device", 0.4, 101, true };
+        require(resumed.observe(deferred, "local", "this-device") == Action::Upload
+                        && resumed.needsSync("local"),
+                "A background upload invalidates the previous foreground acknowledgement");
+        require(resumed.observe(deferred, "local", "this-device") == Action::Upload,
+                "The foreground position remains eligible after an unsuccessful upload");
+        resumed.offer(deferred);
+        resumed.acceptRemote("resolved-later");
+        require(resumed.observe(deferred, "resolved-later", "this-device") == Action::Current,
+                "Accepting a remote position in the local layout does not echo it back");
+        auto unstamped = deferred;
+        unstamped.timestamp = 0;
+        require(resumed.observe(unstamped, "local", "this-device") == Action::Upload,
+                "A timestamp is optional when fetching this reader's progress");
+        resumed.uploaded("local");
+        require(!resumed.deferredBaseline().value("found").toBool(),
+                "Android cannot use the superseded GET as permission to overwrite progress");
+        require(resumed.observe(unstamped, "local", "this-device") == Action::Upload,
+                "A repeated background upload can have the same position and no timestamp");
         require(sync.observe(remote, "new-local", "this-device") == Action::Upload,
                 "a page turn makes progress dirty");
         remote = { "remote", "KOReader", "other-device", 0.4, 101, true };

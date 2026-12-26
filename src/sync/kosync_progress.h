@@ -68,11 +68,7 @@ public:
         uploaded_ = position;
     }
 
-    void uploaded(const QString &position)
-    {
-        uploaded_ = position;
-        keptLocal_ = false;
-    }
+    void uploaded(const QString &position);
 
 private:
     Progress observed_, pending_;

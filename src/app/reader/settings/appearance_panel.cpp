@@ -474,13 +474,17 @@ void AppearancePanel::bindTypography(QObject *context, AppearanceController &app
     };
     for (auto *button : alignmentButtons) {
         const QString value = button->property("alignment").toString();
-        QObject::connect(button, &QPushButton::clicked, context, [&appearanceEdit, value] {
+        QObject::connect(button, &QPushButton::clicked, context, [&appearanceEdit, button, value] {
             const auto *settings = appearanceEdit.current();
-            if (appearanceEdit.queued() || value != settings->alignment())
+            if (appearanceEdit.queued() || value != settings->alignment()) {
+                // Left and Auto are separated by Justify. Give Qt 5 one dirty row
+                // for both ends of the selection change.
+                button->parentWidget()->update();
                 appearanceEdit.mutate([value](ReaderSession &preview) {
                     preview.style(preview.fontSize(), preview.spacing(), preview.fontFace(),
                                   preview.margin(), value);
                 });
+            }
         });
     }
     for (auto *button : hyphenButtons) {

@@ -9,10 +9,29 @@
 #include "ui/style/theme.h"
 #include <QEvent>
 #include <QPainter>
+#include <cstring>
 
 namespace kobalt::reader {
 namespace {
 constexpr int pagePadding = 20;
+
+// Different alignment settings can produce the same lines. Compare the rows
+// that can affect the crop, including the full row used to find a line break.
+bool sameTextRows(const QImage &a, const QImage &b, int top, int height)
+{
+    if (a.cacheKey() == b.cacheKey())
+        return true;
+    if (a.format() != b.format() || a.depth() != 32 || a.width() != b.width()
+        || a.devicePixelRatio() != b.devicePixelRatio() || top < 0)
+        return false;
+    const int end = qMin(a.height(), top + height);
+    if (end <= top || end != qMin(b.height(), top + height))
+        return false;
+    for (int y = top; y < end; ++y)
+        if (std::memcmp(a.constScanLine(y), b.constScanLine(y), a.width() * sizeof(QRgb)))
+            return false;
+    return true;
+}
 
 QSize deviceSize(QSize logical, qreal ratio)
 {
@@ -53,13 +72,15 @@ void AppearancePreview::setContent(Content next)
     const auto same = [](const QImage &left, const QImage &right) {
         return left.cacheKey() == right.cacheKey();
     };
-    const bool unchanged = content.page == next.page && content.bodyTop == next.bodyTop
-            && content.bodyHeight == next.bodyHeight && content.axis == next.axis
-            && content.horizontalMargin == next.horizontalMargin
+    const bool sameText = content.text && next.text && textHeader && content.sample == next.sample
+            && content.lifted == next.lifted && content.cropTop == next.cropTop
+            && sameTextRows(content.body, next.body, next.cropTop,
+                            height() - textHeader->sizeHint().height());
+    const bool sameLayout = !content.text && !next.text && content.page == next.page
+            && content.bodyTop == next.bodyTop && content.bodyHeight == next.bodyHeight
+            && content.axis == next.axis && content.horizontalMargin == next.horizontalMargin
             && content.verticalMargin == next.verticalMargin && same(content.header, next.header)
-            && same(content.footer, next.footer) && same(content.body, next.body)
-            && content.sample == next.sample && content.text == next.text
-            && content.lifted == next.lifted && content.cropTop == next.cropTop;
+            && same(content.footer, next.footer) && same(content.body, next.body);
     content = std::move(next);
     // Created on first use: a hidden child repaints the Layout preview once more when
     // it first appears, and each repaint is a visible e-ink update.
@@ -72,7 +93,7 @@ void AppearancePreview::setContent(Content next)
     }
     if (textHeader)
         textHeader->setVisible(content.text);
-    if (!unchanged)
+    if (!sameText && !sameLayout)
         update();
 }
 

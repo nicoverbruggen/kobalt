@@ -250,6 +250,30 @@ void textPreviewPages()
 {
     Fixture fixture;
     selectPreview(fixture, 1);
+    {
+        reader::AppearancePreview preview(&fixture.window);
+        preview.resize(400, 300);
+        reader::AppearancePreview::Content text;
+        text.text = true;
+        text.cropTop = 20;
+        text.body = QImage(400, 600, QImage::Format_RGB32);
+        text.body.fill(Qt::white);
+        PreviewPaints paints;
+        preview.installEventFilter(&paints);
+        preview.setContent(text);
+        preview.show();
+        QTRY_VERIFY(paints.count > 0);
+        paints.count = 0;
+        // A new layout can change the page outside the visible lines only.
+        text.body.setPixel(10, 5, qRgb(0, 0, 0));
+        text.body.setPixel(10, 500, qRgb(0, 0, 0));
+        preview.setContent(text);
+        QApplication::processEvents();
+        QCOMPARE(paints.count, 0);
+        text.body.setPixel(10, 30, qRgb(0, 0, 0));
+        preview.setContent(text);
+        QTRY_VERIFY(paints.count > 0);
+    }
     const QByteArray image = "<img src='art.svg' width='64' height='64'/>";
     const QByteArray tallImage =
             "<img src='tall.svg' width='260' height='270' style='display:block'/>";

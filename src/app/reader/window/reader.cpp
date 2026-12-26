@@ -579,7 +579,6 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { tapZonesPopup, Role::Popup, Removal::Dialogs },
             { menuGesturePopup, Role::Popup, Removal::Actions },
             { longPressPopup, Role::Popup, Removal::Dialogs },
-            { navigationBarPopup, Role::Popup, Removal::Dialogs },
             { chapterGroupsPopup, Role::Popup, Removal::Interactions },
             { menuViewPopup, Role::Popup, Removal::Dialogs },
             { tappableLinksPopup, Role::Popup, Removal::Dialogs },

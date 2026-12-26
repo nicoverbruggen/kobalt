@@ -139,7 +139,6 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `long_press_duration_ms` | `500`, `750`, `1000`, `1500` | `500` | Time to recognize a long press on the reading page, in milliseconds. |
 | `tap_zones` | `left_right`, `reversed`, `top_bottom`, `one_handed` | `left_right` | Where taps turn pages and where taps open the menu by default. |
 | `menu_gesture` | `tap`, `swipe_up`, `swipe_down`, `tap_or_swipe` | `tap` | How to open the reader menu from the reading page. If this key is missing, the retired `swipe_up_for_menu` Boolean migrates to `swipe_up` when true or `tap` when false. |
-| `navigation_bar_buttons` | `chapters`, `pages` | `chapters` | Whether the jump buttons of the Navigate page bar move by chapter or by page. |
 | `default_menu_view` | `minimal`, `none`, `seek`, `stats` | `minimal` | View shown when the reading menu opens. `none` selects Standard, the former Default style. Older profiles map enabled `pin_stats` to `stats` and enabled `show_navigation_thumbnails` to `seek`. |
 | `annotation_interaction` | `toggle`, `quick` | `toggle` | Toggle: holding text starts a highlight in Annotate mode and looks it up outside that mode. Quick: holding text starts a highlight, and the Annotate button is hidden. |
 | `menu_reading_time` | `session`, `today`, `off` | `session` | Selects the reading menu’s time counter. Off hides only the message. |
@@ -189,7 +188,6 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 - Hiding Stats also hides Activity. The Activity value itself does not change.
 - Hiding a part resets the settings that depend on it:
   - Navigate or Stats as the default menu view resets to Minimal.
-  - Hiding Navigate resets its button action.
   - Hiding Stats resets Compact chapter graphs.
   - Hiding Annotations resets Minimal annotation mode.
   - Hiding Bookmarks, Annotations and My Words together resets their shared sort order.
@@ -221,4 +219,4 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `show_header`, `show_footer`, `show_clock`, `show_progress_bar`, `header_text_size`, `footer_text_size` | Converted to a `header_footer` preset, or a Custom layout, when `header_footer` is missing. An explicit Small size with the default layout is saved in `header_footer_text`. Then removed. |
 | `last_header_footer` | Copied to `header_footer` when that is missing, then removed. |
 | `pin_stats`, `show_navigation_thumbnails` | Read to choose `default_menu_view` when that is missing, then removed. |
-| `inherit_header_footer`, `show_navigation_bar`, `columns`, `column_spacing`, `smooth_images`, `heavier_interface_text`, `kobalt_sleep_screen`, `highlight_help_seen` | Removed during normalization. |
+| `inherit_header_footer`, `show_navigation_bar`, `navigation_bar_buttons`, `columns`, `column_spacing`, `smooth_images`, `heavier_interface_text`, `kobalt_sleep_screen`, `highlight_help_seen` | Removed during normalization. |

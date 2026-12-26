@@ -3,8 +3,7 @@
 #include <array>
 
 namespace kobalt::ui {
-// Keep the three masters at the middle card's resolution so a side page
-// can move to the middle without enlarging its fitted image.
+// The three cards share a resolution so a page can move without resampling.
 class PageThumbnailCache
 {
 public:
@@ -13,8 +12,7 @@ public:
     void prepare(Images &&retained);
     void clear();
 
-    // The caller can have one request in flight. A null reply still counts
-    // as an attempt, so a failed page cannot stall the rest of the strip.
+    // A null reply still counts as an attempt so a failed page cannot stall the strip.
     int nextPage(int center, int totalPages);
     void store(int center, int page, QImage image, bool bookmarked);
 

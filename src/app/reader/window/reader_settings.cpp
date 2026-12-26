@@ -507,8 +507,7 @@ void Reader::showSettingsPage(SettingsPage section)
         showScreenRefresh();
         break;
     case SettingsPage::Controls:
-        panel->controlsPage.showCaptions(preferences, services.hardware.pageButtons(),
-                                         [this] { showNavigationBarButtons(); });
+        panel->controlsPage.showCaptions(preferences, services.hardware.pageButtons());
         break;
     case SettingsPage::Defaults: {
         panel->defaultsPage.resetRestoreButtons();
@@ -636,9 +635,6 @@ void Reader::openControl(ControlsPage::Row row)
         break;
     case Row::ChapterGroups:
         openChapterGroups();
-        break;
-    case Row::NavigationBar:
-        openNavigationBarButtons();
         break;
     }
 }
@@ -811,7 +807,6 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         bookmarkList->setSortOrder(preferences.value("marks_sort").toString("position"));
     if (auto *controls = builtControls())
         controls->showMenuView(preferences);
-    showNavigationBarButtons();
     // Most edits apply as they are selected. Restore defaults and a face
     // that was unavailable when Settings opened can still need applying.
     if (!ui::interfaceFontsMatch(settingsEdit.theme.mainFace, settingsEdit.fonts.monoFace,

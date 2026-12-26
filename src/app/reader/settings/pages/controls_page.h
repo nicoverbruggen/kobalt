@@ -14,7 +14,6 @@ class DescribedOption;
 namespace kobalt::reader {
 namespace controlLabels {
 QString actionLabel(int direction);
-QString barButtons(pageNavigation::BarButtons mode);
 QString navigation(pageNavigation::Mode mode);
 QString tapZone(tapZones::Layout layout);
 QString menuView(pageNavigation::MenuView mode);
@@ -40,8 +39,7 @@ public:
         TappableLinks,
         FootnoteDetection,
         AnnotationInteraction,
-        ChapterGroups,
-        NavigationBar
+        ChapterGroups
     };
 
     struct Draft
@@ -53,18 +51,15 @@ public:
     };
 
     void build(QWidget *page, bool lightSupported, bool screenBrightness, bool warmthSupported);
-    void showFeatures(bool navigate, bool annotations);
+    void showAnnotations(bool annotations);
     void updateButtonControls(const pageButtons::Buttons &buttons, const QJsonObject &preferences);
-    // The reader updates the navigation bar caption and the page scrubber together.
-    void showCaptions(const QJsonObject &preferences, bool pageButtons,
-                      const std::function<void()> &showNavigationBar);
+    void showCaptions(const QJsonObject &preferences, bool pageButtons);
     void showPageNavigation(const QJsonObject &preferences, bool pageButtons);
     void showTapZones(const QJsonObject &preferences);
     void showLongPress(int duration);
     void showTappableLinks(const QJsonObject &preferences);
     void showFootnoteDetection(const QJsonObject &preferences);
     void showAnnotationInteraction(const QJsonObject &preferences);
-    void showNavigationBar(pageNavigation::BarButtons mode);
     void showChapterGroups(const QJsonObject &preferences);
     void showMenuView(const QJsonObject &preferences);
     std::function<void(Row)> requested;
@@ -77,8 +72,8 @@ public:
 private:
     void setCaption(Row row, const QString &label);
     Draft initial;
-    std::array<ui::CaptionButton *, int(Row::NavigationBar) + 1> rowButtons{};
-    QWidget *annotationHeading = nullptr, *navigationBarHeading = nullptr;
+    std::array<ui::CaptionButton *, int(Row::ChapterGroups) + 1> rowButtons{};
+    QWidget *annotationHeading = nullptr;
     ui::DescribedOption *edgeLightOption = nullptr, *lightGestureFeedbackOption = nullptr,
                         *minimalAnnotationOption = nullptr;
 };

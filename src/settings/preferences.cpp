@@ -59,6 +59,7 @@ QJsonObject globalPreferences(QJsonObject preferences)
     preferences.remove("columns");
     preferences.remove("column_spacing");
     preferences.remove(pageNavigation::barVisibleKey);
+    preferences.remove(pageNavigation::barButtonsKey);
     if (!preferences.contains(pageNavigation::menuViewKey)
         && (preferences.contains("pin_stats")
             || preferences.contains(pageNavigation::thumbnailsKey)))
@@ -201,7 +202,6 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     choice("header_footer", { "default", "alternative_a", "alternative_b", "phone", "custom" });
     choice("ui_palette", { "grayscale", "blue", "sage", "sepia" });
     choice("default_menu_view", { "none", "seek", "stats", "minimal" });
-    choice("navigation_bar_buttons", { "chapters", "pages" });
     choice("chapter_groups", { "current", "all", "off" });
     choice("page_navigation", { "taps_and_swipes", "taps_only", "swipes_only", "buttons_only" });
     if (preferences.contains(pageNavigation::longPressKey)

@@ -67,7 +67,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
   - Page animations apply only while reading in Kobalt. A handoff to Nickel uses Nickel's own page turns.
 - Controls: Navigation contains page navigation, hardware buttons when available, tap zones and long press duration.
   - Each Controls row has an icon beside its title. Reading Menu follows Navigation and contains Default menu style. Links contains Tappable links and [Footnote detection](navigation.md#links-and-footnotes). Annotations contains Highlighting, which chooses Toggleable annotation mode or Quick annotation mode. The Annotations section is hidden when the feature is hidden.
-  - Chapter List follows Annotations and contains Collapsible chapters. Other sections contain the Navigate panel button action and frontlight edge swipes. More accurate rendering includes the Navigate slider and book map.
+  - Chapter List follows Annotations and contains Collapsible chapters. The frontlight edge swipe controls follow Chapter List. More accurate rendering includes the Navigate slider and book map.
   - Hybrid rendering, until it has the whole book, shows a read-only position indicator, chapter buttons and adjacent page previews. Minimal annotation mode is hidden for now; saved preferences remain in effect.
 - Defaults: New Book contains Text for new books.
   - It opens the text preset grid with Book default, Same as last book (the default) and every text preset, each as a sample paragraph. It applies to books without saved text settings. Layout settings apply to all books.
@@ -153,7 +153,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
   - It shows the hidden feature names, or None. It opens the Hidden features checklist. Recent books comes first, followed by Navigation and Stats. Activity sits under Stats. Reading menu progress hides the strip above the reading menu tabs. Next are the toolbar features KOSync, Annotations and Bookmarks, followed by Highlight links and My Words.
   - Hiding Stats also hides Activity. Showing Stats again restores the separate Activity choice. Reading history continues in either case. Each row shows the feature icon on the left and its checkbox on the right. Tapping anywhere on the row toggles the checkbox.
   - Done accepts the checklist; Cancel or tapping outside discards its changes. Accepted items are hidden when Settings closes. The remaining toolbar actions and tabs fill the available space. Navigate and Stats choices also disappear from the default menu view selector.
-  - In Controls, hiding Navigate hides the Navigate Panel section. Minimal and Standard stay available under Default menu style. An incompatible default menu view resets to Minimal. Related feature options return to their defaults. Unchecking an item restores its UI.
+  - Minimal and Standard stay available under Default menu style. An incompatible default menu view resets to Minimal. Related feature options return to their defaults. Unchecking an item restores its UI.
 
 - Hiding Highlight links removes its reading-menu button and link count. Link taps still follow the Tappable links choice, and long presses still offer Follow link. Unchecking Highlight links restores the button on pages with links.
 

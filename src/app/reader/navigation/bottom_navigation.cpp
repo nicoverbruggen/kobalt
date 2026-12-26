@@ -6,6 +6,7 @@
 #include "ui/controls/icons.h"
 #include "ui/controls/panel.h"
 #include "ui/controls/page_scrubber.h"
+#include "ui/input/input.h"
 #include "ui/style/theme.h"
 #include "navigation.h"
 #include "navigation_zen.h"
@@ -91,6 +92,34 @@ public:
     }
 
 protected:
+    bool event(QEvent *event) override
+    {
+        // A separate pressed frame on Navigate holds up the blank cards
+        // for an entire display refresh. Select the tab with those cards.
+        const auto type = event->type();
+        if (type == QEvent::Hide || type == QEvent::TouchCancel)
+            tracking = false;
+        if (testAttribute(Qt::WA_AcceptTouchEvents)
+            && (type == QEvent::TouchBegin || type == QEvent::TouchUpdate
+                || type == QEvent::TouchEnd)) {
+            const auto contacts = ui::touchContacts(static_cast<QTouchEvent *>(event));
+            if (type == QEvent::TouchBegin)
+                tracking = isEnabled();
+            if (contacts.size() != 1)
+                tracking = false;
+            event->accept();
+            if (type == QEvent::TouchEnd) {
+                const bool activate =
+                        tracking && rect().contains(contacts.first().position.toPoint());
+                tracking = false;
+                if (activate)
+                    click();
+            }
+            return true;
+        }
+        return ui::Button::event(event);
+    }
+
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
@@ -139,6 +168,7 @@ private:
     QFont sample;
     bool labelsHidden = false;
     bool groupEnd = false;
+    bool tracking = false;
 };
 } // namespace
 
@@ -202,6 +232,8 @@ BottomNavigation::BottomNavigation(QWidget *parent)
     };
     for (int i = 0; i < 9; ++i) {
         auto *tab = new Tab(labels[i], icons[i], tabRow);
+        if (i == int(NavigationDestination::Seek))
+            tab->setAttribute(Qt::WA_AcceptTouchEvents);
         tab->setObjectName(QString("navigation%1").arg(names[i]));
         tab->setVisible(i <= int(NavigationDestination::Stats));
         row->addWidget(tab, 1);

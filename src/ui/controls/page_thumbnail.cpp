@@ -7,7 +7,7 @@
 namespace kobalt::ui {
 namespace scrubber = metrics::scrubber;
 
-// Both card sizes hang the ribbon from the page border.
+// All three cards hang the ribbon from the page border.
 void paintPageThumbnail(QPainter &painter, const QRect &card, const QImage &image, bool bookmarked,
                         const QColor &paper, const QColor &ink)
 {
@@ -19,10 +19,15 @@ void paintPageThumbnail(QPainter &painter, const QRect &card, const QImage &imag
     }
     const QRect room = card.adjusted(scrubber::padding, scrubber::padding, -scrubber::padding,
                                      -scrubber::padding);
-    const QSize fitted = image.size().scaled(room.size(), Qt::KeepAspectRatio);
+    // Fitting the page twice can lose a pixel to rounding. Leave that
+    // pixel as padding instead of resampling the whole page to fill it.
+    const auto gap = room.size() - image.size();
+    const auto fitted =
+            gap.width() >= 0 && gap.width() <= 1 && gap.height() >= 0 && gap.height() <= 1
+            ? image.size()
+            : image.size().scaled(room.size(), Qt::KeepAspectRatio);
     const QRect target(room.center() - QPoint(fitted.width() / 2, fitted.height() / 2), fitted);
-    // Ordinary cards already have fitted pixels. Oversized desktop previews
-    // keep the bounded master and use smooth sampling without a larger cache.
+    // Only oversized cards need to enlarge a bounded preview.
     painter.setRenderHint(QPainter::SmoothPixmapTransform, target.size() != image.size());
     painter.drawImage(target, image);
     if (bookmarked) {
@@ -34,25 +39,61 @@ void paintPageThumbnail(QPainter &painter, const QRect &card, const QImage &imag
     }
 }
 
-// Keep only the fitted side image here. PageThumbnailCache owns the promotion masters.
+void PageThumbnail::setCardGeometry(const QRect &bounds)
+{
+    // In landscape the whole page can fit with space left before the screen edge.
+    auto area = bounds;
+    if (arrow == ControlIcon::Previous)
+        area.setLeft(qMin(0, bounds.left()));
+    else
+        area.setRight(qMax(parentWidget()->width() - 1, bounds.right()));
+    card = bounds.translated(-area.topLeft());
+    setGeometry(area);
+}
+
+bool PageThumbnail::containsPoint(QPoint parentPoint) const
+{
+    const auto point = parentPoint - pos();
+    if (!rect().contains(point))
+        return false;
+    if (card.contains(point))
+        return true;
+    // Leave the empty space between a landscape page and its tab inactive.
+    const int inset = arrow == ControlIcon::Previous ? point.x() : width() - 1 - point.x();
+    return !image.isNull() && inset < px(92) && qAbs(point.y() - height() / 2) <= px(53);
+}
+
 void PageThumbnail::setImage(const QImage &source)
 {
-    image = {};
-    if (!source.isNull()) {
-        const QSize room = rect().adjusted(scrubber::padding, scrubber::padding, -scrubber::padding,
-                                           -scrubber::padding)
-                                   .size();
-        const QSize fitted = source.size().scaled(room, Qt::KeepAspectRatio);
-        image = fitted.width() <= 1024 && fitted.height() <= 1024
-                ? source.scaled(fitted, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                : source;
-    }
+    image = source;
 }
 
 void PageThumbnail::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    paintPageThumbnail(painter, rect(), image, bookmarked, palette().color(QPalette::Base),
-                       palette().color(QPalette::Text));
+    const auto paper = palette().color(QPalette::Base);
+    const auto ink = palette().color(QPalette::Text);
+    paintPageThumbnail(painter, card, image, bookmarked, paper, ink);
+    if (image.isNull())
+        return;
+
+    const bool left = arrow == ControlIcon::Previous;
+    const auto visible = geometry().intersected(parentWidget()->rect()).translated(-pos());
+    const qreal scale =
+            qMin(qreal(px(100)) / 100, qMin(visible.width() / 100., visible.height() / 122.));
+    if (scale <= 0)
+        return;
+
+    // Draw the outer end beyond the screen so the tab is open at the bezel.
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(left ? visible.left() : visible.right() + 1, height() / 2.);
+    painter.scale(scale, scale);
+    const QRectF tab(left ? -65.5 : -91.5, -53, 157, 106);
+    painter.setBrush(paper);
+    painter.setPen(QPen(paper, 14));
+    painter.drawRoundedRect(tab, 53, 53);
+    painter.setPen(QPen(ink, 3));
+    painter.drawRoundedRect(tab, 53, 53);
+    controlIcon(arrow, ink).paint(&painter, QRect(left ? 6 : -68, -31, 62, 62));
 }
 } // namespace kobalt::ui

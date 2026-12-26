@@ -405,6 +405,13 @@ int main()
             require(features::enabled(clean, feature), "Invalid feature flag hid a feature");
         }
     }
+    for (const auto *mode : { "pages", "chapters" }) {
+        const auto saved = appearance::cleanPreferences(
+                { { "navigation_bar_buttons", mode }, { "default_menu_view", "seek" } });
+        require(!saved.contains("navigation_bar_buttons")
+                        && saved.value("default_menu_view") == "seek",
+                "Retiring the button action changed the Navigate menu choice");
+    }
     const auto hiddenFeatures =
             appearance::cleanPreferences({ { "disable_navigate", true },
                                            { "disable_stats", true },

@@ -101,7 +101,7 @@ void checkPageScrubber(QApplication &app)
         scrubber.setBarVisible(true);
         scrubber.setPreviewDismissible(false);
         scrubber.setBook(1, 4, {}, { 600, 900 });
-        scrubber.previewRequested = [](int, QSize) { };
+        scrubber.previewRequested = [](QVector<int>, QSize) { };
         scrubber.showCurrentPage();
         const auto center = scrubber.previewBounds().center();
         auto *target = host.childAt(center);
@@ -125,9 +125,11 @@ void checkPageScrubber(QApplication &app)
         scrubber.resize(800, 1200);
         scrubber.setBook(2, 6, {}, { 600, 900 });
         QVector<int> requests;
-        scrubber.previewRequested = [&](int page, QSize) { requests.append(page); };
+        scrubber.previewRequested = [&](QVector<int> pages, QSize) { requests += pages; };
         scrubber.show();
         scrubber.showCurrentPage();
+        require((requests == QVector<int>{ 2, 1, 3 }),
+                "The first job must include every visible page before any reply");
         QImage image(4, 6, QImage::Format_RGB32);
         image.fill(Qt::black);
         const auto frame = [&] { return scrubber.grab().toImage().scaled(scrubber.size()); };
@@ -150,16 +152,31 @@ void checkPageScrubber(QApplication &app)
         for (const auto *name : { "previewPreviousPage", "previewNextPage" }) {
             const auto *side = scrubber.findChild<QWidget *>(name);
             require(side && side->isVisible(), "Missing side page");
-            const auto point = side->geometry().intersected(scrubber.rect()).center();
+            require(side->size() == center.size() && side->y() == center.y(),
+                    "All three cards must use the same fitted image size");
+            const auto visible = side->geometry().intersected(scrubber.rect());
+            const auto point = visible.center() - QPoint(0, side->height() / 4);
             require(cards.pixelColor(point) == paper && filled.pixelColor(point) == Qt::black,
-                    "The side pages must fill with the center page");
+                    "The side pages must fill at the same contrast as the center");
+            const int edge = visible.left() == 0 ? 0 : scrubber.width() - 1;
+            const int y = visible.center().y();
+            require(filled.pixelColor(edge, y) == paper,
+                    "The paper inside the rounded tab must extend to the screen edge");
+            bool hasInk = false;
+            for (int offset = visible.width() / 5; offset < visible.width() / 2; ++offset)
+                hasInk |= filled.pixelColor(qAbs(edge - offset), y) == ink;
+            require(hasInk, "The edge tab must show a chevron");
         }
         require(scrubber.previewReady(), "The complete strip is ready");
         requests.clear();
-        scrubber.turnPreview(1);
+        auto *next = scrubber.findChild<QPushButton *>("previewNextPage");
+        next->click();
         require(scrubber.mask().isEmpty(), "A move must keep the previous strip visible");
         require((!scrubber.previewReady() && requests == QVector<int>{ 4 }),
                 "A one-page move requests only the new neighbor");
+        scrubber.refreshPageLabels();
+        require(scrubber.slider()->value() == 2 && frame() == filled,
+                "The caption and slider must stay with the visible strip while a side tap loads");
         scrubber.turnPreview(-1);
         scrubber.setPreview(4, image);
         require((!scrubber.previewReady() && requests == QVector<int>{ 4, 1 }),
@@ -167,6 +184,26 @@ void checkPageScrubber(QApplication &app)
         scrubber.setPreview(1, image);
         require(scrubber.previewReady() && scrubber.selectedPage() == 2,
                 "The replacement reply completes the reversed strip");
+        QImage white = image;
+        white.fill(Qt::white);
+        next->click();
+        scrubber.setPreview(4, white);
+        const auto moved = frame();
+        const auto point = next->geometry().intersected(scrubber.rect()).center()
+                - QPoint(0, next->height() / 4);
+        require(scrubber.previewReady() && scrubber.slider()->value() == 3
+                        && moved.pixelColor(point) == paper
+                        && moved.pixelColor(center.center()) == Qt::black
+                        && moved.copy(scrubber.panelBounds())
+                                != filled.copy(scrubber.panelBounds()),
+                "The new side page and position must appear together");
+        next->click();
+        next->click();
+        require(scrubber.selectedPage() == 5 && frame() == moved,
+                "Rapid taps must keep the last complete strip through the book boundary");
+        scrubber.setPreview(5, {});
+        require(scrubber.previewReady() && scrubber.selectedPage() == 3 && frame() == moved,
+                "A failed turn must leave the visible page selected");
         scrubber.cancel();
         scrubber.showCurrentPage();
         scrubber.setPreview(2, {});
@@ -188,28 +225,35 @@ void checkPageScrubber(QApplication &app)
         scrubber.setBook(90, 240, {}, { 600, 900 });
         scrubber.show();
         QVector<int> requests;
-        scrubber.previewRequested = [&](int page, QSize) { requests.append(page); };
+        scrubber.previewRequested = [&](QVector<int> pages, QSize) { requests += pages; };
         scrubber.showCurrentPage();
+        int page = 90;
         for (const auto *name : { "scrubberOverviewToggle", "scrubberZoomIn", "scrubberZoomOut",
                                   "scrubberOverviewToggle" }) {
+            for (const int requested : requests)
+                scrubber.setPreview(requested, QImage(4, 6, QImage::Format_RGB32));
+            require(scrubber.previewReady(), "The map did not finish loading the strip");
+            scrubber.turnPreview(1);
+            ++page;
             requests.clear();
             auto *button = scrubber.findChild<QPushButton *>(name);
             require(button && button->isVisible() && button->isEnabled(),
                     "Missing book map button");
             button->click();
-            require(requests == QVector<int>{ 90 }, "Map button delayed the preview request");
+            require((requests == QVector<int>{ page, page - 1, page + 1 }),
+                    "A map change must immediately request the pending page at the new size");
         }
     }
     {
         // A chapter beyond the page range previews the last page only once.
         kobalt::ui::PageScrubber scrubber(nullptr);
-        scrubber.setChapterJumps(true);
         scrubber.setBook(0, 8, { { 0, "First" }, { 8, "Last" } }, {});
         scrubber.show();
         int requests = 0;
-        scrubber.previewRequested = [&](int page, QSize) {
+        scrubber.previewRequested = [&](QVector<int> pages, QSize) {
             ++requests;
-            scrubber.setPreview(page, QImage(1, 1, QImage::Format_RGB32));
+            for (int page : pages)
+                scrubber.setPreview(page, QImage(1, 1, QImage::Format_RGB32));
         };
         auto *next = scrubber.findChild<QPushButton *>("navigationNext");
         require(next && next->isEnabled(), "Missing next chapter action");

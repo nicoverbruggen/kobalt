@@ -408,7 +408,7 @@ void DesktopTests::hybridNavigateHandoff()
     Fixture fixture(false);
     QVERIFY(fixture.prepared);
     if (touch || alreadyReady) {
-        // The whole-book bar restores this preference on the handoff.
+        // An older profile can still contain the retired page jump setting.
         auto preferences = storage::readJson(fixture.paths.preferences());
         if (touch)
             preferences["navigation_bar_buttons"] = "pages";

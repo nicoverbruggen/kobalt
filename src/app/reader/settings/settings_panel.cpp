@@ -2100,10 +2100,8 @@ void SettingsPanel::updateFeatureOptions()
         if (!features::enabled(featurePreferences, entry.feature))
             hidden.append(labels.last());
     }
-    const bool navigate = features::enabled(featurePreferences, features::Navigate);
     systemPage.showFeatures(labels, hidden, features::enabled(featurePreferences, features::Words));
-    controlsPage.showFeatures(navigate,
-                              features::enabled(featurePreferences, features::Annotations));
+    controlsPage.showAnnotations(features::enabled(featurePreferences, features::Annotations));
     auto *syncTab = settingsTabButtons[int(SettingsPage::Kosync)];
     syncTab->setVisible(features::enabled(featurePreferences, features::Kosync));
     if (syncTab->isHidden() && settingsPages->currentIndex() == int(SettingsPage::Kosync))

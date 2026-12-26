@@ -344,8 +344,8 @@ struct ReaderBookState
     QPointer<kobalt::reader::SleepEditor> sleepEditor;
     QPointer<kobalt::ui::ChoiceModal> greetingEditor;
     QPointer<kobalt::ui::ModalOverlay> pageNavigationPopup, tapZonesPopup, longPressPopup,
-            navigationBarPopup, menuViewPopup, tappableLinksPopup, footnoteDetectionPopup,
-            chapterGroupsPopup, annotationInteractionPopup;
+            menuViewPopup, tappableLinksPopup, footnoteDetectionPopup, chapterGroupsPopup,
+            annotationInteractionPopup;
     QPointer<kobalt::ui::ModalOverlay> menuGesturePopup;
     mutable kobalt::BookmarkLayoutKeyCache bookmarkLayout;
     QPointer<ui::ModalOverlay> pendingBookmarkActions;
@@ -1001,8 +1001,6 @@ private:
     void openSwipeLimits();
     void openMenuView();
     void openChapterGroups();
-    void showNavigationBarButtons();
-    void openNavigationBarButtons();
     void applyAutomaticOpening(bool enabled);
     void applyShowKobaltLibrary(bool enabled);
     void updateReturnButton();

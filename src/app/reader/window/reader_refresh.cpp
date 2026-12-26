@@ -622,10 +622,6 @@ void Reader::syncReadingControls()
     const bool keepNavigation = seekOpen && !chapterBar && !session->busy() && !resizePending
             && !appearanceEdit->applying() && pageScrubber->chapterNavigationPending();
     pageScrubber->setChapterBar(chapterBar, keepNavigation);
-    pageScrubber->setChapterJumps(chapterBar
-                                          || pageNavigation::barButtons(preferences)
-                                                  == pageNavigation::BarButtons::Chapters,
-                                  keepNavigation);
     if (chapterBar) {
         const bool before =
                 session->page() > 0 || session->state().value("continues_before").toBool();

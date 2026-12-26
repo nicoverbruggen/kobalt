@@ -681,18 +681,14 @@ static void checkSettingsCaptions(reader::SettingsPanel &panel,
     QCOMPARE(choiceChanges, 1);
     QCOMPARE(systemPage.draft().rendering, QString("hybrid"));
     QCOMPARE(caption("settingsRendering"), strings::get("settings.rendering_hybrid").toUpper());
-    const QJsonObject controlsDraft{
-        { "page_navigation", "buttons_only" }, { "tap_zones", "reversed" },
-        { "long_press_duration_ms", 750 },     { "tappable_links", "all" },
-        { "annotation_interaction", "quick" }, { "navigation_bar_buttons", "pages" },
-        { "chapter_groups", "off" },           { "pin_stats", true }
-    };
-    int barUpdates = 0;
-    panel.controlsPage.showCaptions(controlsDraft, false, [&] {
-        ++barUpdates;
-        panel.controlsPage.showNavigationBar(pageNavigation::barButtons(controlsDraft));
-    });
-    QCOMPARE(barUpdates, 1);
+    const QJsonObject controlsDraft{ { "page_navigation", "buttons_only" },
+                                     { "tap_zones", "reversed" },
+                                     { "long_press_duration_ms", 750 },
+                                     { "tappable_links", "all" },
+                                     { "annotation_interaction", "quick" },
+                                     { "chapter_groups", "off" },
+                                     { "pin_stats", true } };
+    panel.controlsPage.showCaptions(controlsDraft, false);
     QCOMPARE(caption("settingsPageNavigation"),
              strings::get("settings.navigation_taps_and_swipes").toUpper());
     QCOMPARE(caption("settingsTapZones"), strings::get("settings.tap_reversed").toUpper());
@@ -702,8 +698,6 @@ static void checkSettingsCaptions(reader::SettingsPanel &panel,
              strings::get("settings.tappable_links_all").toUpper());
     QCOMPARE(caption("settingsAnnotationInteraction"),
              strings::get("settings.annotation_interaction_quick").toUpper());
-    QCOMPARE(caption("settingsNavigationBarButtons"),
-             strings::get("settings.navigation_bar_pages").toUpper());
     QCOMPARE(caption("settingsChapterGroups"),
              strings::get("settings.chapter_groups_off").toUpper());
     QCOMPARE(caption("settingsDefaultMenuView"),

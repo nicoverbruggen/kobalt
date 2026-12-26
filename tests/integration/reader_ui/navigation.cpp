@@ -13,6 +13,7 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QRegion>
+#include <QSignalSpy>
 #include <QTest>
 #include <vector>
 
@@ -167,6 +168,24 @@ void ReaderUiTests::navigationPressKeepsDamageInItsTab()
                  "Cancelling one tab repaints the rest of the navigation bar");
         QCOMPARE(bar.grab().toImage(), before);
         tab->setChecked(false);
+    }
+    if (!selected && !panelOpen) {
+        auto *seek = bar.findChild<QPushButton *>("navigationSeek");
+        QSignalSpy clicks(seek, &QPushButton::clicked);
+        auto *device = QTest::createTouchDevice();
+        auto touch = QTest::touchEvent(&owner, device, false);
+        const auto center = seek->rect().center();
+        QCOMPARE(owner.childAt(seek->mapTo(&owner, center)), seek);
+        QVERIFY(seek->isEnabled() && seek->testAttribute(Qt::WA_AcceptTouchEvents));
+        const auto before = bar.grab().toImage();
+        touch.press(0, center, seek).commit();
+        QCOMPARE(bar.grab().toImage(), before);
+        touch.release(0, QPoint(-10, -10), seek).commit();
+        QCOMPARE(clicks.count(), 0);
+        touch.press(0, center, seek).commit();
+        QCOMPARE(clicks.count(), 0);
+        touch.release(0, center, seek).commit();
+        QCOMPARE(clicks.count(), 1);
     }
 }
 

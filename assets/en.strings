@@ -1150,13 +1150,6 @@
 "settings.session_timeout_0" = "Never";
 "settings.session_timeout_never_description" = "Your current reading session always picks up where it left off when the device wakes, even after a long break.";
 "settings.page_navigation" = "Page navigation";
-"settings.section_navigation_bar" = "Navigate Panel";
-"settings.navigation_bar_buttons" = "Button action";
-"settings.navigation_bar_hint" = "Choose how the arrows beside the scrubber move the page preview.";
-"settings.navigation_bar_pages" = "Page jumps";
-"settings.navigation_bar_pages_description" = "Preview the previous or next page.";
-"settings.navigation_bar_chapters" = "Chapter jumps";
-"settings.navigation_bar_chapters_description" = "Preview the previous or next chapter (default).";
 "settings.long_press_duration" = "Long press duration";
 "settings.long_press_hint" = "How long to hold the reading page to trigger a long press. Increase this if you accidentally look up words when trying to turn the page.";
 "settings.tap_zones" = "Tap zones";

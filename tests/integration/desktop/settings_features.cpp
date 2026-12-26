@@ -358,7 +358,8 @@ void DesktopTests::settingsFeatures()
             QVERIFY(QDir().mkpath(output));
             QVERIFY(fixture.window.readerWindow()->grab().save(output + "/controls.png"));
         }
-        QCOMPARE(fixture.widget("settingsControlsNavigationBarHeading")->isHidden(), pass == 0);
+        QVERIFY(!fixture.widget("settingsControlsNavigationBarHeading"));
+        QVERIFY(!fixture.widget("settingsNavigationBarButtons"));
         QVERIFY(!fixture.widget("settingsControlsMenuHeading")->isHidden());
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(!fixture.visible("settingsPanel"));

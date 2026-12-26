@@ -1926,40 +1926,6 @@ void Reader::openChapterGroups()
                     });
 }
 
-void Reader::showNavigationBarButtons()
-{
-    const auto mode = pageNavigation::barButtons(preferences);
-    if (auto *controls = builtControls())
-        controls->showNavigationBar(mode);
-    pageScrubber->setChapterJumps(mode == pageNavigation::BarButtons::Chapters);
-}
-
-void Reader::openNavigationBarButtons()
-{
-    QVector<ChoiceOption> options;
-    int current = -1;
-    for (const auto mode : pageNavigation::barButtonsModes) {
-        if (mode == pageNavigation::barButtons(preferences))
-            current = options.size();
-        options.append(
-                { "navigationBar_" + pageNavigation::value(mode), controlLabels::barButtons(mode),
-                  strings::get(
-                          mode == pageNavigation::BarButtons::Chapters
-                                  ? strings::key("settings.navigation_bar_chapters_description")
-                                  : strings::key("settings.navigation_bar_pages_description")) });
-    }
-    openChoicePopup(
-            navigationBarPopup, "navigationBar", strings::get("settings.navigation_bar_buttons"),
-            strings::get("settings.navigation_bar_hint"), options, current, [this](int index) {
-                auto next = preferences;
-                next[pageNavigation::barButtonsKey] =
-                        pageNavigation::value(pageNavigation::barButtonsModes[index]);
-                applyPreferences(next);
-                showNavigationBarButtons();
-                closePopup(navigationBarPopup);
-            });
-}
-
 namespace {
 QString menuViewDescription(pageNavigation::MenuView mode)
 {

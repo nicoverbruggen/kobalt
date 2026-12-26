@@ -571,11 +571,12 @@ void NavigationController::attachScrubber(ui::PageScrubber &control, ReadingPage
                                           std::function<void(bool)> accepted)
 {
     attachedScrubber = &control;
-    control.previewRequested = [this, &control, &page, bookmarkPositions](int target,
+    control.previewRequested = [this, &control, &page, bookmarkPositions](QVector<int> targets,
                                                                           QSize bounds) {
         if (inactive())
             return;
         if (session.state().contains("book_fraction")) {
+            const int target = targets.first();
             const int current =
                     int(session.page() > 0 || session.state().value("continues_before").toBool());
             control.setCurrentPageBookmarked(page.bookmarked);
@@ -598,7 +599,7 @@ void NavigationController::attachScrubber(ui::PageScrubber &control, ReadingPage
             return;
         }
         QPointer<kobalt::ui::PageScrubber> scrubber(&control);
-        session.previewPage(target, bounds, [scrubber, target](QImage image) {
+        session.previewPages(targets, bounds, [scrubber](int target, QImage image) {
             if (scrubber)
                 scrubber->setPreview(target, std::move(image));
         });

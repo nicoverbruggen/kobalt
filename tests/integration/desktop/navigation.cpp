@@ -258,10 +258,11 @@ void DesktopTests::navigation()
     touchPreview.setBook(1, 3, {}, { 600, 900 });
     touchPreview.show();
     QVERIFY(QTest::qWaitForWindowExposed(&touchPreview));
-    touchPreview.previewRequested = [&](int page, QSize size) {
+    touchPreview.previewRequested = [&](QVector<int> pages, QSize size) {
         QImage image(size, QImage::Format_RGB32);
         image.fill(Qt::white);
-        touchPreview.setPreview(page, image);
+        for (int page : pages)
+            touchPreview.setPreview(page, image);
     };
     int committed = -1;
     touchPreview.accepted = [&](int page) { committed = page; };
@@ -290,13 +291,23 @@ void DesktopTests::navigation()
     QTRY_VERIFY(touchPreview.previewReady());
     swipe(middle - travel, middle + travel);
     QCOMPARE(touchPreview.selectedPage(), 0); // First page clamps.
-    auto *side = touchPreview.findChild<QWidget *>("previewNextPage");
+    auto *side = touchPreview.findChild<QPushButton *>("previewNextPage");
     QVERIFY(side && side->isVisible());
     const auto sideStart = side->pos() + QPoint(10, side->height() / 2);
     swipe(sideStart, sideStart - travel);
     QCOMPARE(touchPreview.selectedPage(), 1);
     QTRY_VERIFY(touchPreview.previewReady());
     QCOMPARE(committed, -1);
+    const auto arrow = side->geometry().intersected(touchPreview.rect()).center();
+    const auto idle = touchPreview.grab().toImage();
+    touch.press(0, arrow).commit();
+    QVERIFY(!side->isDown());
+    QCOMPARE(touchPreview.grab().toImage(), idle);
+    touch.move(0, arrow - QPoint(0, 60)).commit();
+    QVERIFY(!side->isDown());
+    touch.release(0, arrow - QPoint(0, 60)).commit();
+    QCOMPARE(touchPreview.selectedPage(), 1);
+    QCOMPARE(touchPreview.grab().toImage(), idle);
     // Multiple fingers cancel the whole sequence, even after one lifts.
     touch.press(0, middle).commit();
     touch.stationary(0).press(1, middle + travel).commit();

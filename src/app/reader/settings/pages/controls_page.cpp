@@ -73,11 +73,6 @@ void ControlsPage::build(QWidget *controlsPage, bool lightSupported, bool screen
             strings::get("settings.section_chapter_list"));
     add(Row::ChapterGroups, "settingsChapterGroups", strings::get("settings.chapter_groups"),
         ui::ControlIcon::ChapterTree);
-    navigationBarHeading =
-            section(controlsPage, controlsRows, "settingsControlsNavigationBarHeading",
-                    strings::get("settings.section_navigation_bar"));
-    add(Row::NavigationBar, "settingsNavigationBarButtons",
-        strings::get("settings.navigation_bar_buttons"), ui::ControlIcon::SearchAfter);
     minimalAnnotationOption =
             settingsOption(controlsPage, "settingsMinimalAnnotationMode",
                            strings::get("settings.minimal_annotation_mode"),
@@ -132,12 +127,10 @@ ControlsPage::Draft ControlsPage::draft() const
              minimalAnnotationOption->isChecked() };
 }
 
-void ControlsPage::showFeatures(bool navigate, bool annotations)
+void ControlsPage::showAnnotations(bool annotations)
 {
-    if (!navigationBarHeading)
+    if (!annotationHeading)
         return;
-    navigationBarHeading->setVisible(navigate);
-    rowButtons[int(Row::NavigationBar)]->setVisible(navigate);
     rowButtons[int(Row::AnnotationInteraction)]->setVisible(annotations);
     annotationHeading->setVisible(annotations);
 }
@@ -148,13 +141,6 @@ void ControlsPage::setCaption(Row row, const QString &label)
 }
 
 namespace controlLabels {
-QString barButtons(pageNavigation::BarButtons mode)
-{
-    return strings::get(mode == pageNavigation::BarButtons::Chapters
-                                ? "settings.navigation_bar_chapters"
-                                : "settings.navigation_bar_pages");
-}
-
 QString navigation(pageNavigation::Mode mode)
 {
     switch (mode) {
@@ -227,8 +213,7 @@ QString chapterGroups(const QString &mode)
 }
 } // namespace controlLabels
 
-void ControlsPage::showCaptions(const QJsonObject &preferences, bool pageButtons,
-                                const std::function<void()> &showNavigationBar)
+void ControlsPage::showCaptions(const QJsonObject &preferences, bool pageButtons)
 {
     showPageNavigation(preferences, pageButtons);
     showTapZones(preferences);
@@ -236,7 +221,6 @@ void ControlsPage::showCaptions(const QJsonObject &preferences, bool pageButtons
     showTappableLinks(preferences);
     showFootnoteDetection(preferences);
     showAnnotationInteraction(preferences);
-    showNavigationBar();
     showChapterGroups(preferences);
     showMenuView(preferences);
 }
@@ -276,11 +260,6 @@ void ControlsPage::showAnnotationInteraction(const QJsonObject &preferences)
     setCaption(Row::AnnotationInteraction,
                controlLabels::annotationInteraction(
                        preferences.value("annotation_interaction").toString("toggle")));
-}
-
-void ControlsPage::showNavigationBar(pageNavigation::BarButtons mode)
-{
-    setCaption(Row::NavigationBar, controlLabels::barButtons(mode));
 }
 
 void ControlsPage::showChapterGroups(const QJsonObject &preferences)

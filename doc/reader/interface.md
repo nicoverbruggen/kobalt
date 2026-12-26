@@ -27,7 +27,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
 - Drag the window to move the range through the book, or tap elsewhere on the overview to center it there. Moving the range updates the preview without changing the reading position. Manual zoom remains while the reader is open. Pagination or chapter-position changes restore the initial zoom.
 
 - Previous and Next sit beside the detailed scrubber, below the map and its zoom controls.
-  - Double chevrons preview the previous or next chapter by default. Settings > Controls > Navigate panel > Button action switches between Page jumps and Chapter jumps. Page jumps use single chevrons. Navigate always shows page thumbnails and its navigation controls.
+  - Double chevrons preview the previous or next chapter.
   - Navigate Mode opens Navigate with the reading menu. In Minimal and Standard, select the Navigate tab to open it. These settings are saved for all books.
 
 - The page number, total page count and chapter title appear in a paper-colored strip at the top of the navigation panel, in smaller uppercase monospace.
@@ -36,12 +36,12 @@ The reader centers the arrow in the return button. It aligns the caption using 7
   - Highlight links and Return to page use buttons centered above that strip. Each button fits its icon and label in a compact row.
   - On phones, a label that runs out of room uses Highlight or Page with the destination number. Layout positions use Screen when publisher page numbers are enabled.
   - The Return button adds a plain X with a taller touch target and a hairline separator to discard the return destination. Labels use optical alignment with their icons. Hairlines also separate the map’s zoom buttons from its track.
-  - Both buttons have complete borders and a small gap below them, with or without the scrubber. Moving one page in the timeline reuses the overlapping thumbnails and loads only the newly exposed page. The thumbnails update together after that load.
+  - Both buttons have complete borders and a small gap below them, with or without the scrubber. Moving one page in the timeline reuses the overlapping thumbnails and loads only the newly exposed page. For a side tap, swipe or button jump, the thumbnails, caption and scrubber move together when the new pages are ready. Dragging the scrubber gives immediate position feedback.
   - The timeline uses an opaque paper background, white in light mode and black in dark mode, so book text does not show behind the cards. Bookmarked pages show the same ribbon shape as the reading page, including in the side thumbnails.
 
 - Dragging the main scrubber right moves forward through its visible page range.
   - The preview uses up to 90% of the available height and keeps the page proportions. Thumbnails include saved highlights with the same colors and overlap order as the reading page. The preview renders the selected page over an opaque paper background.
-  - Smaller preceding and following pages enter from the left and right screen edges, with a gap beside the middle preview. Tap a side thumbnail to bring that page into the middle.
+  - The preceding and following pages appear at the same scale as the middle page. All three pages use full contrast. A single chevron in a rounded tab at each screen edge marks the available page turns. Tap the tab or anywhere on that side page to bring it into the middle. Pressing the tab does not trigger a separate refresh.
   - Swipe left across the previews for the next page or right for the previous page. With the full scrubber, a swipe changes only the preview. At the start or end of the book, the missing neighbor stays hidden.
   - Tap the middle preview to go there. Tapping outside the navigation controls keeps Navigate open. Selecting a preview requests a full screen refresh when the destination page is ready to clear the preview frame. Selecting the middle preview closes the reading controls.
   - Reopen the controls to use Return to page and go back to the exact page you left. Scrubbing does not save a new position until you select the preview. Selecting another bottom tab hides the navigation panel and cancels the preview.

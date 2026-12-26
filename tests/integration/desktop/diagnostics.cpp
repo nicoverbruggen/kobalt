@@ -395,6 +395,67 @@ void DesktopTests::scenarioClosing()
     }
 }
 
+// Leave Settings open on failure. The following timings must still reach their panels.
+void DesktopTests::scenarioRecovery()
+{
+    QFile catalog(QStringLiteral(KOBALT_SCENARIOS));
+    QVERIFY(catalog.open(QIODevice::ReadOnly));
+    const auto file = QJsonDocument::fromJson(catalog.readAll()).object();
+    kobalt::scenario::Options options;
+    options.filter = "panel.settings,panel.styling.page-spacing.entry,"
+                     "panel.styling.page-spacing.prepared,panel.acknowledgments,panel.licence";
+    options.repeatScale = 0.2;
+    auto panels = kobalt::scenario::selected(file, options);
+    QCOMPARE(panels.size(), 5);
+    QCOMPARE(panels.first().value("id").toString(), QString("panel.settings"));
+    panels.first()["after"] = QJsonArray{ QJsonObject{ { "press", "missingCloseButton" } } };
+    QJsonArray scenarios;
+    for (const auto &panel : panels)
+        scenarios.append(panel);
+
+    QTemporaryDir logs;
+    QVERIFY(logs.isValid());
+    kobalt::initializeDiagnostics(logs.path(), false);
+    kobalt::pauseDiagnostics(false);
+    const auto stop = qScopeGuard([] { kobalt::pauseDiagnostics(true); });
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    int opens = 0;
+    kobalt::scenario::Host host;
+    host.reader = [&]() -> QWidget * { return fixture.window.readerWindow(); };
+    host.open = [&](const QString &key) {
+        const auto path =
+                file.value("books").toObject().value(key).toObject().value("file").toString();
+        if (path.isEmpty())
+            return false;
+        ++opens;
+        fixture.window.openBook(QStringLiteral(KOBALT_SOURCE_ROOT) + '/' + path);
+        return true;
+    };
+    host.busy = [&] {
+        auto *reader = fixture.window.readerWindow();
+        return reader && reader->automation().busy();
+    };
+    host.idle = [&] { return fixture.window.idle(); };
+    host.press = [](QWidget *target, const QPoint &point, bool down) {
+        if (down)
+            QTest::mousePress(target, Qt::LeftButton, {}, point);
+        else
+            QTest::mouseRelease(target, Qt::LeftButton, {}, point);
+    };
+    const auto results = kobalt::scenario::run({ { "scenarios", scenarios } }, host, options);
+    QCOMPARE(results.size(), panels.size());
+    QCOMPARE(results.first().value("status").toString(), QString("failed"));
+    QVERIFY(results.first().value("reason").toString().contains("missingCloseButton"));
+    QVERIFY(results.first().value("samples").toArray().isEmpty());
+    for (const auto &result : results.mid(1)) {
+        const auto error = result.value("id").toString() + ": " + result.value("reason").toString();
+        QVERIFY2(result.value("status") == "completed", qPrintable(error));
+        QCOMPARE(result.value("samples").toArray().size(), 1);
+    }
+    QCOMPARE(opens, 2);
+}
+
 // Without a filter, the checks run only when the host asks for them, and after
 // every timed scenario, so that they cannot change a timing.
 void DesktopTests::scenarioSelection()

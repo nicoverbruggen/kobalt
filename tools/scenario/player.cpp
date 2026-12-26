@@ -686,8 +686,14 @@ public:
             QPoint point;
             return target && target->isVisible() && pointIn(target, {}, point);
         };
+        // Settings clips an already laid out list. Its pager moves the rows
+        // during the press, so waiting for each missing row would time the
+        // player's timeout as part of opening the panel.
+        const bool synchronous =
+                next == QLatin1String("settingsOptionsNext") && visible(host, name);
+        const auto found = [&] { return synchronous ? shown() : waitUntil(shown, 500); };
         QString failure;
-        if (page(next, previous, [&] { return waitUntil(shown, 500); }, failure))
+        if (page(next, previous, found, failure, synchronous))
             return {};
         return failure.isEmpty() ? name + " is not on any page" : failure;
     }
@@ -696,7 +702,7 @@ public:
     // with `next` until `found` holds. Returns whether it held; `failure` is
     // set when a press failed.
     bool page(const QString &next, const QString &previous, const std::function<bool()> &found,
-              QString &failure)
+              QString &failure, bool synchronous = false)
     {
         const auto turn = [&](const QString &name) {
             if (closing())
@@ -705,7 +711,8 @@ public:
             if (!button || !button->isVisible() || !button->isEnabled())
                 return false;
             failure = press(button, name, {});
-            WaitLoop().wait(50);
+            if (!synchronous)
+                WaitLoop().wait(50);
             return failure.isEmpty();
         };
         int back = 0;
@@ -790,6 +797,10 @@ public:
         }
         return closing() ? QStringLiteral("reader closed") : QString();
     }
+
+    // A failed timing can leave a panel over the page. Make the next scenario
+    // that needs a book go through open(), even if it asks for the same one.
+    void invalidateOpenBook() { current.clear(); }
 
     // An inherited book has no known rendering mode until the player opens it.
     QString book(const QString &key, const QString &rendering)
@@ -1393,6 +1404,8 @@ QVector<QJsonObject> run(const QJsonObject &file, const Host &host, const Option
         }
         if (check && failure.isEmpty() && events.counts().value("main-thread-blocked") > blocked)
             failure = QStringLiteral("the main thread was blocked during the check");
+        if (!check && !failure.isEmpty() && !runner.unsupported)
+            runner.invalidateOpenBook();
         result["status"] = QString(failure.isEmpty()            ? "completed"
                                            : runner.unsupported ? "skipped"
                                                                 : "failed");

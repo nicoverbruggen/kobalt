@@ -637,6 +637,7 @@
         {"press":"settingsDisplay"},
         {"mark":true},
         {"press":"settingsStyling"},
+        {"reveal":"settingsVerticalSpacing"},
         {"press":"settingsVerticalSpacing"},
         {"event":"panel-open","panel":"styling"}
       ],
@@ -662,6 +663,7 @@
         {"visible":"settingsStyling"},
         {"press":"settingsDisplay"},
         {"press":"settingsStyling"},
+        {"reveal":"settingsVerticalSpacing"},
         {"press":"settingsVerticalSpacing"},
         {"event":"panel-open","panel":"styling"},
         {"press":"settingsVerticalSpacingClose"},

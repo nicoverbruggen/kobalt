@@ -82,7 +82,7 @@ register_desktop_tests(fast
     startup settingsKeepIndependentMargins settingsKeepPendingLibrarySort libraryOnboarding
     libraryDirectSwitch libraryRecentBooks libraryUpdateRetry libraryProgressOnClose libraryAbout reading pollingWithoutCheckpoint hostileCaptureSets restartFinishedBooks errors formattingWarning
     memoryLimitWarning)
-register_desktop_tests(integration diagnostics)
+register_desktop_tests(integration diagnostics scenarioRecovery)
 register_desktop_tests(fast
     storageDiagnostics scenarioCacheRemoval scenarioResultFile scenarioJournal scenarioClosing scenarioSelection scenarioScratchProfile timingEvents)
 register_desktop_tests(integration

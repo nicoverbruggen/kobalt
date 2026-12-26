@@ -151,6 +151,41 @@ static void checkOpeningDiagnostics()
         qFatal("Abandoning the opening lost its diagnostics");
 }
 
+// Clear the events queued before the button press, including those still in the writer's batch.
+static void checkClearLog()
+{
+    QTemporaryDir logs;
+    if (!logs.isValid())
+        qFatal("Could not create log directory");
+    kobalt::initializeDiagnostics(logs.path(), false);
+    const auto path = logs.filePath("events.jsonl");
+    if (!kobalt::flushDiagnostics() || !read(path).contains("startup"))
+        qFatal("Could not prepare the log");
+    const auto backup = path + ".previous.bak";
+    if (!QFile::copy(path, backup) || !QFile::copy(path, path + ".previous")
+        || !QFile::copy(path, path + ".previous.5"))
+        qFatal("Could not copy the log");
+
+    // Queue the whole sequence on the worker so it takes it in one batch.
+    QSemaphore queued;
+    if (!kobalt::diagnosticTask([&] {
+            kobalt::diagnostic("before-clear");
+            kobalt::clearDiagnosticLog();
+            kobalt::diagnostic("after-clear");
+            queued.release();
+        })
+        || !queued.tryAcquire(1, 3000) || !kobalt::flushDiagnostics())
+        qFatal("Could not run the clear request");
+    const auto events = read(path);
+    if (events.contains("startup") || events.contains("before-clear")
+        || events.count("after-clear") != 1)
+        qFatal("Clearing the log lost the order of queued events");
+    if (!QFile::exists(backup))
+        qFatal("Clearing the log removed a user backup");
+    if (QFile::exists(path + ".previous") || QFile::exists(path + ".previous.5"))
+        qFatal("Clearing the log left rotated logs behind");
+}
+
 // Only the complete model UUID identifies a family. Keep serial numbers out of every report.
 static void checkDeviceFields()
 {
@@ -320,6 +355,7 @@ static void checkDiagnostics(QCoreApplication &app)
     if (read(target) != "sentinel")
         qFatal("Logging failure damaged file");
     checkOpeningDiagnostics();
+    checkClearLog();
     const int beforeNormal = syncCalls.load();
     QTemporaryDir quiet;
     kobalt::initializeDiagnostics(quiet.path(), false);

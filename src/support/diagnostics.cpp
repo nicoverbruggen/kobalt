@@ -288,6 +288,12 @@ bool startWriter()
             bool sampled = false;
             for (const auto &entry : batch) {
                 if (entry.sample) {
+                    // A queued task can read or clear the log. Finish earlier
+                    // events first, even when they came in the same batch.
+                    if (!bytes.isEmpty()) {
+                        append(path, bytes, sync, fileLimit, history);
+                        bytes.clear();
+                    }
                     entry.sample();
                     continue;
                 }
@@ -699,13 +705,10 @@ void setDetailedDiagnostics(bool value)
 namespace {
 QStringList logGenerations(const QString &log)
 {
-    const QFileInfo info(log);
-    QStringList found;
-    for (const auto &name :
-         QDir(info.absolutePath())
-                 .entryList({ info.fileName(), info.fileName() + ".previous*" }, QDir::Files))
-        found.append(info.absoluteDir().filePath(name));
-    return found;
+    QStringList paths{ log, log + ".previous" };
+    for (int generation = 2; generation <= verboseHistory; ++generation)
+        paths.append(log + ".previous." + QString::number(generation));
+    return paths;
 }
 } // namespace
 

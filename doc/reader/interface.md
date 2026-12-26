@@ -178,7 +178,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
   - Both groups keep the 36-pixel inset from the screen edges. On narrow screens the cells become narrower. The stats panel grows with large text. When one figure is wider than its column, all figures shrink together.
   - Tab labels give way to icons when they do not fit, as in the regular bar.
 
-- While the Zen menu is open, the header and footer are blank.
+- While the Zen menu is open, the header and footer are blank and the bookmark ribbon is hidden. The reading page on the sleep screen still shows the ribbon.
   - The groups lie over the page, clipped to their rounded shape, and the text around them stays visible. The page does not reflow. Closing the menu brings the header and footer back.
   - Every way out of the Zen menu requests one full cleanup, also a jump from Chapters, Search or Bookmarks, so the groups leave no ghosting. Search opened from the Zen menu requests it when Search closes, with or without a jump.
   - Turning Zen Mode on or off requests one full cleanup when Settings closes, because the whole menu changes. Chapters, Bookmarks and Settings keep the regular top bar.

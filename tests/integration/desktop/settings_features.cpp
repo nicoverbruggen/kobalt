@@ -440,14 +440,32 @@ void DesktopTests::settingsZenMode()
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QTRY_VERIFY(storage::readJson(fixture.paths.preferences()).value("zen_mode").toBool());
     QVERIFY(!fixture.visible("readingMenuControlsTop"));
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    const auto ribbon = page->ribbonRect();
+    auto tips = ribbon;
+    tips.setTop(page->topHeight());
+    QImage plain, marked, sleeping;
+    if (marks && !annotationsOnly) {
+        QVERIFY(!tips.isEmpty());
+        plain = page->grab(tips).toImage();
+        QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+        QTRY_VERIFY(page->bookmarked);
+        marked = page->grab(tips).toImage();
+        QVERIFY(marked != plain);
+        sleeping = page->snapshot(true).copy(ribbon);
+    }
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("bottomNavigation"));
     QTRY_VERIFY(platform::screenCleanupPending(reader));
 
-    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     // The header and footer hide. The groups lie over the rest of the page,
     // clipped to their rounded shape.
     QVERIFY(page->stripsHidden());
+    if (!plain.isNull()) {
+        // The ribbon extends into the body. Only sleep keeps the bookmark visible.
+        QCOMPARE(page->grab(tips).toImage(), plain);
+        QCOMPARE(page->snapshot(true).copy(ribbon), sleeping);
+    }
     QVERIFY(!fixture.widget("bottomNavigation")->mask().isEmpty());
     for (const char *name :
          { "navigationChapters", "navigationSearch", "readingMenuReturn", "readingMenuSettings" })
@@ -582,6 +600,8 @@ void DesktopTests::settingsZenMode()
     QTRY_VERIFY(!fixture.visible("bottomNavigation"));
     QVERIFY(!page->stripsHidden());
     QCOMPARE(fixture.state().value("position"), position);
+    if (!marked.isNull())
+        QCOMPARE(page->grab(tips).toImage(), marked);
     // Every way out of the Zen menu clears the panel, also a chapter jump.
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("navigationChapters"));

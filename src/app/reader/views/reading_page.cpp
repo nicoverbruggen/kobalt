@@ -1006,22 +1006,19 @@ void ReadingPage::refreshContent(bool reading, bool now, PageTurnRefreshStrength
 void ReadingPage::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
-    // Paper over the header and footer while Zen mode's menu is open. The
-    // menu's groups lie over the rest of the page.
-    const auto paintCovers = [&] {
-        if (!stripsBlank)
-            return;
-        const auto paper = pagePaper();
-        painter.fillRect(0, 0, width(), topHeight(), paper);
-        painter.fillRect(0, height() - bottomHeight(), width(), bottomHeight(), paper);
-    };
-    if (pageTurnAnimation.state() == QTimeLine::NotRunning) {
+    if (stripsBlank || pageTurnAnimation.state() == QTimeLine::NotRunning) {
         // Only a live paint of the illustration can request a panel update.
         // Header repaints, snapshots and animation frames keep their normal policy.
         const bool illustration =
                 !renderedIllustration.isEmpty() && event->region().intersects(renderedIllustration);
-        paintContents(painter, false, illustration ? this : nullptr);
-        paintCovers();
+        if (stripsBlank) {
+            // The ribbon extends into the body. Paint the page underneath
+            // it for the Zen menu, leaving the ribbon in sleep snapshots.
+            painter.fillRect(event->rect(), pagePaper());
+            paintBody(painter, illustration ? this : nullptr);
+        } else {
+            paintContents(painter, false, illustration ? this : nullptr);
+        }
         return;
     }
     const auto paintSweep = [&] {
@@ -1030,7 +1027,6 @@ void ReadingPage::paintEvent(QPaintEvent *event)
     };
     if (animationTo.size() == size()) {
         paintSweep();
-        paintCovers();
         return;
     }
     const QRect body(0, topHeight(), width(), renderedBody.height());
@@ -1264,6 +1260,7 @@ void ReadingPage::setStripsHidden(bool hidden)
         return;
     stripsBlank = hidden;
     update(QRect(0, 0, width(), topHeight()));
+    update(renderedRibbon);
     update(QRect(0, height() - bottomHeight(), width(), bottomHeight()));
 }
 

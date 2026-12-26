@@ -72,6 +72,6 @@ void TapZoneButton::paintEvent(QPaintEvent *)
     painter.drawRect(diagram.adjusted(-px(4), -px(4), px(4), px(4)));
     painter.setPen(ink);
     painter.setFont(interfaceFont(px(25)));
-    drawInterfaceText(painter, QRect(0, px(232), width(), px(40)), text(), Qt::AlignCenter);
+    drawLineCenteredText(painter, QRect(0, px(232), width(), px(40)), text(), Qt::AlignHCenter);
 }
 } // namespace kobalt::ui

@@ -1,6 +1,6 @@
 #pragma once
 #include "ui/controls/buttons/cell_button.h"
-#include <QLabel>
+#include "ui/controls/labels/interface_label.h"
 #include <QPointer>
 #include <functional>
 
@@ -38,7 +38,7 @@ public:
     int turnTarget(int direction) const;
     // Runs `turn` with -1 for the previous arrow and 1 for the next arrow.
     void onTurn(QObject *context, std::function<void(int direction)> turn);
-    QLabel *counter;
+    InterfaceLabel *counter;
     CellButton *previous, *next;
 
 protected:

@@ -126,7 +126,8 @@ register_desktop_tests(integration
     batteryPercentageOnly headerFooterDismissal settings settingsOpeningCover
     settingsSleepPrivacy)
 register_desktop_tests(fast
-    sleepEditorImages sleepRandomStatusSelection settingsViewsFollowResize settingsStandby settingsAutomaticOpening settingsSystemGrayscale
+    sleepEditorImages sleepEditorLabels sleepRandomStatusSelection settingsViewsFollowResize
+    settingsStandby settingsAutomaticOpening settingsSystemGrayscale
     settingsAndroidBrightness settingsZenPage settingsFeatures settingsDebugMode
     settingsDebugLog settingsBatteryHistory settingsFeatureLists settingsZenMode)
 register_desktop_tests(integration settingsStylingSamples)
@@ -177,7 +178,7 @@ register_desktop_tests(integration
     graphMode)
 register_desktop_tests(fast
     activity activityVisibility defaultIconTheme androidColorSchemes zenToolbarIconStyle
-    prototypeThemeKeys activityCalendarDisplay activityCopyNavigation activityAuthorCaption
+    prototypeThemeKeys labelBaselines activityCalendarDisplay activityCopyNavigation activityAuthorCaption
     activityChartLabels activityDelete)
 register_desktop_tests(integration
     settingsChoicePopupDismissal largeInterfaceScale largeInterfaceScaleLongExit

@@ -242,6 +242,7 @@ private slots:
     void publisherFontDefault();
     void sleepEditorImages_data();
     void sleepEditorImages();
+    void sleepEditorLabels();
     void sleepRandomStatusSelection();
     void settingsViewsFollowResize_data();
     void settingsViewsFollowResize();
@@ -282,6 +283,8 @@ private slots:
     void androidColorSchemes();
     void zenToolbarIconStyle();
     void prototypeThemeKeys();
+    void labelBaselines_data();
+    void labelBaselines();
     void activityCalendarDisplay();
     void activityCopyNavigation();
     void activityAuthorCaption_data();

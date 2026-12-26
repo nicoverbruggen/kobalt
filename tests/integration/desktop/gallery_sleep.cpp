@@ -87,7 +87,7 @@ void ScreenshotTests::sleepGallery()
     QVERIFY(capture(fixture, name + "-sleep-custom"));
     QVERIFY(fixture.press("sleepEditorBackdropNext"));
     QVERIFY(fixture.press("sleepEditorStatusPrevious"));
-    QCOMPARE(labelText(fixture, "sleepEditorStatus"), strings::get("sleep.status_random"));
+    QCOMPARE(labelText(fixture, "sleepEditorStatus"), QString("Random status (2 of 8)"));
     QVERIFY(capture(fixture, name + "-sleep-custom-random-status"));
     QVERIFY(fixture.press("sleepEditorDone"));
     QTRY_VERIFY(!fixture.widget("sleepEditor"));

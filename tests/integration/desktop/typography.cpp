@@ -1,3 +1,7 @@
+#include "app/reader/activity/activity_calendar.h"
+#include "app/reader/navigation/chapter_graph.h"
+#include "app/reader/settings/controls/tap_zone_button.h"
+#include "app/reader/settings/sleep_editor.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "suite.h"
@@ -5,6 +9,58 @@
 #include "fixture.h"
 
 using namespace desktop_tests;
+
+void DesktopTests::labelBaselines_data()
+{
+    QTest::addColumn<QString>("name");
+    for (const auto *name : { "tapZone", "activityMonthsPage", "graphChapterWords",
+                              "graphBookWords", "sleepEditorBackdrop", "sleepEditorStatus" })
+        QTest::newRow(name) << QString(name);
+}
+
+// Checks that descenders do not move captions or changing labels in fixed rows.
+void DesktopTests::labelBaselines()
+{
+    QFETCH(QString, name);
+    QWidget host;
+    ui::TapZoneButton zone(tapZones::Layout::LeftRight, tapZones::MenuTap::Enabled, false, &host);
+    ActivityCalendar calendar(&host, false);
+    ChapterGraph graph(&host);
+    reader::SleepEditor editor(&host, {});
+    host.show();
+    graph.show();
+    auto *label = host.findChild<QLabel *>(name);
+    QVERIFY(label || name == "tapZone");
+    if (label)
+        label->setFixedSize(ui::px(320), ui::px(60));
+    else
+        zone.resize(zone.sizeHint());
+
+    // The top of H must stay on the same row when a g extends below the baseline.
+    const auto inkRows = [&](const QString &text) {
+        QImage image;
+        if (label) {
+            label->setText(text);
+            image = label->grab(label->contentsRect()).toImage();
+        } else {
+            zone.setText(text);
+            image = zone.grab(QRect(0, ui::px(232), zone.width(), ui::px(40))).toImage();
+        }
+        QRect rows;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                if (qGray(image.pixel(x, y)) < 180) {
+                    rows |= QRect(0, y, 1, 1);
+                    break;
+                }
+        return rows;
+    };
+    const auto plain = inkRows("H");
+    const auto descender = inkRows("Hg");
+    QVERIFY(!plain.isEmpty());
+    QCOMPARE(descender.top(), plain.top());
+    QVERIFY(descender.bottom() > plain.bottom());
+}
 
 void DesktopTests::inpageFootnotes_data()
 {

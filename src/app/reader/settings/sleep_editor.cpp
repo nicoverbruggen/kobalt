@@ -67,6 +67,51 @@ QString placeLabel(sleep::Place place)
 }
 } // namespace
 
+class SleepStepLabel final : public ui::InterfaceLabel
+{
+public:
+    explicit SleepStepLabel(QWidget *parent) : InterfaceLabel(parent)
+    {
+        setTextFormat(Qt::PlainText);
+        setAlignment(Qt::AlignCenter);
+        setCentering(Centering::Line);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setFixedHeight(metrics::control::stepSize);
+        const int border = metrics::control::border;
+        ui::setLook(this,
+                    ui::looks::font(metrics::text::secondary)
+                            .padded(0, metrics::control::segmentHorizontalPadding)
+                            .edged(QMargins(0, border, 0, border), ui::Tone::Ink));
+    }
+
+    void setChoice(const QString &name, int index, int count)
+    {
+        choice = name;
+        position = QString::number(index + 1);
+        total = QString::number(count);
+        fitText();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        InterfaceLabel::resizeEvent(event);
+        fitText();
+    }
+
+private:
+    void fitText()
+    {
+        // Keep the position visible even for long wallpaper filenames.
+        const auto format = strings::get("sleep.step_count");
+        const int room = contentsRect().width()
+                - ui::interfaceTextWidth(format.arg(QString(), position, total), font());
+        setText(format.arg(ui::elideInterfaceText(choice, font(), room), position, total));
+    }
+
+    QString choice, position, total;
+};
+
 // The large preview. It draws the screen as it will look and, over it, a
 // dashed area for every other place the status can move to.
 class SleepEditorPreview final : public QWidget
@@ -338,35 +383,24 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
     controlRows->setContentsMargins(chrome::inset, 0, chrome::inset, ui::px(12));
     controlRows->setSpacing(0);
     rows->addWidget(controls);
-    const auto secondary = [](ui::InterfaceLabel *label) {
-        label->setSecondaryInk(true);
-        ui::setTreeLook(label, ui::looks::font(metrics::control::captionValueText));
-    };
-    // A row that steps through a list: ‹ value  n of m ›.
-    const auto stepper = [&](const char *name, const QString &label, ui::InterfaceLabel *&value,
-                             ui::InterfaceLabel *&count, std::function<void(int)> step) {
+    const auto stepper = [&](const char *name, const QString &label,
+                             std::function<void(int)> step) {
         auto *line = ui::labeledRow(controls, controlRows, label);
+        line->setSpacing(0);
         auto *previous = new ui::StepButton(ui::ControlIcon::Previous, controls);
         auto *next = new ui::StepButton(ui::ControlIcon::Next, controls);
         previous->setObjectName(QString(name) + "Previous");
         next->setObjectName(QString(name) + "Next");
         previous->setAccessibleName(strings::get("controls.decrease").arg(label.toLower()));
         next->setAccessibleName(strings::get("controls.increase").arg(label.toLower()));
-        value = new ui::InterfaceLabel(controls);
+        auto *value = new SleepStepLabel(controls);
         value->setObjectName(name);
-        value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        ui::setTreeLook(value, ui::looks::font(metrics::text::secondary));
-        count = new ui::InterfaceLabel(controls);
-        count->setObjectName(QString(name) + "Count");
-        count->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        secondary(count);
         line->addWidget(previous, 0, Qt::AlignVCenter);
-        line->addWidget(value, 1);
-        line->addSpacing(ui::px(16));
-        line->addWidget(count, 1);
+        line->addWidget(value, 1, Qt::AlignVCenter);
         line->addWidget(next, 0, Qt::AlignVCenter);
         connect(previous, &QPushButton::clicked, this, [step] { step(-1); });
         connect(next, &QPushButton::clicked, this, [step] { step(1); });
+        return value;
     };
     if (setup_.arrange) {
         auto *hint = new ui::InterfaceLabel(
@@ -375,7 +409,8 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
         hint->setObjectName("sleepArrangeHint");
         hint->setAlignment(Qt::AlignCenter);
         hint->setWordWrap(true);
-        secondary(hint);
+        hint->setSecondaryInk(true);
+        ui::setTreeLook(hint, ui::looks::font(metrics::control::captionValueText));
         controlRows->addWidget(hint);
         controlRows->addSpacing(ui::px(16));
         bookOnly_ = checklistOption(this, "sleepArrangeBookOnly",
@@ -387,11 +422,11 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
                 [this](bool checked) { setup_.bookOnly = checked; });
         rows->addWidget(bookOnly_);
     } else {
-        stepper("sleepEditorBackdrop", strings::get("sleep.custom_background"), backdropValue_,
-                backdropCount_, [this](int direction) { stepBackdrop(direction); });
+        backdropValue_ = stepper("sleepEditorBackdrop", strings::get("sleep.custom_background"),
+                                 [this](int direction) { stepBackdrop(direction); });
         controlRows->addSpacing(ui::px(12));
-        stepper("sleepEditorStatus", strings::get("sleep.custom_status"), statusValue_,
-                statusCount_, [this](int direction) { stepStatus(direction); });
+        statusValue_ = stepper("sleepEditorStatus", strings::get("sleep.custom_status"),
+                               [this](int direction) { stepStatus(direction); });
     }
     refresh();
 }
@@ -520,16 +555,13 @@ void SleepEditor::refresh()
         if (current.backdrop == sleep::Mode::Wallpaper)
             backdrop = current.wallpaper.isEmpty() ? strings::get("sleep.wallpaper_random")
                                                    : current.wallpaper;
-        backdropValue_->setText(ui::elideInterfaceText(
-                backdrop, ui::interfaceFont(metrics::text::secondary), ui::px(360)));
-        backdropCount_->setText(strings::get("sleep.step_count").arg(index + 1).arg(stops));
+        backdropValue_->setChoice(backdrop, index, stops);
         const int statuses = int(sizeof(sleep::customStatuses) / sizeof(sleep::customStatuses[0]));
         int status = 0;
         for (int i = 0; i < statuses; ++i)
             if (sleep::customStatuses[i] == current.status)
                 status = i;
-        statusValue_->setText(statusLabel(current.status));
-        statusCount_->setText(strings::get("sleep.step_count").arg(status + 1).arg(statuses));
+        statusValue_->setChoice(statusLabel(current.status), status, statuses);
     }
     preview_->update();
 }

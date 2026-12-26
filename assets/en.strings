@@ -1364,8 +1364,8 @@
 "sleep.wallpaper_random" = "Random wallpaper";
 "sleep.wallpaper_help_title" = "Wallpapers";
 "sleep.wallpaper_help" = "Copy PNG or JPEG images to .adds/kobalt/wallpapers on your device. Choose an image in Background, or select Random wallpaper to pick an image at random each time your device sleeps.";
-/* Arguments: %1 position, %2 count */
-"sleep.step_count" = "%1 of %2";
+/* Arguments: %1 choice, %2 position, %3 count */
+"sleep.step_count" = "%1 (%2 of %3)";
 /* Arguments: %1 sleep screen name */
 "sleep.arrange_title" = "%1 position";
 /* Arguments: %1 sleep screen name in lowercase */

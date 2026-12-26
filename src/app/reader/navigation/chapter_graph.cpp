@@ -306,6 +306,7 @@ ChapterGraph::ChapterGraph(QWidget *parent, bool phoneLayout)
     bookWords = new ui::InterfaceLabel(this);
     bookWords->setObjectName("graphBookWords");
     for (auto *label : { chapterWords, bookWords }) {
+        label->setCentering(ui::InterfaceLabel::Centering::Line);
         label->setTextFormat(Qt::PlainText);
         ui::setTreeLook(label, ui::looks::font(chapters::unitText).transparent().captionInk());
     }

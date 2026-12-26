@@ -1982,10 +1982,12 @@ QString elideInterfaceText(const QString &text, const QFont &font, int width, Te
 }
 
 namespace {
+enum class Placement { Image, Line, Optical, Segment };
+
 void drawPrivateText(QPainter &painter, const QRect &area, const QString &text,
                      Qt::Alignment alignment, int weight,
-                     const QVector<QPair<int, int>> &boldRanges, bool optical, TextDigits digits,
-                     bool shareBaseline = false)
+                     const QVector<QPair<int, int>> &boldRanges, Placement placement,
+                     TextDigits digits)
 {
     const auto rendered = layoutPrivateText(text, painter.font(), weight, boldRanges, true, {},
                                             PrivateTextEmphasis::Synthetic, Qt::LayoutDirectionAuto,
@@ -1994,17 +1996,17 @@ void drawPrivateText(QPainter &painter, const QRect &area, const QString &text,
         return;
     }
     QRect ink;
+    const bool optical = placement == Placement::Optical || placement == Placement::Segment;
     const auto image =
             tintedPrivateText(rendered.image, painter.pen().color(), optical ? &ink : nullptr);
     const int x = alignment.testFlag(Qt::AlignRight) ? area.right() + 1 - rendered.advance
             : alignment.testFlag(Qt::AlignHCenter)
             ? area.left() + (area.width() - rendered.advance) / 2
             : area.left();
-    int y = alignment.testFlag(Qt::AlignBottom) ? area.bottom() + 1 - rendered.image.height()
-            : alignment.testFlag(Qt::AlignVCenter)
-            ? area.top() + (area.height() - rendered.image.height()) / 2
-            : area.top();
-    if (!ink.isEmpty()) {
+    int y = area.top();
+    if (placement == Placement::Line) {
+        y = centeredTextBaseline(area, painter.font()) + rendered.origin.y();
+    } else if (!ink.isEmpty()) {
         // Center the rows that hold ink, as Qt's tight bounds do for native
         // text, so a line without descenders does not sit high.
         const int first = ink.top();
@@ -2015,9 +2017,13 @@ void drawPrivateText(QPainter &painter, const QRect &area, const QString &text,
         // a tenth of the height above the baseline or more, is left out.
         const int baseline = -rendered.origin.y();
         const int overshoot = qMax(1, (baseline - first) / 10);
-        if (shareBaseline && baseline > first && last >= baseline + overshoot)
+        if (placement == Placement::Segment && baseline > first && last >= baseline + overshoot)
             last = baseline - 1;
         y = qRound(area.top() + area.height() / 2.0 - (first + last + 1) / 2.0);
+    } else if (alignment.testFlag(Qt::AlignBottom)) {
+        y = area.bottom() + 1 - rendered.image.height();
+    } else if (alignment.testFlag(Qt::AlignVCenter)) {
+        y += (area.height() - rendered.image.height()) / 2;
     }
     painter.save();
     painter.setClipRect(area, Qt::IntersectClip);
@@ -2034,20 +2040,31 @@ void drawInterfaceText(QPainter &painter, const QRect &area, const QString &text
         painter.drawText(area, alignment, text);
         return;
     }
-    drawPrivateText(painter, area, text, alignment, weight, boldRanges, false, digits);
+    drawPrivateText(painter, area, text, alignment, weight, boldRanges, Placement::Image, digits);
+}
+
+void drawLineCenteredText(QPainter &painter, const QRect &area, const QString &text,
+                          Qt::Alignment alignment)
+{
+    if (!needsPrivateText(text, painter.font())) {
+        painter.drawText(area, (alignment & Qt::AlignHorizontal_Mask) | Qt::AlignVCenter, text);
+        return;
+    }
+    drawPrivateText(painter, area, text, alignment, -1, {}, Placement::Line, TextDigits::Default);
 }
 
 void drawOpticalPrivateText(QPainter &painter, const QRect &area, const QString &text,
                             Qt::Alignment alignment, int weight,
                             const QVector<QPair<int, int>> &boldRanges, TextDigits digits)
 {
-    drawPrivateText(painter, area, text, alignment, weight, boldRanges, true, digits);
+    drawPrivateText(painter, area, text, alignment, weight, boldRanges, Placement::Optical, digits);
 }
 
 void drawSegmentPrivateText(QPainter &painter, const QRect &area, const QString &text,
                             Qt::Alignment alignment)
 {
-    drawPrivateText(painter, area, text, alignment, -1, {}, true, TextDigits::Default, true);
+    drawPrivateText(painter, area, text, alignment, -1, {}, Placement::Segment,
+                    TextDigits::Default);
 }
 
 } // namespace kobalt::ui

@@ -10,17 +10,16 @@
 #include <QVector>
 #include <functional>
 
-class QLabel;
 class QPushButton;
 
 namespace kobalt::ui {
 class CellButton;
 class DescribedOption;
-class InterfaceLabel;
 } // namespace kobalt::ui
 
 namespace kobalt::reader {
 class SleepEditorPreview;
+class SleepStepLabel;
 
 // One full-screen page for two jobs, so moving a status works the same in
 // both. The Custom editor chooses a backdrop and a status for sleep and for
@@ -102,8 +101,7 @@ private:
     SleepEditorPreview *preview_ = nullptr;
     QWidget *stateRow_ = nullptr;
     QPushButton *sleepingTab_ = nullptr, *poweredOffTab_ = nullptr;
-    ui::InterfaceLabel *backdropValue_ = nullptr, *backdropCount_ = nullptr;
-    ui::InterfaceLabel *statusValue_ = nullptr, *statusCount_ = nullptr;
+    SleepStepLabel *backdropValue_ = nullptr, *statusValue_ = nullptr;
     ui::DescribedOption *same_ = nullptr, *bookOnly_ = nullptr;
     ui::CellButton *done_ = nullptr, *help_ = nullptr;
 };

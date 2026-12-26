@@ -107,7 +107,7 @@ private:
     ui::PagerBar *pager;
     ui::CellButton *mode, *wordScope;
     ChapterBars *bars;
-    QLabel *chapterWords, *bookWords;
+    ui::InterfaceLabel *chapterWords, *bookWords;
     QString chapterWordsText, bookWordsText;
     bool wholeVolume = false;
     StatsCell *chapterCell, *bookCell, *sessionCell;

@@ -107,11 +107,11 @@ void InterfaceLabel::setSecondaryInk(bool enabled)
     update();
 }
 
-void InterfaceLabel::setOpticalCentering(bool enabled)
+void InterfaceLabel::setCentering(Centering value)
 {
-    if (opticalCentering == enabled)
+    if (centering == value)
         return;
-    opticalCentering = enabled;
+    centering = value;
     update();
 }
 
@@ -149,12 +149,12 @@ void InterfaceLabel::paintEvent(QPaintEvent *event)
         document.draw(painter, QRectF(0, -offset, bounds.width(), bounds.height()), palette());
         return;
     }
-    if (opticalCentering && !wordWrap()) {
-        drawOpticalPrivateText(painter, bounds, text(), alignment() & Qt::AlignHorizontal_Mask);
-        return;
-    }
     if (wordWrap())
         drawWrappedInterfaceText(painter, bounds, layoutText(bounds.width()), alignment());
+    else if (centering == Centering::Optical)
+        drawOpticalPrivateText(painter, bounds, text(), alignment() & Qt::AlignHorizontal_Mask);
+    else if (centering == Centering::Line)
+        drawLineCenteredText(painter, bounds, text(), alignment());
     else
         drawInterfaceText(painter, bounds, text(), alignment());
 }

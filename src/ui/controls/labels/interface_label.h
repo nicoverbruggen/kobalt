@@ -14,8 +14,15 @@ class InterfaceLabel : public QLabel
 public:
     using QLabel::QLabel;
     void setBalancedWrapping(bool enabled);
-    // Centers the ink of a single line vertically instead of its line box.
-    void setOpticalCentering(bool enabled);
+    // Single lines can center the rendered image, the ink, or a fixed font line.
+    enum class Centering { Image, Optical, Line };
+    void setCentering(Centering value);
+
+    void setOpticalCentering(bool enabled)
+    {
+        setCentering(enabled ? Centering::Optical : Centering::Image);
+    }
+
     // Draws in the theme's secondary ink. A style sheet colour does not
     // reach the private text painting reliably: the widget palette it reads
     // is sometimes the theme's ink, after a theme change reaches the label.
@@ -31,7 +38,7 @@ private:
     bool usesBalancedWrapping() const;
     QString layoutText(int width) const;
     bool balancedWrapping = false;
-    bool opticalCentering = false;
+    Centering centering = Centering::Image;
     bool secondaryInk = false;
     mutable int balancedWidth = -1;
     mutable QString balancedSource, balancedText;

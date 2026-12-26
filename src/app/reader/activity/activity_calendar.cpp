@@ -26,6 +26,7 @@ ActivityCalendar::ActivityCalendar(QWidget *parent, bool colorDisplay) : Activit
     setObjectName("activityCalendar");
     months = new ui::PagerBar(this, "activityMonths");
     months->setTopDivider(false);
+    months->counter->setCentering(ui::InterfaceLabel::Centering::Line);
     ui::setTreeLook(months->counter, ui::looks::font(ui::metrics::text::small, true).transparent());
     months->onTurn(this, [this](int direction) { step(direction); });
     streak = new StatsCell(this, "activityCurrentStreak", strings::get("activity.streak"), true);

@@ -74,8 +74,8 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
 - Battery changes redraw only each design's status area.
 
 - Custom combines one background with one status.
-  - The backgrounds are Book cover, Reading page, PNG over page, Wallpaper and Blank. The statuses are None, Bookmark, Card, Seal, Stamp, Pill and Caption. Tap Custom in the gallery to open its editor.
-  - The editor shows the screen large, with a Background row and a Status row that step through the choices. Each row shows its place in the list, such as 2 of 7.
+  - The backgrounds are Book cover, Reading page, PNG over page, Wallpaper and Blank. The statuses are None, Random status, Bookmark, Card, Seal, Stamp, Pill and Caption. Tap Custom in the gallery to open its editor.
+  - The editor shows a large preview. The Background and Status rows center the choice and its position between the arrows, as in Reading page (2 of 5). Long wallpaper names end with an ellipsis so the position stays visible.
   - Done saves Custom and returns to the gallery with Custom chosen. The first time the editor opens, it starts from the chosen design when that design is a background with one status.
   - Same screen for sleep and power off is on by default. Turn it off to edit a separate power-off screen with the Sleeping and Powered off buttons. Charging uses the sleeping screen.
   - A Custom screen with a hidden book keeps its status over the neutral background and leaves out its wallpaper and PNG.

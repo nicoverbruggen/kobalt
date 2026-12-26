@@ -1,6 +1,8 @@
+#include "app/reader/settings/sleep_editor.h"
 #include "app/reader/settings/sleep_gallery.h"
 #include "platform/api/battery_usage.h"
 #include "ui/controls/buttons/caption_button.h"
+#include "ui/style/private_text.h"
 #include "suite.h"
 
 #include "fixture.h"
@@ -228,6 +230,38 @@ void DesktopTests::sleepEditorImages()
     QTRY_COMPARE_WITH_TIMEOUT(center(), color, 3000);
 }
 
+// Both choices fill the gap between the arrows and keep the count when a filename is elided.
+void DesktopTests::sleepEditorLabels()
+{
+    const QString file = "A long wallpaper name for the reading page in winter.png";
+    reader::SleepEditor::Setup setup;
+    setup.custom.sleep = { sleep::Mode::Wallpaper, sleep::Design::Random, file };
+    reader::SleepEditor editor(nullptr, setup);
+    editor.setWallpapers({ file });
+    editor.resize(ui::px(720), ui::px(1600));
+    editor.show();
+    for (const QString &name : { QString("sleepEditorBackdrop"), QString("sleepEditorStatus") }) {
+        auto *label = editor.findChild<QLabel *>(name);
+        const auto *previous = editor.findChild<QPushButton *>(name + "Previous");
+        const auto *next = editor.findChild<QPushButton *>(name + "Next");
+        QVERIFY(label && previous && next);
+        QCOMPARE(label->geometry().left(), previous->geometry().right() + 1);
+        QCOMPARE(label->geometry().right() + 1, next->geometry().left());
+        QCOMPARE(label->height(), previous->height());
+        QVERIFY(label->alignment().testFlag(Qt::AlignHCenter));
+        const auto image = label->grab().toImage();
+        const auto ink = label->palette().color(QPalette::WindowText);
+        QCOMPARE(image.pixelColor(image.width() / 2, 0), ink);
+        QCOMPARE(image.pixelColor(image.width() / 2, image.height() - 1), ink);
+    }
+    const auto *background = editor.findChild<QLabel *>("sleepEditorBackdrop");
+    QVERIFY(background->text().endsWith("… (5 of 6)"));
+    QVERIFY(ui::interfaceTextWidth(background->text(), background->font())
+            <= background->contentsRect().width());
+    editor.resize(ui::px(1600), ui::px(720));
+    QCOMPARE(background->text(), file + " (5 of 6)");
+}
+
 void DesktopTests::sleepRandomStatusSelection()
 {
     const auto state = std::make_shared<test::SleepPresentationState>();
@@ -259,13 +293,13 @@ void DesktopTests::sleepRandomStatusSelection()
     QTRY_VERIFY(fixture.visible("sleepEditorStatus"));
     QVERIFY(fixture.press("sleepEditorBackdropNext"));
     QVERIFY(fixture.press("sleepEditorStatusPrevious"));
-    QCOMPARE(labelText(fixture, "sleepEditorStatus"), strings::get("sleep.status_random"));
-    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), strings::get("sleep.backdrop_page"));
+    QCOMPARE(labelText(fixture, "sleepEditorStatus"), QString("Random status (2 of 8)"));
+    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), QString("Reading page (2 of 5)"));
     QVERIFY(fixture.press("sleepEditorSame"));
     QVERIFY(fixture.press("sleepEditorBackdropNext"));
     QVERIFY(fixture.press("sleepEditorBackdropNext"));
-    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), strings::get("sleep.wallpaper_random"));
-    QCOMPARE(labelText(fixture, "sleepEditorStatus"), strings::get("sleep.status_random"));
+    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), QString("Random wallpaper (4 of 5)"));
+    QCOMPARE(labelText(fixture, "sleepEditorStatus"), QString("Random status (2 of 8)"));
     QVERIFY(fixture.press("sleepEditorStatusNext"));
     QVERIFY(fixture.press("sleepEditorDone"));
     QTRY_VERIFY(!fixture.widget("sleepEditor"));
@@ -293,11 +327,11 @@ void DesktopTests::sleepRandomStatusSelection()
     QTRY_VERIFY(fixture.visible("sleepGallery"));
     QVERIFY(openCustom());
     QTRY_VERIFY(fixture.visible("sleepEditorStatus"));
-    QCOMPARE(labelText(fixture, "sleepEditorStatus"), strings::get("sleep.status_random"));
-    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), strings::get("sleep.backdrop_page"));
+    QCOMPARE(labelText(fixture, "sleepEditorStatus"), QString("Random status (2 of 8)"));
+    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), QString("Reading page (2 of 5)"));
     QVERIFY(fixture.press("sleepEditorPoweredOff"));
-    QCOMPARE(labelText(fixture, "sleepEditorStatus"), strings::get("sleep.design_bookmark"));
-    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), strings::get("sleep.wallpaper_random"));
+    QCOMPARE(labelText(fixture, "sleepEditorStatus"), QString("Bookmark (3 of 8)"));
+    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), QString("Random wallpaper (4 of 5)"));
 }
 
 void DesktopTests::settingsSleepPrivacy()

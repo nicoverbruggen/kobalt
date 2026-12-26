@@ -36,6 +36,11 @@ extern "C" {
 
 #include <jerror.h>
 
+// Blaze: check the headers used by this decoder against Kobalt's linked libjpeg.
+#ifdef KOBALT_JPEG_ABI
+static_assert(JPEG_LIB_VERSION == KOBALT_JPEG_ABI, "JPEG headers do not match the bundled libjpeg ABI");
+#endif
+
 #if !defined(HAVE_WXJPEG_BOOLEAN)
 typedef boolean wxjpeg_boolean;
 #endif
@@ -754,9 +759,8 @@ public:
         cinfo.err = jpeg_std_error(&jerr.pub);
         jerr.pub.error_exit = cr_jpeg_error;
 
-        /* Now we can initialize the JPEG decompression object. */
-        jpeg_create_decompress(&cinfo);
-
+        // Blaze: jpeg_create_decompress can call error_exit during setup.
+        // Establish the recovery point before libjpeg checks the ABI or allocates memory.
         if (setjmp(jerr.setjmp_buffer)) {
         	CRLog::error("JPEG setjmp error handling");
 	    /* If we get here, the JPEG code has signaled an error.
@@ -768,6 +772,7 @@ public:
             return false;
 	     }
 
+            jpeg_create_decompress(&cinfo);
             _stream->SetPos( 0 );
             /* Step 2: specify data source (eg, a file) */
             cr_jpeg_src( &cinfo, _stream.get() );

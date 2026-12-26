@@ -712,6 +712,18 @@ Kobalt uses the switch for its Normalize body text size rule. It measures the si
 
 ## Bug fixes
 
+### JPEG setup errors return to the decoder
+
+**Summary:** libjpeg can call the error handler during `jpeg_create_decompress`, before it reads any image data.
+
+The handler uses `longjmp`. Upstream sets the recovery point after creating the decompressor. Blaze sets it before creation so a setup error takes the same cleanup path as a read error. The decompressor starts zeroed, so cleanup also works before the source manager exists.
+
+A PocketBook user [reported a crash](https://github.com/nicoverbruggen/kobalt/discussions/333) when the decoder used JPEG v8 headers with a v6b library. We confirmed the call order by reading the code. The header mismatch was specific to the build.
+
+**Code:** `LVJpegImageSource::Decode` in [lvimg.cpp](crengine/src/lvimg.cpp).
+
+**Upstream:** present upstream at `a459d926` by source inspection.
+
 ### Glyph cache items are allocated with 16-byte alignment
 
 **Summary:** `LVFontGlyphCacheItem` requires 16-byte alignment, which `malloc` does not guarantee on 32-bit ARM.

@@ -44,8 +44,15 @@ function(kobalt_local_engine)
         "-DCMAKE_C_FLAGS=${c_flags}" "-DCMAKE_CXX_FLAGS=${cxx_flags}"
         "-DPKG_CONFIG_EXECUTABLE=${KOBALT_HOST_PKG_CONFIG}" "-DCMAKE_FIND_ROOT_PATH=${prefix}"
         -DAUTO=OFF -DFREETYPE=ON -DHARFBUZZ=ON -DLIBPNG=ON -DLIBJPEG=ON -DLIBWEBP=ON -DGIF=ON -DLUNASVG=ON
+        # libjpeg-turbo builds with the default v6b ABI in dependencies/CMakeLists.txt.
+        -DKOBALT_JPEG_ABI=62
         -DZLIB=ON -DUTF8PROC=ON -DFRIBIDI=ON -DLIBUNIBREAK=ON
         -DMATHML=ON -DMD4C=ON)
+    if(KOBALT_POCKETBOOK)
+        # The armhf compiler searches its sysroot before other system headers.
+        # Keep Blaze's pkg-config includes ahead of the SDK's libjpeg v8 headers.
+        list(APPEND options -DCMAKE_NO_SYSTEM_FROM_IMPORTED=ON)
+    endif()
     if((KOBALT_KINDLE OR KOBALT_POCKETBOOK) AND CMAKE_CROSSCOMPILING)
         # The standalone device SDKs keep zlib in its runtime prefix outside the sysroot.
         list(APPEND options

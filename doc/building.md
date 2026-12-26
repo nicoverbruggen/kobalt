@@ -332,6 +332,8 @@ Run `bash cmake/pocketbook/build.sh` to build both 32-bit ARM readers and packag
 
 The container build uses two Linux AMD64 SDK images. Pull the pinned soft-float image with `docker pull --platform linux/amd64 "$(sh cmake/sdk-image.sh pocketbook)"`. Pull the pinned v0.8.0 Rockchip image with `docker pull --platform linux/amd64 "$(sh cmake/sdk-image.sh pocketbook-armhf)"`. Set `KOBALT_POCKETBOOK_SDK_IMAGE` or `KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE` to override either image. For Podman, use `podman pull` and set `CONTAINER_ENGINE=podman`. Each build checks its ARM ABI, loader, libraries and glibc requirements. The ZIP records the build number in `applications/kobalt/assets/manifest.json`.
 
+Blaze uses the bundled libjpeg-turbo headers before the PocketBook SDK headers. The Rockchip SDK ships JPEG v8 headers, but Kobalt links the v6b ABI. The decoder checks this at compile time. If the check fails, verify the include paths and the linked archive together.
+
 See [device support](device-support.md#pocketbook) and [PocketBook validation](validation/pocketbook.md) for compatibility and test coverage.
 
 ## Code formatting

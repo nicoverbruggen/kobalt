@@ -248,6 +248,10 @@ endif()
 # libcrengine {{{
 
 add_library(crengine)
+if(KOBALT_JPEG_ABI)
+    set_property(SOURCE crengine/src/lvimg.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS KOBALT_JPEG_ABI=${KOBALT_JPEG_ABI})
+endif()
 if(KOBALT_FONT_GLYPH_FUNCTIONS)
     target_compile_definitions(crengine PRIVATE
         FT_Load_Glyph=kobalt_font_load_glyph FT_Render_Glyph=kobalt_font_render_glyph)

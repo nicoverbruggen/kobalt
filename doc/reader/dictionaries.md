@@ -69,3 +69,4 @@
 
 - My Words opens with larger word labels in the reading typeface. The word view uses two columns when the screen has room for both at your interface text size, and one column otherwise.
   - Tap a word to open its definition, context and removal controls. Tap the list icon beside Sort for the detailed list, then the grid icon to switch back. The Words tab and All books share the choice while the reader is open.
+  - In the saved sentence, Kobalt underlines the first whole word that matches the saved spelling. If there is no exact match, it tries again without matching case.

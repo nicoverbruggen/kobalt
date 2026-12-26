@@ -1,4 +1,5 @@
 #include "app/reader/dictionaries/word_list.h"
+#include "app/reader/dictionaries/word_page.h"
 #include "ui/controls/rows/list_row.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "suite.h"
@@ -198,6 +199,27 @@ void DesktopTests::savedWordsLayout()
             popup->dismissed();
         }
     }
+
+    // The sentence can contain different headwords that differ only in case.
+    WordPage page(&host);
+    auto *context = page.findChild<QLabel *>("wordPageContext");
+    QVERIFY(context);
+    SavedWord word;
+    word.context = "Polish <glass> & polish.";
+    word.word = "polish";
+    page.open(word, {});
+    QCOMPARE(context->text(), QString("Polish &lt;glass&gt; &amp; <b><u>polish</u></b>."));
+    word.word = "Polish";
+    page.open(word, {});
+    QCOMPARE(context->text(), QString("<b><u>Polish</u></b> &lt;glass&gt; &amp; polish."));
+
+    // Edited lookups may differ in case or have no match in the sentence.
+    word.word = "GLASS";
+    page.open(word, {});
+    QCOMPARE(context->text(), QString("Polish &lt;<b><u>glass</u></b>&gt; &amp; polish."));
+    word.word = "amp";
+    page.open(word, {});
+    QCOMPARE(context->text(), QString("Polish &lt;glass&gt; &amp; polish."));
 }
 
 // The Words tab survives rotation. My Words drops a filter when its last word is removed.

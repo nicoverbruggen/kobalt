@@ -149,6 +149,25 @@ void WordPage::setFonts(const QString &family, const QString &definitionFamily,
         arrange();
 }
 
+static QString markedContext(const SavedWord &word)
+{
+    // Prefer the saved spelling. An edited lookup can differ in case or have
+    // no match at all. Match before escaping so HTML entities cannot match.
+    QRegularExpression pattern("\\b" + QRegularExpression::escape(word.word) + "\\b",
+                               QRegularExpression::UseUnicodePropertiesOption);
+    auto found = pattern.match(word.context);
+    if (!found.hasMatch()) {
+        pattern.setPatternOptions(pattern.patternOptions()
+                                  | QRegularExpression::CaseInsensitiveOption);
+        found = pattern.match(word.context);
+    }
+    if (!found.hasMatch())
+        return word.context.toHtmlEscaped();
+    return word.context.left(found.capturedStart()).toHtmlEscaped() + "<b><u>"
+            + found.captured().toHtmlEscaped() + "</u></b>"
+            + word.context.mid(found.capturedEnd()).toHtmlEscaped();
+}
+
 void WordPage::open(const SavedWord &word, const QString &action, const QString &note)
 {
     current = word;
@@ -164,18 +183,7 @@ void WordPage::open(const SavedWord &word, const QString &action, const QString 
         definition->setHtml(DictionaryPanel::formatDefinition(word.definition));
     }
     definition->setPage(0);
-    // Underline the word where the sentence has it, as search results do. An
-    // edited lookup may name a word the sentence does not contain.
-    auto html = word.context.toHtmlEscaped();
-    const QRegularExpression match("\\b" + QRegularExpression::escape(word.word.toHtmlEscaped())
-                                           + "\\b",
-                                   QRegularExpression::CaseInsensitiveOption
-                                           | QRegularExpression::UseUnicodePropertiesOption);
-    const auto found = match.match(html);
-    if (found.hasMatch())
-        html.replace(found.capturedStart(), found.capturedLength(),
-                     "<b><u>" + found.captured() + "</u></b>");
-    context->setText(html);
+    context->setText(markedContext(word));
     this->action = action;
     passage->setText(action);
     passageCell->setAccessibleName(action);

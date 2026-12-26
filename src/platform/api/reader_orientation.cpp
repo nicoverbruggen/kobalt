@@ -320,7 +320,13 @@ void ReaderOrientation::setBlocked(bool value)
 bool ReaderOrientation::filter(QOrientationReading *reading)
 {
     if (sleeping || frozen) {
-        return nativeRotationAllowed && nativeRotationAllowed();
+        if (!nativeRotationAllowed || !nativeRotationAllowed())
+            return false;
+        // Keep the reader's held angle, but hand back the latest PIN angle
+        // if the reader closes before the next sensor sample.
+        latestReading = reading->orientation();
+        latestTimestamp = reading->timestamp();
+        return true;
     }
     if (!active) {
         return true;

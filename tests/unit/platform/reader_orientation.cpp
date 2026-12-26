@@ -231,6 +231,44 @@ void checkPinScreenHandoff(Factory &factory)
             "Closing behind PIN releases the sensor filter");
 }
 
+// Without a new sample after unlock, Home must receive the angle last seen by the PIN screen.
+void checkCloseAfterPin(Factory &factory)
+{
+    for (bool hidden : { false, true }) {
+        QOrientationSensor sensor;
+        sensor.setIdentifier("kobalt-lock-test");
+        require(sensor.start(), "Start borrowed sensor for PIN close");
+        auto *backend = factory.backend;
+        backend->sample(QOrientationReading::TopUp);
+        bool pin = false;
+        Qt::ScreenOrientation shown = Qt::PrimaryOrientation;
+        ReaderOrientation rotation(
+                &sensor, [&](Qt::ScreenOrientation angle) { shown = angle; }, {},
+                [&] { return pin; });
+        rotation.configure({ { "auto_rotate", true } });
+        rotation.start(Qt::PortraitOrientation);
+        rotation.freeze();
+        if (hidden)
+            rotation.stop(true);
+        pin = true;
+        backend->sample(QOrientationReading::TopDown);
+        const auto timestamp = backend->reading.timestamp();
+        require(sensor.reading()->orientation() == QOrientationReading::TopDown,
+                "The PIN screen did not receive the new angle");
+        pin = false;
+        backend->sample(QOrientationReading::LeftUp);
+        rotation.start(Qt::InvertedPortraitOrientation);
+        require(shown == Qt::PortraitOrientation, "PIN angle replaced the held reading angle");
+        int notifications = 0;
+        QObject::connect(&sensor, &QSensor::readingChanged, [&] { ++notifications; });
+        rotation.stop();
+        require(notifications == 1
+                        && sensor.reading()->orientation() == QOrientationReading::TopDown
+                        && sensor.reading()->timestamp() == timestamp,
+                "Close replaced the PIN sample with a stale reading");
+    }
+}
+
 void checkOpening(Factory &factory)
 {
     for (const auto lock : { Qt::PortraitOrientation, Qt::LandscapeOrientation }) {
@@ -551,6 +589,7 @@ int main(int argc, char **argv)
     checkExactLock(factory);
     checkNativeHandoff(factory);
     checkPinScreenHandoff(factory);
+    checkCloseAfterPin(factory);
     checkOpening(factory);
     checkSleepLifecycle(factory);
     checkQuarterTurnWake(factory);

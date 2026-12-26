@@ -7,6 +7,7 @@
 #include "app/messages/opening_message.h"
 #include "publication/native_resources.h"
 #include "render/page_content.h"
+#include "render/preview_paint.h"
 #include "publication/local_resources.h"
 #include "plain_archive.h"
 #include "publication/resource_server.h"
@@ -600,9 +601,7 @@ static void mixedSpreadHandoff(const QDir &fixtures)
         require(hybrid.layoutRevision() == layout,
                 "A refused switch to the whole book discarded the chapter's lookups");
         require(bookmarked == (direction < 0), "Navigate showed the wrong bookmark at the handoff");
-        require(thumbnail
-                        == hybrid.image().scaled(bounds, Qt::KeepAspectRatio,
-                                                 Qt::SmoothTransformation),
+        require(thumbnail == render::scalePagePreview(hybrid.image(), bounds),
                 "Navigate showed another page than the turn at the handoff");
         if (direction < 0) {
             const auto cover = hybrid.image();

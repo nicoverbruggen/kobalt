@@ -6,6 +6,8 @@
 class QImage;
 
 namespace kobalt::render {
+QImage scalePagePreview(const QImage &page, QSize bounds);
+
 // Geometry follows the saved range order. Paint at page size before scaling the preview.
 void paintPreviewHighlights(QImage &image, const QVector<QVector<QRect>> &geometry,
                             const QVector<ReaderMarkupRange> &saved, bool dark);

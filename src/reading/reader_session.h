@@ -200,6 +200,7 @@ public:
 
     // The file name that filename matching hashes, for KOSync document metadata.
     QString syncPath() const { return syncPath_; }
+
     QString syncFilename() const { return syncFilename_; }
 
     // Whether the saved state passed to open belongs to this version of the book.
@@ -317,6 +318,8 @@ public:
     // Renders a bounded thumbnail with saved highlights without moving the reading position. Only
     // the latest request can finish; navigation, reflow and cancellation drop it.
     void previewPage(int page, QSize bounds, std::function<void(QImage)> finished);
+    void previewPages(const QVector<int> &requested, QSize bounds,
+                      std::function<void(int, QImage)> finished);
     void previewAdjacentPage(int direction, QSize bounds, QStringList bookmarkPositions,
                              std::function<void(QImage, bool)> finished);
     void cancelPagePreview();

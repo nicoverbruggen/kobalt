@@ -1061,40 +1061,53 @@ void ReaderSession::cancelPagePreview()
 
 void ReaderSession::previewPage(int page, QSize bounds, std::function<void(QImage)> finished)
 {
+    previewPages({ page }, bounds, [finished](int, QImage image) { finished(std::move(image)); });
+}
+
+void ReaderSession::previewPages(const QVector<int> &requested, QSize bounds,
+                                 std::function<void(int, QImage)> finished)
+{
     cancelPagePreview();
-    if (running || retiring || !scheduler.active() || page < 0 || page >= pages()
+    if (running || retiring || !scheduler.active() || requested.isEmpty() || requested.size() > 3
         || bounds.isEmpty() || qint64(bounds.width()) * bounds.height() > 1024 * 1024)
         return;
+    for (int page : requested)
+        if (page < 0 || page >= pages())
+            return;
     const auto current = scheduler.previewGuard();
     const auto engine = scheduler.engine();
     const auto markup = markupQueries.request();
     const auto markupGeneration = markupQueries.generation();
     const bool dark = frame.state.value("dark_mode").toBool(false);
     QPointer<ReaderSession> guard(this);
-    EngineScheduler::enqueue([engine, guard, page, bounds, finished, current, markup,
+    EngineScheduler::enqueue([engine, guard, requested, bounds, finished, current, markup,
                               markupGeneration, dark] {
         if (!current())
             return;
         EngineJob activity;
-        auto full = engine->image(page);
-        if (!full.isNull() && !markup.saved.isEmpty()) {
-            QVector<QPair<QString, QString>> ranges;
-            for (const auto &range : markup.saved)
-                ranges.append(qMakePair(range.start, range.end));
-            const auto geometry = engine->pageRangeRects(page, ranges);
-            bool marked = false;
-            for (const auto &rectangles : geometry)
-                marked = marked || !rectangles.isEmpty();
-            if (marked)
-                render::paintPreviewHighlights(full, geometry, markup.saved, dark);
+        QVector<QPair<QString, QString>> ranges;
+        for (const auto &range : markup.saved)
+            ranges.append(qMakePair(range.start, range.end));
+        for (int page : requested) {
+            if (!current())
+                return;
+            auto full = engine->image(page);
+            if (!full.isNull() && !ranges.isEmpty()) {
+                const auto geometry = engine->pageRangeRects(page, ranges);
+                bool marked = false;
+                for (const auto &rectangles : geometry)
+                    marked = marked || !rectangles.isEmpty();
+                if (marked)
+                    render::paintPreviewHighlights(full, geometry, markup.saved, dark);
+            }
+            if (!current())
+                return;
+            const auto image = render::scalePagePreview(full, bounds);
+            EngineScheduler::deliver([guard, page, image, finished, current, markupGeneration] {
+                if (guard && current() && guard->markupGeneration() == markupGeneration)
+                    finished(page, image);
+            });
         }
-        const auto image = full.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        if (!current())
-            return;
-        EngineScheduler::deliver([guard, image, finished, current, markupGeneration] {
-            if (guard && current() && guard->markupGeneration() == markupGeneration)
-                finished(image);
-        });
     });
 }
 
@@ -1131,7 +1144,7 @@ void ReaderSession::previewAdjacentPage(int direction, QSize bounds, QStringList
         if (!preview.image.isNull()) {
             if (!markup.saved.isEmpty())
                 render::paintPreviewHighlights(preview.image, preview.ranges, markup.saved, dark);
-            image = preview.image.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            image = render::scalePagePreview(preview.image, bounds);
         }
         slowdown.checkpoint();
         if (!current())

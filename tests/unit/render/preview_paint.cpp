@@ -4,9 +4,42 @@
 
 using namespace kobalt;
 
-// Check overlapping thumbnail marks in both themes and partial lines in Styling samples.
+// Compare the vector lanes and the last few pixels of each row with Qt's area filter.
+static void checkPageScaling()
+{
+    for (auto format : { QImage::Format_RGB32, QImage::Format_RGBX8888 }) {
+        for (int width = 8; width <= 19; ++width) {
+            QImage page(width, width + 5, format);
+            for (int y = 0; y < page.height(); ++y)
+                for (int x = 0; x < page.width(); ++x)
+                    page.setPixel(x, y, qRgb(x * 71, y * 93, (x + y) * 119));
+            const auto original = page.copy();
+            for (int w = (width + 1) / 2; w <= width; ++w) {
+                const QSize bounds(w, page.height());
+                const auto scaled = render::scalePagePreview(page, bounds);
+                const auto expected =
+                        page.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                require(scaled.size() == expected.size(), "Preview proportions changed");
+                for (int y = 0; y < scaled.height(); ++y) {
+                    for (int x = 0; x < scaled.width(); ++x) {
+                        const auto a = scaled.pixel(x, y), b = expected.pixel(x, y);
+                        require(qAlpha(a) == 255 && qAbs(qRed(a) - qRed(b)) <= 3
+                                        && qAbs(qGreen(a) - qGreen(b)) <= 3
+                                        && qAbs(qBlue(a) - qBlue(b)) <= 3,
+                                "Preview lost coverage or mixed color channels");
+                    }
+                }
+            }
+            require(page == original, "Generating a thumbnail changed the reading page");
+        }
+    }
+}
+
+// Check Navigate scaling and overlapping marks in both themes, plus partial lines in Styling.
 int main()
 {
+    checkPageScaling();
+    require(render::scalePagePreview({}, { 20, 20 }).isNull(), "An empty preview gained pixels");
     const QVector<ReaderMarkupRange> marks{ { "a", "c", "yellow", "shaded" },
                                             { "b", "d", "gray", "underline" } };
     const QVector<QVector<QRect>> geometry{ { QRect(0, 0, 4, 4) }, { QRect(2, 1, 4, 3) } };
@@ -22,6 +55,14 @@ int main()
         require(page.pixel(2, 3) == ink && page.pixel(5, 3) == ink,
                 "The preview lost part of the underline");
         require(page.pixel(2, 4) == paper, "The underline extended below the range");
+        const auto preview = render::scalePagePreview(page, { 4, 6 });
+        require(preview.size() == QSize(4, 3) && preview.pixel(0, 0) == tint,
+                "The preview lost its proportions or highlight color");
+        require(preview.pixel(2, 2) != ink && preview.pixel(2, 2) != paper,
+                "The preview must smooth the underline into the paper");
+        require(render::scalePagePreview(page, { 2, 2 })
+                        == page.scaled(2, 2, Qt::KeepAspectRatio, Qt::SmoothTransformation),
+                "Small previews must retain the area filter");
     }
 
     QImage crop(6, 5, QImage::Format_RGB32);

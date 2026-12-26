@@ -10,8 +10,11 @@
 #include <QtMath>
 
 namespace kobalt::ui {
-StepButton::StepButton(ControlIcon icon, QWidget *parent)
-    : kobalt::ui::Button(parent), normal(controlIcon(icon)), pressed(controlIcon(icon, Qt::white))
+StepButton::StepButton(ControlIcon icon, QWidget *parent, Frame frame)
+    : kobalt::ui::Button(parent),
+      frame(frame),
+      normal(controlIcon(icon)),
+      pressed(controlIcon(icon, Qt::white))
 {
     // Look sizes are applied during polish, after setFixedSize(). Keep both
     // constraints identical so a label-only row cannot flatten the button.
@@ -32,8 +35,11 @@ void StepButton::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(palette().color(isEnabled() ? QPalette::WindowText : QPalette::Midlight),
-                        metrics::control::border));
+    QPen border(palette().color(isEnabled() ? QPalette::WindowText : QPalette::Midlight),
+                metrics::control::border);
+    if (frame == Joined)
+        border.setJoinStyle(Qt::MiterJoin);
+    painter.setPen(border);
     painter.setBrush(
             palette().color(isEnabled() && isDown() ? QPalette::WindowText : QPalette::Window));
     const qreal inset = int(metrics::control::border) / 2.0;

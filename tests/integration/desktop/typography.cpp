@@ -1,6 +1,7 @@
 #include "app/reader/activity/activity_calendar.h"
 #include "app/reader/navigation/chapter_graph.h"
 #include "app/reader/settings/controls/tap_zone_button.h"
+#include "app/reader/settings/settings_panel.h"
 #include "app/reader/settings/sleep_editor.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/dialogs/modal_overlay.h"
@@ -13,8 +14,9 @@ using namespace desktop_tests;
 void DesktopTests::labelBaselines_data()
 {
     QTest::addColumn<QString>("name");
-    for (const auto *name : { "tapZone", "activityMonthsPage", "graphChapterWords",
-                              "graphBookWords", "sleepEditorBackdrop", "sleepEditorStatus" })
+    for (const auto *name :
+         { "tapZone", "settingsOptionsPage", "activityMonthsPage", "graphChapterWords",
+           "graphBookWords", "sleepEditorBackdrop", "sleepEditorStatus" })
         QTest::newRow(name) << QString(name);
 }
 
@@ -24,6 +26,8 @@ void DesktopTests::labelBaselines()
     QFETCH(QString, name);
     QWidget host;
     ui::TapZoneButton zone(tapZones::Layout::LeftRight, tapZones::MenuTap::Enabled, false, &host);
+    if (name == "settingsOptionsPage")
+        new reader::SettingsPanel(&host, {});
     ActivityCalendar calendar(&host, false);
     ChapterGraph graph(&host);
     reader::SleepEditor editor(&host, {});

@@ -1,9 +1,38 @@
+#include "app/reader/activity/charts/month_grid.h"
 #include "suite.h"
 #include "ui/style/widget_theme.h"
 
 #include "fixture.h"
 
 using namespace desktop_tests;
+
+// The last row of a six-week month leaves room below the reading time at large text.
+void DesktopTests::activityCalendarPadding()
+{
+    const auto previous = ui::textScale();
+    const auto restore = qScopeGuard([previous] { ui::setTextScale(previous); });
+    ui::setTextScale(1.25);
+    activity_ui::MonthGrid grid(nullptr, false);
+    const QDate monday(2026, 11, 30);
+    grid.setMonth(QDate(2026, 11, 1), { { monday, 24 * 60000 } }, monday.addDays(1), monday);
+    grid.resize(1072, grid.minimumHeight());
+    const auto image = grid.grab().toImage();
+    const int right = ui::metrics::chrome::inset
+            + (grid.width() - 2 * ui::metrics::chrome::inset) / 7
+            - ui::metrics::activity::dayGap / 2 - ui::metrics::activity::dayPadding;
+    const int bottom =
+            grid.height() - ui::metrics::activity::dayGap / 2 - ui::metrics::control::border;
+    int gap = 0;
+    for (; gap < ui::px(30); ++gap) {
+        bool ink = false;
+        for (int x = right - ui::px(48); x < right; ++x)
+            ink |= qGray(image.pixel(x, bottom - gap - 1)) < 128;
+        if (ink)
+            break;
+    }
+    QVERIFY(gap >= ui::px(6));
+    QVERIFY(gap < ui::px(30));
+}
 
 void DesktopTests::activityCalendarDisplay()
 {

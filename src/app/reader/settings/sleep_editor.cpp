@@ -363,7 +363,7 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
         sleepingTab_ = state.add("sleepEditorSleeping", strings::get("sleep.sleeping"));
         poweredOffTab_ = state.add("sleepEditorPoweredOff", strings::get("sleep.powered_off"));
         for (auto *tab : { sleepingTab_, poweredOffTab_ })
-            tab->setCheckable(true);
+            tab->setProperty("segment_line_centered", true);
         sleepingTab_->setChecked(true);
         connect(sleepingTab_, &QPushButton::clicked, this, [this] {
             powerOff_ = false;
@@ -387,8 +387,9 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
                              std::function<void(int)> step) {
         auto *line = ui::labeledRow(controls, controlRows, label);
         line->setSpacing(0);
-        auto *previous = new ui::StepButton(ui::ControlIcon::Previous, controls);
-        auto *next = new ui::StepButton(ui::ControlIcon::Next, controls);
+        auto *previous =
+                new ui::StepButton(ui::ControlIcon::Previous, controls, ui::StepButton::Joined);
+        auto *next = new ui::StepButton(ui::ControlIcon::Next, controls, ui::StepButton::Joined);
         previous->setObjectName(QString(name) + "Previous");
         next->setObjectName(QString(name) + "Next");
         previous->setAccessibleName(strings::get("controls.decrease").arg(label.toLower()));

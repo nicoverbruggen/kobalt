@@ -126,7 +126,7 @@ register_desktop_tests(integration
     batteryPercentageOnly headerFooterDismissal settings settingsOpeningCover
     settingsSleepPrivacy)
 register_desktop_tests(fast
-    sleepEditorImages sleepEditorLabels sleepRandomStatusSelection settingsViewsFollowResize
+    sleepEditorImages sleepEditorLabels sleepEditorTabs sleepRandomStatusSelection settingsViewsFollowResize
     settingsStandby settingsAutomaticOpening settingsSystemGrayscale
     settingsAndroidBrightness settingsZenPage settingsFeatures settingsDebugMode
     settingsDebugLog settingsBatteryHistory settingsFeatureLists settingsZenMode)
@@ -170,7 +170,7 @@ register_desktop_tests(integration
 register_desktop_tests(fast abandonedReload reloadGivesWay)
 register_desktop_tests(integration
     deviceEmulation refreshPreview navigation navigationInterrupted swipeChoices pageSwipes menuGesture
-    menuGestureTapZones buttonMapping buttonMappingActions buttonMappingFollowsRotation
+    menuGestureTapZones tapZonesLayout buttonMapping buttonMappingActions buttonMappingFollowsRotation
     buttonMappingUnavailable largeToc chapterGroups)
 register_desktop_tests(fast contentsReturn returnAfterReflow returnHiddenOnItsPage navigationPageLabels)
 register_desktop_tests(integration
@@ -178,7 +178,7 @@ register_desktop_tests(integration
     graphMode)
 register_desktop_tests(fast
     activity activityVisibility defaultIconTheme androidColorSchemes zenToolbarIconStyle
-    prototypeThemeKeys labelBaselines activityCalendarDisplay activityCopyNavigation activityAuthorCaption
+    prototypeThemeKeys labelBaselines activityCalendarDisplay activityCalendarPadding activityCopyNavigation activityAuthorCaption
     activityChartLabels activityDelete)
 register_desktop_tests(integration
     settingsChoicePopupDismissal largeInterfaceScale largeInterfaceScaleLongExit

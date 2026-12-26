@@ -285,6 +285,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     optionsClip = new QWidget(optionsViewport);
     optionsClip->setObjectName("settingsPageClip");
     optionsPager = new ui::PagerBar(optionsColumn, "settingsOptions");
+    optionsPager->counter->setCentering(ui::InterfaceLabel::Centering::Line);
     optionsPager->previous->setRule(Qt::RightEdge);
     optionsPager->next->setRule(ui::Edges(Qt::LeftEdge) | Qt::RightEdge);
     optionsRows->addWidget(optionsPager);

@@ -183,6 +183,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "publisher-landmarks", "Publisher landmarks" },
         { "button-controls-settings", "Controls: button mapping entry" },
         { "button-controls-unavailable", "Controls: no supported buttons" },
+        { "tap-zones", "Tap zones" },
         { "button-controls", "Button controls: physical buttons" },
         { "button-actions", "Button controls: actions" },
         { "button-controls-none", "Button controls: Do nothing" },

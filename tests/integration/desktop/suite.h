@@ -23,6 +23,7 @@ private slots:
     void pageSwipes();
     void menuGesture_data();
     void menuGesture();
+    void tapZonesLayout();
     void menuGestureTapZones_data();
     void menuGestureTapZones();
     void swipeChoices_data();
@@ -242,6 +243,7 @@ private slots:
     void publisherFontDefault();
     void sleepEditorImages_data();
     void sleepEditorImages();
+    void sleepEditorTabs();
     void sleepEditorLabels();
     void sleepRandomStatusSelection();
     void settingsViewsFollowResize_data();
@@ -285,6 +287,7 @@ private slots:
     void prototypeThemeKeys();
     void labelBaselines_data();
     void labelBaselines();
+    void activityCalendarPadding();
     void activityCalendarDisplay();
     void activityCopyNavigation();
     void activityAuthorCaption_data();

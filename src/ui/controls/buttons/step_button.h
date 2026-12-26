@@ -9,13 +9,16 @@ namespace kobalt::ui {
 class StepButton : public Button
 {
 public:
-    StepButton(ControlIcon icon, QWidget *parent);
+    enum Frame { Standalone, Joined };
+
+    StepButton(ControlIcon icon, QWidget *parent, Frame frame = Standalone);
 
 protected:
     bool hitButton(const QPoint &point) const override;
     void paintEvent(QPaintEvent *) override;
 
 private:
+    const Frame frame;
     QIcon normal, pressed;
 };
 } // namespace kobalt::ui

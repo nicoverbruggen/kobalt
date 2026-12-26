@@ -77,6 +77,12 @@ void MonthGrid::paintEvent(QPaintEvent *)
     // Two lines of ink can fit even when two full font lines cannot.
     const bool tightLines =
             !fullLines && rowHeight >= durationRowHeight(dateInk + timeInk + ui::px(2));
+    // Keep a gap above the bottom rule without crowding the day number in short cells.
+    const int used = fullLines ? dateHeight + timeHeight
+            : tightLines       ? dateInk + timeInk + ui::px(2)
+                               : timeHeight;
+    const int spare = rowHeight - sizes::dayGap - sizes::dayPadding - used;
+    const int lift = qBound(0, spare, sizes::dayPadding / 2);
     const auto paintLabel = [&](const QRect &area, const QString &label, Qt::Alignment align,
                                 const QFont &font, const QColor &color) {
         painter.setFont(font);
@@ -114,7 +120,7 @@ void MonthGrid::paintEvent(QPaintEvent *)
         paintLabel(dateArea, number, Qt::AlignLeft | Qt::AlignTop, numeral,
                    (future || other) && shade < 3 && !(colors.colored && shade) ? note : text);
         if (shade && showDuration) {
-            QRect timeArea = inside;
+            QRect timeArea = inside.adjusted(0, 0, 0, -lift);
             if (tightLines)
                 timeArea.setTop(timeArea.bottom() - timeInk + 1);
             else if (!fullLines)

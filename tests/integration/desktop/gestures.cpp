@@ -1,3 +1,4 @@
+#include "app/reader/settings/dialogs/tap_zones_dialog.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
@@ -406,6 +407,57 @@ void DesktopTests::menuGesture()
         QVERIFY(fixture.click(page, center));
     QVERIFY(fixture.click(page, center));
     QTRY_VERIFY(menuVisible());
+}
+
+// The complete card fits after rotation, including the longest hint at large text.
+void DesktopTests::tapZonesLayout()
+{
+    const auto previous = ui::textScale();
+    const auto restore = qScopeGuard([previous] { ui::setTextScale(previous); });
+    int captionHeight = 0;
+    for (const qreal scale : { 1., 1.25 }) {
+        ui::setTextScale(scale);
+        QWidget host;
+        const QSize phone(720, 1480);
+        host.resize(phone);
+        host.show();
+        reader::TapZonesDialog dialog(&host, tapZones::Layout::LeftRight,
+                                      pageNavigation::MenuGesture::SwipeDown, false, {});
+        dialog.show();
+        auto *card = dialog.card();
+        for (const auto size : { phone, phone.transposed(), phone }) {
+            host.resize(size);
+            QTRY_COMPARE(dialog.size(), size);
+            QVERIFY(dialog.rect().contains(card->geometry()));
+            for (const auto *name : { "settingsTapZonesTitle", "settingsTapZonesHint",
+                                      "settingsTapZonesOneHandedHint" }) {
+                auto *label = card->findChild<QLabel *>(name);
+                QVERIFY(label && label->isVisible());
+                QVERIFY(card->rect().contains(label->geometry()));
+            }
+            QSet<int> rows;
+            for (auto layout : tapZones::layouts) {
+                auto *choice = card->findChild<QPushButton *>("settingsTapZones_"
+                                                              + pageNavigation::tapValue(layout));
+                QVERIFY(choice && choice->isVisible());
+                QVERIFY(card->rect().contains(choice->geometry()));
+                rows.insert(choice->y());
+            }
+            QCOMPARE(rows.size(), size == phone ? 2 : 1);
+        }
+        auto *choice = card->findChild<QPushButton *>("settingsTapZones_one_handed");
+        QVERIFY(choice);
+        const auto caption =
+                choice->grab(QRect(0, ui::px(232), choice->width(), ui::px(40))).toImage();
+        QRect ink;
+        for (int y = 0; y < caption.height(); ++y)
+            for (int x = 0; x < caption.width(); ++x)
+                if (qGray(caption.pixel(x, y)) < 128)
+                    ink |= QRect(x, y, 1, 1);
+        QVERIFY(caption.rect().adjusted(1, 1, -1, -1).contains(ink));
+        QVERIFY(ink.height() > captionHeight);
+        captionHeight = ink.height();
+    }
 }
 
 void DesktopTests::menuGestureTapZones_data()

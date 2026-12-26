@@ -230,6 +230,33 @@ void DesktopTests::sleepEditorImages()
     QTRY_COMPARE_WITH_TIMEOUT(center(), color, 3000);
 }
 
+// Accents must not shift the baseline of either state tab.
+void DesktopTests::sleepEditorTabs()
+{
+    reader::SleepEditor::Setup setup;
+    setup.custom.same = false;
+    reader::SleepEditor editor(nullptr, setup);
+    editor.resize(720, 1600);
+    editor.show();
+    for (const auto *name : { "sleepEditorSleeping", "sleepEditorPoweredOff" }) {
+        auto *tab = editor.findChild<QPushButton *>(name);
+        QVERIFY(tab && tab->isVisible());
+        const auto lastInk = [&](const QString &text) {
+            tab->setText(text);
+            const auto image = tab->grab().toImage();
+            const auto paper = image.pixel(8, 8);
+            for (int y = image.height() - 8; y >= 8; --y)
+                for (int x = 8; x < image.width() - 8; ++x)
+                    if (image.pixel(x, y) != paper)
+                        return y;
+            return -1;
+        };
+        const int baseline = lastInk("HH");
+        QVERIFY(baseline > 0);
+        QCOMPARE(lastInk("ÁH"), baseline);
+    }
+}
+
 // Both choices fill the gap between the arrows and keep the count when a filename is elided.
 void DesktopTests::sleepEditorLabels()
 {
@@ -242,8 +269,8 @@ void DesktopTests::sleepEditorLabels()
     editor.show();
     for (const QString &name : { QString("sleepEditorBackdrop"), QString("sleepEditorStatus") }) {
         auto *label = editor.findChild<QLabel *>(name);
-        const auto *previous = editor.findChild<QPushButton *>(name + "Previous");
-        const auto *next = editor.findChild<QPushButton *>(name + "Next");
+        auto *previous = editor.findChild<QPushButton *>(name + "Previous");
+        auto *next = editor.findChild<QPushButton *>(name + "Next");
         QVERIFY(label && previous && next);
         QCOMPARE(label->geometry().left(), previous->geometry().right() + 1);
         QCOMPARE(label->geometry().right() + 1, next->geometry().left());
@@ -251,6 +278,12 @@ void DesktopTests::sleepEditorLabels()
         QVERIFY(label->alignment().testFlag(Qt::AlignHCenter));
         const auto image = label->grab().toImage();
         const auto ink = label->palette().color(QPalette::WindowText);
+        for (auto *arrow : { previous, next }) {
+            const auto button = arrow->grab().toImage();
+            const int join = arrow == previous ? button.width() - 1 : 0;
+            QCOMPARE(button.pixelColor(join, 0), ink);
+            QCOMPARE(button.pixelColor(join, button.height() - 1), ink);
+        }
         QCOMPARE(image.pixelColor(image.width() / 2, 0), ink);
         QCOMPARE(image.pixelColor(image.width() / 2, image.height() - 1), ink);
     }

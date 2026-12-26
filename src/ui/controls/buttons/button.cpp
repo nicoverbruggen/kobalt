@@ -212,9 +212,13 @@ void Button::paintEvent(QPaintEvent *)
                 const int baseline = (height() - line.lineHeight) / 2 + line.lineAscent;
                 painter.drawImage(QPoint((width() - glyph.advance) / 2, baseline) + glyph.origin,
                                   tintedPrivateText(glyph.image, painter.pen().color()));
-            } else if (segment)
-                drawSegmentPrivateText(painter, rect(), elidePrivateText(text(), font(), width()));
-            else
+            } else if (segment) {
+                const auto label = elidePrivateText(text(), font(), width());
+                if (property("segment_line_centered").toBool())
+                    drawLineCenteredText(painter, rect(), label, Qt::AlignHCenter);
+                else
+                    drawSegmentPrivateText(painter, rect(), label);
+            } else
                 drawOpticalText(painter, rect(), text(), true);
         } else {
             // Qt treats an ampersand as a mnemonic marker when it paints the label.

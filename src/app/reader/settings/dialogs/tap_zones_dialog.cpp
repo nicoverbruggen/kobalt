@@ -4,7 +4,7 @@
 #include "support/strings.h"
 #include "ui/style/metrics.h"
 #include <QButtonGroup>
-#include <QGridLayout>
+#include <QBoxLayout>
 #include <QLabel>
 
 namespace kobalt::reader {
@@ -41,12 +41,12 @@ TapZonesDialog::TapZonesDialog(QWidget *parent, tapZones::Layout selected,
     card->heading(strings::get("settings.tap_zones"),
                   strings::get(menuGestureTapZonesHint(settingsMenuGesture)),
                   "settingsTapZonesTitle", "settingsTapZonesHint");
-    auto *grid = new QGridLayout;
-    grid->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    grid->setSpacing(metrics::control::itemGap);
-    card->rows()->addLayout(grid);
+    auto *pairs = new QVBoxLayout;
+    pairs->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
+    pairs->setSpacing(metrics::control::itemGap);
+    card->rows()->addLayout(pairs);
     auto *group = new QButtonGroup(card);
-    int index = 0;
+    QHBoxLayout *pair = nullptr;
     for (const auto layout : tapZones::layouts) {
         auto *button = new ui::TapZoneButton(layout, menuTap,
                                              rtl && layout != tapZones::Layout::Reversed, card);
@@ -55,16 +55,31 @@ TapZonesDialog::TapZonesDialog(QWidget *parent, tapZones::Layout selected,
         button->setAccessibleName(button->text());
         button->setChecked(layout == selected);
         group->addButton(button);
-        grid->addWidget(button, index / 2, index % 2);
-        ++index;
+        if (!pair || pair->count() == 2) {
+            pair = new QHBoxLayout;
+            pair->setSpacing(metrics::control::itemGap);
+            pairs->addLayout(pair, 1);
+        }
+        pair->addWidget(button, 1);
         connect(button, &QPushButton::clicked, this, [chosen, layout] { chosen(layout); });
     }
     auto *note = card->message(strings::get("settings.tap_one_handed_hint"),
                                "settingsTapZonesOneHandedHint");
     note->setContentsMargins(chrome::inset, metrics::notice::cardGap, chrome::inset,
                              metrics::notice::cardMargins.bottom());
-    card->fitToWidth(
-            qMin<int>(metrics::notice::cardWidth, width() - 2 * metrics::notice::sideClearance));
-    this->centerCard();
+    // A phone in landscape has room for all four diagrams side by side.
+    // Measure again on rotation so the hints can wrap at the new width.
+    fitChoiceContents = [this, card, pairs](bool) {
+        const int clearance = 2 * metrics::notice::sideClearance;
+        const int available = qMax(1, width() - clearance);
+        pairs->setDirection(QBoxLayout::TopToBottom);
+        card->fitToWidth(qMin<int>(metrics::notice::cardWidth, available));
+        if (width() > height() && card->height() > height() - clearance) {
+            pairs->setDirection(QBoxLayout::LeftToRight);
+            card->fitToWidth(available);
+        }
+        centerCard();
+    };
+    fitChoiceContents(false);
 }
 } // namespace kobalt::reader

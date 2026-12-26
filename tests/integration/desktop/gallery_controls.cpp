@@ -90,6 +90,9 @@ void ScreenshotTests::buttonMappingUnavailable()
     QVERIFY(fixture.widget("settingsButtonControls")->isHidden());
     QVERIFY(revealSettingsOption(fixture, "settingsTapZones"));
     QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-button-controls-unavailable"));
+    QVERIFY(fixture.press("settingsTapZones"));
+    QTRY_VERIFY(fixture.visible("settingsTapZonesPopup"));
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-tap-zones"));
 }
 
 void ScreenshotTests::buttonMapping_data()

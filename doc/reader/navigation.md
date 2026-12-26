@@ -51,7 +51,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - Volume buttons keep their actions in every rotation.
 
 - Settings > Controls > Long press duration sets how long to hold the reading page to trigger a long press. Choose 500 ms (default), 750 ms, 1000 ms or 1500 ms. Increase it if you accidentally look up words when trying to turn the page.
-- Settings > Controls > Tap zones offers four diagrams: Left / right (the default), Reversed, Top / bottom and One-handed.
+- Settings > Controls > Tap zones offers four diagrams: Left / right (the default), Reversed, Top / bottom and One-handed. On short landscape screens, the four diagrams appear in one row.
   - When the menu tap is enabled, Reversed uses the left third to go forward, the right third to go back and the middle third to open the menu, regardless of the book's page progression.
   - With the menu tap, Top / bottom uses the top 40% to go back, the bottom 40% to go forward and the middle 20% to open the menu. One-handed turns forward when you tap outside the marked center menu zone. Swipe to go back or forward.
   - Choosing One-handed enables Swipes and taps. Taps only and Hardware page turn buttons only are unavailable until you choose another tap-zone preset. Invalid saved combinations fall back to Swipes and taps.

@@ -954,7 +954,8 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
     case Damage::Unreadable:
         return failed(settings);
     default:
-        if (!moveAside(settings, damage) || !writePreferences(paths.preferences(), {}))
+        if (!tryStartWriterThread() || !moveAside(settings, damage)
+            || !writePreferences(paths.preferences(), {}))
             return failed(settings);
         recovery->settings = true;
     }

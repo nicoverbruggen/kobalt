@@ -176,6 +176,21 @@ void checkLaunchFailure()
     }
     require(rejectedStarts == 0 && calls == 0, "A rejected operation ran");
 
+    QTemporaryDir damaged;
+    require(damaged.isValid(), "Cannot create damaged profile fixture");
+    const Paths broken{ damaged.path() };
+    QFile settings(broken.preferences());
+    require(settings.open(QIODevice::WriteOnly) && settings.write("{") == 1,
+            "Cannot seed damaged preferences");
+    settings.close();
+    rejectedStarts = 1;
+    ProfileRecovery recovery;
+    require(!prepareProfile(broken, &recovery) && rejectedStarts == 0
+                    && recovery.problem == ProfileRecovery::Problem::Storage
+                    && recovery.backups.isEmpty() && settings.open(QIODevice::ReadOnly)
+                    && settings.readAll() == "{",
+            "A failed writer start must leave damaged settings available for recovery");
+
     RecordWriter writer;
     Gate firstRequest;
     std::atomic_bool blocked{ false };

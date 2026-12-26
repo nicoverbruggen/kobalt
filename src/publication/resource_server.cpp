@@ -528,7 +528,7 @@ bool ResourceServer::open(const QString &path, const OpenArchive &openArchive)
                    kobalt::DiagnosticSeverity::Error);
         return false;
     }
-    if (!publication.inspect(file, &error)) {
+    if (!publication.inspect(file, &error, nullptr, &data->index)) {
         diagnostic("native-resource-failed",
                    { { "stage", "publication-inspection" },
                      { "error_code", diagnosticErrorCode(error) } },

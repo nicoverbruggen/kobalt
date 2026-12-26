@@ -635,6 +635,26 @@ int main(int argc, char **argv)
         }
     }
 
+    // The path can be replaced while the original archive is still open.
+    // Only the provider can supply a reply for the original book now.
+    require(QFile::rename(path, path + ".old") && file.open(QIODevice::WriteOnly)
+                    && file.write(bytes) == bytes.size(),
+            "replace the publication with an identical copy");
+    file.close();
+    {
+        QTcpSocket client;
+        connectRequest(client, streamed,
+                       "GET " + route.toEncoded()
+                               + " HTTP/1.1\r\nfilename: image.png\r\nX-Kobalt-Secret: "
+                               + resourceSecret() + "\r\n\r\n");
+        waitFor([&] { return streamedCounts.requested || client.bytesAvailable(); },
+                "process the image request after replacement");
+        require(streamedCounts.requested == 1,
+                "do not stream images from a replacement archive under the original provider");
+        client.abort();
+        waitFor([&] { return !streamedCounts.replies; }, "release the fallback request");
+    }
+
     Counters protocolCounts;
     ProtocolArchive *provider = nullptr;
     ImageState nativeImage;

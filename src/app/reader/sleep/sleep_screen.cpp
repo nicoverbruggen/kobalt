@@ -64,7 +64,7 @@ struct Content
 {
     SleepStatus status = SleepStatus::Sleeping;
     QString progress, remaining;
-    int percent = -1, batteryPercent = -1;
+    int percent = -1, percentTenths = -1, batteryPercent = -1;
     bool statusOnly = false;
 
     bool showsBattery() const
@@ -247,11 +247,18 @@ void paintBookmark(QPainter &painter, const QRect &ribbon, const Content &conten
             QRect(ribbon.left() + (ribbon.width() - rule) / 2, y, rule, int(sleepMetrics::border)),
             ink);
     y += int(sleepMetrics::border) + int(sleepMetrics::ribbonGap) / 2;
-    if (content.percent >= 0)
-        centered(strings::percentage(qMin(content.percent, 100)), lines.figure, y,
-                 lines.figureHeight);
-    else
+    if (content.percent >= 0 || content.percentTenths >= 0) {
+        const auto text = content.percentTenths >= 0
+                ? strings::percentage(content.percentTenths / 10.0, 1)
+                : strings::percentage(qMin(content.percent, 100));
+        auto figure = lines.figure;
+        const int measured = ui::interfaceTextWidth(text, figure);
+        if (measured > width)
+            figure.setPixelSize(qMax(1, figure.pixelSize() * width / measured));
+        centered(text, figure, y, lines.figureHeight);
+    } else {
         centered(content.progress, lines.detail, y, lines.figureHeight);
+    }
     y += lines.figureHeight + int(sleepMetrics::ribbonGap) / 2;
     if (!content.remaining.isEmpty())
         centered(content.remaining, lines.detail, y, lines.detailHeight);
@@ -385,7 +392,8 @@ void dimSleepPage(QImage &page, bool dark)
 
 void paintSleepTile(QPainter &painter, QSize size, const QString &progress,
                     const QString &remaining, bool dark, int batteryPercent, SleepStatus status,
-                    sleep::Tile tile, int percent, sleep::Place place, bool statusOnly)
+                    sleep::Tile tile, int percent, sleep::Place place, bool statusOnly,
+                    int percentTenths)
 {
     if (tile == sleep::Tile::None)
         return;
@@ -393,7 +401,8 @@ void paintSleepTile(QPainter &painter, QSize size, const QString &progress,
     const QColor paper =
             poweredOff ? ui::themeColors(true).paper : ui::themeColors(dark).sleepPaper;
     const QColor ink = ui::themeColors(poweredOff || dark).ink;
-    const Content content{ status, progress, remaining, percent, batteryPercent, statusOnly };
+    const Content content{ status,        progress,       remaining, percent,
+                           percentTenths, batteryPercent, statusOnly };
     const QRect area = sleepScreenCardRect(size, !remaining.isEmpty(), tile, place, !statusOnly);
     switch (tile) {
     case sleep::Tile::Card:
@@ -410,7 +419,7 @@ void paintSleepTile(QPainter &painter, QSize size, const QString &progress,
 
 QImage sleepScreenImage(QImage page, const QString &progress, const QString &remaining, bool dark,
                         int batteryPercent, SleepStatus status, bool dimPage, sleep::Tile tile,
-                        int percent, sleep::Place place, bool statusOnly)
+                        int percent, sleep::Place place, bool statusOnly, int percentTenths)
 {
     if (page.isNull())
         return page;
@@ -420,7 +429,7 @@ QImage sleepScreenImage(QImage page, const QString &progress, const QString &rem
         return page;
     QPainter painter(&page);
     paintSleepTile(painter, page.size(), progress, remaining, dark, batteryPercent, status, tile,
-                   percent, place, statusOnly);
+                   percent, place, statusOnly, percentTenths);
     painter.end();
     return page;
 }

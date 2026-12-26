@@ -237,6 +237,8 @@ private slots:
     void kfFontVariants_data();
     void kfFontVariants();
     void publisherFontDefault();
+    void sleepEditorImages_data();
+    void sleepEditorImages();
     void sleepRandomStatusSelection();
     void settingsViewsFollowResize_data();
     void settingsViewsFollowResize();

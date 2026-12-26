@@ -1499,10 +1499,8 @@ void Reader::openSleepEditor(sleep::Design design)
         if (sleepEditor == guard)
             closeSleepEditor();
         if (custom) {
-            // The gallery stays open and may open the editor again, so keep a
-            // cover that is already decoded; closing the gallery releases it.
-            if (!sleepController->hasCover())
-                sleepController->prepareCover();
+            // The editor already requested a missing cover. Let that request
+            // finish so it updates the gallery as well as the sleep screen.
             if (sleep::uses(preferences, sleep::Mode::Overlay))
                 sleepController->prepareOverlay();
             sleepController->prepareWallpapers();

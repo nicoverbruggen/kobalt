@@ -16,6 +16,10 @@ private slots:
     void pagedChapterGroups_data();
     void pagedChapterGroups();
     void pagedSwipesRespectControls();
+    void sleepProgressFigures_data();
+    void sleepProgressFigures();
+    void customSleepPreview_data();
+    void customSleepPreview();
     void pagedFontSwipesKeepHolds();
     void pageTurnTapFilter();
     void pageTurnFilterSeparatesInputClocks();

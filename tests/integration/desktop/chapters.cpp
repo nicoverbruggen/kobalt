@@ -94,8 +94,15 @@ void DesktopTests::mainTextBoundaries()
     const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
         services.diagnostics.detailedStateReports = true;
+        services.display.presentation = [](QWidget *) {
+            return std::make_unique<test::HostPresentation>(
+                    std::make_shared<test::SleepPresentationState>());
+        };
     });
     QVERIFY(fixture.prepared);
+    auto options = storage::readJson(fixture.paths.preferences());
+    sleep::setDesign(options, sleep::Design::Page);
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), options));
     selectPreview(fixture, 1);
     QVERIFY(createBook(fixture.directory.path(), filename));
     const auto path = fixture.directory.filePath(filename);
@@ -123,6 +130,9 @@ void DesktopTests::mainTextBoundaries()
         const auto mainPagesLeft = initial.value("main_last_page").toInt()
                 - initial.value("main_first_page").toInt() + 1;
         QCOMPARE(labelText(fixture, "graphBookFigure").toInt(), mainPagesLeft);
+        const auto main = fixture.window.readerWindow()->powerScreenSnapshot();
+        QVERIFY(!main.image.isNull() && !main.remaining.isEmpty());
+        QCOMPARE(main.remaining, strings::get("sleep.time_left").arg(main.details.left));
         QVERIFY(fixture.press("graphWordScope"));
         QCOMPARE(labelText(fixture, "statsWordScopeTitle"),
                  strings::get("stats.count_words_in_title"));
@@ -136,6 +146,10 @@ void DesktopTests::mainTextBoundaries()
         QCOMPARE(
                 storage::readJson(fixture.paths.preferences()).value("stats_word_scope").toString(),
                 QString("volume"));
+        const auto volume = fixture.window.readerWindow()->powerScreenSnapshot();
+        QVERIFY(!volume.image.isNull() && !volume.remaining.isEmpty());
+        QVERIFY(volume.remaining != main.remaining);
+        QCOMPARE(volume.remaining, strings::get("sleep.time_left").arg(volume.details.left));
         QVERIFY(fixture.press("graphWordScope"));
         QTRY_VERIFY(fixture.visible("statsWordMain"));
         QVERIFY(fixture.press("statsWordMain"));

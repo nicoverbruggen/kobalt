@@ -126,7 +126,7 @@ register_desktop_tests(integration
     batteryPercentageOnly headerFooterDismissal settings settingsOpeningCover
     settingsSleepPrivacy)
 register_desktop_tests(fast
-    sleepRandomStatusSelection settingsViewsFollowResize settingsStandby settingsAutomaticOpening settingsSystemGrayscale
+    sleepEditorImages sleepRandomStatusSelection settingsViewsFollowResize settingsStandby settingsAutomaticOpening settingsSystemGrayscale
     settingsAndroidBrightness settingsZenPage settingsFeatures settingsDebugMode
     settingsDebugLog settingsBatteryHistory settingsFeatureLists settingsZenMode)
 register_desktop_tests(integration settingsStylingSamples)

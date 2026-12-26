@@ -668,16 +668,20 @@ void paintRing(QPainter &painter, const Frame &frame, const Content &content, QS
     painter.setPen(QPen(colors.soft, 1.2 * s));
     painter.drawEllipse(centre, 42 * s, 42 * s);
     const int percent = qBound(0, content.shot.percent, 100);
-    if (percent > 0) {
+    const bool decimal = content.shot.percentTenths >= 0;
+    const int tenths = decimal ? qMin(content.shot.percentTenths, 1000) : percent * 10;
+    if (tenths > 0) {
         QPen arc(colors.ink, 5 * s);
         arc.setCapStyle(Qt::RoundCap);
         painter.setPen(arc);
         painter.drawArc(QRectF(centre - QPointF(42 * s, 42 * s), QSizeF(84 * s, 84 * s)), 90 * 16,
-                        -qRound(percent * 360 * 16 / 100.0));
+                        -qRound(tenths * 360 * 16 / 1000.0));
     }
     painter.restore();
-    const QFont figure = jost(25 * s), sign = jost(10 * s);
-    const auto parts = strings::percentParts(percent);
+    const QFont figure = jost((decimal ? 20 : 25) * s), sign = jost(10 * s);
+    auto parts = strings::percentParts(percent);
+    if (decimal)
+        parts.number = strings::interfaceLocale().toString(tenths / 10.0, 'f', 1);
     const int beforeWidth = ui::interfaceTextWidth(parts.before, sign);
     const int numberWidth = ui::interfaceTextWidth(parts.number, figure);
     const int afterX = beforeWidth + numberWidth;
@@ -1177,7 +1181,7 @@ QImage sleepDesignImage(QImage backdrop, const sleep::Snapshot &source, int batt
         return sleepScreenImage(std::move(backdrop), snapshot.progress, snapshot.remaining,
                                 snapshot.dark, batteryPercent, status, snapshot.dimPage,
                                 snapshot.tile, snapshot.percent, snapshot.place,
-                                snapshot.statusOnly);
+                                snapshot.statusOnly, snapshot.percentTenths);
     if (snapshot.dimPage)
         dimSleepPage(backdrop, snapshot.dark);
     {
@@ -1266,7 +1270,8 @@ QRect repaintSleepStatus(QImage &screen, const QVector<QImage> &underlay,
     if (sleep::tiled(snapshot.design)) {
         screen = sleepScreenImage(std::move(screen), snapshot.progress, snapshot.remaining,
                                   snapshot.dark, batteryPercent, status, false, snapshot.tile,
-                                  snapshot.percent, snapshot.place, snapshot.statusOnly);
+                                  snapshot.percent, snapshot.place, snapshot.statusOnly,
+                                  snapshot.percentTenths);
         return areas.first();
     }
     // Each area is drawn into its own image, starting from the saved backdrop
@@ -1326,7 +1331,7 @@ void paintSleepPreview(QPainter &painter, const QRectF &target, QSize size, cons
     if (size.isEmpty() || target.isEmpty())
         return;
     painter.save();
-    painter.setClipRect(target);
+    painter.setClipRect(target, Qt::IntersectClip);
     painter.translate(target.topLeft());
     painter.scale(target.width() / size.width(), target.height() / size.height());
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
@@ -1367,8 +1372,8 @@ void paintSleepPreview(QPainter &painter, const QRectF &target, QSize size, cons
     }
     if (sleep::tiled(snapshot.design)) {
         paintSleepTile(painter, size, snapshot.progress, snapshot.remaining, snapshot.dark, -1,
-                       status, snapshot.tile, snapshot.percent, snapshot.place,
-                       snapshot.statusOnly);
+                       status, snapshot.tile, snapshot.percent, snapshot.place, snapshot.statusOnly,
+                       snapshot.percentTenths);
     } else {
         QImage tileCover;
         if (drawsCover(snapshot.design))

@@ -361,6 +361,7 @@ void SleepGallery::setPage(const QImage &page)
     pageImage_ = page;
     previews_.remove(int(sleep::Design::Page));
     previews_.remove(int(sleep::Design::Overlay));
+    previews_.remove(int(sleep::Design::Custom));
     grid_->update();
 }
 
@@ -428,6 +429,7 @@ void SleepGallery::setOverlay(const QImage &overlay)
 {
     overlay_ = overlay;
     previews_.remove(int(sleep::Design::Overlay));
+    previews_.remove(int(sleep::Design::Custom));
     grid_->update();
 }
 

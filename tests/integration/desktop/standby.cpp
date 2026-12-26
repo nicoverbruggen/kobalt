@@ -1,3 +1,4 @@
+#include "app/reader/settings/sleep_gallery.h"
 #include "platform/api/battery_usage.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
@@ -155,6 +156,76 @@ void DesktopTests::settingsViewsFollowResize()
     QVERIFY(reader->rect().contains(QRect(button->mapTo(reader, QPoint()), button->size())));
     QVERIFY(fixture.press(close));
     QTRY_VERIFY(!fixture.visible(name));
+}
+
+void DesktopTests::sleepEditorImages_data()
+{
+    QTest::addColumn<bool>("save");
+    QTest::newRow("overlay-while-editing") << false;
+    QTest::newRow("cover-after-done") << true;
+}
+
+// Decodes that finish after opening or saving Custom reach the visible preview.
+void DesktopTests::sleepEditorImages()
+{
+    QFETCH(bool, save);
+    QTemporaryDir images;
+    QVERIFY(images.isValid());
+    QImage art(320, 420, QImage::Format_ARGB32);
+    art.fill(QColor(84, 84, 84));
+    art.setPixelColor(0, 0, Qt::transparent);
+    const auto path = images.filePath("art.png");
+    QVERIFY(art.save(path));
+    const auto state = std::make_shared<test::SleepPresentationState>();
+    Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
+        if (save)
+            services.lifecycle.coverImagePath = path;
+        else
+            services.lifecycle.sleepOverlayDirectories = { images.path() };
+        services.lifecycle.showStockSleepScreen = true;
+        services.display.presentation = [state](QWidget *) {
+            return std::make_unique<test::HostPresentation>(state);
+        };
+    });
+    QVERIFY(fixture.prepared);
+    auto options = storage::readJson(fixture.paths.preferences());
+    sleep::setDesign(options, sleep::Design::Page);
+    sleep::Custom custom;
+    custom.sleep = { save ? sleep::Mode::Cover : sleep::Mode::Overlay, sleep::Design::Cover };
+    sleep::setCustom(options, custom);
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), options));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsSleepScreen"));
+    auto *setting = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsSleepScreen"));
+    QVERIFY(setting);
+    // Keep these actions on one event-loop turn, before the worker can deliver its image.
+    setting->click();
+    auto *gallery = dynamic_cast<reader::SleepGallery *>(fixture.widget("sleepGallery"));
+    QVERIFY(gallery && gallery->chosen);
+    gallery->chosen(sleep::Design::Custom);
+    if (save) {
+        auto *done = qobject_cast<QPushButton *>(fixture.widget("sleepEditorDone"));
+        QVERIFY(done);
+        done->click();
+        QVERIFY(!fixture.visible("sleepEditor"));
+    }
+    auto *preview = fixture.widget(save ? "sleepGalleryGrid" : "sleepEditorPreview");
+    QVERIFY(preview && preview->isVisible());
+    const auto center = [=] {
+        const auto image = preview->grab().toImage();
+        // Custom is the top-right gallery tile.
+        return image.pixelColor(save ? QPoint(image.width() * 3 / 4, image.height() / 5)
+                                     : image.rect().center());
+    };
+    const auto color = art.pixelColor(120, 120);
+    QVERIFY(center() != color);
+    QTRY_COMPARE_WITH_TIMEOUT(center(), color, 3000);
 }
 
 void DesktopTests::sleepRandomStatusSelection()

@@ -547,6 +547,12 @@ void SleepEditor::setCover(const QImage &cover)
     preview_->update();
 }
 
+void SleepEditor::setOverlay(const QImage &overlay)
+{
+    overlay_ = overlay;
+    preview_->update();
+}
+
 void SleepEditor::setWallpapers(const QStringList &names)
 {
     if (names == wallpapers_)

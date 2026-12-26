@@ -61,8 +61,6 @@ public:
 
     bool hasOverlay() const { return !sleepOverlay.isNull(); }
 
-    bool hasCover() const { return !sleepCover.isNull(); }
-
     void setGalleryWallpapers();
     void setGalleryImages();
     void setEditorImages(SleepEditor &editor);
@@ -94,7 +92,7 @@ private:
     void loadGalleryCover();
     void updateOverlayOption();
     void updateWallpaperOption();
-    sleep::Details details();
+    sleep::Details details(qint64 remainingMilliseconds);
     sleep::Snapshot capture(State state, bool poweredOff);
     sleep::Design statusPick(bool poweredOff);
     sleep::Snapshot privateSnapshot(State state, bool poweredOff);

@@ -45,13 +45,14 @@ void dimSleepPage(QImage &page, bool dark);
 QImage sleepScreenImage(QImage page, const QString &progress, const QString &remaining, bool dark,
                         int batteryPercent = -1, SleepStatus status = SleepStatus::Sleeping,
                         bool dimPage = true, sleep::Tile tile = sleep::Tile::Card, int percent = -1,
-                        sleep::Place place = sleep::Place::Default, bool statusOnly = false);
+                        sleep::Place place = sleep::Place::Default, bool statusOnly = false,
+                        int percentTenths = -1);
 
 // Draws a tile on any painter, such as a scaled gallery preview.
 void paintSleepTile(QPainter &painter, QSize size, const QString &progress,
                     const QString &remaining, bool dark, int batteryPercent, SleepStatus status,
                     sleep::Tile tile, int percent, sleep::Place place = sleep::Place::Default,
-                    bool statusOnly = false);
+                    bool statusOnly = false, int percentTenths = -1);
 
 // The chosen design over its backdrop: the cover fitted with black bars, the
 // page or a blank image for designs without a cover. Tiled designs draw the

@@ -257,8 +257,9 @@ void SleepController::updateOverlayOption()
     if (!sleepGallery)
         return;
     sleepGallery->setEnabled(sleep::Design::Overlay, !sleepOverlay.isNull());
-    if (!sleepOverlay.isNull())
-        sleepGallery->setOverlay(sleepOverlay);
+    sleepGallery->setOverlay(sleepOverlay);
+    if (sleepEditor)
+        sleepEditor->setOverlay(sleepOverlay);
 }
 
 void SleepController::backdrop(const sleep::Look &look, QSize size, sleep::Snapshot &shot,
@@ -351,7 +352,7 @@ sleep::Snapshot SleepController::powerSnapshot(State state, bool savingExit)
     return capture(state, true);
 }
 
-sleep::Details SleepController::details()
+sleep::Details SleepController::details(qint64 remainingMilliseconds)
 {
     sleep::Details details;
     details.title = session->title();
@@ -362,8 +363,7 @@ sleep::Details SleepController::details()
     details.font = preferences.value("default_font_face").toString(kobalt::defaultFontFace);
     callbacks.registerFont(details.font);
     details.greeting = preferences.value(sleep::greetingKey).toString();
-    details.left = sleepDuration(book->estimates().bookMilliseconds,
-                                 remainingTime::approximate(preferences));
+    details.left = sleepDuration(remainingMilliseconds, remainingTime::approximate(preferences));
     details.todayMilliseconds = book->readingDayMilliseconds();
     return details;
 }
@@ -379,15 +379,14 @@ sleep::Snapshot SleepController::previewSample(State state)
         sample.percentTenths =
                 book->finishedHere() ? 1000 : session->statsPercentTenths(state.wholeVolume);
     sample.progress = strings::get("sleep.percent_read").arg(sleepPercentText(sample, true));
-    if (book) {
-        sample.remaining = sleepTimeLeft(book->estimates(state.wholeVolume).bookMilliseconds,
-                                         remainingTime::approximate(preferences));
+    if (session && book) {
+        const auto remaining = book->estimates(state.wholeVolume).bookMilliseconds;
+        sample.remaining = sleepTimeLeft(remaining, remainingTime::approximate(preferences));
+        sample.details = details(remaining);
     }
     sample.dark = state.dark;
     sample.dimPage = false;
     sample.tile = sleep::savedTile(preferences);
-    if (session && book)
-        sample.details = details();
     sample.privateBook = book && book->hideBookOnSleepScreen();
     return sample;
 }
@@ -446,13 +445,13 @@ sleep::Snapshot SleepController::capture(State state, bool poweredOff)
         snapshot.percentTenths =
                 book->finishedHere() ? 1000 : session->statsPercentTenths(state.wholeVolume);
     snapshot.progress = strings::get("sleep.percent_read").arg(sleepPercentText(snapshot, true));
-    snapshot.remaining = sleepTimeLeft(book->estimates(state.wholeVolume).bookMilliseconds,
-                                       remainingTime::approximate(preferences));
+    const auto remaining = book->estimates(state.wholeVolume).bookMilliseconds;
+    snapshot.remaining = sleepTimeLeft(remaining, remainingTime::approximate(preferences));
     snapshot.dark = state.dark;
     snapshot.tile = look.tile;
     snapshot.design = look.design;
     snapshot.place = sleep::place(preferences, book->sleepPositions(), look);
-    snapshot.details = details();
+    snapshot.details = details(remaining);
     if (!snapshot.coverArea.isEmpty() && sleepCoverSource.isFile()) {
         snapshot.coverPath = sleepCoverSource.absoluteFilePath();
         snapshot.coverBytes = sleepCoverSource.size();

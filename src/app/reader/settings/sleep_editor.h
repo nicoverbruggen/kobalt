@@ -50,8 +50,9 @@ public:
     ~SleepEditor() override;
 
     void setImages(const QImage &cover, const QImage &page, const QImage &overlay);
-    // A cover that finished decoding after the editor opened.
+    // Images that finished decoding after the editor opened.
     void setCover(const QImage &cover);
+    void setOverlay(const QImage &overlay);
     // The files in the wallpaper folders, sorted.
     void setWallpapers(const QStringList &names);
     // A decoded wallpaper; an empty name is the random one.

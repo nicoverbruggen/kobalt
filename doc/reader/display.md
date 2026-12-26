@@ -127,6 +127,7 @@ On MediaTek Kindles, Settings > Display offers Page turn animations when Kobalt 
 
 - The Text panel repaints the alignment row as one region. If two alignment settings produce the same visible lines, the preview stays on screen without another refresh.
 - When switching from Bookmarks or Annotations to Words, the tab stays black while the reader loads the list. A fast read shows the list or empty message directly. After 200 ms, the reader shows the available words or a loading message.
+- Navigate shows blank page outlines and either the slider or the read-only progress indicator on the first refresh. The reader loads the thumbnails in the background and fills the cards together.
 
 - On i.MX, one paint of ordinary text controls uses one partial update over the changed areas and the space between them. This includes a slider and its value, a Settings tab and its contents, and a dictionary popup and its arrow. The adapter keeps the device’s reading waveform. A separate button press or a later page preview still has its own update.
 

@@ -390,62 +390,65 @@ void DesktopTests::hybridReopensCounted_data()
 
 void DesktopTests::hybridNavigateHandoff_data()
 {
+    QTest::addColumn<bool>("alreadyReady");
+    QTest::addColumn<bool>("turn");
     QTest::addColumn<bool>("touch");
-    QTest::newRow("thumbnail") << true;
-    QTest::newRow("page-button") << false;
+    QTest::newRow("while-counting") << false << false << false;
+    QTest::newRow("default-after-count") << true << false << false;
+    QTest::newRow("thumbnail") << false << true << true;
+    QTest::newRow("page-button") << false << true << false;
 }
 
+// Navigate adopts the finished layout without a turn and scrubs without moving the reader.
 void DesktopTests::hybridNavigateHandoff()
 {
+    QFETCH(bool, alreadyReady);
+    QFETCH(bool, turn);
     QFETCH(bool, touch);
     Fixture fixture(false);
     QVERIFY(fixture.prepared);
-    if (touch) {
+    if (touch || alreadyReady) {
         // The whole-book bar restores this preference on the handoff.
         auto preferences = storage::readJson(fixture.paths.preferences());
-        preferences["navigation_bar_buttons"] = "pages";
+        if (touch)
+            preferences["navigation_bar_buttons"] = "pages";
+        if (alreadyReady)
+            preferences["default_menu_view"] = "seek";
         QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
     }
-    QTemporaryDir logs;
-    QVERIFY(logs.isValid());
-    const auto ready = std::make_shared<std::atomic_bool>(false);
-    initializeDiagnostics(logs.path());
-    pauseDiagnostics(false);
-    setDiagnosticObserver([ready](const QJsonObject &event) {
-        if (event.value("event") == "full-document-ready")
-            ready->store(true);
-    });
     renderingMode::setOverride(2);
     const auto quiet = renderingMode::buildQuietMilliseconds();
-    renderingMode::setBuildQuietMilliseconds(400);
+    renderingMode::setBuildQuietMilliseconds(alreadyReady ? 400 : 2500);
     const auto restore = qScopeGuard([quiet] {
         renderingMode::setOverride(-1);
         renderingMode::setBuildQuietMilliseconds(quiet);
-        setDiagnosticObserver({});
-        pauseDiagnostics(true);
     });
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     auto *reader = fixture.window.readerWindow();
-    for (int turn = 0; turn < 4; ++turn) {
+    for (int i = 0; i < 4; ++i) {
         const auto before = fixture.state().value("position");
         test::skipPageTurnWindow();
         reader->pageButton(1);
         QTRY_VERIFY(!fixture.state().value("busy").toBool()
                     && fixture.state().value("position") != before);
     }
-    QTRY_VERIFY_WITH_TIMEOUT(ready->load(), 15000);
+    if (alreadyReady)
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_ready").toBool(), 15000);
     QVERIFY(fixture.state().contains("book_fraction"));
+    auto origin = fixture.state().value("position");
     QVERIFY(fixture.press("readingPage"));
-    QVERIFY(fixture.press("navigationSeek"));
+    if (!alreadyReady)
+        QVERIFY(fixture.press("navigationSeek"));
     auto *navigate = dynamic_cast<ui::PageScrubber *>(fixture.widget("pageScrubber"));
     QVERIFY(navigate);
-    QTRY_VERIFY(navigate->previewReady());
-    QVERIFY(fixture.visible("bookPositionIndicator"));
-    for (int turn = 0; turn < 3 && fixture.state().contains("book_fraction"); ++turn) {
-        const auto before = fixture.state().value("position");
+    if (!alreadyReady) {
+        QTRY_VERIFY(navigate->previewReady());
+        QVERIFY(fixture.visible("bookPositionIndicator"));
+    }
+    if (turn) {
         if (touch) {
             auto *next = fixture.widget("previewNextPage");
             QVERIFY(next && next->isVisible());
@@ -455,11 +458,16 @@ void DesktopTests::hybridNavigateHandoff()
             reader->pageButton(1);
         }
         QTRY_VERIFY(!fixture.state().value("busy").toBool()
-                    && fixture.state().value("position") != before);
+                    && fixture.state().value("position") != origin);
+        origin = fixture.state().value("position");
         QVERIFY(navigate->isVisible());
         QTRY_VERIFY(navigate->previewReady());
     }
-    QVERIFY(!fixture.state().contains("book_fraction"));
+    renderingMode::setBuildQuietMilliseconds(0);
+    QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().contains("book_fraction"), 15000);
+    QCOMPARE(fixture.state().value("position"), origin);
+    QVERIFY(navigate->isVisible());
+    QTRY_VERIFY(navigate->previewReady());
     QVERIFY(!fixture.visible("bookPositionIndicator"));
     QVERIFY(fixture.visible("bookPosition"));
     const int readingPage = fixture.state().value("page").toInt();
@@ -468,6 +476,10 @@ void DesktopTests::hybridNavigateHandoff()
     reader->pageButton(1);
     QTRY_COMPARE(navigate->selectedPage(), readingPage + 1);
     QTRY_VERIFY(navigate->previewReady());
+    QCOMPARE(fixture.state().value("position"), readingPosition);
+    auto *slider = navigate->slider();
+    QVERIFY(fixture.click(slider, { slider->width() * 3 / 4, slider->height() / 2 }));
+    QTRY_VERIFY(navigate->selectedPage() > readingPage + 1 && navigate->previewReady());
     QCOMPARE(fixture.state().value("position"), readingPosition);
 }
 

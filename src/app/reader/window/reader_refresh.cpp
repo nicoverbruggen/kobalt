@@ -262,8 +262,8 @@ void Reader::refresh()
     }
     openPendingDestination();
     syncNavigation();
-    if (seekOpen && !session->busy())
-        pageScrubber->showCurrentPage();
+    if (seekOpen)
+        showSeekPage();
     finishAnnotationPresentation();
 }
 
@@ -617,7 +617,7 @@ void Reader::syncReadingControls()
     }
     const bool chapterBar = session->state().contains("book_fraction");
     const auto chapters = session->chapters();
-    // The turn may adopt Hybrid's whole-book layout. Keep the open Navigate
+    // A render can adopt Hybrid's whole-book layout. Keep the open Navigate
     // panel until it can show the new reading page in whole-book coordinates.
     const bool keepNavigation = seekOpen && !chapterBar && !session->busy() && !resizePending
             && !appearanceEdit->applying() && pageScrubber->chapterNavigationPending();

@@ -1689,7 +1689,17 @@ void Reader::openSeek()
     seekOpen = true;
     session->requestPagination(true);
     updateLinkReturn();
-    pageScrubber->showCurrentPage();
+    showSeekPage();
+}
+
+void Reader::showSeekPage()
+{
+    if (!pageScrubber->isVisible() || !pageScrubber->isEnabled() || session->busy())
+        return;
+    if (session->adoptWholeBookForNavigation())
+        pageScrubber->beginNavigation();
+    else
+        pageScrubber->showCurrentPage();
 }
 
 void Reader::openSearch(const QString &query, bool resume)
@@ -2577,8 +2587,7 @@ void Reader::showControls()
             session->requestPagination(true);
             chapterGraph.hideIfBuilt();
             syncNavigation();
-            if (!pageScrubber->selecting())
-                pageScrubber->showCurrentPage();
+            showSeekPage();
             break;
         case pageNavigation::MenuView::Stats:
             seekOpen = false;

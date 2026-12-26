@@ -783,6 +783,7 @@ private:
     bool navigateAvailable() const { return features::enabled(preferences, features::Navigate); }
 
     void openSeek();
+    void showSeekPage();
 
     bool acknowledgmentsVisible() const { return acknowledgments && acknowledgments->isVisible(); }
 

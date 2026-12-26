@@ -13,6 +13,7 @@
 #include "ui/style/theme.h"
 #include "app/reader/navigation/chapter_contents.h"
 #include <QApplication>
+#include <QMouseEvent>
 #include <QVariant>
 #include <QtMath>
 #include "check.h"
@@ -97,6 +98,27 @@ void checkPageScrubber(QApplication &app)
         scrubber.cancel();
         require(host.childAt(host.rect().center()) == &paper,
                 "Cancelling the preview must return taps to the page");
+        scrubber.setBarVisible(true);
+        scrubber.setPreviewDismissible(false);
+        scrubber.setBook(1, 4, {}, { 600, 900 });
+        scrubber.previewRequested = [](int, QSize) { };
+        scrubber.showCurrentPage();
+        const auto center = scrubber.previewBounds().center();
+        auto *target = host.childAt(center);
+        require(target == &scrubber, "Navigate must cover the page while thumbnails load");
+        const auto send = [&](QEvent::Type type, QPoint point) {
+            QMouseEvent event(type, point, target->mapToGlobal(point), Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+                              Qt::NoModifier);
+            QApplication::sendEvent(target, &event);
+            require(event.isAccepted(), "Navigate lost input to the reading page");
+        };
+        send(QEvent::MouseButtonPress, center);
+        send(QEvent::MouseButtonRelease, center);
+        require(scrubber.selectedPage() == 1, "An early tap dismissed Navigate");
+        send(QEvent::MouseButtonPress, center);
+        send(QEvent::MouseButtonRelease, center - QPoint(200, 0));
+        require(scrubber.selectedPage() == 2, "Navigate missed a swipe during loading");
     }
     {
         kobalt::ui::PageScrubber scrubber(nullptr);
@@ -107,15 +129,35 @@ void checkPageScrubber(QApplication &app)
         scrubber.show();
         scrubber.showCurrentPage();
         QImage image(4, 6, QImage::Format_RGB32);
-        image.fill(Qt::white);
+        image.fill(Qt::black);
+        const auto frame = [&] { return scrubber.grab().toImage().scaled(scrubber.size()); };
+        const auto cards = frame();
+        const auto center = scrubber.previewBounds();
+        const auto paper = scrubber.palette().color(QPalette::Base);
+        const auto ink = scrubber.palette().color(QPalette::Text);
+        require(scrubber.mask().isEmpty() && cards.pixelColor(center.center()) == paper
+                        && cards.pixelColor(center.topLeft()) == ink,
+                "The first frame must show a blank page with its border");
         scrubber.setPreview(2, image);
         scrubber.setPreview(1, image);
+        require(frame() == cards, "Partial replies must leave the blank cards in place");
         require((!scrubber.previewReady() && requests == QVector<int>{ 2, 1, 3 }),
                 "The strip waits for the center and both neighbors");
         scrubber.setPreview(3, image);
+        const auto filled = frame();
+        require(filled.pixelColor(center.center()) == Qt::black,
+                "The completed strip must fill the center page");
+        for (const auto *name : { "previewPreviousPage", "previewNextPage" }) {
+            const auto *side = scrubber.findChild<QWidget *>(name);
+            require(side && side->isVisible(), "Missing side page");
+            const auto point = side->geometry().intersected(scrubber.rect()).center();
+            require(cards.pixelColor(point) == paper && filled.pixelColor(point) == Qt::black,
+                    "The side pages must fill with the center page");
+        }
         require(scrubber.previewReady(), "The complete strip is ready");
         requests.clear();
         scrubber.turnPreview(1);
+        require(scrubber.mask().isEmpty(), "A move must keep the previous strip visible");
         require((!scrubber.previewReady() && requests == QVector<int>{ 4 }),
                 "A one-page move requests only the new neighbor");
         scrubber.turnPreview(-1);
@@ -125,6 +167,19 @@ void checkPageScrubber(QApplication &app)
         scrubber.setPreview(1, image);
         require(scrubber.previewReady() && scrubber.selectedPage() == 2,
                 "The replacement reply completes the reversed strip");
+        scrubber.cancel();
+        scrubber.showCurrentPage();
+        scrubber.setPreview(2, {});
+        scrubber.setPreview(1, image);
+        scrubber.setPreview(3, image);
+        require(!scrubber.previewReady() && frame() == cards,
+                "A failed preview must leave the blank cards in place");
+        scrubber.cancel();
+        scrubber.showCurrentPage();
+        scrubber.cancel();
+        scrubber.setPreview(2, image);
+        require(!scrubber.selecting() && !scrubber.previewReady(),
+                "A late preview must not reopen Navigate");
     }
     {
         // Map buttons commit a single change without waiting for more input.

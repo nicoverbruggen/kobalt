@@ -255,6 +255,7 @@ public:
     void setPaginationTiming(renderingMode::Pagination timing);
     void setEditingAppearance(bool editing);
     void requestPagination(bool navigate = false);
+    bool adoptWholeBookForNavigation();
     bool paginationDeferred() const;
     bool paginationPending() const;
     bool go(int page);

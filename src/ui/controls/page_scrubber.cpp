@@ -675,8 +675,15 @@ void PageScrubber::clearPreview()
 
 void PageScrubber::beginNavigation()
 {
-    if (!selecting() || navigationPending)
+    if (navigationPending)
         return;
+    // Navigate can open with a prepared book. Show blank cards until the
+    // first render supplies whole-book page numbers.
+    if (!selecting()) {
+        if (!isVisible() || !isEnabled())
+            return;
+        choose(current);
+    }
     // Keep the published strip opaque while the reading page and replacement
     // previews render. Cancelling the view would expose the full-size page.
     navigationPending = true;

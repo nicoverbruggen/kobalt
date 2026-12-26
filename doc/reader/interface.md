@@ -48,6 +48,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
   - Sleeping or closing the reader also cancels the preview.
 
 - With the Hybrid rendering engine, until it has the whole book, Navigate replaces the scrubber and book map with a read-only book-progress indicator.
+  - When pagination finishes, Navigate switches to the whole-book scrubber without a page turn. You can preview other chapters immediately. Your reading position changes only when you confirm a preview.
   - The arrow buttons jump directly to the previous or next chapter. Swipe left across the previews for the next page or right for the previous page. Swipes, side thumbnail taps and page buttons turn one page, even across chapter boundaries. Page turns and chapter jumps keep Navigate open and refresh the previews.
   - Chapter dots remain on the rail, with a thin vertical rectangle showing the current position. Dragging the indicator does not seek. Rendering the side previews leaves the reading position unchanged.
   - More accurate rendering keeps the full scrubber behavior described above.

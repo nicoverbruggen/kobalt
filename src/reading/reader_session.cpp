@@ -561,9 +561,9 @@ void ReaderSession::showFullDocument(quint64 job)
     if (!scheduler.current(job))
         return;
     // A layout can finish after switching to Faster. Keep its time, but
-    // only Hybrid should adopt it on the next turn.
+    // only Hybrid should adopt it on a turn or in Navigate.
     fullDocumentPending_ = renderingMode::countsInBackground();
-    // The layout took this long. The next turn shows it, maybe much later.
+    // The layout took this long. The reader may show it much later.
     if (layoutReadyMilliseconds_ < 0 && layoutClock_.isValid())
         layoutReadyMilliseconds_ = layoutClock_.elapsed();
 }
@@ -808,6 +808,18 @@ bool ReaderSession::paginationDeferred() const
 void ReaderSession::requestPagination(bool navigate)
 {
     openingPipeline.requestPagination(navigate);
+}
+
+bool ReaderSession::adoptWholeBookForNavigation()
+{
+    if (!fullDocumentPending_ || running || hasPendingTurn() || !navigator.canTurn()
+        || !frame.state.contains("book_fraction") || !renderingMode::countsInBackground())
+        return false;
+    // Only the foreground render can switch layouts. An empty target keeps
+    // the current passage and lets the worker check the prepared book again.
+    cancelPagePreview();
+    request();
+    return true;
 }
 
 void ReaderSession::cancelPendingTurn()

@@ -635,6 +635,12 @@ void ReaderLifecycleTests::jumpKeepsPanelUntilPageReady()
     QCOMPARE(page->image.cacheKey(), beforeSearch);
     QCOMPARE(pagePaintsWhileWaiting, 0);
 
+    // Releasing a second tap on the same row must not clear its highlight.
+    QVERIFY(click(canvas, result0));
+    QVERIFY(result0->isDown());
+    QVERIFY(query->isVisible());
+    QCOMPARE(page->image.cacheKey(), beforeSearch);
+
     page->removeEventFilter(&counter);
     releaseSearch.dismiss();
     searchGate->release();

@@ -904,9 +904,14 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
             return true;
         }
     }
-    if (controlInput && !rotationTarget.isEmpty()) {
+    if (controlInput
+        && (!rotationTarget.isEmpty() || pendingJumpDismiss != PendingJumpDismiss::None)) {
         auto *target = qobject_cast<QWidget *>(watched);
         if (target && (target == this || isAncestorOf(target))) {
+            // Moving focus to another row can release the first button
+            // before the second press reaches this filter.
+            if (pendingJumpButton)
+                pendingJumpButton->setDown(true);
             event->accept();
             return true;
         }
@@ -1823,11 +1828,8 @@ void Reader::presentLink(const LinkDetails &details, QRect bounds, ui::PanelTimi
 
 void Reader::goToPassage(const QString &target, bool pinnedShortcut, QAbstractButton *source)
 {
-    if (pendingJumpDismiss != PendingJumpDismiss::None) {
-        if (pendingJumpButton)
-            pendingJumpButton->setDown(true);
+    if (pendingJumpDismiss != PendingJumpDismiss::None)
         return;
-    }
     if (!navigationController->goToPassage(target, pinnedShortcut))
         return;
     finishJump(false, source);
@@ -1864,7 +1866,7 @@ void Reader::finishJump(bool search, QAbstractButton *source)
 
 void Reader::completePendingJump()
 {
-    const auto pending = std::exchange(pendingJumpDismiss, PendingJumpDismiss::None);
+    const auto pending = pendingJumpDismiss;
     clearPendingJump();
     if (pending == PendingJumpDismiss::Search) {
         if (searchPanel.built()) {
@@ -2122,7 +2124,7 @@ void Reader::configureNavigation()
         panel->setEdges(navigation->panelEdge());
     navigation->returnRequested = pageScrubber->returnRequested = [this] {
         navigationController->returnToOrigin([this] { openSearch({}, true); },
-                                             [this] { finishJump(); }, [] {});
+                                             [this] { finishJump(); });
     };
     navigation->stayRequested = pageScrubber->stayRequested = [this] {
         navigationController->stay();
@@ -2829,11 +2831,8 @@ void Reader::showChapters(ContentsList mode)
     // A jump from the contents can be undone with Return to page, like a
     // link or a jump from the scrubber.
     choices->selected = [this, auxiliary](const QString &value) {
-        if (pendingJumpDismiss != PendingJumpDismiss::None) {
-            if (pendingJumpButton)
-                pendingJumpButton->setDown(true);
+        if (pendingJumpDismiss != PendingJumpDismiss::None)
             return;
-        }
         if (navigationController->goToContents(value, auxiliary))
             finishJump(false, choices->activatedButton());
     };

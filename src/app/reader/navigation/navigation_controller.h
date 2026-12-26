@@ -108,7 +108,7 @@ public:
     bool hasReturn() const { return returnToSearchResults || !linkHistory.isEmpty(); }
 
     void returnToOrigin(const std::function<void()> &openSearch,
-                        const std::function<void()> &dismiss, const std::function<void()> &refresh);
+                        const std::function<void()> &finishJump);
     void stay();
 
     struct ReturnAction

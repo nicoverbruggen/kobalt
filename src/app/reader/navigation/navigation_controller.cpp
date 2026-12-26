@@ -550,8 +550,7 @@ void NavigationController::updatePrintedPages(const QHash<QString, QString> &lab
 }
 
 void NavigationController::returnToOrigin(const std::function<void()> &openSearch,
-                                          const std::function<void()> &dismiss,
-                                          const std::function<void()> &refresh)
+                                          const std::function<void()> &finishJump)
 {
     if (!attachedScrubber || session.busy() || inactive())
         return;
@@ -564,8 +563,7 @@ void NavigationController::returnToOrigin(const std::function<void()> &openSearc
         return;
     if (session.goTo(linkHistory[index].position))
         returningTo = index;
-    dismiss();
-    refresh();
+    finishJump();
 }
 
 void NavigationController::attachScrubber(ui::PageScrubber &control, ReadingPage &page,

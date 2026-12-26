@@ -102,14 +102,24 @@ QVector<PageTextRange> pageTextRanges(ColumnView &view)
 
 // Collapse whitespace in search context, but keep one space at an edge that
 // had one. The match joins its context without guessing at word boundaries.
-QString contextText(const QString &text)
+QString contextText(ldomXRange &range, bool beforeMatch)
 {
+    const auto text = qstring(range.getRangeText());
     auto result = text.simplified();
     if (result.isEmpty())
         return result;
-    if (text.at(0).isSpace())
+    // getRangeText inserts a delimiter only between two text fragments. At
+    // the match edge one fragment is outside the range, so check for a visible
+    // <br> with the same one-character step used for word selection.
+    bool atBreak = false;
+    if (range.getStart().getNode() != range.getEnd().getNode()) {
+        auto edge = beforeMatch ? range.getEnd() : range.getStart();
+        atBreak =
+                beforeMatch ? !edge.prevVisibleChar(true, true) : !edge.nextVisibleChar(true, true);
+    }
+    if (text.at(0).isSpace() || (!beforeMatch && atBreak))
         result.prepend(' ');
-    if (text.at(text.size() - 1).isSpace())
+    if (text.at(text.size() - 1).isSpace() || (beforeMatch && atBreak))
         result.append(' ');
     return result;
 }
@@ -2216,9 +2226,9 @@ QVector<SearchHit> EngineDocument::searchDetailsLoaded(QVector<SearchHit> hits, 
         ldomXRange prefix(before, start), suffix(end, after);
         hit = { hit.start,
                 hit.end,
-                contextText(qstring(prefix.getRangeText())),
+                contextText(prefix, true),
                 qstring(match.getRangeText()).simplified(),
-                contextText(qstring(suffix.getRangeText())),
+                contextText(suffix, false),
                 engine_->getBookmarkPage(start) };
     }
     return hits;
@@ -2754,10 +2764,9 @@ SearchBatch EngineDocument::searchPage(const QString &query, int number)
                 break;
         ldomXRange prefix(before, match.getStart()), suffix(match.getEnd(), after);
         result.hits.append({ qstring(match.getStart().toString()),
-                             qstring(match.getEnd().toString()),
-                             contextText(qstring(prefix.getRangeText())),
-                             qstring(match.getRangeText()).simplified(),
-                             contextText(qstring(suffix.getRangeText())), page });
+                             qstring(match.getEnd().toString()), contextText(prefix, true),
+                             qstring(match.getRangeText()).simplified(), contextText(suffix, false),
+                             page });
     }
     return result;
 }

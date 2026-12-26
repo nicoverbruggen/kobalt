@@ -182,12 +182,22 @@ static void hardBreaks()
         require(search(query, false).isEmpty() && model.searchPage(query, 0).hits.isEmpty(),
                 qPrintable("Search joined words across a hard break: " + query));
     }
-    for (const QString &word : QStringList{ "cat", "dog", "rain", "bow", "cow" }) {
-        const auto hits = search(word, true);
-        require(hits.size() == 1, qPrintable("Whole-word search missed " + word));
-        const auto rects = model.rangeRects(hits.first().start, hits.first().end);
-        require(!rects.isEmpty() && model.wordAt(rects.first().center()).text == word,
-                qPrintable("Dictionary selected the wrong word for " + word));
+    for (const QString &line : QStringList{ "cat dog", "rain bow", "cow" }) {
+        for (const auto &word : line.split(' ')) {
+            const auto hits = search(word, true);
+            require(hits.size() == 1, qPrintable("Whole-word search missed " + word));
+            const auto checkExcerpt = [&](const SearchHit &hit) {
+                const auto excerpt = hit.before + hit.text + hit.after;
+                require(excerpt == line, qPrintable("Unexpected search excerpt: " + excerpt));
+            };
+            checkExcerpt(model.searchDetails(hits, SearchScope::Book, {}).first());
+            const auto page = model.searchPage(word, 0);
+            require(page.hits.size() == 1, qPrintable("Page search missed " + word));
+            checkExcerpt(page.hits.first());
+            const auto rects = model.rangeRects(hits.first().start, hits.first().end);
+            require(!rects.isEmpty() && model.wordAt(rects.first().center()).text == word,
+                    qPrintable("Dictionary selected the wrong word for " + word));
+        }
     }
 }
 

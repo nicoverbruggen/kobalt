@@ -2253,12 +2253,14 @@ bool EngineDocument::goToFraction(double fraction)
             return false;
         // The last page of the slice that starts at or before the character.
         const int shown = visiblePages_ > 0 ? visiblePages_ : pages();
-        int page = 0;
-        for (int candidate = 1; candidate < shown; ++candidate) {
-            const int before = textBefore(pageStart(candidate));
+        int page = 0, end = shown;
+        while (page + 1 < end) {
+            const int middle = page + (end - page) / 2;
+            const int before = textBefore(pageStart(middle));
             if (before < 0 || before > character)
-                break;
-            page = candidate;
+                end = middle;
+            else
+                page = middle;
         }
         return go(page);
     }

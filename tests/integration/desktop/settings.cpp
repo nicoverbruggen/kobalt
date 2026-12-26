@@ -13,6 +13,7 @@ void DesktopTests::settingsSearch_data()
 {
     QTest::addColumn<int>("preset");
     QTest::newRow("reader") << 1;
+    QTest::newRow("libra") << 2;
     QTest::newRow("phone") << 3;
     QTest::newRow("landscape") << 5;
 }
@@ -64,7 +65,17 @@ void DesktopTests::settingsSearch()
     QVERIFY(cover && !cover->isChecked());
     QVERIFY(fixture.press("settingsSearchResult0"));
     QTRY_VERIFY(onPage("settingsHideOpeningCover"));
-    QCOMPARE(fixture.widget("settingsSearchMark")->parentWidget(), cover);
+    auto *mark = fixture.widget("settingsSearchMark");
+    QVERIFY(mark && mark->isVisible());
+    QVERIFY(mark->testAttribute(Qt::WA_TransparentForMouseEvents));
+    QVERIFY(!mark->autoFillBackground());
+    const auto target = QRect(cover->mapTo(mark->parentWidget(), QPoint()), cover->size());
+    QVERIFY(mark->parentWidget()->rect().contains(mark->geometry()));
+    QVERIFY(mark->geometry().intersects(target.adjusted(0, -1, 0, 1)));
+    if (preset == 2) {
+        QCOMPARE(mark->geometry().bottom(), target.center().y());
+        QVERIFY(mark->geometry().center().x() > target.center().x());
+    }
     QVERIFY(!cover->isChecked());
     QVERIFY(fixture.press("settingsBack"));
     QTRY_VERIFY(onPage("settingsNitpicks"));
@@ -75,7 +86,9 @@ void DesktopTests::settingsSearch()
     QCOMPARE(first->text(), strings::get("settings.hidden_features"));
     QVERIFY(fixture.press("settingsSearchResult0"));
     QTRY_VERIFY(onPage("settingsDisabledFeatures"));
+    QVERIFY(fixture.visible("settingsSearchMark"));
     QVERIFY(fixture.press("settingsSearch"));
+    QVERIFY(!fixture.visible("settingsSearchMark"));
     query->setText("hybrid engine");
     QCOMPARE(first->text(), strings::get("settings.pagination"));
     QVERIFY(first->accessibleDescription().contains(
@@ -96,8 +109,7 @@ void DesktopTests::settingsSearch()
     query->setText("footer font weight");
     QVERIFY(fixture.press("settingsSearchResult0"));
     QTRY_VERIFY(onPage("settingsHeaderFooterWeight"));
-    QCOMPARE(fixture.widget("settingsSearchMark")->parentWidget(),
-             fixture.widget("settingsHeaderFooterWeight"));
+    QVERIFY(fixture.visible("settingsSearchMark"));
     // Only the rail puts a rule on the left edge of the page.
     const auto edgeRule = [&] {
         auto *viewport = fixture.widget("settingsViewport");
@@ -116,6 +128,11 @@ void DesktopTests::settingsSearch()
     QTRY_VERIFY(onPage("settingsDarkMode"));
     auto *dark = qobject_cast<QCheckBox *>(fixture.widget("settingsDarkMode"));
     QVERIFY(dark && !dark->isChecked());
+    QVERIFY(fixture.visible("settingsSearchMark"));
+    QVERIFY(fixture.click(dark));
+    QVERIFY(dark->isChecked());
+    QVERIFY(!fixture.visible("settingsSearchMark"));
+    QVERIFY(fixture.click(dark));
     QVERIFY(fixture.press("settingsSearch"));
     query->setText("font");
     QVERIFY(fixture.press("settingsSearchBack"));

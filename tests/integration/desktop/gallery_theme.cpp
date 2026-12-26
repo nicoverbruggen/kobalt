@@ -448,8 +448,7 @@ void ScreenshotTests::standbySettings()
     QTRY_VERIFY(fixture.visible("settingsSearchResult0"));
     QVERIFY(fixture.press("settingsSearchResult0"));
     QTRY_VERIFY(fixture.visible("settingsSearchMark"));
-    QCOMPARE(fixture.widget("settingsSearchMark")->parentWidget(), battery);
-    QCOMPARE(fixture.widget("settingsSearchMark")->height(), battery->height());
+    QVERIFY(battery->isVisible());
     QVERIFY(!fixture.widget("batteryTimeline"));
     QVERIFY(!fixture.widget("settingsDebugClearLog"));
     QVERIFY(capture(fixture, name + "-settings-battery-match"));

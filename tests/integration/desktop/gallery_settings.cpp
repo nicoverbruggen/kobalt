@@ -46,8 +46,7 @@ void ScreenshotTests::settingsSearch()
     query->setText("publisher page");
     QVERIFY(fixture.press("settingsSearchResult0"));
     QTRY_VERIFY(fixture.visible("settingsSearchMark"));
-    QCOMPARE(fixture.widget("settingsSearchMark")->parentWidget(),
-             fixture.widget("settingsPublisherPageNumbers"));
+    QVERIFY(fixture.visible("settingsPublisherPageNumbers"));
     QVERIFY(capture(fixture, name + "-settings-search-match"));
 }
 

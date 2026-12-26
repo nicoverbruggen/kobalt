@@ -1026,12 +1026,6 @@ QVector<QRect> SettingsPanel::pageRows() const
 
 bool SettingsPanel::eventFilter(QObject *watched, QEvent *event)
 {
-    if (searchMark && watched == searchMark->parentWidget()) {
-        if (event->type() == QEvent::Hide || event->type() == QEvent::MouseButtonPress)
-            clearSearchMark();
-        else if (event->type() == QEvent::Resize)
-            searchMark->resize(searchMark->width(), searchMark->parentWidget()->height());
-    }
     // The page's layout handles the request after this filter. Compare the
     // rows once it has, and refit only when one moved or changed height.
     if (event->type() == QEvent::LayoutRequest && watched == settingsPages->currentWidget()
@@ -1074,6 +1068,7 @@ void SettingsPanel::setZenSync(bool ready, bool enabled, const QString &last,
 
 void SettingsPanel::openSearch()
 {
+    clearSearchMark();
     if (!search) {
         search = new SettingsSearch(this, inputs.keyboard, [this](QWidget *row) {
             if (widgetCreated)
@@ -1139,6 +1134,7 @@ void SettingsPanel::openSearch()
 
 void SettingsPanel::revealSetting(SettingsPage page, const QString &name)
 {
+    clearSearchMark();
     sectionOpen = listMode;
     const bool same = currentPage() == page;
     selectPage(page);
@@ -1157,21 +1153,11 @@ void SettingsPanel::revealSetting(SettingsPage page, const QString &name)
     if (!row || !row->isVisibleTo(optionsViewport))
         return;
     showOptionsPageWith(row);
-    auto *mark = new ui::Panel(row);
-    mark->setObjectName("settingsSearchMark");
-    mark->setFill(QPalette::WindowText);
-    mark->setAttribute(Qt::WA_TransparentForMouseEvents);
-    mark->setGeometry(0, 0, ui::px(8), row->height());
-    mark->show();
-    searchMark = mark;
-    row->installEventFilter(this);
+    searchMark = search->markResult(row);
 }
 
 void SettingsPanel::clearSearchMark()
 {
-    if (!searchMark)
-        return;
-    searchMark->parentWidget()->removeEventFilter(this);
     delete searchMark;
 }
 

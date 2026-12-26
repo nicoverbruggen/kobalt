@@ -9,9 +9,13 @@
 #include "ui/controls/paging.h"
 #include "ui/controls/text_field.h"
 #include "ui/controls/rows/list_header.h"
+#include "ui/style/fonts.h"
 #include "ui/style/look.h"
-#include <QGuiApplication>
+#include "ui/style/private_text.h"
+#include <QApplication>
 #include <QInputMethod>
+#include <QPainter>
+#include <QPointer>
 #include <QRegularExpression>
 #include <algorithm>
 
@@ -58,7 +62,120 @@ int score(const QString &term, const QStringList &words)
     }
     return best;
 }
+
+// Rows paint their own icons, labels, values and controls. Measure the actual
+// empty columns once when the result opens, including wrapped and large text.
+QRect widestGap(QWidget *row)
+{
+    const int inset = ui::px(6);
+    const QRect inside = row->rect().adjusted(inset, inset, -inset, -inset);
+    if (inside.isEmpty())
+        return {};
+    QImage image(row->size(), QImage::Format_RGB32);
+    if (image.isNull())
+        return {};
+    const QRgb paper = row->palette().color(QPalette::Window).rgb();
+    image.fill(paper);
+    row->render(&image);
+    QVector<bool> occupied(image.width());
+    for (int y = inside.top(); y <= inside.bottom(); ++y) {
+        const auto *pixels = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+        for (int x = inside.left(); x <= inside.right(); ++x)
+            if (pixels[x] != paper)
+                occupied[x] = true;
+    }
+    QRect gap;
+    int start = inside.left();
+    for (int x = start; x <= inside.right() + 1; ++x) {
+        if (x <= inside.right() && !occupied[x])
+            continue;
+        if (x - start > gap.width())
+            gap = QRect(start, inside.top(), x - start, inside.height());
+        start = x + 1;
+    }
+    return gap;
+}
+
+class SearchMark final : public QWidget
+{
+public:
+    SearchMark(QWidget *panel, QWidget *row) : QWidget(panel), target(row)
+    {
+        setObjectName("settingsSearchMark");
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        ui::setTreeLook(this, ui::Look().transparent());
+        caption.setBold(true);
+        labelHeight = ui::interfaceLineHeight(caption) + ui::px(22);
+        const QRect bounds(row->mapTo(panel, QPoint()), row->size());
+        const QRect gap = widestGap(row).translated(bounds.topLeft());
+        const bool fits = gap.width() >= ui::px(72);
+        head = fits ? qMin(ui::px(49), gap.width() / 2 - ui::px(8)) : ui::px(49);
+        const int x = fits ? gap.center().x() : bounds.center().x();
+        const int width = ui::interfaceTextWidth(label, caption) + ui::px(32);
+        const int preferred = labelHeight + ui::px(16) + qMax(ui::px(120), bounds.height() / 2);
+        // A crowded row gets a pointer just outside its edge. At the top of
+        // a page the arrow points up and the caption moves below it.
+        const int above = fits ? bounds.center().y() + 1 : bounds.top();
+        const int below = panel->height() - (fits ? bounds.center().y() : bounds.bottom() + 1);
+        up = above < preferred && below > above;
+        const int height = qMin(preferred, up ? below : above);
+        const int top = up ? panel->height() - below : above - height;
+        const int left = qBound(0, x - width / 2, qMax(0, panel->width() - width));
+        arrowX = x - left;
+        setGeometry(left, top, width, height);
+        show();
+        qApp->installEventFilter(this);
+    }
+
+private:
+    QPointer<QWidget> target;
+    const QString label = strings::get("settings.search_marker").toUpper();
+    QFont caption = ui::captionFont(ui::textPx(26));
+    int labelHeight, arrowX, head;
+    bool up;
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        const auto type = event->type();
+        if (type == QEvent::MouseButtonPress || type == QEvent::TouchBegin
+            || type == QEvent::KeyPress || type == QEvent::Wheel
+            || (watched == target
+                && (type == QEvent::Hide || type == QEvent::Move || type == QEvent::Resize)))
+            hide();
+        return false;
+    }
+
+    void hideEvent(QHideEvent *) override { qApp->removeEventFilter(this); }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(palette().color(QPalette::WindowText));
+        const QRect box(0, up ? height() - labelHeight : 0, width(), labelHeight);
+        painter.drawRoundedRect(box, ui::px(8), ui::px(8));
+        painter.setPen(palette().color(QPalette::Window));
+        painter.setFont(caption);
+        ui::drawOpticalPrivateText(painter, box, label, Qt::AlignHCenter);
+        painter.setPen(Qt::NoPen);
+        painter.translate(arrowX, up ? 0 : height());
+        if (up)
+            painter.scale(1, -1);
+        const int stem = qMin(ui::px(13), head / 3);
+        const int start = labelHeight + ui::px(16) - height();
+        const QPoint arrow[] = { { -stem, start }, { stem, start }, { stem, -head },
+                                 { head, -head },  { 0, 0 },        { -head, -head },
+                                 { -stem, -head } };
+        painter.drawPolygon(arrow, 7);
+    }
+};
 } // namespace
+
+QWidget *SettingsSearch::markResult(QWidget *row)
+{
+    return new SearchMark(parentWidget(), row);
+}
 
 SettingsSearch::SettingsSearch(QWidget *parent, const KeyboardFactory &makeKeyboard,
                                const std::function<void(QWidget *)> &prepare)

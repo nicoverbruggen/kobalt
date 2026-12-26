@@ -24,6 +24,7 @@ public:
     void addEntry(SettingsPage page, const QString &path, const QString &name, const QString &title,
                   const QString &description = {});
     void addPage(SettingsPage page, const QString &path, QWidget *content);
+    QWidget *markResult(QWidget *row);
     void open();
     void dismiss();
     std::function<void()> closed;

@@ -158,6 +158,11 @@ void DesktopTests::activityCopyNavigation()
         session.book = QString::number(i);
         session.identity = "native-" + session.book;
         session.sourceKey = "/books/" + session.book + "/Book.epub";
+        if (i == 2) {
+            // Nickel uses a literal path after file://, including URL delimiters.
+            session.sourceKey = "/books/2/Book%20#1?.epub";
+            session.identity = "file://" + session.sourceKey;
+        }
         session.title = "Book";
         session.author = "Author";
         session.started = QDateTime(today, QTime(9 + i, 0)).toMSecsSinceEpoch();
@@ -175,7 +180,7 @@ void DesktopTests::activityCopyNavigation()
     group->click();
     auto *newest = view.findChild<QPushButton *>("activityCopy1");
     QVERIFY(newest && newest->isVisible());
-    QVERIFY(newest->accessibleDescription().startsWith("1 · /books/2/Book.epub"));
+    QVERIFY(newest->accessibleDescription().startsWith("1 · /books/2/Book%20#1?.epub"));
     newest->click();
     records.hidden.insert("2");
     view.setRecords(records, activity::summarize(records, today));

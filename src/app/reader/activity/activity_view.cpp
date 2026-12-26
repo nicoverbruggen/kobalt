@@ -215,9 +215,9 @@ void ActivityView::updateCopies(bool firstPage)
     QStringList sources;
     for (const auto &copy : copies.books) {
         const QUrl identity(copy.identity);
-        sources.append(identity.isLocalFile()                   ? identity.toLocalFile()
-                               : copy.sourceKey.startsWith('/') ? copy.sourceKey
-                                                                : copy.identity);
+        sources.append(copy.sourceKey.startsWith('/')   ? copy.sourceKey
+                               : identity.isLocalFile() ? identity.toLocalFile()
+                                                        : copy.identity);
         copies.milliseconds += copy.milliseconds;
     }
     // Start each narrow caption at the part of its source that distinguishes

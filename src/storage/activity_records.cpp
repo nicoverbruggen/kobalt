@@ -1,4 +1,5 @@
 #include "activity_records.h"
+#include "bookmark_store.h"
 #include "profile_database.h"
 #include "activity_days.h"
 #include "support/diagnostics.h"
@@ -234,6 +235,12 @@ bool readBooks(QSqlDatabase &db, ActivityRecords *records)
     while (query.next()) {
         const auto identity = query.value(0).toString();
         const auto state = QJsonDocument::fromJson(query.value(1).toByteArray()).object();
+        if (identity.startsWith("file://")) {
+            const auto key = BookmarkStore::bookKey(
+                    identity, state.value("fingerprint").toString().toLatin1());
+            if (!key.isEmpty())
+                records->progressBooks.insert(identity, key);
+        }
         if (state.contains("percent"))
             records->percent.insert(identity, qBound(0, state.value("percent").toInt(), 100));
         if (!state.value("finished_position").toString().isEmpty())

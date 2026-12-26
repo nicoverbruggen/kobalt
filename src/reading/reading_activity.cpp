@@ -32,6 +32,12 @@ void add(BookTotal &total, const ActivitySession &session, qint64 milliseconds)
     total.last = qMax(total.last, session.observed);
 }
 
+bool ownsProgress(const ActivitySession &session, const ActivityRecords &records)
+{
+    const auto key = records.progressBooks.constFind(session.identity);
+    return key == records.progressBooks.cend() || *key == session.book;
+}
+
 void describe(BookTotal &total, const ActivitySession &session, const ActivityRecords &records)
 {
     // The newest snapshot names and finds the book, as it is shown now.
@@ -39,8 +45,10 @@ void describe(BookTotal &total, const ActivitySession &session, const ActivityRe
     total.sourceKey = session.sourceKey;
     total.title = session.title;
     total.author = session.author;
-    total.percent = records.percent.value(total.identity, -1);
-    total.finished = records.finished.contains(total.identity);
+    if (ownsProgress(session, records)) {
+        total.percent = records.percent.value(total.identity, -1);
+        total.finished = records.finished.contains(total.identity);
+    }
 }
 
 // Reading days in order, and the longest run of consecutive ones.
@@ -159,7 +167,7 @@ static void bookAndWordCounts(const ActivityRecords &records, Summary &summary)
     summary.finished = records.finished.size();
     QSet<QString> reading;
     for (const auto &session : records.sessions)
-        if (!records.finished.contains(session.identity)) {
+        if (ownsProgress(session, records) && !records.finished.contains(session.identity)) {
             const int percent = records.percent.value(session.identity, -1);
             if (percent > 0 && percent < 100)
                 reading.insert(session.identity);

@@ -364,9 +364,10 @@ void ActivityController::loadCovers(const QVector<activity::BookTotal> &books, Q
     QVector<QPair<QString, QString>> files;
     for (const auto &item : books) {
         const QUrl identity(item.identity);
-        const auto file = identity.isLocalFile() ? identity.toLocalFile()
-                : item.sourceKey.startsWith('/') ? item.sourceKey
-                                                 : QString();
+        // Nickel identities can contain literal #, ? and percent sequences.
+        const auto file = item.sourceKey.startsWith('/') ? item.sourceKey
+                : identity.isLocalFile()                 ? identity.toLocalFile()
+                                                         : QString();
         files.append({ item.book, file });
     }
     QPointer<ActivityController> guard(this);

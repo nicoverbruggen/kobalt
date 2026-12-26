@@ -1,6 +1,7 @@
 #include "reading/reading_activity.h"
 #include "storage/activity_records.h"
 #include "storage/reading_history.h"
+#include "storage/reader_storage.h"
 #include "storage/profile_database.h"
 #include <QCoreApplication>
 #include <QDateTime>
@@ -376,6 +377,44 @@ void overviewObservationDates()
     sql(directory, "INSERT INTO profile_state VALUES('reading-day:2026-12-01:legacy',1,0,?)",
         { QStringLiteral("{\"milliseconds\":1200000,\"book\":\"legacy\"}") });
     checkOverview(directory, day);
+}
+
+void replacedBookProgress()
+{
+    QTemporaryDir root;
+    const QString identity = "file:///books/replaced.epub";
+    const auto recordSession = [&](char edition) {
+        auto now = at(today, 9);
+        ReadingHistory history(root.path(), identity, QByteArray(64, edition), {}, "Book", "Author",
+                               [&] { return now; });
+        history.start(0, "start");
+        now += 10 * minute;
+        history.stop(10 * minute, "end");
+        require(history.save(), "Save a session for this edition");
+    };
+    recordSession('a');
+    QJsonObject state{ { "book", identity },
+                       { "fingerprint", QString(64, 'b') },
+                       { "percent", 40 } };
+    require(storage::writeBookState({ root.path() }, identity, state), "Save replacement progress");
+    ActivityRecords records;
+    require(ActivityRecordStore::read(root.path(), {}, today, &records,
+                                      ActivityRecordStore::Scope::Overview)
+                    && records.sessions.size() == 1
+                    && activity::summarizeOverview(records, today).inProgress == 0,
+            "An old session counted as reading the replacement book");
+
+    recordSession('b');
+    state["percent"] = 100;
+    state["finished_position"] = "end";
+    require(storage::writeBookState({ root.path() }, identity, state)
+                    && ActivityRecordStore::read(root.path(), {}, today, &records),
+            "Read activity after finishing the replacement");
+    const auto old = activity::bookTotal(records, "file-" + QString(64, 'a'), today);
+    const auto current = activity::bookTotal(records, "file-" + QString(64, 'b'), today);
+    require(old.sessions == 1 && old.percent == -1 && !old.finished && current.sessions == 1
+                    && current.percent == 100 && current.finished,
+            "Two editions at the same path shared their progress or finished mark");
 }
 
 void storeReadsProfile()
@@ -812,6 +851,7 @@ int main(int argc, char **argv)
     shortSessions();
     milestones();
     overviewObservationDates();
+    replacedBookProgress();
     storeReadsProfile();
     savedWordCounts();
     hideAndRemove();

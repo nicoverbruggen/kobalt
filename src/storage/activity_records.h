@@ -37,6 +37,8 @@ struct ActivityRecords
     QMap<QDate, qint64> recordedDays;
     // Saved percent per reading identity, from each book's record.
     QHash<QString, int> percent;
+    // The edition that owns a sideloaded path's progress, when known.
+    QHash<QString, QString> progressBooks;
     // Reading identities the reader marked as finished.
     QSet<QString> finished;
     qint64 words = 0, wordsThisWeek = 0;

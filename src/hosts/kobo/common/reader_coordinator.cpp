@@ -7,6 +7,7 @@
 #include "native_wifi_power.h"
 #include "library_tab.h"
 #include "library_session.h"
+#include "local_book_path.h"
 #include "home_sleep_screen.h"
 #include "window_presentation.h"
 #include "support/qt_compat.h"
@@ -793,8 +794,8 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.expectedHash,
             kobalt::nickel::makeReadingBridge(run.identity, std::move(run.nativeProgress),
                                               koboCloud),
-            run.baseline, run.diskBaseline, QString(), kobalt::ReadingHistory::UtcClock(),
-            nickel::bootTimeClock());
+            run.baseline, run.diskBaseline, localReaderBookPath(run.identity),
+            kobalt::ReadingHistory::UtcClock(), nickel::bootTimeClock());
     auto services = servicesForReader();
     provideBatteryReport(services);
     services.display.preparedControls = std::move(preparedControls);

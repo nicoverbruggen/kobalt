@@ -1497,9 +1497,10 @@ void ReaderCoordinator::openLibrary()
         };
         return services;
     };
-    library = new LibrarySession(environment_.paths, environment_.fonts(),
-                                 environment_.placeholderFamily(), services,
-                                 QStringLiteral("/mnt/onboard"));
+    library = new LibrarySession(
+            environment_.paths, environment_.fonts(), environment_.placeholderFamily(), services,
+            QStringLiteral("/mnt/onboard"), {},
+            { dictionariesToPrepare(), [this] { dictionariesPrepared = true; } });
     enableLibraryOpening();
     // Opening a Nickel book can reset saved data without showing a reader.
     if (pendingNotice.name == QLatin1String("recoveryNotice"))

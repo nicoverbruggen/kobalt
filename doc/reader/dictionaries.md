@@ -13,7 +13,7 @@
 - Extract the dictionary into the folder for your device. Keep the matching `.ifo`, `.idx` and `.dict` or `.dict.dz` files together. Include the `.syn` file for inflected forms if the dictionary supplies one. You can keep `LICENSE` and `ATTRIBUTION` beside them.
 - Kobalt reads StarDict 2.4.2 and 3.0.0 with HTML definitions (`sametypesequence=h`) and 32-bit offsets. You can omit `idxoffsetbits` or set it to `32`. The `lang` field is optional. If both definition files exist, Kobalt uses `.dict.dz`.
 - On Kobo, Kindle and PocketBook, Kobalt checks subfolders and writes indexes beside the dictionary files. It rebuilds the indexes when a file size or modification time changes. Invalid dictionaries stay out of the selector.
-  - On Kobo, use `.adds/kobalt/dictionaries/`. Kobalt checks the files the first time it opens or preloads a book after startup or USB storage access. After a USB transfer, disconnect and open a book. If you change files without USB, restart Nickel.
+  - On Kobo, use `.adds/kobalt/dictionaries/`. Kobalt checks the files the first time it opens or preloads a book after startup or USB storage access. This includes local books opened from Kobalt Library. After a USB transfer, disconnect and open a book. If you change files without USB, restart Nickel.
   - On Kindle, use `kobalt/data/dictionaries/`. Kobalt checks the files when you open a book. You can select a StarDict dictionary alongside [Kindle dictionaries](../kindle-install.md#use-and-exit) and catalogue downloads.
   - On PocketBook, use `applications/kobalt/profile/dictionaries/`. Kobalt checks the files when you open a book.
 - On Android, select the folder in [Resource Folders](android.md#resource-folders). Kobalt indexes a private copy.

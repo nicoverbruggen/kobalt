@@ -56,7 +56,8 @@ std::shared_ptr<library::LocalSource> bookSource()
 
 LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
                                std::function<ReaderHostServices()> services, QString root,
-                               library::Scanner::Catalogue catalogue)
+                               library::Scanner::Catalogue catalogue,
+                               LibraryDictionaries dictionaries)
     : QWidget(nullptr),
       // A book rotates as a book opened from Nickel does.
       controller(paths, std::move(fonts), std::move(placeholder), services, turnReaderScreen,
@@ -81,6 +82,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     setProperty("kobalt_touch_window", true);
     platform::markReaderRoot(this);
     controller.setIdentity(contentId);
+    dictionaries.bind(controller);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);

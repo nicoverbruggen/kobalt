@@ -1,6 +1,9 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "dictionaries/stardict.h"
+#include "hosts/kobo/common/library_session.h"
+#include "support/dictionary_fixture.h"
 #include "hosts/shared/canvas.h"
 #include "hosts/shared/start_screen.h"
 #include "storage/profile_connection.h"
@@ -10,13 +13,18 @@
 
 using namespace desktop_tests;
 
-// The embedded reader keeps controls, drops the old page and releases the window on USB.
+// The embedded reader prepares dictionaries once, reuses controls and releases the window on USB.
 void DesktopTests::readerReusesEmbeddedControls()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     QVERIFY(writeBook(directory.path(), "first.epub", test::songbook(12)));
     QVERIFY(writeBook(directory.path(), "next.epub", test::songbook(18)));
+    const auto dictionaries = directory.filePath("dictionaries");
+    test::dictionary::singleEntry(dictionaries + "/Fixture", "en", "quartz", "<p>Mineral</p>");
+    const auto dictionary = [dictionaries] {
+        return std::make_unique<FolderDictionaries>(dictionaries);
+    };
     shell::WidgetCanvas canvas(nullptr, QGraphicsItem::NoCache);
     canvas.resize(600, 800);
     canvas.setContent(new QWidget);
@@ -26,12 +34,15 @@ void DesktopTests::readerReusesEmbeddedControls()
             storage::Paths{ directory.path() }, fixtureFonts(), fixturePlaceholder(),
             [&] {
                 auto host = desktop::readerHostServices();
+                host.integrations.dictionary = dictionary;
                 host.display.parent = canvas.content;
                 host.lifecycle.suspended = [] { return false; };
                 return host;
             },
             [](Qt::ScreenOrientation) {}, nullptr, {}, {}, nullptr,
             ReaderLifecycleController::Startup::OpeningBook);
+    int prepared = 0;
+    nickel::LibraryDictionaries{ dictionaries, [&] { ++prepared; } }.bind(controller);
     const auto drain = qScopeGuard([&] {
         controller.closeForShutdown();
         if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
@@ -41,6 +52,8 @@ void DesktopTests::readerReusesEmbeddedControls()
             [&] { controller.window()->show(); });
     controller.open(directory.filePath("first.epub"), canvas.pixelSize());
     QTRY_VERIFY_WITH_TIMEOUT(controller.reading(), 10000);
+    QCOMPARE(dictionary()->lookup(controller.path(), "quartz").html, "<p>Mineral</p>");
+    QCOMPARE(prepared, 1);
     QPointer<ReaderWindow> reader = controller.window();
     QPointer<QWidget> page = reader->findChild<QWidget *>("readingPage");
     QPointer<QWidget> settings = reader->findChild<QWidget *>("readingMenuSettings");
@@ -54,8 +67,12 @@ void DesktopTests::readerReusesEmbeddedControls()
     QVERIFY(!controller.window() && !page);
     QVERIFY(reader && reader->isHidden() && settings);
     QVERIFY(!reader->returnHome);
+    // Files added without a storage handoff wait for the next scan.
+    test::dictionary::singleEntry(dictionaries + "/Fixture", "fr", "mot", "<p>Word</p>");
     controller.open(directory.filePath("next.epub"), canvas.pixelSize());
     QTRY_VERIFY_WITH_TIMEOUT(controller.reading(), 10000);
+    QCOMPARE(dictionary()->choices().size(), 1);
+    QCOMPARE(prepared, 1);
     QCOMPARE(controller.window(), reader.data());
     QCOMPARE(reader->findChild<QWidget *>("readingMenuSettings"), settings.data());
     QVERIFY(!reader->returnHome);

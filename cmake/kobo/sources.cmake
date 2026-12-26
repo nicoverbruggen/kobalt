@@ -3,7 +3,7 @@
 # cmake/kobo/syntax.cmake includes it once for each SDK, so the syntax
 # check reads the same lists as the build.
 #
-# Inputs: KOBALT_ROOT, KOBALT_QT_MAJOR (5 or 6), KOBALT_VERSION and
+# Inputs: KOBALT_ROOT, KOBALT_QT_MAJOR (5 or 6), KOBALT_VERSION, KOBALT_ASSETS and
 # kobalt_shared_definitions of cmake/shared-inputs.cmake.
 #
 # This file only sets variables, all named kobo_*. It defines no targets and
@@ -97,7 +97,10 @@ set(kobo_native_ui_test_sources "${kobo_pewter}/native_ui.cpp")
 set(kobo_tile_cover_test_sources "${kobo_pewter}/tile_cover.cpp")
 set(kobo_event_history_test_sources "${kobo_pewter}/event_history.cpp")
 set(kobo_radios_test_sources "${kobo_pewter}/radios.cpp")
-set(kobo_library_tab_test_sources "${kobo_pewter}/library_tab.cpp")
+set(kobo_library_tab_test_sources "${kobo_pewter}/library_tab.cpp" "${KOBALT_ROOT}/tests/support/reader_inputs.cpp")
+set(kobo_library_tab_test_definitions KOBALT_VERSION="${KOBALT_VERSION}" KOBALT_TEST_ASSET_ROOT="${KOBALT_ASSETS}")
+set(kobo_core_loading_test_sources "${KOBALT_ROOT}/tests/integration/kobo/kobo_core_loading.cpp")
+set(kobo_core_loading_module "${KOBALT_ROOT}/tests/integration/kobo/kobo_core_loading_module.c")
 set(kobo_nickel_page_test_sources "${kobo_pewter}/nickel_page.cpp")
 set(kobo_settings_screen_test_sources "${kobo_pewter}/settings_screen.cpp")
 # Startup validation exists only in a package, so its test needs those definitions.
@@ -110,10 +113,17 @@ set(kobo_save_wait_test_sources "${KOBALT_ROOT}/tests/unit/support/save_wait.cpp
 # Firmware 4's SQLite driver binds a QByteArray or a bool as text.
 set(kobo_saved_words_test_sources "${KOBALT_ROOT}/tests/unit/storage/saved_words.cpp")
 set(kobo_wifi_idle_test_sources "")
+set(kobo_wifi_log_test_sources "")
+set(kobo_display_format_test_sources "")
+set(kobo_wifi_log_test_definitions KOBALT_WIFI_IDLE_DIAGNOSTICS KOBALT_CONFIG_DIR="/unused-wifi-log-test")
 if(KOBALT_QT_MAJOR EQUAL 5)
     set(kobo_wifi_idle_test_sources "${kobo_pewter}/wifi_idle.cpp")
+    set(kobo_wifi_log_test_sources "${kobo_pewter}/wifi_idle_log.cpp")
+else()
+    set(kobo_display_format_test_sources "${kobo_pewter}/display_format.cpp")
 endif()
 set(kobo_test_sources ${kobo_wifi_idle_test_sources} ${kobo_progress_test_sources} ${kobo_keyboard_test_sources}
+    ${kobo_wifi_log_test_sources} ${kobo_display_format_test_sources} ${kobo_core_loading_test_sources}
     ${kobo_native_ui_test_sources} ${kobo_tile_cover_test_sources} ${kobo_event_history_test_sources}
     ${kobo_radios_test_sources} ${kobo_library_tab_test_sources} ${kobo_nickel_page_test_sources}
     ${kobo_settings_screen_test_sources} ${kobo_grayscale_test_sources}

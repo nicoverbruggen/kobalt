@@ -302,10 +302,8 @@ if(KOBALT_BUILD_TESTS)
     add_test(NAME pewter.radios COMMAND kobalt-radios-tests)
     set_tests_properties(pewter.radios PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 60)
-    add_executable(kobalt-library-tab-tests ${kobo_library_tab_test_sources}
-        "${KOBALT_ROOT}/tests/support/reader_inputs.cpp")
-    target_compile_definitions(kobalt-library-tab-tests PRIVATE
-        KOBALT_VERSION="${KOBALT_VERSION}" KOBALT_TEST_ASSET_ROOT="${KOBALT_ASSETS}")
+    add_executable(kobalt-library-tab-tests ${kobo_library_tab_test_sources})
+    target_compile_definitions(kobalt-library-tab-tests PRIVATE ${kobo_library_tab_test_definitions})
     set_target_properties(kobalt-library-tab-tests PROPERTIES ENABLE_EXPORTS ON)
     target_include_directories(kobalt-library-tab-tests PRIVATE "${KOBALT_ROOT}" "${source}")
     target_compile_options(kobalt-library-tab-tests PRIVATE ${kobo_warning_options})
@@ -334,7 +332,7 @@ if(KOBALT_BUILD_TESTS)
     set(tests kobalt-pewter-tests kobalt-tile-cover-tests kobalt-event-history-tests
         kobalt-radios-tests kobalt-library-tab-tests kobalt-nickel-page-tests kobalt-settings-screen-tests)
     if(KOBALT_QT_MAJOR EQUAL 6)
-        add_executable(kobalt-display-format-tests "${KOBALT_ROOT}/tests/pewter/display_format.cpp")
+        add_executable(kobalt-display-format-tests ${kobo_display_format_test_sources})
         set_target_properties(kobalt-display-format-tests PROPERTIES AUTOMOC OFF)
         target_include_directories(kobalt-display-format-tests PRIVATE "${source}")
         target_compile_options(kobalt-display-format-tests PRIVATE ${kobo_warning_options})
@@ -407,13 +405,12 @@ if(KOBALT_BUILD_TESTS)
             ENVIRONMENT "${test_environment}" TIMEOUT 120)
         list(APPEND tests kobalt-wifi-idle-tests)
         add_executable(kobalt-wifi-idle-log-tests
-            "${KOBALT_ROOT}/tests/pewter/wifi_idle_log.cpp"
+            ${kobo_wifi_log_test_sources}
             "${kobo_directory}/nickel-fixes/wifi-idle/wifi_idle_log.cpp")
         set_target_properties(kobalt-wifi-idle-log-tests PROPERTIES AUTOMOC OFF)
         target_include_directories(kobalt-wifi-idle-log-tests PRIVATE
             "${KOBALT_ROOT}" "${source}" "${CMAKE_CURRENT_BINARY_DIR}")
-        target_compile_definitions(kobalt-wifi-idle-log-tests PRIVATE
-            KOBALT_WIFI_IDLE_DIAGNOSTICS KOBALT_CONFIG_DIR="/unused-wifi-log-test")
+        target_compile_definitions(kobalt-wifi-idle-log-tests PRIVATE ${kobo_wifi_log_test_definitions})
         target_compile_options(kobalt-wifi-idle-log-tests PRIVATE ${kobo_warning_options})
         target_link_libraries(kobalt-wifi-idle-log-tests PRIVATE Qt5::Core ${CMAKE_DL_LIBS})
         add_test(NAME pewter.wifi-idle-log COMMAND kobalt-wifi-idle-log-tests)
@@ -457,11 +454,11 @@ if(KOBALT_BUILD_TESTS)
     list(APPEND tests kobalt-native-ui-tests)
     # The bootstrap's core loading must not change which `NickelHook` a later mod reads.
     foreach(module core mod)
-        add_library(kobalt-core-loading-${module} MODULE "${KOBALT_ROOT}/tests/integration/kobo/kobo_core_loading_module.c")
+        add_library(kobalt-core-loading-${module} MODULE ${kobo_core_loading_module})
         target_compile_definitions(kobalt-core-loading-${module} PRIVATE
             MODULE_DESCRIPTOR=$<IF:$<STREQUAL:${module},core>,1,2>)
     endforeach()
-    add_executable(kobalt-core-loading-tests "${KOBALT_ROOT}/tests/integration/kobo/kobo_core_loading.cpp")
+    add_executable(kobalt-core-loading-tests ${kobo_core_loading_test_sources})
     set_target_properties(kobalt-core-loading-tests PROPERTIES AUTOMOC OFF)
     target_include_directories(kobalt-core-loading-tests PRIVATE "${source}")
     target_compile_options(kobalt-core-loading-tests PRIVATE ${kobo_warning_options})

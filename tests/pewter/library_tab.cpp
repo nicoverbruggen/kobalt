@@ -159,7 +159,7 @@ QWidget *loadedView(AbstractController *controller)
     {
         static QWidget *viewOf(AbstractController *controller)
         {
-            return static_cast<Access *>(controller)->view;
+            return controller->*(&Access::view);
         }
     };
 

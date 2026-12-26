@@ -32,9 +32,13 @@ The easiest way to install is via [the website](https://kobalt.nicoverbruggen.be
 
 ## Issues and contributions
 
-This repository contains Kobalt's public source. Report bugs via the [Discussions](https://github.com/nicoverbruggen/kobalt/discussions) tab here on GitHub. Issues are reserved for contributors for managing the project.
+This repository contains Kobalt's public source. Please use the [Discussions](https://github.com/nicoverbruggen/kobalt/discussions) tab here on GitHub to report bugs, share ideas, or ask questions. GitHub Issues are not used, and planned or in-progress work is tracked separately on the [public tracker](https://kobalt-dev.nicoverbruggen.be/tracker).
 
-If you have a sample book that exhibits an issue, please attach it if you are permitted to do so, this can help find issues more quickly.
+If you have a sample book that exhibits an issue, please attach it if you are permitted to do so. This helps reproduce and fix issues more quickly. You may want to consider scrambling a book's text and having its images blacked out with my [scrambler](https://kobalt-dev.nicoverbruggen.be/scramble) or a similar plugin for Calibre to avoid sharing copyrighted content. Thank you!
+
+### Pull request policy
+
+I do not accept pull requests on this repository, and unsolicited PRs will be closed. If you have a bug fix or feature idea, please open a thread in [Discussions](https://github.com/nicoverbruggen/kobalt/discussions) instead, or feel free to maintain your own fork (see [Publishing a fork](#publishing-a-fork) below).
 
 ## Publishing a fork
 

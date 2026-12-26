@@ -24,6 +24,14 @@ void Button::initStyleOption(QStyleOptionButton *option) const
     option->state &= ~QStyle::State_HasFocus;
 }
 
+void Button::holdReleasePaint(bool hold)
+{
+    if (releasePaintHeld == hold)
+        return;
+    releasePaintHeld = hold;
+    setUpdatesEnabled(!hold);
+}
+
 void Button::mouseReleaseEvent(QMouseEvent *event)
 {
     // Qt repaints the released button synchronously before emitting clicked.
@@ -36,7 +44,7 @@ void Button::mouseReleaseEvent(QMouseEvent *event)
     const QRect oldGeometry = geometry();
     const bool visible = isVisible();
     QPushButton::mouseReleaseEvent(event);
-    if (alive && enabled)
+    if (alive && enabled && !alive->releasePaintHeld)
         alive->setUpdatesEnabled(true);
     // Hiding a button while its updates are disabled can leave its pressed
     // background behind. Queue that exposed area with the destination view.

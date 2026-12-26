@@ -12,6 +12,7 @@ class CaptionDropdown;
 #include <QHash>
 #include <QPointer>
 #include <QStringList>
+#include <QTimer>
 #include "ui/dialogs/modal_overlay.h"
 #include <functional>
 #include "platform/api/keyboard_controller.h"
@@ -83,9 +84,13 @@ public:
     // while the list is not built.
     static QFont excerptFontFor(const QString &family);
 
-    bool bookmarksShown() const { return !annotations && !words; }
+    bool bookmarksShown() const { return !annotations && !wordsRequestedOrShown(); }
 
+    // The old rows still handle taps while Words loads. Background updates
+    // must not reopen Annotations and cancel the requested tab.
     bool annotationsShown() const { return annotations; }
+
+    bool refreshAnnotations() const { return annotations && !wordsDelay.isActive(); }
 
     QAbstractButton *activatedButton() const { return activated.data(); }
 
@@ -93,12 +98,13 @@ public:
     // cell then opens every book's words.
     void setWordsView(WordList *view);
     void setLargeWords(bool enabled);
-    void showWords();
+    void beginWords();
+    void finishWords();
     // A child panel that covers the whole list, such as every book's words,
     // and follows its size.
     void addCoveringPanel(QWidget *panel);
 
-    bool wordsShown() const { return words; }
+    bool wordsRequestedOrShown() const { return words || wordsDelay.isActive(); }
 
     std::function<void()> wordsRequested, allWordsRequested;
     std::function<void()> wordsLayoutRequested;
@@ -141,10 +147,13 @@ private:
     void openRowActions(const BookmarkRow &row);
     void closePin();
     void placePin();
-    QPushButton *bookmarksTab, *annotationsTab, *wordsTab = nullptr;
+    ui::Button *bookmarksTab, *annotationsTab, *wordsTab = nullptr;
     WordList *wordsView = nullptr;
     QVector<QPointer<QWidget>> coveringPanels;
     bool words = false;
+    QTimer wordsDelay;
+    void cancelWordsDelay();
+    void showWords();
     ui::CaptionDropdown *sortButton;
     ui::CellButton *moreButton;
     WordLayoutButton *wordsLayout = nullptr;

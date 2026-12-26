@@ -92,7 +92,7 @@ BookmarkList::BookmarkList(QWidget *parent, KeyboardFactory factory)
     annotationsTab->setObjectName("annotationsTab");
     for (auto *tab : { bookmarksTab, annotationsTab }) {
         tab->setCheckable(true);
-        static_cast<ui::Button *>(tab)->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
+        tab->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
         tab->setFont(ui::brandFont(chrome::titleText));
         ui::setLook(tab, ui::looks::brand(chrome::titleText).bare());
     }
@@ -152,10 +152,15 @@ BookmarkList::~BookmarkList()
 void BookmarkList::setWordsView(WordList *view)
 {
     wordsView = view;
+    wordsDelay.setSingleShot(true);
+    connect(&wordsDelay, &QTimer::timeout, this, [this] {
+        wordsView->showLoading();
+        showWords();
+    });
     wordsTab = new ui::Button(strings::get("words.tab"), this);
     wordsTab->setObjectName("wordsTab");
     wordsTab->setCheckable(true);
-    static_cast<ui::Button *>(wordsTab)->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
+    wordsTab->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
     wordsTab->setFont(ui::brandFont(chrome::titleText));
     ui::setLook(wordsTab, ui::looks::brand(chrome::titleText).bare());
     connect(wordsTab, &QPushButton::clicked, this, [this] {
@@ -184,7 +189,7 @@ void BookmarkList::addCoveringPanel(QWidget *panel)
     panel->setGeometry(rect());
 }
 
-void BookmarkList::showWords()
+void BookmarkList::beginWords()
 {
     if (!wordsView)
         return;
@@ -192,6 +197,37 @@ void BookmarkList::showWords()
         loadingCancelled();
     closePin();
     closeSort();
+    loading = false;
+    wordsTab->setChecked(true);
+    // Keep the previous rows until the read finishes. Only a slow read needs
+    // a separate frame for the loading message.
+    if (isVisible() && !words) {
+        wordsTab->holdReleasePaint(true);
+        wordsDelay.start(200);
+        return;
+    }
+    if (!isVisible()) {
+        wordsView->showLoading();
+        showWords();
+    }
+}
+
+void BookmarkList::finishWords()
+{
+    if (wordsDelay.isActive())
+        showWords();
+}
+
+void BookmarkList::cancelWordsDelay()
+{
+    wordsDelay.stop();
+    if (wordsTab)
+        wordsTab->holdReleasePaint(false);
+}
+
+void BookmarkList::showWords()
+{
+    cancelWordsDelay();
     words = true;
     annotations = loading = false;
     arrange();
@@ -200,6 +236,9 @@ void BookmarkList::showWords()
     raise();
     wordsView->show();
     wordsView->raise();
+    // Sort belongs to all tabs and can open while the words are loading.
+    if (sortPopup)
+        sortPopup->raise();
 }
 
 void BookmarkList::showPinHelp()
@@ -782,6 +821,7 @@ void BookmarkList::revealCurrentBookmark()
 
 void BookmarkList::showItems(QVector<BookmarkRow> list, bool annotationTab, bool pending)
 {
+    cancelWordsDelay();
     if (loading && annotations && !annotationTab && loadingCancelled)
         loadingCancelled();
     const bool reopening = !isVisible() || annotations != annotationTab || words;
@@ -817,6 +857,9 @@ void BookmarkList::resizeEvent(QResizeEvent *)
 
 void BookmarkList::hideEvent(QHideEvent *event)
 {
+    cancelWordsDelay();
+    if (wordsTab)
+        wordsTab->setChecked(words);
     // Sleep hides the whole reader. Keep the pin editor and its text for the wake.
     if (isHidden())
         closePin();
@@ -1051,7 +1094,7 @@ void BookmarkList::redraw()
     bookmarksTab->setChecked(!annotations && !words);
     annotationsTab->setChecked(annotations);
     if (wordsTab)
-        wordsTab->setChecked(words);
+        wordsTab->setChecked(wordsRequestedOrShown());
     sortButton->setCaption(ui::CaptionDropdown::Mode::Choices,
                            strings::get(order == "newest"           ? "marks.sort_newest"
                                                 : order == "oldest" ? "marks.sort_oldest"

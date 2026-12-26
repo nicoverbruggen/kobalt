@@ -608,8 +608,7 @@ void DictionaryWordController::showWords()
     const auto style = wordStyle();
     wordList->setExcerptFont(style.bookFace);
     wordList->setGlossFont(style.dictionaryFace.isEmpty() ? style.bookFace : style.dictionaryFace);
-    wordList->showLoading();
-    bookmarkList->showWords();
+    bookmarkList->beginWords();
     reloadWords();
 }
 
@@ -634,25 +633,35 @@ void DictionaryWordController::reloadWords()
         return;
     QPointer<DictionaryWordController> guard(this);
     const auto request = ++listRequest;
-    if (bookmarkList && bookmarkList->isVisible() && bookmarkList->wordsShown())
+    if (bookmarkList && bookmarkList->isVisible() && bookmarkList->wordsRequestedOrShown())
         savedWords->load(
                 wordsBook(),
                 [guard, request](bool ok, QVector<SavedWord> words) {
                     if (!guard || guard->listRequest != request || !guard->wordList)
                         return;
-                    if (!ok)
-                        return guard->wordList->showLoadError();
+                    if (!ok) {
+                        guard->wordList->showLoadError();
+                        guard->bookmarkList->finishWords();
+                        return;
+                    }
                     QStringList positions;
                     for (const auto &word : words)
                         positions.append(word.position);
                     guard->wordList->setWords(std::move(words), guard->savedWords.get());
+                    // A grid in book order can still move as page numbers arrive.
+                    // Give fast lookups the same frame as the words.
+                    if (positions.isEmpty() || !guard->wordList->needsPages())
+                        guard->bookmarkList->finishWords();
+                    if (positions.isEmpty())
+                        return;
                     // Pages follow the current layout, as bookmark pages do.
                     guard->book.session()->bookmarkPageLabels(
                             positions, [guard, request, positions](BookmarkLocations locations) {
                                 const auto &found = locations.bookPages;
-                                if (!guard || guard->listRequest != request || !guard->wordList
-                                    || found.size() != positions.size())
+                                if (!guard || guard->listRequest != request || !guard->wordList)
                                     return;
+                                if (found.size() != positions.size())
+                                    return guard->bookmarkList->finishWords();
                                 QHash<QString, int> pages;
                                 QHash<QString, QString> labels;
                                 for (int i = 0; i < positions.size(); ++i) {
@@ -662,6 +671,7 @@ void DictionaryWordController::reloadWords()
                                                       locations.printedPages.value(i));
                                 }
                                 guard->wordList->setPages(std::move(pages), std::move(labels));
+                                guard->bookmarkList->finishWords();
                             });
                 },
                 SavedWords::Fields::List);

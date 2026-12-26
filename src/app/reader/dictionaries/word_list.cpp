@@ -221,9 +221,18 @@ QString WordList::locationLabel(const QString &position) const
 
 void WordList::setPages(QHash<QString, int> value, QHash<QString, QString> labels)
 {
+    if (pages == value && printedLabels == labels)
+        return;
     printedLabels = std::move(labels);
     pages = std::move(value);
+    if (!needsPages())
+        return;
+    const auto previous = items;
     filterItems();
+    if (largeWords
+        && std::equal(items.cbegin(), items.cend(), previous.cbegin(),
+                      [](const SavedWord &a, const SavedWord &b) { return a.word == b.word; }))
+        return;
     arrange();
     redraw();
 }

@@ -202,7 +202,7 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
     highlights->changed = [this] {
         annotation->syncMarkup();
         annotationFrame.clear();
-        if (bookmarkList.shown() && bookmarkList->annotationsShown()) {
+        if (bookmarkList.shown() && bookmarkList->refreshAnnotations()) {
             annotation->showList(*bookmarkList.built(), publisherPagesEnabled());
         }
         if (!annotation->saving()) {

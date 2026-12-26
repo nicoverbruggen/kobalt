@@ -963,7 +963,7 @@ void Reader::syncAnnotations()
     }
     // A hidden loading panel cancels its request. Wake can reveal it again
     // without opening a tab or changing the displayed page.
-    if (bookmarkList.shown() && bookmarkList->annotationsShown() && !highlights->sync())
+    if (bookmarkList.shown() && bookmarkList->refreshAnnotations() && !highlights->sync())
         bookmarkList->showAnnotations({}, true);
 
     if (annotation->mode()) {

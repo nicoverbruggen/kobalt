@@ -16,6 +16,8 @@ class Button : public QPushButton
 public:
     using QPushButton::QPushButton;
     void setPaintMode(ButtonPaintMode mode);
+    // Keep the press on screen until the click handler's asynchronous work finishes.
+    void holdReleasePaint(bool hold);
 
     // Content stays vertically centered in either horizontal alignment.
     void setContentAlignment(Qt::Alignment alignment)
@@ -92,6 +94,7 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
+    bool releasePaintHeld = false;
     ButtonPaintMode mode = ButtonPaintMode::Native;
     QPalette::ColorRole fill = QPalette::Window;
     ButtonIcon configuredIcon;

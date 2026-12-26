@@ -59,6 +59,9 @@ public:
 
     bool largeWordsShown() const { return largeWords; }
 
+    // The grid needs locations only when they can change the order of its words.
+    bool needsPages() const { return !largeWords || (order == "position" && items.size() > 1); }
+
     void setExcerptFont(const QString &family);
     // The definition line under each word uses the dictionary font setting.
     void setGlossFont(const QString &family);

@@ -177,12 +177,46 @@ void DesktopTests::savedWordsLayout()
     }
 
     // The book's sort and all-words controls cover the list without hiding it.
+    host.resize(ui::px(721), 6 * ui::metrics::chrome::actionHeight);
     BookmarkList marks(&host);
     WordList bookWords(&marks, WordList::Scope::Book);
     marks.setWordsView(&bookWords);
     marks.setFeatures(true, true, true);
     marks.setGeometry(host.rect());
-    marks.showWords();
+    marks.showAnnotations({});
+    auto *tab = marks.findChild<QPushButton *>("wordsTab");
+    QVERIFY(tab);
+    marks.beginWords();
+    QVERIFY(!bookWords.isVisible());
+    QVERIFY(!tab->updatesEnabled());
+    QVERIFY(marks.annotationsShown() && !marks.refreshAnnotations());
+    marks.showBookmarks({});
+    marks.finishWords();
+    QVERIFY(!bookWords.isVisible());
+    QVERIFY(tab->updatesEnabled());
+    marks.beginWords();
+    marks.hide();
+    marks.finishWords();
+    QVERIFY(!marks.isVisible() && tab->updatesEnabled());
+    marks.showBookmarks({});
+    marks.beginWords();
+    QTRY_VERIFY(bookWords.isVisible());
+    QVERIFY(tab->updatesEnabled());
+    QCOMPARE(bookWords.findChild<QLabel *>("wordListEmpty")->text(), strings::get("words.loading"));
+    marks.showBookmarks({});
+    marks.beginWords();
+    QVERIFY(!marks.bookmarksShown());
+    bookWords.setWords(indexRows, &store);
+    marks.finishWords();
+    QVERIFY(bookWords.isVisible());
+    bookWords.setSortOrder("position");
+    PreviewPaints gridPaints;
+    bookWords.installEventFilter(&gridPaints);
+    QTRY_VERIFY(gridPaints.count > 0);
+    gridPaints.count = 0;
+    bookWords.setPages({ { indexRows.first().position, 2 } });
+    QApplication::processEvents();
+    QCOMPARE(gridPaints.count, 0);
     bookWords.selected = [&](const SavedWord &word) { opened.append(word.definition); };
     for (const auto *action : { "marksSort", "annotationMore" }) {
         bookWords.setWords(indexRows, &store);
@@ -199,6 +233,16 @@ void DesktopTests::savedWordsLayout()
             popup->dismissed();
         }
     }
+
+    // The shared sort dialog stays above Words when a slow tab switch finishes.
+    marks.showBookmarks({});
+    marks.beginWords();
+    marks.findChild<QPushButton *>("marksSort")->click();
+    marks.finishWords();
+    auto *top = marks.childAt(bookWords.geometry().center());
+    while (top && top->parentWidget() != &marks)
+        top = top->parentWidget();
+    QVERIFY(top && top->objectName() == "marksSortPopup");
 
     // The sentence can contain different headwords that differ only in case.
     WordPage page(&host);
@@ -532,6 +576,7 @@ void DesktopTests::savedWords()
         };
         QVERIFY(sql("ALTER TABLE saved_words RENAME TO unavailable_words"));
         QVERIFY(fixture.press("wordsTab"));
+        QTRY_VERIFY(fixture.visible("wordList"));
         auto *list = fixture.widget("wordList");
         QVERIFY(list && list->isVisible());
         auto *message = list->findChild<QLabel *>("wordListEmpty");

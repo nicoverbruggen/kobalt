@@ -378,6 +378,9 @@ void LibrarySession::showLibrary()
     if (!failed)
         start->showLibrary();
     stack->setCurrentWidget(start);
+    // USB also returns here before removing the page. After a Recent Books
+    // switch, the next Library would otherwise open with no active window.
+    keepWindowActive();
 }
 
 void LibrarySession::keepWindowActive()
@@ -393,7 +396,6 @@ void LibrarySession::keepWindowActive()
 void LibrarySession::returnToLibrary()
 {
     showLibrary();
-    keepWindowActive();
     claimRefresh();
     if (!asleep) {
         // The book's last frame is still on screen.

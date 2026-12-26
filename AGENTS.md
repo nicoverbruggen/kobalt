@@ -50,6 +50,7 @@ Read only the doc relevant to your task:
 | Storage schemas and cache policy | [doc/storage.md](doc/storage.md), then only the matching `doc/storage/<area>.md` |
 | Rendering engine and Hybrid rules | [doc/engines.md](doc/engines.md) |
 | Nickel's window, view stack, controllers and backing store | [doc/nickel-views.md](doc/nickel-views.md) |
+| Kobo refresh alignment and dithering | Check the final ioctl after Nickel [combines and splits dirty regions](doc/nickel-views.md#compositing). |
 | UI review workflow | [doc/screen-review.md](doc/screen-review.md) |
 | UI copy and `assets/en.strings` wording | [doc/ui-copy.md](doc/ui-copy.md) |
 | Benchmarks and release evaluation | [doc/release-evaluation.md](doc/release-evaluation.md), [doc/device-benchmarks.md](doc/device-benchmarks.md) |

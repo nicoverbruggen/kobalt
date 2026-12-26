@@ -151,6 +151,8 @@ public class KobaltActivity extends QtActivity {
         }
         booxRefresh = new BooxRefresh();
         super.onCreate(state);
+        if (getPackageName().equals("com.nicoverbruggen.kobalt.eval"))
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         brightnessObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
             @Override public void onChange(boolean selfChange) { readSystemBrightness(); }
         };

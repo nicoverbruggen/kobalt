@@ -38,6 +38,9 @@ set_tests_properties(build.loadLock PROPERTIES LABELS "fast;build" TIMEOUT 30)
 add_test(NAME build.deviceValidation COMMAND "${CMAKE_COMMAND}"
     -P "${KOBALT_ROOT}/tests/build/device_validation.cmake")
 set_tests_properties(build.deviceValidation PROPERTIES LABELS "fast;build" TIMEOUT 30)
+add_test(NAME build.androidEvaluation COMMAND "${CMAKE_COMMAND}"
+    -P "${KOBALT_ROOT}/tests/build/android_evaluation.cmake")
+set_tests_properties(build.androidEvaluation PROPERTIES LABELS "fast;build;android;evaluation" TIMEOUT 30)
 add_test(NAME build.evaluationContent COMMAND "${CMAKE_COMMAND}"
     -P "${KOBALT_ROOT}/tests/build/evaluation_content.cmake")
 set_tests_properties(build.evaluationContent PROPERTIES LABELS "fast;build" TIMEOUT 30)

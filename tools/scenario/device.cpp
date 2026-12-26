@@ -160,8 +160,9 @@ void DeviceRun::start(QWidget &window, ReaderLifecycleController &controller, QG
             services.integrations.dictionary ? services.integrations.dictionary() : nullptr;
     const bool dictionaries = dictionary && !dictionary->choices().isEmpty();
     const auto light = services.hardware.lightAvailable;
-    // The firmware of a PocketBook draws its own sleep screen.
-    const bool sleepScreens = services.hardware.brand != ReaderBrand::PocketBook;
+    // Android owns rotation and sleep. PocketBook also owns its sleep screen.
+    const bool sleepScreens =
+            !services.display.systemRotation && services.hardware.brand != ReaderBrand::PocketBook;
     QTimer::singleShot(
             0, &window,
             [this, &window, &controller, &canvas, services, open, dictionaries, light,
@@ -170,6 +171,8 @@ void DeviceRun::start(QWidget &window, ReaderLifecycleController &controller, QG
                 host.reader = [&] { return controller.window(); };
                 host.idle = [&] { return controller.idle(); };
                 host.busy = [&] {
+                    if (busy && busy())
+                        return true;
                     auto *reader = controller.window();
                     return reader && reader->automation().busy();
                 };
@@ -187,7 +190,7 @@ void DeviceRun::start(QWidget &window, ReaderLifecycleController &controller, QG
                 host.dictionary = [dictionaries] { return dictionaries; };
                 host.light = light;
                 // Kindle turns the reader canvas. PocketBook turns the screen.
-                host.rotation = [] { return true; };
+                host.rotation = [&] { return !services.display.systemRotation; };
                 host.sleepScreens = [sleepScreens] { return sleepScreens; };
                 host.locate = [&](QWidget *widget,
                                   const QPoint &point) -> QPair<QWindow *, QPointF> {

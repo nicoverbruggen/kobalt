@@ -278,6 +278,7 @@
       "after": [
         {"press": "readingPage"},
         {"hidden": "dictionary"},
+        {"hidden": "annotationPopover"},
         {"settle": true}
       ],
       "sample": {"event": "panel-open", "panel": "dictionary", "field": "total_ms", "stages": true}
@@ -295,6 +296,7 @@
       "after": [
         {"press": "readingPage"},
         {"hidden": "dictionary"},
+        {"hidden": "annotationPopover"},
         {"settle": true}
       ],
       "sample": {"event": "panel-open", "panel": "dictionary", "field": "total_ms", "stages": true}
@@ -441,7 +443,7 @@
         {"press": "readingPage", "unless": "readingMenuSettings"},
         {"visible": "readingMenuSettings"},
         {"press": "readingMenuSettings"},
-        {"visible": "settingsPages"},
+        {"visible": "settingsDisplay"},
         {"press": "settingsDisplay"},
         {"reveal": "settingsDarkMode"},
         {"settle": true}
@@ -481,7 +483,7 @@
         {"press": "readingPage", "unless": "readingMenuSettings"},
         {"visible": "readingMenuSettings"},
         {"press": "readingMenuSettings"},
-        {"visible": "settingsPages"},
+        {"visible": "settingsDisplay"},
         {"press": "settingsDisplay"},
         {"reveal": "settingsTextSize"},
         {"settle": true}
@@ -535,6 +537,7 @@
       "after": [
         {"press": "settingsWordSpacingClose"},
         {"hidden": "settingsWordSpacingPopup"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
         {"hidden": "settingsPanel"},
         {"settle": true}
@@ -558,6 +561,7 @@
       "after": [
         {"press": "settingsTrackingClose"},
         {"hidden": "settingsTrackingPopup"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
         {"hidden": "settingsPanel"},
         {"settle": true}
@@ -575,6 +579,7 @@
         {"press":"readingMenuSettings"},
         {"visible":"settingsStyling"},
         {"press":"settingsDisplay"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"mark":true},
         {"press":"settingsStyling"},
         {"press":"settingsWidowsOrphans"},
@@ -583,7 +588,8 @@
       "after": [
         {"press":"settingsWidowsOrphansClose"},
         {"hidden":"settingsWidowsOrphansPopup"},
-        {"press":"settingsDisplay"},
+        {"press": "settingsDisplay", "unless": "settingsBack"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press":"settingsClose"},
         {"hidden":"settingsPanel"},
         {"settle":true}
@@ -601,6 +607,7 @@
         {"press":"readingMenuSettings"},
         {"visible":"settingsStyling"},
         {"press":"settingsDisplay"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press":"settingsStyling"},
         {"press":"settingsWidowsOrphans"},
         {"event":"panel-open","panel":"styling"},
@@ -617,7 +624,8 @@
         {"hidden":"settingsWidowsOrphansPopup"}
       ],
       "teardown": [
-        {"press":"settingsDisplay"},
+        {"press": "settingsDisplay", "unless": "settingsBack"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press":"settingsClose"},
         {"hidden":"settingsPanel"},
         {"settle":true}
@@ -635,6 +643,7 @@
         {"press":"readingMenuSettings"},
         {"visible":"settingsStyling"},
         {"press":"settingsDisplay"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"mark":true},
         {"press":"settingsStyling"},
         {"reveal":"settingsVerticalSpacing"},
@@ -644,7 +653,8 @@
       "after": [
         {"press":"settingsVerticalSpacingClose"},
         {"hidden":"settingsVerticalSpacingPopup"},
-        {"press":"settingsDisplay"},
+        {"press": "settingsDisplay", "unless": "settingsBack"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press":"settingsClose"},
         {"hidden":"settingsPanel"},
         {"settle":true}
@@ -662,6 +672,7 @@
         {"press":"readingMenuSettings"},
         {"visible":"settingsStyling"},
         {"press":"settingsDisplay"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press":"settingsStyling"},
         {"reveal":"settingsVerticalSpacing"},
         {"press":"settingsVerticalSpacing"},
@@ -679,7 +690,8 @@
         {"hidden":"settingsVerticalSpacingPopup"}
       ],
       "teardown": [
-        {"press":"settingsDisplay"},
+        {"press": "settingsDisplay", "unless": "settingsBack"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press":"settingsClose"},
         {"hidden":"settingsPanel"},
         {"settle":true}
@@ -709,6 +721,7 @@
       ],
       "sample": {"event": "panel-open", "panel": "acknowledgments", "field": "total_ms", "stages": true},
       "teardown": [
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
         {"hidden": "settingsPanel"}
       ]
@@ -740,6 +753,7 @@
       "teardown": [
         {"press": "acknowledgmentsBack"},
         {"visible": "aboutVersion"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
         {"hidden": "settingsPanel"}
       ]
@@ -1022,6 +1036,7 @@
       "after": [
         {"press": "settingsWordSpacingClose"},
         {"hidden": "settingsWordSpacingPopup"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
         {"hidden": "settingsPanel"},
         {"settle": true}
@@ -1062,6 +1077,7 @@
       "after": [
         {"press": "settingsTrackingClose"},
         {"hidden": "settingsTrackingPopup"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
         {"hidden": "settingsPanel"},
         {"settle": true}
@@ -1092,6 +1108,7 @@
         {"wait_ms": 500},
         {"settle": true},
         {"press": "settingsDisplay"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"wait_ms": 500},
         {"settle": true},
         {"press": "settingsStyling"},
@@ -1105,7 +1122,8 @@
       "after": [
         {"press": "settingsWidowsOrphansClose"},
         {"hidden": "settingsWidowsOrphansPopup"},
-        {"press": "settingsDisplay"},
+        {"press": "settingsDisplay", "unless": "settingsBack"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
         {"hidden": "settingsPanel"},
         {"settle": true}
@@ -1146,6 +1164,7 @@
       "after": [
         {"press": "settingsWordSpacingClose"},
         {"hidden": "settingsWordSpacingPopup"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
         {"hidden": "settingsPanel"},
         {"settle": true}
@@ -1186,6 +1205,7 @@
       "after": [
         {"press": "settingsTrackingClose"},
         {"hidden": "settingsTrackingPopup"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
         {"hidden": "settingsPanel"},
         {"settle": true}
@@ -1216,6 +1236,7 @@
         {"press": "readingMenuSettings"},
         {"visible": "settingsStyling"},
         {"press": "settingsDisplay"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsStyling"},
         {"visible": "settingsWidowsOrphans"},
         {"settle": true},
@@ -1227,7 +1248,8 @@
       "after": [
         {"press": "settingsWidowsOrphansClose"},
         {"hidden": "settingsWidowsOrphansPopup"},
-        {"press": "settingsDisplay"},
+        {"press": "settingsDisplay", "unless": "settingsBack"},
+        {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
         {"hidden": "settingsPanel"},
         {"settle": true}
@@ -1307,39 +1329,46 @@
       "book": "benchmark",
       "setup": [{"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true}],
       "steps": [
-        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsPages"},
+        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsDisplay"},
         {"press": "settingsDisplay"},
-        {"widget": "settingsDisplay", "is": true, "check": "Display opens"},
+        {"widget": "settingsDisplay", "is": true, "unless": "settingsBack", "check": "Display opens"},
+        {"widget": "settingsPages", "property": "currentIndex", "is": 0, "if": "settingsBack", "check": "Display opens"},
         {"reveal": "settingsDarkMode"},
         {"widget": "settingsDarkMode", "property": "visible", "is": true, "check": "Display shows Dark mode"},
         {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsControls"},
-        {"widget": "settingsControls", "is": true, "check": "Controls opens"},
+        {"widget": "settingsControls", "is": true, "unless": "settingsBack", "check": "Controls opens"},
+        {"widget": "settingsPages", "property": "currentIndex", "is": 1, "if": "settingsBack", "check": "Controls opens"},
         {"reveal": "settingsAnnotationInteraction"},
         {"widget": "settingsAnnotationInteraction", "property": "visible", "is": true, "check": "Controls shows the highlight interaction"},
         {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsDefaults"},
-        {"widget": "settingsDefaults", "is": true, "check": "Defaults opens"},
+        {"widget": "settingsDefaults", "is": true, "unless": "settingsBack", "check": "Defaults opens"},
+        {"widget": "settingsPages", "property": "currentIndex", "is": 2, "if": "settingsBack", "check": "Defaults opens"},
         {"reveal": "settingsRestoreBookDefaults"},
         {"widget": "settingsRestoreBookDefaults", "property": "visible", "is": true, "check": "Defaults shows Restore book defaults"},
         {"reveal": "settingsRestoreDefaults"},
         {"widget": "settingsRestoreDefaults", "property": "visible", "is": true, "check": "Defaults shows Restore appearance defaults"},
         {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsStyling"},
-        {"widget": "settingsStyling", "is": true, "check": "Styling opens"},
+        {"widget": "settingsStyling", "is": true, "unless": "settingsBack", "check": "Styling opens"},
+        {"widget": "settingsPages", "property": "currentIndex", "is": 3, "if": "settingsBack", "check": "Styling opens"},
         {"reveal": "settingsWordSpacing"},
         {"widget": "settingsWordSpacing", "property": "visible", "is": true, "check": "Styling shows Word spacing"},
         {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsSystem"},
-        {"widget": "settingsSystem", "is": true, "check": "System opens"},
+        {"widget": "settingsSystem", "is": true, "unless": "settingsBack", "check": "System opens"},
+        {"widget": "settingsPages", "property": "currentIndex", "is": 5, "if": "settingsBack", "check": "System opens"},
         {"reveal": "settingsTheming"},
         {"widget": "settingsTheming", "property": "visible", "is": true, "check": "System shows Theming"},
         {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsKosync"},
-        {"widget": "settingsKosync", "is": true, "check": "KOSync opens"},
+        {"widget": "settingsKosync", "is": true, "unless": "settingsBack", "check": "KOSync opens"},
+        {"widget": "settingsPages", "property": "currentIndex", "is": 7, "if": "settingsBack", "check": "KOSync opens"},
         {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsAbout"},
-        {"widget": "settingsAbout", "is": true, "check": "About opens"},
+        {"widget": "settingsAbout", "is": true, "unless": "settingsBack", "check": "About opens"},
+        {"widget": "settingsPages", "property": "currentIndex", "is": 6, "if": "settingsBack", "check": "About opens"},
         {"widget": "aboutVersion", "property": "visible", "is": true, "check": "About shows the version"}
       ],
       "teardown": [
@@ -1363,7 +1392,7 @@
         {"expect": "font_pixels", "above": "start", "timeout": 30000, "check": "Larger raises the text size"},
         {"expect": "weight_steps", "above": "start", "check": "Heavier raises the weight"},
         {"expect": "margin_pixels", "above": "start", "check": "Wider raises the margins"},
-        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsPages"},
+        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsDisplay"},
         {"press": "settingsDefaults"}, {"reveal": "settingsRestoreBookDefaults"}, {"press": "settingsRestoreBookDefaults"},
         {"visible": "settingsRestoreBookConfirmation"}, {"press": "settingsConfirmBookDefaults"}, {"hidden": "settingsRestoreBookConfirmation"},
         {"widget": "settingsRestoreBookDefaults", "property": "enabled", "is": false, "check": "Restore book defaults shows the defaults as chosen"},
@@ -1389,7 +1418,7 @@
       "setup": [{"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true}],
       "steps": [
         {"remember": "start"},
-        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsPages"},
+        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsDisplay"},
         {"press": "settingsStyling"}, {"reveal": "settingsInpageFootnotes"},
         {"remember": "footnotes", "widget": "settingsInpageFootnotes"},
         {"press": "settingsInpageFootnotes"},
@@ -1422,7 +1451,7 @@
       "setup": [{"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true}],
       "steps": [
         {"remember": "start"},
-        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsPages"},
+        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsDisplay"},
         {"press": "settingsSystem"}, {"reveal": "settingsTheming"}, {"press": "settingsTheming"},
         {"reveal": "settingsUiFont"}, {"press": "settingsUiFont"}, {"visible": "settingsFontPopup"},
         {"choose": "Kalam", "in": "settingsFontChoices", "next": "settingsFontNext", "previous": "settingsFontPrevious", "keep": "interface"},
@@ -1486,7 +1515,7 @@
       "setup": [{"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true}],
       "steps": [
         {"remember": "start"},
-        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsPages"},
+        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsDisplay"},
         {"press": "settingsDisplay"}, {"reveal": "settingsDarkMode"},
         {"remember": "option", "widget": "settingsDarkMode"},
         {"press": "settingsDarkMode"},
@@ -1497,7 +1526,7 @@
         {"expect": "dark_mode", "not_as": "start", "timeout": 10000, "check": "The page follows dark mode"},
         {"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true},
         {"expect": "dark_mode", "not_as": "start", "check": "Dark mode is saved"},
-        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsPages"},
+        {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsDisplay"},
         {"press": "settingsDisplay"}, {"reveal": "settingsDarkMode"}, {"press": "settingsDarkMode"},
         {"widget": "settingsDarkMode", "same_as": "option", "check": "Dark mode turns back in Settings"},
         {"widget": "settingsDarkMode", "property": "enabled", "is": true, "timeout": 30000, "check": "Dark mode finishes applying again"},
@@ -1765,7 +1794,7 @@
       "steps": [
         {"remember": "start"}, {"press": "readingPage", "unless": "navigationText"}, {"visible": "navigationText"}, {"press": "navigationText"},
         {"visible": "textPresetToggle"}, {"press": "textPresetToggle", "unless": "textPresetAll"}, {"visible": "textPresetAll"},
-        {"press": "textPreset_modern"}, {"press": "readingPage"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
+        {"press": "textPreset_modern"}, {"settle": true}, {"press": "navigationText", "if": "readingMenuPanel"}, {"hidden": "readingMenuPanel"}, {"press": "readingPage"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
         {"expect": "font_face", "is": "NV Jost", "timeout": 30000, "check": "A preset changes the font"},
         {"press": "readingPage", "unless": "navigationText"}, {"visible": "navigationText"}, {"press": "navigationText"}, {"visible": "appearanceLarger"},
         {"press": "appearanceLarger"}, {"visible": "textPresetAll"}, {"press": "textPresetAll"}, {"visible": "textPresetGrid"},
@@ -1773,13 +1802,13 @@
         {"press": "textPresetNameSave"}, {"hidden": "textPresetNameInput"},
         {"expect": "display_settings.text_presets", "not_as": "start", "check": "Save adds a preset"},
         {"press": "textPresetGalleryClose", "if": "textPresetGalleryClose"}, {"hidden": "textPresetGallery"},
-        {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
+        {"settle": true}, {"press": "navigationText", "if": "readingMenuPanel"}, {"hidden": "readingMenuPanel"}, {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
         {"expect": "font_pixels", "above": "start", "timeout": 30000, "check": "The larger text stays"}
       ],
       "teardown": [
         {"press": "textPresetNameCancel", "if": "textPresetNameInput"}, {"press": "textPresetGalleryClose", "if": "textPresetGalleryClose"},
         {"press": "readingPage", "unless": "navigationText"}, {"visible": "navigationText"}, {"press": "navigationText"}, {"visible": "textPresetAll"},
-        {"press": "textPreset_kobalt"}, {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true}
+        {"press": "textPreset_kobalt"}, {"settle": true}, {"press": "navigationText", "if": "readingMenuPanel"}, {"hidden": "readingMenuPanel"}, {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true}
       ]
     },
     {
@@ -1817,7 +1846,7 @@
       ],
       "steps": [
         {"remember": "start"}, {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"},
-        {"visible": "settingsPages"}, {"press": "settingsDisplay"}, {"reveal": "settingsColumnsSettings"}, {"press": "settingsColumnsSettings"},
+        {"visible": "settingsDisplay"}, {"press": "settingsDisplay"}, {"reveal": "settingsColumnsSettings"}, {"press": "settingsColumnsSettings"},
         {"visible": "settingsLandscapeColumns"}, {"press": "settingsLandscapeColumns"}, {"press": "settingsColumnsDone"}, {"hidden": "settingsColumnsPopup"},
         {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose", "if": "settingsClose"}, {"hidden": "settingsPanel", "timeout": 30000},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
@@ -1855,18 +1884,20 @@
       ],
       "steps": [
         {"remember": "start"}, {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"},
-        {"visible": "settingsPages"}, {"press": "settingsSystem"}, {"reveal": "settingsTheming"}, {"press": "settingsTheming"},
+        {"visible": "settingsDisplay"}, {"press": "settingsSystem"}, {"reveal": "settingsTheming"}, {"press": "settingsTheming"},
         {"reveal": "settingsIconTheme"}, {"press": "settingsIconTheme"}, {"visible": "settingsIconTheme_soft_disc"}, {"press": "settingsIconTheme_soft_disc"},
         {"hidden": "settingsIconTheme_soft_disc"},
         {"widget": "applyingProgress", "property": "visible", "is": false, "timeout": 30000, "check": "The Applying theme notice closes"},
-        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose", "if": "settingsClose"}, {"hidden": "settingsPanel", "timeout": 30000},
+        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsBack", "if": "settingsBack"},
+        {"press": "settingsClose", "if": "settingsClose"}, {"hidden": "settingsPanel", "timeout": 30000},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
         {"expect": "display_settings.ui_icon_style", "is": "soft_disc", "timeout": 30000, "check": "The icons change"},
         {"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true},
         {"expect": "display_settings.ui_icon_style", "is": "soft_disc", "check": "The icons are saved"}
       ],
       "teardown": [
-        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose", "if": "settingsClose"}, {"hidden": "settingsPanel", "timeout": 30000},
+        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsBack", "if": "settingsBack"},
+        {"press": "settingsClose", "if": "settingsClose"}, {"hidden": "settingsPanel", "timeout": 30000},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true}
       ]
     },
@@ -1882,7 +1913,7 @@
       ],
       "steps": [
         {"remember": "start"}, {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"},
-        {"visible": "settingsPages"}, {"press": "settingsSystem"}, {"reveal": "settingsSleepScreen"}, {"press": "settingsSleepScreen"},
+        {"visible": "settingsDisplay"}, {"press": "settingsSystem"}, {"reveal": "settingsSleepScreen"}, {"press": "settingsSleepScreen"},
         {"widget": "sleepGallery", "property": "visible", "is": true, "check": "The sleep screens open"},
         {"press": "sleepGalleryNext"}, {"settle": true}, {"press": "sleepGalleryGrid", "at": [0.25, 0.25]},
         {"press": "sleepGalleryClose", "if": "sleepGalleryClose"}, {"hidden": "sleepGallery"}, {"press": "settingsBack", "if": "settingsBack"},
@@ -1909,7 +1940,7 @@
       ],
       "steps": [
         {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"},
-        {"visible": "settingsPages"}, {"press": "settingsDisplay"}, {"reveal": "settingsZenMode"}, {"press": "settingsZenMode"}, {"settle": true},
+        {"visible": "settingsDisplay"}, {"press": "settingsDisplay"}, {"reveal": "settingsZenMode"}, {"press": "settingsZenMode"}, {"settle": true},
         {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose", "if": "settingsClose"}, {"hidden": "settingsPanel", "timeout": 30000},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
         {"expect": "display_settings.zen_mode", "is": true, "check": "Zen mode turns on"},
@@ -1979,7 +2010,7 @@
       ],
       "steps": [
         {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"},
-        {"visible": "settingsPages"}, {"press": "settingsKosync"}, {"visible": "kosyncServer"}, {"press": "kosyncServer"}, {"visible": "kosyncInput"},
+        {"visible": "settingsDisplay"}, {"press": "settingsKosync"}, {"visible": "kosyncServer"}, {"press": "kosyncServer"}, {"visible": "kosyncInput"},
         {"type": "https://127.0.0.1", "into": "kosyncInput"}, {"press": "kosyncEditSave"}, {"hidden": "kosyncInput"}, {"wait_ms": 50},
         {"press": "kosyncUsername"}, {"visible": "kosyncInput"}, {"type": "kobalt-check", "into": "kosyncInput"}, {"press": "kosyncEditSave"},
         {"hidden": "kosyncInput"}, {"wait_ms": 50}, {"press": "kosyncPassword"}, {"visible": "kosyncInput"}, {"type": "wrong-password", "into": "kosyncInput"},
@@ -2017,7 +2048,7 @@
       "book": "benchmark",
       "setup": [
         {"sync_server": "start"}, {"open": "benchmark"}, {"settle": true}, {"press": "readingPage", "unless": "readingMenuSettings"},
-        {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsPages"}, {"press": "settingsKosync"},
+        {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"}, {"visible": "settingsDisplay"}, {"press": "settingsKosync"},
         {"visible": "kosyncServer"}, {"press": "kosyncServer"}, {"visible": "kosyncInput"}, {"type": "https://127.0.0.1", "into": "kosyncInput"},
         {"press": "kosyncEditSave"}, {"hidden": "kosyncInput"}, {"wait_ms": 50}, {"press": "kosyncUsername"}, {"visible": "kosyncInput"},
         {"type": "kobalt-check", "into": "kosyncInput"}, {"press": "kosyncEditSave"}, {"hidden": "kosyncInput"}, {"wait_ms": 50}, {"press": "kosyncPassword"},

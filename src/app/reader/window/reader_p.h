@@ -493,6 +493,11 @@ public:
 
     bool closeGuardActive() const override { return closeGuarded; }
 
+    bool selectionContains(QPoint point) const override
+    {
+        return page && page->annotationContains(point - QPoint(0, page->topHeight()));
+    }
+
     bool busy() const override
     {
         return (isVisible() && !pagePainted) || resizeTimer.isActive() || session->busy()

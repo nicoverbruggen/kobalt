@@ -252,7 +252,8 @@ QJsonValue pick(const QJsonValue &value, int repetition)
 
 // The point to press: the given fraction of the widget, or its centre. When a
 // panel covers the centre, try higher up, as a person would.
-bool pointIn(QWidget *target, const QJsonValue &at, QPoint &point)
+bool pointIn(QWidget *target, const QJsonValue &at, QPoint &point,
+             const ReaderAutomation *page = nullptr)
 {
     auto *window = target->window();
     const auto hits = [&](const QPoint &candidate) {
@@ -270,7 +271,7 @@ bool pointIn(QWidget *target, const QJsonValue &at, QPoint &point)
     for (const int y :
          { centre.y(), target->height() / 3, target->height() / 4, target->height() * 3 / 4 }) {
         point = QPoint(centre.x(), y);
-        if (hits(point))
+        if (hits(point) && (!page || !page->selectionContains(point)))
             return true;
     }
     return false;
@@ -884,13 +885,15 @@ public:
             return name + " is not visible";
         if (!target->isEnabled())
             return name + " is not enabled";
+        QPointer<ReaderWindow> reader =
+                dynamic_cast<ReaderWindow *>(host.reader ? host.reader() : nullptr);
+        // A selected word is part of the page, so childAt alone cannot exclude it.
+        const auto *page = reader && name == "readingPage" ? &reader->automation() : nullptr;
         QPoint point;
-        if (!pointIn(target, at, point))
+        if (!pointIn(target, at, point, page))
             return name + " is covered";
         // Tap no faster than a person after a close, so the close guard
         // does not swallow the press. The wait comes before the sample.
-        QPointer<ReaderWindow> reader =
-                dynamic_cast<ReaderWindow *>(host.reader ? host.reader() : nullptr);
         if (reader) {
             const auto gone = [&] { return !target || !reader || host.reader() != reader.data(); };
             // The close guard's 400 ms timer starts after the close repaint and

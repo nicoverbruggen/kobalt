@@ -40,24 +40,8 @@ list(APPEND adapters ${shell_sources} "${source}/hosts/shared/reader_lifecycle_c
 qt_add_executable(${reader_target} ${kobalt_widget_objects} ${shared} ${adapters})
 option(KOBALT_DEVICE_EVAL "Run the packaged device scenarios on startup" OFF)
 if(KOBALT_DEVICE_EVAL)
-    if(NOT TARGET Qt6::GuiPrivate)
-        find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
-    endif()
-    target_link_libraries(${reader_target} PRIVATE Qt6::GuiPrivate)
-    target_compile_definitions(${reader_target} PRIVATE KOBALT_DEVICE_EVAL)
-    target_sources(${reader_target} PRIVATE
-        "${KOBALT_ROOT}/tools/scenario/player.cpp"
-        "${KOBALT_ROOT}/tools/scenario/resources.cpp"
-        "${KOBALT_ROOT}/tools/scenario/files.cpp"
-        "${KOBALT_ROOT}/tools/scenario/sync_server.cpp"
-        "${KOBALT_ROOT}/tools/scenario/device.cpp")
-    qt_add_resources(${reader_target} benchmark PREFIX "/eval" BASE "${KOBALT_ROOT}" FILES
-        "${KOBALT_ROOT}/tools/eval/scenarios.json"
-        "${KOBALT_ROOT}/tests/fixtures/kobalt-benchmark.kepub.epub"
-        "${KOBALT_ROOT}/tests/fixtures/perf-notes.epub"
-        "${KOBALT_ROOT}/tests/fixtures/validation-dictionary/kobalt-validation.dict"
-        "${KOBALT_ROOT}/tests/fixtures/validation-dictionary/kobalt-validation.idx"
-        "${KOBALT_ROOT}/tests/fixtures/validation-dictionary/kobalt-validation.ifo")
+    include("${KOBALT_ROOT}/cmake/device-eval.cmake")
+    kobalt_device_eval(${reader_target})
 endif()
 set_target_properties(${reader_target} PROPERTIES OUTPUT_NAME kobalt RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 target_include_directories(${reader_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

@@ -1,10 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 unsigned=0
+export KOBALT_ANDROID_EVAL=0
 if [[ $# == 1 && $1 == --unsigned && ${CI:-} == true && ${KOBALT_ANDROID_RELEASE:-0} == 1 ]]; then
     unsigned=1
+elif [[ $# == 1 && $1 == eval && ${KOBALT_ANDROID_RELEASE:-0} == 0 ]]; then
+    export KOBALT_ANDROID_EVAL=1
 elif [[ $# != 0 ]]; then
-    echo "Usage: bash cmake/android/build.sh [--unsigned (release CI only)]" >&2; exit 2
+    echo "Usage: bash cmake/android/build.sh [eval | --unsigned (release CI only)]" >&2; exit 2
 fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root/cmake/build-container.sh"
@@ -17,6 +20,13 @@ if [[ $release == 1 ]]; then
 else
     load_build_config "$root"
 fi
+# Both build backends keep the evaluation APK out of the normal package export.
+copy_android_eval() {
+    local output="$root/build/eval-device/android"
+    mkdir -p "$output"
+    cp "$1" "$output/Kobalt-android-eval.apk"
+}
+
 source "$root/cmake/kobuild.sh"
 if [[ $release == 0 ]] && use_kobuild android; then
     build_kobuild android
@@ -26,6 +36,7 @@ fi
 image=${KOBALT_ANDROID_IMAGE:-$(sh "$root/cmake/sdk-image.sh" android)}
 engine=${CONTAINER_ENGINE:-docker}
 read -r arch sdk_id < <("$engine" image inspect "$image" --format '{{.Architecture}} {{.Id}}')
+if [[ $KOBALT_ANDROID_EVAL == 1 ]]; then arch=eval-$arch; fi
 mkdir -p "$root/build/android-$arch" "$root/build/gradle"
 info=$(cmake -P "$root/cmake/source-info.cmake")
 # The shared dependency cache is created on the host, so the host user owns it.
@@ -49,9 +60,11 @@ fi
 prepare_font_metadata
 own_build_container "$root/build/android-run.XXXXXX"
 export_mode=
-if [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
+if [[ $KOBALT_ANDROID_EVAL == 1 ]]; then
+    export_mode=eval
+elif [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
 "$engine" run "${build_options[@]}" --cidfile "$container_run_dir/container.cid" -e "KOBALT_EXPORT_SNAPSHOT=/work/build/${container_run_dir##*/}/package" --user "$(id -u):$(id -g)" \
-    "${extra[@]}" -e KOBALT_RESOLVED_VERSION -e KOBALT_ANDROID_RELEASE="$release" \
+    "${extra[@]}" -e KOBALT_ANDROID_EVAL -e KOBALT_RESOLVED_VERSION -e KOBALT_ANDROID_RELEASE="$release" \
     -e KOBALT_ANDROID_UPDATE_API_URL -e KOBALT_BUILD_NUMBER -e KOBALT_CONTAINER_BUILD_ORIGIN \
     -e HOME=/tmp -e GRADLE_USER_HOME=/gradle -e ANDROID_USER_HOME="/work/build/android-$arch/user-home" -e KOBALT_ANDROID_HOST_ARCH="$arch" \
     --volume "$root:/work" \
@@ -82,10 +95,12 @@ if [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
         else
             apk="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/android-build/build/outputs/apk/debug/android-build-debug.apk"
         fi
-        if [[ $5 == export ]]; then cp "$apk" "$KOBALT_EXPORT_SNAPSHOT"; fi
+        if [[ -n $5 ]]; then cp "$apk" "$KOBALT_EXPORT_SNAPSHOT"; fi
         echo "Build and APK: $((SECONDS - started)) seconds"
     ' kobalt-android "$jobs" "$commit" "$modified" "$sdk_id" "$export_mode"
-if [[ "$export_mode" == export ]]; then
+if [[ $export_mode == eval ]]; then
+    copy_android_eval "$container_run_dir/package"
+elif [[ "$export_mode" == export ]]; then
     variant=debug
     [[ "$release" == 0 ]] || variant=release
     cmake -P "$root/cmake/export-package.cmake" "$root" "$container_run_dir/package" android-arm64 \

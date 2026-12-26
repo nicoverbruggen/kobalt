@@ -6,7 +6,7 @@
 function(kobalt_check_evaluation folder eval)
     # Each text comes from one part. See the tests in tests/build/evaluation_content.cmake.
     set(markers "the scenario player|the host cannot report whether the reader is busy")
-    # Kobo installs these as files. Kindle and PocketBook embed them in each
+    # Kobo installs these as files. The standalone readers embed them in each
     # program. Qt stores the name of a resource as its length in two bytes, a
     # hash in four bytes and the name in UTF-16. The code has some of these names
     # in UTF-16 too, so only a complete entry proves that the file is there.

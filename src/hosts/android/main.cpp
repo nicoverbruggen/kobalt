@@ -1,4 +1,9 @@
 #include "platform/posix/diagnostics.h"
+#ifdef KOBALT_DEVICE_EVAL
+#  include "dictionaries/stardict.h"
+#  include "tools/scenario/device.h"
+#  include "tools/scenario/sync_server.h"
+#endif
 #include "annotation_export.h"
 #include "app/reader/annotations/annotation_exporter.h"
 #include "hosts/shared/reader_lifecycle_controller.h"
@@ -47,16 +52,38 @@ namespace {
 // the reader has.
 constexpr qint64 openingGeometryLimitMs = 1500;
 
+QString profileDirectory()
+{
+    const auto home = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+#ifdef KOBALT_DEVICE_EVAL
+    return home + "/eval/profile";
+#else
+    return home;
+#endif
+}
+
+ReaderHostServices readerServices()
+{
+    auto services = android::readerHostServices();
+#ifdef KOBALT_DEVICE_EVAL
+    services.integrations.dictionary = [] {
+        return std::make_unique<FolderDictionaries>(profileDirectory() + "/dictionaries");
+    };
+    services.integrations.deferKosync = {};
+    scenario::useSyncServer(services);
+#endif
+    return services;
+}
+
 class Window : public QWidget
 {
 public:
     Window(EngineFontInputs fonts, QString placeholder)
         : controller(
-                  storage::Paths{ QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-                                  + "/config" },
-                  std::move(fonts), std::move(placeholder),
+                  storage::Paths{ profileDirectory() + "/config" }, std::move(fonts),
+                  std::move(placeholder),
                   [this] {
-                      auto services = android::readerHostServices();
+                      auto services = readerServices();
                       services.lifecycle.exitCancelled = [this] {
                           discardReplacement();
                           syncPageButtons();
@@ -76,14 +103,15 @@ public:
                       return services;
                   },
                   [](Qt::ScreenOrientation) { /* Android owns display rotation. */ }),
-          store(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config",
-                std::make_shared<android::LibrarySource>())
+          store(profileDirectory() + "/config", std::make_shared<android::LibrarySource>())
     {
+#ifndef KOBALT_DEVICE_EVAL
         // The app's cache folder holds parsed books, so the system can reclaim
         // the space and backups leave it out.
         controller.setDocumentCacheDirectory(
                 QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
                 + "/blaze-documents");
+#endif
         controller.setOpeningResources(android::configureOpeningResources);
         setWindowTitle("Kobalt");
         // Match the activity's edge-to-edge layout. A normal Qt window can
@@ -354,6 +382,23 @@ public:
             syncPageButtons();
         });
     }
+
+#ifdef KOBALT_DEVICE_EVAL
+    void startBenchmark(scenario::DeviceRun &run)
+    {
+        const auto services = readerServices();
+        run.header["target"] = "android";
+        run.header["model"] = services.hardware.deviceName;
+        run.header["firmware"] = QSysInfo::productVersion();
+        run.unattended = true;
+        run.busy = [this] {
+            return openingHandoff.isActive()
+                    || (controller.window() && layout->currentWidget() != canvas);
+        };
+        run.start(*this, controller, *canvas, services,
+                  [this](const QString &path) { openBook(path); });
+    }
+#endif
 
     ~Window() override
     {
@@ -683,6 +728,13 @@ private:
         event->ignore();
         if (closing)
             return;
+#ifdef KOBALT_DEVICE_EVAL
+        // The player closes the host window after saving its report. Back normally
+        // closes only the open book and leaves the Library running.
+        closing = true;
+        controller.closeForShutdown();
+        return;
+#endif
         if (android::cancelPendingImport()) {
             cancelReplacement();
             // An Open With request may have superseded a folder copy.
@@ -740,13 +792,22 @@ int main(int argc, char **argv)
     ui::setDensity(physicalPpi);
     QApplication::setFont(ui::interfaceFont());
     setDiagnosticSystem(platform::processDiagnosticSystem());
-    initializeDiagnostics(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-                          + "/diagnostics");
+#ifdef KOBALT_DEVICE_EVAL
+    scenario::DeviceRun benchmark;
+    if (!benchmark.prepare(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))) {
+        qCritical() << "Cannot prepare the Android benchmark";
+        return 2;
+    }
+#endif
+    initializeDiagnostics(profileDirectory() + "/diagnostics");
     Window window(engineFontInputs(*assets, "/system/fonts",
                                    QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                                            + "/user-folders/fonts"),
                   placeholderFontFamily(*assets, copies));
     window.show();
+#ifdef KOBALT_DEVICE_EVAL
+    window.startBenchmark(benchmark);
+#endif
     qInfo() << "Kobalt Android ready; density" << physicalPpi;
     return app.exec();
 }

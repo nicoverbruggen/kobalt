@@ -286,7 +286,7 @@ Limits of the measurement:
 
 ## Validate a release on devices
 
-One evaluation package runs the performance scenarios and then the [device checks](#device-checks). You only open the benchmark book. The run uses its own profile, so the settings, notes and positions of the reader stay as they are. Do this once for each supported reader.
+One evaluation package runs the performance scenarios and then the [device checks](#device-checks). On Android, use the [ADB runner](#android-benchmarks). On Kobo, Kindle and PocketBook, follow the USB steps below. The run uses its own profile, so the settings, notes and positions of the reader stay as they are. Do this once for each supported reader.
 
 1. Build the package from the commit that you want to release, without local changes.
 
@@ -322,7 +322,7 @@ The player saves the run header and each scenario name to `scenarios-running.jso
 
 `STOPPED during <scenario>` means that Kobalt or the reader stopped in that scenario. For example, a Kobo stops the run when it hands storage to USB. Reconnecting storage does not resume the run. If the journal is still there at the next start, the reader shows "Validation run failed" and waits for you to decide. Collect the results, or tap Start again to replace them with a new run.
 
-To archive the timings, see [Device benchmarks](device-benchmarks.md#check-reference-devices). Android has no evaluation package. The [manual checks](#what-the-checks-cannot-cover) remain for each reader.
+To archive the timings, see [Device benchmarks](device-benchmarks.md#check-reference-devices). The [manual checks](#what-the-checks-cannot-cover) remain for each reader.
 
 ## Device scenarios
 
@@ -334,7 +334,7 @@ A Kobo runs the same scenario file through the same built-in player. `bash cmake
 - a small dictionary in `.adds/kobalt/dictionaries/validation-dictionary/`, with the two words that the scenarios look up;
 - `.adds/kobalt/diagnostics-enabled`, which adds the state and session reports.
 
-The release packages never contain these. Packaging fails when a normal package has the player, its sync server, the scenario file, the benchmark book or the validation dictionary, and when an evaluation package lacks one. `cmake/check-evaluation.cmake` holds that check for all three families. Only books marked `"package": true` in the scenario file go into the package. The other books are not used on a Kobo, because the player cannot open them there.
+The release packages never contain these. ZIP packaging fails when a normal package has the player, its sync server, the scenario file, the benchmark book or the validation dictionary, and when an evaluation package lacks one. The Android runner uses the same content check in `cmake/check-evaluation.cmake` before installing the evaluation APK. Only books marked `"package": true` in the scenario file go into the package. The other books are not used on a Kobo, because the player cannot open them there.
 
 Evaluation ZIPs identify the source commit and modified state in `.adds/kobalt/scenarios/build.json`. The results header records them again, along with the opened book key, the SHA-256 digest of the installed scenario file, the scratch profile flag, the result count and elapsed `duration_ms`. Each scenario has its own `duration_ms`, separate from the operation samples. An installer can set `isolated_profile` to true and supply the same random `pair_id` in both scenario files. The paired player runs only when it started with the scratch profile and the open book matches both the installed path `/mnt/onboard/kobalt-eval/kobalt-benchmark.kepub.epub` and the catalog SHA-256 digest. Opening a different book leaves the results alone.
 
@@ -379,6 +379,24 @@ Each ZIP includes both firmware ABIs. The reader embeds the same player and scen
 4. Collect the results. Copy the report to the [device archive](device-benchmarks.md#check-reference-devices) and reinstall the normal package before reading. Keep the same device, firmware, profile conditions and dictionary setup for comparisons.
 
 For a headless check of the shared player adapter, add `-DKOBALT_DEVICE_EVAL=ON` to the [Kindle native configuration](building.md#kindle), build the reader and run `ctest --preset kindle-native -R '^kindle\.benchmark$'`. Configure with `-DKOBALT_DEVICE_EVAL=OFF` to return to the normal native reader.
+
+### Android benchmarks
+
+Use an ARM64 Android 9 or later device or emulator in portrait. For a release, build from the clean commit and measure on the actual device. Emulator runs check that the scenarios work. Their timings do not predict reader performance.
+
+Build with the [Android SDK](building.md#android). Have `adb` from Android SDK Platform Tools on the path or set `ANDROID_HOME`. On a physical device, enable USB debugging, connect the device and authorize this computer. Unlock the screen and leave the device connected.
+
+```sh
+bash cmake/android/build.sh eval
+adb devices
+cmake -DSERIAL=emulator-5554 -P cmake/android/run-eval.cmake
+```
+
+Replace `emulator-5554` with the serial from the first column of `adb devices`. The script checks and installs `build/eval-device/android/Kobalt-android-eval.apk` on that device. **Kobalt Eval** (`com.nicoverbruggen.kobalt.eval`) runs alongside Kobalt and Kobalt Dev with its own data. It opens the bundled books, runs the timings and checks with a fresh profile and a local sync server, then exits. Leave the screen alone during the run. Android controls rotation and sleep, so the player skips the rotation, landscape columns and sleep screen checks. It also skips scenarios that need books outside the package.
+
+The script collects `validation-report.json`, `scenarios.jsonl`, diagnostics and `summary.txt` under `build/device-validation/android-<time>/device-android/`. Add `-DREFERENCE=<previous-run>/scenarios.jsonl` before `-P` to compare with a run on the same device and firmware. Check the skips. These tests do not measure physical screen refreshes.
+
+A failed or interrupted run returns a nonzero status. If the connection drops, wait for Kobalt Eval to exit, reconnect and add `-DCOLLECT_ONLY=ON` before `-P`. The script refuses to start another run with uncollected results.
 
 ### Compare two packages on the same Kobo
 

@@ -32,6 +32,8 @@ struct DeviceRun
     QString stopped;
     // Close the window without waiting for someone to read the result.
     bool unattended = false;
+    // Extra host-level busy check (e.g. an Android loading overlay still covering the canvas).
+    std::function<bool()> busy;
     QJsonObject catalog, header;
     storage::RecordWriter writer{ storage::RecordWriter::Delivery::All };
 };

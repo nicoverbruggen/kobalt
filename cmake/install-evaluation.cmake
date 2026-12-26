@@ -12,7 +12,7 @@ function(kobalt_kobo_kit device output)
     endif()
 endfunction()
 
-function(kobalt_install_evaluation device package target)
+function(kobalt_validate_evaluation package target)
     # Check the package off the reader. A child process lets us remove the
     # extracted programs even when the archive or a content check fails.
     string(RANDOM LENGTH 16 suffix)
@@ -24,6 +24,10 @@ function(kobalt_install_evaluation device package target)
     if(NOT status EQUAL 0)
         message(FATAL_ERROR "Expected a ${target} evaluation package at ${package}.\n${reason}")
     endif()
+endfunction()
+
+function(kobalt_install_evaluation device package target)
+    kobalt_validate_evaluation("${package}" "${target}")
     file(ARCHIVE_EXTRACT INPUT "${package}" DESTINATION "${device}")
 endfunction()
 
@@ -34,7 +38,16 @@ endif()
 # Check the same programs and resources as the packagers. Ordinary release
 # ZIPs have the same paths but their programs lack the scenario player.
 include("${CMAKE_CURRENT_LIST_DIR}/check-evaluation.cmake")
-if(KIT STREQUAL "kindle")
+if(KIT STREQUAL "android")
+    set(programs lib/arm64-v8a/libkobalt_android_arm64-v8a.so)
+    file(ARCHIVE_EXTRACT INPUT "${PACKAGE}" DESTINATION "${STAGE}"
+        PATTERNS ${programs} AndroidManifest.xml)
+    file(STRINGS "${STAGE}/AndroidManifest.xml" package ENCODING UTF-16LE
+        REGEX "^com[.]nicoverbruggen[.]kobalt[.]eval$")
+    if(NOT package)
+        message(FATAL_ERROR "Expected the Kobalt Eval application ID")
+    endif()
+elseif(KIT STREQUAL "kindle")
     set(programs kobalt/runtime/kindle-armhf/bin/kobalt kobalt/runtime/kindle-softfp/bin/kobalt)
     file(ARCHIVE_EXTRACT INPUT "${PACKAGE}" DESTINATION "${STAGE}"
         PATTERNS ${programs} documents/Kobalt.sh Kobalt-build.json)

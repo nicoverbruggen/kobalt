@@ -79,6 +79,9 @@ build_kobuild() {
         exit 2
     fi
     export KOBALT_FONT_TABLE="${KOBALT_FONT_TABLE:-$KOBUILD_BUILD_ROOT/font-metadata/bundled_font_data.inc}"
+    if [[ $family == android && ${KOBALT_ANDROID_EVAL:-0} == 1 ]]; then
+        export KOBUILD_BUILD_ROOT="$root/build/eval-device/native"
+    fi
     local lock=$family
     if [[ $family == qt* ]]; then lock=${family%%-*}; fi
     if [[ $variant == --check ]]; then lock=tests/$lock; fi
@@ -116,5 +119,9 @@ build_kobuild() {
         *) echo "Unsupported native package: $family" >&2; exit 2 ;;
     esac
     [[ $(cmake -P cmake/source-info.cmake) == "$info" ]] || { echo 'Source revision changed during build' >&2; exit 1; }
+    if [[ $family == android && ${KOBALT_ANDROID_EVAL:-0} == 1 ]]; then
+        copy_android_eval "$KOBUILD_BUILD_ROOT/$package"
+        return
+    fi
     cmake -P cmake/export-package.cmake "$root" "$KOBUILD_BUILD_ROOT/$package" "$id" "$number" "$variant" "$commit" "$modified"
 }

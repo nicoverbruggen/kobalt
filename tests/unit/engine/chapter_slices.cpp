@@ -621,6 +621,45 @@ void jumpAfterTurnBack()
     }
 }
 
+// In Großstadt, "ss" matches both ß and ßs. The two ranges start at the
+// same character, even when they arrive in different batches.
+void overlappingSearchHits()
+{
+    const auto filler = QByteArray("<p>One more line of text.</p>").repeated(500);
+    const auto files = styledBook("", "<p>STRASSE</p>" + filler + "<p>Großstadt</p>" + filler);
+    EngineDocument model(test::readerFonts());
+    open(model, files);
+    const auto ranges = [&](int maximum) {
+        QVector<SearchHit> hits;
+        SearchBatch batch;
+        for (int call = 0; !batch.done && call < 100; ++call) {
+            batch = model.searchText("ss", batch.cursor, maximum, SearchScope::Book, {}, false);
+            hits += batch.hits;
+            if (maximum == 1 && hits.size() >= 2 && !batch.hits.isEmpty()) {
+                model.searchDetails({ hits.first() }, SearchScope::Book, {});
+                // Replay after each overlapping hit. After the longer one,
+                // neither range may appear again.
+                batch.cursor.block = batch.cursor.offset = 0;
+                batch.cursor.previousStart.clear();
+                batch.cursor.previousEnd.clear();
+            }
+        }
+        require(batch.done, "Search did not finish");
+        QVector<QPair<QString, QString>> result;
+        for (const auto &hit : hits)
+            result.append(qMakePair(hit.start, hit.end));
+        return result;
+    };
+    const auto expected = ranges(20);
+    require(expected.size() == 3 && expected[1].first == expected[2].first
+                    && expected[1].second != expected[2].second,
+            "The whole book must have two overlapping hits after the first hit");
+    model.setChapterSlices(4);
+    require(model.showSpineItems(0, 0) && model.goToFraction(1), "Cannot open the last slice");
+    for (const int maximum : { 1, 20 })
+        require(ranges(maximum) == expected, "Chapter search lost an overlapping match");
+}
+
 // The details of some results can lay out another slice between two batches of
 // a search. The next batch still goes on where the search was.
 void searchBetweenDetails()
@@ -742,6 +781,7 @@ int main(int argc, char **argv)
     steadyNumbers();
     jumpAfterTurnBack();
     shapingOfFirstLayout();
+    overlappingSearchHits();
     searchBetweenDetails();
     countPreviousChapter();
     findRevealedPages();

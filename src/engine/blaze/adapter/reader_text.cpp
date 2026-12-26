@@ -2575,6 +2575,7 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             cursor.firstItem = cursor.lastItem = -1;
             cursor.block = cursor.offset = cursor.slice = 0;
             cursor.layoutStart = cursor.lastHit = -1;
+            cursor.lastHitEnd.clear();
             continue;
         }
         if (document->slices()
@@ -2639,7 +2640,12 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             if (document->slices()) {
                 const int before = document->textBefore(hit.start);
                 // A growing slice still contains the text already searched.
-                if (before < qMax(cursor.slice, document->sliceFirst_) || before <= cursor.lastHit)
+                if (before < qMax(cursor.slice, document->sliceFirst_) || before < cursor.lastHit)
+                    continue;
+                // Folding can give two matches the same start, as for "ss"
+                // in Großstadt. Compare the ends only for such ties.
+                if (before == cursor.lastHit
+                    && document->textBefore(hit.end) <= document->textBefore(cursor.lastHitEnd))
                     continue;
                 // A part also lays out some text of the next part. Its hits are
                 // for that part: when the search goes on after them, a longer
@@ -2650,6 +2656,7 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
                     break;
                 }
                 cursor.lastHit = before;
+                cursor.lastHitEnd = hit.end;
             }
             // Deferred rows get their page and chapter in searchDetails().
             if (details)
@@ -2679,6 +2686,7 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             cursor.firstItem = cursor.lastItem = -1;
             cursor.block = cursor.offset = cursor.slice = 0;
             cursor.layoutStart = cursor.lastHit = -1;
+            cursor.lastHitEnd.clear();
         } else if (budget.elapsed() >= 8) {
             break;
         }

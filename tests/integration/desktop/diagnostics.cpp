@@ -171,12 +171,13 @@ void DesktopTests::scenarioResultFile()
         selectProfile(filtered(filter), isolated);
     for (const auto *filter : { "page.", "page.turn", "page.turn," })
         selectProfile(filtered(filter), {});
-    // These timings save settings before their cleanup steps can run.
+    // These timings save settings or a reading position before cleanup.
     QFile catalog(QStringLiteral(KOBALT_SCENARIOS));
     QVERIFY(catalog.open(QIODevice::ReadOnly));
     auto timings = QJsonDocument::fromJson(catalog.readAll()).object();
-    for (const auto *filter : { "settings.dark-mode", "settings.text-size", "settings.",
-                                "reflow.font-size", "page.turn,settings.dark-mode" }) {
+    for (const auto *filter :
+         { "settings.dark-mode", "settings.text-size", "settings.", "reflow.font-size",
+           "page.turn,settings.dark-mode", "long-chapter.jump" }) {
         timings["filter"] = filter;
         selectProfile(QJsonDocument(timings).toJson(), isolated);
     }
@@ -417,12 +418,23 @@ void DesktopTests::scenarioSelection()
     options.filter = "reading.";
     QCOMPARE(ids(), QString("reading.open"));
 
-    // The host also emits native-sync-end when its ten-minute deadline expires.
     QFile catalog(QStringLiteral(KOBALT_SCENARIOS));
     QVERIFY(catalog.open(QIODevice::ReadOnly));
+    const auto definitions = QJsonDocument::fromJson(catalog.readAll()).object();
+
+    // Only the jump needs a book with two distant entries in the same chapter.
+    options.filter = "long-chapter.jump";
+    const auto jump = kobalt::scenario::selected(definitions, options);
+    QCOMPARE(jump.size(), 1);
+    QCOMPARE(jump.first().value("id").toString(), QString("long-chapter.jump"));
+    options.filter.clear();
+    QVERIFY(!kobalt::scenario::selected(definitions, options).contains(jump.first()));
+    options.filter = "reading.";
+    QVERIFY(!kobalt::scenario::selected(definitions, options).contains(jump.first()));
+
+    // The host also emits native-sync-end when its ten-minute deadline expires.
     options.filter = "native-sync.page-turn";
-    const auto selected = kobalt::scenario::selected(
-            QJsonDocument::fromJson(catalog.readAll()).object(), options);
+    const auto selected = kobalt::scenario::selected(definitions, options);
     QCOMPARE(selected.size(), 1);
     auto end = selected.first().value("steps").toArray().last().toObject();
     QCOMPARE(end.value("event").toString(), QString("native-sync-end"));

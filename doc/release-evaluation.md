@@ -532,6 +532,18 @@ With `-DCHAPTER_VARIANTS=ON`, every scenario runs twice: first with the book ope
 
 The turn scenarios start at the page where the book opens and read forward, so use a book with enough pages after that position: each one turns 120 pages, and with the variants the run turns 480 pages in all. Add `-DREPEAT_SCALE=0.25` for a quarter of that.
 
+### Jump within a long chapter
+
+Choose a test EPUB with at least four visible entries on the first page of its table of contents. The second entry must point near the start of a long XHTML file and the fourth must point far into the same file. Use the same book and layout for both builds.
+
+Copy the book to the Kobo and install the evaluation package with this filter. After the restart, open the test book first.
+
+```sh
+cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=long-chapter.jump -P cmake/kobo/install-eval.cmake
+```
+
+The player uses a scratch profile and Fast rendering. For each of three samples, it selects the second entry, closes the book and reopens it with empty caches. It times only the jump from pressing the fourth entry until the contents panel closes and the reader is idle. The sample fails if the reading position does not change.
+
 ### Wi-Fi off and first open
 
 The opt-in `kosync.wifi-off` scenario measures how long Nickel's Wi-Fi shutdown blocks the main thread after a KOSync sync that Kobalt started. It needs a device with a saved Wi-Fi network. The scenario closes the open book, then sets an in-memory KOSync account that syncs every page, at most once a second (`interval_ms`), and may turn on Wi-Fi. Its server address is on the device itself, where nothing listens (`https://127.0.0.1:9`). Each sample first turns Wi-Fi off, because a connection that is already up is not one that Kobalt turned on. It then waits 1.5 seconds and turns a page. Kobalt then turns Wi-Fi on for the sync, the request is refused at once (a periodic sync makes one attempt), and Kobalt turns Wi-Fi off again. The sample is the `main-thread-wait` of that `wifi-off`. Kobalt's KOSync request stays on the device, and the saved KOSync account is neither used nor changed. Nickel's own connection checks still run while Wi-Fi is on. The scenario needs a host that can turn Wi-Fi off through Nickel, so the Mac player skips it. A sync that succeeded would report a storage error, because the scenario account is never saved; with this server address, no sync succeeds.

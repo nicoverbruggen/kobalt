@@ -7,6 +7,7 @@
 #include "ui/controls/paging.h"
 #include "ui/controls/widget_traits.h"
 #include "ui/controls/rows/list_row.h"
+#include "ui/controls/sliders/range_slider.h"
 #include "ui/controls/sliders/setting_slider.h"
 #include "ui/input/hold_timer.h"
 #include "ui/input/tap_filter.h"
@@ -209,6 +210,8 @@ void ReaderUiTests::pagedSwipesRespectControls()
     slider.setGeometry(0, 150, 1000, 100);
     QLineEdit entry(&nested);
     entry.setGeometry(0, 300, 1000, 100);
+    ui::RangeSlider limits(&nested, 0, 100);
+    limits.setGeometry(0, 450, 1000, 100);
     host.show();
     QCoreApplication::processEvents();
     QSignalSpy outerTurns(outer.next, &QPushButton::clicked);
@@ -245,6 +248,9 @@ void ReaderUiTests::pagedSwipesRespectControls()
     QCOMPARE(row.changes, 3);
     drag(&slider, { -300, 0 });
     QVERIFY(slider.value() > 0);
+    drag(&limits, { -300, 0 });
+    QVERIFY(limits.high() > 0 && limits.high() < 50);
+    QCOMPARE(innerTurns.count(), 1);
     drag(&entry, { -300, 0 });
     QCOMPARE(innerTurns.count(), 1);
     row.setOwnsSwipes(true);

@@ -140,6 +140,11 @@ void SettingSlider::paintEvent(QPaintEvent *)
 
 bool SettingSlider::event(QEvent *event)
 {
+    // Wheel steps change QSlider's value without a drag release to commit it.
+    if (!readOnlyIndicator && event->type() == QEvent::Wheel) {
+        event->ignore();
+        return true;
+    }
     if (readOnlyIndicator) {
         switch (event->type()) {
         case QEvent::MouseButtonPress:

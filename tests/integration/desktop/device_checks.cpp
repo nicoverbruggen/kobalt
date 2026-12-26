@@ -322,6 +322,19 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
     QVERIFY(fixture.press("imageFit"));
     QCOMPARE(image->property("imageZoom").toDouble(), 1.0);
     QCOMPARE(image->property("imageOffset").toPointF(), QPointF());
+    if (!screenshots) {
+        const auto wheel = [image](QPoint delta, Qt::ScrollPhase phase) {
+            const auto center = image->rect().center();
+            QWheelEvent event(center, image->mapToGlobal(center), {}, delta, Qt::NoButton,
+                              Qt::NoModifier, phase, false);
+            QCoreApplication::sendEvent(image, &event);
+            return image->property("imageZoom").toDouble();
+        };
+        QCOMPARE(wheel({ 0, 120 }, Qt::ScrollUpdate), 1.25);
+        QCOMPARE(wheel({}, Qt::ScrollEnd), 1.25);
+        QCOMPARE(wheel({ 120, 0 }, Qt::ScrollUpdate), 1.25);
+        QCOMPARE(wheel({ 0, -120 }, Qt::ScrollUpdate), 1.0);
+    }
     QVERIFY(!fixture.widget("imageZoomOut")->isEnabled());
     QVERIFY(fixture.widget("imageZoomIn")->isEnabled());
     QVERIFY(fixture.press("imageClose"));

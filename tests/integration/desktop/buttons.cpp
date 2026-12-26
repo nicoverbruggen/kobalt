@@ -324,9 +324,13 @@ void DesktopTests::hardwarePageButtons()
         list->showBookmarks(rows);
         counterName = "bookmarkListPage";
     } else if (view == "search") {
+        // Opening through the menu reserves the status bar before the dialog appears.
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSearchOpen"));
+        QVERIFY(fixture.press("readingMenuSearchOpen"));
+        QTRY_VERIFY(fixture.visible("searchQuery"));
         auto *search = dynamic_cast<SearchPanel *>(fixture.widget("search"));
         QVERIFY(search);
-        search->open();
         SearchBatch batch;
         batch.done = true;
         for (int i = 0; i < 40; ++i)
@@ -360,6 +364,22 @@ void DesktopTests::hardwarePageButtons()
     QVERIFY(counter && counter->isVisible());
     auto *pager = dynamic_cast<ui::PagerBar *>(counter->parentWidget());
     QVERIFY(pager && pager->next->isEnabled());
+    if (view == "search") {
+        QSignalSpy turns(pager->next, &QPushButton::clicked);
+        QVERIFY(fixture.press("searchOptions"));
+        QTRY_VERIFY(fixture.visible("searchOptionsDialog"));
+        auto *heading = fixture.widget("searchOptionsDialog")->findChild<QWidget *>("modalHeading");
+        QVERIFY(heading && heading->isVisible());
+        const auto center = heading->rect().center();
+        const QPoint travel(heading->width() / 4, 0);
+        QVERIFY(fixture.drag(heading, center + travel, center - travel));
+        QVERIFY(fixture.visible("searchOptionsDialog"));
+        QCOMPARE(turns.count(), 0);
+        reader->pageButton(1);
+        QCOMPARE(turns.count(), 0);
+        QVERIFY(fixture.press("searchOptionsCancel"));
+        QTRY_VERIFY(!fixture.visible("searchOptionsDialog"));
+    }
     const auto initial = counter->text();
     if (view == "blocked-modal") {
         ui::NoticeModal notice(reader, { "", "Notice", {} }, { "OK", "testNoticeClose" });

@@ -14,6 +14,7 @@
 #include <QApplication>
 #include <QVariant>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QtMath>
 #include "check.h"
 
@@ -76,6 +77,11 @@ void checkSettingSlider(QApplication &app, QWidget &panel, const QPalette &origi
         ++commits;
         lastValue = value;
     };
+    const auto center = slider.rect().center();
+    QWheelEvent wheel(center, slider.mapToGlobal(center), {}, { 0, 120 }, Qt::NoButton,
+                      Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(&slider, &wheel);
+    require(slider.value() == 20 && commits == 0, "Scrolling changed a release-only slider");
     auto slide = [&](QEvent::Type type, int x) {
         const QPointF local(x, 36), global = slider.mapToGlobal(local.toPoint());
         QMouseEvent event(

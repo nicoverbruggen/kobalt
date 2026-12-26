@@ -1031,11 +1031,6 @@ bool SettingsPanel::eventFilter(QObject *watched, QEvent *event)
         else if (event->type() == QEvent::Resize)
             searchMark->resize(searchMark->width(), searchMark->parentWidget()->height());
     }
-    // This slider commits on drag release or a step button press.
-    if (event->type() == QEvent::Wheel && watched->objectName() == "settingsWordSpacingSlider") {
-        event->ignore();
-        return true;
-    }
     // The page's layout handles the request after this filter. Compare the
     // rows once it has, and refit only when one moved or changed height.
     if (event->type() == QEvent::LayoutRequest && watched == settingsPages->currentWidget()

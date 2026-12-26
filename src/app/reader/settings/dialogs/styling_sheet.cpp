@@ -352,7 +352,6 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
         slider->setMarkers(markers);
         slider->setValue(current);
         slider->valueLabel()->setText(strings::localizedPercent(current));
-        slider->installEventFilter(&panel);
     } else {
         auto *choiceRow = new QHBoxLayout(choices);
         choiceRow->setContentsMargins(chrome::inset, ui::px(24), chrome::inset, 0);

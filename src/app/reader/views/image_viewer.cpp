@@ -179,10 +179,12 @@ protected:
 
     void wheelEvent(QWheelEvent *event) override
     {
+        event->accept();
+        if (!event->angleDelta().y())
+            return;
         wheelActive = true;
         zoomBy(event->angleDelta().y() > 0 ? 1.25 : .8);
         wheelTimer.start();
-        event->accept();
     }
 
     bool event(QEvent *event) override

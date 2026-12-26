@@ -307,15 +307,22 @@ void PageMap::observe(int item, int first, int last, int characters, int pages)
     refit();
 }
 
-int PageMap::observedTo(int item, int first, int characters) const
+PageMap::ObservedRange PageMap::observedRange(int item, int at, int characters) const
 {
-    int to = first;
     const auto key = qint64(item) << 32;
-    for (auto it = observed_.constFind(key | quint32(first)); it != observed_.cend()
-         && it.key() >> 32 == item && it->first == to && it->characters == characters;
+    // A resumed search can start inside a part counted by a longer layout.
+    auto it = observed_.upperBound(key | quint32(at));
+    if (it == observed_.cbegin())
+        return { at, at };
+    --it;
+    if (it.key() >> 32 != item || it->characters != characters || it->last <= at)
+        return { at, at };
+    ObservedRange range{ it->first, it->last };
+    for (++it; it != observed_.cend() && it.key() >> 32 == item && it->first == range.last
+         && it->characters == characters;
          ++it)
-        to = it->last;
-    return to;
+        range.last = it->last;
+    return range;
 }
 
 int PageMap::partAcross(int item, int after, int last) const

@@ -173,6 +173,12 @@ struct ReaderLocationProbe
 
     static int lastTurn(const EngineDocument &model) { return model.lastTurn_; }
 
+    static int searchStart(const EngineDocument &model)
+    {
+        const auto *document = model.lookupUnit_.document.get();
+        return document ? document->sliceFirst_ : -1;
+    }
+
     static const EngineDocument *ahead(const EngineDocument &model) { return model.ahead_.get(); }
 
     static bool hasChapter(const EngineDocument &model, int item)
@@ -797,15 +803,19 @@ void overlappingParts(const PageEstimateLayout &layout)
     map.setLayout(layout, 0);
     const auto equal = [](double a, double b) { return std::fabs(a - b) < 1e-9; };
     map.observe(0, 0, 60, 100, 12);
+    require(map.observedRange(0, 30, 100).last == 60 && map.observedRange(0, 70, 100).last == 70,
+            "The count must stop at a gap between parts");
     map.observe(0, 60, 100, 100, 9);
     map.observe(1, 0, 10, 10, 3);
     require(map.counted() && equal(map.total(), 24), "Every part must have its pages");
-    require(map.observedTo(0, 0, 100) == 100 && map.observedTo(0, 60, 100) == 100
-                    && map.observedTo(0, 30, 100) == 30,
-            "Only a part that starts at the character covers the text after it");
+    const auto inside = map.observedRange(0, 30, 100);
+    require(map.observedRange(0, 0, 100).last == 100 && map.observedRange(0, 60, 100).first == 60
+                    && inside.first == 0 && inside.last == 100,
+            "A search inside a counted part must keep the count through the next part");
     // The pages of a whole item: its part is one character of one.
     map.observe(1, 0, 1, 1, 3);
-    require(map.observedTo(1, 0, 10) == 0, "Pages of a whole item cover no text of a slice");
+    require(map.observedRange(1, 0, 10).last == 0,
+            "Pages of a whole item cover no text of a slice");
     require(map.partAcross(0, 0, 80) == 60 && map.partAcross(0, 0, 100) == -1
                     && map.partAcross(0, 60, 80) == -1,
             "Only a later part that goes on past the end lies across it");
@@ -1699,6 +1709,66 @@ void searchAfterEarlyDetails()
     } while (!batch.done && hits.size() <= 1200);
     require(hits.size() == 1200, "The search repeated or skipped a result");
     require(longest > 0 && longest <= limit, "The search laid out the text before its place again");
+}
+
+// The long layout counts the whole chapter. A search that stops while
+// entering its third slice resumes inside one of the counted parts.
+void searchKeepsCountedPages()
+{
+    const auto paragraph =
+            "<p style='page-break-before:always'>reader " + QByteArray(93, 'x') + "</p>";
+    const auto files = test::publisherPackage(
+            "en", "Search", { { "text.xhtml", test::publisherHtml(paragraph.repeated(100)) } },
+            "<itemref idref='text.xhtml'/>");
+    EngineDocument model(test::readerFonts());
+    openResources(model, files, pageSettings(true), { 420, 560 });
+    model.setChapterSlices(4);
+    require(model.showSpineItems(0, 0) && model.go(0), "Cannot open the first slice");
+    const int third = 2 * Probe::sliceEnd(model);
+    require(model.goToFraction(1), "Cannot reach the end of the chapter");
+    while (model.refinePageEstimate()) { }
+    const auto before = model.roughPages();
+    require(!before.pagesEstimated && before.pages == 100, "The chapter must be counted");
+    bool stopped = false;
+    SearchBatch batch;
+    int hits = 0;
+    for (int call = 0; !batch.done && call < 100; ++call) {
+        const auto current = [&] {
+            stopped = stopped || Probe::searchStart(model) >= third;
+            return !stopped;
+        };
+        if (stopped)
+            batch = model.searchText("reader", batch.cursor, 20, SearchScope::Book, {}, false);
+        else
+            batch = model.searchText("reader", batch.cursor, 20, SearchScope::Book, {}, false,
+                                     current);
+        hits += batch.hits.size();
+    }
+    require(stopped && batch.done && hits == 100, "Search must stop and resume in the chapter");
+    const auto after = model.roughPages();
+    require(!after.pagesEstimated && after.page == before.page && after.pages == before.pages,
+            "Resuming a search lost the exact page count");
+
+    // If the counted part ends inside a page, the slice can replace the
+    // part only when it also covers the beginning.
+    const int text = Probe::spineItemText(model);
+    auto &map = Probe::editMap(model);
+    for (const int start : { 0, third }) {
+        map.observe(0, 0, text, text, 100);
+        map.observe(0, start, third + 1, text, 1);
+        require(Probe::layoutSlice(model, third), "Cannot lay out the third slice");
+        const auto range = map.observedRange(0, third, text);
+        require(range.first == start && range.last == (start ? Probe::sliceEnd(model) : third + 1),
+                "A slice must keep the counted prefix or replace the entire part");
+    }
+
+    // A counted part can also start inside a page and end beyond this slice.
+    map.observe(0, 0, text, text, 100);
+    map.observe(0, third + 1, text, text, 60);
+    require(Probe::layoutSlice(model, third), "Cannot lay out the overlapping slice");
+    const auto tail = map.observedRange(0, third + 1, text);
+    require(tail.first == third + 1 && tail.last == text,
+            "A slice dropped the counted pages beyond its end");
 }
 
 // The direction of a turn does not count for the next book.
@@ -4289,6 +4359,7 @@ int main(int argc, char **argv)
     keptObservations();
     jumpPastForcedEnd();
     searchAfterEarlyDetails();
+    searchKeepsCountedPages();
     reopenAfterTurnBack();
 #endif
     // The chapter action uses the engine worker, which stops when the app quits.

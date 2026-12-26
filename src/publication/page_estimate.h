@@ -199,13 +199,16 @@ public:
     // the engine's count for the whole item. A new observation replaces the
     // ones of the same item that it overlaps.
     void observe(int item, int first, int last, int characters, int pages);
-    // The parts of an item that already have their pages. observedTo() gives
-    // the character up to which parts cover the item without a gap, from a
-    // part that starts at `first`, or `first` without one. Pages of the whole
-    // item do not count: they have other `characters`. partAcross() gives the
-    // start of the part that begins after `after` and goes on past `last`, or
-    // -1.
-    int observedTo(int item, int first, int characters) const;
+
+    struct ObservedRange
+    {
+        int first, last;
+    };
+
+    // From the start of the part containing `at` to the first gap, or an
+    // empty range at `at`. Whole-item counts have a different character count.
+    ObservedRange observedRange(int item, int at, int characters) const;
+    // The start of the part that begins after `after` and goes on past `last`, or -1.
     int partAcross(int item, int after, int last) const;
 
     // A place in an item where a part can start: its first character and the

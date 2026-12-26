@@ -357,18 +357,27 @@ void EngineDocument::observeSlice()
     // or go on into one that was read earlier. Count only the pages between
     // them: a part that overlaps another one replaces it, and its pages
     // would be lost.
-    int first = map.observedTo(item, sliceFirst_, text), page = 0;
+    const auto counted = map.observedRange(item, sliceFirst_, text);
+    int first = counted.last, page = 0;
     if (first >= sliceEnd_)
         return;
     if (first > sliceFirst_) {
         page = pageAtText(first);
-        if (page < 0)
-            first = sliceFirst_, page = 0;
+        if (page < 0) {
+            // Only replace the whole part if the slice includes its start.
+            if (counted.first < sliceFirst_)
+                return;
+            first = sliceFirst_;
+            page = 0;
+        }
     }
     int last = sliceEnd_, end = shown;
     if (const int other = map.partAcross(item, first, last); other > first) {
-        if (const int at = pageAtText(other); at > page)
-            last = other, end = at;
+        const int at = pageAtText(other);
+        if (at <= page)
+            return;
+        last = other;
+        end = at;
     }
     map.observe(item, first, last, text, end - page);
     // A long slice counts as several, so that a place in it that is off the

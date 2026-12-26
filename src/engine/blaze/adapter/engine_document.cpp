@@ -575,7 +575,9 @@ private:
                 return RuleExtent::None;
             const bool background = style->background_color.type == css_val_color
                     && !IS_COLOR_FULLY_TRANSPARENT(style->background_color.value);
+            RenderRectAccessor fmt(node);
             if (background || css_is_flex(style->display)
+                || RENDER_RECT_HAS_FLAG(fmt, ORTHOGONAL_BOX)
                 || (node->isBoxingInlineBox() && !node->isEmbeddedBlockBoxingInlineBox(true))
                 || measureBorder(node, 0) || measureBorder(node, 1) || measureBorder(node, 2)
                 || measureBorder(node, 3))
@@ -2752,10 +2754,12 @@ QImage EngineDocument::image(int pageNumber)
             // the columns stays free, because their lines can be at other heights.
             const auto column = engine_->textColumn();
             QRect area(column.left(), 0, column.width(), result.height());
-            if (clipped.isNull() && x < width)
-                area.setLeft(-x);
-            if (clipped.isNull() && x + 2 * width > result.width())
-                area.setRight(result.width() - x - 1);
+            if (clipped.isNull()) {
+                if (x < result.width() / 2)
+                    area.setLeft(-x);
+                else
+                    area.setRight(result.width() - x - 1);
+            }
             part.setRuledLines(ruled, column, area);
             engine_->drawColumn(part, pageNumber, i);
             buffer.hasTable |= part.hasTable;

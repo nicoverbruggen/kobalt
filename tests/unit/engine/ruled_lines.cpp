@@ -285,6 +285,8 @@ void blocks()
 
     require(rules("<p>One</p><p>&#160;</p><p style='margin-top:5em'>Two</p>").size() == 2,
             "Blank lines and gaps must have no rules");
+    require(rules("<p>One</p><p>&#x2003;</p><p>Two</p>").size() == 2,
+            "A paragraph containing only an em space must have no rule");
     require(rules("<p><img src='missing.png' alt='' width='90' height='90'/></p>").isEmpty(),
             "An image must have no rule");
     require(rules("<table><tr><td>Cell</td><td>Cell</td></tr></table>").isEmpty(),
@@ -354,6 +356,26 @@ void columns()
     for (const auto &band : changes(plain, wide, QRect(half, 0, half, page.height())))
         require(band.left() == half + 40 && band.right() == page.width() - 1,
                 "A page-wide rule must reach the right edge");
+
+    // On a nearly square screen the outer margins can be wider than the columns.
+    EngineDocument narrow(test::readerFonts());
+    open(narrow, "<p>" + sentence.repeated(60) + "</p>",
+         { { "two_columns_landscape", true },
+           { "column_spacing_percent", 250 },
+           { "ruled_lines_width", "page" } },
+         { 800, 780 });
+    change(narrow, "margin_pixels", 192);
+    const auto paper = narrow.image(0);
+    rule(narrow, "solid");
+    const auto ink = narrow.image(0);
+    for (const QRect area : { QRect(0, 0, 400, 780), QRect(400, 0, 400, 780) }) {
+        const auto bands = changes(paper, ink, area);
+        require(!bands.isEmpty(), "The narrow column must contain rules");
+        for (const auto &band : bands)
+            require(area.left() ? band.left() == 440 && band.right() == 799
+                                : band.left() == 0 && band.right() == 359,
+                    "Page-wide rules must cross wide outer margins and stop at the gutter");
+    }
 }
 
 void vertical()
@@ -377,6 +399,18 @@ void vertical()
     for (const auto &band : changes(plain.transformed(turn), model.image(0).transformed(turn),
                                     QRect(0, 0, page.height(), page.width())))
         require(band.width() == page.height(), "A page-wide vertical rule must reach both edges");
+
+    EngineDocument mixed(test::readerFonts());
+    open(mixed,
+         "<p>Before</p><div style='writing-mode:vertical-rl;height:6em'>日本語</div>"
+         "<p>After</p>");
+    const auto horizontal = mixed.image(0);
+    rule(mixed, "solid");
+    const auto marked = mixed.image(0);
+    const auto middle = changes(horizontal, marked, horizontal.rect());
+    require(middle.size() == 3 && middle.at(1).height() > 40,
+            "The vertical box must have a rule between the horizontal lines");
+    require(middle.at(1).height() <= 6 * 32, "The vertical rule must stay inside its box");
 }
 } // namespace
 

@@ -7095,7 +7095,9 @@ static bool visibleTextExtent( const formatted_text_fragment_t * pbuffer, const 
             bool blank = true;
             for ( int j = 0; j < word.t.len && blank; j++ ) {
                 const lChar32 c = src->t.text[word.t.start + j];
-                blank = c == ' ' || c == UNICODE_NO_BREAK_SPACE || c == UNICODE_CJK_IDEOGRAPHIC_SPACE;
+                blank = (lGetCharProps(c) & CH_PROP_SPACE) || c == UNICODE_CJK_IDEOGRAPHIC_SPACE
+                        || c == UNICODE_ZERO_WIDTH_SPACE || c == UNICODE_ZERO_WIDTH_NO_BREAK_SPACE
+                        || c == UNICODE_WORD_JOINER;
             }
             if ( blank )
                 continue;

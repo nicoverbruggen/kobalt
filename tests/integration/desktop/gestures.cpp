@@ -425,6 +425,7 @@ void DesktopTests::tapZonesLayout()
                                       pageNavigation::MenuGesture::SwipeDown, false, {});
         dialog.show();
         auto *card = dialog.card();
+        int currentHeight = 0;
         for (const auto size : { phone, phone.transposed(), phone }) {
             host.resize(size);
             QTRY_COMPARE(dialog.size(), size);
@@ -433,7 +434,9 @@ void DesktopTests::tapZonesLayout()
                                       "settingsTapZonesOneHandedHint" }) {
                 auto *label = card->findChild<QLabel *>(name);
                 QVERIFY(label && label->isVisible());
-                QVERIFY(card->rect().contains(label->geometry()));
+                const QRect bounds(label->mapTo(card, QPoint()), label->size());
+                QVERIFY(card->rect().contains(bounds));
+                QVERIFY(label->height() >= label->heightForWidth(label->width()));
             }
             QSet<int> rows;
             for (auto layout : tapZones::layouts) {
@@ -444,19 +447,22 @@ void DesktopTests::tapZonesLayout()
                 rows.insert(choice->y());
             }
             QCOMPARE(rows.size(), size == phone ? 2 : 1);
+            auto *choice = card->findChild<QPushButton *>("settingsTapZones_one_handed");
+            QVERIFY(choice);
+            const auto caption =
+                    choice->grab(QRect(0, ui::px(232), choice->width(), ui::px(40))).toImage();
+            QRect ink;
+            for (int y = 0; y < caption.height(); ++y)
+                for (int x = 0; x < caption.width(); ++x)
+                    if (qGray(caption.pixel(x, y)) < 128)
+                        ink |= QRect(x, y, 1, 1);
+            QVERIFY(caption.rect().adjusted(1, 1, -1, -1).contains(ink));
+            if (currentHeight)
+                QCOMPARE(ink.height(), currentHeight);
+            currentHeight = ink.height();
         }
-        auto *choice = card->findChild<QPushButton *>("settingsTapZones_one_handed");
-        QVERIFY(choice);
-        const auto caption =
-                choice->grab(QRect(0, ui::px(232), choice->width(), ui::px(40))).toImage();
-        QRect ink;
-        for (int y = 0; y < caption.height(); ++y)
-            for (int x = 0; x < caption.width(); ++x)
-                if (qGray(caption.pixel(x, y)) < 128)
-                    ink |= QRect(x, y, 1, 1);
-        QVERIFY(caption.rect().adjusted(1, 1, -1, -1).contains(ink));
-        QVERIFY(ink.height() > captionHeight);
-        captionHeight = ink.height();
+        QVERIFY(currentHeight > captionHeight);
+        captionHeight = currentHeight;
     }
 }
 

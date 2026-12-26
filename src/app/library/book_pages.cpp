@@ -148,9 +148,29 @@ void BookPages::rebuild(const Index &index, const QString &text, bool keepPage, 
         emptyText = strings::get("library.empty_folders");
 }
 
-bool BookPages::listNeedsPager(QSize screen, int availableHeight) const
+int BookPages::belowCover() const
 {
-    const auto cells = listCells(screen, availableHeight);
+    return metrics::gridBarGap + metrics::barHeight
+            + (home ? metrics::gridBarGap + percentHeight() : 0);
+}
+
+QSize BookPages::gridCells(int width, int height) const
+{
+    const int room = width - 2 * chrome::inset;
+    const int target = coverSize == CoverSize::Small ? int(metrics::smallCover)
+            : coverSize == CoverSize::Medium         ? int(metrics::mediumCover)
+                                                     : int(metrics::largeCover);
+    // Choose the nearest whole number of columns and rows for the target size.
+    return { qMax(2, qRound(qreal(room + metrics::gridGap) / (target + metrics::gridGap))),
+             qMax(1,
+                  qRound(qreal(height - metrics::gridTop + metrics::gridGap)
+                         / (target * 3 / 2 + belowCover() + metrics::gridGap))) };
+}
+
+bool BookPages::needsPager(QSize screen, int availableHeight) const
+{
+    const auto cells = isList() ? listCells(screen, availableHeight)
+                                : gridCells(screen.width(), availableHeight);
     return books.size() > cells.width() * cells.height();
 }
 
@@ -445,18 +465,10 @@ void BookPages::layout()
         pages = (books.size() + perPage - 1) / perPage;
     } else {
         const int room = width() - 2 * chrome::inset, height = available - metrics::gridTop;
-        const int target = coverSize == CoverSize::Small ? int(metrics::smallCover)
-                : coverSize == CoverSize::Medium         ? int(metrics::mediumCover)
-                                                         : int(metrics::largeCover);
-        int below = metrics::gridBarGap + metrics::barHeight;
-        if (home)
-            below += metrics::gridBarGap + percentHeight();
-        // The nearest whole number of columns and rows for the target
-        // size; covers then shrink to fit both ways, so a page is full.
-        columns = qMax(2, qRound(qreal(room + metrics::gridGap) / (target + metrics::gridGap)));
-        const int gridRows = qMax(1,
-                                  qRound(qreal(height + metrics::gridGap)
-                                         / (target * 3 / 2 + below + metrics::gridGap)));
+        const auto cells = gridCells(width(), available);
+        columns = cells.width();
+        const int gridRows = cells.height();
+        const int below = belowCover();
         cellWidth = (room - (columns - 1) * metrics::gridGap) / columns;
         const int tallest = (height - (gridRows - 1) * metrics::gridGap) / gridRows - below;
         coverWidth = qMax(1, qMin(cellWidth, tallest * 2 / 3));

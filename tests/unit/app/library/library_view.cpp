@@ -7,6 +7,8 @@
 #include "ui/controls/text.h"
 #include "assets/font_catalog.h"
 #include "support/percentage_text.h"
+#include "support/strings.h"
+#include "ui/style/metrics.h"
 #include <QLabel>
 #include "hosts/kobo/display/keyboard_refresh.h"
 #include "app/library/library_view.h"
@@ -37,6 +39,32 @@ static void checkPlainCoverTitle()
 void checkLibraryView(QApplication &app)
 {
     checkPlainCoverTitle();
+    {
+        using namespace kobalt;
+        library::Index index;
+        library::LibraryView view(index, {});
+        // Twelve covers fit without the pager, eight once it appears.
+        view.resize(ui::px(1072), ui::px(1360));
+        view.show();
+        app.processEvents();
+        for (int i = 0; i < 20; ++i) {
+            library::Book book;
+            book.key = QString::number(i);
+            index.books.insert(book.key, book);
+        }
+        view.refresh();
+        auto *counter = view.findChild<QLabel *>("libraryPage");
+        const auto count = strings::get("navigation.page_count");
+        require(counter && counter->isVisible() && counter->text() == count.arg(1).arg(3),
+                "The first grid refresh counted rows behind the pager");
+        view.pageButton(-1);
+        require(counter->text() == count.arg(3).arg(3),
+                "Turning back from the first grid page skipped the last page");
+        while (index.books.size() > 10)
+            index.books.erase(index.books.begin());
+        view.refresh();
+        require(!counter->isVisible(), "A smaller grid kept the old pager's space");
+    }
     {
         kobalt::library::Index index;
         for (int i = 0; i < 30; ++i)

@@ -544,15 +544,13 @@ void LibraryView::rebuild(bool keepPage)
         progress->start(0);
     else if (!scanning)
         progress->stop();
-    if (pages->isList()) {
-        // Decide whether a pager is needed before measuring the list. Otherwise
-        // its previous visibility can leave an unnecessary page or stale count.
-        const int available = qMax(1, height() - chrome::actionHeight - chrome::toolStripHeight);
-        arrange(pages->listNeedsPager(size(), available));
-    }
+    // Decide whether the books fit without the pager before counting pages.
+    // A grid can lose a row when the pager appears.
+    const int gap = pages->isList() ? 0 : ui::px(8);
+    const int available = qMax(1, height() - chrome::actionHeight - chrome::toolStripHeight - gap);
+    arrange(pages->needsPager(size(), available));
     const int count = pages->pageCount();
     pager->setPage(pages->currentPage(), count, {}, true);
-    arrange(count > 1);
     empty->setVisible(noLibrary);
     sort->setVisible(!noLibrary);
     for (auto *mode : modes)

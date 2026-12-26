@@ -48,7 +48,7 @@ public:
 
     bool isList() const { return view == View::List; }
 
-    bool listNeedsPager(QSize screen, int availableHeight) const;
+    bool needsPager(QSize screen, int availableHeight) const;
 
     int currentPage() const { return page; }
 
@@ -125,5 +125,7 @@ private:
     void paintList(QPainter &painter, const QColor &ink, const QRect &dirty);
     void paintGrid(QPainter &painter, const QColor &ink, const QColor &paper, const QRect &dirty);
     static int percentHeight();
+    int belowCover() const;
+    QSize gridCells(int width, int height) const;
 };
 } // namespace kobalt::library

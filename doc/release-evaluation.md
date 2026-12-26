@@ -382,7 +382,7 @@ For a headless check of the shared player adapter, add `-DKOBALT_DEVICE_EVAL=ON`
 
 ### Compare two packages on the same Kobo
 
-Use `cmake/kobo/benchmark.cmake` from the checkout that will compare the runs. Both eval packages must include `scenarios/build.json` and support paired runs. Use the same SDK, diagnostic settings and scenario catalog for both builds. A later checkout can collect both sides. The source revisions must be available in its Git history. Configure the `mac` or `linux` preset there first.
+Run `cmake/kobo/benchmark.cmake` and `tools/eval/compare.cmake` from the primary checkout so the raw runs and report stay in its `build/eval/` directory after worktree cleanup. Configure the `mac` or `linux` preset there first. Both source revisions must be available in its Git history. Both eval packages must include `scenarios/build.json` and support paired runs. Use the same SDK, diagnostic settings and scenario catalog for both builds.
 
 Build each revision in its own checkout with `bash cmake/kobo/build.sh qt5-eval` for firmware 4 or `qt6-eval` for firmware 6. Keep the two ZIPs separate. Set `BASE_ZIP` and `TARGET_ZIP` to their absolute paths. Save any earlier results before installing. Installation replaces the Kobalt package and clears the previous scenario results and scratch profile.
 

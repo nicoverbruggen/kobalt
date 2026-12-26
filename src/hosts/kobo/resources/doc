@@ -6,14 +6,15 @@ Protected books show a short handoff screen, then open in Nickel's reader.
 Previews, PDFs and unsupported formats open directly in Nickel's reader.
 A loading failure offers Try built-in reader or Go back.
 
-Reading Settings has a Kobalt section at the top. Open books in Kobalt
-is on after installation. Turn it off to use Nickel's reader for later
-books. The choice is saved in config.json in this folder. Long-press a
-book to open it once with the other reader.
+Open More > Settings > Manage Kobalt. Under System Integration, Open
+books in Kobalt is on after installation. Turn it off to use Nickel's
+reader for later books. The choice is saved in config.json in this
+folder. Long-press a book to open it once with the other reader.
 
 Tap the left or right third of the page to turn pages, or swipe. Tap the
-middle or the title for the menus. The bottom tabs open Chapters, Text,
-Layout, Light, Stats and Search. Settings is at the top.
+middle or the title for the menus. The bottom tabs open Chapters,
+Navigate, Text, Layout, Light and Stats. Search and Settings are at
+the top.
 
 Fonts and their manifest are in releases/current/package/assets/.
 Reader preferences are in userdata/settings.json. Book settings,

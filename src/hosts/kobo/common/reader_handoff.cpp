@@ -8,7 +8,6 @@
 #include "native_progress.h"
 #include "native_publication.h"
 #include "platform/api/reader_orientation.h"
-#include "publication/native_resources.h"
 #include "publication/source_lease.h"
 #include "reading/reader_session.h"
 #include "storage/profile_database.h"
@@ -123,13 +122,11 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
         QFile::remove(activePath);
         status(finalStatus);
         run.openingDiagnostics.reset();
-        kobalt::releaseResourceConnections([this] {
+        ReaderEnvironment::releaseReaderStorage([this] {
             disposingForUsb = saveBeforeUsb = false;
             lifecycle->draining = false;
             if (lifecycle->blocked() && !lifecycle->storageBlocked())
                 kobalt::engineActivity().pause(true);
-            // The reader and its savers are gone; leave one closed file.
-            kobalt::storage::closeProfile();
             profileForSwitch = false;
             // USB must not export storage with the history ownership file open.
             // Reacquire and recover on the next opening after this drain.

@@ -5,10 +5,14 @@
 #include "hosts/kobo/common/reader_environment.h"
 #include "hosts/kobo/common/standby_input.h"
 #include "engine/engine_activity.h"
+#include "library/cover_thumbnails.h"
+#include "publication/local_resources.h"
+#include "storage/preview_store.h"
 #include "storage/profile_database.h"
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
 #include "storage/sleep_snapshot.h"
+#include "open_descriptor.h"
 #include "check.h"
 
 extern "C" bool kobalt_can_suspend(void *);
@@ -944,6 +948,98 @@ int main(int argc, char **argv)
         remount();
     }
     require(handoffs == 2 && workflows == 1, "USB entry points did not complete");
+    require(argc == 2, "Expected a book with a cover");
+    // The writer can post a cancelled preload while the GUI thread is
+    // draining it. Its queued result still owns the inspected EPUB.
+    {
+        const QString path = QString::fromLocal8Bit(argv[1]);
+        QSemaphore entered, release;
+        std::atomic_bool posted{ false };
+        kobalt::storage::RecordWriter preload;
+        require(preload.tryPost([&] {
+            const std::shared_ptr<kobalt::native::PublicationEndpoint> source =
+                    kobalt::native::openLocalPublication(path);
+            entered.release();
+            if (!source || !release.tryAcquire(1, 5000))
+                return false;
+            posted = kobalt::qt::invoke(qApp, [source] { }, Qt::QueuedConnection);
+            return posted.load();
+        }),
+                "Could not start the preload");
+        require(entered.tryAcquire(1, 5000) && kobalt::test::openDescriptor(path) >= 0,
+                "The preload did not hold the inspected book");
+        kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
+            if (event.value("event") == "operation-start"
+                && event.value("operation") == "profile-database-drain")
+                release.release();
+        });
+        QEventLoop delivered;
+        bool closed = false;
+        kobalt::nickel::ReaderEnvironment::releaseReaderStorage([&] {
+            closed = kobalt::test::openDescriptor(path) < 0;
+            delivered.quit();
+        });
+        QTimer::singleShot(5000, &delivered, &QEventLoop::quit);
+        delivered.exec();
+        kobalt::setDiagnosticObserver({});
+        require(posted, "Preload did not queue its result during profile drain");
+        require(closed, "The cancelled preload kept its book open through storage release");
+    }
+    // Both workers can outlive the reader that started them. Hold a real
+    // write while the reader closes, including the book file for Activity.
+    for (bool activity : { true, false }) {
+        const auto cache = root.filePath(activity ? "covers" : "tiles");
+        const int before = handoffs;
+        const int releases = assetReleases;
+        QSemaphore entered, release;
+        std::atomic_bool timedOut{ false };
+        kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
+            if (event.value("event") == "operation-start"
+                && event.value("operation") == "preview-write") {
+                entered.release();
+                timedOut = !release.tryAcquire(1, 5000);
+            }
+        });
+        if (activity) {
+            kobalt::library::CoverThumbnails covers(cache);
+            covers.request({ { "book", QString::fromLocal8Bit(argv[1]) } }, QSize(32, 32),
+                           [](const QString &, const QImage &, bool) { });
+            require(entered.tryAcquire(1, 5000), "Activity cover write did not start");
+        } else {
+            kobalt::storage::PreviewStore tiles(cache);
+            QImage tile(32, 32, QImage::Format_RGB32);
+            tile.fill(Qt::white);
+            tiles.insert("preset", tile);
+            require(entered.tryAcquire(1, 5000), "Preview write did not start");
+            tiles.insert("queued", tile);
+        }
+        kobalt::setDiagnosticObserver({});
+        if (activity)
+            kobalt::NativeLifecycle::interceptUsbWorkflow(usb);
+        else
+            kobalt::NativeLifecycle::interceptUsb(usb);
+        QImage late(32, 32, QImage::Format_RGB32);
+        late.fill(Qt::black);
+        kobalt::storage::PreviewStore(cache).insert("late", late);
+        drains.takeLast()();
+        const bool waited = handoffs == before && assetReleases == releases;
+        release.release();
+        if (!waited)
+            kobalt::storage::finishPreviewWork();
+        QElapsedTimer timer;
+        timer.start();
+        while (handoffs == before && timer.elapsed() < 5000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        require(waited,
+                activity ? "USB exported storage during an Activity cover write"
+                         : "USB exported storage during a preset preview write");
+        require(!timedOut && handoffs == before + 1, "USB blocked or lost its preview drain");
+        remount();
+        require(QDir(cache).entryList({ "*.preview" }, QDir::Files).size() == 1
+                        && kobalt::storage::readPreview(cache, "late").isNull()
+                        && (activity || !kobalt::storage::readPreview(cache, "preset").isNull()),
+                "USB must finish only the preview write that had already started");
+    }
     // Nickel can take a new connection while it still imports after the last one.
     // The profile is closed at that point, so the export can start again at once.
     {

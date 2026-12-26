@@ -8,6 +8,7 @@
 #include <memory>
 
 class QObject;
+class QRunnable;
 
 namespace kobalt::storage {
 // Removes regular .png files from the disposable preview directory without
@@ -23,6 +24,13 @@ bool removePreviewFiles(const QString &directory);
 bool previewMigrationNeedsScan(const QString &directory);
 // Called after Nickel reports scan completion. Writes the marker on the worker.
 void completePreviewMigration(const QString &directory);
+
+// Activity holds the book open while it reads the cover. Submit the whole
+// job on the GUI thread so USB can stop new work and drain both workers.
+void queueCoverPreview(std::unique_ptr<QRunnable> job);
+void blockPreviewWork(bool blocked);
+bool previewWorkPending();
+void finishPreviewWork();
 
 // Writes a finished preview as a PNG with a private .preview name in `directory`, then
 // removes the files written longest ago until the directory holds at most
@@ -52,7 +60,7 @@ public:
     bool find(const QByteArray &key, QImage *image);
     // Reads the keys that memory lacks from storage and keeps the tiles it
     // finds in memory. Then calls `done` on the GUI thread, unless `context`
-    // was destroyed first.
+    // was destroyed first or USB cancelled the queued load.
     void load(const QVector<QByteArray> &keys, QObject *context, std::function<void()> done);
     // Keeps the tile in memory and writes it to storage in the background.
     void insert(const QByteArray &key, const QImage &image);

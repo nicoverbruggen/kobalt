@@ -110,29 +110,31 @@ QImage unpacked(const QImage &image)
     return tile;
 }
 
-// One worker for every store, so reads and writes keep their order. A
-// reader that closes never waits for it; the application joins it on exit.
-QThreadPool &storageWorker()
+// Tiles keep their read/write order independently of slow book covers.
+// Admission and cancellation happen on the GUI thread.
+struct PreviewWorkers
 {
-    struct Pool
+    QThreadPool tiles, covers;
+    bool blocked = false;
+
+    PreviewWorkers()
     {
-        QThreadPool threads;
+        tiles.setMaxThreadCount(1);
+        tiles.setExpiryTimeout(-1);
+        covers.setMaxThreadCount(1);
+        const auto join = [this] {
+            tiles.waitForDone();
+            covers.waitForDone();
+        };
+        QObject::connect(qApp, &QCoreApplication::aboutToQuit, &tiles, join, Qt::DirectConnection);
+        QObject::connect(qApp, &QObject::destroyed, &tiles, join, Qt::DirectConnection);
+    }
+};
 
-        Pool()
-        {
-            threads.setMaxThreadCount(1);
-            threads.setExpiryTimeout(-1);
-            QObject::connect(
-                    QCoreApplication::instance(), &QCoreApplication::aboutToQuit, &threads,
-                    [this] { threads.waitForDone(); }, Qt::DirectConnection);
-            QObject::connect(
-                    QCoreApplication::instance(), &QObject::destroyed, &threads,
-                    [this] { threads.waitForDone(); }, Qt::DirectConnection);
-        }
-    };
-
-    static Pool pool;
-    return pool.threads;
+PreviewWorkers &workers()
+{
+    static PreviewWorkers pools;
+    return pools;
 }
 
 class Job final : public QRunnable
@@ -148,14 +150,45 @@ private:
 
 void runLater(std::function<void()> work)
 {
-    storageWorker().start(new Job(std::move(work)));
+    if (!workers().blocked)
+        workers().tiles.start(new Job(std::move(work)));
 }
 } // namespace
+
+void queueCoverPreview(std::unique_ptr<QRunnable> job)
+{
+    if (!workers().blocked)
+        workers().covers.start(job.release());
+}
+
+void blockPreviewWork(bool blocked)
+{
+    auto &pools = workers();
+    pools.blocked = blocked;
+    if (blocked) {
+        pools.tiles.clear();
+        pools.covers.clear();
+    }
+}
+
+bool previewWorkPending()
+{
+    return workers().tiles.activeThreadCount() || workers().covers.activeThreadCount();
+}
+
+void finishPreviewWork()
+{
+    if (previewWorkPending()) {
+        mainthread::BlockingOperation operation("preview-drain");
+        workers().tiles.waitForDone();
+        workers().covers.waitForDone();
+    }
+}
 
 namespace {
 enum class MigrationState { Missing, Removing, Scanning, Complete, Error };
 
-// Keep every migration operation relative to this opened directory. A later
+// Keep every cleanup operation relative to this opened directory. A later
 // rename or symlink replacement of its pathname cannot redirect deletion.
 class MigrationDirectory
 {
@@ -475,7 +508,7 @@ void PreviewStore::load(const QVector<QByteArray> &keys, QObject *context,
         if (guard && done)
             done();
     };
-    if (missing.isEmpty()) {
+    if (missing.isEmpty() || workers().blocked) {
         deliver({});
         return;
     }

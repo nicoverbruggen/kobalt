@@ -16,6 +16,9 @@
 #include "diagnostics.h"
 #include "last_boot.h"
 #include "settings/preferences.h"
+#include "publication/native_resources.h"
+#include "storage/preview_store.h"
+#include "storage/profile_database.h"
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
 #include "support/diagnostics.h"
@@ -237,13 +240,23 @@ struct ReaderEnvironment
         return battery.owns_lock() && operation();
     }
 
+    // Called after the engine has released its book and native publication.
+    static void releaseReaderStorage(std::function<void()> finished)
+    {
+        // A cancelled preload or moved-book lookup can post an inspected EPUB
+        // while the profile drains. Queue the handoff after those results so
+        // their file descriptors close before Nickel exports the volume.
+        storage::closeProfile();
+        releaseResourceConnections(std::move(finished));
+    }
+
     // Called after the stock workflow revokes storage. Workers check availability
     // under their respective locks before touching files.
     static void afterStockStorageWork(std::function<void()> finished)
     {
         std::unique_lock<std::mutex> stock(stockStorageWork(), std::defer_lock);
         std::unique_lock<std::mutex> battery(batteryStorageWork(), std::defer_lock);
-        if (std::try_lock(stock, battery) == -1) {
+        if (!storage::previewWorkPending() && std::try_lock(stock, battery) == -1) {
             battery.unlock();
             stock.unlock();
             finished();
@@ -268,7 +281,11 @@ struct ReaderEnvironment
         return stock;
     }
 
-    static void finishStockStorageWork() { lockForProfileCopy(); }
+    static void finishStockStorageWork()
+    {
+        lockForProfileCopy();
+        storage::finishPreviewWork();
+    }
 
     // USB calls this only after draining the engine and releasing storage.
     // A cancelled USB cleanup must not invalidate an otherwise usable bundle.

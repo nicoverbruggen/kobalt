@@ -7,7 +7,7 @@
 #include <QFile>
 #include <QPointer>
 #include <QRunnable>
-#include <QThreadPool>
+#include <utility>
 
 namespace kobalt::library {
 namespace {
@@ -70,27 +70,6 @@ public:
         }
     }
 };
-
-// One worker reads covers for every owner, one book at a time. An owner that
-// goes away never waits for it; the application joins it on exit.
-QThreadPool &coverWorker()
-{
-    struct Pool
-    {
-        QThreadPool threads;
-
-        Pool()
-        {
-            threads.setMaxThreadCount(1);
-            QObject::connect(
-                    QCoreApplication::instance(), &QCoreApplication::aboutToQuit, &threads,
-                    [this] { threads.waitForDone(); }, Qt::DirectConnection);
-        }
-    };
-
-    static Pool pool;
-    return pool.threads;
-}
 } // namespace
 
 CoverThumbnails::CoverThumbnails(QString cacheDirectory, QObject *parent)
@@ -112,7 +91,7 @@ void CoverThumbnails::request(const QVector<QPair<QString, QString>> &books, QSi
     if (books.isEmpty())
         return;
     QPointer<CoverThumbnails> guard(this);
-    auto *reader = new CoverReader;
+    auto reader = std::make_unique<CoverReader>();
     reader->books = books;
     reader->size = size;
     reader->directory = directory;
@@ -127,6 +106,6 @@ void CoverThumbnails::request(const QVector<QPair<QString, QString>> &books, QSi
                 },
                 Qt::QueuedConnection);
     };
-    coverWorker().start(reader);
+    storage::queueCoverPreview(std::move(reader));
 }
 } // namespace kobalt::library

@@ -112,6 +112,7 @@ void StockStorageHandoff::begin(State next)
         ++stockGeneration;
         if (next != State::Shutdown) {
             mainthread::AllowBlocking allow("host checkpoint");
+            storage::blockPreviewWork(true);
             nickel::ReaderEnvironment::finishStockStorageWork();
             storage::finishSleepSnapshotWork();
         }
@@ -134,6 +135,7 @@ void StockStorageHandoff::cancel()
 {
     if (state == State::Preparing) {
         state = State::Available;
+        storage::blockPreviewWork(false);
         sessionStorageAvailable.store(true);
     }
 }
@@ -148,6 +150,7 @@ void StockStorageHandoff::processingDone()
 {
     if (state == State::Remounting) {
         state = State::Available;
+        storage::blockPreviewWork(false);
         sessionStorageAvailable.store(true);
     }
 }
@@ -794,6 +797,7 @@ bool NativeLifecycle::interceptUsbWorkflow(QObject *manager)
     // The reader saves for a bounded time first. The handoff closes and
     // blocks the profile once its running writes have ended.
     storage::blockSleepSnapshotWork(true);
+    storage::blockPreviewWork(true);
     active->storageReady = false;
     engineActivity().pause(false);
     diagnostic("usb-release-start");
@@ -839,6 +843,7 @@ void NativeLifecycle::beginUsb()
     // The reader saves for a bounded time first. The handoff closes and
     // blocks the profile once its running writes have ended.
     storage::blockSleepSnapshotWork(true);
+    storage::blockPreviewWork(true);
     active->storageReady = false;
     engineActivity().pause(false);
     diagnostic("usb-release-start");
@@ -917,6 +922,7 @@ void NativeLifecycle::disconnected()
     if (!active->packageChanged)
         storage::reopenProfile();
     storage::blockSleepSnapshotWork(false);
+    storage::blockPreviewWork(false);
     sessionStorageAvailable.store(true);
     // Without a USB request there is no late answer to refuse. A cable that is
     // only unplugged must not refuse the restart after an update.
@@ -978,6 +984,7 @@ void NativeLifecycle::processingDone()
     if (!packageChanged)
         storage::reopenProfile();
     storage::blockSleepSnapshotWork(false);
+    storage::blockPreviewWork(false);
     sessionStorageAvailable.store(true);
     pauseDiagnostics(false);
     diagnostic("usb-storage-ready");

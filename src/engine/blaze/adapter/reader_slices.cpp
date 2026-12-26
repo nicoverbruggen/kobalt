@@ -1659,8 +1659,8 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
             return true;
         }
     } else {
-        if (layout())
-            return show();
+        if (layout() && show())
+            return true;
         // resumeLayout() goes on with a layout that was stopped.
         if (layoutInterrupted_)
             return false;

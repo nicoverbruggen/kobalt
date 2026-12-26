@@ -2924,9 +2924,14 @@ bool EngineDocument::turnInWindow(int delta)
                 // A recorded start gives the same pages as before. Without
                 // one, the slice before must stop where this one starts.
                 const auto first = roughPlace(0);
+                const auto stopHere = [this, start = sliceFirst_] {
+                    return layoutSlice(qMax(0, start - sliceSize()), start);
+                };
+                // The last page of a longer slice can come after the page that
+                // the reader leaves, so that page has to be in it.
                 moved = sliceHistory_.isEmpty()
-                        ? layoutSlice(qMax(0, sliceFirst_ - sliceSize()), sliceFirst_)
-                        : layoutSliceBefore(0, &edge);
+                        ? stopHere()
+                        : layoutSliceBefore(0, &edge) && (edge > 0 || stopHere());
                 if (moved && edge > 0)
                     movePlace(first, edge);
             } else

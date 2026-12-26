@@ -12,6 +12,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include "ui/style/private_text.h"
+#include "ui/style/theme.h"
 #include <QApplication>
 #include <QInputMethod>
 #include <QPainter>
@@ -152,10 +153,12 @@ private:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(palette().color(QPalette::WindowText));
+        // Nickel gives this transparent overlay a transparent Window color.
+        const auto &colors = ui::themeColors(this);
+        painter.setBrush(colors.ink);
         const QRect box(0, up ? height() - labelHeight : 0, width(), labelHeight);
         painter.drawRoundedRect(box, ui::px(8), ui::px(8));
-        painter.setPen(palette().color(QPalette::Window));
+        painter.setPen(colors.paper);
         painter.setFont(caption);
         ui::drawOpticalPrivateText(painter, box, label, Qt::AlignHCenter);
         painter.setPen(Qt::NoPen);

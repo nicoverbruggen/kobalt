@@ -75,6 +75,18 @@ void DesktopTests::settingsSearch()
     if (preset == 2) {
         QCOMPARE(mark->geometry().bottom(), target.center().y());
         QVERIFY(mark->geometry().center().x() > target.center().x());
+        // Nickel gives a transparent widget a transparent Window role. The
+        // caption still needs solid letters inside the black block.
+        auto palette = mark->palette();
+        palette.setColor(QPalette::Window, Qt::transparent);
+        mark->setPalette(palette);
+        const auto image = mark->grab().toImage();
+        int letters = 0;
+        for (int y = ui::px(10); y < ui::px(40); ++y)
+            for (int x = ui::px(14); x < image.width() - ui::px(14); ++x)
+                if (qGray(image.pixel(x, y)) > 200)
+                    ++letters;
+        QVERIFY(letters > 50);
     }
     QVERIFY(!cover->isChecked());
     QVERIFY(fixture.press("settingsBack"));

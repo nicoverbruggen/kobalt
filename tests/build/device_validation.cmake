@@ -168,8 +168,16 @@ file(WRITE "${diagnostics}/events.jsonl" [=[{"event": "scenario-run-end"}
 ]=])
 file(CREATE_LINK "${diagnostics}" "${work}/alias" SYMBOLIC)
 reject_collection("${kobo}" "${work}/alias")
-if(IS_DIRECTORY "${kobo}/.adds/kobalt/DIAGNOSTICS")
-    reject_collection("${kobo}" "${kobo}/.adds/kobalt/DIAGNOSTICS")
+set(uppercase "${kobo}/.adds/kobalt/DIAGNOSTICS")
+if(IS_DIRECTORY "${uppercase}")
+    reject_collection("${kobo}" "${uppercase}")
+else()
+    # On case-sensitive storage the same names can refer to separate folders.
+    file(MAKE_DIRECTORY "${uppercase}")
+    run(ON -DACTION=collect "-DDEVICE=${kobo}" "-DOUTPUT=${uppercase}")
+    if(NOT EXISTS "${uppercase}/scenarios.jsonl")
+        message(FATAL_ERROR "The separate output folder has no results")
+    endif()
 endif()
 file(WRITE "${work}/reference.jsonl"
     [=[{"kind":"kobalt-device-run"}

@@ -304,11 +304,6 @@ QString StylingPage::paragraphSpacingLabel(int percent)
     return percent < 0 ? strings::get("reader.publisher_spacing") : strings::percentage(percent);
 }
 
-QString StylingPage::ruledLinesLabel(const QString &style)
-{
-    return strings::get(("settings.ruled_lines_" + style).toUtf8().constData());
-}
-
 void StylingPage::setCaptions(const Values &values)
 {
     beautifierButton->setCaption(
@@ -327,7 +322,9 @@ void StylingPage::setCaptions(const Values &values)
                     .toUpper());
     hangingPunctuationButton->setCaption(
             strings::get(values.hangingPunctuation ? "common.on" : "common.off").toUpper());
-    ruledLinesButton->setCaption(ruledLinesLabel(values.ruledLines).toUpper());
+    ruledLinesButton->setCaption(
+            strings::get(("settings.ruled_lines_" + values.ruledLines).toUtf8().constData())
+                    .toUpper());
     widowsOrphansButton->setCaption(
             strings::get(("settings.widows_orphans_" + values.widowsOrphans).toUtf8().constData())
                     .toUpper());

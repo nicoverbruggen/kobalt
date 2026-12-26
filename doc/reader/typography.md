@@ -229,7 +229,7 @@ New books start with the text style of the last book read.
 
 ### Lines below text
 
-Lines below text draws a line, or rule, below each line of text, like on ruled paper. It is off by default and applies to all books when Settings closes. Settings > Display and Settings > Styling both have the row.
+In Settings > Styling > Words and Letters, Lines below text draws a line below each line of text, like on ruled paper. It is off by default and applies to all books when Settings closes.
 
 - The sheet has four choices. Its preview shows up to three lines in the book's current typography, on a page as wide as the sheet. The other choices are disabled while the style is Off.
   - The style is Off, Solid or Dotted.

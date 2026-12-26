@@ -87,7 +87,6 @@ public:
     void build(QWidget *content, std::function<void()> openNormalization);
     void bindContent(SettingsCheck &hideNonlinear, SettingsCheck &inpageFootnotes);
     void setCaptions(const Values &values);
-    static QString ruledLinesLabel(const QString &style);
     static QString paragraphSpacingLabel(int percent);
     std::function<void(Feature)> requested;
 

@@ -55,6 +55,11 @@ void DesktopTests::settingsSearch()
     auto *first = qobject_cast<QPushButton *>(fixture.widget("settingsSearchResult0"));
     QVERIFY(first);
     QCOMPARE(first->text(), strings::get("settings.hidden_features"));
+    query->setText(strings::get("settings.ruled_lines"));
+    QCOMPARE(first->text(), strings::get("settings.ruled_lines"));
+    QVERIFY(first->accessibleDescription().startsWith(strings::get("settings.styling")));
+    QVERIFY(!fixture.visible("settingsSearchResult1"));
+    QVERIFY(!fixture.visible("settingsSearchNext"));
     QVERIFY(!fixture.widget("settingsDebugClearCaches"));
     query->setText("clear all caches");
     QVERIFY(!fixture.visible("settingsSearchResult0"));

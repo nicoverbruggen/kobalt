@@ -384,7 +384,7 @@ void DesktopTests::advancedText()
     QCOMPARE(savedWordSpacing->value(), 87);
 }
 
-// Checks ruled lines from Display and Styling: the sheet, its preview, the shared draft and the saved book.
+// Check the Styling sheet, its preview, the draft and the saved book.
 void DesktopTests::ruledLines()
 {
     Fixture fixture;
@@ -398,15 +398,14 @@ void DesktopTests::ruledLines()
     QTRY_VERIFY(fixture.visible("readingMenuSettings"));
     QVERIFY(fixture.press("readingMenuSettings"));
 
-    // Display opens first. Its row works before the Styling page exists.
-    const auto caption = [&fixture](const char *name) {
-        return dynamic_cast<ui::CaptionButton *>(fixture.widget(name))->caption();
-    };
-    const auto label = [](const char *key) { return strings::get(key).toUpper(); };
-    QVERIFY(revealSettingsOption(fixture, "settingsDisplayRuledLines"));
-    QVERIFY(fixture.visible("settingsDisplayAccessibilityHeading"));
-    QCOMPARE(caption("settingsDisplayRuledLines"), label("settings.ruled_lines_off"));
-    QVERIFY(fixture.press("settingsDisplayRuledLines"));
+    QVERIFY(!fixture.widget("settingsDisplayRuledLines"));
+    QVERIFY(!fixture.widget("settingsDisplayAccessibilityHeading"));
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsRuledLines"));
+    auto *lines = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsRuledLines"));
+    QVERIFY(lines);
+    QCOMPARE(lines->caption(), strings::get("settings.ruled_lines_off").toUpper());
+    QVERIFY(fixture.press("settingsRuledLines"));
     QTRY_VERIFY(fixture.visible("settingsRuledLinesPopup"));
     const auto preview = [&fixture] {
         QImage image;
@@ -469,12 +468,7 @@ void DesktopTests::ruledLines()
     QCOMPARE(preview(), previews.last());
     QVERIFY(fixture.press("settingsRuledLinesClose"));
     QTRY_VERIFY(!fixture.visible("settingsRuledLinesPopup"));
-    QCOMPARE(caption("settingsDisplayRuledLines"), label("settings.ruled_lines_dotted"));
-
-    // Styling shows the same draft.
-    QVERIFY(fixture.press("settingsStyling"));
-    QVERIFY(revealSettingsOption(fixture, "settingsRuledLines"));
-    QCOMPARE(caption("settingsRuledLines"), label("settings.ruled_lines_dotted"));
+    QCOMPARE(lines->caption(), strings::get("settings.ruled_lines_dotted").toUpper());
     QVERIFY(fixture.press("settingsRuledLines"));
     QTRY_VERIFY(fixture.visible("settingsRuledLinesPopup"));
     for (const auto *choice : { "settingsRuledLines_dotted", "settingsRuledLinesShade_dark",

@@ -142,6 +142,16 @@ void markdownDocuments()
         require(restored.openedFromCache(), "Reopening Markdown parsed the source again");
         require(restored.page() > 0, "Restoring Markdown lost its position");
         require(restored.chapters().size() == 2, "Restoring Markdown lost its headings");
+        EngineDocument preview(test::readerFonts());
+        QString error;
+        const auto position = restored.position();
+        const int pixels = restored.state().value("font_pixels").toInt();
+        const appearance::Patch larger(qt::object({ { "font_pixels", pixels + 2 } }));
+        require(preview.openPreview(restored, QSize(800, 600), &error, larger), qPrintable(error));
+        require(preview.position() == position && preview.page() > 0
+                        && preview.state().value("font_pixels").toInt() == pixels + 2
+                        && restored.state().value("font_pixels").toInt() == pixels,
+                "A Markdown preview lost its passage or changed the source font");
         const DocumentCacheProbe current(restored, 1);
         DocumentCacheScope scope(cache);
         require(scope.enabled() && ldomDocCache::koblazeIndexed(current.name, current.checksum, 0),

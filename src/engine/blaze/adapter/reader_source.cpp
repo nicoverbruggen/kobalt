@@ -3045,6 +3045,23 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
             || fields.value("font_face").toString() == "KF Libron"
             || !source.updateAppearance(fontEdit, size, {}, AppearanceAction::Validate)))
         return fail(strings::get("error.could_not_update_text"));
+    // Previews retain the source resources but lay out a separate document.
+    auto container = source.source_ ? source.source_->container : LVContainerRef();
+    if (container.isNull())
+        return fail(strings::get("error.the_section_resources_are_unavailable"));
+    auto preview = std::make_shared<ReaderSource>();
+    preview->parent = source.source_;
+    preview->resources = source.source_->resources;
+    auto settings = source.state();
+    if (!fields.isEmpty())
+        settings.insert(fields.begin().key(), fields.begin().value());
+    userStyleSheet_ = source.userStyleSheet_;
+    if (preview->markdown()) {
+        // Markdown has one stream and one fragment. Its position already
+        // refers to that fragment and there is no EPUB spine to shorten.
+        preview->container = container;
+        return openSource(std::move(preview), size, settings, error);
+    }
     auto *document = source.engine_->getDocument();
     auto pointer = document->createXPointer(cre(source.position()));
     auto *fragment = pointer.isNull() ? nullptr : pointer.getNode();
@@ -3056,9 +3073,6 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
     // The document container already decodes obfuscated fonts. Loading it as
     // another EPUB would apply that transformation twice. Previews must start
     // from the original resource container, like the main document.
-    auto container = source.source_ ? source.source_->container : LVContainerRef();
-    if (container.isNull())
-        return fail(strings::get("error.the_section_resources_are_unavailable"));
     bool resourceError = false;
     auto read = [&](const QString &name) -> QByteArray {
         auto stream = container->OpenStream(cre(name).c_str(), LVOM_READ);
@@ -3154,18 +3168,11 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
         return fail(strings::get("error.could_not_read_the_section_metadata"));
     // Change only the package metadata. Every other stream comes from the original
     // container, so opening a preview never copies the book's assets.
-    auto preview = std::make_shared<ReaderSource>();
-    preview->parent = source.source_;
-    preview->resources = source.source_->resources;
     preview->container = LVContainerRef(
             new SectionContainer(container, cre(packagePath), std::move(previewPackage)));
-    auto settings = source.state();
-    if (!fields.isEmpty())
-        settings.insert(fields.begin().key(), fields.begin().value());
     QString anchor = source.position();
     anchor.replace(QRegularExpression("/DocFragment(?:\\[\\d+\\])?"), "/DocFragment[1]");
     settings["position"] = anchor;
-    userStyleSheet_ = source.userStyleSheet_;
     return openSource(std::move(preview), size, settings, error);
 }
 } // namespace kobalt

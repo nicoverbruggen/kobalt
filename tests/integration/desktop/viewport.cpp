@@ -245,12 +245,69 @@ void DesktopTests::viewportDuringApply()
                  QSize(page->width(), page->height() - page->topHeight() - page->bottomHeight()));
 }
 
-// Checks the image viewer from Zoom image and a cover hold: zoom, pan, Fit, touch gestures, dismissal and kept zoom and pan.
 void DesktopTests::settingsTextPreviewPages()
 {
     textPreviewPages();
+
+    // Markdown previews use the original stream. Text and Layout must keep
+    // the bookmarked passage when they reflow the document and on reopen.
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(2);
+    QFile file(fixture.directory.filePath("notes.md"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const auto text = "# Notes\n\n" + QByteArray("One **short** paragraph.\n\n").repeated(200);
+    QCOMPARE(file.write(text), text.size());
+    file.close();
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(file.fileName());
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    QVERIFY(fixture.turnPage(1));
+    QVERIFY(fixture.turnPage(1));
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page && fixture.click(page, page->bookmarkCorner().center()));
+    QTRY_VERIFY(page->bookmarked);
+    const auto original = fixture.state();
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(fixture.visible("appearanceLarger"));
+    QVERIFY(fixture.press("appearanceLarger"));
+    QTRY_VERIFY(previewSettled(fixture));
+    QVERIFY(fixture.state().value("preview_ready").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.readingReady());
+    const int pixels = fixture.state().value("font_pixels").toInt();
+    QVERIFY(pixels > original.value("font_pixels").toInt());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationLayout"));
+    QTRY_VERIFY(fixture.visible("orientation2"));
+    QVERIFY(fixture.press("appearanceWider"));
+    QTRY_VERIFY(previewSettled(fixture));
+    QVERIFY(fixture.press("orientation2"));
+    QTRY_VERIFY(previewSettled(fixture));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.readingReady());
+    const auto edited = fixture.state();
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("orientation").toInt(),
+                 int(Qt::LandscapeOrientation));
+    QVERIFY(edited.value("margin_pixels").toInt() > original.value("margin_pixels").toInt());
+    QTRY_VERIFY(page->bookmarked);
+    QCOMPARE(fixture.state().value("position"), original.value("position"));
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(file.fileName());
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(fixture.readingReady());
+    page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QTRY_VERIFY(page && page->bookmarked);
+    const auto reopened = fixture.state();
+    QCOMPARE(reopened.value("orientation").toInt(), int(Qt::LandscapeOrientation));
+    for (const auto *key : { "position", "font_pixels", "margin_pixels" })
+        QCOMPARE(reopened.value(key), edited.value(key));
 }
 
+// Checks the image viewer from Zoom image and a cover hold: zoom, pan, Fit, touch gestures, dismissal and kept zoom and pan.
 void DesktopTests::imageViewer_data()
 {
     screenshotVariants();

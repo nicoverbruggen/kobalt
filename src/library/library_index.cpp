@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QSet>
 #include <algorithm>
+#include <limits>
 
 namespace kobalt::library {
 namespace {
@@ -47,6 +48,14 @@ const char *Book::storedMark() const
     return marks[int(mark)];
 }
 
+qint64 Book::storedInteger(double value)
+{
+    // Both JSON and SQLite can supply a real number outside the signed range.
+    // The upper bound is exclusive: double rounds INT64_MAX up to 2^63.
+    constexpr double lower = double(std::numeric_limits<qint64>::min());
+    return value >= lower && value < -lower ? qint64(value) : 0;
+}
+
 Book Book::fromJson(const QJsonObject &value)
 {
     Book book;
@@ -59,10 +68,10 @@ Book Book::fromJson(const QJsonObject &value)
     book.series = value.value("series").toString();
     book.seriesIndex = value.value("series_index").toDouble();
     book.metadata = value.value("metadata").toInt();
-    book.size = qint64(value.value("size").toDouble());
-    book.modified = qint64(value.value("modified").toDouble());
-    book.added = qint64(value.value("added").toDouble());
-    book.opened = qint64(value.value("opened").toDouble());
+    book.size = storedInteger(value.value("size").toDouble());
+    book.modified = storedInteger(value.value("modified").toDouble());
+    book.added = storedInteger(value.value("added").toDouble());
+    book.opened = storedInteger(value.value("opened").toDouble());
     book.percent = value.value("percent").toInt();
     book.finished = value.value("finished").toBool();
     book.hidden = value.value("hidden").toBool();
@@ -287,7 +296,8 @@ Index::Plan Index::plan(const QString &folder, const QVector<Entry> &files,
         present.insert(file.key);
         const auto known = books.constFind(file.key);
         if (known == books.constEnd() || known->size != file.size
-            || known->modified != file.modified || known->metadata < metadataVersion)
+            || known->modified != file.modified || known->metadata < metadataVersion
+            || (!known->folder.isEmpty() && known->name != file.name))
             result.read.append(file);
     }
     for (const auto &book : books)

@@ -142,6 +142,7 @@ void librarySleep()
             library::Book book;
             book.folder = directory.path();
             book.key = file.fileName();
+            book.name = QFileInfo(file).fileName();
             book.modified = QFileInfo(file).lastModified().toMSecsSinceEpoch();
             book.metadata = library::metadataVersion;
             book.opened = i + 1;

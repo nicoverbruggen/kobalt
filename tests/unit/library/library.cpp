@@ -646,6 +646,7 @@ int main(int argc, char **argv)
                 "Adding a known folder did not relabel it");
         auto first = book("/books/a.epub", "A", "Ann Author", 10, 20, true);
         first.folder = "/books";
+        first.name = "a.epub";
         first.size = 5;
         first.modified = 6;
         first.percent = 40;
@@ -698,6 +699,23 @@ int main(int argc, char **argv)
                 "A book read by an older metadata version was not read again");
         plan = loaded.plan("/books", { { "/books/a.epub", "/books", "a.epub", 5, 7 } });
         require(plan.read.size() == 1, "A changed book was not read again");
+        {
+            // Android can keep the document ID, size and timestamp after a rename.
+            Index documents;
+            auto document = first;
+            document.folder = "content://provider/tree/books";
+            document.key = "content://provider/document/1";
+            document.name = "Old.md";
+            documents.books.insert(document.key, document);
+            Entry entry{ document.key, document.folder, document.name, 5, 6 };
+            require(documents.plan(document.folder, { entry }).read.isEmpty(),
+                    "Unchanged document needs no metadata read");
+            entry.name = "New.md";
+            const auto renamed = documents.plan(document.folder, { entry });
+            require(renamed.read.size() == 1 && renamed.read.first().name == entry.name
+                            && renamed.removed.isEmpty(),
+                    "A renamed document kept the old Markdown title");
+        }
         plan = loaded.plan("/books", {});
         require(plan.removed == QStringList{ "/books/a.epub" },
                 "A deleted file stayed in the library");
@@ -1064,6 +1082,30 @@ int main(int argc, char **argv)
                 "A removed book with a leading FEFF returned");
     }
     {
+        const auto directory = root.filePath("oversized-library-fields");
+        write(directory + "/library.json", R"({"schema":1,"folders":[],"books":[
+            {"key":"book","size":1e40,"modified":-1e40,"added":77,"opened":9223372036854775808.0}]})");
+        Index index;
+        require(index.loadDatabase(directory) && index.books.size() == 1,
+                "A damaged timestamp prevented Library import");
+        const auto imported = index.books.value("book");
+        require(imported.size == 0 && imported.modified == 0 && imported.added == 77
+                        && imported.opened == 0 && imported.status() == Status::New,
+                "Invalid Library numbers changed valid fields during import");
+        require(kobalt::storage::profileTransaction(
+                        directory,
+                        [](QSqlDatabase &db) {
+                            return QSqlQuery(db).exec(
+                                    "UPDATE library_books SET size=-1e40,modified=123,added=1e40,opened=-1e40");
+                        })
+                        && index.loadDatabase(directory),
+                "A damaged timestamp prevented Library reopening");
+        const auto reopened = index.books.value("book");
+        require(reopened.size == 0 && reopened.modified == 123 && reopened.added == 0
+                        && reopened.opened == 0 && reopened.status() == Status::New,
+                "Invalid Library numbers changed valid fields on reopening");
+    }
+    {
         const auto directory = root.filePath("stored-library-fields");
         Index index;
         require(index.loadDatabase(directory), "Could not open the Library row fixture");
@@ -1163,10 +1205,11 @@ int main(int argc, char **argv)
         changes.settingsChanged = true;
         for (int i = 0; i < 400; ++i)
             changes.settings.dismissedRecent.insert(
-                    QString("/books/a folder with a long name/book %1.epub").arg(i), 0);
-        changes.saveDatabase(directory);
-        require(saved.loadDatabase(directory) && saved.books.contains(added.key),
-                "Settings that could not be saved also lost a new book");
+                    QString("/books/%1/%1/book %2.epub").arg(QString(180, 'x')).arg(i), 0);
+        require(!changes.saveDatabase(directory), "Oversized Library settings unexpectedly saved");
+        require(saved.loadDatabase(directory) && saved.books.contains(added.key)
+                        && saved.settings.dismissedRecent == index.settings.dismissedRecent,
+                "A failed Library settings save lost a new book or changed the old settings");
     }
     {
         const auto directory = root.filePath("bound-fields");

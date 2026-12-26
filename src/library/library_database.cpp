@@ -148,10 +148,10 @@ Book Book::fromDatabaseRow(const QSqlQuery &row)
     book.cover = storage::profileText(row.value(5));
     book.series = storage::profileText(row.value(6));
     book.seriesIndex = row.value(7).toDouble();
-    book.size = qint64(row.value(8).toDouble());
-    book.modified = qint64(row.value(9).toDouble());
-    book.added = qint64(row.value(10).toDouble());
-    book.opened = qint64(row.value(11).toDouble());
+    book.size = storedInteger(row.value(8).toDouble());
+    book.modified = storedInteger(row.value(9).toDouble());
+    book.added = storedInteger(row.value(10).toDouble());
+    book.opened = storedInteger(row.value(11).toDouble());
     // Existing catalogues use the JSON integer rules: a fractional or
     // out-of-range value defaults to zero.
     book.metadata = QJsonValue(row.value(12).toDouble()).toInt();

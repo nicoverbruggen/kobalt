@@ -61,6 +61,7 @@ struct Book
     static Book fromDatabaseRow(const QSqlQuery &row);
 
 private:
+    static qint64 storedInteger(double value);
     void normalizeStoredFields(const QString &storedMark);
 };
 

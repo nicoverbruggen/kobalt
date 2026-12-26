@@ -14158,11 +14158,15 @@ static inline bool isFindTextDiacriticMark(lChar32 ch)
 // so normalization does not silently fall back to the original character.
 static const int FIND_TEXT_MAX_DECOMPOSED_CODEPOINTS = 18;
 
-static int decomposeFindTextChar(lChar32 ch, lUInt32 searchFlags, lChar32 * decomposed, int capacity)
+static int decomposeFindTextChar(lChar32 ch, lUInt32 searchFlags, bool caseInsensitive,
+                                 lChar32 * decomposed, int capacity)
 {
 #if USE_UTF8PROC == 1
     utf8proc_int32_t codepoints[FIND_TEXT_MAX_DECOMPOSED_CODEPOINTS];
     utf8proc_option_t options = UTF8PROC_DECOMPOSE;
+    // Blaze: full case folding can expand a single letter, e.g. ß to ss.
+    if (caseInsensitive)
+        options = (utf8proc_option_t)(options | UTF8PROC_CASEFOLD);
     if ((searchFlags & LDOM_FIND_TEXT_NORMALIZE_COMPATIBILITY) != 0)
         options = (utf8proc_option_t)(options | UTF8PROC_COMPAT);
     utf8proc_ssize_t count = utf8proc_decompose_char((utf8proc_int32_t)ch, codepoints,
@@ -14173,6 +14177,7 @@ static int decomposeFindTextChar(lChar32 ch, lUInt32 searchFlags, lChar32 * deco
         return (int)count;
     }
 #else
+    (void)caseInsensitive;
     (void)searchFlags;
 #endif
     decomposed[0] = ch;
@@ -14328,7 +14333,8 @@ public:
         lChar32 decomposed[FIND_TEXT_MAX_DECOMPOSED_CODEPOINTS];
         int count;
         if ( _decompose ) {
-            count = decomposeFindTextChar(sourceChar, _searchFlags, decomposed, FIND_TEXT_MAX_DECOMPOSED_CODEPOINTS);
+            count = decomposeFindTextChar(sourceChar, _searchFlags, _caseInsensitive,
+                                          decomposed, FIND_TEXT_MAX_DECOMPOSED_CODEPOINTS);
         }
         else {
             decomposed[0] = sourceChar;
@@ -14401,6 +14407,13 @@ static void appendFindTextMatchRange(const EnhancedSearchBlockBuffer & buffer, i
     // folding and took part in the match.
     EnhancedSearchCharOrigin first = buffer.origins[start];
     EnhancedSearchCharOrigin last = buffer.origins[end - 1];
+    // Blaze: two hits inside one expanded letter can have the same source range.
+    if (ranges.length()) {
+        ldomXRange * previous = ranges[ranges.length() - 1];
+        if (previous->getStart().getNode() == first.node && previous->getStart().getOffset() == first.offset
+                && previous->getEnd().getNode() == last.node && previous->getEnd().getOffset() == last.offset + 1)
+            return;
+    }
     ranges.add(new ldomXRange(ldomXPointer(first.node, first.offset), ldomXPointer(last.node, last.offset + 1), 1) );
 }
 

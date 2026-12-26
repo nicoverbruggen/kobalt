@@ -191,6 +191,36 @@ static void hardBreaks()
     }
 }
 
+static void expandedLetters()
+{
+    using namespace kobalt;
+    const auto files = test::epub({ { "text.xhtml",
+                                      "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                                      "<p>ß</p></body></html>" } },
+                                  { "Expanded letters" });
+    EngineDocument model(test::readerFonts());
+    QString error;
+    require(model.openResources(test::memoryResources(files), test::resourceSizes(files),
+                                { 600, 800 }, {}, &error),
+            qPrintable(error));
+    const auto count = [&](const QString &query, bool matchCase) {
+        int hits = 0;
+        SearchBatch batch;
+        batch.cursor.options.matchCase = matchCase;
+        for (int pass = 0; !batch.done; ++pass) {
+            require(pass < 100, "Search did not advance past the expanded letter");
+            batch = model.searchText(query, batch.cursor, 1, SearchScope::Book, {}, false);
+            hits += batch.hits.size();
+        }
+        return hits;
+    };
+    require(count("ss", false) == 1 && count("ss", true) == 0,
+            "Match case must preserve the difference between ß and ss");
+    require(count("s", false) == 1, "The prepared search must report one letter");
+    require(model.searchPage("s", 0).hits.size() == 1,
+            "The two folded letters must not report the same source position twice");
+}
+
 static void resultPages()
 {
     using namespace kobalt;
@@ -240,6 +270,7 @@ int main(int argc, char **argv)
     chapterScopes();
     reorderedMarks();
     hardBreaks();
+    expandedLetters();
     require(argc == 2, "Pass the synthetic dictionary EPUB");
     QFile file(QString::fromLocal8Bit(argv[1]));
     require(file.open(QIODevice::ReadOnly), "Missing fixture");
@@ -305,7 +336,13 @@ int main(int argc, char **argv)
     require(search("More fixture text").size() == 80, "Page boundary match missing");
     require(search("Densemarker").size() == 600, "Dense search lost matches beyond 500");
     require(search("ffi").size() == 1, "Ligature expansion failed");
-    require(search(QString::fromUtf8("STRAßE")).size() == 1, "Case-insensitive matching failed");
+    const auto street = search(QString::fromUtf8("STRAßE"));
+    require(street.size() == 1, "Case-insensitive matching failed");
+    const auto capitals = search("STRASSE");
+    require(capitals.size() == 1 && capitals.first().text == QStringLiteral("Straße")
+                    && capitals.first().start == street.first().start
+                    && capitals.first().end == street.first().end,
+            "The uppercase spelling must find the same source range as Straße");
     require(search("e-mail").size() == 1, "Hyphen folding failed");
     require(search("zzzzmissing").isEmpty(), "False match");
     // Context keeps a space only where the book has one, so an excerpt can

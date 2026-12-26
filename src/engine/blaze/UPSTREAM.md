@@ -1228,6 +1228,18 @@ Upstream stores `nonlinear` on the shared `EpubItem`, so the last spine referenc
 
 **Upstream:** present upstream.
 
+### Case-insensitive search misses uppercase spellings
+
+**Summary:** lowercasing each letter separately misses `Straße` when searching for `STRASSE`.
+
+Blaze asks utf8proc for full case folding during search normalization. Both letters in the expansion of `ß` point to the same source character. The [search test](../../../tests/unit/engine/search.cpp) compares the source positions returned for both spellings.
+
+Page search also skips consecutive hits with the same source range. Otherwise searching for `s` in `ß` returned the same letter twice.
+
+**Code:** `decomposeFindTextChar` and `appendFindTextMatchRange` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** the search at `a459d926` lowercases individual characters after decomposition and appends every matching range.
+
 ### Search joins words across a hard line break
 
 **Summary:** searching `cat<br/>dog` in Blaze found `catdog` and missed both `cat` and `dog` as whole words. A dictionary lookup on either word returned `catdog`.

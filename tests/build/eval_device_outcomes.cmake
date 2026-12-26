@@ -98,4 +98,21 @@ if(NOT failures EQUAL 0 OR NOT missing EQUAL 0)
     message(FATAL_ERROR "An omitted device part was treated as failure: ${report}")
 endif()
 
+# A test that did not run cannot establish that its failure was fixed.
+file(WRITE "${base}/tests.xml" [=[<testsuite>
+    <testcase name="fixed"><failure/></testcase>
+    <testcase name="omitted"><failure/></testcase>
+</testsuite>]=])
+file(WRITE "${target}/tests.xml" [=[<testsuite>
+    <testcase name="fixed" status="run"/>
+    <testcase name="omitted"><skipped/></testcase>
+</testsuite>]=])
+compare(retry)
+file(READ "${root}/retry/report.json" report)
+string(JSON count LENGTH "${report}" tests newly_passing)
+string(JSON fixed GET "${report}" tests newly_passing 0)
+if(NOT count EQUAL 1 OR NOT fixed STREQUAL "fixed")
+    message(FATAL_ERROR "Expected only the successful retry to count as newly passing, got ${count}")
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/hardware_comparison.cmake")

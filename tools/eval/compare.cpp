@@ -246,7 +246,7 @@ QJsonObject compareTests(const Run &base, const Run &target, QStringList &lines)
             added.append(it.key());
         else if (it.value() == "failed" && before[it.key()] != "failed")
             newlyFailing.append(it.key());
-        else if (it.value() != "failed" && before[it.key()] == "failed")
+        else if (it.value() == "passed" && before[it.key()] == "failed")
             newlyPassing.append(it.key());
         else if (it.value() == "failed")
             stillFailing.append(it.key());

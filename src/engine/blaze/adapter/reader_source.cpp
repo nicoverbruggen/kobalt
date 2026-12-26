@@ -1048,6 +1048,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     sliceKeepsMargin_ = true;
     sliceHistory_.clear();
     slicePlaces_.clear();
+    lastTurn_ = 0;
     const bool keyed =
             !cacheDirectory_.isEmpty() && !cacheFingerprint_.isEmpty() && firstSpineItem < 0;
     if (keyed) {

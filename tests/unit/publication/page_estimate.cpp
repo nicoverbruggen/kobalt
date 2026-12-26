@@ -164,6 +164,8 @@ struct ReaderLocationProbe
     // this one starts.
     static void forgetSliceStarts(EngineDocument &model) { model.sliceHistory_.clear(); }
 
+    static int lastTurn(const EngineDocument &model) { return model.lastTurn_; }
+
     static const EngineDocument *ahead(const EngineDocument &model) { return model.ahead_.get(); }
 
     static bool hasChapter(const EngineDocument &model, int item)
@@ -1661,6 +1663,17 @@ void jumpPastForcedEnd()
             "Cannot jump to the next slice");
     require(shown > 0 && model.roughPages().page > shown,
             "A jump to a later slice kept the page number");
+}
+
+// The direction of a turn does not count for the next book.
+void reopenAfterTurnBack()
+{
+    EngineDocument model(test::readerFonts());
+    openFiles(model, observedBook());
+    require(model.turnInWindow(1) && model.turnInWindow(-1), "Cannot turn back");
+    require(Probe::lastTurn(model) < 0, "The turn back has no direction");
+    openResources(model, observedBook(), pageSettings(false));
+    require(Probe::lastTurn(model) == 0, "The last turn still counts in another book");
 }
 
 // Each layout gives the page estimate its real pages: a slice with the
@@ -4239,6 +4252,7 @@ int main(int argc, char **argv)
     searchSplitWords();
     keptObservations();
     jumpPastForcedEnd();
+    reopenAfterTurnBack();
 #endif
     // The chapter action uses the engine worker, which stops when the app quits.
     qt::later(0, &app, [&] {

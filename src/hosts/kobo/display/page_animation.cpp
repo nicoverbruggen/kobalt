@@ -21,21 +21,29 @@ thread_local QSize pendingRotationSize;
 namespace {
 thread_local PageAnimation animation;
 
+constexpr uint32_t skipColorFilter = 0x8000;
+
 // Nickel can combine several flushes and then split the damage again. Adjust
 // the rectangles that actually reach the driver, including deferred updates.
 int submitDisplayUpdate(int fd, unsigned long request, void *argument)
 {
     const auto send = nextAnimationIoctl;
-    if (!argument || request != PageAnimation::sendImx)
+    if (!argument || (request != PageAnimation::send && request != PageAnimation::sendImx))
         return send(fd, request, argument);
 
+    const bool imx = request == PageAnimation::sendImx;
     std::array<uint32_t, 18> update{};
-    std::memcpy(update.data(), argument, sizeof(update));
-    // An alternate source rectangle must keep its own size and coordinates.
-    constexpr uint32_t alternateBuffer = 0x100;
-    if (!update[9] || (update[8] & alternateBuffer)
-        || !((update[0] | update[1] | update[2] | update[3]) & 7))
+    const size_t bytes = imx ? 72 : 36;
+    std::memcpy(update.data(), argument, bytes);
+    if (imx) {
+        // An alternate source rectangle must keep its own size and coordinates.
+        constexpr uint32_t alternateBuffer = 0x100;
+        if (!update[9] || (update[8] & alternateBuffer)
+            || !((update[0] | update[1] | update[2] | update[3]) & 7))
+            return send(fd, request, argument);
+    } else if ((update[7] & skipColorFilter) || pageAnimationPanel() != AnimationPanel::Color) {
         return send(fd, request, argument);
+    }
 
     const QSize screen = refreshScreenSize(fd);
     if (screen.isEmpty())
@@ -45,17 +53,29 @@ int submitDisplayUpdate(int fd, unsigned long request, void *argument)
     if (left >= width || top >= height || !w || !h || w > width - left || h > height - top)
         return send(fd, request, argument);
 
-    // The ditherer processes whole 8-pixel blocks.
-    const auto right = std::min(width, (left + w + 7) & ~7u);
-    const auto bottom = std::min(height, (top + h + 7) & ~7u);
-    left &= ~7u;
-    top &= ~7u;
-    w = right - left;
-    h = bottom - top;
+    if (imx) {
+        // The ditherer processes whole 8-pixel blocks.
+        const auto right = std::min(width, (left + w + 7) & ~7u);
+        const auto bottom = std::min(height, (top + h + 7) & ~7u);
+        left &= ~7u;
+        top &= ~7u;
+        w = right - left;
+        h = bottom - top;
+    } else {
+        // hwtcon gives the colour renderer an inclusive right edge, but the
+        // renderer stops before that column.
+        if (w == width - left)
+            return send(fd, request, argument);
+        ++w;
+    }
     const int result = send(fd, request, update.data());
+    // Rotation can invalidate the extra column. hwtcon returns -9 (EBADF)
+    // for invalid parameters before it queues the update.
+    if (!imx && result < 0 && (errno == EBADF || errno == EINVAL))
+        return send(fd, request, argument);
     // mxcfb returns the selected waveform and marker in the request.
-    if (result == 0)
-        std::memcpy(argument, update.data(), sizeof(update));
+    if (imx && result == 0)
+        std::memcpy(argument, update.data(), bytes);
     return result;
 }
 } // namespace
@@ -359,7 +379,7 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
         // Keep Nickel's reading waveform. Strength only changes the update mode.
         band[5] = uint32_t(mode_);
         if (!imx && !mono)
-            band[7] |= 0x8000; // HWTCON_FLAG_CFA_SKIP, text only.
+            band[7] |= skipColorFilter; // Text only.
         const bool last = i + 1 == parts.size();
         band[6] = last ? original[6] : marker_++;
         if (next(fd, sendRequest, band.data()) < 0 || (!imx && next(fd, wait, &band[6]) < 0)) {

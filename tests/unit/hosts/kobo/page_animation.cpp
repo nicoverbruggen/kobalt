@@ -312,6 +312,69 @@ int main(int argc, char **argv)
     driver = "hwtcon";
     enabled = true;
     nextAnimationIoctl = submit;
+    panelProduct = "spaKoboColour";
+    // On the Clara Colour, even an aligned rectangle leaves its last column unchanged.
+    for (const auto rect :
+         { QRect(630, 146, 127, 85), QRect(536, 848, 128, 88), QRect(1070, 0, 1, 1),
+           QRect(945, 0, 127, 85), QRect(0, 0, 1072, 1448) }) {
+        for (const auto flags : { 0u, 1u, 0x8000u, 0x8001u }) {
+            std::array<uint32_t, 9> update{ uint32_t(rect.y()),
+                                            uint32_t(rect.x()),
+                                            uint32_t(rect.width()),
+                                            uint32_t(rect.height()),
+                                            257,
+                                            0,
+                                            456,
+                                            flags,
+                                            flags & 1 ? 0x102u : 0u };
+            const auto original = update;
+            for (int width : { 0, 1072 }) {
+                displaySize = QSize(width, 1448);
+                calls.clear();
+                kobalt_animation_ioctl(1, PageAnimation::send, update.data());
+                auto expected = original;
+                if (!(flags & 0x8000) && rect.right() + 1 < width)
+                    ++expected[2];
+                require(update == original && calls.size() == 1
+                                && calls.front().request == PageAnimation::send
+                                && !std::memcmp(calls.front().data.data(), expected.data(),
+                                                sizeof(expected)),
+                        "Colour conversion must cover the last changed pixel without crossing the screen edge");
+            }
+        }
+    }
+    // At the portrait boundary the extra column fits only in landscape.
+    for (const auto *product : { "spaKoboColour", "spaTolinoColour", "monzaTolino" }) {
+        panelProduct = product;
+        std::array<uint32_t, 9> update{ 12, 944, 128, 88, 10, 1, 456, 0, 0 };
+        displaySize = QSize(1448, 1072);
+        calls.clear();
+        kobalt_animation_ioctl(1, PageAnimation::send, update.data());
+        require(calls.size() == 1 && calls.front().data[2] == 129,
+                "Landscape colour update ignored the framebuffer width");
+        displaySize.transpose();
+        calls.clear();
+        kobalt_animation_ioctl(1, PageAnimation::send, update.data());
+        require(calls.size() == 1 && calls.front().data[2] == 128,
+                "Portrait colour update exceeded the framebuffer width");
+    }
+    nextAnimationIoctl = [](int fd, unsigned long request, void *argument) {
+        submit(fd, request, argument);
+        if (calls.size() == 1) {
+            errno = EBADF; // hwtcon rejected the padded rectangle.
+            return -1;
+        }
+        return 0;
+    };
+    std::array<uint32_t, 9> rotated{ 12, 944, 128, 88, 10, 1, 456, 0, 0 };
+    displaySize = QSize(1448, 1072);
+    calls.clear();
+    require(kobalt_animation_ioctl(1, PageAnimation::send, rotated.data()) == 0 && calls.size() == 2
+                    && calls.front().data[2] == 129
+                    && !std::memcmp(calls.back().data.data(), rotated.data(), sizeof(rotated)),
+            "Rejected colour padding lost the original update");
+    nextAnimationIoctl = submit;
+    displaySize = {};
     for (const auto panel :
          { Panel{ "spaKoboColour", 1072, 1448, 10 }, Panel{ "monzaKobo", 1264, 1680, 12 } }) {
         panelProduct = panel.product;
@@ -342,6 +405,12 @@ int main(int argc, char **argv)
                         "Colour sweep should return after the final submission wait");
             }
     }
+    panelProduct = "spaKoboBW";
+    displaySize = QSize(1072, 1448);
+    std::array<uint32_t, 9> mono{ 146, 630, 127, 85, 257, 0, 456, 1, 0x102 };
+    calls.clear();
+    kobalt_animation_ioctl(1, PageAnimation::send, mono.data());
+    require(calls.size() == 1 && calls.front().data[2] == 127, "Padded a monochrome update");
 
     // Nickel may combine adjacent picture and text flushes before splitting
     // them into a plain top strip and a dithered bottom strip.

@@ -171,6 +171,17 @@ void DesktopTests::scenarioResultFile()
         selectProfile(filtered(filter), isolated);
     for (const auto *filter : { "page.", "page.turn", "page.turn," })
         selectProfile(filtered(filter), {});
+    // These timings save settings before their cleanup steps can run.
+    QFile catalog(QStringLiteral(KOBALT_SCENARIOS));
+    QVERIFY(catalog.open(QIODevice::ReadOnly));
+    auto timings = QJsonDocument::fromJson(catalog.readAll()).object();
+    for (const auto *filter : { "settings.dark-mode", "settings.text-size", "settings.",
+                                "reflow.font-size", "page.turn,settings.dark-mode" }) {
+        timings["filter"] = filter;
+        selectProfile(QJsonDocument(timings).toJson(), isolated);
+    }
+    timings["filter"] = "page.turn";
+    selectProfile(QJsonDocument(timings).toJson(), {});
     // A file in the way stands for a profile that cannot be created.
     QVERIFY(QDir(isolated).removeRecursively());
     QFile blocked(isolated);
@@ -405,6 +416,40 @@ void DesktopTests::scenarioSelection()
     QCOMPARE(ids(), QString("page.turn memory.peak check.search"));
     options.filter = "reading.";
     QCOMPARE(ids(), QString("reading.open"));
+
+    // The host also emits native-sync-end when its ten-minute deadline expires.
+    QFile catalog(QStringLiteral(KOBALT_SCENARIOS));
+    QVERIFY(catalog.open(QIODevice::ReadOnly));
+    options.filter = "native-sync.page-turn";
+    const auto selected = kobalt::scenario::selected(
+            QJsonDocument::fromJson(catalog.readAll()).object(), options);
+    QCOMPARE(selected.size(), 1);
+    auto end = selected.first().value("steps").toArray().last().toObject();
+    QCOMPARE(end.value("event").toString(), QString("native-sync-end"));
+    end["timeout"] = 1;
+    const QJsonArray steps{ QJsonObject{ { "native-sync", true } }, end };
+    const QJsonArray checks{ QJsonObject{
+            { "id", "check.sync" }, { "kind", "check" }, { "steps", steps } } };
+    QTemporaryDir logs;
+    QVERIFY(logs.isValid());
+    kobalt::initializeDiagnostics(logs.path(), false);
+    kobalt::pauseDiagnostics(false);
+    const auto stop = qScopeGuard([] { kobalt::pauseDiagnostics(true); });
+    options.filter = "check.sync";
+    options.scratchProfile = true;
+    kobalt::scenario::Host host;
+    host.reader = []() -> QWidget * { return nullptr; };
+    host.busy = [] { return false; };
+    for (bool ended : { true, false }) {
+        host.nativeSync = [ended] {
+            kobalt::diagnostic("native-sync-end", { { "ended", ended } });
+            return QString();
+        };
+        const auto results = kobalt::scenario::run({ { "scenarios", checks } }, host, options);
+        QCOMPARE(results.size(), 1);
+        QCOMPARE(results.first().value("status").toString(),
+                 ended ? QString("completed") : QString("failed"));
+    }
 }
 
 // Without the scratch profile, a run that selects a check plays nothing at all.
@@ -415,6 +460,7 @@ void DesktopTests::scenarioScratchProfile()
     const auto file = [](const QJsonObject &settings) {
         auto result = QJsonDocument::fromJson(R"({"scenarios":[
             {"id":"page.turn","kind":"e2e","steps":[{"wait_ms":1}]},
+            {"id":"settings.change","opt_in":true,"isolated_profile":true,"steps":[{"wait_ms":1}]},
             {"id":"check.search","kind":"check","opt_in":true,"steps":[{"wait_ms":1}]}]})")
                               .object();
         for (auto it = settings.begin(); it != settings.end(); ++it)
@@ -441,6 +487,8 @@ void DesktopTests::scenarioScratchProfile()
     QCOMPARE(played(filter("check"), true), QString("check.search"));
     QCOMPARE(played(filter("page.turn,check.search"), false), QString());
     QCOMPARE(played(filter("page.turn,check.search"), true), QString("page.turn check.search"));
+    QCOMPARE(played(filter("settings."), false), QString());
+    QCOMPARE(played(filter("settings."), true), QString("settings.change"));
     QCOMPARE(played(file({}), false), QString());
     QCOMPARE(played(file({ { "pair_id", "pair" } }), false), QString());
     QCOMPARE(played(file({ { "isolated_profile", true }, { "checks", false } }), false), QString());
@@ -467,6 +515,7 @@ void DesktopTests::timingEvents()
     QTemporaryDir logs;
     QVERIFY(logs.isValid());
     kobalt::initializeDiagnostics(logs.path(), false);
+    kobalt::pauseDiagnostics(false);
     QMutex mutex;
     QVector<QJsonObject> events;
     kobalt::setDiagnosticObserver([&](const QJsonObject &event) {

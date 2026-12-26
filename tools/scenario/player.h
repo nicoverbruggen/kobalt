@@ -109,9 +109,8 @@ struct Options
 // host fills in the rest.
 Options fileOptions(const QJsonObject &file);
 
-// Whether this run must not touch the reader's own profile: it plays a device
-// check, or it is the default or a paired run. A filter that could name a check
-// counts too.
+// The default run, paired runs, device checks and timings that save settings
+// need a scratch profile. A filter that could name a check counts too.
 bool needsScratchProfile(const QJsonObject &file, const Options &options);
 
 // The scenarios of `file` that a run with these options plays, in order.

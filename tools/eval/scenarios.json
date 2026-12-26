@@ -301,6 +301,7 @@
     },
     {
       "id": "reflow.font-size",
+      "isolated_profile": true,
       "kind": "e2e",
       "paths": ["src/reading/", "src/engine/", "src/app/reader/window/", "dependencies/"],
       "book": "benchmark",
@@ -431,6 +432,7 @@
     },
     {
       "id": "settings.dark-mode",
+      "isolated_profile": true,
       "kind": "e2e",
       "opt_in": true,
       "paths": ["src/app/reader/window/reader_settings.cpp", "src/app/reader/window/reader_refresh.cpp", "src/reading/", "src/engine/", "src/render/", "src/ui/"],
@@ -470,6 +472,7 @@
     },
     {
       "id": "settings.text-size",
+      "isolated_profile": true,
       "kind": "e2e",
       "opt_in": true,
       "paths": ["src/app/reader/settings/", "src/app/reader/window/", "src/ui/"],
@@ -959,7 +962,7 @@
         {"key":"PageDown"},
         {"event":"page-turn-painted","as":"turn5"},
         {"mark_end":true},
-        {"event":"native-sync-end","earlier":true,"as":"sync","timeout":600000}
+        {"event":"native-sync-end","where":{"ended":true},"earlier":true,"as":"sync","timeout":600000}
       ],
       "after": [
         {"settle":true},

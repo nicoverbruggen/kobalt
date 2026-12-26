@@ -1101,7 +1101,8 @@ bool needsScratchProfile(const QJsonObject &file, const Options &options)
         || (!options.filter.isEmpty() && wanted(checks, options.filter)))
         return true;
     for (const auto &scenario : selected(file, options))
-        if (scenario.value("kind").toString() == QLatin1String("check")
+        if (scenario.value("isolated_profile").toBool()
+            || scenario.value("kind").toString() == QLatin1String("check")
             || scenario.value("id").toString().startsWith(checks))
             return true;
     return false;

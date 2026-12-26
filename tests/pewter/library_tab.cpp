@@ -330,6 +330,7 @@ void checkLibrary(const QString &fixtures, bool usb, DisableLibrary disable = Di
     require(directory.isValid(), "temporary Library profile");
     storage::Paths paths;
     paths.directory = directory.path() + "/profile";
+    paths.preferencesFile = QStringLiteral("settings.json");
     require(QDir().mkpath(paths.directory), "create the Library profile");
     // Hybrid's initial estimate can change at the same anchor. Use a
     // complete page count to compare the reader, checkpoint and Library.
@@ -413,6 +414,25 @@ void checkLibrary(const QString &fixtures, bool usb, DisableLibrary disable = Di
     require(session.lastBookIdentity() == identity(shared),
             "The latest book keeps its exact identity");
     require(percent(converted) == -1, "The Library excludes converted text books");
+    if (!usb && disable == DisableLibrary::No) {
+        const auto click = [start](const char *name) {
+            auto *button = start->library()->findChild<QAbstractButton *>(name);
+            require(button && button->isVisible() && button->isEnabled(), name);
+            button->click();
+        };
+        click("libraryMore");
+        click("libraryMoreSettings");
+        click("settingsDisplay");
+        click("settingsDarkMode");
+        click("settingsClose");
+        waitFor([&] { return !start->library()->findChild<QWidget *>("librarySettings"); },
+                "save Library Settings before opening a book");
+        mainthread::AllowBlocking allow("pewter: verify the packaged reader preferences");
+        const auto saved = storage::readPreferencesOnly(paths.preferences()).object;
+        require(saved.value("dark_mode").toBool(), "Library writes the reader's settings file");
+        require(saved.value("rendering_mode").toString() == QLatin1String("accurate"),
+                "Library preserves the saved reader mode");
+    }
     checkCatalogueOpening(session, *start, shared);
     const auto reading = [&](const QString &path) {
         if (session.idle() && start->library()->findChild<QWidget *>("libraryNoticeOk")) {

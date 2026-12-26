@@ -120,7 +120,7 @@ void StartScreen::buildLibrary()
             if (!preferenceWrites)
                 preferenceWrites = std::make_unique<storage::RecordWriter>(
                         storage::RecordWriter::Delivery::All);
-            const auto path = storage::Paths{ store.profileDirectory() }.preferences();
+            const auto path = preferencesPath();
             auto saved = std::make_shared<QJsonObject>();
             preferenceWrites->post(
                     [path, before, after, saved] {
@@ -250,6 +250,13 @@ void StartScreen::setUpdates(CheckForUpdate check)
                                     }));
 }
 
+QString StartScreen::preferencesPath() const
+{
+    // Packaged readers can use a different file name in the same profile.
+    return controller ? controller->preferencesPath()
+                      : storage::Paths{ store.profileDirectory() }.preferences();
+}
+
 void StartScreen::saveUpdatePreference(const QString &key, const QJsonValue &value)
 {
     auto preferences = library()->readerPreferences();
@@ -258,7 +265,7 @@ void StartScreen::saveUpdatePreference(const QString &key, const QJsonValue &val
         edit.confirmed = preferences.value(key);
     preferences.insert(key, value);
     library()->setReaderPreferences(preferences);
-    const auto path = storage::Paths{ store.profileDirectory() }.preferences();
+    const auto path = preferencesPath();
     preferenceWrites->post(
             [path, key, value] {
                 return storage::updatePreferences(path, {}, qt::object({ { key, value } }));

@@ -133,6 +133,7 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
+    QString preferencesPath() const;
     void presentOpening();
     bool delayedOpening = false;
     bool layingOut = false;

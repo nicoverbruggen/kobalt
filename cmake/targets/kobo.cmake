@@ -186,6 +186,11 @@ if(KOBALT_EVAL_PACKAGE)
     target_compile_definitions(kobalt_storage PRIVATE ${kobo_eval_definitions})
     target_compile_definitions(kobalt PRIVATE ${kobo_eval_definitions})
     set(package_suffix "-eval")
+    set(kobo_eval_inputs "${KOBALT_ROOT}/tools/eval/scenarios.json"
+        "${KOBALT_ROOT}/tests/fixtures/kobalt-benchmark.kepub.epub"
+        "${KOBALT_ROOT}/tests/fixtures/validation-dictionary/kobalt-validation.dict"
+        "${KOBALT_ROOT}/tests/fixtures/validation-dictionary/kobalt-validation.ifo"
+        "${KOBALT_ROOT}/tests/fixtures/validation-dictionary/kobalt-validation.idx")
 endif()
 target_link_options(kobalt PRIVATE -Wl,--no-undefined)
 target_link_options(kobalt PRIVATE
@@ -214,8 +219,7 @@ add_custom_command(OUTPUT "${package_file}"
         "-DOTA_REQUIRED=${kobo_ota_required}" "-DOTA_CONFIGURED=${kobo_update_configured}"
         -P "${kobo_build_dir}/package.cmake"
     DEPENDS kobalt-bootstrap ${kobo_targets} ${KOBALT_ASSET_INPUTS} "${kobo_build_dir}/package.cmake"
-        "${KOBALT_ROOT}/cmake/check-evaluation.cmake"
-        "${KOBALT_ROOT}/tools/eval/scenarios.json" VERBATIM)
+        "${KOBALT_ROOT}/cmake/check-evaluation.cmake" ${kobo_eval_inputs} VERBATIM)
 add_custom_target(package DEPENDS "${package_file}")
 
 # CMake can select the Qt 5 SDK's x86-only nm on an ARM build host.

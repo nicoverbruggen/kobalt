@@ -29,6 +29,14 @@ endfunction()
 # Empties a results folder of the files that collecting writes, so that an
 # earlier run cannot pass for this one.
 function(clear_results folder)
+    file(REAL_PATH "${folder}" destination)
+    foreach(input IN LISTS ARGN)
+        file(REAL_PATH "${input}" source)
+        if(source STREQUAL destination)
+            message(FATAL_ERROR "Choose a different output folder. This one holds the reader's results.")
+        endif()
+    endforeach()
+    file(MAKE_DIRECTORY "${folder}")
     foreach(name scenarios.jsonl scenarios-running.jsonl validation-report.json summary.txt manual-checks.json
             events.jsonl events.jsonl.previous stopped-events.jsonl stopped-events.jsonl.previous)
         file(REMOVE "${folder}/${name}")

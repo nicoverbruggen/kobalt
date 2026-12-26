@@ -297,7 +297,7 @@ One evaluation package runs the performance scenarios and then the [device check
 
 2. Connect the reader over USB and install the package. The script detects the reader and picks the ZIP from the build folder. Pass `-DPACKAGE=<zip>` to select another ZIP. Before it writes to the reader, the installer checks that the ZIP contains an evaluation build for that family. On Kobo, both this script and `cmake/kobo/install-eval.cmake` also check that the Qt kit and installer match the firmware.
 
-   If you still have results to collect, the script stops. Use `-DREPLACE=ON` to discard them. The package checks still apply.
+   If you still have results to collect, the script stops. Use `-DREPLACE=ON` to discard them. The package checks still apply. Both Kobo installers stop if the reader has a pending update. Eject the reader and let it restart before you try again.
 
    ```sh
    cmake -DACTION=install -DDEVICE=/Volumes/KOBOeReader -P tools/eval/device.cmake
@@ -463,6 +463,8 @@ cmake -DDEVICE=/Volumes/KOBOeReader -DOUTPUT=build/device-checks/qt5 -P cmake/ko
 The collect script prints one line for each check scenario, with `pass`, `FAIL` or `skip` and the reason, and then the two manual checks below. In `scenarios.jsonl`, a check scenario has `"kind": "check"` and a `checks` list. Each entry has the name of the check, `pass`, and the `actual` and `expected` values. A check fails when its value does not match within its time limit, when a step fails, or when the main thread is blocked during the check (a `main-thread-blocked` event). After a failure, the scenario still runs its `teardown` to undo its changes. When that fails too, the result has a `cleanup` field with the reason.
 
 The checks change settings, bookmarks and highlights. While a run includes them, Kobalt reads and writes the scratch profile `.adds/kobalt/scenarios/profile` instead of the reader's own profile, and empties it at each start of the reader. This holds for every filter that matches a check, such as `check` or a list that names one. If Kobalt cannot create the scratch profile, or if the scenario file changed after Kobalt loaded, nothing in the run plays, not even its timings. Automatic brightness and warmth belong to the reader, so the front light check puts them back, also after a failure. Kobalt chooses the profile when it loads, so the choice changes only after a restart. To use your own profile again, install a normal package and remove `.adds/kobalt/scenarios/`, and restart the Kobo. The scratch profile does not cover Nickel: Kobalt still reports the reading position of the benchmark book to Nickel.
+
+The timings `settings.dark-mode`, `settings.text-size` and `reflow.font-size` also use the scratch profile because they save settings. A filter that selects any of them puts the whole run on that profile.
 
 The checks take no samples and run after the timings. On the Mac, `ctest --preset mac -R desktop.deviceChecks` from the repository root runs the same checks through the same player, with a test dictionary and a test front light. It skips `check.rotation` and `check.columns`, because the desktop window does not turn.
 

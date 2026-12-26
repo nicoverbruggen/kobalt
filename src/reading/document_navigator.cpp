@@ -198,10 +198,10 @@ bool ReaderSession::DocumentNavigator::importPosition(const QString &location, b
                             return;
                         if (guard->updated)
                             guard->updated();
-                        if (guard) {
+                        if (guard)
                             guard->searchService.startPending();
-                            guard->loadImages();
-                        }
+                        if (guard)
+                            guard->openingPipeline.resumeIdleWork(0, job);
                     });
         });
     });

@@ -1,4 +1,5 @@
 #include "reader_inputs.h"
+#include "model/native_progress.h"
 #include "reading/opening_job.h"
 #include "reading/reader_session.h"
 #include "reading/rendering_mode.h"
@@ -33,6 +34,7 @@
 #include <QUrl>
 #include <functional>
 #include <random>
+#include <utility>
 
 using namespace kobalt;
 
@@ -912,13 +914,9 @@ static void prepareCoverTurn()
     renderingMode::setOverride(-1);
 }
 
-static void chapterNavigation(const QString &path)
+static std::pair<QImage, QJsonValue> firstPaint(const QString &path, ReaderSession &hybrid,
+                                                QEventLoop &loop, bool importPosition)
 {
-    const auto previous = qgetenv("KOBALT_CHAPTER_PAGES");
-    qputenv("KOBALT_CHAPTER_PAGES", "1");
-    renderingMode::setOverride(1);
-    QEventLoop loop;
-    ReaderSession hybrid(test::readerFonts(), test::readerPlaceholder());
     auto lease = std::make_shared<SourceLease>();
     OpenRequest firstOpen{
         path, path, QSize(758, 900), {}, {}, lease, localResourceFactory(path, lease)
@@ -939,9 +937,17 @@ static void chapterNavigation(const QString &path)
     loop.exec();
     const auto before = hybrid.image();
     const auto anchor = hybrid.state().value("position");
-    const auto chapter = hybrid.chapterTitle();
     require(hybrid.state().contains("book_fraction") && !hybrid.state().contains("main_text_hints"),
             "A turn before first paint waited for the main text scan");
+    bool syncImported = false;
+    if (importPosition)
+        require(hybrid.goToSyncedPosition(anchor.toString(),
+                                          [&](QString error) {
+                                              require(error.isEmpty(),
+                                                      "Cannot import the current passage");
+                                              syncImported = true;
+                                          }),
+                "Cannot submit a synced position before first paint");
     hybrid.readerPresented();
     QTimer timeout;
     timeout.setSingleShot(true);
@@ -950,9 +956,33 @@ static void chapterNavigation(const QString &path)
     while (timeout.isActive() && !hybrid.state().contains("main_text_hints"))
         loop.exec();
     timeout.stop();
+    require(syncImported == importPosition, "The synced position did not finish loading");
     require(!hybrid.state().value("main_text_hints").toObject().isEmpty()
                     && hybrid.state().value("position") == anchor && hybrid.image() == before,
             "The idle scan did not publish its result on the same page");
+    return { openingPage, openingAnchor };
+}
+
+static void chapterNavigation(const QString &path)
+{
+    const auto previous = qgetenv("KOBALT_CHAPTER_PAGES");
+    qputenv("KOBALT_CHAPTER_PAGES", "1");
+    renderingMode::setOverride(1);
+    QEventLoop loop;
+    {
+        ReaderSession importing(test::readerFonts(), test::readerPlaceholder());
+        firstPaint(path, importing, loop, true);
+        importing.cancelSource();
+        ReaderSession::drain([&] { loop.quit(); });
+        loop.exec();
+    }
+    ReaderSession hybrid(test::readerFonts(), test::readerPlaceholder());
+    const auto opening = firstPaint(path, hybrid, loop, false);
+    const auto &openingPage = opening.first;
+    const auto &openingAnchor = opening.second;
+    const auto before = hybrid.image();
+    const auto anchor = hybrid.state().value("position");
+    const auto chapter = hybrid.chapterTitle();
     const QString missing = QStringLiteral("/body/DocFragment[3]/body/MissingParagraph/text().0");
     QString error;
     require(hybrid.goToSyncedPosition(missing,
@@ -1033,6 +1063,36 @@ static void chapterNavigation(const QString &path)
     require(fallback->state().value("position") == openingAnchor
                     && fallback->image() == openingPage,
             "A missing native chapter must fall back to the first page of the book");
+    // Mark as unread can clear both positions while the last chapter is still in memory.
+    fallback->updated = [&] {
+        if (!fallback->busy())
+            loop.quit();
+    };
+    require(fallback->goToChapter(2), "Cannot leave the first chapter before marking unread");
+    loop.exec();
+    auto unread = fallback->state();
+    unread["book"] = path;
+    unread["fingerprint"] = QString::fromLatin1(fallback->sourceHash());
+    unread["nickel_progress"] = ReadingProgress{ path, "native", 1, 1, true }.json();
+    require(unread.value("position") != openingAnchor
+                    && resetNativeUnread(unread, { path, {}, 0, 0, true }),
+            "Mark a later chapter unread");
+    auto reopened = fallback->retained();
+    require(bool(reopened), "Cannot retain the book before marking unread");
+    access = std::make_shared<SourceLease>();
+    reused = false;
+    reopened->open(
+            { path, path, QSize(758, 900), unread, {}, access, localResourceFactory(path, access) },
+            [&](OpeningResult result) {
+                require(result.ready(), qPrintable(openingMessage(result)));
+                loop.quit();
+            },
+            {}, {}, [&] { reused = true; });
+    loop.exec();
+    require(reused && reopened->savedStateMatched(), "Unread check must reuse the retained book");
+    require(reopened->state().value("position") == openingAnchor
+                    && reopened->image() == openingPage,
+            "Mark as unread reopened the retained chapter instead of the first page");
     cold.updated = [&] {
         if (!cold.busy())
             loop.quit();

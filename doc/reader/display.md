@@ -123,7 +123,9 @@ On MediaTek Kindles, Settings > Display offers Page turn animations when Kobalt 
   - It rounds positive estimates up to 15, 30 or 45 minutes below an hour, then to whole hours. For example, 46 minutes shows about an hour, and 61 minutes shows about 2 hours. Unknown estimates keep their existing learning or hidden state.
   - Zero estimates show no time in Approximate mode. The choice does not change reading pace, saved estimates or elapsed reading times. It takes effect when Settings closes and applies to all books.
 
-## MediaTek panel refreshes
+## Kobo panel refreshes
+
+- On i.MX, one paint of ordinary text controls uses one partial update over the changed areas and the space between them. This includes a slider and its value, a Settings tab and its contents, and a dictionary popup and its arrow. The adapter keeps the device’s reading waveform. A separate button press or a later page preview still has its own update.
 
 - On MediaTek, damage inside one panel, such as a slider and its value, refreshes as one rectangle.
   - In light mode, a change inside an open Text or Layout panel, such as a slider row or the font sample, uses a partial update so only its changed pixels refresh. Showing or hiding the whole panel keeps its full update.

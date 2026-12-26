@@ -374,6 +374,7 @@ namespace {
 using namespace kobalt::platform;
 QRegion submitted;
 quint64 submittedFlags;
+int submittedCount = 0;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 bool lookupDuringFlush = true;
 #endif
@@ -383,6 +384,7 @@ void captureSingleFlush(QBackingStore *, const QRegion &region, QWindow *, const
                         const Flags &flags)
 {
     require(flags.size() == 1, "Expected one native update policy");
+    ++submittedCount;
     submitted = region;
     submittedFlags = flags.first().second;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -843,6 +845,16 @@ void checkReaderRefresh()
         require(paint() == (ordinary | (ordered ? quint64(1) << 21 : 0)),
                 "Qt6 panning changed the hardware dithering policy");
     };
+    // A tab and its contents share one partial text update on i.MX.
+    reader.driver = "mxc_epdc_fb";
+    const QRect tab(0, 40, 60, 40), body(60, 20, 240, 300);
+    const auto bounds = tab.united(body);
+    submittedCount = 0;
+    flushReader(&store, QRegion(tab) + body, store.window(), {},
+                { { tab, text | partial }, { body, text | full }, { bounds, 0 } });
+    require(submittedCount == 1 && submitted == QRegion(bounds)
+                    && submittedFlags == (text | partial),
+            "Qt6 split an i.MX tab change or drove unchanged text in full mode");
     preview("io", "mx6sll-ntx", "mxc_epdc_fb", true);
     preview("luna", "mx6ull-ntx", "mxc_epdc_fb", false);
     preview("monzaKobo", "mt8113t-ntx", "hwtcon", false);

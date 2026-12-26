@@ -551,6 +551,20 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
             && std::all_of(policies.cbegin(), policies.cend(),
                            [&](const auto &entry) { return progressUpdate.contains(entry.first); });
     auto submitControls = [&](const QRegion &damage, const FlushFlags &chosen) {
+        // Nickel can append a zero policy for the whole paint. It supplies
+        // no waveform and must not split an ordinary i.MX control update.
+        if (backend == RefreshBackend::Imx && !pageTurn && !direction && image.isEmpty()
+            && (damage.rectCount() > 1 || chosen.size() > 1) && !chosen.isEmpty()) {
+            const auto text = ordinaryPolicy(dark, wide);
+            const auto modes = heuristic | partialMode | full;
+            if (std::all_of(chosen.cbegin(), chosen.cend(), [&](const auto &entry) {
+                    return !entry.second || (entry.second & ~modes) == (text & ~modes);
+                })) {
+                const auto bounds = damage.boundingRect();
+                submit(QRegion(bounds), { { bounds, text } });
+                return;
+            }
+        }
         if (!dark && !pageTurn && !direction && compatible
             && refreshBackend(readerWindow) == RefreshBackend::Mtk) {
             submitNavigationRefresh(chosen, damage, navigationRefreshRegion(readerWindow),

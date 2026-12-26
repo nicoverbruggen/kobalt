@@ -459,6 +459,41 @@ int main(int argc, char **argv)
             setPageRefreshContent(&reader, content);
         }
 
+    // Nickel adds a zero policy over the two separate parts of a slider edit.
+    for (bool legacy : { true, false }) {
+        setReaderRefreshWindow(&reader);
+        ui::WidgetTheme::setDark(&reader, false);
+        const QRect value(10, 20, 40, 30), slider(90, 25, 180, 20);
+        const auto bounds = value.united(slider);
+        const auto parts = QRegion(value) + slider;
+        const quint32 automatic = (1U << 4) | (1U << 1);
+        auto paint = [&](quint32 policy) {
+            policies.clear();
+            updates.clear();
+            flushes = 0;
+            if (legacy)
+                flushReader32(&store, parts, store.window(), {},
+                              { { value, automatic }, { slider, policy }, { bounds, 0 } });
+            else
+                flushReader(&store, parts, store.window(), {},
+                            { { value, automatic }, { slider, policy }, { bounds, 0 } });
+        };
+        for (bool regal : { false, true }) {
+            reader.regal = regal;
+            paint(automatic);
+            require(flushes == 1 && updates.size() == 1 && policies.size() == 1,
+                    "i.MX split a slider and its value");
+            const auto &u = updates.front();
+            require(QRect(int(u[1]), int(u[0]), int(u[2]), int(u[3])) == bounds
+                            && policies.front() == ((regal ? 1U << 10 : 1U << 4) | (1U << 2)),
+                    "i.MX changed the slider bounds, text waveform or partial mode");
+        }
+        const quint32 cleanup = (1U << 6) | (1U << 3);
+        paint(cleanup);
+        require(policies.size() == 3 && policies[1] == cleanup,
+                "i.MX merged an image cleanup into a slider edit");
+    }
+
     // Disp requests a regional text waveform only for an armed page sweep.
     reader.driver = "disp";
     panel = AnimationPanel::Allwinner;

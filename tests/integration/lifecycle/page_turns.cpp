@@ -6,6 +6,7 @@
 #include "reader_access.h"
 #include "suite.h"
 #include "fixture.h"
+#include <QResizeEvent>
 
 using namespace lifecycle;
 
@@ -599,6 +600,63 @@ void ReaderLifecycleTests::pageButtonsAfterTouchUseDeliveryTime()
     test::skipPageTurnWindow();
     host.window()->pageButton(1);
     QTRY_VERIFY(!host.session()->busy() && host.session()->page() == 3);
+}
+
+void ReaderLifecycleTests::pageResizeDuringHold()
+{
+    int holds = 0;
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(textBook, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    auto *reader = host.window();
+    Canvas canvas(reader, nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    auto *timer = page->findChild<QTimer *>("readingPageHoldTimer");
+    QVERIFY(timer);
+    const QPoint point = page->rect().center();
+    const auto send = [&](QEvent::Type type, ulong timestamp) {
+        QMouseEvent event(type, point, page->mapToGlobal(point), Qt::LeftButton,
+                          type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+                          Qt::NoModifier);
+        event.setTimestamp(timestamp);
+        QApplication::sendEvent(page, &event);
+    };
+    page->imageHeld = [&](QPoint) {
+        ++holds;
+        return true;
+    };
+
+    // Android can report the same reader size while the keyboard closes.
+    send(QEvent::MouseButtonPress, 1000);
+    QVERIFY(timer->isActive());
+    QResizeEvent repeat(reader->size(), reader->size());
+    QApplication::sendEvent(reader, &repeat);
+    QVERIFY(timer->isActive());
+    send(QEvent::MouseButtonRelease, 1950);
+    QCOMPARE(holds, 1);
+
+    // The host can change the safe area without changing the window size.
+    send(QEvent::MouseButtonPress, 3000);
+    QVERIFY(timer->isActive());
+    reader->refreshHostPresentation();
+    QVERIFY(!timer->isActive());
+    send(QEvent::MouseButtonRelease, 3950);
+    QCOMPARE(holds, 1);
+
+    send(QEvent::MouseButtonPress, 5000);
+    QVERIFY(timer->isActive());
+    reader->setFixedSize(nativeSize.transposed());
+    QCOMPARE(reader->size(), nativeSize.transposed());
+    QVERIFY(!timer->isActive());
+    send(QEvent::MouseButtonRelease, 5950);
+    QCOMPARE(holds, 1);
 }
 
 // Checks both page navigation and reflow while a contact is held.

@@ -1401,10 +1401,14 @@ ReadingPage::ReflowLayout Reader::reflowLayout() const
              columns, gap };
 }
 
-void Reader::resizeEvent(QResizeEvent *)
+void Reader::resizeEvent(QResizeEvent *event)
 {
     // Nickel can resize a hidden, prepared window while navigating Home.
     if (!readerEventsEnabled || !page)
+        return;
+    // Android can repeat the current size as the keyboard closes. Keep a hold
+    // on the unchanged page. Explicit safe-area updates pass a null event.
+    if (event && event->oldSize() == event->size())
         return;
     const bool prepared = rotationTarget == size();
     cancelRotation();

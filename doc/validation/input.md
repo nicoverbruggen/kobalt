@@ -10,6 +10,8 @@ The word-selection check drags a highlight back across a slice boundary within o
 
 `ui.holdReleaseTime` delivers mouse and touch releases before and after the hold timer fires. It checks the configured threshold, missing timestamps, clock wrap and rejected selections. `lifecycle.shortTapAfterHoldTimeout` checks that an 85 ms tap turns one page when the word preview is pending or already visible. The desktop checks for dictionary dismissal, annotation selection and direct links also cover late taps with a panel, toolbar or draft open.
 
+`lifecycle.pageResizeDuringHold` checks that a repeated resize with unchanged dimensions preserves a hold, as when Android dismisses the keyboard. A real resize or an explicit host presentation refresh must still cancel the hold.
+
 `desktop.illustratedNavigation` opens the artwork from a chapter row, dismisses it without changing reading position and follows a publisher landmark.
 
 `lifecycle.remoteKeyActivityRequiresActiveReading` checks that a remote key press turns one page, including across a chapter boundary in Hybrid. Holding the key reports activity without turning again.

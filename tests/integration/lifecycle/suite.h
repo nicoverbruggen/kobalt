@@ -88,6 +88,7 @@ private slots:
     void closeWithPendingBookmark();
     void pageTurnTimingIgnoresNoopNavigation();
     void pageButtonsAfterTouchUseDeliveryTime();
+    void pageResizeDuringHold();
     void pageFrameDuringHold_data();
     void pageFrameDuringHold();
     void pageImageDuringHold_data();

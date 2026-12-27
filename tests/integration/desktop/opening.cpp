@@ -508,9 +508,13 @@ void DesktopTests::readerReopensParsedBook()
                    && event.value("book_fraction").toDouble() < 0) {
             ++wholeRenders;
         } else if (name == QLatin1String("document-cache-save")) {
-            ++saves;
             if (event.value("saved").toBool())
                 ++savedBooks;
+            else
+                qWarning("Parsed book save failed after %d whole renders: %s", wholeRenders.load(),
+                         QJsonDocument(event).toJson(QJsonDocument::Compact).constData());
+            // Publish completion after the result, including a failed save.
+            ++saves;
         }
     });
     const auto quietLog = qScopeGuard([] {
@@ -574,6 +578,24 @@ void DesktopTests::readerReopensParsedBook()
         }
         if (wholeRenders == rendersBefore) {
             qWarning("The reader did not show the whole book");
+            return false;
+        }
+        // The worker emits render-end before the GUI adopts the frame.
+        if (!QTest::qWaitFor(
+                    [&] {
+                        const auto state = controller.window()->automation().inspect();
+                        return state.value("pages").toInt() > 0 && !state.value("busy").toBool()
+                                && !state.contains("book_fraction");
+                    },
+                    3000)) {
+            qWarning("The reader did not adopt the whole book");
+            return false;
+        }
+        // Closing cancels resource reads. Finish the neighbour work queued by this turn first.
+        const auto drained = std::make_shared<bool>(false);
+        ReaderSession::drain([drained] { *drained = true; });
+        if (!QTest::qWaitFor([&] { return *drained; }, 30000)) {
+            qWarning("The engine did not finish the page turn");
             return false;
         }
         const int savesBefore = saves;

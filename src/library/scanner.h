@@ -14,8 +14,8 @@ class Source
 {
 public:
     virtual ~Source() = default;
-    // Lists the EPUB files below the folder, including subfolders. Returns
-    // false when the folder cannot be read, so its books are kept.
+    // A partial listing can supply readable books. Only a complete listing
+    // returns true and allows the scanner to remove missing books.
     virtual bool list(const Folder &folder, QVector<Entry> &files,
                       const std::atomic<bool> &cancelled) = 0;
 

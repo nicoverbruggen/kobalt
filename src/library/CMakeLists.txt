@@ -10,3 +10,4 @@ set_target_properties(kobalt_library PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT
 target_link_libraries(kobalt_library
     PUBLIC ${qt_gui} kobalt_storage
     PRIVATE ${qt}::Sql kobalt_publication kobalt_support)
+kobalt_configure_directory_sources()

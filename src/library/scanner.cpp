@@ -19,6 +19,8 @@
 #include <dirent.h>
 
 namespace kobalt::library {
+static_assert(sizeof(dirent::d_ino) >= 8, "Library scans require 64-bit directory entries");
+
 namespace {
 // QThread::create arrived in Qt 5.10; firmware 4 has Qt 5.2.
 class FunctionThread final : public QThread
@@ -95,21 +97,24 @@ bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
         return false;
     // QDir::entryInfoList cannot distinguish an empty folder from a failed read.
     // The scanner may remove missing books only after a complete listing.
+    bool complete = true;
     QStringList pending{ root.absoluteFilePath() };
     while (!pending.isEmpty() && !cancelled.load()) {
         const QDir directory(pending.takeLast());
         const auto close = [](DIR *dir) { ::closedir(dir); };
         const std::unique_ptr<DIR, decltype(close)> stream(
                 ::opendir(QFile::encodeName(directory.path()).constData()), close);
-        if (!stream)
-            return false;
+        if (!stream) {
+            complete = false;
+            continue;
+        }
         QStringList names;
         while (!cancelled.load()) {
             errno = 0;
             const auto *entry = ::readdir(stream.get());
             if (!entry) {
                 if (errno)
-                    return false;
+                    complete = false;
                 break;
             }
             if (entry->d_name[0] != '.')
@@ -122,8 +127,10 @@ bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
             const QFileInfo info(directory, name);
             if (info.isSymLink())
                 continue;
-            if (!info.exists())
-                return false;
+            if (!info.exists()) {
+                complete = false;
+                continue;
+            }
             const auto path = info.absoluteFilePath();
             if (info.isDir()) {
                 pending.append(path);
@@ -136,7 +143,7 @@ bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
                            info.lastModified().toMSecsSinceEpoch() });
         }
     }
-    return !cancelled.load() && available(folder.key);
+    return complete && !cancelled.load() && available(folder.key);
 }
 
 std::unique_ptr<QIODevice> LocalSource::open(const Entry &entry)
@@ -184,7 +191,8 @@ struct InspectedBook
 // key in both modes so a change of scope preserves the stored book record.
 FolderChoice listPreferred(Source &source, const Index &index, const Folder &root,
                            const QString &preferred, QVector<Entry> &files,
-                           const std::atomic<bool> &cancelled, InspectedBook &inspected)
+                           const std::atomic<bool> &cancelled, InspectedBook &inspected,
+                           bool &complete)
 {
     // Do not follow a link at any level of the otherwise hidden path.
     auto path = preferred;
@@ -196,8 +204,9 @@ FolderChoice listPreferred(Source &source, const Index &index, const Folder &roo
             return FolderChoice::Unavailable;
         path = part.absolutePath();
     }
-    if (path != root.key || !source.list({ preferred, {} }, files, cancelled))
+    if (path != root.key)
         return FolderChoice::Unavailable;
+    complete = source.list({ preferred, {} }, files, cancelled);
     bool found = false;
     for (auto &file : files) {
         if (cancelled.load())
@@ -219,7 +228,10 @@ FolderChoice listPreferred(Source &source, const Index &index, const Folder &roo
                 inspected.key = file.key;
         }
     }
-    return found ? FolderChoice::Preferred : FolderChoice::Root;
+    // An incomplete private listing cannot prove the shelf is empty.
+    if (found)
+        return FolderChoice::Preferred;
+    return complete ? FolderChoice::Root : FolderChoice::Unavailable;
 }
 
 bool hasPreferredBooks(const Index &index, const QString &preferred)
@@ -304,6 +316,7 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
                 return;
             QVector<Entry> files;
             QString scope;
+            bool complete = true;
             bool switchingToRoot = false;
             const auto selectFolder = [&] {
                 // A private shelf must not reveal books from the device catalogue.
@@ -317,8 +330,8 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
                 });
             };
             if (!preferred.isEmpty()) {
-                const auto choice =
-                        listPreferred(*access, index, folder, preferred, files, *stop, inspected);
+                const auto choice = listPreferred(*access, index, folder, preferred, files, *stop,
+                                                  inspected, complete);
                 if (stop->load() || choice == FolderChoice::Unavailable)
                     return;
                 if (choice == FolderChoice::Preferred)
@@ -338,12 +351,18 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
                         continue;
                 }
             }
-            if (scope.isEmpty() && !access->list(folder, files, *stop))
+            if (scope.isEmpty())
+                complete = access->list(folder, files, *stop);
+            if (stop->load())
+                return;
+            if (!complete && (switchingToRoot || files.isEmpty() || !access->available(folder.key)))
                 continue;
             if (switchingToRoot)
                 selectFolder();
             const auto plan = index.plan(folder.key, files, scope);
-            const auto removed = plan.removed;
+            if (stop->load())
+                return;
+            const auto removed = complete ? plan.removed : QStringList();
             const auto key = folder.key;
             deliver([key, removed](Scanner &scanner) {
                 if (scanner.listed)

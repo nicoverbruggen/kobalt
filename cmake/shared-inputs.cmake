@@ -27,8 +27,9 @@ set(kobalt_annotations_definition KOBALT_SQLITE_ANNOTATIONS_DEFAULT)
 
 # Directory discovery must accept 64-bit inode numbers in a 32-bit process.
 # A compiler's forced includes can read system headers before the source.
-set(kobalt_custom_pins_source "${KOBALT_ROOT}/src/storage/custom_pins.cpp")
-set(kobalt_custom_pins_definition _FILE_OFFSET_BITS=64)
+set(kobalt_directory_sources "${KOBALT_ROOT}/src/storage/custom_pins.cpp"
+    "${KOBALT_ROOT}/src/library/scanner.cpp")
+set(kobalt_directory_definition _FILE_OFFSET_BITS=64)
 
 # Files for the "/kobalt" resource prefix: the acknowledgments, the license
 # notices and the sample texts of the settings previews. Paths below
@@ -55,8 +56,12 @@ endif()
 function(kobalt_configure_storage_sources)
     set_source_files_properties("${kobalt_annotations_source}" PROPERTIES
         COMPILE_DEFINITIONS ${kobalt_annotations_definition}=${kobalt_annotations_default})
-    set_source_files_properties("${kobalt_custom_pins_source}" PROPERTIES
-        COMPILE_DEFINITIONS ${kobalt_custom_pins_definition})
+    kobalt_configure_directory_sources()
+endfunction()
+
+function(kobalt_configure_directory_sources)
+    set_source_files_properties(${kobalt_directory_sources} PROPERTIES
+        COMPILE_DEFINITIONS ${kobalt_directory_definition})
 endfunction()
 kobalt_configure_storage_sources()
 

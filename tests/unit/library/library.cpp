@@ -397,14 +397,33 @@ void checkFixedLibrary(const QTemporaryDir &root)
         require(!reopened.index().settings.checkAtStart && reopened.index().books.isEmpty(),
                 "The old collection was visible before the startup check");
         checkNested(reopened);
+        const auto series = preferred + "/Series";
+        const auto access = QFile::permissions(series);
+        require(QFile::setPermissions(series, QFileDevice::ExeOwner), "Block the private series");
+        checkNested(reopened);
         write(direct, epub("Three", "", true, { 40, 60 }));
         scan(reopened, true);
+        require(QFile::setPermissions(series, access), "Restore the private series");
         require(!checkedOutside.load() && reopened.index().visibleCount() == 2
                         && reopened.index().books.contains(direct),
                 "The dedicated Library did not combine direct and nested books");
         require(QFile::remove(direct), "Could not remove the direct book");
         checkNested(reopened);
         require(QFile::remove(nested), "Could not remove the last dedicated book");
+        QSemaphore catalogue;
+        reopened.setHostCatalogue([&](const std::atomic_bool &cancelled) {
+            catalogue.release();
+            while (!cancelled.load())
+                QThread::yieldCurrentThread();
+            return QVector<Scanner::HostBook>();
+        });
+        reopened.scan();
+        require(catalogue.tryAcquire(1, 4000), "The switch to the global catalogue did not start");
+        reopened.finishScan();
+        require(reopened.index().books.contains(nested)
+                        && !reopened.index().books.contains(outside),
+                "Cancelling the switch to the global catalogue changed the private shelf");
+        reopened.setHostCatalogue({});
         scan(reopened, true);
         const auto restored = reopened.index().books.value(outside);
         require(checkedOutside.load() && reopened.index().visibleCount() == 1
@@ -935,11 +954,16 @@ int main(int argc, char **argv)
         run();
         require(read == 0 && removed.isEmpty(), "A second scan read unchanged books again");
         const auto sub = folder + "/sub";
+        // The scan visits sub before the alphabetically earlier sibling.
+        const auto sibling = folder + "/other/added.epub";
+        write(sibling, epub("Added", "", false));
         const auto access = QFile::permissions(sub);
         require(QFile::setPermissions(sub, QFileDevice::ExeOwner), "Block a subfolder listing");
         run();
         require(QFile::setPermissions(sub, access), "Restore subfolder access");
-        require(read == 0 && removed.isEmpty(), "A failed subfolder listing removed books");
+        require(read == 1 && index.books.value(sibling).title == "Added" && removed.isEmpty(),
+                "A blocked subfolder prevented a sibling addition or removed books");
+        read = 0;
         run();
         require(read == 0 && removed.isEmpty(), "The restored subfolder changed the shelf");
         write(folder + "/one.epub", epub("One revised", "First Author", true));
@@ -950,7 +974,7 @@ int main(int argc, char **argv)
                 "A failed card read replaced catalog metadata");
         source->lostDuringRead = false;
         run();
-        require(read == 2 && index.visibleCount() == 3
+        require(read == 2 && index.visibleCount() == 4
                         && index.books.value(one.key).title == "One revised",
                 "Reinserting the card did not retry both books");
         read = 0;

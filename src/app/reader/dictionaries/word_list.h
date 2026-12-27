@@ -79,6 +79,19 @@ protected:
 private:
     Scope scope;
     QVector<SavedWord> all, items, pageDetails;
+
+    // Only the alphabetical pages already visited have rows in items.
+    struct PendingWord
+    {
+        QString key;
+        int index;
+    };
+
+    QVector<PendingWord> pending;
+    int firstPending = 0;
+    enum class Heap { None, First, Last };
+    Heap heap = Heap::None;
+    void orderPage(int first, int end);
     QPointer<SavedWords> source;
     QVector<QPair<QString, QString>> requestedKeys;
     quint64 pageRequest = 0, selectionRequest = 0;

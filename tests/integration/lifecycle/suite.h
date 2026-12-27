@@ -269,6 +269,7 @@ private slots:
     void kosyncHome();
     void revokedNativeDrainRetainsLocalSave_data();
     void revokedNativeDrainRetainsLocalSave();
+    void closeWaitsForLocalSave_data();
     void closeWaitsForLocalSave();
     void closeRetriesRequiredNativeSaves_data();
     void closeRetriesRequiredNativeSaves();

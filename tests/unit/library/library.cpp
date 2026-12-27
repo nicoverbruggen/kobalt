@@ -1611,6 +1611,36 @@ int main(int argc, char **argv)
         require(arrange(index, { Sort::Title, Filter::All, {} }).first()->key == "a",
                 "A decimal digit outside the BMP sorted after ten");
     }
+    {
+        Index index;
+        auto one = book("a", "Volume 0002B", "Jane Brontë", 1);
+        auto two = book("b", "Volume 2A", "Jane Bronte", 1);
+        auto missing = book("c", "Volume 001", {}, 1);
+        one.series = "Saga 02";
+        two.series = "Sága 2";
+        for (const auto &item : { one, two, missing })
+            index.books.insert(item.key, item);
+        for (auto sort : { Sort::Opened, Sort::Added, Sort::Title })
+            require(titles(arrange(index, { sort, Filter::All, {} }))
+                            == (QStringList{ missing.title, two.title, one.title }),
+                    "A numeric tie hid the title suffix");
+        for (auto sort : { Sort::Author, Sort::Series })
+            require(titles(arrange(index, { sort, Filter::All, {} }))
+                            == (QStringList{ two.title, one.title, missing.title }),
+                    "Author or series ties changed the order of titles or missing metadata");
+
+        index.books["a"].author = "Mary Adams";
+        index.books["b"].series = "Saga 10";
+        for (auto sort : { Sort::Author, Sort::Series })
+            require(arrange(index, { sort, Filter::All, {} }).first()->key == one.key,
+                    "A metadata change left an outdated sort key");
+
+        // A combining mark alone folds to nothing but still counts as a supplied name.
+        index.books["b"].series = index.books["b"].author = QStringLiteral("\u0301");
+        for (auto sort : { Sort::Author, Sort::Series })
+            require(arrange(index, { sort, Filter::All, {} }).first()->key == two.key,
+                    "A supplied name was sorted as missing after folding");
+    }
     std::puts("library checks passed");
     return 0;
 }

@@ -572,10 +572,25 @@ void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
     QCOMPARE(host.progress->stopAttempts, stops);
 }
 
+void ReaderLifecycleTests::closeWaitsForLocalSave_data()
+{
+    QTest::addColumn<QString>("action");
+    for (const auto *name : { "close", "sync", "pause" })
+        QTest::newRow(name) << QString::fromLatin1(name);
+}
+
 // Checks that close waits for a held profile writer, keeps the reading page visible and closes once the writer is free.
 void ReaderLifecycleTests::closeWaitsForLocalSave()
 {
-    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    QFETCH(QString, action);
+    const auto paths = testPaths();
+    bool syncing = false, suspended = false;
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    host.configureServices = [&](ReaderHostServices &services) {
+        if (action == "sync")
+            services.integrations.nickelSyncing = [&] { return syncing; };
+        services.lifecycle.suspended = [&] { return suspended; };
+    };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
     host.open(textBook, nativeSize);
@@ -586,6 +601,12 @@ void ReaderLifecycleTests::closeWaitsForLocalSave()
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     QTRY_VERIFY(!host.session()->busy());
     QTRY_VERIFY(host.book()->readingActive());
+    const auto identity = host.book()->identity();
+    QTRY_VERIFY(!host.window()->pendingStorageSave());
+    QVERIFY(host.session()->go(1));
+    QTRY_VERIFY(!host.session()->busy());
+    const auto position = host.session()->state().value("position");
+    QVERIFY(!position.toString().isEmpty());
     std::atomic_bool released{ false }, entered{ false };
     storage::RecordWriter blocker;
 
@@ -618,8 +639,24 @@ void ReaderLifecycleTests::closeWaitsForLocalSave()
     QCOMPARE(closed.count(), 0);
     QCOMPARE(host.book()->readingMilliseconds(), stopped);
     QVERIFY(!host.window()->flushBeforeStandby());
+    // With no bridge, a host can still start a sync during the local save.
+    syncing = action == "sync";
+    suspended = action == "pause";
     released = true;
+    if (syncing) {
+        auto waiting = [&] { return host.window()->findChild<QPushButton *>("exitWaitForSync"); };
+        QTRY_VERIFY(!closed.isEmpty() || waiting());
+        QCOMPARE(closed.count(), 0);
+        QVERIFY(waiting()->isVisible());
+        syncing = false;
+        waiting()->click();
+    } else if (suspended) {
+        qApp->applicationStateChanged(Qt::ApplicationInactive);
+        suspended = false;
+        qApp->applicationStateChanged(Qt::ApplicationActive);
+    }
     QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+    QCOMPARE(storage::readBookState(paths, identity).object.value("position"), position);
 }
 
 // Checks that a failed native position or reading-time save keeps the reader open with Retry, then Quit or Return after a failed retry. The reading time is finished only after the position is written.

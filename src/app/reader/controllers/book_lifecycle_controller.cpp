@@ -794,10 +794,21 @@ void BookLifecycleController::saveExit(quint64 request)
         return;
     }
     diagnostic("exit-checkpoint-start", { { "pending_wait_ms", double(attempt.stage.elapsed()) } });
+    // With no native bridge the result is already known. Include it in
+    // the durable checkpoint instead of rewriting just native_writeback.
+    const bool local = attempt.progress == ExitProgress::Normal && !book->hasNativeProgress()
+            && !book->pendingProgress() && !host.nickelSyncing;
+    if (local) {
+        attempt.timing.add("checkpoint", attempt.stage);
+        attempt.stage.restart();
+        book->writeNative({}, {}, false);
+        attempt.timing.add("native", attempt.stage);
+        attempt.stage.restart();
+    }
     QElapsedTimer checkpointTimer;
     checkpointTimer.start();
     const QPointer<BookLifecycleController> guard(this);
-    book->checkpointForClose([this, guard, request, checkpointTimer](bool saved) {
+    book->checkpointForClose([this, guard, request, checkpointTimer, local](bool saved) {
         if (!guard || !currentExitSave(request))
             return;
         diagnostic("exit-checkpoint-end",
@@ -814,7 +825,7 @@ void BookLifecycleController::saveExit(quint64 request)
             return;
         }
         attempt.checkpointSaved = true;
-        if (attempt.progress == ExitProgress::LocalOnly) {
+        if (local || attempt.progress == ExitProgress::LocalOnly) {
             flushExit(request);
             return;
         }

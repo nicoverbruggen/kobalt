@@ -1,6 +1,7 @@
 #include "arrangement.h"
 #include "support/qt_compat.h"
 #include <algorithm>
+#include <utility>
 
 namespace kobalt::library {
 namespace {
@@ -35,9 +36,8 @@ QString foldedKey(const QString &text, bool numeric)
 // Compares without case or accents, and reads runs of digits as numbers so
 // "Book 9" comes before "Book 10". QCollator would depend on whether Qt was
 // built with ICU, which differs between hosts.
-int naturalCompare(const QString &first, const QString &second)
+int naturalCompare(const QString &a, const QString &b)
 {
-    const auto a = foldedKey(first, true), b = foldedKey(second, true);
     int i = 0, j = 0;
     while (i < a.size() && j < b.size()) {
         if (a[i].isDigit() && b[j].isDigit()) {
@@ -46,17 +46,18 @@ int naturalCompare(const QString &first, const QString &second)
                 ++endA;
             while (endB < b.size() && b[endB].isDigit())
                 ++endB;
-            auto digitsA = a.mid(i, endA - i), digitsB = b.mid(j, endB - j);
-            while (digitsA.size() > 1 && digitsA.startsWith('0'))
-                digitsA.remove(0, 1);
-            while (digitsB.size() > 1 && digitsB.startsWith('0'))
-                digitsB.remove(0, 1);
-            if (digitsA.size() != digitsB.size())
-                return digitsA.size() < digitsB.size() ? -1 : 1;
-            if (const int compared = digitsA.compare(digitsB))
-                return compared;
-            i = endA;
-            j = endB;
+            while (i + 1 < endA && a[i] == '0')
+                ++i;
+            while (j + 1 < endB && b[j] == '0')
+                ++j;
+            if (endA - i != endB - j)
+                return endA - i < endB - j ? -1 : 1;
+            while (i < endA) {
+                if (a[i] != b[j])
+                    return a[i] < b[j] ? -1 : 1;
+                ++i;
+                ++j;
+            }
             continue;
         }
         if (a[i] != b[j])
@@ -107,51 +108,58 @@ QVector<const Book *> arrange(const Index &index, const Query &query)
             continue;
         result.append(&book);
     }
-    const auto byTitle = [](const Book *a, const Book *b) {
-        const int compared = naturalCompare(a->displayTitle(), b->displayTitle());
-        return compared ? compared < 0 : a->key < b->key;
-    };
-    switch (query.sort) {
-    case Sort::Opened:
+    if (query.sort == Sort::Opened || query.sort == Sort::Added) {
+        // Most dates differ. Only prepare titles to break ties.
         std::sort(result.begin(), result.end(), [&](const Book *a, const Book *b) {
-            if (a->opened != b->opened)
+            if (query.sort == Sort::Opened && a->opened != b->opened)
                 return a->opened > b->opened;
             if (a->added != b->added)
                 return a->added > b->added;
-            return byTitle(a, b);
+            const int compared = naturalCompare(foldedKey(a->displayTitle(), true),
+                                                foldedKey(b->displayTitle(), true));
+            return compared ? compared < 0 : a->key < b->key;
         });
-        break;
-    case Sort::Added:
-        std::sort(result.begin(), result.end(), [&](const Book *a, const Book *b) {
-            return a->added != b->added ? a->added > b->added : byTitle(a, b);
-        });
-        break;
-    case Sort::Title:
-        std::sort(result.begin(), result.end(), byTitle);
-        break;
-    case Sort::Author:
-        std::sort(result.begin(), result.end(), [&](const Book *a, const Book *b) {
-            const auto first = firstAuthor(*a), second = firstAuthor(*b);
-            // Books without an author come last.
-            if (first.isEmpty() != second.isEmpty())
-                return second.isEmpty();
-            const int compared = naturalCompare(surnameKey(first), surnameKey(second));
-            return compared ? compared < 0 : byTitle(a, b);
-        });
-        break;
-    case Sort::Series:
-        // Series in name order, each in reading order; books outside a series last.
-        std::sort(result.begin(), result.end(), [&](const Book *a, const Book *b) {
-            if (a->series.isEmpty() != b->series.isEmpty())
-                return b->series.isEmpty();
-            if (const int compared = naturalCompare(a->series, b->series))
-                return compared < 0;
-            if (a->seriesIndex != b->seriesIndex)
-                return a->seriesIndex < b->seriesIndex;
-            return byTitle(a, b);
-        });
-        break;
+        return result;
     }
+
+    // Prepare each key once for this sort. A scan can change the metadata
+    // before the next rebuild. A nonempty name can fold to an empty string.
+    struct Entry
+    {
+        const Book *book;
+        QString title;
+        QString group;
+        bool missing;
+    };
+
+    QVector<Entry> entries;
+    entries.reserve(result.size());
+    for (const auto *book : result) {
+        Entry entry{ book, foldedKey(book->displayTitle(), true), {}, false };
+        if (query.sort == Sort::Author) {
+            const auto author = firstAuthor(*book);
+            entry.missing = author.isEmpty();
+            entry.group = foldedKey(surnameKey(author), true);
+        } else if (query.sort == Sort::Series) {
+            entry.missing = book->series.isEmpty();
+            entry.group = foldedKey(book->series, true);
+        }
+        entries.append(std::move(entry));
+    }
+    std::sort(entries.begin(), entries.end(), [&](const Entry &a, const Entry &b) {
+        if (query.sort != Sort::Title) {
+            if (a.missing != b.missing)
+                return b.missing;
+            if (const int compared = naturalCompare(a.group, b.group))
+                return compared < 0;
+            if (query.sort == Sort::Series && a.book->seriesIndex != b.book->seriesIndex)
+                return a.book->seriesIndex < b.book->seriesIndex;
+        }
+        const int compared = naturalCompare(a.title, b.title);
+        return compared ? compared < 0 : a.book->key < b.book->key;
+    });
+    for (int i = 0; i < entries.size(); ++i)
+        result[i] = entries[i].book;
     return result;
 }
 } // namespace kobalt::library

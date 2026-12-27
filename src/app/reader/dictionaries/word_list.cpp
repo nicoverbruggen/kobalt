@@ -297,6 +297,20 @@ QFont WordList::excerptFont(int pixels) const
 void WordList::filterItems()
 {
     items.clear();
+    pending = {};
+    if (order == "alphabetical") {
+        // The stored key can include text beyond the displayed word.
+        pending.reserve(all.size());
+        for (int i = 0; i < all.size(); ++i) {
+            const auto &word = all.at(i);
+            if (book.isEmpty() || word.book == book)
+                pending.append({ SavedWord::key(word.word), i });
+        }
+        items.resize(pending.size());
+        firstPending = 0;
+        heap = Heap::None;
+        return;
+    }
     for (const auto &word : all)
         if (book.isEmpty() || word.book == book)
             items.append(word);
@@ -307,10 +321,35 @@ void WordList::filterItems()
                 return (left < 0 ? INT_MAX : left) < (right < 0 ? INT_MAX : right);
             return a.lookedUp > b.lookedUp;
         }
-        if (order == "alphabetical")
-            return QString::localeAwareCompare(SavedWord::key(a.word), SavedWord::key(b.word)) < 0;
         return order == "oldest" ? a.created < b.created : a.lookedUp > b.lookedUp;
     });
+}
+
+// A tap can wrap straight from the first page to the last. Take words from
+// the nearer end, keeping the heap for the next page in that direction.
+void WordList::orderPage(int first, int end)
+{
+    const int limit = firstPending + pending.size();
+    if (end <= firstPending || first >= limit)
+        return;
+    const bool reverse = limit - first < end - firstPending;
+    const auto direction = reverse ? Heap::Last : Heap::First;
+    const auto later = [reverse](const PendingWord &a, const PendingWord &b) {
+        const int cmp = QString::localeAwareCompare(a.key, b.key);
+        if (cmp)
+            return reverse ? cmp < 0 : cmp > 0;
+        return reverse ? a.index < b.index : a.index > b.index;
+    };
+    if (direction != heap) {
+        heap = direction;
+        std::make_heap(pending.begin(), pending.end(), later);
+    }
+    const int take = qMin(int(pending.size()), reverse ? limit - first : end - firstPending);
+    for (int i = 0; i < take; ++i) {
+        const int target = reverse ? limit - 1 - i : firstPending++;
+        std::pop_heap(pending.begin(), pending.end(), later);
+        items[target] = all.at(pending.takeLast().index);
+    }
 }
 
 int WordList::top() const
@@ -462,6 +501,8 @@ void WordList::redraw()
     page = qBound(0, page, qMax(1, int(pageStarts.size())) - 1);
     const int first = pageStarts.value(page, 0);
     const int end = pageStarts.value(page + 1, items.size());
+    if (!pending.isEmpty())
+        orderPage(first, end);
     const int shown = end - first;
     readPage(first, shown);
     empty->setText(emptyStatus.isEmpty() ? strings::get("words.empty") : emptyStatus);
@@ -592,11 +633,12 @@ void WordList::openWordAt(int offset)
                         return;
                     const auto &word = rows.first();
                     if (guard->pageRequest != pageAtTap
-                        && std::none_of(guard->items.cbegin(), guard->items.cend(),
-                                        [&](const SavedWord &item) {
-                                            return item.book == word.book
-                                                    && item.storedKey == word.storedKey;
-                                        }))
+                        && std::none_of(
+                                guard->all.cbegin(), guard->all.cend(), [&](const SavedWord &item) {
+                                    return (guard->book.isEmpty() || guard->book == item.book)
+                                            && item.book == word.book
+                                            && item.storedKey == word.storedKey;
+                                }))
                         return;
                     guard->selected(word);
                 });

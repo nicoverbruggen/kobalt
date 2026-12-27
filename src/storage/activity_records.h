@@ -28,10 +28,11 @@ struct ActivitySession
 struct ActivityRecords
 {
     // Full and Overview return sessions oldest first. Overview retains observation periods
-    // without hourly buckets or position details. Caption returns only daily totals.
+    // without hourly buckets or position details. Caption returns no sessions.
     QVector<ActivitySession> sessions;
     // Active milliseconds per local date, summed over every opening except
-    // the one the caller excluded.
+    // the one the caller excluded. Caption keeps today's full time but can
+    // stop counting older dates once they qualify for the streak.
     QMap<QDate, qint64> days;
     // Portion of days written by the per-session hour recorder.
     QMap<QDate, qint64> recordedDays;

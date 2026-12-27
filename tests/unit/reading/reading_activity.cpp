@@ -802,6 +802,74 @@ void captionAcrossWeeks()
     checkCaption(5 * minute + minute / 2, 18);
 }
 
+void captionAcrossYear()
+{
+    QTemporaryDir root;
+    const auto directory = root.path();
+    // Two holes at window boundaries are filled by unsaved and legacy time.
+    // The third gap must stop the streak even with older days in the same read.
+    require(storage::profileTransaction(
+                    directory,
+                    [&](QSqlDatabase &db) {
+                        QSqlQuery query(db);
+                        query.prepare(
+                                "INSERT INTO profile_state VALUES(?,1,0,'{\"milliseconds\":60000,\"book\":\"saved\"}')");
+                        for (int ago = 0; ago < 380; ++ago) {
+                            if (ago == 7 || ago == 147 || ago == 365)
+                                continue;
+                            query.bindValue(0,
+                                            "reading-day:"
+                                                    + today.addDays(-ago).toString(Qt::ISODate)
+                                                    + ":saved");
+                            if (!query.exec())
+                                return false;
+                        }
+                        return true;
+                    }),
+            "Cannot seed a year of daily totals");
+    // A second opening today must count even when the first one was long
+    // enough. An older day can reach the minimum across two openings.
+    sql(directory,
+        "INSERT INTO profile_state VALUES(?,1,0,'{\"milliseconds\":60000,\"book\":\"saved\"}')",
+        { "reading-day:" + today.toString(Qt::ISODate) + ":extra" });
+    const auto splitDay = "reading-day:" + today.addDays(-30).toString(Qt::ISODate);
+    sql(directory, "UPDATE profile_state SET payload='{\"milliseconds\":30000}' WHERE name=?",
+        { splitDay + ":saved" });
+    sql(directory, "INSERT INTO profile_state VALUES(?,1,0,'{\"milliseconds\":30000}')",
+        { splitDay + ":extra" });
+    const auto older = "reading-day:" + today.addDays(-40).toString(Qt::ISODate);
+    sql(directory, "INSERT INTO profile_state VALUES(?,1,0,'{\"milliseconds\":30000}')",
+        { older + ":second" });
+    sql(directory, "INSERT INTO profile_state VALUES(?,1,0,'{\"milliseconds\":60000}')",
+        { splitDay + ":active" });
+    for (int ago : { 0, 147 }) {
+        const auto start = at(today.addDays(-ago), 12);
+        sql(directory,
+            "INSERT INTO reading_sessions VALUES(?,'b','b','','','','',?,?,?,'','','completed')",
+            { QString::number(ago), start, start + minute, minute });
+    }
+    const QMap<QDate, qint64> unsaved{ { today.addDays(-7), minute } };
+    const auto check = [&](int expected) {
+        ActivityRecords full, subset;
+        require(ActivityRecordStore::read(directory, "active", today, &full)
+                        && ActivityRecordStore::read(directory, "active", today, &subset,
+                                                     ActivityRecordStore::Scope::Caption, unsaved),
+                "Cannot read a year of history");
+        const auto all = activity::summarize(full, today, unsaved);
+        const auto caption = activity::summarizeCaption(subset, today, unsaved);
+        require(caption.todayMilliseconds == 3 * minute && caption.current.days == expected
+                        && caption.todayMilliseconds == all.todayMilliseconds
+                        && caption.current.first == all.current.first
+                        && caption.current.last == all.current.last,
+                "Long streak disagrees with Activity");
+    };
+    check(365);
+    // The active opening must not bring a 59,999 ms day over the threshold.
+    sql(directory, "UPDATE profile_state SET payload='{\"milliseconds\":29999}' WHERE name=?",
+        { splitDay + ":extra" });
+    check(30);
+}
+
 void deleteAnonymousOvernight(bool survivorHasHourlyRecords)
 {
     storage::closeProfile();
@@ -858,6 +926,7 @@ int main(int argc, char **argv)
     deleteEdgeCases();
     upgradeAndSleep();
     captionAcrossWeeks();
+    captionAcrossYear();
     deleteAnonymousOvernight(true);
     deleteAnonymousOvernight(false);
     storage::closeProfile();

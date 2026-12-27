@@ -5,6 +5,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <algorithm>
 
 using namespace desktop_tests;
 
@@ -136,6 +137,32 @@ void DesktopTests::savedWordsLayout()
         QVERIFY(first->accessibleName() != original);
         QTRY_COMPARE(opened, QStringList{ "Definition of " + original });
 
+        // A refresh can move the tapped row to an alphabetical page we
+        // have not visited. Open it only if the exact key still exists.
+        library.setSortOrder("alphabetical");
+        for (bool keep : { true, false }) {
+            library.setWords(indexRows, &store);
+            const auto tapped = first->accessibleName();
+            opened.clear();
+            first->click();
+            QVector<SavedWord> changed;
+            for (int i = 0; i < 20; ++i) {
+                SavedWord row;
+                row.word = tapped;
+                row.book = "other" + QString::number(i);
+                changed.append(row);
+            }
+            if (keep)
+                changed += indexRows;
+            library.setWords(changed, &store);
+            drain();
+            if (keep)
+                QCOMPARE(opened, QStringList{ "Definition of " + tapped });
+            else
+                QVERIFY(opened.isEmpty());
+        }
+        library.setSortOrder("newest");
+
         // Opening another control wins even when the queued read succeeds.
         for (const auto &action : { qMakePair("myWordsSort", "myWordsSortPopup"),
                                     qMakePair("wordsFilter", "myWordsFilterPopup"),
@@ -174,6 +201,69 @@ void DesktopTests::savedWordsLayout()
         library.setWords(indexRows, &otherStore);
         drain();
         QVERIFY(opened.isEmpty());
+    }
+
+    {
+        WordList library(&host, WordList::Scope::Library);
+        library.resize(ui::px(721), 6 * ui::metrics::chrome::actionHeight);
+        library.setLargeWords(true);
+        library.setSortOrder("alphabetical");
+        QVector<SavedWord> rows;
+        for (const auto &text : { "Zulu", "  ALPHA ", "alpha", "Beta" }) {
+            SavedWord row;
+            row.word = text;
+            row.book = text;
+            row.storedKey = QString::number(rows.size());
+            rows.append(row);
+        }
+        library.setWords(rows);
+        library.show();
+        const QStringList sorted{ "  ALPHA ", "alpha", "Beta", "Zulu" };
+        for (int i = 0; i < sorted.size(); ++i) {
+            auto *cell = library.findChild<QPushButton *>(QString("myLargeWord%1").arg(i));
+            QVERIFY(cell && cell->isVisible());
+            QCOMPARE(cell->accessibleName(), sorted[i]);
+        }
+
+        // Visit both ends before paging through the middle. Equal keys
+        // must stay in lookup order even on opposite sides of a page break.
+        library.resize(ui::px(500), 3 * ui::metrics::chrome::actionHeight);
+        rows.clear();
+        const QStringList names{ "Éclair", "東京", "Árbol", "ÉCLAIR", "Ωμέγα" };
+        for (int i = 0; i < 39; ++i) {
+            SavedWord row;
+            row.word = names[i % names.size()];
+            row.storedKey = QString::number(i);
+            rows.append(row);
+        }
+        library.setWords(rows);
+        std::stable_sort(rows.begin(), rows.end(), [](const SavedWord &a, const SavedWord &b) {
+            return QString::localeAwareCompare(SavedWord::key(a.word), SavedWord::key(b.word)) < 0;
+        });
+        auto *previous = library.findChild<QPushButton *>("myWordsPrevious");
+        auto *nextPage = library.findChild<QPushButton *>("myWordsNext");
+        QVERIFY(previous && nextPage && previous->isEnabled() && nextPage->isEnabled());
+        const auto gridCell = [&](int rank) {
+            return library.findChild<QPushButton *>(QString("myLargeWord%1").arg(rank));
+        };
+        QString chosen;
+        library.selected = [&](const SavedWord &word) { chosen = word.storedKey; };
+        previous->click();
+        QVERIFY(gridCell(38) && gridCell(38)->isVisible());
+        gridCell(38)->click();
+        QCOMPARE(chosen, rows.last().storedKey);
+        nextPage->click();
+        int rank = 0;
+        while (rank < rows.size()) {
+            QVERIFY(gridCell(rank) && gridCell(rank)->isVisible());
+            do {
+                gridCell(rank)->click();
+                QCOMPARE(chosen, rows[rank].storedKey);
+                ++rank;
+            } while (rank < rows.size() && gridCell(rank) && gridCell(rank)->isVisible());
+            nextPage->click();
+        }
+        QVERIFY(gridCell(0) && gridCell(0)->isVisible());
     }
 
     // The book's sort and all-words controls cover the list without hiding it.

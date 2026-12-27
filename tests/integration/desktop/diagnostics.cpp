@@ -664,8 +664,33 @@ void DesktopTests::timingEvents()
                       "build_notices_ms" })
                         <= shown.value("build_ms").toDouble()
                 && shown.value("build_ms").toDouble() <= shown.value("window_ms").toDouble());
+        // Let the first paint finish its save before moving to an unsaved passage.
+        const auto identity = fixture.state().value("book").toString();
+        QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave()
+                    && storage::readBookState(fixture.paths, identity).object.value("position")
+                            == fixture.state().value("position"));
+        const auto revision = [&] {
+            qint64 value = -1;
+            const bool ok =
+                    storage::profileTransaction(fixture.paths.directory, [&](QSqlDatabase &db) {
+                        QSqlQuery query(db);
+                        query.prepare("SELECT revision FROM book_state WHERE identity=?");
+                        query.addBindValue(identity);
+                        if (!query.exec() || !query.next())
+                            return false;
+                        value = query.value(0).toLongLong();
+                        return true;
+                    });
+            return ok ? value : -1;
+        };
         QTest::keyClick(&fixture.window, Qt::Key_PageDown);
         QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
+        QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave());
+        const auto beforeClose = fixture.state();
+        const auto previous = revision();
+        QVERIFY(previous >= 0);
+        QVERIFY(storage::readBookState(fixture.paths, identity).object.value("position")
+                != beforeClose.value("position"));
         fixture.window.readerWindow()->close();
         QTRY_VERIFY_WITH_TIMEOUT(!find("book-close").isEmpty(), 30000);
         const auto closed = find("book-close");
@@ -674,5 +699,13 @@ void DesktopTests::timingEvents()
              { "checkpoint_ms", "native_ms", "session_ms", "sync_ms", "total_ms" })
             QVERIFY2(closed.value(QLatin1String(field)).isDouble(), field);
         QVERIFY(closed.value("sync_ms").toDouble() <= closed.value("total_ms").toDouble());
+        // A book without a native bridge saves its final local state without
+        // asking the engine for a position that no host will use.
+        QVERIFY(find("exit-native-queued").isEmpty());
+        QTRY_VERIFY(fixture.window.idle());
+        QCOMPARE(revision(), previous + 1);
+        const auto saved = storage::readBookState(fixture.paths, identity).object;
+        QCOMPARE(saved.value("native_writeback").toString(), QString("local-only"));
+        QCOMPARE(saved.value("position"), beforeClose.value("position"));
     }
 }

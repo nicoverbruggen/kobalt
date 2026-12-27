@@ -57,21 +57,6 @@ void paintBattery(QPainter &painter, const QRectF &body, int percent, bool charg
     painter.restore();
 }
 
-void paintBatteryBolt(QPainter &painter, const QPointF &center, qreal scale, const QColor &ink,
-                      const QColor &paper)
-{
-    const QPolygonF bolt(
-            QVector<QPointF>{ center + QPointF(2, -9) * scale, center + QPointF(-5, 1) * scale,
-                              center + QPointF(0, 1) * scale, center + QPointF(-2, 9) * scale,
-                              center + QPointF(5, -1) * scale, center + QPointF(0, -1) * scale });
-    painter.save();
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(paper, 2 * scale));
-    painter.setBrush(ink);
-    painter.drawPolygon(bolt);
-    painter.restore();
-}
-
 qreal batteryWidth(qreal bodyHeight)
 {
     const qreal scale = bodyHeight / int(metrics::panel::batteryBodyHeight);

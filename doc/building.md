@@ -177,7 +177,9 @@ Linux performance runs require `taskset` from util-linux for CPU affinity. Linux
 
 ### Control icons
 
-Edit existing artwork in [icons.cpp](../src/ui/controls/icons.cpp). For a new feature icon, follow [word_icons.h](../src/ui/controls/word_icons.h). Declare an `extern const ControlIcon` in a header included only by the feature's callers and the renderer. In `icons.cpp`, add its ID before `FeatureIcon::End`, define the constant and add its geometry. Include it in the [icon checks](../tests/unit/ui/controls/icons.cpp).
+Edit a file under [assets/icons](../assets/icons/) and rebuild your usual target. See the [artwork guide](../assets/icons/README.md) for the SVG format, examples and attribution. CMake compiles paths into `kobalt_icons.inc` in the platform build directory. Only [icons.cpp](../src/ui/controls/icons.cpp) includes it. No SVG parser runs on the device for these controls.
+
+For a new feature icon, follow [word_icons.h](../src/ui/controls/word_icons.h). Declare an `extern const ControlIcon` in a header included only by the feature's callers and the renderer. In `icons.cpp`, add its ID before `FeatureIcon::End`, define the constant and map the ID to the generated artwork in `geometry()`. Include it in the [icon checks](../tests/unit/ui/controls/icons.cpp).
 
 Keep the shared `ControlIcon` enum stable. Changing it recompiles controls across the app. A feature header limits recompilation to its consumers, and artwork edits only rebuild the renderer and relink affected binaries.
 
@@ -212,7 +214,7 @@ The reader uses a verified `.khg` file when its source and payload checksums mat
 
 To regenerate the US English whole-word exceptions, run `cmake -P assets/convert-english-exceptions.cmake` from the repository root. It uses the checked-in upstream corpus under `tests/fixtures/hyphenation/` and preserves the general patterns and exceptions outside that corpus. Update the dictionary's size and SHA-256 in `assets/manifest.json` after a change. The `engine.publisher-markup` check compares the compiled engine's permitted breaks with all 1,753 corpus entries, including words with no permitted break. It also keeps the existing `seagull` result unchanged.
 
-CMake generates the English string table from `assets/en.strings` and rejects missing keys in literal `strings::get` and `strings::key` calls under `src/`. A normal build checks edited source files and regenerates the table when the strings change. Only `src/support/strings.cpp` includes the table, so a copy edit recompiles that file and relinks its consumers. Adding or removing a source file still triggers configuration. The icon geometry in `src/ui/controls/reader_icon_vectors.h` is hand-kept C++ outline data based on the Phosphor SVGs. Editing an SVG does not update it, and its maintenance workflow has not been restored. The dictionary catalogue for downloads comes from `assets/dictionaries.json`, and the page style and search script of annotation exports come from `assets/export/`. CMake embeds them when it configures a build. Ordinary builds reconfigure after an edit to these files.
+CMake generates the English string table from `assets/en.strings` and rejects missing keys in literal `strings::get` and `strings::key` calls under `src/`. A normal build checks edited source files and regenerates the table when the strings change. Only `src/support/strings.cpp` includes the table, so a copy edit recompiles that file and relinks its consumers. Adding or removing a source file still triggers configuration. The dictionary catalogue for downloads comes from `assets/dictionaries.json`, and the page style and search script of annotation exports come from `assets/export/`. CMake embeds them when it configures a build. Ordinary builds reconfigure after an edit to these files.
 
 For how interface text is capitalized, see [Interface text](reader/interface.md#interface-text).
 
@@ -395,7 +397,7 @@ See [device support](device-support.md#pocketbook) and [PocketBook validation](v
 
 ## Code formatting
 
-First-party C and C++ code uses the Qt project style in `.clang-format`. Format changed files with clang-format 21 before you commit, for example `xcrun clang-format -i FILE` on the Mac. A newer major version can format untouched lines differently. The style keeps string literals and comment text as written. `.clang-format-ignore` excludes `dependencies/`, the vendored NickelHook files and the hand-kept icon geometry. `.git-blame-ignore-revs` lists whole-tree formatting commits. Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once, and `git blame` skips them.
+First-party C and C++ code uses the Qt project style in `.clang-format`. Format changed files with clang-format 21 before you commit, for example `xcrun clang-format -i FILE` on the Mac. A newer major version can format untouched lines differently. The style keeps string literals and comment text as written. `.clang-format-ignore` excludes `dependencies/` and the vendored NickelHook files. `.git-blame-ignore-revs` lists whole-tree formatting commits. Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once, and `git blame` skips them.
 
 ### Optional C++ checks
 

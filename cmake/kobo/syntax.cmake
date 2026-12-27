@@ -270,6 +270,8 @@ endif()
 
 set(generated "${work}/generated")
 file(MAKE_DIRECTORY "${generated}")
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${generated}/kobalt_icons.inc"
+    -P "${root}/cmake/icons.cmake" COMMAND_ERROR_IS_FATAL ANY)
 if(NOT EXISTS "${desktop}/bundled_font_data.inc")
     execute_process(COMMAND "${CMAKE_COMMAND}" --build "${desktop}" --target kobalt-font-metadata
         --parallel 2 COMMAND_ERROR_IS_FATAL ANY)

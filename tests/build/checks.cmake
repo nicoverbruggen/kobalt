@@ -17,6 +17,10 @@ add_test(NAME build.dependencyCache COMMAND "${CMAKE_COMMAND}"
     "-DCACHE_SCRIPT=${KOBALT_ROOT}/dependencies/cache.cmake" "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
     -P "${KOBALT_ROOT}/tests/build/test-dependency-cache.cmake")
 set_tests_properties(build.dependencyCache PROPERTIES LABELS "fast;build" TIMEOUT 60)
+add_test(NAME build.icons COMMAND "${CMAKE_COMMAND}"
+    "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
+    -P "${KOBALT_ROOT}/tests/build/icons-test.cmake")
+set_tests_properties(build.icons PROPERTIES LABELS "fast;build" TIMEOUT 30)
 add_test(NAME build.strings COMMAND "${CMAKE_COMMAND}"
     "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
     -P "${KOBALT_ROOT}/tests/build/strings-test.cmake")

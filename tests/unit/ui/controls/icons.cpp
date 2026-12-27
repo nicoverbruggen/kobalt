@@ -24,20 +24,12 @@ void checkIcons()
 {
     {
         using namespace kobalt::ui;
-        QVector<int> icons;
-        for (int id = int(ControlIcon::Search); id <= int(ControlIcon::More); ++id)
-            icons.append(id);
-        for (const auto icon :
-             { ControlIcon::SearchChapter, ControlIcon::SearchBefore, ControlIcon::SearchAfter,
-               ControlIcon::SearchOptions, ControlIcon::DeviceRotate, ControlIcon::Battery,
-               wordIcons::MyWords, ControlIcon::WordsAdd, ControlIcon::WordsSaved })
-            icons.append(int(icon));
-        for (const int id : icons) {
-            const auto black = controlIcon(ControlIcon(id))
+        for (int id = int(ControlIcon::Search); id <= int(wordIcons::MyWords); ++id) {
+            const auto black = configuredButtonIcon({ ControlIcon(id) }, Qt::black, Qt::white)
                                        .pixmap(64, 64)
                                        .toImage()
                                        .convertToFormat(QImage::Format_ARGB32);
-            const auto white = controlIcon(ControlIcon(id), Qt::white)
+            const auto white = configuredButtonIcon({ ControlIcon(id) }, Qt::white, Qt::black)
                                        .pixmap(64, 64)
                                        .toImage()
                                        .convertToFormat(QImage::Format_ARGB32);

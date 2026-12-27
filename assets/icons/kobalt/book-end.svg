@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <path fill="currentColor" fill-rule="nonzero" d="M10 7 L14 7 L14 57 L10 57 L10 7
+    M14 8 L24 8 L24 17 L14 17 L14 8
+    M34 8 L44 8 L44 17 L34 17 L34 8
+    M24 17 L34 17 L34 26 L24 26 L24 17
+    M44 17 L54 17 L54 26 L44 26 L44 17
+    M14 26 L24 26 L24 35 L14 35 L14 26
+    M34 26 L44 26 L44 35 L34 35 L34 26
+    M14 7 L54 7 L54 9 L14 9 L14 7
+    M52 7 L54 7 L54 35 L52 35 L52 7
+    M14 33 L54 33 L54 35 L14 35 L14 33"/>
+</svg>

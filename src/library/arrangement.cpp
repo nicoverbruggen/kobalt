@@ -38,13 +38,15 @@ QString foldedKey(const QString &text, bool numeric)
 // built with ICU, which differs between hosts.
 int naturalCompare(const QString &a, const QString &b)
 {
+    // foldedKey has already mapped decimal digits to ASCII for sorting.
+    const auto digit = [](QChar c) { return c >= QLatin1Char('0') && c <= QLatin1Char('9'); };
     int i = 0, j = 0;
     while (i < a.size() && j < b.size()) {
-        if (a[i].isDigit() && b[j].isDigit()) {
+        if (digit(a[i]) && digit(b[j])) {
             int endA = i, endB = j;
-            while (endA < a.size() && a[endA].isDigit())
+            while (endA < a.size() && digit(a[endA]))
                 ++endA;
-            while (endB < b.size() && b[endB].isDigit())
+            while (endB < b.size() && digit(b[endB]))
                 ++endB;
             while (i + 1 < endA && a[i] == '0')
                 ++i;

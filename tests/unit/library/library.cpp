@@ -1610,6 +1610,10 @@ int main(int argc, char **argv)
         index.books["b"].title = "10";
         require(arrange(index, { Sort::Title, Filter::All, {} }).first()->key == "a",
                 "A decimal digit outside the BMP sorted after ten");
+        index.books["a"].title = QStringLiteral("Book ٠\U000104A2３");
+        index.books["b"].title = "Book 10";
+        require(arrange(index, { Sort::Title, Filter::All, {} }).first()->key == "b",
+                "A number written in three scripts was split into separate runs");
     }
     {
         Index index;

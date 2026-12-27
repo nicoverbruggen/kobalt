@@ -279,6 +279,9 @@ bool looked(const QWidget *widget);
 // Call it after a font or theme change for widgets that are already polished.
 void restyle(QWidget *widget);
 void restyleTree(QWidget *root);
+// Use only when the caller will apply the palette to every non-native child
+// immediately afterwards. The reset sheet can then leave their looks to that pass.
+void applyReaderRootPalette(QWidget *root, const QPalette &colors);
 // Polishes the widget again with its current style, then applies its look.
 void repolish(QWidget *widget);
 // Keeps every widget's font under `window` unhinted; see keepInterfaceUnhinted().

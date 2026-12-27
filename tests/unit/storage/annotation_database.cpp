@@ -953,6 +953,10 @@ void compactHighlights()
     require(compact.details({ first.id }, &detail) && detail.size() == 1,
             "Cannot fetch full detail");
     verifyHighlight(detail.first(), first);
+    require(compact.details({ second.id, first.id }, &detail) && detail.size() == 2,
+            "Cannot fetch full details in reverse order");
+    verifyHighlight(detail[0], second);
+    verifyHighlight(detail[1], first);
     unloaded();
     QVector<HighlightExcerpt> excerpts;
     require(compact.excerpts({ second.id, first.id }, &excerpts) && excerpts.size() == 2

@@ -43,7 +43,8 @@ std::unique_ptr<AssetBundle> installAssets(const QString &applicationData)
     const auto bytes = manifest.readAll();
     const auto digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
     const auto root = applicationData + "/assets/" + digest;
-    auto bundle = std::make_unique<AssetBundle>(root, QStringLiteral(KOBALT_VERSION));
+    auto bundle = std::make_unique<AssetBundle>(root, QStringLiteral(KOBALT_VERSION),
+                                                AssetBundle::Verification::UntilInvalidated);
     if (bundle->available()) {
         removeOldBundles(applicationData + "/assets", QString::fromLatin1(digest));
         return bundle;

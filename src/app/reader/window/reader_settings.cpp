@@ -1052,7 +1052,9 @@ void Reader::applyTheme(bool dark)
     // Preserve the staged palette when the host style has left it intact.
     const bool resetRoot =
             !reusePreparedTheme || !services.display.preparedControls->hasPreparedPalette(this);
-    if (resetRoot)
+    if (!first)
+        ui::applyReaderRootPalette(this, colors);
+    else if (resetRoot)
         ui::applyReaderPalette(this, colors);
     textRefresh(this);
     const auto rootNs = theming.nsecsElapsed();

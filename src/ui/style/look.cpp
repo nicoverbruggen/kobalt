@@ -21,6 +21,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScopedValueRollback>
 #include <QVarLengthArray>
 #include <QTextEdit>
 #include <QStyleOptionButton>
@@ -473,6 +474,23 @@ constexpr auto unhintedProperty = "kobalt_unhinted_window";
 // A parentless window polished since its last look; see LookFilter.
 constexpr auto windowPolishProperty = "kobalt_window_polish";
 
+// Changing the root sheet sends synchronous style changes to its descendants.
+// The reader restores their looks after it sets their individual palettes.
+const QWidget *pendingThemeRoot = nullptr;
+
+bool willRestyleChild(const QWidget *widget)
+{
+    if (!pendingThemeRoot || widget == pendingThemeRoot)
+        return false;
+    for (; widget; widget = widget->parentWidget()) {
+        if (widget == pendingThemeRoot)
+            return true;
+        if (WidgetTheme::usesNativeColors(widget) || widget->property(styleRootProperty).toBool())
+            return false;
+    }
+    return false;
+}
+
 // One filter for the whole application. It returns at once for every event
 // but a polish, a child's polish, a style change or a font change. A polish applies the look of a widget under
 // a Kobalt root, at the moment Qt's style sheets applied theirs. Both keep
@@ -512,7 +530,7 @@ public:
             markForSheet(widget, resolvedLook(widget));
         // A host's sheet polishes a widget again when a sheet changes, and
         // sends a style change after it; the look goes back on top.
-        if (type == QEvent::StyleChange && looked(widget))
+        if (type == QEvent::StyleChange && !willRestyleChild(widget) && looked(widget))
             applyLook(widget);
         // A window without a parent widget has no parent to hear its polish.
         // Its own polish comes before its style's, so its look applies now,
@@ -766,6 +784,13 @@ Look resolvedLook(const QWidget *widget)
         mergeTones(look.disabled, { Tone::Paper, Tone::DisabledLabel, Tone::Pressed });
     }
     return look;
+}
+
+void applyReaderRootPalette(QWidget *root, const QPalette &colors)
+{
+    QScopedValueRollback<const QWidget *> guard(pendingThemeRoot);
+    pendingThemeRoot = root;
+    applyReaderPalette(root, colors);
 }
 
 void restyle(QWidget *widget)

@@ -420,9 +420,14 @@ bool readWordCounts(QSqlDatabase &db, const QDate &weekStart, ActivityRecords *r
 {
     QSqlQuery query(db);
     query.setForwardOnly(true);
-    if (!query.prepare("SELECT COUNT(*),COUNT(CASE WHEN created>=? THEN 1 END) FROM saved_words"))
+    // looked_up >= created, so the lookup index covers every new word.
+    // Check creation time too, since an older word can be looked up again.
+    if (!query.prepare("SELECT (SELECT COUNT(*) FROM saved_words),"
+                       "(SELECT COUNT(*) FROM saved_words WHERE looked_up>=? AND created>=?)"))
         return false;
-    query.addBindValue(QDateTime(weekStart, QTime(0, 0)).toMSecsSinceEpoch());
+    const auto monday = QDateTime(weekStart, QTime(0, 0)).toMSecsSinceEpoch();
+    query.addBindValue(monday);
+    query.addBindValue(monday);
     if (!query.exec() || !query.next())
         return false;
     records->words = query.value(0).toLongLong();

@@ -489,6 +489,8 @@ void saveCorrectedSizes(Connection &c, const QString &key, const AnnotationDatab
 
 void prepareDetail(QSqlQuery &q)
 {
+    // Each execution reads one row. Skip Qt's result cache for every ID in an export.
+    q.setForwardOnly(true);
     // Bounds stay inside SQL so malformed payloads cannot allocate unbounded
     // QStrings before full UTF-16 and canonical byte validation below.
     check(q.prepare(

@@ -505,16 +505,18 @@ void savedWordCounts()
     require(summary.words == 0 && summary.wordsThisWeek == 0, "An empty word list counted a word");
 
     const auto monday = at(weekStart, 0);
-    for (const auto created : { monday - 1, monday, at(today, 10) }) {
+    for (const auto created : { monday - 2, monday - 1, monday, at(today, 10) }) {
+        // One older word stayed untouched this week. The other was looked up again.
+        const auto lookedUp = created == monday - 1 ? at(today, 12) : created;
         sql(directory,
             "INSERT INTO saved_words(book,word_key,word,identity,fingerprint,source_key,title,author,"
             "chapter,context,position,dictionary,definition,created,looked_up,lookups) "
             "VALUES('book',?,'word','','','','','','','','','','',?,?,2)",
-            { QString::number(created), created, at(today, 12) });
+            { QString::number(created), created, lookedUp });
     }
     checkOverview(root.path(), today);
     summary = activity::summarize(load(store), today);
-    require(summary.words == 3 && summary.wordsThisWeek == 2,
+    require(summary.words == 4 && summary.wordsThisWeek == 2,
             "Saved word counts must use creation time from local Monday inclusive");
     const auto captionRecords = load(store, ActivityRecordStore::Scope::Caption);
     require(captionRecords.words == 0 && captionRecords.wordsThisWeek == 0,

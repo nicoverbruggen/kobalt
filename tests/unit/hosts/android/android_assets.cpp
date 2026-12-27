@@ -22,7 +22,7 @@ static void write(const QString &path, const QByteArray &bytes)
             "Cannot write fixture");
 }
 
-// Checks the Android asset installer: cleanup after install and cached startup, retention after failure and unrelated entries.
+// Check cleanup, verification during startup and repair on the next launch.
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -62,6 +62,14 @@ int main(int argc, char **argv)
     bundle = kobalt::android::installAssets(profile.path());
     require(bundle && bundle->available() && !QFileInfo::exists(old),
             "Verified cached assets skipped cleanup");
+    const auto installed = current + "/manifest.json";
+    require(QFile::remove(installed), "Cannot remove the installed manifest");
+    require(bundle->available(), "Startup repeated the complete bundle check");
+    bundle->invalidate();
+    require(!bundle->available(), "Invalidation kept the previous bundle check");
+    bundle = kobalt::android::installAssets(profile.path());
+    require(bundle && bundle->available() && QFileInfo::exists(installed),
+            "The next launch did not repair the missing manifest");
     std::puts(
             "PASS: Android assets clean old bundles only after verification and preserve unrelated entries");
 }

@@ -24,8 +24,47 @@
 #include "check.h"
 #include "../paint_observers.h"
 
+static void checkReaderThemePass(QApplication &app)
+{
+    using namespace kobalt::ui;
+    const auto savedSheet = app.styleSheet();
+    app.setStyleSheet("QLabel { color: #aa0000; }");
+    QWidget root;
+    styleRoot(&root);
+    QWidget native(&root), nested(&root);
+    WidgetTheme::useNativeColors(&native);
+    styleRoot(&nested);
+    QLabel child(&root), nativeLabel(&native), nestedLabel(&nested);
+    for (auto *label : { &child, &nativeLabel, &nestedLabel }) {
+        setLook(label, Look().minimumHeight(31).inked(Tone::Ink));
+        label->ensurePolished();
+    }
+    for (bool dark : { true, false }) {
+        // A look restores the minimum height. Disturb it to see which labels
+        // take their looks during the reset and which wait for their palettes.
+        for (auto *label : { &child, &nativeLabel, &nestedLabel })
+            label->setMinimumHeight(0);
+        WidgetTheme::setDark(&root, dark);
+        const auto colors = readerPalette(root.palette(), dark);
+        applyReaderRootPalette(&root, colors);
+        require(child.minimumHeight() == 0, "Reader child took its look twice");
+        require(nativeLabel.minimumHeight() == 31 && nestedLabel.minimumHeight() == 31,
+                "Reader reset skipped a native or independently styled subtree");
+        applyReaderPalette(&child, colors);
+        require(child.minimumHeight() == 31
+                        && child.palette().color(QPalette::WindowText) == themeColors(dark).ink,
+                "Reader child lost its look after the theme change");
+        child.setMinimumHeight(0);
+        QEvent change(QEvent::StyleChange);
+        QApplication::sendEvent(&child, &change);
+        require(child.minimumHeight() == 31, "Reader ignored a later style change");
+    }
+    app.setStyleSheet(savedSheet);
+}
+
 void checkWidgetTheme(QApplication &app)
 {
+    checkReaderThemePass(app);
     {
         using namespace kobalt::ui;
         const int savedDensity = density();

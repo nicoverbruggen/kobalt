@@ -34,6 +34,14 @@ void ScreenshotTests::quickAnnotation()
     QTRY_VERIFY(!fixture.visible("settingsAnnotationInteractionPopup"));
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    if (!fixture.visible("readingMenuBookmarks"))
+        QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuBookmarks"));
+    QVERIFY(fixture.press("readingMenuBookmarks"));
+    QVERIFY(fixture.press("annotationsTab"));
+    QTRY_VERIFY(fixture.visible("bookmarkListEmptyHint"));
+    QVERIFY(capture(fixture, name + "-quick-annotation-empty"));
+    QVERIFY(fixture.press("bookmarkListClose"));
     if (fixture.visible("readingMenuControlsTop"))
         QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));

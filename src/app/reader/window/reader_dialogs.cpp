@@ -833,6 +833,7 @@ void Reader::openBookmarks()
     const bool wordsEnabled = dictionaryWords->wordsEnabled();
     if (!bookmarksEnabled && !annotationsEnabled && !wordsEnabled)
         return;
+    bookmarkList->quickAnnotations = quickAnnotations();
     bookmarkList->setFeatures(bookmarksEnabled, annotationsEnabled, wordsEnabled);
     annotationOverlays.popover.hideIfBuilt();
     if (!bookmarks->available())

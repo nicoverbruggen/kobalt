@@ -2061,6 +2061,7 @@
 "annotations.loading" = "Finding pages…";
 "annotations.load_failed" = "Couldn't load your annotations. Editing is turned off. Reopen this book to try again.";
 "annotations.empty_hint" = "Use Annotate in the reading menu to save a passage.";
+"annotations.quick_empty_hint" = "Hold a word and drag to select a passage.";
 /* Arguments: %1 */
 "annotations.summary" = "%1 annotations";
 "annotations.edit" = "Adjust";

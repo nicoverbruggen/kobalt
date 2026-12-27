@@ -144,6 +144,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "annotation-start", "Start a selection" },
         { "annotations", "Empty annotation list" },
         { "quick-annotation-actions", "Quick annotation selection" },
+        { "quick-annotation-empty", "Empty annotation list in Quick mode" },
         { "bionic-reading", "Bold reading" },
         { "bionic-setting", "Bold reading setting" },
         { "bookmark-remove", "Remove a bookmark" },

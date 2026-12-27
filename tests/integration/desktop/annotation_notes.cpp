@@ -522,7 +522,14 @@ void DesktopTests::quickAnnotations()
         QVERIFY(!fixture.visible("navigationAnnotate"));
     }
     QVERIFY(!fixture.visible("readingMenuAnnotate"));
-    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press(zen ? "navigationBookmarks" : "readingMenuBookmarks"));
+    QVERIFY(fixture.press("annotationsTab"));
+    QTRY_VERIFY(fixture.visible("bookmarkListEmptyHint"));
+    QCOMPARE(labelText(fixture, "bookmarkListEmptyHint"),
+             strings::get("annotations.quick_empty_hint"));
+    QVERIFY(fixture.press("bookmarkListClose"));
+    if (fixture.visible("readingMenuControlsTop"))
+        QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
 
     // Hold and drag selects several words, and release opens the menu.

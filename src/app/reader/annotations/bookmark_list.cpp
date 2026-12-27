@@ -53,6 +53,52 @@ QString elideBookmarkExcerpt(const QString &text, int minimum, int maximum)
 
 namespace chrome = ui::metrics::chrome;
 
+namespace {
+class EmptyHint final : public ui::InterfaceLabel
+{
+public:
+    using InterfaceLabel::InterfaceLabel;
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        if (text() != strings::get("annotations.empty_hint"))
+            return InterfaceLabel::paintEvent(event);
+
+        // Reserve room beside the toolbar label even when the hint wraps.
+        const int lineHeight = ui::interfaceLineHeight(font());
+        const int side = qMin(lineHeight, int(chrome::descriptionText));
+        const int gap = ui::px(6);
+        const auto lines =
+                ui::balancedInterfaceText(text(), font(), width() - side - gap).split('\n');
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto ink = palette().color(QPalette::WindowText);
+        painter.setPen(ink);
+        int y = 0;
+        for (const auto &line : lines) {
+            const int at = line.indexOf(strings::get("annotations.title"));
+            const QRect row(0, y, width(), lineHeight);
+            if (at < 0) {
+                ui::drawLineCenteredText(painter, row, line, Qt::AlignHCenter);
+            } else {
+                const auto before = line.left(at), after = line.mid(at);
+                const int left = ui::interfaceTextWidth(before, font());
+                const int right = ui::interfaceTextWidth(after, font());
+                const int x = (width() - left - side - gap - right) / 2;
+                ui::drawLineCenteredText(painter, { x, y, left, lineHeight }, before,
+                                         Qt::AlignHCenter);
+                ui::paintOpeningIcon(painter, ui::ControlIcon::Annotate,
+                                     QRect(x + left, y + (lineHeight - side) / 2, side, side), ink);
+                ui::drawLineCenteredText(painter, { x + left + side + gap, y, right, lineHeight },
+                                         after, Qt::AlignHCenter);
+            }
+            y += lineHeight;
+        }
+    }
+};
+} // namespace
+
 BookmarkList::BookmarkList(QWidget *parent, KeyboardFactory factory)
     : Panel(parent), makeKeyboard(std::move(factory))
 {
@@ -71,7 +117,7 @@ BookmarkList::BookmarkList(QWidget *parent, KeyboardFactory factory)
     empty->setTextFormat(Qt::PlainText);
     empty->setAlignment(Qt::AlignCenter);
     ui::setTreeLook(empty, ui::looks::font(chrome::labelText).transparent());
-    emptyHint = new ui::InterfaceLabel(strings::get("bookmarks.empty_hint"), this);
+    emptyHint = new EmptyHint(strings::get("bookmarks.empty_hint"), this);
     emptyHint->setObjectName("bookmarkListEmptyHint");
     emptyHint->setTextFormat(Qt::PlainText);
     emptyHint->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
@@ -1126,8 +1172,9 @@ void BookmarkList::redraw()
     empty->setText(strings::get(loading               ? "annotations.loading"
                                         : annotations ? "annotations.empty"
                                                       : "bookmarks.empty"));
-    emptyHint->setText(
-            strings::get(annotations ? "annotations.empty_hint" : "bookmarks.empty_hint"));
+    emptyHint->setText(strings::get(!annotations               ? "bookmarks.empty_hint"
+                                            : quickAnnotations ? "annotations.quick_empty_hint"
+                                                               : "annotations.empty_hint"));
     page = qBound(0, page, pageCount() - 1);
     empty->setVisible(items.isEmpty());
     emptyHint->setVisible(items.isEmpty() && !loading);

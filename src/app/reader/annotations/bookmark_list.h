@@ -50,6 +50,7 @@ class BookmarkList : public ui::Panel
 {
 public:
     bool useScreens = false;
+    bool quickAnnotations = false;
     PageLabel pageLabel;
     explicit BookmarkList(QWidget *parent, KeyboardFactory keyboard = {});
     ~BookmarkList() override;

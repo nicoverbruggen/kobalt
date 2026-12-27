@@ -21,6 +21,7 @@
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/loading.h"
 #include "ui/dialogs/action_menu.h"
+#include "ui/dialogs/choice_modal.h"
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
@@ -382,6 +383,36 @@ void ReaderUiTests::libraryActionButtons()
     view.refresh();
     QVERIFY(scan->isVisible());
     QCOMPARE(scan->text(), strings::get("library.rescan"));
+    view.findChild<QPushButton *>("libraryFoldersBack")->click();
+
+    // The question and explanation share a header that cannot be paged.
+    view.resize(ui::px(1480), ui::px(720));
+    book.folder = "/books";
+    book.title = QString("The Lantern Keeper and the Forgotten Shore ").repeated(30);
+    index.books.insert(book.key, book);
+    view.refresh();
+    auto *pages = dynamic_cast<library::BookPages *>(view.findChild<QWidget *>("libraryPages"));
+    QVERIFY(pages);
+    pages->holdRequested(book.key);
+    auto *remove = view.findChild<QPushButton *>("libraryBookMenuRemove");
+    QVERIFY(remove);
+    remove->click();
+    auto *confirm = view.findChild<QPushButton *>("libraryRemoveConfirm");
+    QVERIFY(confirm);
+    auto *modal = dynamic_cast<ui::ChoiceModal *>(confirm->parentWidget()->parentWidget());
+    QVERIFY(modal && modal->isVisible());
+    capture("remove-long-title");
+    QVERIFY(modal->titleLabel()->text().contains("The Lantern Keeper"));
+    for (auto *button : { modal->secondaryButton(), modal->primaryButton() }) {
+        const QRect bounds(button->mapTo(modal, QPoint()), button->size());
+        QVERIFY(button->isVisible());
+        QVERIFY2(modal->rect().contains(bounds),
+                 qPrintable(QString("%1 spans %2..%3 on a %4 px overlay")
+                                    .arg(button->objectName())
+                                    .arg(bounds.top())
+                                    .arg(bounds.bottom())
+                                    .arg(modal->height())));
+    }
 }
 
 void ReaderUiTests::librarySettingsCaptions()

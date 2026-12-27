@@ -830,13 +830,22 @@ void LibraryView::confirmRemove(const QString &key)
             ? (singleBooksAreCopies ? strings::key("library.remove_copy_description")
                                     : strings::key("library.remove_single_book_description"))
             : strings::key("library.remove_book_description");
-    auto *modal = new ui::ChoiceModal(
-            this,
-            { strings::get(descriptionKey),
-              strings::get("library.remove_book_title").arg(book.displayTitle()),
-              {} },
-            { strings::get("common.cancel"), "libraryRemoveCancel" },
-            { strings::get("library.remove"), "libraryRemoveConfirm" });
+    const auto title = book.displayTitle();
+    const auto question = strings::get("library.remove_book_title");
+    auto *modal =
+            new ui::ChoiceModal(this, { strings::get(descriptionKey), question.arg(title), {} },
+                                { strings::get("common.cancel"), "libraryRemoveCancel" },
+                                { strings::get("library.remove"), "libraryRemoveConfirm" });
+    // The heading cannot be paged. Shorten only the book title if the card
+    // still overflows after using the extra width in landscape.
+    modal->resized = [modal, title, question] {
+        if (modal->card()->height() <= modal->height())
+            return;
+        auto *label = modal->titleLabel();
+        label->setText(question.arg(
+                ui::elideInterfaceText(title.simplified(), label->font(), label->width())));
+        modal->fitCard();
+    };
     overlay = modal;
     connect(modal->secondaryButton(), &QPushButton::clicked, this, &LibraryView::closeOverlay);
     connect(modal->primaryButton(), &QPushButton::clicked, this, [this, key] {

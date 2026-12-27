@@ -10,17 +10,30 @@ inline bool approximate(const QJsonObject &preferences)
     return preferences.value(preferenceKey).toString() == "approximate";
 }
 
-inline QString approximateDuration(qint64 milliseconds)
+inline QString minuteDuration(qint64 milliseconds)
+{
+    const auto minutes = qMax<qint64>(1, milliseconds / 60000 + (milliseconds % 60000 >= 30000));
+    return minutes < 60 ? strings::get("stats.duration_minutes").arg(minutes)
+                        : strings::get("stats.duration_hours").arg(minutes / 60).arg(minutes % 60);
+}
+
+inline constexpr qint64 quarterHour = 15 * 60000;
+
+inline QString approximateBookDuration(qint64 milliseconds)
 {
     if (milliseconds <= 0)
         return {};
-    constexpr qint64 hour = 3600000, quarter = 15 * 60000;
-    const auto step = milliseconds < hour ? quarter : hour;
-    const auto count = milliseconds / step + (milliseconds % step != 0);
-    if (milliseconds < hour && count < 4)
-        return strings::get("time_remaining.about_minutes").arg(count * 15);
-    return count == 1 || milliseconds < hour
-            ? strings::get("time_remaining.about_hour")
-            : strings::get("time_remaining.about_hours").arg(count);
+    if (milliseconds < quarterHour)
+        return minuteDuration(milliseconds);
+    const auto quarters =
+            milliseconds / quarterHour + (milliseconds % quarterHour >= quarterHour / 2);
+    const auto hours = quarters / 4;
+    const auto minutes = quarters % 4 * 15;
+    if (!hours)
+        return strings::get("time_remaining.about_minutes").arg(minutes);
+    if (minutes)
+        return strings::get("time_remaining.about_hours_minutes").arg(hours).arg(minutes);
+    return hours == 1 ? strings::get("time_remaining.about_hour")
+                      : strings::get("time_remaining.about_hours").arg(hours);
 }
 } // namespace kobalt::remainingTime

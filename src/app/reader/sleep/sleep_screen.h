@@ -22,7 +22,7 @@ void paintSleepBattery(QPainter &painter, const QRect &labelArea, const QString 
 // changing the reading page.
 void portraitSleepSnapshot(sleep::Snapshot &snapshot);
 // Detailed rounds up to minutes, using hours and minutes above 120 minutes.
-// Approximate rounds up to quarter-hours below an hour, then whole hours.
+// Approximate uses the nearest quarter hour, or minutes below 15 minutes.
 // Negative estimates have no label; Approximate also omits zero.
 QString sleepTimeLeft(qint64 milliseconds, bool approximate = false);
 // The same duration without "to go", for sentences that phrase it themselves.

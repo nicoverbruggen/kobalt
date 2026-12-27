@@ -21,21 +21,21 @@ QString pageFraction(int page, int pages, bool estimated, bool useScreens)
 }
 
 // A local estimate remains approximate while reading history accumulates.
-QString timeLeft(qint64 milliseconds, bool learningPace, bool approximate)
+QString timeLeft(Field field, const Values &values)
 {
+    const bool book = field == Field::BookTimeLeft;
+    const auto milliseconds = book ? values.bookMilliseconds : values.chapterMilliseconds;
     if (milliseconds < 0)
-        return learningPace ? strings::get("header_footer.learning_pace") : QString();
-    if (approximate) {
-        const auto duration = remainingTime::approximateDuration(milliseconds);
-        return duration.isEmpty() ? QString()
-                                  : strings::get("header_footer.time_left").arg(duration);
-    }
-    const qint64 minutes = qMax<qint64>(1, (milliseconds + 30000) / 60000);
-    const auto time = minutes < 60
-            ? strings::get("stats.duration_minutes").arg(minutes)
-            : strings::get("stats.duration_hours").arg(minutes / 60).arg(minutes % 60);
+        return values.learningPace ? strings::get("header_footer.learning_pace") : QString();
+    if (values.approximateTime && milliseconds == 0)
+        return {};
+    const bool rounded =
+            book && values.approximateTime && milliseconds >= remainingTime::quarterHour;
+    const auto time = rounded ? remainingTime::approximateBookDuration(milliseconds)
+                              : remainingTime::minuteDuration(milliseconds);
     const auto result = strings::get("header_footer.time_left").arg(time);
-    return learningPace ? strings::get("stats.approximate_time").arg(result) : result;
+    return values.learningPace && !rounded ? strings::get("stats.approximate_time").arg(result)
+                                           : result;
 }
 
 // What a page field shows while chapter mode has no page numbers yet. An
@@ -218,12 +218,8 @@ Content content(Field field, const Values &values, bool uppercase)
         result.text = values.time;
         break;
     case Field::ChapterTimeLeft:
-        result.text =
-                timeLeft(values.chapterMilliseconds, values.learningPace, values.approximateTime);
-        break;
     case Field::BookTimeLeft:
-        result.text =
-                timeLeft(values.bookMilliseconds, values.learningPace, values.approximateTime);
+        result.text = timeLeft(field, values);
         break;
     case Field::ChapterPercent:
         if (!values.chapterPagesPending)

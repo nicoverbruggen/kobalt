@@ -303,7 +303,7 @@ QString sleepStatusText(SleepStatus status)
 QString sleepDuration(qint64 milliseconds, bool approximate)
 {
     if (approximate)
-        return remainingTime::approximateDuration(milliseconds);
+        return remainingTime::approximateBookDuration(milliseconds);
     if (milliseconds < 0) {
         return {};
     }

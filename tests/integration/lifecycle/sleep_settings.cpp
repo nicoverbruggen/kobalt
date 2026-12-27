@@ -6,7 +6,7 @@
 
 using namespace lifecycle;
 
-// Checks that the chapter, book and sleep-screen time-remaining texts use the same detailed or approximate format.
+// Chapter time keeps minute precision while the book and sleep screen share the format.
 void ReaderLifecycleTests::timeRemainingFormatShared_data()
 {
     QTest::addColumn<bool>("approximate");
@@ -52,29 +52,26 @@ void ReaderLifecycleTests::timeRemainingFormatShared()
     QTRY_VERIFY(host.window()->readyForPresentation());
     auto *page = dynamic_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
     QVERIFY(page);
-    QTRY_COMPARE(page->slotContents[0].text,
-                 approximate ? QString("about 30 minutes left") : QString("18 min left"));
+    QTRY_COMPARE(page->slotContents[0].text, QString("18 min left"));
     QTRY_COMPARE(page->slotContents[5].text,
-                 approximate ? QString("about 2 hours left") : QString("1 h 23 min left"));
+                 approximate ? QString("about 1 h 30 min left") : QString("1 h 23 min left"));
     const auto snapshot = host.window()->powerScreenSnapshot();
     QVERIFY(!snapshot.image.isNull());
     QCOMPARE(snapshot.remaining,
-             approximate ? QString("about 2 hours to go") : QString("83 min to go"));
+             approximate ? QString("about 1 h 30 min to go") : QString("83 min to go"));
 }
 
 void ReaderLifecycleTests::sleepTimeLeftApproximate()
 {
     QCOMPARE(reader::sleepTimeLeft(-1, true), QString());
     QCOMPARE(reader::sleepTimeLeft(0, true), QString());
-    QCOMPARE(reader::sleepTimeLeft(1, true), QString("about 15 minutes to go"));
+    QCOMPARE(reader::sleepTimeLeft(1, true), QString("1 min to go"));
+    QCOMPARE(reader::sleepTimeLeft(12 * 60000, true), QString("12 min to go"));
     QCOMPARE(reader::sleepTimeLeft(15 * 60000, true), QString("about 15 minutes to go"));
-    QCOMPARE(reader::sleepTimeLeft(15 * 60000 + 1, true), QString("about 30 minutes to go"));
-    QCOMPARE(reader::sleepTimeLeft(30 * 60000 + 1, true), QString("about 45 minutes to go"));
-    QCOMPARE(reader::sleepTimeLeft(45 * 60000 + 1, true), QString("about an hour to go"));
-    QCOMPARE(reader::sleepTimeLeft(60 * 60000, true), QString("about an hour to go"));
-    QCOMPARE(reader::sleepTimeLeft(60 * 60000 + 1, true), QString("about 2 hours to go"));
+    QCOMPARE(reader::sleepTimeLeft(23 * 60000, true), QString("about 30 minutes to go"));
+    QCOMPARE(reader::sleepTimeLeft(61 * 60000, true), QString("about an hour to go"));
+    QCOMPARE(reader::sleepTimeLeft(78 * 60000, true), QString("about 1 h 15 min to go"));
     QCOMPARE(reader::sleepTimeLeft(120 * 60000, true), QString("about 2 hours to go"));
-    QCOMPARE(reader::sleepTimeLeft(120 * 60000 + 1, true), QString("about 3 hours to go"));
 }
 
 void ReaderLifecycleTests::sleepTimeLeftUsesHoursAboveTwoHours()

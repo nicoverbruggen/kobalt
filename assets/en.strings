@@ -2448,6 +2448,8 @@
 "time_remaining.about_hour" = "about an hour";
 /* Arguments: %1 */
 "time_remaining.about_hours" = "about %1 hours";
+/* Arguments: %1, %2 */
+"time_remaining.about_hours_minutes" = "about %1 h %2 min";
 
 "settings.hanging_punctuation" = "Hanging punctuation";
 "settings.hanging_punctuation_summary" = "Let punctuation and hyphens extend into the margins.";

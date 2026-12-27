@@ -559,38 +559,54 @@ int main()
             "A rough estimate was shown as a learned pace");
     values.approximateTime = true;
 
+    values.bookMilliseconds = 12 * 60000;
+    require(content(Field::ChapterTimeLeft, values, false).text == QStringLiteral("≈ 18 min left")
+                    && content(Field::BookTimeLeft, values, false).text
+                            == QStringLiteral("≈ 12 min left"),
+            "Minute estimates lost the learning marker");
+    values.learningPace = false;
+    for (int minute = 15; minute > 0; --minute) {
+        values.chapterMilliseconds = minute * 60000;
+        require(content(Field::ChapterTimeLeft, values, false).text
+                        == QString("%1 min left").arg(minute),
+                "Approximate chapter time did not count down by the minute");
+    }
+    values.chapterMilliseconds = 78 * 60000;
+    require(content(Field::ChapterTimeLeft, values, false).text == "1 h 18 min left",
+            "A long chapter was rounded to a quarter hour");
+
     struct Estimate
     {
         qint64 milliseconds;
         QString duration;
     };
 
-    for (const auto &estimate :
-         { Estimate{ 1, strings::get("time_remaining.about_minutes").arg(15) },
-           { 15 * 60000, strings::get("time_remaining.about_minutes").arg(15) },
-           { 15 * 60000 + 1, strings::get("time_remaining.about_minutes").arg(30) },
-           { 30 * 60000, strings::get("time_remaining.about_minutes").arg(30) },
-           { 30 * 60000 + 1, strings::get("time_remaining.about_minutes").arg(45) },
-           { 45 * 60000, strings::get("time_remaining.about_minutes").arg(45) },
-           { 45 * 60000 + 1, strings::get("time_remaining.about_hour") },
-           { 60 * 60000, strings::get("time_remaining.about_hour") },
-           { 60 * 60000 + 1, strings::get("time_remaining.about_hours").arg(2) },
-           { 120 * 60000, strings::get("time_remaining.about_hours").arg(2) },
-           { 120 * 60000 + 1, strings::get("time_remaining.about_hours").arg(3) } }) {
-        values.chapterMilliseconds = values.bookMilliseconds = estimate.milliseconds;
-        const auto &duration = estimate.duration;
-        require(remainingTime::approximateDuration(estimate.milliseconds) == duration,
-                "Approximate duration crossed a rounding boundary incorrectly");
-        for (const auto field : { Field::ChapterTimeLeft, Field::BookTimeLeft }) {
-            const auto expected = strings::get("header_footer.time_left").arg(duration);
-            require(content(field, values, false).text == expected,
-                    "Approximate time was not applied to both chapter and book estimates");
-            require(content(field, values, true).text == expected.toUpper(),
-                    "Approximate time ignored uppercase or added a second learning marker");
-        }
+    const Estimate estimates[] = {
+        { 1, "1 min" },
+        { 90000, "2 min" },
+        { 15 * 60000 - 1, "15 min" },
+        { 15 * 60000, "about 15 minutes" },
+        { 22 * 60000 + 29999, "about 15 minutes" },
+        { 22 * 60000 + 30000, "about 30 minutes" },
+        { 52 * 60000, "about 45 minutes" },
+        { 52 * 60000 + 30000, "about an hour" },
+        { 61 * 60000, "about an hour" },
+        { 78 * 60000, "about 1 h 15 min" },
+        { 120 * 60000, "about 2 hours" },
+        { 263 * 60000, "about 4 h 30 min" },
+    };
+    for (const auto &estimate : estimates) {
+        values.learningPace = estimate.milliseconds >= 15 * 60000;
+        values.bookMilliseconds = estimate.milliseconds;
+        const auto expected = strings::get("header_footer.time_left").arg(estimate.duration);
+        require(content(Field::BookTimeLeft, values, false).text == expected,
+                "Approximate book time crossed a rounding boundary incorrectly");
+        require(content(Field::BookTimeLeft, values, true).text == expected.toUpper(),
+                "Approximate time ignored uppercase or added a second learning marker");
     }
-    require(!remainingTime::approximateDuration(std::numeric_limits<qint64>::max()).isEmpty(),
+    require(!remainingTime::approximateBookDuration(std::numeric_limits<qint64>::max()).isEmpty(),
             "A large estimate overflowed approximate formatting");
+    values.learningPace = true;
     values.chapterMilliseconds = values.bookMilliseconds = -1;
     require(content(Field::BookTimeLeft, values, false).text
                     == strings::get("header_footer.learning_pace"),

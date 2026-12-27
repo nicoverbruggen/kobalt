@@ -118,9 +118,9 @@ On MediaTek Kindles, Settings > Display offers Page turn animations when Kobalt 
 
 ## Time remaining format
 
-- Settings > System > Reader has a Time remaining format choice below Open books automatically in Kobalt.
-  - Detailed is the default and keeps the existing formats in each view. Approximate applies to chapter and book estimates in the header and footer, and to Kobalt's sleep screens.
-  - It rounds positive estimates up to 15, 30 or 45 minutes below an hour, then to whole hours. For example, 46 minutes shows about an hour, and 61 minutes shows about 2 hours. Unknown estimates keep their existing learning or hidden state.
+- Choose **Time remaining format** under Settings > System > Nitpicks > Progress and time remaining.
+  - Detailed is the default. Chapter estimates in the header and footer use the nearest minute in both modes.
+  - In Approximate mode, book estimates in the header, footer and sleep screen use the nearest 15 minutes. Halfway values round up. For example, 61 minutes shows about an hour and 78 minutes shows about 1 h 15 min. Below 15 minutes, book estimates use the nearest minute. Positive estimates always show at least one minute.
   - Zero estimates show no time in Approximate mode. The choice does not change reading pace, saved estimates or elapsed reading times. It takes effect when Settings closes and applies to all books.
 
 ## Kobo panel refreshes

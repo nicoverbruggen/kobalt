@@ -35,11 +35,12 @@ void SettingSlider::setMarkers(const QVector<int> &values, MarkerMode mode)
 {
     QVector<int> next;
     for (const int value : values) {
-        if (value < minimum() || value > maximum() || next.contains(value))
+        if (value < minimum() || value > maximum())
             continue;
         next.append(value);
     }
     std::sort(next.begin(), next.end());
+    next.erase(std::unique(next.begin(), next.end()), next.end());
     if (markers == next && markerMode == mode)
         return;
     markers = next;

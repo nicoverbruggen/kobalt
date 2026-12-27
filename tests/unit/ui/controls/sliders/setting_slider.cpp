@@ -144,7 +144,11 @@ void checkSettingSlider(QApplication &app, QWidget &panel, const QPalette &origi
     slider.setDragStep(0);
     slider.setRange(100, 300);
     slider.setSingleStep(1);
-    slider.setMarkers(spacingStops, kobalt::ui::SettingSlider::MarkerMode::Stops);
+    // Repeated stops must not take up extra space on the track.
+    auto stops = spacingStops;
+    stops.prepend(spacingStops.last());
+    stops.append(spacingStops.first());
+    slider.setMarkers(stops, kobalt::ui::SettingSlider::MarkerMode::Stops);
     slider.resize(360 + 2 * inset, 72);
     for (int index = 0; index < spacingStops.size(); ++index) {
         const int x = inset + 40 * index;

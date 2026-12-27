@@ -245,6 +245,40 @@ void checkPageScrubber(QApplication &app)
         }
     }
     {
+        kobalt::ui::PageScrubber scrubber(nullptr);
+        scrubber.resize(800, 1200);
+        scrubber.setBook(80, 160, {}, { 600, 900 });
+        QVector<int> requests;
+        scrubber.previewRequested = [&](QVector<int> pages, QSize) { requests += pages; };
+        scrubber.show();
+        scrubber.showCurrentPage();
+        auto *toggle = scrubber.findChild<QPushButton *>("scrubberOverviewToggle");
+        auto *zoomIn = scrubber.findChild<QPushButton *>("scrubberZoomIn");
+        auto *zoomOut = scrubber.findChild<QPushButton *>("scrubberZoomOut");
+        require(toggle && zoomIn && zoomOut, "Missing book map controls");
+        requests.clear();
+        toggle->click();
+        require(requests.size() == 3, "Opening the map must request previews at the new size");
+        const auto pages = requests;
+        requests.clear();
+        QImage image(4, 6, QImage::Format_RGB32);
+        image.fill(Qt::black);
+        for (int page : pages)
+            scrubber.setPreview(page, image);
+        const auto bounds = scrubber.previewBounds();
+        const int last = scrubber.slider()->maximum();
+        zoomIn->click();
+        require(scrubber.slider()->maximum() < last && scrubber.selectedPage() == 80
+                        && scrubber.previewBounds() == bounds && scrubber.previewReady()
+                        && requests.isEmpty(),
+                "Zooming in discarded the prepared previews");
+        zoomOut->click();
+        require(scrubber.slider()->maximum() == last && scrubber.selectedPage() == 80
+                        && scrubber.previewBounds() == bounds && scrubber.previewReady()
+                        && requests.isEmpty(),
+                "Zooming out discarded the prepared previews");
+    }
+    {
         // A chapter beyond the page range previews the last page only once.
         kobalt::ui::PageScrubber scrubber(nullptr);
         scrubber.setBook(0, 8, { { 0, "First" }, { 8, "Last" } }, {});

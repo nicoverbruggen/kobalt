@@ -413,7 +413,8 @@ void PageScrubber::zoom(int direction)
     centerRange(selecting() ? selectedPage() : current);
     syncRange();
     arrange();
-    if (selecting()) {
+    // Zoom changes the slider range but keeps the page and card size.
+    if (selecting() && !ready) {
         clearPreview();
         requestPreview();
     }

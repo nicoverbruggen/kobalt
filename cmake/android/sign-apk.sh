@@ -12,7 +12,9 @@ aligner="${ANDROID_HOME}/build-tools/${KOBUILD_ANDROID_BUILD_TOOLS}/zipalign"
 [[ -x $signer && -x $aligner ]] || { echo 'Prepared Android signing tools are missing' >&2; exit 2; }
 stage=$(mktemp -d "${2%/*}/apk-signing.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
+inventory="$(dirname "$0")/check-runtime.cmake"
 "$aligner" -f -P 16 4 "$1" "$stage/aligned.apk"
+cmake "-DAPK=$stage/aligned.apk" -DUNIVERSAL=ON -P "$inventory"
 "$signer" sign --ks "$KOBALT_ANDROID_KEYSTORE" --ks-key-alias "$KOBALT_ANDROID_KEY_ALIAS" \
     --ks-pass env:KOBALT_ANDROID_KEYSTORE_PASSWORD --key-pass env:KOBALT_ANDROID_KEY_PASSWORD \
     --out "$stage/signed.apk" "$stage/aligned.apk"
@@ -21,6 +23,7 @@ actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$stage/verificat
 expected=$(printf '%s' "$KOBALT_ANDROID_CERT_SHA256" | tr '[:upper:]' '[:lower:]')
 [[ "$actual" == "$expected" ]] || { echo 'APK signing certificate does not match the expected release key' >&2; exit 1; }
 "$aligner" -c -P 16 4 "$stage/signed.apk"
+cmake "-DAPK=$stage/signed.apk" -DUNIVERSAL=ON -P "$inventory"
 mv "$stage/signed.apk" "$2"
 cp "$stage/verification.txt" "$2.signing.txt"
 echo "Verified release APK certificate: $actual"

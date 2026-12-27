@@ -324,7 +324,7 @@ bash cmake/android/build.sh
 
 Qt builds the native code and OpenSSL separately for each ABI. The universal build uses `build/kobuild/universal/android/` or `build/android-universal-HOST/`. Unset `QT_ANDROID_ARMV7_PATH` to return to the ARM64 debug build.
 
-CI checks the native library list for both ABIs before and after signing. The universal release keeps the filename `Kobalt-android-arm64.apk` for the download service. Both ABIs use the same `android` update feed, package ID, signing certificate and version code. Increase the build number for each update, including the first universal APK.
+Local and CI release builds check both native library lists before signing and again before exporting the signed APK. The universal release keeps the filename `Kobalt-android-arm64.apk` for the download service. Both ABIs use the same `android` update feed, package ID, signing certificate and version code. Increase the build number for each update, including the first universal APK.
 
 The container launcher pins the released image by digest. Set `KOBALT_ANDROID_IMAGE` only to select another prepared image for SDK validation. Host architectures use separate `build/android-amd64/` and `build/android-arm64/` outputs, so Qt host-tool caches cannot cross between them. The SDK bundles Gradle, and Qt's wrapper reads its checksum-pinned archive locally. Gradle plugin and application dependency downloads stay under `build/gradle/`. The launcher rejects concurrent use of one Android output and removes its container when finished. Compiler parallelism defaults to two; set `JOBS` to change it.
 

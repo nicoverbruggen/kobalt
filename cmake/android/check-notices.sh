@@ -17,11 +17,7 @@ for module in qtbase qtsensors; do
         echo "Qt source pin mismatch: $module" >&2; exit 1;
     }
 done
-actual=$(unzip -Z1 "$1" | sed -n '/^lib\/.*\.so$/p' | LC_ALL=C sort)
-abis=(arm64-v8a)
-if [[ ${2:-} == --universal ]]; then abis+=(armeabi-v7a); fi
-expected=$(for abi in "${abis[@]}"; do
-    jq -r --arg abi "$abi" '.native_libraries[] | "lib/\($abi)/" + sub("arm64-v8a"; $abi)' "$manifest"
-done | LC_ALL=C sort)
-[[ $actual == "$expected" ]] || { echo 'APK runtime changed: review notices and source inputs' >&2; exit 1; }
+universal=OFF
+if [[ ${2:-} == --universal ]]; then universal=ON; fi
+cmake "-DAPK=$1" -DUNIVERSAL="$universal" -P "$root/cmake/android/check-runtime.cmake"
 echo 'PASS: Android runtime inventory, notices and Qt source pins'

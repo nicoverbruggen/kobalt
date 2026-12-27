@@ -742,6 +742,50 @@ rm "$scratch/apk/lib/arm64-v8a/libc++_shared.so"
 if bash cmake/android/check-notices.sh "$scratch/missing-runtime.apk" > "$scratch/error" 2>&1; then
     echo 'Notice check accepted a changed APK runtime' >&2; exit 1
 fi
+# Direct builds and CI assembly use the same signer. Substitute only the SDK
+# tools so an incomplete input or output cannot reach the next step.
+(
+    export ANDROID_HOME="$scratch/android-signing" KOBUILD_ANDROID_BUILD_TOOLS=fixture
+    export KOBALT_ANDROID_KEYSTORE="$scratch/fixture-keystore" KOBALT_ANDROID_KEY_ALIAS=fixture
+    export KOBALT_ANDROID_KEYSTORE_PASSWORD=fixture KOBALT_ANDROID_KEY_PASSWORD=fixture
+    export KOBALT_ANDROID_CERT_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+    export sign_log="$scratch/sign.log"
+    tools="$ANDROID_HOME/build-tools/fixture"
+    mkdir -p "$tools"
+    cat > "$tools/zipalign" <<'SH'
+#!/bin/bash
+if [[ $1 == -f ]]; then cp "$5" "$6"; fi
+SH
+    cat > "$tools/apksigner" <<'SH'
+#!/bin/bash
+set -eu
+if [[ $1 == sign ]]; then
+    touch "$sign_log"
+    while [[ $1 != --out ]]; do shift; done
+    cp "${fixture_output:-$3}" "$2"
+else
+    echo "Signer #1 certificate SHA-256 digest: $KOBALT_ANDROID_CERT_SHA256"
+fi
+SH
+    chmod +x "$tools/zipalign" "$tools/apksigner"
+    output="$scratch/signed.apk"
+    for bad in notices missing-armv7; do
+        if bash cmake/android/sign-apk.sh "$scratch/$bad.apk" "$output" > "$scratch/error" 2>&1; then
+            echo 'Signed an incomplete runtime' >&2; exit 1
+        fi
+        grep -F 'APK runtime changed' "$scratch/error" > /dev/null
+        [[ ! -e $sign_log && ! -e $output ]]
+    done
+    if fixture_output="$scratch/missing-armv7.apk" bash cmake/android/sign-apk.sh \
+        "$scratch/universal.apk" "$output" > "$scratch/error" 2>&1; then
+        echo 'Exported an incomplete signed runtime' >&2; exit 1
+    fi
+    grep -F 'APK runtime changed' "$scratch/error" > /dev/null
+    [[ -e $sign_log && ! -e $output && ! -e $output.signing.txt ]]
+    bash cmake/android/sign-apk.sh "$scratch/universal.apk" "$output"
+    cmp "$scratch/universal.apk" "$output"
+    [[ -s $output.signing.txt ]]
+)
 # Verify that the staged runtime manifest receives the tag version.
 mkdir "$scratch/assets-project"
 cat > "$scratch/assets-project/CMakeLists.txt" <<'CMAKE'

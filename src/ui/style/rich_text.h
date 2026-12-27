@@ -27,6 +27,7 @@ public:
     bool layoutWithPager(int width, int pageHeight, int reducedHeight, int minimumLineHeight);
     int pages() const;
     int height() const;
+    QRect inkBounds(const QPalette &palette, int weight) const;
     int naturalWidth() const;
     QVector<QRectF> lineRectangles() const;
     int textPositionAtHeight(int height) const;

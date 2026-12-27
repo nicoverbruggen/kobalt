@@ -1553,10 +1553,10 @@ PrivateText renderPrivateText(const QString &text, const QFont &font, int weight
                               const QVector<QPair<int, int>> &boldRanges,
                               const QVector<QPair<int, int>> &underlineRanges,
                               PrivateTextEmphasis emphasis, Qt::LayoutDirection direction,
-                              const QVector<PrivateTextStyle> &styles)
+                              const QVector<PrivateTextStyle> &styles, QRect *inkBounds)
 {
     return layoutPrivateText(text, font, weight, boldRanges, true, underlineRanges, emphasis,
-                             direction, styles);
+                             direction, styles, inkBounds);
 }
 
 PrivateText renderPrivateTextPart(const QString &text, const QFont &font, int left, int right,

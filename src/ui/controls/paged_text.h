@@ -39,6 +39,8 @@ public:
     // clamped by that layout, so read pages() before relying on page().
     int pages() const;
     int contentHeight() const;
+    // Balance the visible ink within a fitted page, including paragraph spacing.
+    int balanceVerticalMargins();
     // The pager takes space from the text only if it needs multiple pages.
     void fitWithPager(const QRect &available, int pagerHeight, int textPosition = -1);
     // A single page takes only the height of its content and margins.

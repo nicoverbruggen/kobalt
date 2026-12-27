@@ -592,6 +592,34 @@ QVector<QRectF> PrivateRichText::rangeRectangles(QPair<int, int> range, const QR
     return rectangles;
 }
 
+static PrivateText renderLine(const Line &line, const QPalette &palette, int weight,
+                              QRect *ink = nullptr)
+{
+    auto styles = line.styles;
+    if (styles.isEmpty())
+        styles.append({ 0, int(line.text.size()), line.font, palette.color(QPalette::WindowText) });
+    for (auto &style : styles)
+        if (!style.color.isValid()
+            || (style.color == Qt::black
+                && (!style.background.isValid() || style.background.alpha() == 0)))
+            style.color = palette.color(QPalette::WindowText);
+    return renderPrivateText(line.text, line.font, weight, {}, {}, PrivateTextEmphasis::FontFace,
+                             line.direction, styles, ink);
+}
+
+QRect PrivateRichText::inkBounds(const QPalette &palette, int weight) const
+{
+    QRect bounds;
+    for (const auto &line : data->lines) {
+        QRect ink;
+        const auto rendered = renderLine(line, palette, weight, &ink);
+        bounds |= ink.translated(line.baseline.toPoint() + rendered.origin);
+    }
+    for (const auto &rule : data->rules)
+        bounds |= rule.toAlignedRect();
+    return bounds;
+}
+
 void PrivateRichText::draw(QPainter &painter, const QRectF &clip, const QPalette &palette,
                            int weight) const
 {
@@ -600,18 +628,7 @@ void PrivateRichText::draw(QPainter &painter, const QRectF &clip, const QPalette
     for (const auto &line : data->lines) {
         if (!line.bounds.intersects(clip))
             continue;
-        auto styles = line.styles;
-        if (styles.isEmpty())
-            styles.append(
-                    { 0, int(line.text.size()), line.font, palette.color(QPalette::WindowText) });
-        for (auto &style : styles)
-            if (!style.color.isValid()
-                || (style.color == Qt::black
-                    && (!style.background.isValid() || style.background.alpha() == 0)))
-                style.color = palette.color(QPalette::WindowText);
-        const auto rendered =
-                renderPrivateText(line.text, line.font, weight, {}, {},
-                                  PrivateTextEmphasis::FontFace, line.direction, styles);
+        const auto rendered = renderLine(line, palette, weight);
         if (!rendered.image.isNull())
             painter.drawImage(line.baseline + rendered.origin, rendered.image);
     }

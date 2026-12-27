@@ -199,7 +199,6 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     text = new ui::PagedText(this);
     text->setObjectName("dictionaryDefinition");
     text->setTextFont(ui::interfaceFont(chrome::labelText));
-    text->setMargins(QMargins(chrome::inset, chrome::blockTop, chrome::inset, chrome::blockTop));
     text->wordHoldAllowed = [this] {
         return hasDefinition && !editing && !dropdown->isVisible() && !actionMenu
                 && nestedRequested;
@@ -266,12 +265,13 @@ int DictionaryPanel::fittedCardHeight(QSize limit)
     const int available = limit.height() - top - edge;
     text->fitWithPager({ edge, top, limit.width() - 2 * edge, available }, chrome::actionHeight,
                        resizeTextPosition);
-    return text->pages() == 1 ? top + qMin(available, text->contentHeight()) + edge
+    return text->pages() == 1 ? top + qMin(available, text->balanceVerticalMargins()) + edge
                               : limit.height();
 }
 
 void DictionaryPanel::relayoutCard()
 {
+    text->setMargins(QMargins(chrome::inset, chrome::blockTop, chrome::inset, chrome::blockTop));
     const int minimumHeight = 2 * chrome::actionHeight + 2 * chrome::blockTop
             + 2 * ui::interfaceLineHeight(text->textFont());
     const int minimumWidth = ui::px(530) + (canGoBack ? int(chrome::compactCellWidth) : 0);

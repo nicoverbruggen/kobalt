@@ -63,6 +63,16 @@ void DesktopTests::dictionaryReadingCards()
     QCOMPARE(compact.topLeft(), full.topLeft());
     QVERIFY(compact.height() < full.height());
     QCOMPARE(body->height(), body->contentHeight());
+    const auto image = body->grab().toImage();
+    // Include antialiased edges, even when they are lighter than mid-gray.
+    QRect ink;
+    const auto paper = image.pixel(0, 0);
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x)
+            if (image.pixel(x, y) != paper)
+                ink |= QRect(x, y, 1, 1);
+    QVERIFY(!ink.isEmpty());
+    QCOMPARE(ink.top(), image.height() - ink.bottom() - 1);
     auto *selector = dictionary.findChild<QPushButton *>("dictionarySelect");
     selector->click();
     QVERIFY(dictionary.rect().contains(

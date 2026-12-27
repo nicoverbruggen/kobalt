@@ -106,7 +106,8 @@ PrivateText renderPrivateText(const QString &text, const QFont &font, int weight
                               const QVector<QPair<int, int>> &underlineRanges = {},
                               PrivateTextEmphasis emphasis = PrivateTextEmphasis::Synthetic,
                               Qt::LayoutDirection direction = Qt::LayoutDirectionAuto,
-                              const QVector<PrivateTextStyle> &styles = {});
+                              const QVector<PrivateTextStyle> &styles = {},
+                              QRect *inkBounds = nullptr);
 // Paints the source coverage with this ink and shares the result across repaints.
 // When requested, inkBounds encloses its nontransparent pixels in image coordinates.
 QImage tintedPrivateText(const QImage &image, const QColor &color, QRect *inkBounds = nullptr);

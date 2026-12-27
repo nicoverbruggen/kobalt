@@ -117,6 +117,22 @@ int PagedText::contentHeight() const
     return document.height() + margins.top() + margins.bottom();
 }
 
+int PagedText::balanceVerticalMargins()
+{
+    const int height = contentHeight();
+    const auto ink = document.inkBounds(palette(), weight);
+    if (ink.isEmpty())
+        return height;
+    // Drop a spare pixel rather than leave one side wider or exceed the card's cap.
+    const int gap = (height - ink.height()) / 2;
+    const int top = gap - ink.top();
+    const int bottom = gap - (document.height() - ink.bottom() - 1);
+    if (top < 0 || bottom < 0)
+        return height;
+    setMargins({ margins.left(), top, margins.right(), bottom });
+    return ink.height() + 2 * gap;
+}
+
 void PagedText::setPage(int number)
 {
     if (number != current)

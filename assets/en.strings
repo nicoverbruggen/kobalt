@@ -1361,6 +1361,7 @@
 "sleep.design_page" = "Reading page";
 "sleep.design_overlay" = "PNG over text";
 "sleep.design_custom" = "Custom";
+"sleep.edit_custom" = "Custom…";
 "sleep.custom_title" = "Customization";
 "sleep.custom_editing" = "Screen";
 "sleep.custom_background" = "Background";

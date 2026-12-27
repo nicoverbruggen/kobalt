@@ -7,6 +7,7 @@
 #include "support/strings.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/buttons/check_cell_button.h"
+#include "ui/controls/icons.h"
 #include "ui/controls/page_heading.h"
 #include "ui/controls/paging.h"
 #include "ui/dialogs/button_feedback.h"
@@ -203,15 +204,19 @@ private:
         // Centre the radio dot and name under the preview. Labels share a
         // baseline so descenders do not lift a name above its neighbours.
         const QFont name = ui::interfaceFont(ui::metrics::text::secondary);
-        const QString label = SleepGallery::label(entry.design);
+        const bool custom = entry.design == sleep::Design::Custom;
+        const QString label =
+                custom ? strings::get("sleep.edit_custom") : SleepGallery::label(entry.design);
+        const int pencil = ui::px(29);
+        const int editWidth = custom ? gap + pencil : 0;
         const int dot = int(ui::metrics::settings::checkboxSize);
         const int spacing = ui::px(16);
         const auto cellArea = cell(slot);
-        const int available = cellArea.width() - 2 * ui::px(12) - dot - spacing;
+        const int available = cellArea.width() - 2 * ui::px(12) - dot - spacing - editWidth;
         const int nameWidth = qMin(ui::interfaceTextWidth(label, name), available);
         const int top = area.bottom() + gap + ui::px(20);
         const int lineHeight = labelHeight() - ui::px(16);
-        int x = cellArea.left() + (cellArea.width() - dot - spacing - nameWidth) / 2;
+        int x = cellArea.left() + (cellArea.width() - dot - spacing - nameWidth - editWidth) / 2;
         painter.setRenderHint(QPainter::Antialiasing);
         const QRectF track(x + 1, top + (lineHeight - dot) / 2.0 + 1, dot - 2, dot - 2);
         painter.setPen(QPen(ink, ui::px(2)));
@@ -229,6 +234,11 @@ private:
         ui::drawSegmentPrivateText(painter, QRect(x, top, nameWidth + 2, lineHeight),
                                    ui::elideInterfaceText(label, name, nameWidth + 2),
                                    Qt::AlignLeft);
+        if (custom)
+            ui::paintOpeningIcon(
+                    painter, ui::ControlIcon::EditHighlight,
+                    QRect(x + nameWidth + gap, top + (lineHeight - pencil) / 2, pencil, pencil),
+                    ink);
     }
 
     SleepGallery *gallery;

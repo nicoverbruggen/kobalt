@@ -194,7 +194,7 @@ Profile preparation checks saved data before anything uses it. On Kobo it runs w
 
 - Invalid JSON, reader settings over 128 KiB, other files over 16 KiB and unsupported schemas are unusable. Reader settings support schema 1. Settings without a schema are upgraded. KOSync accounts support schemas 1 and 2.
 - `kobalt.sqlite` is unusable when it has Kobalt's application ID and an unsupported version, or is damaged, empty, foreign or in another encoding.
-- On a read failure Kobalt waits 200 ms, tries again, waits another 200 ms if needed and tries once more. A lock, USB export or failure to start the writer stops preparation without replacing the database.
+- On a read failure Kobalt waits 200 ms, tries again, waits another 200 ms if needed and tries once more. A lock, USB export or failure to start the writer stops preparation without replacing the database. If a migration cannot write or commit, Kobalt leaves the database in place and retries the migration at the next opening.
 - Kobalt backs up an unusable database before it starts a fresh one. See [Damaged database](#damaged-database).
 - Kobalt renames any other unusable file into `backups/` in the profile directory, so the bytes stay the same. A newer file gets `.bak`. A damaged file gets `.corrupted.bak`. A number keeps backups from replacing each other, for example `reader-settings.json.corrupted.2.bak`.
 - The database's `-wal`, `-journal` and `-shm` files move with it. A readable database first folds in a log left by a crash. Kobalt checks the header before handing a file with companion files to SQLite, unless a rollback journal could contain a page that restores it.

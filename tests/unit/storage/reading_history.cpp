@@ -10,6 +10,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
+#include <QFileInfo>
 #include <QDir>
 #include <sys/stat.h>
 #include <QProcess>
@@ -161,6 +162,11 @@ void migration()
     raw(failed.path(), "CREATE INDEX reading_sessions_started ON book_state(revision)");
     const auto original = bytes(failed.path());
     require(!recoverProfile(failed.path()), "Conflicting migration index was accepted");
+    storage::ProfileRecovery recovery;
+    require(!storage::prepareProfile({ failed.path() }, &recovery)
+                    && recovery.problem == storage::ProfileRecovery::Problem::Storage
+                    && recovery.backups.isEmpty(),
+            "A failed schema write triggered a profile reset");
     require(bytes(failed.path()) == original
                     && raw(failed.path(), "PRAGMA user_version").toInt() == 2
                     && raw(failed.path(),
@@ -382,6 +388,12 @@ void migrationCommitFailureLeavesVersionTwoRetryable()
                         root.path(), [](QSqlDatabase &) { return true; }, &error)
                         && error == "database-commit",
                 "Migration did not exercise a failed commit");
+        storage::ProfileRecovery recovery;
+        require(!storage::prepareProfile({ root.path() }, &recovery)
+                        && recovery.problem == storage::ProfileRecovery::Problem::Storage
+                        && recovery.backups.isEmpty()
+                        && !QFileInfo::exists(root.filePath("backups")),
+                "A blocked migration commit triggered a profile reset");
         require(query.exec("ROLLBACK"), "Release migration commit blocker");
     }
     blocker.close();
@@ -389,7 +401,9 @@ void migrationCommitFailureLeavesVersionTwoRetryable()
     QSqlDatabase::removeDatabase(name);
     require(bytes(root.path()) == original && raw(root.path(), "PRAGMA user_version").toInt() == 2,
             "Failed migration commit changed the old profile");
-    require(recoverProfile(root.path())
+    require(storage::prepareProfile({ root.path() })
+                    && raw(root.path(), "PRAGMA user_version").toInt() == 4
+                    && recoverProfile(root.path())
                     && raw(root.path(),
                            "SELECT revision FROM book_state WHERE identity='preserved-book'")
                                     .toInt()

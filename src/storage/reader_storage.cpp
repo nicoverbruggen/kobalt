@@ -981,16 +981,20 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
         return true;
     QString error;
     auto state = inspectProfileDatabase(paths.directory, &error);
-    const auto unusable = [&state] {
-        return state == ProfileDatabaseState::Corrupt || state == ProfileDatabaseState::Unavailable;
+    const auto readFailed = [&] {
+        return state == ProfileDatabaseState::Corrupt
+                || (state == ProfileDatabaseState::Unavailable
+                    && error == QLatin1String("database-io"));
     };
     // A single failed read is not damage yet. No book is open here.
-    for (int attempt = 0; attempt < 2 && unusable(); ++attempt) {
+    for (int attempt = 0; attempt < 2 && readFailed(); ++attempt) {
         QThread::msleep(200);
         state = inspectProfileDatabase(paths.directory, &error);
     }
+    // A lock or a full disk can prevent a migration from writing or committing
+    // even when the old profile is intact. Leave it in place for the next open.
     if (state == ProfileDatabaseState::InUse
-        || error == QLatin1String("profile-writer-unavailable"))
+        || (state == ProfileDatabaseState::Unavailable && !readFailed()))
         return failed(database);
 
     const auto hasFiles = [&](const QString &file) {
@@ -1001,7 +1005,7 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
     };
     const bool pending = hasFiles(paths.database() + ".repaired");
     const bool missing = state == ProfileDatabaseState::Missing;
-    const bool replace = unusable() || state == ProfileDatabaseState::Incompatible
+    const bool replace = readFailed() || state == ProfileDatabaseState::Incompatible
             || (missing && hasFiles(paths.database()));
     if (!pending && !replace)
         return true;

@@ -37,9 +37,9 @@ The reader checks the selected book again before closing. If it is unavailable o
 
 - On PocketBook, the Library scans the internal books folder and supported files at the root of a mounted SD card (`/mnt/ext2`) and in its subfolders. The scanner skips hidden files, hidden folders and symbolic links. After inserting a card, choose More > Rescan books. Scanning with the card removed keeps its catalog entries.
 
-- On first use, the library header stays visible above a compact empty state with Open a single book and Choose folder. Sorting, view choices and paging stay hidden until books or a folder are added.
+- On first use, the library header stays visible above a compact empty state with Open a single book and Add folder. Sorting, view choices and paging stay hidden until books or a folder are added.
 
-- On Android, Choose folder opens the system folder picker.
+- On Android, Add folder opens the system folder picker.
   - Kobalt keeps read access to the folder after restarts and reads its books in place, including subfolders. Hidden folders and files are skipped.
   - Opening a library book copies only that book into a cache in app-private storage; the copy of the previous book is deleted. Android reuses the cached book when its size and modification date match the folder scan.
   - A missing date forces a fresh copy.
@@ -86,7 +86,7 @@ The reader checks the selected book again before closing. If it is unavailable o
   - Android also offers [Resource Folders](android.md#resource-folders) for dictionaries, fonts and custom icons.
   - Settings > About shows the version, Qt version, build identifier and acknowledgments even in an empty Library. Back returns from a license to the projects, then to About. Close Settings to return to the Library.
   - Tapping outside closes the menu without opening a book. Library folders lists each folder with its number of books. Remove a folder to take its books out of the library; the files and reading progress stay on the device.
-  - Check for new books at start is on by default. Rescan all folders checks every folder now.
+  - Check for new books at start is on by default. Rescan all folders checks every folder now. With no folders, Check books checks individually added books. The button is hidden if there are no books to check.
 
 - The first scan of a folder reads the title, author, series and cover of each supported book. When a provider has no cover, Kobalt draws a title card.
   - Later scans compare file names, sizes and dates, and read only new or changed books. After a metadata update, Kobalt reads folder books and individually added books again in the background. A complete folder scan removes entries whose files are gone. If Kobalt cannot list a folder or one of its subfolders, it keeps the existing entries until the next complete scan.

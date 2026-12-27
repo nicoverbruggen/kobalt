@@ -277,7 +277,7 @@ QWidget *LibraryView::buildEmpty()
             if (openFile)
                 QTimer::singleShot(0, this, openFile);
         });
-        button(strings::get("library.choose_folder"), "libraryChooseFolder", false, [this] {
+        button(strings::get("library.add_folder"), "libraryChooseFolder", false, [this] {
             if (addFolder)
                 QTimer::singleShot(0, this, addFolder);
         });

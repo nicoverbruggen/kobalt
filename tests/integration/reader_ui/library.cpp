@@ -291,6 +291,8 @@ void ReaderUiTests::libraryActionButtons()
     };
     QCoreApplication::processEvents();
     capture("empty");
+    QCOMPARE(view.findChild<QPushButton *>("libraryChooseFolder")->text(),
+             strings::get("library.add_folder"));
     checkButton("libraryChooseFolder", false);
     checkButton("libraryOpenBook", true);
     QVERIFY(!view.findChild<QPushButton *>("libraryLeave"));
@@ -368,9 +370,18 @@ void ReaderUiTests::libraryActionButtons()
     QVERIFY(!menu->isVisible());
     capture("folders");
     checkButton("libraryFoldersAdd", true);
+    auto *scan = view.findChild<QPushButton *>("libraryFoldersRescan");
+    QCOMPARE(scan->text(), strings::get("library.check_books"));
     checkButton("libraryFoldersRescan", false);
     QTRY_COMPARE(added, 2);
     QCOMPARE(rescanned, 1);
+    index.books.clear();
+    view.refresh();
+    QVERIFY(!scan->isVisible());
+    index.folders.append(library::Folder{ "/books", "Books" });
+    view.refresh();
+    QVERIFY(scan->isVisible());
+    QCOMPARE(scan->text(), strings::get("library.rescan"));
 }
 
 void ReaderUiTests::librarySettingsCaptions()

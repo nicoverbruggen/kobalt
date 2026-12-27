@@ -59,8 +59,7 @@ FolderPage::FolderPage(const Index &index, QWidget *parent) : ui::Panel(parent),
                               true);
     rescan = libraryActionButton(content, strings::get("library.rescan"), "libraryFoldersRescan",
                                  false);
-    description =
-            new kobalt::ui::InterfaceLabel(strings::get("library.folders_description"), content);
+    description = new ui::InterfaceLabel(content);
     description->setWordWrap(true);
     description->setTextFormat(Qt::PlainText);
     ui::setTreeLook(description,
@@ -117,6 +116,11 @@ void FolderPage::refresh()
         rows[i]->setAccessory(
                 ui::ListRow::Caption{ QString::number(counts.value(index.folders[i].key)) });
     }
+    const bool folders = !index.folders.isEmpty();
+    description->setText(strings::get(folders ? "library.folders_description"
+                                              : "library.add_folder_description"));
+    rescan->setText(strings::get(folders ? "library.rescan" : "library.check_books"));
+    rescan->setVisible(folders || counts.contains(QString()));
     check->setChecked(index.settings.checkAtStart);
     arrange();
 }
@@ -157,10 +161,14 @@ void FolderPage::arrange()
     const int buttons = width() - 2 * chrome::inset, buttonHeight = add->sizeHint().height();
     add->setGeometry(chrome::inset, y, buttons, buttonHeight);
     items.append({ y, y + buttonHeight });
-    y += buttonHeight + ui::metrics::spacing::row;
-    rescan->setGeometry(chrome::inset, y, buttons, buttonHeight);
-    items.append({ y, y + buttonHeight });
-    y += buttonHeight + ui::metrics::spacing::gutter;
+    y += buttonHeight;
+    if (!rescan->isHidden()) {
+        y += ui::metrics::spacing::row;
+        rescan->setGeometry(chrome::inset, y, buttons, buttonHeight);
+        items.append({ y, y + buttonHeight });
+        y += buttonHeight;
+    }
+    y += ui::metrics::spacing::gutter;
     const int descriptionHeight = description->heightForWidth(buttons);
     description->setGeometry(chrome::inset, y, buttons, descriptionHeight);
     items.append({ y, y + descriptionHeight });

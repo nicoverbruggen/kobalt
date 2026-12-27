@@ -378,7 +378,8 @@
 "library.empty_title" = "Add your first book";
 "library.empty_body" = "Open a book to start reading, or choose a folder to find books in it and its subfolders.";
 "library.empty_folders" = "No books were found in your folders yet.";
-"library.choose_folder" = "Choose folder";
+"library.add_folder_description" = "Add a folder to find books in it and its subfolders.";
+"library.check_books" = "Check books";
 "library.open_book" = "Open a single book";
 "library.folders" = "Library folders";
 /* Arguments: %1 */

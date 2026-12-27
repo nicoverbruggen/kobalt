@@ -1,10 +1,14 @@
 #include "ota.h"
+#include "dialog_theme.h"
 #include "support/main_thread.h"
+#include "support/qt_compat.h"
 #include "support/strings.h"
+#include "ui/controls/progress_bar.h"
 #include "ui/dialogs/notice_modal.h"
 #include "ui/dialogs/choice_modal.h"
-#include "ui/style/theme.h"
+#include "ui/style/metrics.h"
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QPointer>
 #include <QThread>
@@ -51,7 +55,7 @@ void offerExit(QWidget *parent, const QPalette &palette)
             { strings::get("about.reader_update_ready"), strings::get("about.update_title"), {} },
             { strings::get("about.update_not_now"), "updateLater" },
             { strings::get("reader.exit"), "exitAfterUpdate" });
-    ui::applyReaderPalette(choice, palette);
+    applyDialogTheme(choice, palette);
     choice->dismissed = [choice] {
         choice->hide();
         choice->deleteLater();
@@ -67,28 +71,106 @@ void offerExit(QWidget *parent, const QPalette &palette)
     choice->secondaryButton()->setFocus();
 }
 
+class UpdateNotice final : public ui::NoticeModal
+{
+public:
+    explicit UpdateNotice(QWidget *window)
+        : NoticeModal(
+                  window,
+                  { strings::get("about.update_storage"), strings::get("about.update_title"), {} },
+                  { strings::get("common.ok"), "closeUpdateResult" }),
+          progressRow(new QWidget(card())),
+          bar(new ui::ProgressBar(progressRow))
+    {
+        primaryButton()->hide();
+        bar->setObjectName("readerUpdateProgress");
+        auto *row = new QVBoxLayout(progressRow);
+        row->setContentsMargins(ui::metrics::chrome::inset, 0, ui::metrics::chrome::inset,
+                                ui::metrics::notice::cardMargins.bottom());
+        row->addWidget(bar);
+        card()->rows()->addWidget(progressRow);
+    }
+
+    void progress(UpdateStep step, int percent)
+    {
+        const char *key = nullptr;
+        switch (step) {
+        case UpdateStep::Download:
+            key = "about.update_download";
+            break;
+        case UpdateStep::Verify:
+            key = "about.update_verify";
+            break;
+        case UpdateStep::Unpack:
+            key = "about.update_unpack";
+            break;
+        case UpdateStep::Install:
+            key = "about.update_install";
+            break;
+        }
+        const auto text = strings::get(key);
+        if (descriptionLabel()->text() != text) {
+            descriptionLabel()->setText(text);
+            fitCard();
+        }
+        bar->setValue(percent);
+    }
+
+    QWidget *progressRow;
+    ui::ProgressBar *bar;
+};
+
+bool transfer(const Installation &app, const QUrl &feed, const Release &release,
+              const QPointer<UpdateNotice> &notice)
+{
+    QElapsedTimer painted;
+    UpdateStep last = UpdateStep::Download;
+    int previous = -1;
+    return downloadRelease(app, feed, release, [&](UpdateStep step, qint64 count, qint64 total) {
+        const int percent = total > 0 ? int(qMin(count, total) * 100 / total) : 100;
+        // Limit e-ink updates before queueing work on the GUI thread. Always
+        // show phase changes, even when the previous operation was short.
+        if (step == last && painted.isValid() && (previous == percent || painted.elapsed() < 250))
+            return;
+        last = step;
+        previous = percent;
+        painted.start();
+        qt::invoke(
+                qApp,
+                [notice, step, percent] {
+                    if (notice)
+                        notice->progress(step, percent);
+                },
+                Qt::QueuedConnection);
+    });
+}
+
 void download(QWidget *window, const Installation &app, const QUrl &feed, const Release &release,
               const std::shared_ptr<Phase> &phase, const QPalette &palette, Restart restart)
 {
     if (!window || *phase != Phase::Idle)
         return;
     *phase = Phase::Preparing;
-    auto *notice = new ui::NoticeModal(
-            window,
-            { strings::get("about.update_prepare"), strings::get("about.update_title"), {} },
-            { strings::get("common.ok"), "closeUpdateResult" });
-    ui::applyReaderPalette(notice, palette);
-    notice->primaryButton()->setEnabled(false);
+    auto *notice = new UpdateNotice(window);
+    applyDialogTheme(notice, palette);
     notice->show();
     notice->raise();
     notice->fitCard();
-    run([app, feed, release] { return downloadRelease(app, feed, release); },
-        [guard = QPointer<ui::NoticeModal>(notice), phase, palette, restart,
-         build = release.build, target = app.target](bool ready) {
+    const QPointer<UpdateNotice> guard(notice);
+    run([app, feed, release, guard] { return transfer(app, feed, release, guard); },
+        [guard, phase, palette, restart, build = release.build, target = app.target](bool ready) {
             *phase = ready ? (restart ? Phase::Restarting : Phase::Ready) : Phase::Idle;
             if (!guard)
                 return;
             if (ready) {
+                if (restart) {
+                    // Submit the final frame before closing the input barrier.
+                    // A save failure can still require an interactive retry.
+                    guard->descriptionLabel()->setText(strings::get("about.reader_restarting"));
+                    guard->bar->setValue(100);
+                    guard->fitCard();
+                    guard->repaint();
+                }
                 auto *parent = guard->parentWidget();
                 guard->hide();
                 guard->deleteLater();
@@ -102,7 +184,8 @@ void download(QWidget *window, const Installation &app, const QUrl &feed, const 
                 return;
             }
             guard->descriptionLabel()->setText(strings::get("about.reader_update_failed"));
-            guard->primaryButton()->setEnabled(true);
+            guard->progressRow->hide();
+            guard->primaryButton()->show();
             guard->dismissed = [guard] {
                 guard->hide();
                 guard->deleteLater();
@@ -115,8 +198,9 @@ void download(QWidget *window, const Installation &app, const QUrl &feed, const 
 }
 } // namespace
 
-bool readyForProfile(const Installation &running, const QUrl &feed)
+bool readyForProfile(const Installation &running, const QUrl &feed, bool &updated)
 {
+    updated = false;
     if (!running.slot.isEmpty()) {
         // Load the bundled driver before permitting any profile migration.
         const auto connection = QStringLiteral("reader-startup");
@@ -132,7 +216,7 @@ bool readyForProfile(const Installation &running, const QUrl &feed)
     }
     return (feed.isEmpty() && running.slot.isEmpty()
             && !QFileInfo::exists(running.profile() + "/.reader-build"))
-            || confirm(running);
+            || confirm(running, &updated);
 }
 
 void cancelTransfers()

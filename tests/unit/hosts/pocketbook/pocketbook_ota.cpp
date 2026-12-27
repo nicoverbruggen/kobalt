@@ -37,14 +37,16 @@ QMap<QString, QByteArray> package(int build)
 }
 
 bool prepare(const Installation &app, const QMap<QString, QByteArray> &files, int expected,
-             bool badHash = false, const QString &badCrc = {}, bool saved = true)
+             bool badHash = false, const QString &badCrc = {}, bool saved = true,
+             const Progress &progress = {})
 {
     const auto bytes = test::zipFixture::zip(files, badCrc, true);
     QTemporaryFile archive(app.home.filePath("archive-XXXXXX"));
     require(archive.open() && archive.write(bytes) == bytes.size(), "write fixture");
     const auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
     return stage(app, archive,
-                 { "v1.2-beta.4", expected, bytes.size(), badHash ? QByteArray("bad") : hash, {} })
+                 { "v1.2-beta.4", expected, bytes.size(), badHash ? QByteArray("bad") : hash, {} },
+                 progress)
             && (!saved || schedule(app, expected));
 }
 
@@ -167,10 +169,44 @@ int main(int argc, char **argv)
     require(!prepare(base, files, 2), "second ABI required");
     require(selectRuntime(base, slot) && slot.isEmpty(), "interrupted unpack ignored");
 
-    require(reclaim(base) && !QFileInfo::exists(base.directory() + "/a"),
+    QFile partialDownload(base.downloadPath());
+    require(partialDownload.open(QIODevice::WriteOnly) && partialDownload.write("zip") == 3,
+            "interrupted download");
+    partialDownload.close();
+    require(reclaim(base) && !partialDownload.exists()
+                    && !QFileInfo::exists(base.directory() + "/a"),
             "recover space before retry");
 
-    require(prepare(base, package(2), 2, false, {}, false), "prepared download");
+    const Release candidate{ "v2", 2, 3, {}, "reader.zip" };
+    require(!downloadRelease(base, QUrl("http://example.invalid/"), candidate, {})
+                    && !partialDownload.exists(),
+            "remove the partial file immediately after a failed transfer");
+
+    const auto payload = package(2);
+    qint64 unpacked = 0;
+    for (auto i = payload.cbegin(); i != payload.cend(); ++i)
+        if (i.key().startsWith(prefix))
+            unpacked += i.value().size();
+    QList<UpdateStep> steps;
+    bool partial = false;
+    qint64 previous = 0, previousTotal = 0;
+    const auto progress = [&](UpdateStep step, qint64 completed, qint64 total) {
+        if (steps.isEmpty() || steps.last() != step) {
+            require(previous == previousTotal, "finish the previous phase");
+            steps.append(step);
+            previous = 0;
+        }
+        require(completed >= previous && completed <= total, "bounded progress per operation");
+        if (step == UpdateStep::Unpack) {
+            require(total == unpacked, "exclude USB launcher from payload size");
+            partial |= completed > 0 && completed < total;
+        }
+        previousTotal = total;
+        previous = completed;
+    };
+    require(prepare(base, payload, 2, false, {}, false, progress), "prepared download");
+    const QList<UpdateStep> expected{ UpdateStep::Verify, UpdateStep::Unpack, UpdateStep::Install };
+    require(partial && steps == expected, "show progress through staging");
     require(selectRuntime(base, slot) && slot.isEmpty()
                     && !selectRuntime(base, slot, nullptr, true),
             "no update after an interrupted or discarded save");

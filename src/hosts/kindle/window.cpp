@@ -8,9 +8,11 @@
 #include "hosts/shared/library_sleep_frame.h"
 #include "hosts/shared/library_progress.h"
 #include "hosts/shared/start_screen.h"
+#include "hosts/shared/updates/success.h"
 #include "app/library/library_view.h"
 #include "app/reader/annotations/annotation_exporter.h"
 #include "platform/api/reader_refresh.h"
+#include "support/main_thread.h"
 #include "support/strings.h"
 #include "ui/controls/brand_icon.h"
 #include "ui/dialogs/modal_overlay.h"
@@ -22,6 +24,7 @@
 #include <QPainter>
 #include <QCloseEvent>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QLabel>
 #include <QKeyEvent>
@@ -302,6 +305,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                      std::exchange(pendingFingerprint, {}));
         }
         if (device->initialized()) {
+            if (std::exchange(announceLibraryWhenReady, false))
+                announceUpdate({});
             platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
             update();
         }
@@ -320,6 +325,11 @@ void Window::startDeviceLifecycle()
                                                         + QStringLiteral("/kobalt-power-bridge")));
 }
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
+bool Window::deviceInitialized() const
+{
+    return device->initialized();
+}
+
 void Window::simulatePowerEvent(const QByteArray &event)
 {
     device->simulatePowerEvent(event);
@@ -461,16 +471,47 @@ void Window::startBenchmark(scenario::DeviceRun &run, const QString &config)
 }
 #endif
 
-void Window::resumeBook(const QString &path)
+void Window::announceUpdate(const QString &book)
 {
-    resumePath = path;
-    openBook(path);
+    if (closing || deviceFailure || !controller.idle() || !pendingOpen.isEmpty())
+        return;
+    if (book.isEmpty() && !device->initialized()) {
+        announceLibraryWhenReady = true;
+        return;
+    }
+    if (store.available() && (!book.isEmpty() || QFileInfo(libraryRoot).isDir()))
+        readerota::announceUpdate(this, controller, start, book);
+}
+
+void Window::resumeAfterUpdate(const QString &resumeFile, bool updated)
+{
+    // Only an empty handoff means Library. A failed read or a missing book
+    // cannot confirm that we returned to the previous screen.
+    mainthread::blocking("Read Kindle update handoff");
+    QFile file(resumeFile);
+    if (!QFileInfo(file).isFile() || !file.open(QFile::ReadOnly) || file.size() > 4096)
+        return;
+    const auto bytes = file.read(4097);
+    if (file.error() != QFile::NoError || bytes.size() != file.size() || bytes.contains('\0'))
+        return;
+    const auto path = QFile::decodeName(bytes);
+    if (!bytes.isEmpty()) {
+        if (!QDir::isAbsolutePath(path) || !QFileInfo(path).isFile())
+            return;
+        QTimer::singleShot(0, this, [this, path] {
+            resumePath = path;
+            openBook(path);
+        });
+    }
+    if (updated)
+        announceUpdate(path);
 }
 
 void Window::openBook(const QString &path, const QString &position, const QString &fingerprint)
 {
     if (closing || finishingSettings || !controller.idle())
         return;
+    announceLibraryWhenReady = false;
     if (!device->initialized()) {
         pendingOpen = path;
         pendingPosition = position;

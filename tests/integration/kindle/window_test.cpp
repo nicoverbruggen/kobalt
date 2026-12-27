@@ -13,6 +13,7 @@
 #include "support/main_thread.h"
 #include "support/reader_inputs.h"
 #include "support/reading_density.h"
+#include "support/strings.h"
 #include "ui/style/fonts.h"
 #include "ui/style/scale.h"
 #include <QApplication>
@@ -46,7 +47,8 @@ QByteArray kobalt::readerota::fetchFeed(const QUrl &)
             .replace("HASH", QByteArray(64, 'a'));
 }
 
-bool kobalt::readerota::downloadRelease(const Installation &, const QUrl &, const Release &)
+bool kobalt::readerota::downloadRelease(const Installation &, const QUrl &, const Release &,
+                                        const Progress &)
 {
     return true;
 }
@@ -64,6 +66,8 @@ private slots:
     void sleepAndUsbExit();
     void updateFromSettings_data();
     void updateFromSettings();
+    void updateSuccess_data();
+    void updateSuccess();
 
 private:
     std::unique_ptr<QTemporaryDir> directory;
@@ -71,7 +75,7 @@ private:
     QString book;
 
     QByteArray script(const QString &name, const QByteArray &body) const;
-    void show();
+    void show(bool waitForExposure = true);
     CheckForUpdate installUpdate(readerota::Restart restart = {});
 
     bool settled() const
@@ -119,7 +123,7 @@ void KindleWindowTests::cleanup()
     directory.reset();
 }
 
-void KindleWindowTests::show()
+void KindleWindowTests::show(bool waitForExposure)
 {
     window = std::make_unique<kindle::Window>(storage::Paths{ directory->filePath("profile") },
                                               test::readerFonts(), test::readerPlaceholder(),
@@ -128,7 +132,8 @@ void KindleWindowTests::show()
     window->resize(1072, 1448);
     window->show();
     window->startDeviceLifecycle();
-    QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+    if (waitForExposure)
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
 }
 
 // A book marked as finished in the Library opens at the start, as on the other devices.
@@ -302,6 +307,97 @@ void KindleWindowTests::updateFromSettings()
     QCOMPARE(window->restarting(), action != "manual");
 }
 
+void KindleWindowTests::updateSuccess_data()
+{
+    QTest::addColumn<QString>("destination");
+    QTest::newRow("dark-library") << QStringLiteral("dark-library");
+    QTest::newRow("dark-reader") << QStringLiteral("dark-reader");
+    QTest::newRow("library") << QStringLiteral("library");
+    QTest::newRow("reader") << QStringLiteral("reader");
+    QTest::newRow("missing") << QStringLiteral("missing");
+    QTest::newRow("disappeared") << QStringLiteral("disappeared");
+    QTest::newRow("invalid") << QStringLiteral("invalid");
+    QTest::newRow("no-handoff") << QStringLiteral("no-handoff");
+    QTest::newRow("opening") << QStringLiteral("opening");
+    QTest::newRow("device-failure") << QStringLiteral("device-failure");
+    QTest::newRow("rollback") << QStringLiteral("rollback");
+}
+
+void KindleWindowTests::updateSuccess()
+{
+    QFETCH(QString, destination);
+    const bool dark = destination.startsWith("dark-");
+    if (dark) {
+        destination.remove(0, 5);
+        const storage::Paths paths{ directory->filePath("profile") };
+        QVERIFY(QDir().mkpath(paths.directory));
+        QVERIFY(storage::writePreferences(paths.preferences(), { { "dark_mode", true } }));
+    }
+    const auto handoff = directory->filePath("restart-book");
+    if (destination != "no-handoff") {
+        QFile file(handoff);
+        QVERIFY(file.open(QFile::WriteOnly));
+        QByteArray bytes;
+        if (destination == "reader" || destination == "rollback" || destination == "disappeared")
+            bytes = QFile::encodeName(book);
+        else if (destination == "missing")
+            bytes = QFile::encodeName(book + ".missing");
+        else if (destination == "invalid")
+            bytes = "relative.epub";
+        QCOMPARE(file.write(bytes), bytes.size());
+    }
+    if (destination == "device-failure") {
+        qputenv("KOBALT_KINDLE_POWER_BRIDGE", directory->filePath("missing").toUtf8());
+        QTest::ignoreMessage(QtCriticalMsg, "Kindle power service could not start");
+    }
+    show(false);
+    const auto button = [this] { return window->findChild<QPushButton *>("continueAfterUpdate"); };
+    QVERIFY(!window->deviceInitialized());
+    window->resumeAfterUpdate(handoff, destination != "rollback");
+    QVERIFY(!button());
+    if (destination == "device-failure") {
+        QTRY_VERIFY(window->deviceFailed());
+        QVERIFY(!button());
+        return;
+    }
+    if (destination == "opening")
+        window->openBook(book);
+    if (destination == "disappeared") {
+        QSignalSpy failure(window.get(), &kindle::Window::bookFailed);
+        QVERIFY(QFile::rename(book, book + ".away"));
+        QTRY_VERIFY(failure.count() == 1 && window->idle());
+        QVERIFY(QFile::rename(book + ".away", book));
+    }
+    QTRY_VERIFY(window->deviceInitialized());
+    const bool reading = destination == "reader";
+    if (reading || destination == "opening" || destination == "rollback")
+        QTRY_VERIFY(settled());
+    if (reading || destination == "library") {
+        QTRY_VERIFY(button() && button()->isVisible());
+        QCOMPARE(button()->text(), reading ? strings::get("library.continue_reading")
+                                           : strings::get("common.continue"));
+        const auto colors = button()->palette();
+        QCOMPARE(colors.color(QPalette::Window).lightness() < 128, dark);
+        QCOMPARE(colors.color(QPalette::WindowText).lightness() >= 128, dark);
+        const auto text = strings::get("about.reader_update_success").arg("v1.1");
+        bool found = false;
+        for (auto *label : window->findChildren<QLabel *>())
+            found |= label->isVisible() && label->text() == text;
+        QVERIFY(found);
+        button()->click();
+        QTRY_VERIFY(!button());
+    } else {
+        QVERIFY(!button());
+    }
+    if (!window->idle()) {
+        window->closeBook();
+        QTRY_VERIFY(window->idle());
+    }
+    window->openBook(book);
+    QTRY_VERIFY(settled());
+    QVERIFY(!button());
+}
+
 void KindleWindowTests::sleepAndUsbExit_data()
 {
     QTest::addColumn<QString>("action");
@@ -399,6 +495,7 @@ int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "minimal:enable_fonts:freetype");
     QApplication app(argc, argv);
+    app.setApplicationVersion(QStringLiteral("v1.1"));
     app.setStyle("Fusion");
     app.setQuitOnLastWindowClosed(false);
     auto &assets = test::readerAssets();

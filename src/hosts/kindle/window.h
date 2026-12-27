@@ -48,7 +48,8 @@ public:
 
     QJsonObject savedState(const QString &path) const { return controller.savedState(path); }
 
-    void resumeBook(const QString &path);
+    void resumeAfterUpdate(const QString &resumeFile, bool updated);
+    void announceUpdate(const QString &book);
     void interruptClose();
 
     bool restarting() const
@@ -69,12 +70,15 @@ public:
     void startBenchmark(scenario::DeviceRun &run, const QString &config);
 #endif
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
+    bool deviceInitialized() const;
+
     shell::WidgetCanvas *readerCanvas() const { return canvas; }
 
     void simulateUpdateReady(std::function<void()> cancel = {})
     {
         restartAfterUpdate(std::move(cancel));
     }
+
     void simulatePowerEvent(const QByteArray &event);
     void simulateBattery(int percent, bool charging);
 #endif
@@ -110,6 +114,7 @@ private:
     std::function<void()> cancelUpdate;
     bool closing = false, failed = false;
     bool deviceFailure = false;
+    bool announceLibraryWhenReady = false;
     bool exitFramePending = false, exitFrameReady = false;
     bool preview = false;
     int readerAngle = 0;

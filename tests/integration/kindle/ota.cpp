@@ -1,4 +1,6 @@
 #include "hosts/shared/updates/ota.h"
+#include "ui/controls/progress_bar.h"
+#include "ui/style/metrics.h"
 #include "../../unit/publication/zip_fixture.h"
 #include "build_info.h"
 #include <QApplication>
@@ -89,12 +91,31 @@ QByteArray kobalt::readerota::fetchFeed(const QUrl &)
 }
 
 bool kobalt::readerota::downloadRelease(const Installation &base, const QUrl &,
-                                        const Release &release)
+                                        const Release &release, const Progress &progress)
 {
     ++requests;
+    progress(UpdateStep::Download, 1, 2);
+    // Observe the actual modal between the queued download and verify updates.
+    QMetaObject::invokeMethod(
+            qApp,
+            [] {
+                for (auto *window : QApplication::topLevelWidgets()) {
+                    auto *bar = dynamic_cast<ui::ProgressBar *>(
+                            window->findChild<QWidget *>("readerUpdateProgress"));
+                    if (bar && bar->isVisible() && bar->value() == 50) {
+                        const int gap =
+                                bar->parentWidget()->height() - bar->geometry().bottom() - 1;
+                        require(gap >= ui::metrics::notice::cardMargins.bottom(),
+                                "leave space below the update bar");
+                        return;
+                    }
+                }
+                require(false, "show download progress before staging");
+            },
+            Qt::QueuedConnection);
     QTemporaryFile archive(base.home.filePath("download-XXXXXX"));
     return archive.open() && archive.write(package) == package.size()
-            && stage(base, archive, release);
+            && stage(base, archive, release, progress);
 }
 
 // Exercise the same selector the stock launcher runs before preflight.
@@ -189,16 +210,21 @@ int main(int argc, char **argv)
     files[manifest] = original;
     const auto selected = QByteArray::number(number) + "/a";
     require(stageAndQuit("--stage") && select() == "trial:" + selected, "trial");
-    require(select().isEmpty(), "failed preflight rolls back");
-    require(stageAndQuit("--restart") && select() == "trial:" + selected && confirm(next),
-            "confirm");
+    bool updated = true;
+    require(select().isEmpty() && confirm(base, &updated) && !updated,
+            "failed preflight rolls back without announcing success");
+    require(stageAndQuit("--restart") && select() == "trial:" + selected && confirm(next, &updated)
+                    && updated,
+            "announce the confirmed update");
+    require(confirm(next, &updated) && !updated, "ordinary reopen does not repeat the notice");
     // Reproduce a stop between the state and marker commits. The old
     // profile still needs the selected reader and deferred indexing.
     QFile marker(base.profile() + "/.reader-build");
     const auto old = QByteArray::number(number) + " " + QByteArray::number(number);
     require(marker.open(QFile::WriteOnly) && marker.write(old) == old.size(), "old marker");
     marker.close();
-    require(select() == "trial:" + selected && confirm(next), "finish interrupted promotion");
+    require(select() == "trial:" + selected && confirm(next, &updated) && !updated,
+            "finishing the marker does not repeat the notice");
     require(select() == selected && !confirm(base), "keep upgraded profile");
     require(!QFileInfo::exists(next.runtime() + "/launcher") && !base.home.exists("documents"),
             "keep launchers");

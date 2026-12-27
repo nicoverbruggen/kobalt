@@ -33,6 +33,7 @@ struct Installation
     Target target = Target::PocketBook;
     QString profile() const;
     QString directory() const;
+    QString downloadPath() const;
     QString runtime() const;
 };
 
@@ -43,13 +44,18 @@ bool selectRuntime(const Installation &base, QString &slot, int *build = nullptr
 bool checkProfile(const Installation &running, bool &record);
 bool schedule(const Installation &running, int build);
 bool abortTrial(const Installation &trial, QString &previous);
-bool confirm(const Installation &running);
-bool readyForProfile(const Installation &running, const QUrl &feed);
+// Only the launch which promotes a pending slot can announce an update.
+bool confirm(const Installation &running, bool *updated = nullptr);
+bool readyForProfile(const Installation &running, const QUrl &feed, bool &updated);
 bool reclaim(const Installation &running);
 void cancelTransfers();
-bool stage(const Installation &running, QFile &archive, const Release &release);
+enum class UpdateStep { Download, Verify, Unpack, Install };
+using Progress = std::function<void(UpdateStep, qint64 completed, qint64 total)>;
+bool stage(const Installation &running, QFile &archive, const Release &release,
+           const Progress &progress = {});
 QByteArray fetchFeed(const QUrl &feed);
-bool downloadRelease(const Installation &app, const QUrl &feed, const Release &release);
+bool downloadRelease(const Installation &app, const QUrl &feed, const Release &release,
+                     const Progress &progress);
 using Restart = std::function<void(int, std::function<void()>)>;
 CheckForUpdate updater(QWidget *host, const Installation &app, const QUrl &feed,
                        SyncNetworkFactory network, std::function<QPalette()> palette,

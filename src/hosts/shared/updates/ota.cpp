@@ -167,7 +167,8 @@ bool validPath(const QString &name)
     return true;
 }
 
-bool extract(QFile &archive, const QDir &dest, const Release &release, Target target)
+bool extract(QFile &archive, const QDir &dest, const Release &release, Target target,
+             const Progress &progress)
 {
     zip::Directory directory;
     if (!zip::readDirectory(archive, directory) || directory.count > 4096)
@@ -181,11 +182,15 @@ bool extract(QFile &archive, const QDir &dest, const Release &release, Target ta
     QSet<QString> files, folders{ dest.path() };
     ZipResourceIndex index;
     qint64 remaining = qMin<qint64>(512 * mib, QStorageInfo(dest).bytesAvailable() - 8 * mib);
+    // Count only the payload we install. The USB launchers stay in place.
+    QStringList payload;
+    qint64 total = 0;
     int offset = 0;
     for (int i = 0; i < directory.count; ++i) {
         if (QThread::currentThread()->isInterruptionRequested() || entries.size() - offset < 46
             || zip::field<quint32>(entries, offset) != 0x02014b50)
             return false;
+        const auto size = zip::field<quint32>(entries, offset + 24);
         const auto length = zip::field<quint16>(entries, offset + 28);
         const auto mode = zip::field<quint32>(entries, offset + 38) >> 16;
         const auto raw = entries.mid(offset + 46, length);
@@ -206,12 +211,23 @@ bool extract(QFile &archive, const QDir &dest, const Release &release, Target ta
                                     : roots.contains(root);
         if (name.toUtf8() != raw || !validPath(path) || !allowed
             || ((mode & 0170000) && (mode & 0170000) != 0100000)
-            || files.contains(path.toCaseFolded()) || remaining <= 0)
+            || files.contains(path.toCaseFolded()) || total + size > remaining)
             return false;
         files.insert(path.toCaseFolded());
+        payload.append(path);
+        total += size;
+    }
+    if (offset != entries.size())
+        return false;
+    qint64 written = 0;
+    if (progress)
+        progress(UpdateStep::Unpack, 0, total);
+    for (const auto &path : payload) {
+        if (QThread::currentThread()->isInterruptionRequested())
+            return false;
         ZipResource stream;
         QFile file(dest.filePath(path));
-        if (!stream.open(archive, name, index, remaining) || stream.size() > remaining
+        if (!stream.open(archive, prefix + path, index, remaining) || stream.size() > remaining
             || !dest.mkpath(QFileInfo(file).path())
             || !file.open(QFile::WriteOnly | QFile::NewOnly))
             return false;
@@ -222,6 +238,9 @@ bool extract(QFile &archive, const QDir &dest, const Release &release, Target ta
             if (QThread::currentThread()->isInterruptionRequested()
                 || file.write(bytes) != bytes.size())
                 return false;
+            written += bytes.size();
+            if (progress)
+                progress(UpdateStep::Unpack, written, total);
         }
         if (!stream.valid() || file.size() != stream.size() || !file.flush()
             || ((path.endsWith("/kobalt") || (kindle && path.contains("/bin/kobalt-")))
@@ -231,8 +250,8 @@ bool extract(QFile &archive, const QDir &dest, const Release &release, Target ta
             return false;
         remaining -= stream.size();
     }
-    if (offset != entries.size())
-        return false;
+    if (progress)
+        progress(UpdateStep::Install, 0, 0);
     for (const auto &folder : folders)
         if (QThread::currentThread()->isInterruptionRequested() || !Folder(folder).sync())
             return false;
@@ -405,7 +424,7 @@ bool checkProfile(const Installation &app, bool &record)
 }
 
 namespace {
-bool acceptRuntime(const Installation &app)
+bool acceptRuntime(const Installation &app, bool &promoted)
 {
     if (!QFileInfo::exists(app.directory()))
         return app.slot.isEmpty() && app.installed == app.base;
@@ -422,7 +441,8 @@ bool acceptRuntime(const Installation &app)
     state.current = app.slot;
     state.build = app.installed;
     state.clearPending();
-    return state.write(app);
+    promoted = state.write(app);
+    return promoted;
 }
 
 bool removeSlot(QDir dir)
@@ -456,16 +476,19 @@ QString inactiveSlot(const Installation &app)
 }
 } // namespace
 
-bool confirm(const Installation &app)
+bool confirm(const Installation &app, bool *updated)
 {
     mainthread::blocking("Confirm reader runtime before opening profile");
+    if (updated)
+        *updated = false;
     if (app.base < 1 || app.installed < app.base)
         return false;
     bool record = false;
     if (!checkProfile(app, record))
         return false;
+    bool promoted = false;
     if (!record)
-        return acceptRuntime(app);
+        return acceptRuntime(app, promoted);
     const auto profile = app.profile();
     if (!app.home.mkpath(profile))
         return false;
@@ -473,9 +496,12 @@ bool confirm(const Installation &app)
     QSaveFile file(profile + "/.reader-build");
     // Prepare the marker before promoting the runtime. Publish it only after
     // promotion. A crash between renames retries this build before DB access.
-    return file.open(QFile::WriteOnly) && file.write(bytes) == bytes.size() && file.flush()
-            && fsync(file.handle()) == 0 && acceptRuntime(app) && file.commit()
-            && Folder(profile).sync();
+    const bool ready = file.open(QFile::WriteOnly) && file.write(bytes) == bytes.size()
+            && file.flush() && fsync(file.handle()) == 0 && acceptRuntime(app, promoted)
+            && file.commit() && Folder(profile).sync();
+    if (updated)
+        *updated = ready && promoted;
+    return ready;
 }
 
 // Only the process that claimed this trial may abandon it. Once the journal
@@ -494,26 +520,41 @@ bool abortTrial(const Installation &trial, QString &previous)
     return state.write(trial);
 }
 
+QString Installation::downloadPath() const
+{
+    return home.filePath(QStringLiteral(".ota-download.part"));
+}
+
 bool reclaim(const Installation &app)
 {
     mainthread::blocking("Reclaim interrupted reader staging");
+    // The profile owner runs one download at a time. Recover its space after a hard stop.
+    const QFileInfo partial(app.downloadPath());
+    if (partial.isSymLink()
+        || (partial.exists() && (!partial.isFile() || !QFile::remove(partial.filePath()))))
+        return false;
     State state;
     return !QFileInfo::exists(app.directory())
             || (writableSlot(app, state)
                 && removeSlot(QDir(app.directory() + "/" + inactiveSlot(app))));
 }
 
-bool stage(const Installation &app, QFile &archive, const Release &release)
+bool stage(const Installation &app, QFile &archive, const Release &release,
+           const Progress &progress)
 {
     mainthread::blocking("Stage reader update");
     QCryptographicHash hash(QCryptographicHash::Sha256);
     if (release.build <= app.installed || archive.size() != release.size || !archive.seek(0))
         return false;
+    if (progress)
+        progress(UpdateStep::Verify, 0, release.size);
     while (!archive.atEnd()) {
         const auto chunk = archive.read(128 * 1024);
         if (chunk.isEmpty() || QThread::currentThread()->isInterruptionRequested())
             return false;
         hash.addData(chunk);
+        if (progress)
+            progress(UpdateStep::Verify, archive.pos(), release.size);
     }
     State state;
     if (hash.result().toHex() != release.sha256 || !app.home.mkpath(app.directory())
@@ -523,8 +564,9 @@ bool stage(const Installation &app, QFile &archive, const Release &release)
     // The profile owner runs one download at a time. Never hold the journal
     // lock while extracting: another launcher may need to forward a book.
     QDir dest(app.directory() + "/" + inactiveSlot(app));
-    if (!removeSlot(dest) || !dest.mkpath(".") || !extract(archive, dest, release, app.target)
-        || !Folder(app.home.path()).sync() || QThread::currentThread()->isInterruptionRequested())
+    if (!removeSlot(dest) || !dest.mkpath(".")
+        || !extract(archive, dest, release, app.target, progress) || !Folder(app.home.path()).sync()
+        || QThread::currentThread()->isInterruptionRequested())
         return false;
     if (!Folder(app.directory()).sync() || QThread::currentThread()->isInterruptionRequested())
         return false;

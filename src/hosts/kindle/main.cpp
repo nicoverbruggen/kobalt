@@ -263,6 +263,7 @@ int main(int argc, char **argv)
     }
     readerota::Installation running{ QDir(home), build, build, {}, readerota::Target::Kindle };
     QUrl feed;
+    bool updated = false;
 #ifndef KOBALT_DEVICE_EVAL
     if (qEnvironmentVariableIsSet("KOBALT_KINDLE_HOME") && profile == running.profile()) {
         // The supervisor preflighted this runtime and supplies its asset directory.
@@ -283,7 +284,7 @@ int main(int argc, char **argv)
         if (qgetenv("KOBALT_KINDLE_OTA") == "kindle-v1")
             feed = QUrl(QStringLiteral(KOBALT_READER_UPDATE_URL));
 #  endif
-        if (!readerota::readyForProfile(running, feed))
+        if (!readerota::readyForProfile(running, feed, updated))
             return 2;
     }
 #endif
@@ -574,16 +575,15 @@ int main(int argc, char **argv)
     }
     const auto runDir = qEnvironmentVariable("KOBALT_KINDLE_RUN_DIR");
     const auto resumeFile = QDir(runDir).filePath("restart-book");
-    if (parser.isSet("book") && !captures)
+    if (parser.isSet("book") && !captures) {
+        if (updated)
+            window.announceUpdate(book);
         QTimer::singleShot(0, &window, [&window, book] { window.openBook(book); });
-    else if (!runDir.isEmpty() && qgetenv("KOBALT_KINDLE_RESTART") == "resume") {
-        mainthread::blocking("Read Kindle update handoff");
-        QFile file(resumeFile);
-        if (file.open(QFile::ReadOnly) && file.size() > 0 && file.size() <= 4096) {
-            const auto path = QFile::decodeName(file.readAll());
-            if (QDir::isAbsolutePath(path) && QFileInfo(path).isFile())
-                QTimer::singleShot(0, &window, [&window, path] { window.resumeBook(path); });
-        }
+    } else if (qgetenv("KOBALT_KINDLE_RESTART") == "resume") {
+        if (!runDir.isEmpty())
+            window.resumeAfterUpdate(resumeFile, updated);
+    } else if (updated) {
+        window.announceUpdate({});
     }
 #ifdef KOBALT_DEVICE_EVAL
     if (evaluate)

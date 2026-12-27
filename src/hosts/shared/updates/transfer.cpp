@@ -5,10 +5,10 @@
 #include "support/main_thread.h"
 #include <QBuffer>
 #include <QEventLoop>
+#include <QFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QStorageInfo>
-#include <QTemporaryFile>
 #include <QThread>
 #include <QTimer>
 
@@ -16,7 +16,7 @@ namespace kobalt::readerota {
 namespace {
 // Keep both requests on the configured HTTPS origin. A redirect, partial
 // response or a response larger than the declared limit fails the transfer.
-bool fetch(const QUrl &url, QIODevice &output, qint64 limit)
+bool fetch(const QUrl &url, QIODevice &output, qint64 limit, const Progress &progress = {})
 {
     mainthread::blocking("Fetch reader update on worker");
     if (!url.isValid() || url.scheme() != "https" || url.host().isEmpty())
@@ -42,12 +42,17 @@ bool fetch(const QUrl &url, QIODevice &output, qint64 limit)
             reply->abort();
     });
     interrupt.start(250);
+    const qint64 total = limit;
+    if (progress)
+        progress(UpdateStep::Download, 0, total);
     const auto drain = [&] {
         while (reply->bytesAvailable()) {
             const auto part = reply->read(65536);
             if (part.isEmpty() || part.size() > limit || output.write(part) != part.size())
                 return false;
             limit -= part.size();
+            if (progress)
+                progress(UpdateStep::Download, total - limit, total);
         }
         return true;
     };
@@ -71,17 +76,20 @@ QByteArray fetchFeed(const QUrl &feed)
     return fetch(feed, buffer, 65536) ? buffer.data() : QByteArray();
 }
 
-bool downloadRelease(const Installation &app, const QUrl &feed, const Release &release)
+bool downloadRelease(const Installation &app, const QUrl &feed, const Release &release,
+                     const Progress &progress)
 {
     mainthread::blocking("Download reader update");
     const auto url = feed.resolved(QUrl("packages/" + release.file));
     if (!reclaim(app) || QStorageInfo(app.home).bytesAvailable() < release.size + 8 * 1024 * 1024)
         return false;
-    QTemporaryFile archive(app.home.filePath(".download-XXXXXX"));
-    // A hard stop must not leave the full download on internal storage.
-    if (!archive.open() || !QFile::remove(archive.fileName()))
+    // Kindle storage can reject writes once the open file has been unlinked.
+    QFile archive(app.downloadPath());
+    if (!archive.open(QIODevice::ReadWrite | QIODevice::NewOnly))
         return false;
-    archive.setAutoRemove(false);
-    return fetch(url, archive, release.size) && archive.flush() && stage(app, archive, release);
+    const bool staged = fetch(url, archive, release.size, progress) && archive.flush()
+            && stage(app, archive, release, progress);
+    archive.remove();
+    return staged;
 }
 } // namespace kobalt::readerota

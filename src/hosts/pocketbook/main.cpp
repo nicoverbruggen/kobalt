@@ -14,6 +14,7 @@
 #include "associations.h"
 #include "network.h"
 #include "hosts/shared/updates/ota.h"
+#include "hosts/shared/updates/success.h"
 #include "build_info.h"
 #include <unistd.h>
 #include <dirent.h>
@@ -447,6 +448,12 @@ public:
                   [this](const QString &path) { openBook(path); });
     }
 #endif
+
+    void announceUpdate(const QString &book)
+    {
+        if (store.available())
+            readerota::announceUpdate(this, controller, start, book);
+    }
 
     void showError(const QString &message)
     {
@@ -1496,6 +1503,7 @@ int main(int argc, char **argv)
     if (claim == pocketbook::ProfileClaim::Available && parallel)
         splash = std::async([&assets] { return ui::readSplashFonts(assets); });
     PocketBookApplication app(argc, argv);
+    app.setApplicationVersion(QStringLiteral(KOBALT_VERSION));
     // Text fields draw a steady cursor. Without this, Qt would still repaint
     // it, and so refresh the screen, twice a second.
     QGuiApplication::styleHints()->setCursorFlashTime(0);
@@ -1517,7 +1525,6 @@ int main(int argc, char **argv)
     mark("claim");
     const bool owner = claim == pocketbook::ProfileClaim::Owner;
 #ifdef KOBALT_DEVICE_EVAL
-    app.setApplicationVersion(QStringLiteral(KOBALT_VERSION));
     scenario::DeviceRun benchmark;
     if (!owner || !benchmark.prepare(home.absolutePath())) {
         qCritical("Cannot prepare the PocketBook benchmark");
@@ -1560,7 +1567,8 @@ int main(int argc, char **argv)
     }
     mark("interface_fonts");
 #ifndef KOBALT_DEVICE_EVAL
-    if (owner && !readerota::readyForProfile(running, feed))
+    bool updated = false;
+    if (owner && !readerota::readyForProfile(running, feed, updated))
         return startupFailure();
 #endif
     const int dpi = qRound(app.primaryScreen()->physicalDotsPerInch());
@@ -1624,6 +1632,9 @@ int main(int argc, char **argv)
     window.showFullScreen();
 #ifdef KOBALT_DEVICE_EVAL
     window.startBenchmark(benchmark, paths.directory);
+#else
+    if (updated)
+        window.announceUpdate(path);
 #endif
     mark("show");
     bool known = false;

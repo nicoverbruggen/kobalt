@@ -442,6 +442,10 @@
 /* Arguments: %1 = release version */
 "about.reader_restart_offer" = "Update to Kobalt %1? Kobalt will save your progress and reopen automatically.";
 "about.reader_update_ready" = "The update is ready. Exit Kobalt and open it again to finish the update.";
+"about.reader_restarting" = "Restarting Kobalt…";
+"about.reader_update_success_title" = "Update successful";
+/* Arguments: %1 = installed version */
+"about.reader_update_success" = "Kobalt has been updated to %1.";
 /* Arguments: %1 = release version */
 "about.pocketbook_update_offer" = "Update to Kobalt %1? Kobalt will save your progress and restart automatically.";
 "about.reader_update_failed" = "Kobalt couldn't prepare the update. Check your connection and free space, then try again.";
@@ -458,7 +462,7 @@
 "about.channel_nightly_detail" = "Bleeding edge, experimental releases.";
 "about.check_update_now" = "Check for updates now";
 "about.check_update" = "Check for updates";
-"about.checking_update" = "Checking for updates…";
+"about.checking_update" = "Now checking if there's a new release…";
 "about.installing_update" = "Installing update…";
 "about.update_current" = "No update needed, you are using the latest version!";
 "about.update_wifi_failed" = "Couldn't connect to Wi-Fi. Connect to a network and check again.";
@@ -525,6 +529,7 @@
 "common.back" = "Back";
 "common.cancel" = "Cancel";
 "common.ok" = "OK";
+"common.continue" = "Continue";
 "common.image" = "Image";
 "common.next_page" = "Next page";
 /* Arguments: %1, %2 */

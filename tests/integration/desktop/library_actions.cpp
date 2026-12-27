@@ -162,6 +162,8 @@ void DesktopTests::librarySearch()
     QVERIFY2(header->accessibleName().contains("A Small Trouble in Tessel"),
              qPrintable(header->accessibleName()));
     QVERIFY(library.press("libraryBookMenuRemove"));
+    auto *title = qobject_cast<QLabel *>(library.visible("modalTitle"));
+    QVERIFY(title && title->text().contains("A Small Trouble in Tessel"));
     QVERIFY(library.press("libraryRemoveCancel"));
     QVERIFY(library.press("libraryNext"));
     QTRY_VERIFY(counter->text() != firstPage);

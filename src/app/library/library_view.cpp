@@ -772,7 +772,10 @@ void LibraryView::confirmRemove(const QString &key)
                                     : strings::key("library.remove_single_book_description"))
             : strings::key("library.remove_book_description");
     auto *modal = new ui::ChoiceModal(
-            this, { strings::get(descriptionKey), strings::get("library.remove_book_title"), {} },
+            this,
+            { strings::get(descriptionKey),
+              strings::get("library.remove_book_title").arg(book.displayTitle()),
+              {} },
             { strings::get("common.cancel"), "libraryRemoveCancel" },
             { strings::get("library.remove"), "libraryRemoveConfirm" });
     overlay = modal;

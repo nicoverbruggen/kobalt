@@ -71,7 +71,7 @@ The reader checks the selected book again before closing. If it is unavailable o
 - Tap a book to open it; a pressed cover gets a heavy frame and a pressed row turns gray.
   - Long-press a book for Cancel sync or Start reading. For local books, the menu also offers Mark as finished, Mark as unread and Remove from library. For Kobo and Tolino books listed in My Books, use My Books to change their status or remove them.
   - Mark as unread returns a book to Not started, clears its book-specific settings and restarts it at the beginning. Bookmarks and annotations stay saved. On its next opening, the book uses the current text defaults, including inherited settings when enabled.
-  - On Kobo, marking a book unread in Nickel also clears Kobalt’s saved settings and position when it is next opened. Removal asks first.
+  - On Kobo, marking a book unread in Nickel also clears Kobalt’s saved settings and position when it is next opened. The removal question names the book.
   - It does not delete a book file in a folder, and the book comes back when the folder is scanned again. On Android, removing a book opened on its own deletes Kobalt's copy of it. Reading progress stays on the device.
 
 - A book that was opened on its own stays in the Library when its file is gone, for example on a USB stick that is not connected. It keeps its progress and gets the label Unavailable. Kobalt checks this on every scan and removes the label when the file is back. Books in Library folders follow the folder scan instead.

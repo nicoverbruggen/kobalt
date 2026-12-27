@@ -171,7 +171,8 @@ struct Body
             chunks.append(offset);
             offset += size;
         }
-        if (chunks.isEmpty() || offset >= quint64(file.size() - 8))
+        const auto footerOffset = quint64(file.size() - 8);
+        if (chunks.isEmpty() || offset > footerOffset)
             return false;
         chunks.append(offset);
         if (!file.seek(file.size() - 4))
@@ -180,11 +181,14 @@ struct Body
         if (footer.size() != 4)
             return false;
         length = le32(footer.constData());
-        return length > quint64(sizes.size() - 1) * chunkBytes
-                && length <= quint64(sizes.size()) * chunkBytes;
+        if (length <= quint64(sizes.size() - 1) * chunkBytes
+            || length > quint64(sizes.size()) * chunkBytes)
+            return false;
+        // Without a separate final block, the last indexed chunk must end the stream.
+        return offset < footerOffset || !read(length - 1, 1, true).isEmpty();
     }
 
-    QByteArray read(quint32 offset, quint32 size)
+    QByteArray read(quint32 offset, quint32 size, bool requireStreamEnd = false)
     {
         if (!size || size > quint32(maxDefinitionBytes) || quint64(offset) + size > length)
             return {};
@@ -213,8 +217,9 @@ struct Body
             const auto left = stream.avail_in;
             inflateEnd(&stream);
             const quint32 expected = qMin<quint32>(chunkBytes, length - index * chunkBytes);
-            if ((status != Z_OK && status != Z_BUF_ERROR && status != Z_STREAM_END) || left
-                || count != expected)
+            if ((status != Z_STREAM_END
+                 && (requireStreamEnd || (status != Z_OK && status != Z_BUF_ERROR)))
+                || left || count != expected)
                 return {};
             const quint32 start = qMax(offset, index * chunkBytes) - index * chunkBytes;
             const quint32 take =

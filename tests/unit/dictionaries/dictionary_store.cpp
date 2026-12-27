@@ -283,6 +283,30 @@ void checkDictzip(const QString &directory, const QByteArray &body)
     bytes.insert(payload, QByteArray(4096, 'x'));
     rejected(bytes, "optional gzip name has a bounded scan");
 
+    // Some writers count the final DEFLATE block in the last random-access chunk.
+    const int lastSize = payload - 2;
+    const int lastBytes = qFromLittleEndian<quint16>(valid.constData() + lastSize);
+    require(valid.mid(valid.size() - 10, 2) == QByteArray::fromHex("0300"),
+            "fixture has a separate empty final block");
+    bytes = valid;
+    replace16(bytes, lastSize, lastBytes + 3);
+    rejected(bytes, "last chunk cannot include even one byte of the footer");
+    bytes = valid;
+    bytes.remove(bytes.size() - 10, 2);
+    rejected(bytes, "a chunk ending at the footer must finish the stream");
+
+    bytes = valid;
+    replace16(bytes, lastSize, lastBytes + 2);
+    save(prefix + ".dict.dz", bytes);
+    QString error;
+    require(StarDict::prepare(directory, "fixture", &error), qPrintable(error));
+    {
+        StarDict dictionary;
+        require(dictionary.open(directory, "fixture", &error), qPrintable(error));
+        require(dictionary.lookup("word").html.toUtf8() == body,
+                "last chunk can finish the stream at the footer");
+    }
+
     // An unrelated extra record and both optional strings must preserve the payload offset.
     bytes = valid;
     bytes[3] = char(4 | 8 | 16);
@@ -291,7 +315,6 @@ void checkDictzip(const QString &directory, const QByteArray &body)
     bytes.insert(12, unrelated);
     replace16(bytes, 10, extraSize + unrelated.size());
     save(prefix + ".dict.dz", bytes);
-    QString error;
     require(StarDict::prepare(directory, "fixture", &error), qPrintable(error));
     {
         StarDict dictionary;

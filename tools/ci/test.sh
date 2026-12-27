@@ -89,6 +89,7 @@ printf 'echo "$1"\n' > "$scratch/setup/cmake/prepare-dependencies.sh"
 [[ $(bash "$scratch/setup/platforms/prepare-dependencies.sh" fixture) == fixture ]]
 cmake "-DTEST_TMP_ROOT=$scratch" -P tests/build/strings-test.cmake
 cmake "-DTEST_TMP_ROOT=$scratch" -P tools/checks/source-checks-test.cmake
+cmake "-DTEST_TMP_ROOT=$scratch" -P tests/build/validation-areas.cmake
 cmake "-DTEST_TMP_ROOT=$scratch" -P tests/build/test-validation-record.cmake
 cat > "$scratch/version.cmake" <<'CMAKE'
 include("$ENV{KOBALT_TEST_ROOT}/cmake/release-version.cmake")

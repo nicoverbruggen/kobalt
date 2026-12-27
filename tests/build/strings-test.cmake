@@ -46,7 +46,9 @@ foreach(invalid IN ITEMS duplicate escape syntax empty)
         message(FATAL_ERROR "Accepted ${invalid} UI strings")
     endif()
 endforeach()
-file(WRITE "${scratch}/missing.cpp" [=[strings::get("missing.key");]=])
+# Formatted calls can put the key on a new line. The incremental test below
+# checks the single-line get() case.
+file(WRITE "${scratch}/missing.cpp" "strings::key(\n\t\"missing.key\");\n")
 execute_process(COMMAND "${CMAKE_COMMAND}" "-DINPUT=${scratch}/valid.strings"
     "-DOUTPUT=${scratch}/invalid.inc" "-DSOURCE_FILE=${scratch}/missing.cpp" -P "${CMAKE_CURRENT_LIST_FILE}"
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)

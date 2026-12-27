@@ -51,7 +51,7 @@ function(kobalt_scan root sources pattern out)
         # One list item per line. Backslashes, semicolons and square brackets
         # would escape, split or group CMake list items, so replace them first.
         string(REPLACE "\\" "<backslash>" text "${text}")
-        string(REPLACE ";" "<semicolon>" text "${text}")
+        string(REPLACE ";" "@semicolon@" text "${text}")
         string(REPLACE "[" "<bracket>" text "${text}")
         string(REPLACE "]" "<bracket>" text "${text}")
         string(REPLACE "\n" ";" lines "${text}")
@@ -59,7 +59,12 @@ function(kobalt_scan root sources pattern out)
         set(number 0)
         foreach(line IN LISTS lines)
             math(EXPR number "${number} + 1")
-            if(line MATCHES "^[A-Za-z_~]" AND line MATCHES "\\(" AND NOT line MATCHES "<semicolon>[ \t]*$"
+            # A quoted URL can also contain //. Only strip an unambiguous comment.
+            if(line MATCHES "^[^\"']*//")
+                string(FIND "${line}" "//" comment)
+                string(SUBSTRING "${line}" 0 ${comment} line)
+            endif()
+            if(line MATCHES "^[A-Za-z_~]" AND line MATCHES "\\(" AND NOT line MATCHES "@semicolon@[ \t]*$"
                AND NOT line MATCHES "^(namespace|using|typedef|template|class|struct|enum|extern)[ \t]")
                 string(REGEX MATCH "[A-Za-z_~][A-Za-z0-9_:~]*[ \t]*\\(" name "${line}")
                 string(REGEX REPLACE "[ \t]*\\($" "" function "${name}")

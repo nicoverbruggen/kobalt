@@ -124,8 +124,15 @@ kobalt_check_sites("writes storage without a main-thread report" "${unreported}"
 # state instead. A listed test checks that nothing happens in that time, or
 # imitates a hold.
 kobalt_list_sources("${ROOT}" "tests" test_sources)
-kobalt_scan("${ROOT}" "${test_sources}"
-    "((qWait|msleep|sleep_for|drainEvents|runFor)[ \t]*\\([ \t]*((std::chrono::)?(milliseconds[ \t]*[({][ \t]*)?[1-9][0-9][0-9]+|(std::chrono::)?seconds[ \t]*[({][ \t]*[1-9][0-9]*))[ \t]*[)}]" hits)
+set(milliseconds "[1-9][0-9][0-9]+")
+set(seconds "[1-9][0-9]*")
+string(CONCAT fixed_wait
+    "(^|[^A-Za-z0-9_])((qWait|msleep|sleep_for|drainEvents|runFor|QThread::sleep)[ \t]*\\([ \t]*("
+    "${milliseconds}(ms|[uUlL]*)|${seconds}s"
+    "|(std::chrono::)?milliseconds[ \t]*[({][ \t]*${milliseconds}"
+    "|(std::chrono::)?seconds[ \t]*[({][ \t]*${seconds})"
+    "|QThread::sleep[ \t]*\\([ \t]*${seconds}[uUlL]*)[ \t]*[)}]")
+kobalt_scan("${ROOT}" "${test_sources}" "${fixed_wait}" hits)
 kobalt_check_sites("test waits for a fixed time of 100 ms or more" "${hits}"
     "${LISTS}/test-waits.allow" problems)
 
@@ -143,8 +150,11 @@ foreach(pair IN ITEMS "5;6" "6;5")
     endforeach()
 endforeach()
 kobalt_list_sources("${ROOT}" "src/hosts/kobo/common;src/hosts/kobo/display" shared_kobo_sources)
-kobalt_scan("${ROOT}" "${shared_kobo_sources}"
-    "(QT_VERSION[ \t]*([<=!]|>[^>])|QT_VERSION_MAJOR|KOBALT_QT_MAJOR|nickel-qt[56]/)" hits)
+string(CONCAT shared_switch
+    "(#[ \t]*(if|elif)[ \t(]+[^\n]*QT_VERSION([^A-Za-z0-9_]|$)"
+    "|QT_VERSION[ \t]*([=!]|<[^<]|>[^>]|[<>]$)|[^<>]([<>]=?|[!=]=)[ \t]*QT_VERSION([^A-Za-z0-9_]|$)"
+    "|QT_VERSION_MAJOR|KOBALT_QT_MAJOR|nickel-qt[56]/|(^|[^A-Za-z0-9_])nickel_qt[56]([^A-Za-z0-9_]|$))")
+kobalt_scan("${ROOT}" "${shared_kobo_sources}" "${shared_switch}" hits)
 kobalt_check_sites("shared Kobo code differs per Qt version" "${hits}"
     "${LISTS}/adapter-switches.allow" problems)
 

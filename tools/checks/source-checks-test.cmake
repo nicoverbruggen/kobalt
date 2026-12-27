@@ -220,6 +220,18 @@ file(WRITE "${scratch}/tests/unit/waits.cpp" [=[void waits()
     std::this_thread::sleep_for(std::chrono::seconds(1));
     QThread::msleep(20);
     child.waitForFinished(5000);
+    std::this_thread::sleep_for(99ms);
+    std::this_thread::sleep_for(100ms);
+    std::this_thread::sleep_for(1s);
+    std::this_thread::sleep_for(150us);
+    QThread::sleep(1);
+    std::this_thread::sleep_for(0s);
+    QThread::sleep(250ms);
+    QThread::sleep(50ms);
+    QThread::sleep(std::chrono::seconds{1});
+    QThread::msleep(150UL);
+    QThread::sleep(1u);
+    check(); // Replaces QThread::sleep(1).
 }
 ]=])
 file(WRITE "${scratch}/src/hosts/kobo/nickel-qt5/reader.cpp" "#include \"../nickel-qt6/reader.h\"\n")
@@ -230,6 +242,19 @@ void choose()
 {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #endif
+#if QT_VERSION_CHECK(6, 0, 0) <= QT_VERSION
+    kobalt::nickel_qt5::start();
+    kobalt::nickel_qt6::start();
+    stream << QT_VERSION;
+    namespace alias = fake_nickel_qt5;
+    int version = QT_VERSION; // Used by nickel_qt6.
+#elif (QT_VERSION >> 16) == 5
+#elif (QT_VERSION) >= QT_VERSION_CHECK(6, 0, 0)
+#endif
+    if (QT_VERSION <
+        QT_VERSION_CHECK(6, 0, 0)) return;
+    if (QT_VERSION >
+        QT_VERSION_CHECK(5, 2, 0)) return;
 }
 ]=])
 set(empty "${scratch}/empty")
@@ -238,7 +263,9 @@ foreach(list IN ITEMS storage-io blocking-reasons blocking-forwarders reader-pro
     file(WRITE "${empty}/${list}.allow" "# Nothing is allowed.\n")
 endforeach()
 run_check("${scratch}" "${empty}" result output)
-foreach(accepted IN ITEMS "in reportedWrite" "waits.cpp:3 " "waits.cpp:7 " "waits.cpp:8 " "shared.cpp:2 ")
+foreach(accepted IN ITEMS "in reportedWrite" "waits.cpp:3 " "waits.cpp:7 " "waits.cpp:8 " "waits.cpp:9 "
+        "waits.cpp:12 " "waits.cpp:14 " "waits.cpp:16 " "waits.cpp:20 "
+        "shared.cpp:2 " "shared.cpp:10 " "shared.cpp:11 " "shared.cpp:12 ")
     string(FIND "${output}" "${accepted}" position)
     if(NOT position EQUAL -1)
         message(FATAL_ERROR "The check reported allowed code `${accepted}`:\n${output}")
@@ -250,10 +277,24 @@ foreach(expected IN ITEMS
         "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:4 in waits"
         "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:5 in waits"
         "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:6 in waits"
+        "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:10 in waits"
+        "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:11 in waits"
+        "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:13 in waits"
+        "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:15 in waits"
+        "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:17 in waits"
+        "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:18 in waits"
+        "test waits for a fixed time of 100 ms or more: tests/unit/waits.cpp:19 in waits"
         "the Qt 5 adapter uses the Qt 6 adapter: src/hosts/kobo/nickel-qt5/reader.cpp:1"
         "the Qt 6 adapter uses the Qt 5 adapter: src/hosts/kobo/nickel-qt6/reader.cpp:1"
         "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:1 in (file scope)"
         "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:5 in choose"
+        "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:7 in choose"
+        "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:8 in choose"
+        "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:9 in choose"
+        "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:13 in choose"
+        "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:14 in choose"
+        "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:16 in choose"
+        "shared Kobo code differs per Qt version: src/hosts/kobo/common/shared.cpp:18 in choose"
         "unlisted reader_ name: `reader_controls_opening` at src/ui/navigation.cpp:1"
         "unlisted reader_ name: `reader_navigation_bar` at src/ui/navigation.cpp:2"
         "unlisted reader_ name: `reader_navigation_dismissal` at src/ui/navigation.cpp:3"

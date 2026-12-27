@@ -1,5 +1,7 @@
 # Sleep, USB and power checks
 
+Label `sleep`. Build `mac-tests`, then run `ctest --preset mac -L sleep` from the repository root. `ctest --preset mac -N -L sleep` lists its tests.
+
 `lifecycle.sleepPillOmitsUnknownProgress` compares the sleeping and charging Pill when progress is unknown and when it is zero.
 
 `lifecycle.sleepGalleryCancelsInterruptedPresses` checks that a touch cancellation or page change during a press does not choose a sleep screen on release. A new tap still chooses the visible design. `lifecycle.sleepCustomEditorShowsTheCover` also checks that a page button leaves the gallery on its current page while the editor covers it.
@@ -9,8 +11,6 @@ Asset verification uses the actual USB handoff and completed remount. The lifecy
 `lifecycle.readerStandbySetting` checks the default, disabled, invalid and unsupported preference states. It verifies that explicit sleep and a hidden or closed reader are not held awake by the preference. These controlled host checks do not measure hardware standby or battery life.
 
 `lifecycle.sleepOpeningSaveFailure` saves one reading position, moves to a different page, and rejects the SQLite checkpoint for that page. It checks the last durable position during sleep, recovery on wake, a second sleep while Retry is visible, and the different outcomes for required saves and low-battery shutdown. It also checks ordinary reader sleep with the same storage failure. When the opening is parked, the standby callback starts a due SQLite WAL checkpoint and waits for it to finish. At 5% battery with the failure still in place, a parked opening permits standby on every poll and starts no new save. `platform.native-lifecycle` drives sleep, PIN, unlock and cancelled USB through Nickel signals. It checks that only an idle, parked opening save permits standby while the opening is still being cleaned up. `platform.shutdown` checks that power-off, battery-low power-off and reboot wait for the reader's save, also behind a sleep or PIN screen, and that Nickel receives each request once. It runs the ten-second deadline with a save that never ends and with an active writer, and checks that Nickel then continues without waiting for the writer. `lifecycle.usbSavesBeforeReleaseWithinDeadline` checks the USB save, and runs its three-second deadline while Nickel's session never ends.
-
-Label `sleep`. Build `mac-tests`, then run `ctest --preset mac -L sleep` from the repository root. `ctest --preset mac -N -L sleep` lists its tests.
 
 These checks cover sleep screens and snapshots, sleep and wake, session timeouts, USB export, shutdown, power-off screens and the native lifecycle adapter. The `lifecycle` checks drive the production reader with controlled host callbacks and an injected clock. The `platform` checks drive the production Kobo adapters with controlled Nickel signals, substitute native window types and a real profile database.
 

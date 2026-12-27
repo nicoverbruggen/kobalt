@@ -1,5 +1,7 @@
 # KOSync checks
 
+Label `kosync`. Build `mac-tests`, then run `ctest --preset mac -L kosync` from the repository root. `ctest --preset mac -N -L kosync` lists its tests.
+
 `lifecycle.kosyncCrosspointUpgrade` opens a book with a beta 12 account and checks that automatic progress sync offers annotation sync once even when the reader releases Wi-Fi after sync. To check a real upgrade, sign in to a test CrossPoint server in beta 12. Reopen the same profile and EPUB in the new build without visiting Settings. Cancel the offer, restart and verify that the offer stays dismissed. Repeat with a fresh copy of the beta 12 profile and accept. Only the opted-in profile should import a highlight from the server.
 
 `lifecycle.kosyncCrosspointFallback` checks the warning and saved server type when a manually selected CrossPoint server returns an incompatible page. A temporary server failure keeps annotation sync enabled. An incompatible response switches later syncs to progress only.
@@ -9,8 +11,6 @@
 `desktop.settingsZenPage` opens Sync mode from Zen before the Sync settings page has been visited. A signed-in account can enable automatic sync and open Automatic sync settings to change its schedule. It forces a schedule save to fail, checks that the switch returns to its saved position, and retries. It reads back the stored choices and verifies that the account controls stay unbuilt.
 
 `desktop.fastKosyncChoice` opens a synced passage choice for another chapter while reading in Fast mode. It checks the direction, chapter name and whole-book page graph, and that the current position stays on screen.
-
-Label `kosync`. Build `mac-tests`, then run `ctest --preset mac -L kosync` from the repository root. `ctest --preset mac -N -L kosync` lists its tests.
 
 These checks cover KOSync accounts, automatic and manual sync, sync moments and intervals, Wi-Fi connection and release, the Wi-Fi power saver, the Wi-Fi status indicator, the sync client and the KOSync settings controls. They use a controlled network transport, stalled loopback servers and substituted native Wi-Fi calls. The widget keyboard in the account editors is covered in [Widget keyboard](keyboard.md).
 

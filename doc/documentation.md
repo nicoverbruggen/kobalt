@@ -26,7 +26,7 @@ When most tasks need only one part of a large doc, split it: `doc/<topic>.md` ke
 
 - Edit in place. Put a new setting, field or rule in the section or table where it belongs. Do not add notes above a file's introduction or its `Label` line, and do not add unrelated items to the end of another section.
 - Do not add entries that say nothing changed. If a change leaves storage keys, schemas and cache policy as they are, `doc/storage/` gets no new text.
-- In `doc/validation/<area>.md`, keep the `Label` line at the top. Record only what the test code does not show: the area's scope, environment variables and capture switches, diagnostic events, firmware notes and known gaps. Describe what one test checks in a one-line comment above that test.
+- For test areas, [CI checks the label and commands](validation.md#area-checks) under the heading. Record only what the test code does not show: the area's scope, environment variables and capture switches, diagnostic events, firmware notes and known gaps. Describe what one test checks in a one-line comment above that test.
 - Do not record fixed totals of tests, cases, assertions or screenshots. `ctest --preset mac -N` gives the current inventory. Keep meaningful fixture sizes, limits and measured durations.
 - Describe what the code does now, not release stages. Avoid text such as "comes in beta 7". Say when a feature is hidden or gated. Name an old release only when it marks a migration or cache boundary, such as importing Beta 3 JSON or the beta 7 cache token.
 - Keep one source of truth. Update a command, preset or procedure in the doc that owns it, and link to it from other files instead of copying it.

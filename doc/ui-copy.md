@@ -39,7 +39,7 @@ Agents tend to fall into a few recognizable habits when writing UI copy. Catch a
 - Use a single typographic ellipsis (`…`), not three dots (`...`), for in-progress states (`Syncing…`, `Loading…`) and actions that open a further step (`Save as new…`, `Export as Markdown…`).
 - Avoid em dashes and semicolons in short UI strings. Use a comma or two clean sentences instead.
 - Use sentence case for setting labels, descriptions, notices and option text. Match existing title-case conventions only where the surrounding screen already uses them (such as modal dialog titles).
-- Keep `/* Arguments: ... */` comments accurate whenever a string takes `%1`, `%2` or other placeholders, and preserve every placeholder when editing an existing string.
+- Keep `/* Arguments: ... */` comments accurate whenever a string takes `%1`, `%2` or other placeholders, and preserve every placeholder when editing an existing string. The [string generator](building.md#assets) checks literal keys, including calls split across lines. Check placeholders against the caller, including arguments supplied after the lookup.
 
 ## Agent workflow
 

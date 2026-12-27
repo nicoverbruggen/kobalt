@@ -257,7 +257,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     connect(&controller, &ReaderLifecycleController::retiring, this, [this] {
         // Keep the interactive save retry visible until the update close succeeds.
-        if (restartRequested || stack->currentWidget() != canvas || !controller.window())
+        if ((closing && exitReason == ReaderLifecycleController::CloseReason::Interactive)
+            || stack->currentWidget() != canvas || !controller.window())
             return;
         // Reader destruction precedes asynchronous engine/resource cleanup.
         // Retain its visible frame until the Library can replace it.
@@ -528,7 +529,10 @@ void Window::interruptClose()
 {
     // USB, TERM and device failure must still be able to supersede an
     // interactive save retry while the firmware is withdrawing input.
-    if (std::exchange(restartRequested, false) && closing && !controller.idle())
+    restartRequested = false;
+    if (exitReason != ReaderLifecycleController::CloseReason::Usb)
+        exitReason = ReaderLifecycleController::CloseReason::Shutdown;
+    if (closing && !controller.idle())
         controller.requestClose(exitReason);
     close();
 }
@@ -572,12 +576,14 @@ void Window::closeEvent(QCloseEvent *event)
         return;
     }
     event->ignore();
-    // A voluntary restart permits a visible Retry prompt. Firmware exits
-    // have a deadline and cannot wait for the user.
-    if (!std::exchange(closing, true))
-        controller.requestClose(restartRequested
-                                        ? ReaderLifecycleController::CloseReason::Interactive
-                                        : exitReason);
+    // Exit Kobalt is voluntary even when the supervisor cannot restart
+    // again. Firmware exits and a sleeping device cannot wait for Retry.
+    if (!std::exchange(closing, true)) {
+        if (device->state().sleeping
+            && exitReason == ReaderLifecycleController::CloseReason::Interactive)
+            exitReason = ReaderLifecycleController::CloseReason::Shutdown;
+        controller.requestClose(exitReason);
+    }
 }
 
 bool Window::eventFilter(QObject *object, QEvent *event)

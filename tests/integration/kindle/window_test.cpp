@@ -1,6 +1,7 @@
 #include "app/library/library_view.h"
 #include "app/reader_window.h"
 #include "hosts/kindle/dictionary.h"
+#include "hosts/kindle/network.h"
 #include "hosts/kindle/window.h"
 #include "hosts/shared/start_screen.h"
 #include "storage/profile_database.h"
@@ -16,6 +17,7 @@
 #include <QApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QLabel>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSqlQuery>
@@ -33,6 +35,20 @@ std::unique_ptr<DictionaryService> installedDictionaries(const QString &, const 
     return {};
 }
 } // namespace kobalt::kindle
+
+// Only the offer and exit behavior matter here. The standalone OTA test
+// covers ZIP staging. Keep the desktop test offline.
+QByteArray kobalt::readerota::fetchFeed(const QUrl &)
+{
+    return QByteArray(R"({"packages":{},"kindle":{"version":"v1.1","size":1,"sha256":"HASH",
+        "file":"kobalt-kindle-universal-HASH.zip","ota":{"format":"kindle-v1","buildNumber":3}}})")
+            .replace("HASH", QByteArray(64, 'a'));
+}
+
+bool kobalt::readerota::downloadRelease(const Installation &, const QUrl &, const Release &)
+{
+    return true;
+}
 
 class KindleWindowTests final : public QObject
 {
@@ -103,7 +119,8 @@ void KindleWindowTests::show()
 {
     window = std::make_unique<kindle::Window>(storage::Paths{ directory->filePath("profile") },
                                               test::readerFonts(), test::readerPlaceholder(),
-                                              directory->filePath("documents"));
+                                              directory->filePath("documents"),
+                                              readerota::Installation{}, QUrl{});
     window->resize(1072, 1448);
     window->show();
     window->startDeviceLifecycle();
@@ -184,18 +201,22 @@ void KindleWindowTests::sleepDuringOpening()
 
 void KindleWindowTests::sleepAndUsbExit_data()
 {
-    QTest::addColumn<bool>("usb");
+    QTest::addColumn<QString>("action");
     QTest::addColumn<bool>("refuseSave");
-    QTest::newRow("usb") << true << false;
-    QTest::newRow("usb-with-save-error") << true << true;
-    QTest::newRow("terminate-asleep-with-save-error") << false << true;
+    QTest::addColumn<bool>("update");
+    QTest::newRow("usb") << QStringLiteral("usb") << false << false;
+    QTest::newRow("usb-with-save-error") << QStringLiteral("usb") << true << false;
+    QTest::newRow("terminate-asleep-with-save-error") << QStringLiteral("asleep") << true << false;
+    QTest::newRow("second-update-retry") << QStringLiteral("retry") << true << true;
+    QTest::newRow("second-update-usb") << QStringLiteral("usb") << true << true;
+    QTest::newRow("second-update-term") << QStringLiteral("term") << true << true;
 }
 
-// The launcher must regain control even when a failed checkpoint would normally ask for Retry.
 void KindleWindowTests::sleepAndUsbExit()
 {
-    QFETCH(bool, usb);
+    QFETCH(QString, action);
     QFETCH(bool, refuseSave);
+    QFETCH(bool, update);
     show();
     window->openBook(book);
     QTRY_VERIFY_WITH_TIMEOUT(settled(), 30000);
@@ -216,19 +237,55 @@ void KindleWindowTests::sleepAndUsbExit()
     const auto after = state().value("position").toString();
     QVERIFY(!after.isEmpty());
     QSignalSpy closed(window.get(), &kindle::Window::bookClosed);
+    const auto retry = [&] {
+        return reader ? reader->findChild<QPushButton *>("closeSaveRetry") : nullptr;
+    };
+    if (update) {
+        // A second update has no automatic restart callback. Exercise its
+        // actual Exit Kobalt button after the profile refuses a checkpoint.
+        const readerota::Installation running{ QDir(directory->path()), 1, 2, "a",
+                                               readerota::Target::Kindle };
+        const auto check = readerota::updater(
+                window.get(), running, QUrl("https://example.invalid/release.json"),
+                kindle::networkFactories({}, [] { return true; }).sync,
+                [this] { return window->palette(); });
+        check(UpdateChannel::Stable, UpdateCheckMode::Manual,
+              [](QString, std::function<void()> install) {
+                  QVERIFY(bool(install));
+                  install();
+              });
+        const auto exitButton = [&] { return window->findChild<QPushButton *>("exitAfterUpdate"); };
+        QTRY_VERIFY(exitButton() && exitButton()->isVisible());
+        exitButton()->click();
+        QTRY_VERIFY(window->idle() || (retry() && retry()->isVisible()));
+        QVERIFY(!window->idle());
+        auto *cover = window->findChild<QLabel *>("kindleRetirementView");
+        QVERIFY(cover && !cover->isVisible());
+        if (action == "retry") {
+            QVERIFY(storage::profileTransaction(directory->filePath("profile"), [](QSqlDatabase &db) {
+                return QSqlQuery(db).exec("DROP TRIGGER refuse_checkpoint");
+            }));
+            retry()->click();
+            QTRY_VERIFY(window->idle());
+            QCOMPARE(saved(), after);
+            QCOMPARE(closed.count(), 1);
+            QVERIFY(!window->isVisible());
+            QVERIFY(!window->restarting());
+            return;
+        }
+    }
     bool usbDeadline = false;
-    if (usb) {
+    if (action == "usb") {
         window->simulatePowerEvent("userstoreIsLikelyToUnMount");
         usbDeadline = reader && reader->findChild<QTimer *>("usbSaveDeadline");
+    } else if (action == "term") {
+        window->interruptClose();
     } else {
         window->simulatePowerEvent("goingToScreenSaver");
         QVERIFY(reader->asleep());
         window->close();
     }
-    const auto retry = [&] {
-        return reader ? reader->findChild<QPushButton *>("closeSaveRetry") : nullptr;
-    };
-    QTRY_VERIFY(window->idle() || retry());
+    QTRY_VERIFY(window->idle() || (!update && retry()));
     if (!window->idle()) {
         // Let the controller finish before cleanup destroys the window on failure.
         QVERIFY(storage::profileTransaction(directory->filePath("profile"), [](QSqlDatabase &db) {
@@ -238,7 +295,7 @@ void KindleWindowTests::sleepAndUsbExit()
         QTRY_VERIFY(window->idle());
         QFAIL("Kindle exit is waiting for input behind the last frame");
     }
-    if (usb && refuseSave)
+    if (action == "usb" && refuseSave)
         QVERIFY(usbDeadline);
     QCOMPARE(closed.count(), 1);
     QVERIFY(!window->isVisible());

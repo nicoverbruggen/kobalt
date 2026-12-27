@@ -5,6 +5,8 @@ add_executable(kobalt-kindle-window-tests
     "${KOBALT_ROOT}/tests/integration/kindle/window_test.cpp"
     "${kindle_host}/device.cpp" "${kindle_host}/device.h" "${kindle_host}/network.cpp"
     "${kindle_host}/properties.cpp" "${kindle_host}/properties.h" "${kindle_host}/services.cpp"
+    "${KOBALT_ROOT}/src/hosts/shared/updates/ota.cpp"
+    "${KOBALT_ROOT}/src/hosts/shared/updates/updates.cpp"
     "${kindle_host}/window.cpp" "${kindle_host}/window.h")
 set_target_properties(kobalt-kindle-window-tests PROPERTIES AUTOMOC ON)
 target_link_libraries(kobalt-kindle-window-tests PRIVATE kobalt-desktop kobalt-core kobalt-reader-inputs

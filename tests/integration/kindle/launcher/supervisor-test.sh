@@ -107,6 +107,7 @@ if [ "${KINDLE_TEST_TRACE:-}" = 1 ]; then
     exit 0
 fi
 case "$4" in
+    dictionaryLanguageData) echo 'preferred dictionary' ;;
     frameworkStarted)
         echo check >>"$KINDLE_TEST_ROOT/qt-checks"
         case "${KINDLE_TEST_QT:-}" in
@@ -795,8 +796,24 @@ result=0
 wait "$supervisor_pid" || result=$?
 [ "$result" = 143 ] && [ ! -e "$TEST_DIR/run" ]
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nsaved\nstart')" ]
-# Indexing runs while Home is still active and USB storage is guarded.
+# A pending trial must see the existing dictionary preference without
+# importing files into the profile before confirmation.
 mkdir "$TEST_DIR/dictionaries" "$TEST_DIR/run"
+sed 's|/mnt/us/documents/dictionaries|"$KINDLE_TEST_ROOT/dictionaries"|g' "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
+cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
+#!/bin/sh
+if [ "$1" = --index-kindle-dictionaries ]; then
+    touch "$KINDLE_TEST_ROOT/unexpected-index"
+    exit 1
+fi
+test "$KOBALT_KINDLE_DICTIONARY_DEFAULTS" = 'preferred dictionary'
+EOF
+KOBALT_KINDLE_DEFER_INDEX=1 sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf"
+test ! -e "$TEST_DIR/unexpected-index"
+test ! -e "$TEST_DIR/run"
+
+# Indexing runs while Home is still active and USB storage is guarded.
+mkdir "$TEST_DIR/run"
 sed 's|/mnt/us/documents/dictionaries|"$KINDLE_TEST_ROOT/dictionaries"|g' "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
 cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 #!/bin/sh

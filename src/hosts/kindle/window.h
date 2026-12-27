@@ -98,7 +98,7 @@ private:
     QLabel *sleepView, *retirementView;
     QTimer standby;
     ReaderLifecycleController::CloseReason exitReason =
-            ReaderLifecycleController::CloseReason::Shutdown;
+            ReaderLifecycleController::CloseReason::Interactive;
     void restartAfterUpdate();
     QString resumePath;
     bool restartRequested = false;

@@ -374,9 +374,12 @@ export KOBALT_KINDLE_USB_NETWORK
 volume_held=yes
 kill -STOP "$volume_pid" || exit 1
 
-if [ "${KOBALT_KINDLE_DEFER_INDEX:-0}" = 0 ] && [ -d /mnt/us/documents/dictionaries ]; then
+# A trial can still use the preferred dictionaries from an earlier import.
+if [ -d /mnt/us/documents/dictionaries ]; then
     KOBALT_KINDLE_DICTIONARY_DEFAULTS=$(lipc-get-prop -s -q com.lab126.LocalizationServices dictionaryLanguageData 2>/dev/null) || KOBALT_KINDLE_DICTIONARY_DEFAULTS=
     export KOBALT_KINDLE_DICTIONARY_DEFAULTS
+fi
+if [ "${KOBALT_KINDLE_DEFER_INDEX:-0}" = 0 ] && [ -d /mnt/us/documents/dictionaries ]; then
     QT_PLUGIN_PATH="$runtime/plugins" LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
         "$runtime/bin/kobalt" --index-kindle-dictionaries /mnt/us/documents/dictionaries "$APP_DIR/data/kindle-dictionaries" 3>&- &
     indexer=$!

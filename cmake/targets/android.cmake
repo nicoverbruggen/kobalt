@@ -1,5 +1,8 @@
 set(host_dir "${KOBALT_ROOT}/src/hosts/android")
 option(KOBALT_ANDROID_RELEASE "Build an unsigned release APK for external signing" OFF)
+if(KOBALT_ANDROID_RELEASE AND "$ENV{QT_ANDROID_ARMV7_PATH}" STREQUAL "")
+    message(FATAL_ERROR "Android releases require QT_ANDROID_ARMV7_PATH. See doc/building.md#android.")
+endif()
 # The launcher separates evaluation outputs from debug and release builds.
 # Optimize the reader as for release, but let adb run-as read the private report.
 set(android_eval "$ENV{KOBALT_ANDROID_EVAL}")
@@ -21,10 +24,36 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
+# Qt configures each secondary ABI in a separate build directory. Use the
+# same application inputs and host-generated font table for both readers.
+if(QT_IS_ANDROID_MULTI_ABI_EXTERNAL_PROJECT)
+    if(KOBALT_ANDROID_PATH_MAPS)
+        string(APPEND CMAKE_C_FLAGS " ${KOBALT_ANDROID_PATH_MAPS}")
+        string(APPEND CMAKE_CXX_FLAGS " ${KOBALT_ANDROID_PATH_MAPS}")
+    endif()
+    if(EXISTS "${QT_INTERNAL_ANDROID_MULTI_ABI_BINARY_DIR}/bundled_font_data.inc")
+        configure_file("${QT_INTERNAL_ANDROID_MULTI_ABI_BINARY_DIR}/bundled_font_data.inc"
+            bundled_font_data.inc COPYONLY)
+    endif()
+elseif(NOT "$ENV{QT_ANDROID_ARMV7_PATH}" STREQUAL "")
+    set(QT_PATH_ANDROID_ABI_armeabi-v7a "$ENV{QT_ANDROID_ARMV7_PATH}")
+    set(QT_ANDROID_ABIS arm64-v8a armeabi-v7a)
+    list(APPEND QT_ANDROID_MULTI_ABI_FORWARD_VARS KOBALT_TARGET KOBALT_ANDROID_RELEASE
+        KOBALT_BUILD_NUMBER KOBALT_COMMIT KOBALT_COMMIT_MODIFIED KOBALT_SDK_ID
+        KOBALT_DEPENDENCY_CACHE KOBALT_DEPENDENCY_JOBS KOBALT_SOURCE_ARCHIVES
+        ANDROID_PLATFORM ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES QT_ANDROID_SDK_BUILD_TOOLS_REVISION)
+    # Forward the native launcher's path mappings without copying ABI-specific NDK flags.
+    string(REGEX MATCHALL "-ffile-prefix-map=[^ ]+" maps "${CMAKE_C_FLAGS}")
+    if(maps)
+        list(JOIN maps " " KOBALT_ANDROID_PATH_MAPS)
+        string(APPEND KOBALT_ANDROID_PATH_MAPS " -ffile-prefix-map=$ENV{QT_ANDROID_ARMV7_PATH}=qt-android")
+        list(APPEND QT_ANDROID_MULTI_ABI_FORWARD_VARS KOBALT_ANDROID_PATH_MAPS)
+    endif()
+endif()
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Widgets Network Sensors Sql)
 qt_standard_project_setup(REQUIRES 6.11)
-if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "arm64-v8a")
-    message(FATAL_ERROR "Use the prepared Android ARM64 SDK and the android preset")
+if(NOT ANDROID OR NOT ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a)$")
+    message(FATAL_ERROR "Use the prepared Android ARM SDK and the android preset")
 endif()
 foreach(retired KOBALT_DEPENDENCIES KOBALT_ASSETS)
     unset(${retired} CACHE)
@@ -76,7 +105,16 @@ add_dependencies(kobalt_android reader-engine)
 target_link_libraries(kobalt_android PRIVATE ${kobalt_modules}
     Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql "${engine}" ${kobalt_engine_archives} z)
 target_link_options(kobalt_android PRIVATE -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
-set_target_properties(kobalt_android PROPERTIES QT_ANDROID_EXTRA_LIBS "${openssl}/libcrypto_3.so;${openssl}/libssl_3.so")
+# androiddeployqt generates the startup list for every ABI from the primary
+# build. Give it both OpenSSL pairs, including the secondary cache's files.
+set(android_tls "${openssl}/libcrypto_3.so" "${openssl}/libssl_3.so")
+if(QT_IS_ANDROID_MULTI_ABI_EXTERNAL_PROJECT)
+    file(COPY ${android_tls} DESTINATION "${QT_INTERNAL_ANDROID_MULTI_ABI_BINARY_DIR}/${ANDROID_ABI}")
+elseif("armeabi-v7a" IN_LIST QT_ANDROID_ABIS)
+    list(APPEND android_tls "${CMAKE_BINARY_DIR}/armeabi-v7a/libcrypto_3.so"
+        "${CMAKE_BINARY_DIR}/armeabi-v7a/libssl_3.so")
+endif()
+set_target_properties(kobalt_android PROPERTIES QT_ANDROID_EXTRA_LIBS "${android_tls}")
 qt_add_resources(kobalt_android android_assets BIG_RESOURCES PREFIX "/android-assets" FILES ${bundled})
 set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/asset-manifest.json" PROPERTIES QT_RESOURCE_ALIAS manifest.json)
 qt_add_resources(kobalt_android android_manifest PREFIX "/android-assets" FILES "${CMAKE_CURRENT_BINARY_DIR}/asset-manifest.json")

@@ -35,6 +35,15 @@ if(CMAKE_TOOLCHAIN_FILE)
     list(APPEND common "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
 endif()
 if(ANDROID)
+    if(ANDROID_ABI STREQUAL "armeabi-v7a")
+        set(android_host arm-linux-androideabi)
+        set(openssl_target android-arm)
+    elseif(ANDROID_ABI STREQUAL "arm64-v8a")
+        set(android_host aarch64-linux-android)
+        set(openssl_target android-arm64)
+    else()
+        message(FATAL_ERROR "Unsupported Android ABI: ${ANDROID_ABI}")
+    endif()
     list(APPEND common "-DANDROID_ABI=${ANDROID_ABI}" "-DANDROID_PLATFORM=${ANDROID_PLATFORM}"
         -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON "-DANDROID_NDK=${ANDROID_NDK}")
 endif()
@@ -98,7 +107,7 @@ set(host)
         # before caller flags so an intentional override still takes precedence.
         set(cflags "-fPIC -O2 ${CMAKE_C_FLAGS}")
         if(ANDROID)
-            set(host --host=aarch64-linux-android)
+            set(host --host=${android_host})
             string(APPEND cc " --target=${CMAKE_C_COMPILER_TARGET}")
             string(APPEND cflags " --sysroot=${CMAKE_SYSROOT}")
         elseif(CMAKE_CROSSCOMPILING)
@@ -185,7 +194,7 @@ if(ANDROID)
     ExternalProject_Add(dep-openssl SOURCE_DIR "${openssl_source}" BINARY_DIR "${openssl}" PREFIX "${openssl}/steps"
         DOWNLOAD_COMMAND "" UPDATE_COMMAND ""
         CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env "ANDROID_NDK_ROOT=${ANDROID_NDK}"
-            "PATH=${ndk_bin}:$ENV{PATH}" "${PERL_EXECUTABLE}" <SOURCE_DIR>/Configure android-arm64
+            "PATH=${ndk_bin}:$ENV{PATH}" "${PERL_EXECUTABLE}" <SOURCE_DIR>/Configure ${openssl_target}
             shared no-tests no-apps -U__ANDROID_API__ -D__ANDROID_API__=28
             -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
         BUILD_COMMAND "${CMAKE_COMMAND}" -E env "PATH=${ndk_bin}:$ENV{PATH}"

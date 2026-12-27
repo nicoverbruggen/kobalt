@@ -14,9 +14,10 @@ T field(const QByteArray &bytes, int offset)
 
 struct FileIdentity
 {
-    dev_t device;
-    ino_t inode;
-    off_t size;
+    // On 32-bit Android, the POSIX typedefs are narrower than the fstat fields.
+    decltype(stat::st_dev) device;
+    decltype(stat::st_ino) inode;
+    decltype(stat::st_size) size;
     timespec modified, changed;
 
     bool operator==(const FileIdentity &other) const

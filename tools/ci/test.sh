@@ -408,6 +408,7 @@ jq -es '([.[0]|keys[]] + [.[1]|keys[]]) as $keys | ($keys|length)==($keys|unique
 if env -u KOBALT_ANDROID_KEYSTORE bash cmake/android/sign-apk.sh missing.apk "$scratch/output.apk" > "$scratch/error" 2>&1; then echo 'Signing accepted a missing key' >&2; exit 1; fi
 [[ ! -e "$scratch/output.apk" ]]
 # The debug launcher must also work with macOS's Bash 3 and no signing mounts.
+unset QT_ANDROID_ARMV7_PATH
 export GITHUB_ACTIONS=true GITHUB_REPOSITORY=nicoverbruggen/kobalt
 cat > "$scratch/container-engine" <<'SH'
 #!/bin/bash
@@ -509,6 +510,21 @@ if cmake -DOTA_REQUIRED=ON -DOTA_CONFIGURED=OFF -P cmake/kobo/package.cmake > "$
     echo 'Direct Kobo packaging accepted a missing OTA URL' >&2; exit 1
 fi
 grep -F 'Set KOBALT_UPDATE_API_URL' "$scratch/error" > /dev/null
+# Both release entry points must reject ARM64-only builds before calling Docker.
+reject_arm64_release() {
+    if env -u QT_ANDROID_ARMV7_PATH CI=true KOBALT_ANDROID_RELEASE=1 \
+        bash "$@" > "$scratch/error" 2>&1; then
+        echo "$* accepted an ARM64-only release" >&2; exit 1
+    fi
+    grep -F 'Set QT_ANDROID_ARMV7_PATH' "$scratch/error" > /dev/null
+}
+reject_arm64_release cmake/android/build.sh
+reject_arm64_release cmake/android/build.sh --unsigned
+reject_arm64_release tools/ci/build.sh android
+reject_arm64_release tools/ci/build.sh android --unsigned
+export QT_ANDROID_ARMV7_PATH="$scratch/qt-armv7"
+mkdir -p "$QT_ANDROID_ARMV7_PATH/lib/cmake/Qt6"
+touch "$QT_ANDROID_ARMV7_PATH/lib/cmake/Qt6/qt.toolchain.cmake" "$QT_ANDROID_ARMV7_PATH/lib/libQt6Sensors_armeabi-v7a.so"
 if env -u KOBALT_ANDROID_UPDATE_API_URL KOBALT_ANDROID_RELEASE=1 CONTAINER_ENGINE="$scratch/unused" \
     bash "$exported/cmake/android/build.sh" > "$scratch/error" 2>&1; then
     echo 'Public Android release accepted a missing OTA URL' >&2; exit 1
@@ -570,6 +586,8 @@ CI=true KOBALT_PLATFORM_CCACHE=1 KOBALT_ANDROID_RELEASE=1 KOBALT_ANDROID_UPDATE_
     bash "$exported/cmake/android/build.sh" --unsigned
 grep -F 'CMAKE_CXX_COMPILER_LAUNCHER=/work/build/ci-bin/ccache' "$scratch/unsigned.log" > /dev/null
 grep -F 'KOBALT_UNSIGNED=1' "$scratch/unsigned.log" > /dev/null
+grep -F 'QT_ANDROID_ARMV7_PATH=/qt-armv7' "$scratch/unsigned.log" > /dev/null
+unset QT_ANDROID_ARMV7_PATH
 if grep -q 'KEYSTORE\|KEY_PASSWORD' "$scratch/unsigned.log"; then echo 'Unsigned job received signing configuration' >&2; exit 1; fi
 # The same metadata reader is used by native CMake configuration.
 cat > "$scratch/provenance.cmake" <<'CMAKE'
@@ -704,8 +722,23 @@ while IFS= read -r library; do
 done < <(jq -r '.native_libraries[]' dependencies/android-runtime.json)
 (cd "$scratch/apk" && cmake -E tar cf "$scratch/notices.apk" --format=zip lib)
 bash cmake/android/check-notices.sh "$scratch/notices.apk"
+if bash cmake/android/check-notices.sh "$scratch/notices.apk" --universal > "$scratch/error" 2>&1; then
+    echo 'Universal package check accepted an ARM64-only APK' >&2; exit 1
+fi
+mkdir -p "$scratch/apk/lib/armeabi-v7a"
+for library in "$scratch/apk/lib/arm64-v8a/"*; do
+    name=${library##*/}
+    cp "$library" "$scratch/apk/lib/armeabi-v7a/${name/arm64-v8a/armeabi-v7a}"
+done
+(cd "$scratch/apk" && cmake -E tar cf "$scratch/universal.apk" --format=zip lib)
+bash cmake/android/check-notices.sh "$scratch/universal.apk" --universal
+rm "$scratch/apk/lib/armeabi-v7a/libssl_3.so"
+(cd "$scratch/apk" && cmake -E tar cf "$scratch/missing-armv7.apk" --format=zip lib)
+if bash cmake/android/check-notices.sh "$scratch/missing-armv7.apk" --universal > "$scratch/error" 2>&1; then
+    echo 'Universal package check accepted missing ARMv7 OpenSSL' >&2; exit 1
+fi
 rm "$scratch/apk/lib/arm64-v8a/libc++_shared.so"
-(cd "$scratch/apk" && cmake -E tar cf "$scratch/missing-runtime.apk" --format=zip lib)
+(cd "$scratch/apk" && cmake -E tar cf "$scratch/missing-runtime.apk" --format=zip lib/arm64-v8a)
 if bash cmake/android/check-notices.sh "$scratch/missing-runtime.apk" > "$scratch/error" 2>&1; then
     echo 'Notice check accepted a changed APK runtime' >&2; exit 1
 fi

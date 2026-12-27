@@ -15,6 +15,12 @@ jobs=${JOBS:-2}
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "JOBS must be positive" >&2; exit 2; }
 release=${KOBALT_ANDROID_RELEASE:-0}
 [[ "$release" == 0 || "$release" == 1 ]] || { echo 'KOBALT_ANDROID_RELEASE must be 0 or 1' >&2; exit 2; }
+source "$root/cmake/kobuild.sh"
+android_id=android-arm64
+if [[ $release == 1 || -n ${QT_ANDROID_ARMV7_PATH:-} ]]; then
+    require_android_armv7
+    android_id=android-universal
+fi
 if [[ $release == 1 ]]; then
     load_build_config "$root" KOBALT_ANDROID_UPDATE_API_URL ON
 else
@@ -27,7 +33,6 @@ copy_android_eval() {
     cp "$1" "$output/Kobalt-android-eval.apk"
 }
 
-source "$root/cmake/kobuild.sh"
 if [[ $release == 0 ]] && use_kobuild android; then
     build_kobuild android
     exit 0
@@ -36,6 +41,11 @@ fi
 image=${KOBALT_ANDROID_IMAGE:-$(sh "$root/cmake/sdk-image.sh" android)}
 engine=${CONTAINER_ENGINE:-docker}
 read -r arch sdk_id < <("$engine" image inspect "$image" --format '{{.Architecture}} {{.Id}}')
+if [[ $android_id == android-universal ]]; then
+    arch=universal-$arch
+    build_options+=(--volume "$QT_ANDROID_ARMV7_PATH:/qt-armv7:ro" -e QT_ANDROID_ARMV7_PATH=/qt-armv7
+        -e CMAKE_BUILD_PARALLEL_LEVEL="$jobs")
+fi
 if [[ $KOBALT_ANDROID_EVAL == 1 ]]; then arch=eval-$arch; fi
 mkdir -p "$root/build/android-$arch" "$root/build/gradle"
 info=$(cmake -P "$root/cmake/source-info.cmake")
@@ -88,6 +98,15 @@ elif [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
         if [[ $KOBALT_ANDROID_RELEASE == 1 ]]; then
             apk="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/android-build/build/outputs/apk/release/android-build-release-unsigned.apk"
             [[ -f $apk ]] || { echo "Missing unsigned release APK: $apk" >&2; exit 1; }
+            if [[ -n ${QT_ANDROID_ARMV7_PATH:-} ]]; then
+                # Both libraries can be packaged even when Qt only loads them on ARM64.
+                resources=$("$ANDROID_HOME/build-tools/$KOBUILD_ANDROID_BUILD_TOOLS/aapt" dump --values resources "$apk")
+                for abi in arm64-v8a armeabi-v7a; do
+                    for lib in crypto_3 ssl_3; do
+                        [[ $resources == *"\"$abi;$lib\""* ]] || { echo "Missing Qt preload: $abi;$lib" >&2; exit 1; }
+                    done
+                done
+            fi
             if [[ $KOBALT_UNSIGNED == 1 ]]; then cp "$apk" /work/build/unsigned.apk; exit 0; fi
             signed="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/Kobalt-android-arm64.apk"
             bash /work/cmake/android/sign-apk.sh "$apk" "$signed"
@@ -103,6 +122,6 @@ if [[ $export_mode == eval ]]; then
 elif [[ "$export_mode" == export ]]; then
     variant=debug
     [[ "$release" == 0 ]] || variant=release
-    cmake -P "$root/cmake/export-package.cmake" "$root" "$container_run_dir/package" android-arm64 \
+    cmake -P "$root/cmake/export-package.cmake" "$root" "$container_run_dir/package" "$android_id" \
         "$KOBALT_BUILD_NUMBER" "$variant" "$commit" "$modified"
 fi

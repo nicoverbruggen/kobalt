@@ -10,13 +10,20 @@ case "$#:${1-}:${2-}" in
 esac
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
+source cmake/kobuild.sh
+if [[ $1 == android ]]; then
+    if [[ $mode == assemble ]]; then
+        bash cmake/android/check-notices.sh build/unsigned.apk --universal
+    else
+        require_android_armv7
+    fi
+fi
 version=$(bash tools/ci/version.sh)
 number=$(cmake -DPRINT_BUILD_NUMBER=ON -P cmake/source-info.cmake)
 export KOBALT_RELEASE_VERSION=$version
 export JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be positive' >&2; exit 2; }
 echo "CI compiler jobs: $JOBS"
-source cmake/kobuild.sh
 export KOBALT_DOCKER_CPUS=${KOBALT_DOCKER_CPUS:-$JOBS}
 case $1 in
     qt*) family=kobo; verbose=$(bash tools/ci/diagnostics.sh "$version") ;;
@@ -104,11 +111,12 @@ if [[ $1 == android ]]; then
             "$image" bash cmake/android/sign-apk.sh "$unsigned" "$package"
     else
         bash cmake/android/build.sh
-        arch=$(docker image inspect "$image" --format '{{.Architecture}}')
+        arch=universal-$(docker image inspect "$image" --format '{{.Architecture}}')
         unsigned="build/android-$arch/android-build/build/outputs/apk/release/android-build-release-unsigned.apk"
         package="build/android-$arch/Kobalt-android-arm64.apk"
     fi
-    bash cmake/android/check-notices.sh "$package"
+    # Keep the existing download name for clients and services that use it.
+    bash cmake/android/check-notices.sh "$package" --universal
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work "$image" \
         bash cmake/android/test-signing.sh "$unsigned"
     cp "$package" "$package.signing.txt" build/release/

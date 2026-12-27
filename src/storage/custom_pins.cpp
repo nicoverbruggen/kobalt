@@ -12,7 +12,8 @@
 #include <unistd.h>
 
 namespace kobalt::storage {
-static_assert(sizeof(ino_t) >= 8 && sizeof(off_t) >= 8,
+// On 32-bit Android, readdir and fstat return wider inode fields than ino_t.
+static_assert(sizeof(dirent::d_ino) >= 8 && sizeof(stat::st_ino) >= 8 && sizeof(stat::st_size) >= 8,
               "Custom pin discovery requires 64-bit filesystem metadata");
 
 const CustomPin *CustomPins::find(const QString &id) const

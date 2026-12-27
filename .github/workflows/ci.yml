@@ -351,14 +351,17 @@ jobs:
       - uses: ./.github/actions/compiler-cache
         with:
           target: android
-      - name: Build unsigned release APK and run unit tests
+      - name: Build universal unsigned release APK and run unit tests
         id: unsigned
         env:
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
           KOBALT_CI_FONT_CACHE_HIT: ${{ steps.fonts.outputs.cache-hit }}
           KOBALT_ANDROID_UPDATE_API_URL: ${{ vars.KOBALT_ANDROID_UPDATE_API_URL }}
         run: |
+          export QT_ANDROID_ARMV7_PATH="$RUNNER_TEMP/qt-armv7"
+          cmake -P tools/ci/android-armv7.cmake
           bash tools/ci/build.sh android --unsigned
+          bash cmake/android/check-notices.sh build/unsigned.apk --universal
           CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
           echo "digest=$(sha256sum build/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7

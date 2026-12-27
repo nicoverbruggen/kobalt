@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.22)
+# The pinned image provides host tools and ARM64. Add only the corresponding
+# Qt target archives, which Qt publishes for all hosts under a single name.
+set(kit "$ENV{QT_ANDROID_ARMV7_PATH}")
+if(NOT IS_ABSOLUTE "${kit}" OR EXISTS "${kit}")
+    message(FATAL_ERROR "Set QT_ANDROID_ARMV7_PATH to a new absolute directory")
+endif()
+set(repository "https://download.qt.io/online/qtsdkrepository/all_os/android/qt6_6113/qt6_6113_armv7")
+set(version "6.11.3-0-202610220312")
+function(extract_target module component sha256)
+    set(archive "${kit}/${module}.7z")
+    set(package "qt.qt6.6113.${component}android_armv7")
+    set(name "${version}${module}-Windows-Windows_11_24H2-Clang-Android-Android_ANY-ARMv7.7z")
+    file(DOWNLOAD "${repository}/${package}/${name}" "${archive}"
+        TLS_VERIFY ON EXPECTED_HASH "SHA256=${sha256}")
+    file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${kit}")
+    file(REMOVE "${archive}")
+endfunction()
+extract_target(qtbase "" ab16f9075dedfd5a0b6314ac36883ffe1d7db3ba6df2b692a4fe4dc6e9401885)
+extract_target(qtsensors "addons.qtsensors." 0eeda0f6d4d1765fb3251e3f077c0d9e6f9a6fbadb2c211b1a2485afa2e0a1dc)
+file(WRITE "${kit}/bin/qt.conf" "[Paths]\nPrefix=..\n")

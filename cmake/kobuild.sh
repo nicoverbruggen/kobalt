@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # Sourced by the platform launchers. Only explicit setup downloads the host SDK.
+require_android_armv7() {
+    if [[ ${QT_ANDROID_ARMV7_PATH:-} != /* ||
+          ! -f $QT_ANDROID_ARMV7_PATH/lib/cmake/Qt6/qt.toolchain.cmake ||
+          ! -f $QT_ANDROID_ARMV7_PATH/lib/libQt6Sensors_armeabi-v7a.so ]]; then
+        echo 'Set QT_ANDROID_ARMV7_PATH to the absolute Qt for Android ARMv7 kit path. See doc/building.md#android.' >&2
+        return 2
+    fi
+}
+
 kobuild_environment() {
     export KOBUILD_HOME="${KOBUILD_HOME:-$root/build/reader-sdk}"
     export KOBUILD_BUILD_ROOT="$root/build/kobuild"
@@ -82,6 +91,9 @@ build_kobuild() {
     if [[ $family == android && ${KOBALT_ANDROID_EVAL:-0} == 1 ]]; then
         export KOBUILD_BUILD_ROOT="$root/build/eval-device/native"
     fi
+    if [[ $family == android && ${android_id:-} == android-universal ]]; then
+        export KOBUILD_BUILD_ROOT="$KOBUILD_BUILD_ROOT/universal"
+    fi
     local lock=$family
     if [[ $family == qt* ]]; then lock=${family%%-*}; fi
     if [[ $variant == --check ]]; then lock=tests/$lock; fi
@@ -103,7 +115,7 @@ build_kobuild() {
             cmake -DMODE=record "-DRUN=kobo:$family" -DDIAGNOSTICS=ON -P cmake/validation-record.cmake || true
             ;;
         android)
-            id=android-arm64
+            id=$android_id
             variant=debug
             package=android/android-build/build/outputs/apk/debug/android-build-debug.apk
             bash "$KOBUILD_HOME/kobuild" build android

@@ -2252,7 +2252,7 @@
 "settings.columns_description" = "Column spacing is measured in multiples of the current text size.";
 "settings.landscape_columns" = "Use two columns in landscape";
 "settings.landscape_columns_description" = "Portrait mode always uses a single column.";
-"settings.landscape_column_layout" = "Multiple columns in landscape mode";
+"settings.landscape_column_layout" = "Columns in landscape mode";
 "settings.single_column" = "Single column";
 "settings.two_in_landscape" = "Two in landscape";
 "settings.chapter_spread" = "Start chapters on a new spread";

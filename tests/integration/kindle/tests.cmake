@@ -16,7 +16,7 @@ target_compile_options(kobalt-kindle-window-tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(kobalt-kindle-window-tests PRIVATE KOBALT_KINDLE_NATIVE_TESTING
     KOBALT_TEST_ZIP="${KOBALT_TEST_ZIP}")
 add_dependencies(kobalt-tests kobalt-kindle-window-tests)
-foreach(check finishedBookStartsAgain sleepDuringOpening sleepAndUsbExit)
+foreach(check finishedBookStartsAgain sleepDuringOpening sleepAndUsbExit updateFromSettings)
     kobalt_add_regression(lifecycle.kindle.${check} "$<TARGET_FILE:kobalt-kindle-window-tests>"
         "${check}" 120 "lifecycle;integration")
 endforeach()

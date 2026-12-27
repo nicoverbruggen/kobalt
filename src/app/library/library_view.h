@@ -54,7 +54,8 @@ public:
 
     bool isScanning() const { return scanning; }
 
-    bool canCaptureForSleep() const { return !general; }
+    bool settingsOpen() const { return general != nullptr; }
+    bool canCaptureForSleep() const { return !settingsOpen(); }
 
     void prepareForSleep();
     void finishSettingsForOpen(QObject *host, std::function<void(bool)> ready);

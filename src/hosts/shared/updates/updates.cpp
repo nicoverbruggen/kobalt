@@ -84,7 +84,7 @@ void download(QWidget *window, const Installation &app, const QUrl &feed, const 
     notice->fitCard();
     run([app, feed, release] { return downloadRelease(app, feed, release); },
         [guard = QPointer<ui::NoticeModal>(notice), phase, palette, restart,
-         build = release.build](bool ready) {
+         build = release.build, target = app.target](bool ready) {
             *phase = ready ? (restart ? Phase::Restarting : Phase::Ready) : Phase::Idle;
             if (!guard)
                 return;
@@ -93,7 +93,10 @@ void download(QWidget *window, const Installation &app, const QUrl &feed, const 
                 guard->hide();
                 guard->deleteLater();
                 if (restart)
-                    restart(build, [phase] { *phase = Phase::Idle; });
+                    restart(build, [phase, target] {
+                        // Kindle already scheduled this package for the next launch.
+                        *phase = target == Target::Kindle ? Phase::Ready : Phase::Idle;
+                    });
                 else
                     offerExit(parent, palette);
                 return;

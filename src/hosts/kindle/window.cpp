@@ -90,8 +90,9 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                   return start->palette();
               },
               qgetenv("KOBALT_KINDLE_RESTART") == "available"
-                      ? readerota::Restart(
-                                [this](int, std::function<void()>) { restartAfterUpdate(); })
+                      ? readerota::Restart([this](int, std::function<void()> cancel) {
+                            restartAfterUpdate(std::move(cancel));
+                        })
                       : readerota::Restart{})),
       controller(
               paths, std::move(fonts), std::move(placeholder),
@@ -379,7 +380,10 @@ void Window::sleepingChanged(bool sleeping)
             ::kindle::wakeDisplay(*windowHandle());
         sleepView->hide();
         if (restartRequested && !closing)
-            QTimer::singleShot(0, this, [this] { restartAfterUpdate(); });
+            QTimer::singleShot(0, this, [this] {
+                if (restartRequested)
+                    restartAfterUpdate();
+            });
         if (reader) {
             reader->prepareWake();
             reader->wakeReader();
@@ -465,7 +469,7 @@ void Window::resumeBook(const QString &path)
 
 void Window::openBook(const QString &path, const QString &position, const QString &fingerprint)
 {
-    if (closing || !controller.idle())
+    if (closing || finishingSettings || !controller.idle())
         return;
     if (!device->initialized()) {
         pendingOpen = path;
@@ -513,10 +517,12 @@ void Window::closeBook()
     controller.close();
 }
 
-void Window::restartAfterUpdate()
+void Window::restartAfterUpdate(std::function<void()> cancel)
 {
     if (closing || deviceFailure || exitReason == ReaderLifecycleController::CloseReason::Usb)
         return;
+    if (cancel)
+        cancelUpdate = std::move(cancel);
     restartRequested = true;
     if (device->state().sleeping)
         return;
@@ -541,6 +547,28 @@ void Window::closeEvent(QCloseEvent *event)
 {
     readerota::cancelTransfers();
     if (controller.idle()) {
+        // Update Now and Exit Kobalt can both arrive from Library Settings.
+        // Firmware shutdown must still be able to interrupt the write.
+        if (exitReason == ReaderLifecycleController::CloseReason::Interactive && !closing
+            && (finishingSettings || (start->libraryShown() && start->library()->settingsOpen()))) {
+            event->ignore();
+            if (std::exchange(finishingSettings, true))
+                return;
+            start->finishSettingsForOpen([this](bool saved) {
+                finishingSettings = false;
+                if (closing)
+                    return;
+                if (!saved) {
+                    restartRequested = false;
+                    if (auto cancel = std::exchange(cancelUpdate, {}))
+                        cancel();
+                    return;
+                }
+                if (!device->state().sleeping)
+                    close();
+            });
+            return;
+        }
         if (!restartRequested && QGuiApplication::platformName() == QStringLiteral("kindle")
             && !deviceFailure && !device->state().sleeping && !exitFrameReady) {
             event->ignore();

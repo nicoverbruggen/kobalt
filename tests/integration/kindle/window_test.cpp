@@ -1,3 +1,4 @@
+#include "app/library/library_settings.h"
 #include "app/library/library_view.h"
 #include "app/reader_window.h"
 #include "hosts/kindle/dictionary.h"
@@ -61,6 +62,8 @@ private slots:
     void sleepDuringOpening();
     void sleepAndUsbExit_data();
     void sleepAndUsbExit();
+    void updateFromSettings_data();
+    void updateFromSettings();
 
 private:
     std::unique_ptr<QTemporaryDir> directory;
@@ -69,6 +72,7 @@ private:
 
     QByteArray script(const QString &name, const QByteArray &body) const;
     void show();
+    CheckForUpdate installUpdate(readerota::Restart restart = {});
 
     bool settled() const
     {
@@ -199,6 +203,105 @@ void KindleWindowTests::sleepDuringOpening()
     QTRY_VERIFY(settled());
 }
 
+CheckForUpdate KindleWindowTests::installUpdate(readerota::Restart restart)
+{
+    const readerota::Installation running{ QDir(directory->path()), 1, 2, "a",
+                                           readerota::Target::Kindle };
+    const auto check = readerota::updater(
+            window.get(), running, QUrl("https://example.invalid/release.json"),
+            kindle::networkFactories({}, [] { return true; }).sync,
+            [this] { return window->palette(); }, std::move(restart));
+    check(UpdateChannel::Stable, UpdateCheckMode::Manual,
+          [](QString, std::function<void()> install) {
+              QVERIFY(bool(install));
+              install();
+          });
+    return check;
+}
+
+void KindleWindowTests::updateFromSettings_data()
+{
+    QTest::addColumn<QString>("action");
+    for (const char *action : { "save", "manual", "retry", "sleep", "usb" })
+        QTest::newRow(action) << QString::fromLatin1(action);
+}
+
+// An update waits for the Library draft and respects save errors, sleep and USB.
+void KindleWindowTests::updateFromSettings()
+{
+    QFETCH(QString, action);
+    show();
+    auto *start = window->findChild<shell::StartScreen *>();
+    QVERIFY(start && start->library());
+    auto *view = start->library();
+    QTRY_VERIFY(view->isVisible());
+    const auto click = [view](const char *name) {
+        auto *button = view->findChild<QAbstractButton *>(name);
+        QVERIFY2(button && button->isVisible() && button->isEnabled(), name);
+        button->click();
+    };
+    click("libraryMore");
+    click("libraryMoreSettings");
+    click("settingsDarkMode");
+    click("settingsAbout");
+    const auto path = storage::Paths{ directory->filePath("profile") }.preferences();
+    const auto saved = [&] {
+        return storage::readPreferences(path).object.value("dark_mode").toBool();
+    };
+    QVERIFY(!saved());
+    if (action == "retry") {
+        auto *settings = dynamic_cast<library::LibrarySettings *>(
+                view->findChild<QWidget *>("librarySettings"));
+        QVERIFY(settings);
+        const auto save = settings->save;
+        settings->save = [](const auto &, const auto &, auto done) { done(false); };
+        const auto check = installUpdate([this](int, std::function<void()> cancel) {
+            window->simulateUpdateReady(std::move(cancel));
+        });
+        QTRY_VERIFY(view->findChild<QAbstractButton *>("librarySettingsRetry"));
+        settings->save = save;
+        click("librarySettingsRetry");
+        QTRY_VERIFY(!view->findChild<QWidget *>("librarySettings"));
+        QVERIFY(saved());
+        QVERIFY(window->isVisible());
+        QVERIFY(!window->restarting());
+        // The supervisor still owns the pending update. Do not fetch it again.
+        check(UpdateChannel::Stable, UpdateCheckMode::Manual,
+              [](QString, std::function<void()> install) { QVERIFY(!install); });
+        auto *exit = window->findChild<QPushButton *>("exitAfterUpdate");
+        QVERIFY(exit && exit->isVisible());
+        exit->click();
+        QVERIFY(!window->isVisible());
+        QVERIFY(!window->restarting());
+        return;
+    }
+    // Deliver firmware events before the asynchronous write reports its result.
+    QSignalSpy applied(start, &shell::StartScreen::libraryThemeApplied);
+    if (action == "manual")
+        window->close();
+    else
+        window->simulateUpdateReady();
+    QVERIFY(window->isVisible());
+    if (action == "usb")
+        window->simulatePowerEvent("userstoreIsLikelyToUnMount");
+    if (action == "sleep")
+        window->simulatePowerEvent("goingToScreenSaver");
+    QTRY_VERIFY(!applied.isEmpty());
+    QVERIFY(saved());
+    QCoreApplication::processEvents();
+    if (action == "usb") {
+        QVERIFY(!window->isVisible());
+        QVERIFY(!window->restarting());
+        return;
+    }
+    if (action == "sleep") {
+        QVERIFY(window->isVisible());
+        window->simulatePowerEvent("outOfScreenSaver");
+    }
+    QTRY_VERIFY(!window->isVisible());
+    QCOMPARE(window->restarting(), action != "manual");
+}
+
 void KindleWindowTests::sleepAndUsbExit_data()
 {
     QTest::addColumn<QString>("action");
@@ -243,17 +346,7 @@ void KindleWindowTests::sleepAndUsbExit()
     if (update) {
         // A second update has no automatic restart callback. Exercise its
         // actual Exit Kobalt button after the profile refuses a checkpoint.
-        const readerota::Installation running{ QDir(directory->path()), 1, 2, "a",
-                                               readerota::Target::Kindle };
-        const auto check = readerota::updater(
-                window.get(), running, QUrl("https://example.invalid/release.json"),
-                kindle::networkFactories({}, [] { return true; }).sync,
-                [this] { return window->palette(); });
-        check(UpdateChannel::Stable, UpdateCheckMode::Manual,
-              [](QString, std::function<void()> install) {
-                  QVERIFY(bool(install));
-                  install();
-              });
+        installUpdate();
         const auto exitButton = [&] { return window->findChild<QPushButton *>("exitAfterUpdate"); };
         QTRY_VERIFY(exitButton() && exitButton()->isVisible());
         exitButton()->click();

@@ -71,6 +71,10 @@ public:
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
     shell::WidgetCanvas *readerCanvas() const { return canvas; }
 
+    void simulateUpdateReady(std::function<void()> cancel = {})
+    {
+        restartAfterUpdate(std::move(cancel));
+    }
     void simulatePowerEvent(const QByteArray &event);
     void simulateBattery(int percent, bool charging);
 #endif
@@ -99,9 +103,11 @@ private:
     QTimer standby;
     ReaderLifecycleController::CloseReason exitReason =
             ReaderLifecycleController::CloseReason::Interactive;
-    void restartAfterUpdate();
+    void restartAfterUpdate(std::function<void()> cancel = {});
     QString resumePath;
     bool restartRequested = false;
+    bool finishingSettings = false;
+    std::function<void()> cancelUpdate;
     bool closing = false, failed = false;
     bool deviceFailure = false;
     bool exitFramePending = false, exitFrameReady = false;

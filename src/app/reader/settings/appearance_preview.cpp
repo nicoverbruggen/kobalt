@@ -16,7 +16,7 @@ namespace {
 constexpr int pagePadding = 20;
 
 // Different alignment settings can produce the same lines. Compare the rows
-// that can affect the crop, including the full row used to find a line break.
+// that can affect the crop, including the row just below a possible cut.
 bool sameTextRows(const QImage &a, const QImage &b, int top, int height)
 {
     if (a.cacheKey() == b.cacheKey())
@@ -74,8 +74,9 @@ void AppearancePreview::setContent(Content next)
     };
     const bool sameText = content.text && next.text && textHeader && content.sample == next.sample
             && content.lifted == next.lifted && content.cropTop == next.cropTop
+            && content.lineHeight == next.lineHeight
             && sameTextRows(content.body, next.body, next.cropTop,
-                            height() - textHeader->sizeHint().height());
+                            height() - textHeader->sizeHint().height() + 1);
     const bool sameLayout = !content.text && !next.text && content.page == next.page
             && content.bodyTop == next.bodyTop && content.bodyHeight == next.bodyHeight
             && content.axis == next.axis && content.horizontalMargin == next.horizontalMargin
@@ -182,6 +183,29 @@ bool blankRow(const QImage &image, int y, QRgb paper)
             return false;
     return true;
 }
+
+// With tight spacing, descenders can reach the next line at a different x.
+// Prefer a cut that crosses the fewest vertical strokes, nearest the bottom.
+int denseTextBreak(const QImage &image, int first, int bottom, QRgb paper)
+{
+    if (bottom + 1 == image.height())
+        return bottom;
+    int best = bottom;
+    int fewest = image.width();
+    for (int y = bottom; y >= first; --y) {
+        int crossings = 0;
+        for (int x = 0; x < image.width() && crossings < fewest; ++x)
+            if (image.pixel(x, y) != paper && image.pixel(x, y + 1) != paper)
+                ++crossings;
+        if (!crossings)
+            return y;
+        if (crossings < fewest) {
+            best = y;
+            fewest = crossings;
+        }
+    }
+    return best;
+}
 } // namespace
 
 void AppearancePreview::paintCaption(QPainter &painter, int right) const
@@ -221,8 +245,12 @@ QRect AppearancePreview::textCard(int top) const
     const QRgb paper = content.body.pixel(0, content.cropTop);
     const int bottom = qMin(content.cropTop + available, content.body.height()) - 1;
     int last = bottom;
-    while (last > content.cropTop && !blankRow(content.body, last, paper))
+    const int first = content.lineHeight > 0 ? qMax(content.cropTop, bottom - content.lineHeight)
+                                             : content.cropTop;
+    while (last > first && !blankRow(content.body, last, paper))
         --last;
+    if (last == first && first > content.cropTop && !blankRow(content.body, last, paper))
+        last = denseTextBreak(content.body, first, bottom, paper);
     // Very large text can have a first line taller than the available space.
     // Show that line clipped if trimming would leave just its top margin.
     if ((content.sample || content.lifted) && last < bottom) {

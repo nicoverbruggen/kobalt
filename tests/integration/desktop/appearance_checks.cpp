@@ -273,6 +273,37 @@ void textPreviewPages()
         text.body.setPixel(10, 30, qRgb(0, 0, 0));
         preview.setContent(text);
         QTRY_VERIFY(paints.count > 0);
+
+        // Only the first line has a full paper row beneath it. The next lines
+        // touch vertically, but the ink above and below each break is disjoint.
+        const auto *header = preview.findChild<QWidget *>("textPreviewHeader");
+        QVERIFY(header);
+        const int top = header->height();
+        text.lineHeight = 24;
+        for (bool dark : { false, true }) {
+            const QRgb paper = dark ? qRgb(0, 0, 0) : qRgb(255, 255, 255);
+            const QRgb ink = dark ? qRgb(255, 255, 255) : qRgb(0, 0, 0);
+            preview.resize(400, top + 214);
+            text.body.fill(paper);
+            {
+                QPainter painter(&text.body);
+                painter.fillRect(20, text.cropTop, 120, 20, QColor(ink));
+                for (int line = 0; line < 10; ++line)
+                    painter.fillRect(line % 2 ? 200 : 20, text.cropTop + 24 + 20 * line, 120, 20,
+                                     QColor(ink));
+            }
+            QVERIFY(preview.fillsTextCrop(text.body, text.cropTop));
+            preview.setContent(text);
+            const auto rendered = preview.grab().toImage();
+            const auto ratio = rendered.devicePixelRatio();
+            QCOMPARE(rendered.pixel(qRound(50 * ratio), qRound((top + 202) * ratio)), ink);
+            QCOMPARE(rendered.pixel(qRound(220 * ratio), qRound((top + 208) * ratio)), paper);
+
+            // The final whole line can end exactly at the preview edge.
+            preview.resize(400, top + 204);
+            const auto exact = preview.grab().toImage();
+            QCOMPARE(exact.pixel(qRound(50 * ratio), qRound((top + 203) * ratio)), ink);
+        }
     }
     const QByteArray image = "<img src='art.svg' width='64' height='64'/>";
     const QByteArray tallImage =

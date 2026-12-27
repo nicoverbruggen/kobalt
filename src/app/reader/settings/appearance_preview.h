@@ -30,7 +30,7 @@ public:
         Axis axis = Axis::None;
         // Show the page text at its true size, from cropTop in the body image.
         bool text = false, sample = false, lifted = false;
-        int cropTop = 0;
+        int cropTop = 0, lineHeight = 0;
     };
 
     explicit AppearancePreview(QWidget *parent);

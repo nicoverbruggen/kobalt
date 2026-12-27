@@ -370,6 +370,7 @@ void AppearanceController::showPage(AppearancePreview &view, QWidget &panel, con
     const int limit =
             verticalMarginLimitPixels(content.bodyHeight, settings.fontSize(), settings.spacing());
     content.cropTop = qMax(0, qMin(settings.topMargin(), limit) - inset);
+    content.lineHeight = qRound(1.2 * settings.fontSize() * settings.spacing() / 100.0);
     view.setGeometry(bounds);
     if (!view.isVisible())
         view.stackUnder(&panel);

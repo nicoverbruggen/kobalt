@@ -200,16 +200,26 @@ Kobalt uses the KOSync protocol on Kobo, Kindle, PocketBook, Android and desktop
 
 ### What is sent
 
-Kobalt talks to the KOSync server over HTTPS with the standard KOSync protocol:
+Kobalt signs in with `GET /users/auth` and sends the same credentials with sync requests. After successful sign-in, it saves them in [`kosync.json`](storage/sync-and-android.md#kosync-account).
 
-- To sign in, it sends the user name and the MD5 hash of the password, in the headers `x-auth-user` and `x-auth-key`. The password itself is never stored or sent.
-- To read the server's position, it sends `GET /syncs/progress/{document}`.
-- To save its own position, it sends `PUT /syncs/progress` with five values:
-  - `document`: the book's identifier. By default this is an MD5 hash of parts of the file. With filename matching, it is the MD5 hash of the file name.
-  - `progress`: the position in the book, as a CREngine XPointer. For an EPUB book it starts with `/body/DocFragment[N]/body/`. See [Progress sync](reader/sync.md#document-matching-and-metadata).
-  - `percentage`: how far into the book, from 0 to 1.
-  - `device`: the device name, for example "Kobo Libra Colour (Kobalt)".
-  - `device_id`: a random identifier for this installation.
+- Standard KOSync sends the username in `x-auth-user` and a reusable MD5 hash of the password in `x-auth-key`. HTTPS is the default. HTTP sends the credentials and all sync data without encryption.
+- Calibre-Web Basic authentication requires HTTPS. Kobalt encodes `username:password` in Base64, adds the `Basic ` prefix and saves the result. It sends this value in the `Authorization` header. Anyone who can read the saved value can recover the password.
+
+Kobalt reads the server's position with `GET /syncs/progress/{document}`. Each `PUT /syncs/progress` upload includes these fields:
+
+- `document`: the book's identifier. By default this is an MD5 hash of parts of the file. With filename matching, it is the MD5 hash of the file name.
+- `progress`: the position in the book, as a CREngine XPointer. For an EPUB book it starts with `/body/DocFragment[N]/body/`. See [Progress sync](reader/sync.md#document-matching-and-metadata).
+- `percentage`: how far into the book, from 0 to 1.
+- `device`: the device name, for example "Kobo Libra Colour (Kobalt)".
+- `device_id`: a random identifier for this installation.
+
+**Send document metadata** adds a `metadata` object to the progress upload when values are available. It can contain the file name (`filename`), title (`title`) and authors (`authors`). [Deferred Android uploads](storage/sync-and-android.md#android-deferred-kosync) omit metadata if it makes the job too large.
+
+When you first set up [CrossPoint Sync](reader/sync.md#crosspoint-annotations), Kobalt selects both **Send document metadata** and **Sync highlights, notes and bookmarks**. You can turn either off before confirming. Annotation sync uses separate requests for eligible EPUB and KEPUB books:
+
+- `/api/v1/clippings/{document}` exchanges highlighted text, its location, chapter, creation time, color and notes. Kobalt sends note edits with `PATCH /api/v1/clippings/{document}/{id}`.
+- `/api/v1/bookmarks/{document}` exchanges bookmark positions, percentages, excerpts and names.
+- Both use item identifiers to sync edits and deletions.
 
 ### Where it lives in the code
 
@@ -220,7 +230,7 @@ Kobalt talks to the KOSync server over HTTPS with the standard KOSync protocol:
 - `src/app/reader/controllers/kosync_controller.cpp`: when the reader syncs.
 - `src/hosts/kobo/common/native_sync_network.*`: on Kobo, how the connection is made through Nickel's Wi-Fi.
 - `src/hosts/kindle/network.cpp`: how Kindle checks for a Wi-Fi connection and restores the radio after a silent sync.
-- `kosync.json`: the saved account and its settings. See [Storage compatibility](storage.md).
+- `src/reading/clipping_ranges.cpp` prepares CrossPoint highlight and bookmark uploads.
 
 ### How it touches Nickel
 

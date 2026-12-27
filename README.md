@@ -4,7 +4,7 @@
 
 **Kobalt is an EPUB reader with a Qt reading interface. Its rendering engine is [Blaze](doc/engines.md), Kobalt’s fork of CREngine, which is optimized for low-power, single core ARM chips.**
 
-The reader UI is its own thing, and it comes with a library organization option for platforms where integration with existing library features isn't possible. On Android, for example, it runs as a standalone app, and on Kobo it runs somewhat integrated into Kobo's own OS.
+The reader UI is its own thing, and it comes with a library organization option for platforms where integration with existing library features isn't possible. On Android, for example, it runs as a standalone app, and on Kobo and PocketBook it runs somewhat integrated into the original OS.
 
 ### Which platforms are currently supported?
 
@@ -12,8 +12,8 @@ The reader UI is its own thing, and it comes with a library organization option 
 
 ### Which platforms are currently experimental?
 
-- **Android** (see also [building for Android](doc/building.md#android))
-- **PocketBook** (universal ARM)
+- **Android** (32-bit and 64-bit ARM, Android 9+, see [building for Android](doc/building.md#android))
+- **PocketBook** (universal package for soft-float and hard-float ARM firmware)
 - **Kindle** (jailbroken devices only)
 - **macOS and Linux** (for desktop development and testing)
 

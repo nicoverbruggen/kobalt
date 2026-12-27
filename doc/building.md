@@ -264,7 +264,11 @@ KOBALT_BUILD_BACKEND=container KOBALT_UPDATE_API_URL="$trial" bash cmake/kobo/bu
 node tools/ota/serve.mjs "$trial" build/kobo-qt5/Kobalt-nickel-qt5-diagnostic.zip
 ```
 
-The server checks the version, build number, reader checksum and embedded URL. It holds a copy of the ZIP in memory. Stop it with Ctrl-C and restart it to change the offer. Open a book after the device restarts to accept the upgrade.
+The server checks the version, build number, reader checksum and embedded URL. It holds a copy of the ZIP in memory. Stop it with Ctrl-C and restart it to change the offer.
+
+Choose **Update Now**. After the Kobo restarts, wait for **Checking Kobalt installation** to finish successfully. Kobalt [confirms the update](reader/kobo-ota.md#first-boot-and-recovery) after it draws the first page of a built-in sample book.
+
+To test automatic confirmation, restart the Kobo again before opening any book. Then reopen your book, check your saved position and verify the new build number in **Settings → About**.
 
 A path segment named `trial` selects the fixed Trial channel. For HTTP, use `/ota/trial/<id>` with letters, digits, underscores or hyphens in the ID. The reader appends `/trial/qt5` or `/trial/qt6`. The server offers the matching package and returns `{"source":"none"}` for the other target. The updater rejects redirects to other servers. Regular packages require HTTPS.
 

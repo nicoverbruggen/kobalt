@@ -20,7 +20,7 @@ Check the firmware version on your Kobo and choose the matching package.
 
 _(*) Due to how software updates work on Kobo OS 6, you may need a future version of [NickelModManager](https://github.com/nicoverbruggen/NickelModManager) to avoid needing to reinstall mods._
 
-1. If Kobalt updated itself since you last opened a book in it, open a book in Kobalt first. Until then, a restart restores the version from before that update.
+1. If you just updated Kobalt on your Kobo, wait for **Checking Kobalt installation** to finish successfully before connecting over USB. Kobalt confirms the update automatically after it draws the first page of a built-in sample book. If the check fails, follow the [recovery instructions](reader/kobo-ota.md#first-boot-and-recovery). Older versions without this check require you to open a book in Kobalt first.
 2. Connect your Kobo over USB and extract the ZIP package on your computer. Show hidden files so you can see `.adds` and `.kobo`.
 3. Copy the complete `.adds` folder to the root of the Kobo drive. Merge it with the existing folder and replace matching package files. Keep other apps, settings and reading data.
 4. Copy the complete `.kobo` folder from the extracted package to the same drive root. Merge it with the existing folder. Firmware 4 uses `.kobo/KoboRoot.tgz`; firmware 5 and 6 use `.kobo/Kobo.tgz`.

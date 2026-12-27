@@ -22,19 +22,21 @@
 
 namespace kobalt::android {
 namespace {
-class Keyboard final : public KeyboardController
+class Keyboard final : public QObject, public KeyboardController
 {
 public:
     explicit Keyboard(QWidget *editor) : editor(editor)
     {
-        connection = QObject::connect(QGuiApplication::inputMethod(),
-                                      &QInputMethod::keyboardRectangleChanged, editor,
-                                      [this] { publishBounds(); });
+        // The editor lives until deleteLater(). Queue updates on the controller
+        // so its destruction also drops bounds changes already in the queue.
+        connection =
+                connect(QGuiApplication::inputMethod(), &QInputMethod::keyboardRectangleChanged,
+                        this, &Keyboard::publishBounds);
     }
 
     ~Keyboard() override
     {
-        QObject::disconnect(connection);
+        disconnect(connection);
         if (editor)
             platform::clearWidgetKeyboard(platform::readerRoot(editor), editor);
     }
@@ -56,6 +58,8 @@ private:
     // Dialogs move their card above the keyboard that Android shows.
     void publishBounds()
     {
+        if (!editor)
+            return;
         auto *window = platform::readerRoot(editor);
         const auto bounds =
                 keyboardBounds(window, QGuiApplication::inputMethod()->keyboardRectangle());

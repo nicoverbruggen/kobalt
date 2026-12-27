@@ -13,3 +13,9 @@ The rounded-corner checks inspect the composited keyboard, because a capture of 
 The gallery's six-inch keyboard captures ending in `-300ppi.png` render the screen directly at 1072 × 1448 pixels with 300 PPI metadata, without the desktop frame or preview scaling. Its IBM Plex Mono and Libron captures change only the character keys for comparison. They do not change the keyboard's default font.
 
 These headless checks exercise native Qt widgets. Physical key touch targets, touch timing, e-ink refresh and Android system-keyboard delivery need platform validation.
+
+## Android system keyboard
+
+On an Android emulator with the on-screen keyboard enabled, run the [Android checks](../release-evaluation.md#android-benchmarks). Check that `check.notes` saves a note, reopens it after closing the book and cancels the edit. In `check.sync.account`, the reader must dismiss each editor, open the next one and reach sign-out without crashing.
+
+The scenarios set the text directly. In the regular app, use the on-screen keys to enter a note and a sync server address. Check that the input and action buttons stay above the keyboard. Save the note, reopen it and cancel. Submit the address with the keyboard action and immediately open the username field. The new editor must stay visible when Android finishes hiding the previous keyboard. Dismiss the editor and check that the reader fills the screen again.

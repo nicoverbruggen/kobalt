@@ -885,8 +885,9 @@ int main(int argc, char **argv)
                 "A cache that merged EPUB head stylesheets still matches");
         require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 25),
                 "A cache that treated a whole Vellum chapter as a heading still matches");
-        require(epubChecksum == kobalt::documentCacheChecksum(policy, 1, 26),
-                "Markdown must leave format 26 EPUBs compatible");
+        for (int format : { 26, 27 })
+            require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, format),
+                    "An EPUB cache with dropped attributes and incorrect Western text still matches");
         require(kobalt::documentCacheChecksum(policy, 1, 16)
                         != kobalt::documentCacheChecksum(policy, 1, 15),
                 "An incompatible cache format reused the document cache identity");
@@ -907,8 +908,9 @@ int main(int argc, char **argv)
             require(!uncached.openedFromCache() && !uncached.saveDocumentCache(),
                     "A book without a cache directory used the cache");
         }
-        // Both the original EPUB key and the intermediate shared key can hold old pages.
-        for (int format : { 26, 27 }) {
+        // Old pages can be rebuilt in place only if the parsed book is still valid.
+        for (int format : { 26, 27, kobalt::epubCacheFormat }) {
+            const bool compatible = format == kobalt::epubCacheFormat;
             QTemporaryDir directory;
             require(directory.isValid(), "Cannot create an upgrade cache directory");
             const auto sharedKey = [&] {
@@ -917,15 +919,15 @@ int main(int argc, char **argv)
                 require(book.open(bytes, QSize(1072, 1328), settings, &error), qPrintable(error));
                 kobalt::DocumentCacheProbe::legacyPages(book);
                 require(book.saveDocumentCache(), "Could not cache the upgrade fixture");
-                return kobalt::DocumentCacheProbe(book, 27);
+                return kobalt::DocumentCacheProbe(book, format);
             }();
-            if (format == 27)
+            if (!compatible)
                 sharedKey.rekey(directory.path());
             kobalt::EngineDocument upgraded(kobalt::test::readerFonts());
             upgraded.setDocumentCache(directory.path(), fingerprint, policy, cachedBytes);
             require(upgraded.open(bytes, QSize(1072, 1328), settings, &error)
-                            && upgraded.openedFromCache(),
-                    "The old page format discarded the parsed EPUB");
+                            && upgraded.openedFromCache() == compatible,
+                    "The cached EPUB was not checked against the current parser format");
             require(upgraded.resourceStats()["model_layout_reused"] == false
                             && upgraded.pages() > 1,
                     "The old page list was used without repagination");

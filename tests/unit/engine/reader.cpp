@@ -20,9 +20,11 @@
 #include "publication/local_resources.h"
 #include "publication/zip_resource.h"
 #include "render/page_content.h"
+#include <crtxtenc.h>
 #include <lvstream.h>
 #include <lvstring.h>
 #include <lvimg.h>
+#include <lvxml.h>
 #include <lvdrawbuf.h>
 #include <lvfntman.h>
 #include <lvrend.h>
@@ -44,6 +46,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <jpeglib.h>
 #include "check.h"
 #include "epub_fixture.h"
@@ -831,7 +834,49 @@ public:
     int rows = 0;
 };
 
-static void checkJpeg(bool progressive, int height = 64)
+static void checkMarkupAttributes()
+{
+    QByteArray xml = "<?xml version=\"1.0\"?><body><img\talt='x > y' title=\"a > b\" "
+                     "src=\"image.jpg\"/></body>";
+    std::unique_ptr<ldomDocument> doc(
+            LVParseXMLStream(LVCreateMemoryStream(xml.data(), xml.size())));
+    auto *image = doc ? doc->nodeFromXPath(lString32(U"body/img")) : nullptr;
+    require(image && image->getAttributeValue("alt") == U"x > y"
+                    && image->getAttributeValue("title") == U"a > b"
+                    && image->getAttributeValue("src") == U"image.jpg",
+            "A tab or a quoted greater-than sign dropped the image attributes");
+
+    QByteArray broken =
+            R"(<?xml version="1.0"?><body><p title="oops>text<img src="x"/></p></body>)";
+    doc.reset(LVParseXMLStream(LVCreateMemoryStream(broken.data(), broken.size())));
+    require(doc && doc->nodeFromXPath(lString32(U"body/p/img")),
+            "An unterminated XML attribute damaged the next tag");
+
+    QByteArray html = R"(<html><body><img alt="x < y > z" src="image.jpg"/></body></html>)";
+    ldomDocument htmlDoc;
+    ldomDocumentWriter writer(&htmlDoc);
+    LVHTMLParser parser(LVCreateMemoryStream(html.data(), html.size()), &writer);
+    require(parser.CheckFormat() && parser.Parse(), "Cannot parse the HTML image fixture");
+    image = htmlDoc.nodeFromXPath(lString32(U"html/body/img"));
+    require(image && image->getAttributeValue("alt") == U"x < y > z"
+                    && image->getAttributeValue("src") == U"image.jpg",
+            "A quoted HTML comparison dropped the image attributes");
+}
+
+static void checkWesternEncoding()
+{
+    for (const auto *name : { U"windows-1252", U"iso-8859-1" }) {
+        const auto *table = GetCharsetByte2UnicodeTable(name);
+        require(table
+                        && lString32(table, 32)
+                                == U"€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f"
+                                   U"\x90‘’“”•–—˜™š›œ\x9džŸ",
+                "Western European characters were decoded with the wrong code page");
+    }
+}
+
+static void checkJpeg(bool progressive, int height = 64, J_COLOR_SPACE space = JCS_RGB,
+                      bool adobe = true)
 {
     jpeg_compress_struct codec{};
     jpeg_error_mgr errors{};
@@ -842,17 +887,29 @@ static void checkJpeg(bool progressive, int height = 64)
     jpeg_mem_dest(&codec, &data, &length);
     codec.image_width = 64;
     codec.image_height = height;
-    codec.input_components = 3;
-    codec.in_color_space = JCS_RGB;
+    const bool cmyk = space != JCS_RGB;
+    codec.input_components = cmyk ? 4 : 3;
+    codec.in_color_space = cmyk ? JCS_CMYK : JCS_RGB;
     jpeg_set_defaults(&codec);
+    if (cmyk) {
+        jpeg_set_colorspace(&codec, space);
+        codec.write_Adobe_marker = adobe;
+    }
     if (progressive)
         jpeg_simple_progression(&codec);
     jpeg_start_compress(&codec, TRUE);
-    unsigned char row[64 * 3];
+    unsigned char row[64 * 4];
     for (int x = 0; x < 64; ++x) {
-        row[x * 3] = x < 32 ? 240 : 16;
-        row[x * 3 + 1] = 16;
-        row[x * 3 + 2] = x < 32 ? 16 : 240;
+        auto *pixel = row + x * codec.input_components;
+        pixel[0] = x < 32 ? 240 : 16;
+        pixel[1] = 16;
+        pixel[2] = x < 32 ? 16 : 240;
+        if (cmyk) {
+            pixel[3] = 128;
+            if (!adobe)
+                for (int i = 0; i < 4; ++i)
+                    pixel[i] = 255 - pixel[i];
+        }
     }
     JSAMPROW rows[] = { row };
     while (codec.next_scanline < codec.image_height)
@@ -868,8 +925,9 @@ static void checkJpeg(bool progressive, int height = 64)
     pixels.Clear(0xffffff);
     pixels.Draw(image, 0, 0, 64, 64, false);
     const auto red = pixels.GetPixel(8, 32), blue = pixels.GetPixel(56, 32);
-    require(qRed(red) > 224 && qGreen(red) < 32 && qBlue(red) < 32 && qBlue(blue) > 224
-                    && qGreen(blue) < 32 && qRed(blue) < 32,
+    const int expected = cmyk ? 120 : 240;
+    require(qAbs(qRed(red) - expected) < 16 && qGreen(red) < 32 && qBlue(red) < 32
+                    && qAbs(qBlue(blue) - expected) < 16 && qGreen(blue) < 32 && qRed(blue) < 32,
             "CREngine did not preserve JPEG colors");
     for (int size : { 8, 13, 16, 32, 64 }) {
         JpegRows probe(QSize(size, size));
@@ -885,8 +943,8 @@ static void checkJpeg(bool progressive, int height = 64)
         reduced.Clear(0xffffff);
         reduced.setSmoothScalingImages(true);
         reduced.Draw(image, 0, 0, size, size, false);
-        require(qRed(reduced.GetPixel(size / 4, size / 2)) > 220
-                        && qBlue(reduced.GetPixel(3 * size / 4, size / 2)) > 220
+        require(qAbs(qRed(reduced.GetPixel(size / 4, size / 2)) - expected) < 20
+                        && qAbs(qBlue(reduced.GetPixel(3 * size / 4, size / 2)) - expected) < 20
                         && image->GetWidth() == 64 && image->GetHeight() == height,
                 "Scaled JPEG lost color, extent or intrinsic dimensions");
     }
@@ -949,6 +1007,9 @@ static void checkScaledPng()
 static void checkRasterScaling()
 {
     checkScaledPng();
+    checkJpeg(false, 64, JCS_CMYK, false);
+    checkJpeg(false, 64, JCS_CMYK);
+    checkJpeg(false, 64, JCS_YCCK);
     for (bool progressive : { false, true }) {
         checkJpeg(progressive);
         checkJpeg(progressive, 63);
@@ -2033,6 +2094,7 @@ int main(int argc, char **argv)
     checkDrawPalette();
     checkImageAlpha();
     checkBlackGlyphCoverage();
+    checkWesternEncoding();
     checkRasterScaling();
     checkGif();
     checkSvg();
@@ -2243,6 +2305,8 @@ int main(int argc, char **argv)
                           }),
             qPrintable(error));
     require(!progress.isEmpty(), "Opening did not report engine progress");
+    // Destroying a parsed document needs the font manager initialized by open().
+    checkMarkupAttributes();
     require(defaults.image(0).text("kobalt.animation_text_only") == "true",
             "Text page not eligible for animation");
     bool text = false, styles = false, pagination = false;

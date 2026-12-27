@@ -658,16 +658,8 @@ void EngineDocument::restorePageEstimate(const QJsonValue &saved)
     map.setPrior(record.model);
     if (record.spineItems != spineItemCount_)
         return;
-    const auto key = estimateKey(settingsState());
-    if (record.layout != key) {
-        if (!acceptLegacyEpubCache || source_->markdown())
-            return;
-        auto previous = estimateKeyInput_;
-        previous["parser_format"] = legacyEpubCacheFormat;
-        if (record.layout != estimateDigest(previous))
-            return;
-        record.layout = key;
-    }
+    if (record.layout != estimateKey(settingsState()))
+        return;
     map.restore(record.read, record.wholeSpreads);
     map.restoreParts(record.parts);
     map.restoreKept(record.kept);

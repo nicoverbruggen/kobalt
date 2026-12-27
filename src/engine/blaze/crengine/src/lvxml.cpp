@@ -3209,8 +3209,9 @@ bool LVXMLParser::Parse()
                 if ( !ReadIdent(attrns, attrname) )
                 {
                     // error: skip rest of tag
-                    SkipTillChar('<');
-                    PeekNextCharFromBuffer(1);
+                    // Blaze: consume only '<', leaving the name or '/' for ps_lt.
+                    if (SkipTillChar('<'))
+                        ReadCharFromBuffer();
                     m_callback->OnTagBody();
                     m_state = ps_lt;
                     break;
@@ -3233,9 +3234,9 @@ bool LVXMLParser::Parse()
                     for ( ;!m_eof; )
                     {
                         ch = PeekCharFromBuffer();
-                        if (ch=='>')
-                            break;
-                        if (!qChar && IsSpaceChar(ch))
+                        // Blaze: quoted HTML values can contain both angle brackets.
+                        // In XML a raw '<' lets us recover from a missing quote.
+                        if ((!m_citags && ch=='<') || (!qChar && (ch=='>' || IsSpaceChar(ch))))
                             break;
                         if (qChar && ch==qChar)
                         {
@@ -6065,7 +6066,8 @@ bool LVXMLParser::ReadIdent( lString32 & ns, lString32 & name )
         }
     }
     lChar32 ch = PeekCharFromBuffer();
-    return (!name.empty()) && (ch==' ' || ch=='/' || ch=='>' || ch=='?' || ch=='=' || ch==0 || ch == '\r' || ch == '\n');
+    // Blaze: the same whitespace as SkipSpaces(), including a tab.
+    return !name.empty() && (IsSpaceChar(ch) || ch=='/' || ch=='>' || ch=='?' || ch=='=' || ch==0);
 }
 
 void LVXMLParser::SetSpaceMode( bool flgTrimSpaces )

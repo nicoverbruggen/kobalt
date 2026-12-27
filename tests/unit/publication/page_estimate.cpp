@@ -3516,7 +3516,7 @@ void reopenWholeBook()
     saved["koblaze_first_spine_item"] = 3;
     saved["koblaze_last_spine_item"] = 3;
 
-    // Both sides of the Markdown change used the same EPUB parser.
+    // The old EPUB parser could omit images and misread Western text.
     for (const int format : { 25, 26, 27 }) {
         auto prior = record;
         prior.layout = Probe::legacyEstimateLayout(whole, format);
@@ -3525,13 +3525,10 @@ void reopenWholeBook()
         EngineDocument upgraded(test::readerFonts());
         upgraded.setChapterSlices(6);
         openResources(upgraded, files, previous);
-        const auto count = upgraded.roughPages();
-        if (format == 25)
-            require(count.pagesEstimated, "Incompatible EPUB counts were treated as exact");
-        else
-            require(!count.pagesEstimated && count.page == whole.page() + 1
-                            && count.pages == whole.pages(),
-                    "The Markdown change discarded compatible EPUB counts");
+        require(upgraded.roughPages().pagesEstimated,
+                "Incompatible EPUB counts were treated as exact");
+        require(upgraded.state().value("position") == saved.value("position"),
+                "Discarding incompatible EPUB counts lost the reading position");
     }
 
     {

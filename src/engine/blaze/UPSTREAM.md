@@ -926,6 +926,46 @@ Reproduced through EPUB import and document search. The UTF-8 edition found the 
 
 **Upstream:** the same separate-unit decoding and seek buffer-length assumption are present at `a459d926` by source inspection.
 
+### A tab or a quoted greater-than sign drops XML attributes
+
+**Summary:** an image can disappear when a tab separates its name from its attributes or when its alt text contains `>` before the source attribute.
+
+Blaze accepts the same whitespace after a name as between attributes. It reads a quoted value up to the matching quote. HTML permits both angle brackets inside quotes. In XML a raw `<` lets the parser recover from a missing quote. Recovery consumes only `<` so it keeps the next tag name or closing slash.
+
+**Code:** `LVXMLParser::ReadIdent` and `LVXMLParser::Parse` in [lvxml.cpp](crengine/src/lvxml.cpp).
+
+**Upstream:** present upstream by source inspection at `a459d926`.
+
+### Western European text can contain Cyrillic letters
+
+**Summary:** the Windows-1252 table uses Windows-1251 values for part of the range from 0x80 through 0x9F. For example, `œ` becomes `њ`.
+
+Blaze uses the Windows-1252 characters and keeps unassigned bytes as C1 controls. The decoder also uses this table for its Latin-1 aliases.
+
+**Code:** `__cp1252` in [crtxtenc.cpp](crengine/src/crtxtenc.cpp).
+
+**Upstream:** present upstream by source inspection at `a459d926`.
+
+### CMYK JPEGs do not appear
+
+**Summary:** libjpeg cannot decode a CMYK or YCCK image directly to BGRX.
+
+Blaze requests CMYK rows and converts them in place to opaque pixels. It treats the Adobe marker as a signal that the ink values are inverted. The conversion uses the black channel but does not apply an ICC color profile.
+
+**Code:** [lvimg.cpp](crengine/src/lvimg.cpp).
+
+**Upstream:** present upstream by source inspection at `a459d926`.
+
+### Norwegian language tags select English hyphenation
+
+**Summary:** the dictionary lookup recognizes `no` but misses Bokmål and Nynorsk.
+
+Blaze maps `nb`, `nn` and their regional forms to the Norwegian patterns. It also recognizes the three-letter Norwegian, French and German codes for dictionary selection. Shaping still receives the original language tag.
+
+**Code:** `TextLangMan::getHyphMethodForLang` in [textlang.cpp](crengine/src/textlang.cpp).
+
+**Upstream:** present upstream by source inspection at `a459d926`.
+
 ### Short and offset interlaced GIF frames lose rows
 
 **Summary:** the GIF decoder can emit a row outside the screen or emit the same row twice.
@@ -1937,7 +1977,7 @@ If the draw buffer asks for them, the formatter reports the place of each drawn 
 
 - Pages without height, from two forced breaks in a row, can be left out.
 - `koblazeRemove` removes every cache file of a document, for Kobalt's debug mode.
-- `koblazeIndexed` checks for a compatible file name in the loaded index. Kobalt can reuse an earlier cache key without scanning the directory again. The normal open still validates the file.
+- `koblazeIndexed` checks for a compatible file name in the loaded index. The cache tests check the index before and after a rename. The normal open still validates the file.
 - The user agent pseudo element `-cr-existing-first-letter` styles a first letter that the book already has, for night mode.
 - Cached page lists keep the writing mode, column shift and page spacing fields. `ldomDocument::loadCacheFileContent` asks `CanReuseCachedPages` before it decodes them. A change to Kobalt's rendering policy can change the page record without changing the DOM. Upstream has no column shift or separate rendering policy. Checked by reading the recorded revision.
 - `crsetup.h` comes from the build directory.

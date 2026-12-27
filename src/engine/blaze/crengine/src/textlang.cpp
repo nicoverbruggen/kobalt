@@ -179,6 +179,14 @@ void TextLangMan::setMainLangFromHyphDict( lString32 id ) {
 
 // Used only by TextLangCfg
 HyphMethod * TextLangMan::getHyphMethodForLang( lString32 lang_tag ) {
+    // Blaze: map aliases only for dictionary selection, keeping the language
+    // of the document for shaping and other language-specific rules.
+    if ( langStartsWith(lang_tag, "nb", "nn", "nob", "nno", "nor") )
+        lang_tag = U"no";
+    else if ( langStartsWith(lang_tag, "ger", "deu") )
+        lang_tag = U"de";
+    else if ( langStartsWith(lang_tag, "fre", "fra") )
+        lang_tag = U"fr";
     // Look for full lang_tag
     for (int i=0; _hyph_dict_table[i].lang_tag!=NULL; i++) {
         if ( lang_tag == lString32(_hyph_dict_table[i].lang_tag).lowercase() ) {

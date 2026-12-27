@@ -64,8 +64,10 @@ EPUB parser format changes:
 | 24 | Leading image markers that omit body padding before a forced page break |
 | 25 | Separate EPUB head stylesheets in source order, with their media conditions |
 | 26 | Prose and paragraph markers inside chapter wrappers such as Vellum's `element-with-heading` |
+| 27 | Same EPUB contents as 26, stored by some builds under a shared key |
+| 28 | Tabs after XML names, quoted greater-than signs in attributes and Windows-1252 text |
 
-Some builds stored EPUB format 26 under 27. Kobalt accepts indexed EPUB entries and saved page counts from both versions when the other keys match. Reserve 27 for those EPUBs. The next incompatible EPUB parser change ends support for that key.
+Formats 26 and 27 can omit whole elements or store incorrect text. Their index does not identify which books contain these inputs. Kobalt reparses those EPUBs and rebuilds page counts on the next open. The publication fingerprint and saved reading data stay the same.
 
 On opening an older parsed cache, Kobalt updates the optional Gutenberg page-note markers to version 2. Lists and block quotes can continue a labeled note. Source text, IDs and positions do not change.
 

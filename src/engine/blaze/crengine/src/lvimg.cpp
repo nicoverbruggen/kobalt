@@ -809,11 +809,9 @@ public:
                 }
                 /* Step 4: set parameters for decompression */
 
-                /* In this example, we don't need to change any of the defaults set by
-                 * jpeg_read_header(), so we do nothing here.
-                 */
-                // CRe expects BGRA (w/ inverted alpha, we'll handle that during the scanline copy).
-                cinfo.out_color_space = JCS_EXT_BGRX;
+                // Blaze: libjpeg cannot convert CMYK or YCCK directly to BGRX.
+                const bool cmyk = cinfo.jpeg_color_space == JCS_CMYK || cinfo.jpeg_color_space == JCS_YCCK;
+                cinfo.out_color_space = cmyk ? JCS_CMYK : JCS_EXT_BGRX;
 
                 /* Step 5: Start decompressor */
 
@@ -845,9 +843,24 @@ public:
                     (void) jpeg_read_scanlines(&cinfo, rows, 1);
                     JSAMPROW buffer = rows[0];
 
-                    // CRe wants inverted alpha, but libjpeg-turbo doesn't guarantee that the alpha byte will be zero...
-                    for (JDIMENSION x = 0; x < cinfo.output_width; ++x)
-                        buffer[4U * x + 3U] = 0;
+                    // Blaze: Adobe stores inverted ink values. Convert in place
+                    // to BGR with inverted alpha, using the same four-byte row.
+                    if (cmyk) {
+                        const unsigned invert = cinfo.saw_Adobe_marker ? 0 : 255;
+                        for (JDIMENSION x = 0; x < cinfo.output_width; ++x) {
+                            JSAMPROW pixel = buffer + 4U * x;
+                            const unsigned cyan = pixel[0] ^ invert;
+                            const unsigned black = pixel[3] ^ invert;
+                            pixel[0] = ((pixel[2] ^ invert) * black + 127) / 255;
+                            pixel[1] = ((pixel[1] ^ invert) * black + 127) / 255;
+                            pixel[2] = (cyan * black + 127) / 255;
+                            pixel[3] = 0;
+                        }
+                    } else {
+                        // libjpeg-turbo does not guarantee a zero alpha byte.
+                        for (JDIMENSION x = 0; x < cinfo.output_width; ++x)
+                            buffer[4U * x + 3U] = 0;
+                    }
                     callback->OnLineDecoded( this, y, reinterpret_cast<lUInt32 *>(buffer) );
 
                 }

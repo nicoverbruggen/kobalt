@@ -562,7 +562,13 @@ int main(int argc, char **argv)
             { "pms", "Piedmontese" },    { "ro", "Romanian" },
             { "rm", "Romansh" },         { "ru-GB", "Russian_EnGB" },
             { "ru-US", "Russian_EnUS" }, { "sr", "Serbian" },
-            { "tr", "Turkish" },
+            { "tr", "Turkish" },         { "no", "Norwegian" },
+            { "nb", "Norwegian" },       { "nb-NO", "Norwegian" },
+            { "nn", "Norwegian" },       { "nn-NO", "Norwegian" },
+            { "nob", "Norwegian" },      { "nno", "Norwegian" },
+            { "nor", "Norwegian" },      { "ger", "German" },
+            { "deu", "German" },         { "fre", "French" },
+            { "fra", "French" },
         };
         for (auto entry = xmlDictionaries.cbegin(); entry != xmlDictionaries.cend(); ++entry) {
             const auto tag = Utf8ToUnicode(entry.key().toUtf8().constData());

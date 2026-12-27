@@ -954,18 +954,26 @@ bool NativeLifecycle::scanLibrary(std::function<void()> done)
     return true;
 }
 
-bool NativeLifecycle::shouldWaitForImport(qint64 elapsedSinceStartupMs)
+static bool importMatches(bool active)
 {
-    // Nickel may never end an import.
-    if (elapsedSinceStartupMs >= 5 * 60 * 1000)
-        return false;
     static const auto instance =
             symbol<const void *(*)()>("_ZN15N3FSSyncManager14sharedInstanceEv");
     static const auto syncing = symbol<bool (*)(const void *)>("_ZNK13FSSyncManager9isSyncingEv");
     if (!instance || !syncing)
         return false;
     const auto *manager = instance();
-    return manager && syncing(manager);
+    return manager && syncing(manager) == active;
+}
+
+bool NativeLifecycle::importIdle()
+{
+    return importMatches(false);
+}
+
+bool NativeLifecycle::shouldWaitForImport(qint64 elapsedSinceStartupMs)
+{
+    // Nickel may never end an import.
+    return elapsedSinceStartupMs < 5 * 60 * 1000 && importMatches(true);
 }
 
 void NativeLifecycle::processingDone()

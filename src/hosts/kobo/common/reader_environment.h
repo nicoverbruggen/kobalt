@@ -546,7 +546,7 @@ struct ReaderEnvironment
 
     // Commit the installation only after a rendered sample. USB drains this
     // worker and revokes its permit before the computer gets the filesystem.
-    void acceptInstallation(QObject *context, std::function<void(bool, bool)> done)
+    void acceptInstallation(QObject *context, std::function<void(bool, bool, QString)> done)
     {
         const QPointer<QObject> guard(context);
         const auto permit = requestedStorage;
@@ -558,18 +558,20 @@ struct ReaderEnvironment
                     const auto available = [storage, permit] {
                         return permit && (!storage || storage() == permit);
                     };
+                    QString ticket;
                     bool accepted = available() && installation.record();
                     if (accepted && !activationToken.isEmpty()) {
                         const auto result = update::transact(QStringLiteral(KOBALT_CONFIG_DIR),
                                                              update::Operation::Accept,
                                                              activationToken, available);
                         accepted = result.state == update::State::Done;
+                        ticket = result.returnTicket;
                     }
                     qt::invoke(
                             qApp,
-                            [guard, accepted, available, done] {
+                            [guard, accepted, available, done, ticket] {
                                 if (guard)
-                                    done(accepted, available());
+                                    done(accepted, available(), ticket);
                             },
                             Qt::QueuedConnection);
                 },

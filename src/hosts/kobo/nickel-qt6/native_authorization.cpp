@@ -131,6 +131,13 @@ NativeAuthorization::~NativeAuthorization()
     end();
 }
 
+QString NativeAuthorization::currentAccountKey() const
+{
+    if (!connected_ || !api().device() || !api().databaseOpen())
+        return {};
+    return QStringLiteral("user:") + api().account();
+}
+
 bool NativeAuthorization::begin(const QString &book)
 {
     end();

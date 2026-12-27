@@ -282,7 +282,7 @@ Use the optional [Node.js server](../tools/ota/serve.mjs) with CMake on a truste
 
 1. Choose a stable private IPv4 address on the build host and an unused port. Replace the sample address below. Use loopback only for tests on the host. Keep the same URL for both builds.
 2. Build the first package from a full checkout and [install it manually](reader/installation.md). Use `qt6` instead of `qt5` for newer firmware.
-3. Build a later commit with a higher first-parent count. Start the server with that ZIP. On the reader, open **Settings → About → Manage updates → Check for updates now**.
+3. Build a later commit with a higher first-parent count. Start the server with that ZIP. On the reader, open a sideloaded EPUB, turn a few pages and add a bookmark. Open **Settings → About → Manage updates → Check for updates now**.
 
 ```sh
 id=$(node -p "require('node:crypto').randomBytes(24).toString('hex')")
@@ -297,7 +297,7 @@ The server checks the version, build number, reader checksum and embedded URL. I
 
 Choose **Update Now**. After the Kobo restarts, wait for **Checking Kobalt installation** to finish successfully. Kobalt [confirms the update](reader/kobo-ota.md#first-boot-and-recovery) after it draws the first page of a built-in sample book.
 
-To test automatic confirmation, restart the Kobo again before opening any book. Then reopen your book, check your saved position and verify the new build number in **Settings → About**.
+Leave the Kobo untouched. If both builds support [returning to the book](reader/kobo-ota.md#first-boot-and-recovery), check that the same passage and bookmark appear without tapping the cover. Verify the new build number in **Settings → About**. Close the book and restart the Kobo again. Kobalt should stay installed and should not request another opening.
 
 A path segment named `trial` selects the fixed Trial channel. For HTTP, use `/ota/trial/<id>` with letters, digits, underscores or hyphens in the ID. The reader appends `/trial/qt5` or `/trial/qt6`. The server offers the matching package and returns `{"source":"none"}` for the other target. The updater rejects redirects to other servers. Regular packages require HTTPS.
 

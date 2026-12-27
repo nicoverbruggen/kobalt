@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QList>
 #include <QFile>
+#include <QSaveFile>
 #include <sys/file.h>
 #include <algorithm>
 #include <iterator>
@@ -67,7 +68,7 @@ struct Transaction
     quint64 backupBytes = 0;
     bool spaceFor(quint64 bytes);
     bool preflight(quint64 archiveBytes, const std::function<bool()> &available);
-    bool readyToRestart(const std::function<bool()> &available);
+    bool readyToRestart(const std::function<bool()> &available, const QString &ticket);
     bool prepare(const std::function<bool()> &available = {});
     bool update(UpdateChannel channel, Operation operation, const QString &confirmation,
                 const std::function<bool()> &available);
@@ -271,14 +272,25 @@ bool Transaction::preflight(quint64 archiveBytes, const std::function<bool()> &a
     return !available || available();
 }
 
-bool Transaction::readyToRestart(const std::function<bool()> &available)
+bool Transaction::readyToRestart(const std::function<bool()> &available, const QString &ticket)
 {
-    return (!available || available()) && kind(trial) == Kind::Directory
+    const bool ready = (!available || available()) && kind(trial) == Kind::Directory
             && kind(trial + "/attempt") == Kind::Missing
             && kind(current + "/package") == Kind::Directory && kind(incoming) == Kind::Missing
             && kind(rollback + "/package") == Kind::Directory
-            && kind(rollback + '/' + snapshot) == Kind::Directory && kind(data) == Kind::Directory
-            && StorageCheck(releaseFd, releases).finish() && (!available || available());
+            && kind(rollback + '/' + snapshot) == Kind::Directory && kind(data) == Kind::Directory;
+    if (!ready || (available && !available()))
+        return false;
+    // Optional, like the last-book cache. The trial directory is new for each
+    // installation and leaves this name on either acceptance or rollback.
+    if (!ticket.isEmpty() && ticket.size() <= 84) {
+        QSaveFile file(QFile::decodeName(trial + "/return-book"));
+        const auto bytes = ticket.toLatin1();
+        if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size())
+            file.commit();
+    }
+    return (!available || available()) && StorageCheck(releaseFd, releases).finish()
+            && (!available || available());
 }
 
 bool Transaction::prepare(const std::function<bool()> &available)
@@ -316,7 +328,7 @@ bool Transaction::prepare(const std::function<bool()> &available)
     const auto permitted = [&] { return !available || available(); };
     if (!permitted() || !move(current, rollback) || !permitted()
         || !move(trial + '/' + snapshot, rollback + '/' + snapshot) || !permitted()
-        || !move(incoming, current) || !readyToRestart(available)) {
+        || !move(incoming, current) || !readyToRestart(available, {})) {
         result.state = State::RecoveryRequired;
         return false;
     }
@@ -650,7 +662,7 @@ Result transact(const QString &root, Operation operation, const QString &confirm
             ok = tx.preflight(0, storageAvailable) && tx.prepare(storageAvailable);
             break;
         case Operation::VerifyRestart:
-            ok = tx.readyToRestart(storageAvailable);
+            ok = tx.readyToRestart(storageAvailable, confirmation);
             break;
         case Operation::Start:
             ok = tx.startReader();
@@ -672,6 +684,12 @@ Result transact(const QString &root, Operation operation, const QString &confirm
             ok = (!storageAvailable || storageAvailable())
                     && StorageCheck(fd, tx.releases).check() != State::StorageFailed
                     && tx.accept(confirmation.toLatin1());
+            if (ok && (!storageAvailable || storageAvailable())) {
+                const auto path = tx.releases + "/.accepted/return-book";
+                QFile file(QFile::decodeName(path));
+                if (kind(path) == Kind::File && file.open(QIODevice::ReadOnly) && file.size() <= 84)
+                    tx.result.returnTicket = QString::fromLatin1(file.read(85));
+            }
             break;
         case Operation::FinishMigration:
             ok = tx.finishMigration();

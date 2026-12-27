@@ -105,6 +105,7 @@ public:
     bool scanLibrary(std::function<void()> done);
 
     // Defer installation validation during an import for up to five minutes from startup.
+    static bool importIdle();
     static bool shouldWaitForImport(qint64 elapsedSinceStartupMs);
 
     bool blocked() const { return asleep || storageBlocked() || poweringOff || removalPending; }

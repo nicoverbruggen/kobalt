@@ -20,6 +20,8 @@ public:
     bool available() const { return connected_; }
 
     bool begin(const QString &book);
+    // An empty result means unavailable. A signed-out sideload profile has a key too.
+    QString currentAccountKey() const;
     void end();
     void setBlocked(bool blocked);
     // Resume must wait for a completed check of the same session.

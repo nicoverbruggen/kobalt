@@ -37,6 +37,7 @@ struct Result
     QString detail;
     QString releaseId;
     bool retryDownload = false;
+    QString returnTicket{}; // Only a successful Accept may return the trial's ticket.
 };
 
 // Called off the GUI thread with exclusive access to the reader profile.

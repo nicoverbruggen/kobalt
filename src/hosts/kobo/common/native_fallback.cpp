@@ -48,6 +48,19 @@ QWidget *availableWindow()
 }
 } // namespace
 
+bool nickel::canReturnToBook()
+{
+    auto *window = availableWindow();
+    if (!window)
+        return false;
+    for (auto *child : window->findChildren<QWidget *>())
+        if (child->isVisible()
+            && (child->inherits("HomePageView") || child->inherits("GridLibraryView")
+                || child->inherits("ListLibraryView") || child->inherits("DragonLibraryView")))
+            return true;
+    return false;
+}
+
 void nickel::reportStartupFailure(bool storage)
 {
     if (!qApp)

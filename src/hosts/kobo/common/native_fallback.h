@@ -6,6 +6,7 @@ class QDialog;
 
 namespace kobalt {
 namespace nickel {
+bool canReturnToBook();
 void reportStartupFailure(bool storage = false);
 void reportDeferredStartup(const QString &reason);
 void cancelStartupFailure();

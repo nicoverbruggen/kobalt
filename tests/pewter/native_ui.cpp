@@ -60,6 +60,50 @@ QDialog *ConfirmationDialogFactory::showErrorDialog(const QString &title, const 
     return errorDialog;
 }
 
+// A successful trial may return to a book only from an unobstructed Nickel landing page.
+static void checkUpdateReturn()
+{
+    using kobalt::nickel::canReturnToBook;
+    QMainWindow window;
+
+    struct View final : QWidget
+    {
+        using QWidget::QWidget;
+        const char *name = "HomePageView";
+
+        void *qt_metacast(const char *type) override
+        {
+            return std::strcmp(type, name) == 0 ? this : QWidget::qt_metacast(type);
+        }
+    } page(&window), pin(&window);
+
+    pin.name = "PinCodeInputDialog";
+    pin.hide();
+    window.show();
+    require(canReturnToBook(), "Home blocked an update return");
+    pin.show();
+    require(!canReturnToBook(), "A return could cover the PIN screen");
+    pin.hide();
+    page.name = "GridLibraryView";
+    require(canReturnToBook(), "My Books blocked an update return");
+    // On firmware 4 the grid can sit directly inside DragonLibraryView.
+    page.name = "DragonLibraryView";
+    require(canReturnToBook(), "My Books without GridLibraryView blocked an update return");
+    page.hide();
+    require(!canReturnToBook(), "Hidden My Books allowed an update return");
+    page.show();
+    pin.show();
+    require(!canReturnToBook(), "A return from My Books could cover the PIN screen");
+    pin.hide();
+    QDialog other(&window);
+    other.setWindowFlags(Qt::Widget);
+    other.show();
+    require(!canReturnToBook(), "A return could cover a child dialog");
+    other.hide();
+    page.name = "ReadingView";
+    require(!canReturnToBook(), "A return could interrupt the built-in reader");
+}
+
 // Wait for Nickel, respect its child dialogs, cancel on recovery and show only once.
 static void checkErrorAlert()
 {
@@ -1089,6 +1133,7 @@ int main(int argc, char **argv)
 {
     QApplication application(argc, argv);
     checkReadingCpus();
+    checkUpdateReturn();
     checkErrorAlert();
     pewter::dictionary::check();
     {

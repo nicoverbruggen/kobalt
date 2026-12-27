@@ -2,6 +2,14 @@
 #  include "reader_coordinator.h"
 #  include "library_session.h"
 #  include "native_lifecycle.h"
+#  include "native_authorization.h"
+#  include "native_fallback.h"
+#  include "native_publication.h"
+#  include "native_recent.h"
+#  include "update_return.h"
+#  include <QApplication>
+#  include <QDateTime>
+#  include <QEvent>
 #  include "native_progress.h"
 #  include "reader_environment.h"
 #  include "hosts/kobo/display/screen_density.h"
@@ -78,6 +86,51 @@ std::function<void(std::function<void()>)> ReaderCoordinator::finishMigrationOnF
     };
 }
 
+bool ReaderCoordinator::eventFilter(QObject *, QEvent *event)
+{
+    if (event->type() == QEvent::TouchBegin || event->type() == QEvent::MouseButtonPress
+        || event->type() == QEvent::KeyPress)
+        cancelUpdateReturn();
+    return false;
+}
+
+void ReaderCoordinator::cancelUpdateReturn()
+{
+    if (!awaitingReturn)
+        return;
+    diagnostic("installation-return-end", { { "ticket", !returnTicket.isEmpty() } });
+    awaitingReturn = false;
+    returnTicket.clear();
+    qApp->removeEventFilter(this);
+}
+
+void ReaderCoordinator::tryUpdateReturn()
+{
+    if (!awaitingReturn || validationWindow || returnTicket.isEmpty() || !run.session)
+        return;
+    const auto ticket = returnTicket;
+    cancelUpdateReturn();
+    const auto skipped = [](const char *why) {
+        diagnostic("installation-return-skipped", { { "reason", why } });
+    };
+    if (generation || !startupReady || !idle() || updating || !available() || !bindings_.enabled()
+        || lifecycle->blocked() || NativeLifecycle::suspended()
+        || !NativeLifecycle::stockStorageGeneration() || !NativeLifecycle::importIdle())
+        return skipped("busy");
+    if (!canReturnToBook())
+        return skipped("screen");
+    if (returnHash.isEmpty() || returnHash != run.session->sourceHash())
+        return skipped("saved-state");
+    LibraryOpening opening;
+    const UpdateReturn book{ run.identity, run.filePath, authorization->currentAccountKey(),
+                             run.session->sourceHash() };
+    if (!book.matches(ticket, QDateTime::currentMSecsSinceEpoch(), opening.fromLibrary))
+        return skipped("ticket");
+    const auto identity = run.identity;
+    const bool dispatched = openRecentVolume(identity, this, recentAction, opening);
+    diagnostic("installation-return", { { "dispatched", dispatched } });
+}
+
 void ReaderCoordinator::closeValidationWindow()
 {
     if (validationWindow) {
@@ -98,8 +151,10 @@ void ReaderCoordinator::finishValidationWindow()
     // Sleep, USB and shutdown can still close it sooner.
     auto *window = validationWindow.data();
     qt::later(rest, window, [guard = QPointer<ReaderCoordinator>(this), window] {
-        if (guard && guard->validationWindow == window)
+        if (guard && guard->validationWindow == window) {
             guard->closeValidationWindow();
+            guard->tryUpdateReturn();
+        }
     });
 }
 
@@ -131,6 +186,7 @@ void ReaderCoordinator::showValidationWindow()
 
 void ReaderCoordinator::validationTimedOut()
 {
+    cancelUpdateReturn();
     diagnostic("installation-timeout", { { "validation", int(environment_.validation) } },
                DiagnosticSeverity::Warning);
     // The sample passed and a worker confirms the installation. A failure here
@@ -209,39 +265,45 @@ void ReaderCoordinator::validateInstallation()
                             strings::get("native_ui.validation_book_failed"));
                     return;
                 }
-                environment.acceptInstallation(guard, [guard](bool accepted, bool current) {
-                    auto &self = *guard;
-                    auto &environment = self.environment_;
-                    if (accepted && current)
-                        self.finishValidationWindow();
-                    else
-                        self.closeValidationWindow();
-                    if (!accepted) {
-                        if (!current) {
-                            environment.validation = Validation::Pending;
-                            self.validateInstallation();
-                        } else {
-                            environment.installationFailed(
-                                    strings::get("native_ui.validation_save_failed"));
-                        }
-                        return;
-                    }
-                    environment.sampleSettings = {};
-                    environment.validation = Validation::Ready;
-                    if (!current)
-                        return; // The remount verifies assets before resuming startup.
-                    self.prepareReaderControls();
-                    self.preloadLastBook();
-                });
+                environment.acceptInstallation(
+                        guard, [guard](bool accepted, bool current, const QString &ticket) {
+                            auto &self = *guard;
+                            auto &environment = self.environment_;
+                            if (!accepted || !current || ticket.isEmpty() || !self.validationWindow)
+                                self.cancelUpdateReturn();
+                            if (self.awaitingReturn)
+                                self.returnTicket = ticket;
+                            if (accepted && current)
+                                self.finishValidationWindow();
+                            else
+                                self.closeValidationWindow();
+                            if (!accepted) {
+                                if (!current) {
+                                    environment.validation = Validation::Pending;
+                                    self.validateInstallation();
+                                } else {
+                                    environment.installationFailed(
+                                            strings::get("native_ui.validation_save_failed"));
+                                }
+                                return;
+                            }
+                            environment.sampleSettings = {};
+                            environment.validation = Validation::Ready;
+                            if (!current)
+                                return; // The remount verifies assets before resuming startup.
+                            self.prepareReaderControls();
+                            self.preloadLastBook();
+                        });
             });
 }
 
-void ReaderCoordinator::verifyUpdateRestart(UpdateWindow *dialog, PackagePermit permit)
+void ReaderCoordinator::verifyUpdateRestart(UpdateWindow *dialog, PackagePermit permit,
+                                            const QString &ticket)
 {
     // Let Nickel paint the restart notice first. Recheck after the delay so a
     // USB handoff cannot turn into a delayed reboot on a different mount.
     dialog->finish(strings::get("about.update_restart_detail"), false);
-    qt::later(3000, this, [this, window = QPointer<UpdateWindow>(dialog), permit] {
+    qt::later(3000, this, [this, window = QPointer<UpdateWindow>(dialog), permit, ticket] {
         if (!window)
             return;
         const auto stopped = [window] {
@@ -251,7 +313,7 @@ void ReaderCoordinator::verifyUpdateRestart(UpdateWindow *dialog, PackagePermit 
             if (window && (!allowed || !lifecycle->restartInstalledPackage(permit)))
                 stopped();
         };
-        const auto verify = [this, window, permit, stopped, restart](bool allowed) {
+        const auto verify = [this, window, permit, stopped, restart, ticket](bool allowed) {
             if (!window)
                 return;
             if (!allowed) {
@@ -259,7 +321,7 @@ void ReaderCoordinator::verifyUpdateRestart(UpdateWindow *dialog, PackagePermit 
                 return;
             }
             environment_.updatePackage(
-                    this, update::Operation::VerifyRestart, {},
+                    this, update::Operation::VerifyRestart, ticket,
                     [this, window, permit, stopped, restart](update::Result checked) {
                         if (!window)
                             return;
@@ -279,11 +341,19 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
 {
     if (updating || lifecycle->blocked() || lifecycle->draining)
         return;
+    QString ticket;
+    if (run.reader && run.nativePublication && run.nativePublication->isLocalEpub()) {
+        const UpdateReturn book{ run.identity, run.filePath, authorization->currentAccountKey(),
+                                 run.expectedHash };
+        ticket = book.ticket(QDateTime::currentMSecsSinceEpoch(), run.libraryOpening.fromLibrary);
+    }
+    diagnostic("installation-return-request", { { "eligible", !ticket.isEmpty() } });
     updating = true;
     updateSaveFailed = false;
     // Closing the book can release a silent KOSync connection before
     // the download job takes it over.
-    disposeForTransition([this, receipt, channel, wifi = std::make_shared<UpdateWifiUse>()] {
+    disposeForTransition([this, receipt, channel, ticket,
+                          wifi = std::make_shared<UpdateWifiUse>()] {
         if (updateSaveFailed || lifecycle->blocked()) {
             updating = false;
             pendingNotice = { strings::get("about.check_update"),
@@ -299,7 +369,7 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
         window->show();
         window->raise();
         const auto resume = connect(window, &QDialog::finished, this, [this] { updating = false; });
-        const auto download = [this, window, receipt, channel, resume](bool connected) {
+        const auto download = [this, window, receipt, channel, resume, ticket](bool connected) {
             if (lifecycle->blocked() || lifecycle->draining) {
                 window->finish(strings::get("about.update_cancelled"), true);
                 return;
@@ -310,7 +380,7 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
             }
             environment_.updatePackage(
                     window, update::Operation::Update, receipt,
-                    [guard = QPointer<ReaderCoordinator>(this), window, resume,
+                    [guard = QPointer<ReaderCoordinator>(this), window, resume, ticket,
                      permit = lifecycle->packagePermit()](update::Result result) {
                         if (!guard)
                             return;
@@ -324,7 +394,7 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
                                 window->finish(strings::get("about.update_recovery"), true);
                                 return;
                             }
-                            guard->verifyUpdateRestart(window, permit);
+                            guard->verifyUpdateRestart(window, permit, ticket);
                             return;
                         }
                         if (result.state == update::State::StorageFailed

@@ -2,6 +2,7 @@
 #include "download.h"
 #include "stage.h"
 #include "transaction.h"
+#include "hosts/kobo/common/update_return.h"
 #include "reader_image.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -16,10 +17,56 @@
 #include <sys/file.h>
 #include <unistd.h>
 
+// Only a matching account, local path and exact edition can reopen the saved book.
+static QString returnTicket()
+{
+    using kobalt::nickel::UpdateReturn;
+    const QString path = "/mnt/onboard/Stories #1%20.epub";
+    const UpdateReturn book{ "file://" + path, path, "user:", QByteArray(64, 'a') };
+    constexpr qint64 now = 1760000000000;
+    const auto ticket = book.ticket(now, true);
+    bool library = false;
+    if (ticket.isEmpty() || ticket.contains("Stories")
+        || !book.matches(ticket, now + 50000, library) || !library
+        || book.matches(ticket, now - 1, library) || book.matches(ticket, now + 600001, library)
+        || book.matches(ticket.left(ticket.size() - 1), now, library)
+        || book.matches(ticket + "x", now, library)
+        || !book.matches(book.ticket(now, false), now, library) || library)
+        qFatal("Incorrect trial book expiry or launch context");
+    auto changed = book;
+    changed.account += "new";
+    if (changed.matches(ticket, now, library))
+        qFatal("A different account can reopen the book");
+    changed.account.clear();
+    if (!changed.ticket(now, false).isEmpty())
+        qFatal("An unavailable account was treated as a signed-out device");
+    changed = book;
+    changed.fingerprint[0] = 'b';
+    if (changed.matches(ticket, now, library))
+        qFatal("Another edition can reopen the book");
+    changed = book;
+    changed.path = "/mnt/onboard/Other.epub";
+    if (!changed.ticket(now, false).isEmpty())
+        qFatal("Inconsistent local path was accepted");
+    changed.identity = "file://" + changed.path;
+    if (changed.matches(ticket, now, library))
+        qFatal("Another book can reopen the book");
+    changed.path = "/mnt/onboard/../Other.epub";
+    changed.identity = "file://" + changed.path;
+    if (!changed.ticket(now, false).isEmpty())
+        qFatal("Path outside onboard storage was accepted");
+    return ticket;
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
+    if (args.size() == 3 && args[1] == "request-return") {
+        using namespace kobalt::update;
+        const auto result = transact(args[2], Operation::VerifyRestart, returnTicket());
+        return result.state == State::Done && result.returnTicket.isEmpty() ? 0 : 1;
+    }
     if (args.size() == 5 && args[1] == "accept-lock") {
         using namespace kobalt::update;
         const auto path = QFile::encodeName(args[2] + "/releases");
@@ -35,7 +82,8 @@ int main(int argc, char **argv)
         const auto result = transact(args[2], Operation::Accept, args[3], available);
         close(holder);
         const auto expected = args[4] == "released" ? State::Done : State::Failed;
-        return checks >= 2 && result.state == expected ? 0 : 1;
+        const auto ticket = expected == State::Done ? returnTicket() : QString();
+        return checks >= 2 && result.state == expected && result.returnTicket == ticket ? 0 : 1;
     }
     if (args.size() == 3 && args[1] == "bootstrap") {
         QLibrary bootstrap("./firmware/imageformats/libkobalt.so");

@@ -387,6 +387,11 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     // while the device sleeps or powers off.
     homeSleep->setFontSource(environment_, [this] { return loadInterfaceFonts(); });
 #ifdef KOBALT_PACKAGE_READER
+    if (!environment_.activationToken.isEmpty()) {
+        awaitingReturn = true;
+        qApp->installEventFilter(this);
+        qt::later(5 * 60 * 1000, this, [this] { cancelUpdateReturn(); });
+    }
     environment_.validationChanged = [guard = QPointer<ReaderCoordinator>(this)] {
         if (!guard)
             return;
@@ -400,6 +405,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         if (lifecycle->shuttingDown())
             return;
 #ifdef KOBALT_PACKAGE_READER
+        cancelUpdateReturn();
         if (environment_.validation == Validation::Rendering)
             cancelPreload();
         closeValidationWindow();
@@ -487,6 +493,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     };
     lifecycle->prepareUsb = [this](std::function<void()> ready) {
 #ifdef KOBALT_PACKAGE_READER
+        cancelUpdateReturn();
         closeValidationWindow();
 #endif
         if (batteryHistory)
@@ -1245,6 +1252,10 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
         return;
     if (saved.value("book").toString() != identity)
         saved = {};
+#ifdef KOBALT_PACKAGE_READER
+    if (awaitingReturn && !saved.value("position").toString().isEmpty())
+        returnHash = saved.value("fingerprint").toString().toLatin1();
+#endif
     // As load() prepares an opening. The tap opens the kept book again with
     // Nickel's progress and the current preferences.
     const auto originalAppearance = saved;
@@ -1307,6 +1318,9 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                       self.run.session = std::move(kept);
                       self.run.identity = identity;
                       self.run.filePath = path;
+#ifdef KOBALT_PACKAGE_READER
+                      self.tryUpdateReturn();
+#endif
                   });
 }
 

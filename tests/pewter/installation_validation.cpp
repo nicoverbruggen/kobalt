@@ -51,9 +51,11 @@ void checkImportWait()
 {
     auto *manager = N3FSSyncManager::sharedInstance();
     require(!NativeLifecycle::shouldWaitForImport(0), "Kobalt waits without an import");
+    require(NativeLifecycle::importIdle(), "An idle library blocked the update return");
     manager->syncing = true;
     require(NativeLifecycle::shouldWaitForImport(299999), "A running import was missed");
     require(!NativeLifecycle::shouldWaitForImport(300000), "Import wait exceeded five minutes");
+    require(!NativeLifecycle::importIdle(), "Update returned to a book during import");
     manager->syncing = false;
 }
 

@@ -242,7 +242,13 @@ private:
     void validationTimedOut();
     QPointer<UpdateWindow> validationWindow;
     bool validationQueued = false;
-    void verifyUpdateRestart(UpdateWindow *window, PackagePermit permit);
+    void verifyUpdateRestart(UpdateWindow *window, PackagePermit permit, const QString &ticket);
+    bool eventFilter(QObject *, QEvent *event) override;
+    bool awaitingReturn = false;
+    QString returnTicket;
+    QByteArray returnHash;
+    void cancelUpdateReturn();
+    void tryUpdateReturn();
     std::function<void(std::function<void()>)> finishMigrationOnFirstPage();
 #endif
     bool profilePrepared = false;

@@ -17,7 +17,7 @@ If you see **Kobalt can't start**, you can still use the built-in reader. For a 
 
 You can update through the Kobalt website. Follow its installation steps with your Kobo connected over USB.
 
-To update directly on a Kobo with OTA support, open **Settings → About → Manage updates... → Check for updates now** in Kobalt. To check once a day when you open a book on Wi-Fi, choose **Daily** under **Automatically check for updates**. Installing an update saves your progress and restarts the Kobo.
+To update directly on a Kobo with OTA support, open **Settings → About → Manage updates... → Check for updates now** in Kobalt. To check once a day when you open a book on Wi-Fi, choose **Daily** under **Automatically check for updates**. Installing an update saves your progress and restarts the Kobo. If you started the update from a sideloaded EPUB, leave the Kobo untouched so Kobalt can [reopen your book](kobo-ota.md#first-boot-and-recovery) after it checks the installation.
 
 ## Uninstall
 

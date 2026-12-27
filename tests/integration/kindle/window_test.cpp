@@ -310,6 +310,8 @@ void KindleWindowTests::updateFromSettings()
 void KindleWindowTests::updateSuccess_data()
 {
     QTest::addColumn<QString>("destination");
+    QTest::newRow("sleeping-library") << QStringLiteral("sleeping-library");
+    QTest::newRow("slow-status") << QStringLiteral("slow-status");
     QTest::newRow("dark-library") << QStringLiteral("dark-library");
     QTest::newRow("dark-reader") << QStringLiteral("dark-reader");
     QTest::newRow("library") << QStringLiteral("library");
@@ -326,6 +328,26 @@ void KindleWindowTests::updateSuccess_data()
 void KindleWindowTests::updateSuccess()
 {
     QFETCH(QString, destination);
+    const bool asleep = destination == "sleeping-library";
+    if (asleep) {
+        destination = "library";
+        const auto properties = script(
+                "sleep-get", R"(case "$*" in *powerd*state*) echo screenSaver;; *) echo 1;; esac)");
+        QVERIFY(!properties.isEmpty());
+        qputenv("KOBALT_KINDLE_TEST_LIPC_GET", properties);
+    }
+    const bool slowStatus = destination == "slow-status";
+    if (slowStatus) {
+        destination = "library";
+        // Keep the first status query pending until its normal deadline.
+        const auto properties = script("slow-get", R"(case "$*" in
+            *battLevel*) exec cat ;;
+            *powerd*state*) echo active ;;
+            *) echo 1 ;;
+        esac)");
+        QVERIFY(!properties.isEmpty());
+        qputenv("KOBALT_KINDLE_TEST_LIPC_GET", properties);
+    }
     const bool dark = destination.startsWith("dark-");
     if (dark) {
         destination.remove(0, 5);
@@ -368,14 +390,23 @@ void KindleWindowTests::updateSuccess()
         QTRY_VERIFY(failure.count() == 1 && window->idle());
         QVERIFY(QFile::rename(book + ".away", book));
     }
+    if (slowStatus) {
+        QTRY_VERIFY(button() && button()->isVisible());
+        QVERIFY(!window->deviceInitialized());
+    }
     QTRY_VERIFY(window->deviceInitialized());
+    if (asleep) {
+        QVERIFY(!button());
+        window->simulatePowerEvent("outOfScreenSaver");
+    }
     const bool reading = destination == "reader";
     if (reading || destination == "opening" || destination == "rollback")
         QTRY_VERIFY(settled());
     if (reading || destination == "library") {
         QTRY_VERIFY(button() && button()->isVisible());
-        QCOMPARE(button()->text(), reading ? strings::get("library.continue_reading")
-                                           : strings::get("common.continue"));
+        QCOMPARE(button()->text(),
+                 reading ? strings::get("library.continue_reading")
+                         : strings::get("common.continue"));
         const auto colors = button()->palette();
         QCOMPARE(colors.color(QPalette::Window).lightness() < 128, dark);
         QCOMPARE(colors.color(QPalette::WindowText).lightness() >= 128, dark);
@@ -386,6 +417,11 @@ void KindleWindowTests::updateSuccess()
         QVERIFY(found);
         button()->click();
         QTRY_VERIFY(!button());
+        if (asleep) {
+            window->simulatePowerEvent("goingToScreenSaver");
+            window->simulatePowerEvent("outOfScreenSaver");
+            QVERIFY(!button());
+        }
     } else {
         QVERIFY(!button());
     }
@@ -451,9 +487,10 @@ void KindleWindowTests::sleepAndUsbExit()
         auto *cover = window->findChild<QLabel *>("kindleRetirementView");
         QVERIFY(cover && !cover->isVisible());
         if (action == "retry") {
-            QVERIFY(storage::profileTransaction(directory->filePath("profile"), [](QSqlDatabase &db) {
-                return QSqlQuery(db).exec("DROP TRIGGER refuse_checkpoint");
-            }));
+            QVERIFY(storage::profileTransaction(
+                    directory->filePath("profile"), [](QSqlDatabase &db) {
+                        return QSqlQuery(db).exec("DROP TRIGGER refuse_checkpoint");
+                    }));
             retry()->click();
             QTRY_VERIFY(window->idle());
             QCOMPARE(saved(), after);

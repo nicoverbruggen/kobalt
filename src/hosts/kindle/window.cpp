@@ -304,9 +304,9 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             openBook(path, std::exchange(pendingPosition, {}),
                      std::exchange(pendingFingerprint, {}));
         }
+        if (device->powerReady() && std::exchange(announceLibraryWhenReady, false))
+            announceUpdate({});
         if (device->initialized()) {
-            if (std::exchange(announceLibraryWhenReady, false))
-                announceUpdate({});
             platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
             update();
         }
@@ -389,6 +389,8 @@ void Window::sleepingChanged(bool sleeping)
         if (windowHandle())
             ::kindle::wakeDisplay(*windowHandle());
         sleepView->hide();
+        if (std::exchange(announceLibraryWhenReady, false))
+            announceUpdate({});
         if (restartRequested && !closing)
             QTimer::singleShot(0, this, [this] {
                 if (restartRequested)
@@ -475,7 +477,7 @@ void Window::announceUpdate(const QString &book)
 {
     if (closing || deviceFailure || !controller.idle() || !pendingOpen.isEmpty())
         return;
-    if (book.isEmpty() && !device->initialized()) {
+    if (book.isEmpty() && (!device->powerReady() || device->state().sleeping)) {
         announceLibraryWhenReady = true;
         return;
     }

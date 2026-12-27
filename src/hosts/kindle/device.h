@@ -29,7 +29,9 @@ public:
 
     const DeviceState &state() const { return state_; }
 
-    bool initialized() const { return initialized_ && (!lifecycle || powerKnown); }
+    bool powerReady() const { return lifecycle ? powerKnown : initialized_; }
+
+    bool initialized() const { return initialized_ && powerReady(); }
 
     void refresh();
     void stop();
@@ -70,7 +72,7 @@ signals:
     void lifecycleFailed(QString error);
 
 private:
-    Properties properties;
+    Properties properties, powerProperties;
     QTimer poll;
     DeviceState state_;
     QMap<QString, PropertyReply> sample;

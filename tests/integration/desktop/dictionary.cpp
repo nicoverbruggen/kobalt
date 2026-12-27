@@ -83,6 +83,16 @@ void DesktopTests::dictionaryReadingCards()
     QCOMPARE(dictionary.size(), compact.size());
     QVERIFY(dictionary.geometry().bottom() < anchor.top() + ui::px(1200));
 
+    dictionary.setChoices({});
+    DictionaryResult missing;
+    missing.error = QStringLiteral("No dictionary installed.");
+    dictionary.open("word", missing, anchor, false, 0, {}, area);
+    QVERIFY(dictionary.height() < full.height());
+    QCOMPARE(body->height(), body->contentHeight());
+    dictionary.open("word", {}, anchor, false, 0, {}, area);
+    QVERIFY(dictionary.height() < full.height());
+    QCOMPARE(body->height(), body->contentHeight());
+
     // A selection filling the reading area leaves no room for an anchored card.
     for (const bool expanded : { false, true }) {
         dictionary.setCardMode(true, expanded);

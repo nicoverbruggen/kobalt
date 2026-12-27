@@ -257,7 +257,7 @@ void DictionaryPanel::closeChoices()
 int DictionaryPanel::fittedCardHeight(QSize limit)
 {
     // Use the full card for the dictionary list and paged definitions.
-    if (!hasDefinition || !dropdown->isHidden())
+    if (!dropdown->isHidden())
         return limit.height();
     const int edge = metrics::control::border;
     const int top = edge + chrome::actionHeight + metrics::control::border;

@@ -1,4 +1,6 @@
 #include "reader_ui.h"
+#include "hosts/android/keyboard.h"
+#include <QtGui/private/qinputmethod_p.h>
 #include "platform/api/keyboard_state.h"
 #include "input_helpers.h"
 #include "support/strings.h"
@@ -37,6 +39,51 @@ void checkKeyInversion(QPushButton *key)
     QVERIFY2(pressed == expected, qPrintable(key->objectName()));
 }
 } // namespace
+
+// Android may leave the input panel open when one sync editor replaces another.
+void ReaderUiTests::androidKeyboardHandoff()
+{
+    struct Panel final : QPlatformInputContext
+    {
+        QRectF keyboardRect() const override { return QRectF(0, 340, 400, 260); }
+    } panel;
+
+    auto *input = QInputMethodPrivate::get(QGuiApplication::inputMethod());
+    auto *previous = std::exchange(input->testContext, &panel);
+    const auto restore = qScopeGuard([&] { input->testContext = previous; });
+    QWidget host;
+    host.resize(400, 600);
+    QLineEdit first(&host), next(&host);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowActive(&host));
+    const auto bounds =
+            android::keyboardBounds(&host, panel.keyboardRect(), host.devicePixelRatioF());
+    {
+        android::Keyboard keyboard(&first);
+        QVERIFY(keyboard.show());
+        QVERIFY(first.hasFocus());
+        QGuiApplication::inputMethod()->keyboardRectangleChanged();
+        QCOMPARE(platform::keyboardBounds(&host), bounds);
+        keyboard.hide();
+    }
+    QVERIFY(platform::keyboardBounds(&host).isEmpty());
+    {
+        android::Keyboard keyboard(&next);
+        QVERIFY(keyboard.show());
+        QVERIFY(next.hasFocus());
+        keyboard.place();
+        QVERIFY(platform::keyboardBounds(&host).isEmpty());
+        QCoreApplication::sendPostedEvents(&keyboard, QEvent::MetaCall);
+        QCOMPARE(platform::keyboardBounds(&host), bounds);
+    }
+    QVERIFY(platform::keyboardBounds(&host).isEmpty());
+    {
+        android::Keyboard dismissed(&first);
+        QVERIFY(dismissed.show());
+    }
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    QVERIFY(platform::keyboardBounds(&host).isEmpty());
+}
 
 // Checks key fonts, layout, press feedback, typing, symbols, selection replacement, deletion, submission and placement.
 void ReaderUiTests::widgetKeyboardEntry_data()

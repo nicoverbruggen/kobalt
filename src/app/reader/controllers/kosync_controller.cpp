@@ -101,7 +101,7 @@ void KosyncController::queueSyncTime()
 
 void KosyncController::returnFromPause()
 {
-    pauseHandled = false;
+    pause = Pause::Ready;
     showChoice();
     if (!std::exchange(retryOnReturn, false) || !automaticAccount() || !coordinator->annotations
         || !callbacks.lifecycle().active() || book.deviceTransition())
@@ -111,10 +111,10 @@ void KosyncController::returnFromPause()
     coordinator->syncPausedAnnotations();
 }
 
-void KosyncController::deferOnPause(const std::function<void(const QJsonObject &)> &defer)
+void KosyncController::deferOnPause(const std::function<bool(const QJsonObject &)> &defer)
 {
     // Android can report inactive, hidden and suspended for the same pause.
-    if (pauseHandled)
+    if (pause == Pause::Handled)
         return;
     if (!book.usesNativeCloudSync() && automatic() && client->signedIn() && !book.pendingProgress()
         && !book.deviceTransition() && !session->busy() && !session->temporaryTypography()
@@ -122,24 +122,30 @@ void KosyncController::deferOnPause(const std::function<void(const QJsonObject &
         const bool pending = coordinator->pendingProgress();
         if (pending && !coordinator->annotations)
             return;
-        if (!pending)
+        // A rejected handoff can be retried without cancelling or restarting
+        // the independent annotation exchange from the first checkpoint.
+        const bool first = pause == Pause::Ready;
+        if (first && !pending)
             cancel();
-        pauseHandled = true;
-        retryOnReturn = bool(coordinator->annotations);
-        if (pending)
-            return coordinator->syncPausedAnnotations();
-        auto job = client->deferredAccount();
-        job["document"] = QString::fromLatin1(document());
-        job["progress"] = kosync::uploadPosition(session->state().value("position").toString());
-        job["percentage"] = percentage();
-        job["baseline"] = coordinator->deferredBaseline();
-        job["device"] = client->deviceName();
-        if (client->sendMetadata())
-            job["metadata"] = qt::object({ { "filename", session->syncFilename() },
-                                           { "title", session->title().trimmed() },
-                                           { "authors", session->author().trimmed() } });
-        defer(job);
-        coordinator->syncPausedAnnotations();
+        pause = Pause::Handled;
+        if (!pending) {
+            auto job = client->deferredAccount();
+            job["document"] = QString::fromLatin1(document());
+            job["progress"] = kosync::uploadPosition(session->state().value("position").toString());
+            job["percentage"] = percentage();
+            job["baseline"] = coordinator->deferredBaseline();
+            job["device"] = client->deviceName();
+            if (client->sendMetadata())
+                job["metadata"] = qt::object({ { "filename", session->syncFilename() },
+                                               { "title", session->title().trimmed() },
+                                               { "authors", session->author().trimmed() } });
+            if (!defer(job))
+                pause = Pause::RetryProgress;
+        }
+        if (first) {
+            retryOnReturn = bool(coordinator->annotations);
+            coordinator->syncPausedAnnotations();
+        }
     }
 }
 

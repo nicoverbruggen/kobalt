@@ -46,7 +46,6 @@ struct Battery
 };
 
 Battery battery();
-void showKeyboard();
 // Library folders are granted document trees, read through the activity.
 void releaseFolder(const QString &uri);
 QStringList resourceFolderLabels();
@@ -54,5 +53,4 @@ void chooseResourceFolder(int kind, bool clear);
 void configureOpeningResources(OpenRequest &request);
 void openLibraryBook(const QString &uri, const QString &destination, qint64 size, qint64 modified,
                      qint64 request);
-void hideKeyboard();
 } // namespace kobalt::android

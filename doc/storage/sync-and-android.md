@@ -69,6 +69,7 @@ Android keeps these in private SharedPreferences. They change no book, settings 
 ### Android deferred KOSync
 
 - WorkManager keeps a small pause snapshot in its private database: the document digest, local position and percentage, optional metadata, the device name, the last remote position and time seen, the last uploaded position, and the account identity and policy.
+- If the snapshot is too large, Android omits the optional filename, title and authors together. It rejects the job if the remaining progress and comparison data still exceed the limit.
 - The snapshot holds a SHA-256 of the account key, never the key itself.
 - The worker reads the private `kosync.json` and stops when the credentials or policy changed. A changed `last_sync` alone is allowed.
 - Returning to the app cancels pending work through a generation number in private SharedPreferences.

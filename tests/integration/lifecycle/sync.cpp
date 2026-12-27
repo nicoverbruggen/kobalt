@@ -819,10 +819,12 @@ void ReaderLifecycleTests::kosyncPause_data()
     QTest::addColumn<bool>("automatic");
     QTest::addColumn<bool>("signedIn");
     QTest::addColumn<bool>("chapter");
-    QTest::newRow("automatic") << true << true << false;
-    QTest::newRow("automatic-chapter") << true << true << true;
-    QTest::newRow("manual") << false << true << false;
-    QTest::newRow("signed-out") << true << false << false;
+    QTest::addColumn<bool>("rejectFirst");
+    QTest::newRow("automatic") << true << true << false << false;
+    QTest::newRow("automatic-chapter") << true << true << true << false;
+    QTest::newRow("inactive-before-pause") << true << true << false << true;
+    QTest::newRow("manual") << false << true << false << false;
+    QTest::newRow("signed-out") << true << false << false << false;
 }
 
 // Pause hands off saved progress and reconciliation evidence only for an automatic account.
@@ -831,6 +833,7 @@ void ReaderLifecycleTests::kosyncPause()
     QFETCH(bool, automatic);
     QFETCH(bool, signedIn);
     QFETCH(bool, chapter);
+    QFETCH(bool, rejectFirst);
     renderingMode::setOverride(chapter ? 1 : 0);
     const auto restoreMode = qScopeGuard([] { renderingMode::setOverride(-1); });
     const auto paths = testPaths();
@@ -845,16 +848,20 @@ void ReaderLifecycleTests::kosyncPause()
                                      { "sync_on_open", false },
                                      { "sync_on_close", false } }));
     bool suspended = false;
+    int attempts = 0;
     QJsonObject queued;
     QString persisted;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
         services.lifecycle.suspended = [&] { return suspended; };
         services.integrations.deferKosync = [&](const QJsonObject &job) {
+            if (++attempts == 1 && rejectFirst)
+                return false;
             queued = job;
             persisted = storage::readBookState(paths, host.book()->identity())
                                 .object.value("position")
                                 .toString();
+            return true;
         };
     };
     CloseHost cleanup{ host };
@@ -883,8 +890,17 @@ void ReaderLifecycleTests::kosyncPause()
     host.window()->checkpoint();
     if (!automatic || !signedIn) {
         QVERIFY(queued.isEmpty());
+        QCOMPARE(attempts, 0);
         return;
     }
+    if (rejectFirst) {
+        QCOMPARE(attempts, 1);
+        QVERIFY(queued.isEmpty());
+        host.window()->checkpoint();
+    }
+    // Hidden and suspended can both follow a successful handoff.
+    host.window()->checkpoint();
+    QCOMPARE(attempts, rejectFirst ? 2 : 1);
     QCOMPARE(queued.value("progress").toString(), kosync::uploadPosition(position));
     QCOMPARE(persisted, position);
     QCOMPARE(queued.value("percentage").toDouble(-1), percentage);
@@ -892,6 +908,11 @@ void ReaderLifecycleTests::kosyncPause()
     QCOMPARE(queued.value("account").toObject().value("key_sha256").toString().size(), 64);
     QVERIFY(!queued.contains("key"));
     QVERIFY(!queued.value("baseline").toObject().value("pending").toBool());
+    suspended = false;
+    qApp->applicationStateChanged(Qt::ApplicationActive);
+    suspended = true;
+    host.window()->checkpoint();
+    QCOMPARE(attempts, rejectFirst ? 3 : 2);
 }
 
 void ReaderLifecycleTests::kosyncSleepSavesSyncTime_data()

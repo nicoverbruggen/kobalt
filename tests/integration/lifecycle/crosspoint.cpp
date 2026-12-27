@@ -169,11 +169,16 @@ void ReaderLifecycleTests::kosyncCrosspointFallback()
     // Android queues progress separately. Neither an offline pause nor its
     // foreground retry confirms that the progress endpoint worked.
     QVERIFY(client->setMode(kosync::Mode::Automatic));
-    bool deferred = false;
-    access.sync().deferOnPause([&](const QJsonObject &) { deferred = true; });
-    QVERIFY(deferred);
+    int attempts = 0;
+    const auto handoff = [&](const QJsonObject &) { return ++attempts > 1; };
+    access.sync().deferOnPause(handoff);
+    QCOMPARE(attempts, 1);
     QTRY_VERIFY(!access.sync().busy());
     QCOMPARE(calls, 1);
+    // Retrying only the rejected progress job must not pull annotations twice.
+    access.sync().deferOnPause(handoff);
+    QCOMPARE(attempts, 2);
+    QVERIFY(!access.sync().busy());
     QVERIFY(client->syncAnnotations());
     access.sync().returnFromPause();
     QTRY_VERIFY(!access.sync().busy());
@@ -856,9 +861,15 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QVERIFY(marks->setNote(row.id, "Revised"));
         QVERIFY(client->setMode(kosync::Mode::Automatic));
         bool deferred = false;
-        access.sync().deferOnPause([&](const QJsonObject &) { deferred = true; });
+        access.sync().deferOnPause([&](const QJsonObject &) {
+            deferred = true;
+            return true;
+        });
         QVERIFY(deferred);
-        access.sync().deferOnPause([](const QJsonObject &) { QFAIL("duplicate pause"); });
+        access.sync().deferOnPause([](const QJsonObject &) {
+            QTest::qFail("duplicate pause", __FILE__, __LINE__);
+            return false;
+        });
         QVERIFY(access.sync().busy());
         access.sync().returnFromPause();
         QTRY_VERIFY(!access.sync().busy());
@@ -1060,7 +1071,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QVERIFY(client->setMode(kosync::Mode::Automatic));
         QVERIFY(marks->setNote("cp:second", "Sent before pause"));
         holdPatch = true;
-        access.sync().deferOnPause([](const QJsonObject &) { });
+        access.sync().deferOnPause([](const QJsonObject &) { return true; });
         QTRY_COMPARE(rows.first().toObject().value("note").toString(),
                      QString("Sent before pause"));
         offline = true;
@@ -1193,6 +1204,10 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QCOMPARE(pins->bookmarks().first().name, QString("Renamed"));
         QCOMPARE(pins->bookmarks().first().icon, QString("flag"));
 
+        const auto rejectProgress = [](const QJsonObject &) {
+            QTest::qFail("pending progress queued", __FILE__, __LINE__);
+            return false;
+        };
         // A pending reading choice must not block an independent pause pull.
         QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
         http->readBody =
@@ -1203,7 +1218,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QTRY_COMPARE(heldPulls, 1);
         // Keep the choice deferred until the reader returns to the foreground.
         settings->findChild<QPushButton *>("kosyncDeviceOptions")->click();
-        access.sync().deferOnPause([](const QJsonObject &) { QFAIL("pending progress queued"); });
+        access.sync().deferOnPause(rejectProgress);
         QTRY_COMPARE(heldPulls, 2);
         holdPull = false;
         access.sync().returnFromPause();
@@ -1213,7 +1228,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         skipped["text"] = "Absent from this book";
         rows.append(skipped);
         const auto before = reads;
-        access.sync().deferOnPause([](const QJsonObject &) { QFAIL("pending progress queued"); });
+        access.sync().deferOnPause(rejectProgress);
         QTRY_VERIFY(reads == before + 2 && !access.sync().busy());
         settings->hide();
         access.hideMenu();
@@ -1224,13 +1239,13 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QVERIFY(choice);
         QVERIFY(choice->isVisible());
         QVERIFY(!choice->primaryButton()->isEnabled());
-        access.sync().deferOnPause([](const QJsonObject &) { QFAIL("pending progress queued"); });
+        access.sync().deferOnPause(rejectProgress);
         QVERIFY(access.sync().busy());
         access.sync().returnFromPause();
         QTRY_VERIFY(choice->primaryButton()->isEnabled());
         QTRY_VERIFY(!access.sync().busy());
         // Resolve the choice before a subsequent foreground retry finishes.
-        access.sync().deferOnPause([](const QJsonObject &) { QFAIL("pending progress queued"); });
+        access.sync().deferOnPause(rejectProgress);
         access.sync().returnFromPause();
         QVERIFY(access.sync().busy());
         choice->secondaryButton()->click();
@@ -1824,7 +1839,7 @@ void ReaderLifecycleTests::kosyncCrosspointRestart()
             QVERIFY(client->setSchedule(schedule));
             QVERIFY(client->setMode(kosync::Mode::Automatic));
             hold = true;
-            sync.deferOnPause([](const QJsonObject &) { });
+            sync.deferOnPause([](const QJsonObject &) { return true; });
             QTRY_VERIFY(waiting && sync.busy());
             host.window()->sleepReader();
             host.window()->wakeReader();

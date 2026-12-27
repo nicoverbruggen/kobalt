@@ -38,6 +38,7 @@ private slots:
     void holdCallbackCanDeleteReader();
     void canvasPreservesTouchTime();
     void canvasTouchFocusesTextField();
+    void androidKeyboardHandoff();
     void widgetKeyboardEntry_data();
     void widgetKeyboardEntry();
     void widgetKeyboardAccents_data();

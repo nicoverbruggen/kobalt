@@ -4,76 +4,21 @@
 #include "update_url.h"
 #include "updates.h"
 #include "dictionaries/stardict.h"
-#include "platform/api/keyboard_state.h"
-#include "platform/api/reader_root.h"
+#include "keyboard.h"
 #include <QStandardPaths>
 #include "runtime.h"
 #include "light.h"
 #include "ui/style/fonts.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
-#include <QInputMethod>
 #include <QDesktopServices>
 #include <QKeyEvent>
-#include <QLineEdit>
-#include <QPointer>
 #include <QJniObject>
 #include <QJsonDocument>
+#include <QJsonObject>
 
 namespace kobalt::android {
 namespace {
-class Keyboard final : public QObject, public KeyboardController
-{
-public:
-    explicit Keyboard(QWidget *editor) : editor(editor)
-    {
-        // The editor lives until deleteLater(). Queue updates on the controller
-        // so its destruction also drops bounds changes already in the queue.
-        connection =
-                connect(QGuiApplication::inputMethod(), &QInputMethod::keyboardRectangleChanged,
-                        this, &Keyboard::publishBounds);
-    }
-
-    ~Keyboard() override
-    {
-        disconnect(connection);
-        if (editor)
-            platform::clearWidgetKeyboard(platform::readerRoot(editor), editor);
-    }
-
-    bool show() override
-    {
-        if (!editor)
-            return false;
-        editor->setFocus();
-        showKeyboard();
-        return true;
-    }
-
-    void hide() override { hideKeyboard(); }
-
-    void place() override { }
-
-private:
-    // Dialogs move their card above the keyboard that Android shows.
-    void publishBounds()
-    {
-        if (!editor)
-            return;
-        auto *window = platform::readerRoot(editor);
-        const auto bounds =
-                keyboardBounds(window, QGuiApplication::inputMethod()->keyboardRectangle(),
-                               window->devicePixelRatioF());
-        if (bounds.isEmpty() || !editor->hasFocus())
-            platform::clearWidgetKeyboard(window, editor);
-        else
-            platform::publishWidgetKeyboard(window, editor, {}, bounds);
-    }
-
-    QPointer<QWidget> editor;
-    QMetaObject::Connection connection;
-};
-
 class Presentation final : public WindowPresentation
 {
 public:
@@ -146,13 +91,19 @@ ReaderHostServices readerHostServices()
     };
     result.display.fontFamilies = [] { return QStringList{}; };
     result.display.uiFont = [] { return ui::interfaceFont(); };
-    result.integrations.deferKosync = [](const QJsonObject &job) {
-        const auto text = QString::fromUtf8(QJsonDocument(job).toJson(QJsonDocument::Compact));
-        QJniObject::callStaticMethod<void>(
+    result.integrations.deferKosync = [](QJsonObject job) {
+        const auto json = [](const QJsonObject &object) {
+            return QJniObject::fromString(
+                    QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact)));
+        };
+        // Keep optional book details separate so a long title cannot displace progress.
+        const auto metadata = json(job.take("metadata").toObject());
+        const auto snapshot = json(job);
+        return QJniObject::callStaticMethod<jboolean>(
                 "org/kobalt/android/KosyncWork", "enqueue",
-                "(Landroid/content/Context;Ljava/lang/String;)V",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",
                 QNativeInterface::QAndroidApplication::context().object(),
-                QJniObject::fromString(text).object<jstring>());
+                snapshot.object<jstring>(), metadata.object<jstring>());
     };
     result.lifecycle.suspended = [] {
         return QGuiApplication::applicationState() != Qt::ApplicationActive;

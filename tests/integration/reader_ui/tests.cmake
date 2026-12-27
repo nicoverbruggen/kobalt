@@ -30,7 +30,7 @@ target_link_libraries(kobalt-reader-ui-tests PRIVATE kobalt-desktop kobalt-core 
 target_compile_options(kobalt-reader-ui-tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(kobalt-reader-ui-tests PRIVATE KOBALT_TEST_ASSET_ROOT="${KOBALT_ASSETS}")
 add_dependencies(kobalt-tests kobalt-reader-ui-tests)
-foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts widgetKeyboardCase widgetKeyboardLifetime
+foreach(check androidKeyboardHandoff widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts widgetKeyboardCase widgetKeyboardLifetime
         pagedListSwipes pagedChapterGroups pagedSwipesRespectControls pagedFontSwipesKeepHolds
         sleepProgressFigures customSleepPreview
         pageTurnTapFilter pageTurnFilterSeparatesInputClocks holdSourceTime holdReleaseTime holdInvalidatedTarget holdInvalidationStopsTimer holdTimerDoesNotRepeatOnRelease fontHoldCancellation fontSelectionDoesNotToggle

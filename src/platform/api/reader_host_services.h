@@ -284,8 +284,9 @@ struct ReaderIntegrations
     SyncNetworkFactory syncNetwork;
     // Try the regular download route (including USB), then offer Wi-Fi after a connection failure.
     SyncNetworkFactory dictionaryWifiFallback;
-    // Optional durable handoff after a successful local checkpoint on app pause.
-    std::function<void(const QJsonObject &)> deferKosync;
+    // After a successful pause checkpoint, return true if the host accepted the job.
+    // A rejection lets a later checkpoint in the same pause try again.
+    std::function<bool(const QJsonObject &)> deferKosync;
     // Optional HTTP access for KOSync requests; tests replace it. Hosts leave
     // it empty, and the KOSync client then uses its own.
     std::function<std::unique_ptr<QNetworkAccessManager>()> kosyncHttp;

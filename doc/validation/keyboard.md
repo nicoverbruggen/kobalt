@@ -16,6 +16,8 @@ These headless checks exercise native Qt widgets. Physical key touch targets, to
 
 ## Android system keyboard
 
+`ui.androidKeyboardHandoff` keeps the same input panel rectangle while replacing one editor with another. The second editor must receive the current bounds without a rectangle change. Closing it before delivery must discard the update.
+
 On an Android emulator with the on-screen keyboard enabled, run the [Android checks](../release-evaluation.md#android-benchmarks). Check that `check.notes` saves a note, reopens it after closing the book and cancels the edit. In `check.sync.account`, the reader must dismiss each editor, open the next one and reach sign-out without crashing.
 
 The scenarios set the text directly. In the regular app, use the on-screen keys to enter a note and a sync server address. Check that the input and action buttons stay above the keyboard. Save the note, reopen it and cancel. Submit the address with the keyboard action and immediately open the username field. The new editor must stay visible when Android finishes hiding the previous keyboard. Dismiss the editor and check that the reader fills the screen again.

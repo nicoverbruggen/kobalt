@@ -75,7 +75,7 @@ public:
         ReaderLifecycle &lifecycle;
         bool continuousStateReports;
         const std::function<bool()> &nickelSyncing;
-        const std::function<void(const QJsonObject &)> &deferKosync;
+        const std::function<bool(const QJsonObject &)> &deferKosync;
     };
 
     struct Callbacks

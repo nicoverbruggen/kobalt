@@ -101,7 +101,7 @@ public:
     void cancel();
     void applyFeaturePreference();
     void returnFromPause();
-    void deferOnPause(const std::function<void(const QJsonObject &)> &defer);
+    void deferOnPause(const std::function<bool(const QJsonObject &)> &defer);
     void persistSyncTime();
     void queueSyncTime();
     void dismissForSleep();
@@ -114,7 +114,9 @@ private:
     BookmarkSession *pins = nullptr;
     quint64 syncedMarks = 0, syncedPins = 0;
     QTimer annotationRetry;
-    bool pauseHandled = false, retryOnReturn = false;
+    enum class Pause { Ready, RetryProgress, Handled };
+    Pause pause = Pause::Ready;
+    bool retryOnReturn = false;
     crosspoint::Review annotationDecision;
     QVector<crosspoint::Review> reviews;
     void reviewAnnotations();

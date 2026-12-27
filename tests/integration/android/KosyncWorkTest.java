@@ -5,6 +5,33 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class KosyncWorkTest {
+    // Keep progress and the original reconciliation evidence together or reject the job.
+    @Test public void oversizedPauseMetadata() throws Exception {
+        JSONObject job = new JSONObject().put("document", "a".repeat(32))
+                .put("progress", "/body/p[1]").put("percentage", 0.3)
+                .put("delivered", "/body/p[2]").put("baseline", new JSONObject().put("pending", false))
+                .put("account", new JSONObject().put("send_metadata", true));
+        JSONObject metadata = new JSONObject().put("title", "Test");
+        assertFalse(new JSONObject(KosyncWork.workData(job, "empty", "{}").getString("snapshot"))
+                .has("metadata"));
+        assertEquals("Test", new JSONObject(KosyncWork.workData(job, "first", metadata.toString()).getString("snapshot"))
+                .getJSONObject("metadata").getString("title"));
+        for (String author : new String[] { "山田太郎 ".repeat(800), "📚".repeat(1800), "x".repeat(7900) }) {
+            metadata.put("authors", author);
+            androidx.work.Data data = KosyncWork.workData(job, "next", metadata.toString());
+            assertNotNull(data);
+            assertEquals("next", data.getString("generation"));
+            JSONObject stored = new JSONObject(data.getString("snapshot"));
+            assertFalse(stored.has("metadata"));
+            assertEquals("/body/p[1]", stored.getString("progress"));
+            assertEquals("/body/p[2]", stored.getString("delivered"));
+            assertTrue(stored.getJSONObject("account").getBoolean("send_metadata"));
+            assertFalse(stored.getJSONObject("baseline").getBoolean("pending"));
+        }
+        job.getJSONObject("baseline").put("position", "x".repeat(8000));
+        assertNull(KosyncWork.workData(job, "oversized", "{}"));
+    }
+
     // Older supported devices can run the worker without foreground-service information.
     @Test public void schedulingAcrossAndroidVersions() {
         assertFalse(KosyncWork.buildWork(androidx.work.Data.EMPTY, 28).getWorkSpec().expedited);

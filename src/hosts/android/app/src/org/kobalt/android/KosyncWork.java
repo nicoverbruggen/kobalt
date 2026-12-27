@@ -65,32 +65,57 @@ public final class KosyncWork extends Worker {
         synchronized (gate) { --nativeRequests; }
     }
 
-    public static void enqueue(Context context, String snapshot) {
-        // WorkManager's input limit includes its encoding overhead.
-        if (snapshot.getBytes(StandardCharsets.UTF_8).length > 8000) return;
+    public static boolean enqueue(Context context, String snapshot, String metadata) {
+        if (!fits(snapshot)) return false;
         synchronized (gate) {
-            if (active) return;
+            if (active) return false;
             String generation = preferences(context).getString("generation", "initial");
             try {
                 JSONObject job = new JSONObject(snapshot);
                 String document = job.getString("document");
                 if (!document.matches("[0-9a-f]{32}") || job.getString("progress").isEmpty()
-                        || !job.has("account")) return;
+                        || !job.has("account")) return false;
                 // Capture acknowledged worker progress now, not when a retry
                 // eventually runs. An old job must not adopt a newer baseline.
                 job.put("delivered", preferences(context).getString(deliveryKey(job), ""));
-                snapshot = job.toString();
-                if (snapshot.getBytes(StandardCharsets.UTF_8).length > 8000) return;
-                Data data = new Data.Builder().putString("snapshot", snapshot)
-                        .putString("generation", generation).build();
+                Data data = workData(job, generation, metadata);
+                if (data == null) return false;
                 OneTimeWorkRequest work = buildWork(data, Build.VERSION.SDK_INT);
                 WorkManager.getInstance(context).enqueueUniqueWork(TAG + "-" + document,
                         // Qt can report inactive and suspended for one pause.
                         // Resume cancels the old generation before new work.
                         ExistingWorkPolicy.KEEP, work);
+                return true;
             } catch (Exception invalidSnapshot) {
-                // Invalid or oversized snapshots must never reach a server.
+                return false;
             }
+        }
+    }
+
+    private static boolean fits(String value) {
+        return value.length() <= 8000 && value.getBytes(StandardCharsets.UTF_8).length <= 8000;
+    }
+
+    static Data workData(JSONObject job, String generation, String metadata) throws org.json.JSONException {
+        JSONObject details = fits(metadata) ? new JSONObject(metadata) : null;
+        if (details != null && details.length() != 0) {
+            job.put("metadata", details);
+            Data data = encode(job, generation);
+            job.remove("metadata");
+            if (data != null) return data;
+        }
+        return encode(job, generation);
+    }
+
+    private static Data encode(JSONObject job, String generation) {
+        String snapshot = job.toString();
+        if (!fits(snapshot)) return null;
+        try {
+            return new Data.Builder().putString("snapshot", snapshot)
+                    .putString("generation", generation).build();
+        } catch (IllegalStateException tooLarge) {
+            // WorkManager's modified UTF-8 can use six bytes for a single character.
+            return null;
         }
     }
 

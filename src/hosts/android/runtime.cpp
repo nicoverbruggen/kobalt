@@ -3,8 +3,7 @@
 #include "reading/open_request.h"
 #include "support/main_thread.h"
 #include "ui/style/private_text.h"
-#include <QGuiApplication>
-#include <QInputMethod>
+#include <QCoreApplication>
 #include <QJniObject>
 #include <QJniEnvironment>
 #include <QPointer>
@@ -226,16 +225,6 @@ Battery battery()
     const int value =
             QNativeInterface::QAndroidApplication::context().callMethod<jint>("readerBattery");
     return { value < 0 ? -1 : value % 256, value >= 256 };
-}
-
-void showKeyboard()
-{
-    QGuiApplication::inputMethod()->show();
-}
-
-void hideKeyboard()
-{
-    QGuiApplication::inputMethod()->hide();
 }
 } // namespace kobalt::android
 

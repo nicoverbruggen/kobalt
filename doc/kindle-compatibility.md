@@ -9,14 +9,15 @@ Kobalt for Kindle is experimental. The table lists supported models and their kn
 | Basic (2024) | 5.18.5.0.1 |
 | Paperwhite 2 (6th generation) | 5.12.2.2 |
 | Paperwhite 3 (7th generation) | 5.16.2.1.1 |
-| Paperwhite 4 (10th generation) | 5.18.1.1.1 |
+| Paperwhite 4 (10th generation) | 5.17.10, 5.18.1.1.1 |
 | Paperwhite 5 (11th generation), including Signature Edition | 5.19.2 |
 | Paperwhite 6 (12th generation), including Signature Edition | 5.20.1 |
 | Oasis 2 (9th generation) | 5.16.2.1.1 |
-| Oasis 3 (10th generation) | 5.18.2.1.1 |
+| Oasis 3 (10th generation) | 5.14.2, 5.18.2.1.1 |
 | Scribe (2022 and 2024) | 5.20.2 |
 | Scribe 3 and Scribe Colorsoft | 5.20.2 |
-| Colorsoft (1st generation), standard and Signature Edition | 5.20.2 |
+| Colorsoft (1st generation), standard edition | 5.20.2 |
+| Colorsoft (1st generation), Signature Edition | 5.19.5, 5.20.2, 5.20.3 |
 
 Kobalt requires a jailbroken Kindle with the device passcode disabled. To open Kobalt from the stock Library, your jailbreak setup must support scriptlets. You can also use a compatible extension launcher.
 

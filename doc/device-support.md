@@ -18,7 +18,7 @@ Choose the package for your firmware version. See [installation instructions](in
 
 ## PocketBook
 
-The experimental PocketBook package targets these models.
+The experimental PocketBook package targets the models below. It includes two 32-bit ARM readers. The launcher selects the one that matches your firmware. See the [tested firmware versions](validation/pocketbook.md#virtual-firmware-checks) for individual models.
 
 | Family | Models |
 | --- | --- |
@@ -44,4 +44,4 @@ The experimental Kindle package requires a jailbreak. Packages with [reader upda
 
 ## Android
 
-The experimental Android app requires Android 9 or later and a 64-bit ARM runtime.
+The experimental Android app requires Android 9 or later. The universal APK supports both 32-bit ARM (`armeabi-v7a`) and 64-bit ARM (`arm64-v8a`).

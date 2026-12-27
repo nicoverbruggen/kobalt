@@ -12,12 +12,16 @@ The reader UI is its own thing, and it comes with a library organization option 
 
 ### Which platforms are currently experimental?
 
-- **Android** (32-bit and 64-bit ARM, Android 9+, see [building for Android](doc/building.md#android))
-- **PocketBook** (universal package for soft-float and hard-float ARM firmware)
-- **Kindle** (jailbroken devices only)
-- **macOS and Linux** (for desktop development and testing)
+- **Android** (universal ARM, Android 9+)
+- **PocketBook** (universal ARM, 6.10+)
+- **Kindle** (jailbroken devices only, 5.12+)
 
-See the [device support list](doc/device-support.md) for compatible models and platform requirements.
+Firmware compatibility varies by model. See the [device support list](doc/device-support.md) and [Kindle firmware table](doc/kindle-compatibility.md).
+
+### Which platforms are for development only?
+
+- **macOS** (ARM)
+- **Linux** (AMD64)
 
 ### Desktop development
 
@@ -25,10 +29,10 @@ Follow the [macOS setup guide](doc/building.md#mac) or the [Linux setup guide](d
 
 ## Installing and removing Kobalt
 
-The easiest way to install is via [the website](https://kobalt.nicoverbruggen.be). If you are interested in manually installing Kobalt, please read the [installation instructions](doc/installation.md).
+The easiest way to install Kobalt is via [the website](https://kobalt.nicoverbruggen.be). For manual installation, follow the instructions for [Kobo](doc/installation.md#manual-installation), [Android](doc/installation.md#install-on-android), [PocketBook](doc/installation.md#install-on-pocketbook) or [Kindle](doc/kindle-install.md).
 
 > [!TIP]
-> If you are using a Kobo or Android device, you can also go to **Settings > About > Manage updates...** and check for updates there. This feature was added in v1.0 beta 11, if you have an earlier version you will need to use the website.
+> On Kobo, Android, PocketBook and Kindle, open **Settings → About → Manage updates...** to check for updates. If your build doesn't show this option, download the latest version from the website.
 
 ## Issues and contributions
 

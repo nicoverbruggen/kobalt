@@ -133,7 +133,7 @@ void BookPages::rebuild(const Index &index, const QString &text, bool keepPage, 
     for (const auto *book : ordered)
         books.append(*book);
     if (!keepPage)
-        page = 0;
+        resetPage();
     dirty = true;
     if (scanning || !books.isEmpty())
         emptyText.clear();
@@ -171,7 +171,7 @@ bool BookPages::needsPager(QSize screen, int availableHeight) const
 {
     const auto cells = isList() ? listCells(screen, availableHeight)
                                 : gridCells(screen.width(), availableHeight);
-    return books.size() > cells.width() * cells.height();
+    return anchor > 0 || books.size() + offset > cells.width() * cells.height();
 }
 
 void BookPages::cacheCover(const Book &book, const QImage &image)
@@ -220,9 +220,10 @@ QVector<BookPages::Placement> BookPages::placements()
 {
     layout();
     QVector<Placement> result;
+    const int first = firstBook();
+    const int capacity = page == 0 ? perPage - offset : perPage;
     if (view == View::List) {
-        const int first = page * perPage;
-        for (int i = 0; i < perPage && first + i < books.size(); ++i) {
+        for (int i = 0; i < capacity && first + i < books.size(); ++i) {
             const int column = i % columns, row = i / columns;
             const int left = column * width() / columns;
             const int right = (column + 1) * width() / columns;
@@ -238,8 +239,7 @@ QVector<BookPages::Placement> BookPages::placements()
             result.append({ area, cover, books[first + i] });
         }
     } else {
-        const int first = page * perPage;
-        for (int i = 0; i < perPage && first + i < books.size(); ++i) {
+        for (int i = 0; i < capacity && first + i < books.size(); ++i) {
             const int column = i % columns, row = i / columns;
             const QRect area(chrome::inset + column * (cellWidth + metrics::gridGap), rowTop(row),
                              cellWidth, cellHeight);
@@ -462,7 +462,6 @@ void BookPages::layout()
         const auto cells = listCells(parentWidget()->size(), available);
         columns = cells.width();
         perPage = columns * cells.height();
-        pages = (books.size() + perPage - 1) / perPage;
     } else {
         const int room = width() - 2 * chrome::inset, height = available - metrics::gridTop;
         const auto cells = gridCells(width(), available);
@@ -480,8 +479,17 @@ void BookPages::layout()
         } else {
             spread(gridRows, cellHeight, metrics::gridGap);
         }
-        pages = (books.size() + perPage - 1) / perPage;
     }
+    // When the keyboard changes the page size, shorten the first page so
+    // the same book starts the current page. Earlier matches remain reachable.
+    if (anchor >= 0) {
+        page = (anchor + perPage - 1) / perPage;
+        offset = page * perPage - anchor;
+        anchor = -1;
+    } else if (offset >= perPage) {
+        offset = 0;
+    }
+    pages = (books.size() + offset + perPage - 1) / perPage;
     page = qBound(0, page, qMax(0, pages - 1));
     if (previousSize != laidOut || previousCoverWidth != coverWidth)
         scaledCovers.clear();

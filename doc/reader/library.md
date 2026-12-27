@@ -64,7 +64,7 @@ The reader checks the selected book again before closing. If it is unavailable o
 - Sort by Recently opened, Recently added, Title, Author or Series.
   - The series comes from the book's EPUB 3 collection metadata or Calibre's series tags. Titles and authors sort without case or accents, and numbers in titles sort by value.
 - Show offers All books or Hide finished.
-- Search filters the current view by title, author and series, without case or accents.
+- Search filters the current view by title, author and series, without case or accents. The header shows the match count. Tap Show results on the Kobalt keyboard to see more books without clearing the search.
 - On a screen shorter than 3.4 inches, such as a phone in landscape, Sort by, Show and Cover size stand side by side in their own columns. They also do this on a taller screen when one column does not fit, such as a 6-inch Kobo in landscape.
 - Each view shares the space a page cannot use equally above, between and below its rows, so pages look the same on every screen size.
 

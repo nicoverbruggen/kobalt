@@ -15,6 +15,9 @@ public:
     virtual void hide() = 0;
     virtual void place() = 0;
 
+    // A widget keyboard covers part of its parent while visible.
+    virtual QWidget *panelWidget() const { return nullptr; }
+
     // Set the submit caption before the first show.
     virtual void setSubmitText(const QString &) { }
 

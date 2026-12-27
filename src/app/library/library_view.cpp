@@ -33,6 +33,7 @@
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "support/strings.h"
+#include "support/percentage_text.h"
 #include <QPointer>
 #include <utility>
 #include <QFile>
@@ -121,6 +122,11 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
     ui::setLook(query,
                 ui::looks::font(chrome::queryText).unedged().padded(0).filled(ui::Tone::Paper));
     query->hide();
+    matches = new ui::InterfaceLabel(this);
+    matches->setObjectName("libraryMatches");
+    matches->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    ui::setTreeLook(matches, ui::looks::font(chrome::countText).captionInk().transparent());
+    matches->hide();
     // Home first, then the views that list every book.
     const char *modeNames[] = { "libraryViewHome", "libraryViewList", "libraryViewGrid" };
     const char *modeLabels[] = { "library.view_home", "library.view_list", "library.view_grid" };
@@ -153,10 +159,7 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
 
     connect(search, &QPushButton::clicked, this, [this] { setSearching(true); });
     connect(closeSearch, &QPushButton::clicked, this, [this] { setSearching(false); });
-    connect(query, &QLineEdit::textChanged, this, [this] {
-        pages->setPage(0);
-        rebuild(false);
-    });
+    connect(query, &QLineEdit::textChanged, this, [this] { rebuild(false); });
     connect(query, &QLineEdit::returnPressed, this, [this] {
         if (keyboard)
             keyboard->hide();
@@ -200,6 +203,7 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
 
 LibraryView::~LibraryView()
 {
+    searching = false;
     // The word store finishes its queued words before it goes.
     mainthread::AllowBlocking allow("library save");
     savedWords.reset();
@@ -210,7 +214,12 @@ void LibraryView::setKeyboardFactory(KeyboardFactory factory)
     keyboard = factory ? factory(this, query) : nullptr;
     if (!keyboard)
         return;
-    keyboard->setSubmitText(strings::get("search_panel.search"));
+    if (auto *panel = keyboard->panelWidget()) {
+        panel->installEventFilter(this);
+        keyboard->setSubmitText(strings::get("library.show_results"));
+    } else {
+        keyboard->setSubmitText(strings::get("search_panel.search"));
+    }
     keyboard->submitted = [this] { hideSearchKeyboard(); };
     if (searching)
         keyboard->show();
@@ -509,7 +518,7 @@ void LibraryView::closeOverlay()
 void LibraryView::applySettings(const Settings &settings)
 {
     // The host updates the index and refreshes the view synchronously.
-    pages->setPage(0);
+    pages->resetPage();
     if (settingsChanged)
         settingsChanged(settings);
     else
@@ -530,7 +539,6 @@ void LibraryView::hideSearchKeyboard()
 void LibraryView::setSearching(bool value)
 {
     searching = value;
-    arrange(!pager->isHidden());
     query->setVisible(value);
     closeSearch->setVisible(value);
     search->setVisible(!value);
@@ -571,13 +579,12 @@ void LibraryView::rebuild(bool keepPage)
         progress->start(0);
     else if (!scanning)
         progress->stop();
-    // Decide whether the books fit without the pager before counting pages.
-    // A grid can lose a row when the pager appears.
-    const int gap = pages->isList() ? 0 : ui::px(8);
-    const int available = qMax(1, height() - chrome::actionHeight - chrome::toolStripHeight - gap);
-    arrange(pages->needsPager(size(), available));
-    const int count = pages->pageCount();
-    pager->setPage(pages->currentPage(), count, {}, true);
+    const int count = pages->bookCount();
+    matches->setVisible(searching && !text.trimmed().isEmpty());
+    if (!matches->isHidden())
+        matches->setText(strings::get(count == 1 ? "search_panel.match" : "search_panel.matches")
+                                 .arg(strings::count(count)));
+    arrange();
     empty->setVisible(noLibrary);
     sort->setVisible(!noLibrary);
     for (auto *mode : modes)
@@ -587,7 +594,7 @@ void LibraryView::rebuild(bool keepPage)
     QWidget::update();
 }
 
-void LibraryView::arrange(bool showPager)
+void LibraryView::arrange()
 {
     const int bar = chrome::actionHeight - chrome::heavyRule;
     int x = width();
@@ -599,8 +606,12 @@ void LibraryView::arrange(bool showPager)
     x -= chrome::cellWidth;
     (searching ? static_cast<QWidget *>(closeSearch) : static_cast<QWidget *>(search))
             ->setGeometry(x, 0, chrome::cellWidth, bar);
-    const int left = 0;
-    query->setGeometry(left, 0, qMax(1, x - left), bar);
+    if (!matches->isHidden()) {
+        const int label = qMin(x / 2, matches->sizeHint().width());
+        x -= label + chrome::inset;
+        matches->setGeometry(x, 0, label, bar);
+    }
+    query->setGeometry(0, 0, qMax(1, x), bar);
     query->setTextMargins(chrome::inset, 0, chrome::inset, 0);
     const int toolbarTop = chrome::actionHeight;
     for (int i = 0; i < modes.size(); ++i)
@@ -616,12 +627,7 @@ void LibraryView::arrange(bool showPager)
     progress->setGeometry(chrome::inset, toolbarTop + (chrome::toolStripHeight - hint.height()) / 2,
                           hint.width(), hint.height());
     progress->setVisible(squares);
-    const int top = toolbarTop + chrome::toolStripHeight;
-    const int bottom = showPager ? height() - chrome::actionHeight : height();
-    const int gap = pages->isList() ? 0 : ui::px(8);
-    pages->setGeometry(0, top + gap, width(), qMax(1, bottom - top - gap));
-    pager->setGeometry(0, height() - chrome::actionHeight, width(), chrome::actionHeight);
-    pager->setVisible(showPager);
+    layoutBooks();
     empty->setGeometry(0, chrome::actionHeight, width(), qMax(1, height() - chrome::actionHeight));
     if (folderPage)
         folderPage->setGeometry(rect());
@@ -635,10 +641,39 @@ void LibraryView::arrange(bool showPager)
         overlay->setGeometry(rect());
 }
 
+bool LibraryView::eventFilter(QObject *object, QEvent *event)
+{
+    if (searching && keyboard && object == keyboard->panelWidget()
+        && (event->type() == QEvent::Show || event->type() == QEvent::Hide
+            || event->type() == QEvent::Move || event->type() == QEvent::Resize)) {
+        pages->keepFirstBook();
+        layoutBooks();
+    }
+    return Panel::eventFilter(object, event);
+}
+
+void LibraryView::layoutBooks()
+{
+    const auto *panel = searching && keyboard ? keyboard->panelWidget() : nullptr;
+    const bool typing = panel && panel->isVisible();
+    const int top =
+            chrome::actionHeight + chrome::toolStripHeight + (pages->isList() ? 0 : ui::px(8));
+    // The keyboard covers the pager. Use the whole preview for results.
+    const int room = height() - top;
+    const int bottom = typing                 ? panel->y()
+            : pages->needsPager(size(), room) ? height() - chrome::actionHeight
+                                              : height();
+    const int available = bottom - top;
+    pages->setVisible(!typing || available >= ui::metrics::list::threeLines);
+    pages->setGeometry(0, top, width(), qMax(1, available));
+    pager->setGeometry(0, height() - chrome::actionHeight, width(), chrome::actionHeight);
+    const int count = pages->pageCount();
+    pager->setPage(pages->currentPage(), count, {}, true);
+}
+
 void LibraryView::resizeEvent(QResizeEvent *)
 {
     pages->invalidateLayout();
-    arrange(!pager->isHidden());
     rebuild(true);
     if (keyboard)
         keyboard->place();

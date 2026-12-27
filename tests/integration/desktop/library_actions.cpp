@@ -1,6 +1,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "app/library/book_pages.h"
 #include "ui/controls/rows/list_row.h"
 #include <QDragEnterEvent>
 #include <QMimeData>
@@ -175,6 +176,32 @@ void DesktopTests::librarySearch()
     QVERIFY(library.press("librarySearch"));
     auto *query = qobject_cast<QLineEdit *>(library.visible("librarySearchQuery"));
     QVERIFY(query);
+    query->setText("Neralis");
+    auto *matches = qobject_cast<QLabel *>(library.visible("libraryMatches"));
+    QVERIFY(matches);
+    QCOMPARE(matches->text(), QString("5 matches"));
+    auto *keys = library.visible("widgetKeyboard");
+    auto *pages = dynamic_cast<library::BookPages *>(library.visible("libraryPages"));
+    QVERIFY(keys && pages && pages->geometry().bottom() < keys->y());
+    auto *done = qobject_cast<QPushButton *>(library.visible("widgetKeyboardDone"));
+    QVERIFY(done);
+    QCOMPARE(done->text(), QString("Show results"));
+    const int preview = pages->height();
+    QVERIFY(library.swipe(true));
+    const int first = pages->firstBook();
+    QVERIFY(first > 0);
+    QVERIFY(library.press("widgetKeyboardDone"));
+    QCOMPARE(query->text(), QString("Neralis"));
+    QVERIFY(!keys->isVisible() && pages->height() > preview);
+    QCOMPARE(pages->firstBook(), first);
+    // Sorting starts a fresh page. All five matches now fit together.
+    QVERIFY(library.press("librarySort"));
+    QVERIFY(library.press("librarySortSeries"));
+    QCOMPARE(pages->firstBook(), 0);
+    QVERIFY(!library.visible("libraryNext"));
+    QVERIFY(library.press("librarySort"));
+    QVERIFY(library.press("librarySortTitle"));
+    query->selectAll();
     QTest::keyClicks(query, "no such title");
     QTest::keyClick(query, Qt::Key_Return);
     QTRY_VERIFY(!library.visible("libraryNext"));

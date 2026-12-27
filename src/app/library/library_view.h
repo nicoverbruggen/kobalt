@@ -5,6 +5,7 @@
 #include "platform/api/reader_update.h"
 #include <functional>
 
+class QLabel;
 class QLineEdit;
 class QPushButton;
 
@@ -55,6 +56,7 @@ public:
     bool isScanning() const { return scanning; }
 
     bool settingsOpen() const { return general != nullptr; }
+
     bool canCaptureForSleep() const { return !settingsOpen(); }
 
     void prepareForSleep();
@@ -108,6 +110,7 @@ public:
     std::function<void(int kind, bool clear)> chooseResourceFolder;
 
 protected:
+    bool eventFilter(QObject *, QEvent *) override;
     void resizeEvent(QResizeEvent *) override;
     void hideEvent(QHideEvent *) override;
     void paintEvent(QPaintEvent *) override;
@@ -120,6 +123,7 @@ private:
     ui::CellButton *search, *more, *closeSearch;
     QVector<ui::CellButton *> modes;
     QLineEdit *query;
+    QLabel *matches;
     std::unique_ptr<KeyboardController> keyboard;
     ui::CaptionDropdown *sort;
     ui::LoadingIndicator *progress;
@@ -147,7 +151,8 @@ private:
     bool refreshPending = false;
     bool scanning = false, searching = false, dark = false;
     int found = 0;
-    void arrange(bool showPager);
+    void arrange();
+    void layoutBooks();
     void rebuild(bool keepPage = true);
     void applySettings(const Settings &settings);
     bool inScope(const QString &key) const;

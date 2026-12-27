@@ -296,6 +296,8 @@ public:
         return true;
     }
 
+    QWidget *panelWidget() const override { return panel; }
+
     void setSubmitText(const QString &text) override
     {
         if (done) {

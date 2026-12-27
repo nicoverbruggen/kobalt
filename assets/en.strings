@@ -324,6 +324,7 @@
 /* Arguments: %1 */
 "library.count" = "%1 books";
 "library.count_one" = "1 book";
+"library.show_results" = "Show results";
 "library.search" = "Search library";
 "library.search_placeholder" = "Title, author or series";
 "pocketbook.starting" = "Starting Kobalt…";

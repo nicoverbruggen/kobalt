@@ -48,6 +48,22 @@ public:
 
     bool isList() const { return view == View::List; }
 
+    int bookCount() const { return books.size(); }
+
+    int firstBook() const { return qMax(0, page * perPage - offset); }
+
+    void keepFirstBook()
+    {
+        anchor = firstBook();
+        dirty = true;
+    }
+
+    void resetPage()
+    {
+        page = offset = 0;
+        anchor = -1;
+    }
+
     bool needsPager(QSize screen, int availableHeight) const;
 
     int currentPage() const { return page; }
@@ -83,7 +99,7 @@ private:
     View view = View::Grid;
     CoverSize coverSize = CoverSize::Medium;
     QVector<Book> books;
-    int page = 0;
+    int page = 0, offset = 0, anchor = -1;
     QString emptyText;
     // Home starts its covers at the top and shows each book's percentage.
     bool home = false;

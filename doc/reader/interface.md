@@ -31,10 +31,10 @@ The reader centers the arrow in the return button. It aligns the caption using 7
   - Navigate Mode opens Navigate with the reading menu. In Minimal and Standard, select the Navigate tab to open it. These settings are saved for all books.
 
 - The page number, total page count and chapter title appear in a paper-colored strip at the top of the navigation panel, in smaller uppercase monospace.
-  - With publisher page numbers enabled, the strip shows the publisher’s label without a layout total. Layout positions use “Screen”, and the chapter countdown uses “screens remaining”.
+  - When publisher page numbers are enabled and the book has a page list, the strip shows the publisher’s label without a layout total. Layout positions use “Screen”, and the chapter countdown uses “screens remaining”.
   - The disclosure cell uses the same background. Only the panel’s top edge has a heavy rule; thin rules separate the caption, map, detailed scrubber and tabs. During a preview they describe the selected page.
   - Highlight links and Return to page use buttons centered above that strip. Each button fits its icon and label in a compact row.
-  - On phones, a label that runs out of room uses Highlight or Page with the destination number. Layout positions use Screen when publisher page numbers are enabled.
+  - On phones, a label that runs out of room uses Highlight or Page with the destination number. Layout positions follow the same rule as the strip.
   - The Return button adds a plain X with a taller touch target and a hairline separator to discard the return destination. Labels use optical alignment with their icons. Hairlines also separate the map’s zoom buttons from its track.
   - Both buttons have complete borders and a small gap below them, with or without the scrubber. Moving one page in the timeline reuses the overlapping thumbnails and loads only the newly exposed page. For a side tap, swipe or button jump, the thumbnails, caption and scrubber move together when the new pages are ready. Dragging the scrubber gives immediate position feedback.
   - The timeline uses an opaque paper background, white in light mode and black in dark mode, so book text does not show behind the cards. Bookmarked pages show the same ribbon shape as the reading page, including in the side thumbnails.
@@ -219,10 +219,10 @@ The reader centers the arrow in the return button. It aligns the caption using 7
   - Without debug mode the list offers one of these only when the slot shows it. A layout that has them keeps them; see [Settings](settings.md).
 
 - Battery warning shows the battery and its percentage only below 20% while reading. When no warning is active, the customization preview and field picker show a dimmed sample battery at 15%.
-- Percentages count the page being read, so the last page reads 100%. A page count on its own reads 5 / 33 with half-width spaces around the slash, in the strips, the preview and the field list.
+- Percentages count the page being read, so the last page reads 100%. Chapter progress always omits the unit, even with publisher page numbers. It reads 5 / 33 on its own and Chapter 1 · 5 of 33 beside the chapter title. The strips, preview and field list use half-width spaces around the slash.
 - In Hybrid mode, a correction to an existing chapter pages left count can wait for the next strip redraw if only that footer field changes. Navigation uses the new count immediately.
 - When a chapter heading and its first subsection start on the same screen, the countdown includes that screen in the subsection. Both entries keep their own destinations in Chapters.
-- Pages left in book counts the current page and uses the same main-text total as Page in book. Back matter shows zero. An estimate has a ~ until the exact count is ready. With publisher page numbers enabled, the field counts screens.
+- Pages left in book counts the current page and uses the same main-text total as Page in book. Back matter shows zero. An estimate has a ~ until the exact count is ready. When publisher page numbers are enabled and the book has a page list, the book and chapter countdowns use screens.
 - The chapter with its page and the title with the book page keep the page count visible when the name is too long. Only the name ends with an ellipsis. If no name fits beside the count, the field shows the count alone. Beside an Arabic or Hebrew name, the count keeps its own order.
 
 - Time left uses the same estimate as Stats.

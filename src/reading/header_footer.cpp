@@ -152,10 +152,11 @@ Content content(Field field, const Values &values, bool uppercase)
         result.text = values.chapter;
         break;
     case Field::ChapterPage:
+        // Chapter counts always follow the layout, so both chapter fields omit the unit.
         result.text = values.percentTenths >= 0 || values.chapterPagesPending
                 ? calculating()
                 : pageFraction(values.chapterPage, values.chapterPages,
-                               values.chapterPagesEstimated, values.useScreens);
+                               values.chapterPagesEstimated, false);
         break;
     case Field::BookPage:
         result.text = values.percentTenths >= 0
@@ -181,12 +182,11 @@ Content content(Field field, const Values &values, bool uppercase)
         break;
     case Field::ChapterAndPage:
         result.name = values.chapter;
-        result.position =
-                besideName(values.chapter,
-                           values.percentTenths >= 0 || values.chapterPagesPending
-                                   ? calculating()
-                                   : pageOf(values.chapterPage, values.chapterPages,
-                                            values.chapterPagesEstimated, values.useScreens));
+        result.position = besideName(values.chapter,
+                                     values.percentTenths >= 0 || values.chapterPagesPending
+                                             ? calculating()
+                                             : pageOf(values.chapterPage, values.chapterPages,
+                                                      values.chapterPagesEstimated, false));
         result.text = joined(result.name, result.position);
         break;
     case Field::TitleAndPage:

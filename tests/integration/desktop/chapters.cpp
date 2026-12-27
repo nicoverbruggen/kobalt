@@ -24,6 +24,7 @@ void DesktopTests::printedPageNavigation()
     if (!fixture.visible("navigationChapters"))
         QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("navigationChapters"));
+    QTRY_COMPARE(labelText(fixture, "chapter0Page"), QString("1"));
     QVERIFY(fixture.press("contentsMore"));
     QVERIFY(!fixture.visible("contentsShowLandmarks"));
     QVERIFY(fixture.press("contentsShowPrinted"));
@@ -69,6 +70,8 @@ void DesktopTests::printedPageNavigation()
     // Chapter three starts before its own marker, so it inherits 42.
     QTRY_COMPARE(labelText(fixture, "chapter2Page"), QString("42"));
     QTRY_COMPARE(labelText(fixture, "chapter0Page"), strings::get("reader.screen_number").arg(1));
+    QVERIFY(fixture.press("navigationStats"));
+    QTRY_VERIFY(labelText(fixture, "graphChapterPosition").startsWith("Screen "));
 }
 
 void DesktopTests::illustratedNavigation()

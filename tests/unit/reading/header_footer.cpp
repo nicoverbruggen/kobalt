@@ -296,6 +296,9 @@ int main()
             "Publisher labels must keep their case and leave layout progress alone");
     auto screens = values;
     screens.useScreens = true;
+    require(content(Field::ChapterPage, screens, false).text == chapterPage
+                    && content(Field::ChapterAndPage, screens, true).position == combined.position,
+            "Chapter progress in the reading strips should omit the screen prefix");
     screens.chapterPage = 13;
     require(content(Field::ChapterPagesLeft, screens, false).text
                             == strings::get("header_footer.pages_left")

@@ -139,7 +139,8 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
   - Quick starts counting as soon as the engine is free.
   - Opening Text or Layout pauses the wait. Applying another layout starts the wait and turn count again. Opening a book and rotating the screen keep their usual behavior.
 
-- System > Nitpicks > Always display publisher provided page numbers uses the print edition’s labels for book locations. It is off by default. A screen uses its first passage. A saved or searched passage uses its own label. Before the first marker, or in a book without a page list, Kobalt uses its usual numbering. Kobalt labels its own layout numbers as screens, including chapter counters and screens remaining. Percentages still follow the reading layout.
+- System > Nitpicks > Always display publisher provided page numbers is off by default. When it is on and the book has a publisher page list, Kobalt uses the print edition’s labels for book locations. It calls its own layout pages “screens” throughout that book, including before the first print marker. Without a page list, Kobalt uses “pages” regardless of the setting.
+  - The current screen uses the label of its first passage. A saved or searched passage uses its own label. Percentages still follow the reading layout.
 
 - System > Nitpicks > Reading time in status bar shows a sample of each reading time message. Session is the default. Today counts reading across all books since local midnight. Off hides the message and keeps Stats available.
 - System > Nitpicks > Progress percentages offers Whole percentages (the default) and One decimal place, with examples in the choice dialog.

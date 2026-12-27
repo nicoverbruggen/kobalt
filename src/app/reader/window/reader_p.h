@@ -840,10 +840,7 @@ private:
 
     void syncLocationUnits();
 
-    bool publisherPagesEnabled() const
-    {
-        return preferences.value("publisher_page_numbers").toBool();
-    }
+    bool publisherPagesEnabled() const { return session->publisherPagesEnabled(); }
 
     QString currentPrintedPage() const
     {

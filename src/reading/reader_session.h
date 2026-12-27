@@ -510,6 +510,13 @@ public:
     int firstMainPage() const;
     int lastMainPage() const;
     void setPublisherPageNumbers(bool enabled);
+
+    // Keep the unit consistent throughout the book, even before its first print marker.
+    bool publisherPagesEnabled() const
+    {
+        return usePublisherPageNumbers && !printedPages().isEmpty();
+    }
+
     // Tells the engine, without waiting, which positions' images to keep
     // decoded longest, such as the bookmarks.
     void keepImagesAt(QStringList positions);

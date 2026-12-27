@@ -11,21 +11,26 @@ using namespace desktop_tests;
 void DesktopTests::headerFooterChapterOpening_data()
 {
     QTest::addColumn<int>("mode");
-    QTest::newRow("accurate") << 0;
-    QTest::newRow("hybrid") << 2;
+    QTest::addColumn<bool>("publisherPages");
+    QTest::newRow("accurate") << 0 << false;
+    QTest::newRow("hybrid") << 2 << false;
+    QTest::newRow("publisher-pages") << 0 << true;
 }
 
 // The first normal turn onto a chapter heading updates both header fields.
 void DesktopTests::headerFooterChapterOpening()
 {
     using namespace headerfooter;
+    QFETCH(bool, publisherPages);
     Fixture fixture(false);
     QVERIFY(fixture.prepared);
     auto layout = presetLayout(Preset::Default);
     layout.slotFields[0] = Field::Chapter;
     layout.slotFields[2] = Field::ChapterPage;
+    layout.slotFields[4] = Field::BookPage;
     layout.uppercase[0] = false;
     auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences["publisher_page_numbers"] = publisherPages;
     preferences[presetKey] = presetValue(Preset::Custom);
     preferences[customKey] = toJson(layout);
     QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
@@ -41,7 +46,8 @@ void DesktopTests::headerFooterChapterOpening()
                 test::publisherHtml("<nav epub:type='toc'><ol>"
                                     "<li><a href='text.xhtml#old'>Chapter 2</a></li>"
                                     "<li><a href='text.xhtml#next'>Chapter 3</a></li>"
-                                    "</ol></nav>") } },
+                                    "</ol></nav><nav epub:type='page-list'><ol>"
+                                    "<li><a href='text.xhtml#old'>42</a></li></ol></nav>") } },
             "<itemref idref='text.xhtml'/>");
     files["book.opf"].replace("id=\"nav.xhtml\"", "id=\"nav.xhtml\" properties=\"nav\"");
     QVERIFY(writeBook(fixture.directory.path(), "opening.epub", files));
@@ -74,6 +80,8 @@ void DesktopTests::headerFooterChapterOpening()
             QCOMPARE(fixture.state().value("position"), position);
         }
         QTRY_COMPARE(page->slotContents[2].text, QString("%1 / 2").arg(step));
+        if (publisherPages)
+            QCOMPARE(page->slotContents[4].text, QString("42"));
         QCOMPARE(page->slotContents[0].text, QString("Chapter 3"));
     }
 }

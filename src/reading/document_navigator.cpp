@@ -437,8 +437,8 @@ QString ReaderSession::DocumentNavigator::displayBookPosition(const QString &sty
         return strings::percentage(mainPercent());
     const auto label = displayPageLabel(session.bookPage(), style);
     if (mainPage() < 0 || mainPage() >= mainPages())
-        return screenLabel(label, session.usePublisherPageNumbers);
-    return strings::get(session.usePublisherPageNumbers ? "stats.screen_of" : "stats.page_of")
+        return screenLabel(label, session.publisherPagesEnabled());
+    return strings::get(session.publisherPagesEnabled() ? "stats.screen_of" : "stats.page_of")
             .arg(label)
             .arg(headerfooter::pageTotal(mainPages(), session.mainPagesEstimated()));
 }

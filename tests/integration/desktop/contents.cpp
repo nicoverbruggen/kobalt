@@ -187,10 +187,22 @@ void DesktopTests::returnHiddenOnItsPage()
     QTRY_COMPARE(fixture.state().value("position").toString(), origin);
 }
 
+void DesktopTests::navigationPageLabels_data()
+{
+    QTest::addColumn<bool>("publisherPages");
+    QTest::newRow("default") << false;
+    QTest::newRow("no-print-markers") << true;
+}
+
+// A book without a page list uses pages throughout navigation, search and bookmarks.
 void DesktopTests::navigationPageLabels()
 {
+    QFETCH(bool, publisherPages);
     Fixture fixture;
     QVERIFY(fixture.prepared);
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences["publisher_page_numbers"] = publisherPages;
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
     // Each chapter fits on one page. The fourth page starts the main text.
     auto files = test::engineBook(false, 5, 0);
     files["OEBPS/book.opf"].replace(
@@ -201,8 +213,12 @@ void DesktopTests::navigationPageLabels()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationStats"));
+    QTRY_COMPARE(labelText(fixture, "graphChapterPosition"),
+                 strings::get("stats.page_of").arg(1).arg(1));
     QVERIFY(fixture.press("navigationChapters"));
     QTRY_COMPARE(labelText(fixture, "chapter3Page"), QString("1"));
+    QTRY_COMPARE(labelText(fixture, "contentsPosition"), QString("I"));
     QVERIFY(fixture.press("chapter3"));
     QTRY_COMPARE(fixture.state().value("chapter_title").toString(), QString("Chapter 4"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());

@@ -16,6 +16,7 @@ private slots:
     void contentsReturn();
     void returnAfterReflow();
     void returnHiddenOnItsPage();
+    void navigationPageLabels_data();
     void navigationPageLabels();
     void largeToc();
     void settingsChoicePopupDismissal();

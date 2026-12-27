@@ -746,8 +746,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     const bool zenChanged = zenMode() != next.value("zen_mode").toBool(false);
     if (zenChanged)
         flashAfterZenSwitch = true;
-    const bool pageLabelsChanged =
-            publisherPagesEnabled() != next.value("publisher_page_numbers").toBool();
+    const bool hadPublisherPages = publisherPagesEnabled();
     if (recentBooksEnabled() && !features::enabled(next, features::RecentBooks)
         && cancelRecentBooks)
         cancelRecentBooks();
@@ -757,8 +756,8 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     updateReadingMenuTime();
     session->setPaginationTiming(renderingMode::pagination(preferences));
     page->setLongPressDuration(pageNavigation::longPressDuration(preferences));
-    session->setPublisherPageNumbers(publisherPagesEnabled());
-    if (pageLabelsChanged) {
+    session->setPublisherPageNumbers(preferences.value("publisher_page_numbers").toBool());
+    if (hadPublisherPages != publisherPagesEnabled()) {
         syncLocationUnits();
         pageScrubber->refreshPageLabels();
         if (publisherPagesEnabled()) {

@@ -166,7 +166,7 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
     if (kobalt::annotationDatabaseEnabled())
         dictionaryWords->enableWords();
-    session->setPublisherPageNumbers(publisherPagesEnabled());
+    session->setPublisherPageNumbers(preferences.value("publisher_page_numbers").toBool());
     session->setPaginationTiming(renderingMode::pagination(preferences));
     const auto markLayout = [this] {
         const auto key = layoutKey();

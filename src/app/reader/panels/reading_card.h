@@ -39,6 +39,9 @@ protected:
     int resizeTextPosition = -1;
     int retainedTextPosition = -1;
     bool expanded = true;
+
+    virtual int fittedCardHeight(QSize limit) { return limit.height(); }
+
     virtual void relayoutCard() = 0;
 
     void changeEvent(QEvent *event) override;

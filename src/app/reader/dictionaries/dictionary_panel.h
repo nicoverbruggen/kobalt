@@ -92,15 +92,16 @@ private:
     QVector<DictionaryChoice> options;
     QVector<QPushButton *> optionButtons;
     QString currentId;
-    int optionsPage = 0;
+    int optionsPage = 0; // -1 opens the page with the selected dictionary.
     bool lower = true;
-    // Open at the page that holds the selected dictionary.
-    void redrawChoices(bool atCurrent = false);
+    void redrawChoices();
     int rowTop() const;
     int contentBottom() const;
     void relayoutCard() override;
     void arrange();
-    void updateDefinition();
+    int fittedCardHeight(QSize limit) override;
+    void updateDefinition(int panelWidth);
+    void closeChoices();
     void refresh();
     void editQuery();
     void finishEditing(bool restore = true);

@@ -111,6 +111,12 @@ int PagedText::pages() const
     return document.pages();
 }
 
+int PagedText::contentHeight() const
+{
+    ensureLayout();
+    return document.height() + margins.top() + margins.bottom();
+}
+
 void PagedText::setPage(int number)
 {
     if (number != current)

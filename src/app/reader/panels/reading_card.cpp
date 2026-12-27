@@ -227,7 +227,8 @@ bool ReadingCard::placeCard(QRect area, const QRect &anchor, bool vertical, QSiz
         compactFits = true;
         if (expanded)
             return false;
-        const QSize size = preferred.boundedTo(room.size());
+        QSize size = preferred.boundedTo(room.size());
+        size.setHeight(fittedCardHeight(size));
         const auto center = anchor.center();
         int x = qBound(room.left(), center.x() - size.width() / 2, room.right() - size.width() + 1);
         int y = qBound(room.top(), center.y() - size.height() / 2,

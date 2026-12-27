@@ -38,6 +38,7 @@ public:
     // set its text and font before it has its final size. The page is
     // clamped by that layout, so read pages() before relying on page().
     int pages() const;
+    int contentHeight() const;
     // The pager takes space from the text only if it needs multiple pages.
     void fitWithPager(const QRect &available, int pagerHeight, int textPosition = -1);
     // A single page takes only the height of its content and margins.

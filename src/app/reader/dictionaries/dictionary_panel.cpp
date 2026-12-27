@@ -140,11 +140,14 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     connect(dictionary, &QPushButton::clicked, this, [this] {
         text->cancelWordHold();
         if (dropdown->isVisible()) {
-            dropdown->hide();
-            arrange();
+            closeChoices();
         } else {
-            redrawChoices(true);
+            // Lay out the full card before building the rows for the selected dictionary.
+            optionsPage = -1;
             dropdown->show();
+            if (showingCard())
+                relayoutKeepingPlace();
+            redrawChoices();
             dropdown->raise();
             refresh();
         }
@@ -243,13 +246,36 @@ void DictionaryPanel::reposition(const QRect &selection, const QRect &readingAre
     relayoutKeepingPlace();
 }
 
+void DictionaryPanel::closeChoices()
+{
+    dropdown->hide();
+    if (showingCard())
+        relayoutKeepingPlace();
+    else
+        refresh();
+}
+
+int DictionaryPanel::fittedCardHeight(QSize limit)
+{
+    // Use the full card for the dictionary list and paged definitions.
+    if (!hasDefinition || !dropdown->isHidden())
+        return limit.height();
+    const int edge = metrics::control::border;
+    const int top = edge + chrome::actionHeight + metrics::control::border;
+    updateDefinition(limit.width());
+    const int available = limit.height() - top - edge;
+    text->fitWithPager({ edge, top, limit.width() - 2 * edge, available }, chrome::actionHeight,
+                       resizeTextPosition);
+    return text->pages() == 1 ? top + qMin(available, text->contentHeight()) + edge
+                              : limit.height();
+}
+
 void DictionaryPanel::relayoutCard()
 {
     const int minimumHeight = 2 * chrome::actionHeight + 2 * chrome::blockTop
             + 2 * ui::interfaceLineHeight(text->textFont());
     const int minimumWidth = ui::px(530) + (canGoBack ? int(chrome::compactCellWidth) : 0);
     if (!editing && placeCard(readingArea, selection, vertical, { minimumWidth, minimumHeight })) {
-        dropdown->hide();
         arrange();
         return;
     }
@@ -421,7 +447,10 @@ void DictionaryPanel::setDefinitionFont(const QString &family, int percent)
     definitionFamily = family;
     definitionPercent = percent;
     setBodyFont(*text, bookFamily, family, percent, definitionWeight);
-    arrange();
+    if (showingCard() && isVisible())
+        relayoutKeepingPlace();
+    else
+        arrange();
 }
 
 void DictionaryPanel::setDefinitionAlignment(Qt::Alignment alignment)
@@ -435,10 +464,8 @@ void DictionaryPanel::openActions()
     text->cancelWordHold();
     if (actionMenu)
         return;
-    if (dropdown->isVisible()) {
-        dropdown->hide();
-        refresh();
-    }
+    if (dropdown->isVisible())
+        closeChoices();
     QVector<ui::ActionMenuItem> items;
     if (saveAvailable) {
         auto action =
@@ -601,13 +628,13 @@ void DictionaryPanel::submitQuery()
         requested(value);
 }
 
-void DictionaryPanel::updateDefinition()
+void DictionaryPanel::updateDefinition(int panelWidth)
 {
     QString html = definitionHtml;
     if (!sourceText.isEmpty()) {
         const auto font = ui::interfaceFont(chrome::captionText);
         const auto source =
-                ui::elideInterfaceText(sourceText, font, qMax(1, width() - 2 * chrome::inset));
+                ui::elideInterfaceText(sourceText, font, qMax(1, panelWidth - 2 * chrome::inset));
         html += QString("<hr><p style=\"font-family:'%1';font-size:%2px;color:%3;\">%4</p>")
                         .arg(font.family().toHtmlEscaped())
                         .arg(font.pixelSize())
@@ -692,7 +719,7 @@ void DictionaryPanel::arrange()
         editHint->setGeometry(chrome::inset, textTop + chrome::textGap, hintWidth, hintHeight);
         textTop = editHint->geometry().bottom() + 1 + chrome::textGap;
     }
-    updateDefinition();
+    updateDefinition(width());
     text->fitWithPager({ left, textTop, right - left, qMax(1, bottom - textTop) },
                        chrome::actionHeight, resizeTextPosition);
     pages->setGeometry(left, bottom - chrome::actionHeight, right - left, chrome::actionHeight);
@@ -705,7 +732,7 @@ void DictionaryPanel::arrange()
     search->setVisible(!card && !editing && !compact);
     save->setVisible(saving);
     refresh();
-    if (dropdown->isVisible())
+    if (dropdown->isVisible() && optionsPage >= 0)
         redrawChoices();
 }
 
@@ -717,7 +744,7 @@ void DictionaryPanel::paintEvent(QPaintEvent *event)
                      metrics::control::border, palette().color(QPalette::Mid));
 }
 
-void DictionaryPanel::redrawChoices(bool atCurrent)
+void DictionaryPanel::redrawChoices()
 {
     for (auto *button : optionButtons) {
         button->hide();
@@ -781,7 +808,7 @@ void DictionaryPanel::redrawChoices(bool atCurrent)
     split(available);
     if (pages.size() > 1)
         split(available - chrome::actionHeight);
-    if (atCurrent)
+    if (optionsPage < 0)
         for (int p = 0; p < pages.size(); ++p)
             for (int index : pages[p].indices)
                 if (options[index].id == currentId)
@@ -818,8 +845,7 @@ void DictionaryPanel::redrawChoices(bool atCurrent)
         if (!column)
             y += rowHeight;
         connect(button, &QPushButton::clicked, this, [this, id = option.id] {
-            dropdown->hide();
-            refresh();
+            closeChoices();
             if (chosen)
                 chosen(id);
         });

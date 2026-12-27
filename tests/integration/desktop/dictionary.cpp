@@ -42,8 +42,38 @@ void DesktopTests::dictionaryReadingCards()
     LinkDetails note;
     note.kind = LinkKind::Footnote;
     note.html = QStringLiteral("<p>A footnote.</p>");
-    // A selection filling the reading area leaves no room for an anchored card.
+    // Short definitions shrink away from the selection. The chooser can still use the full card.
     const auto area = surface.rect();
+    surface.show();
+    dictionary.setCardMode(true, false);
+    dictionary.setChoices({ { "first", "First" }, { "second", "Second" } });
+    DictionaryResult result;
+    result.received = true;
+    result.dictionaryId = "first";
+    const auto anchor = QRect(ui::px(100), ui::px(100), ui::px(60), ui::px(40));
+    result.html = QStringLiteral("<p>A short definition.</p>").repeated(50);
+    dictionary.open("word", result, anchor, false, 0, {}, area);
+    const auto full = dictionary.geometry();
+    auto *body =
+            static_cast<ui::PagedText *>(dictionary.findChild<QWidget *>("dictionaryDefinition"));
+    QVERIFY(body->pages() > 1);
+    result.html = "<p>A short definition.</p>";
+    dictionary.open("word", result, anchor, false, 0, {}, area);
+    const auto compact = dictionary.geometry();
+    QCOMPARE(compact.topLeft(), full.topLeft());
+    QVERIFY(compact.height() < full.height());
+    QCOMPARE(body->height(), body->contentHeight());
+    auto *selector = dictionary.findChild<QPushButton *>("dictionarySelect");
+    selector->click();
+    QVERIFY(dictionary.rect().contains(
+            dictionary.findChild<QWidget *>("dictionaryChoices")->geometry()));
+    selector->click();
+    QCOMPARE(dictionary.geometry(), compact);
+    dictionary.reposition(anchor.translated(0, ui::px(1200)), area, false);
+    QCOMPARE(dictionary.size(), compact.size());
+    QVERIFY(dictionary.geometry().bottom() < anchor.top() + ui::px(1200));
+
+    // A selection filling the reading area leaves no room for an anchored card.
     for (const bool expanded : { false, true }) {
         dictionary.setCardMode(true, expanded);
         dictionary.open(QStringLiteral("Selection"), {}, area, false, 0, {}, area);

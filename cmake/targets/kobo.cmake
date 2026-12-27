@@ -166,6 +166,9 @@ target_link_libraries(kobalt PRIVATE kobalt-code ${kobalt_libraries}
 # An evaluation package adds the scenario player, its scenario file, the test
 # books and the diagnostics switch. Release packages never contain them.
 option(KOBALT_VERBOSE_DIAGNOSTICS "Enable verbose diagnostics without a profile marker" ON)
+if("$ENV{KOBALT_NATIVE_KOBO_DIAGNOSTICS}" STREQUAL "OFF")
+    set(KOBALT_VERBOSE_DIAGNOSTICS OFF)
+endif()
 if(KOBALT_VERBOSE_DIAGNOSTICS)
     set_property(SOURCE "${kobo_diagnostics_source}" TARGET_DIRECTORY kobalt_support APPEND PROPERTY
         COMPILE_DEFINITIONS ${kobo_diagnostics_definitions})
@@ -178,6 +181,9 @@ if(KOBALT_BENCHMARK_API)
     target_compile_definitions(kobalt PRIVATE KOBALT_BENCHMARK_API)
 endif()
 option(KOBALT_EVAL_PACKAGE "Build the evaluation package" OFF)
+if("$ENV{KOBALT_NATIVE_EVAL}" STREQUAL "ON")
+    set(KOBALT_EVAL_PACKAGE ON)
+endif()
 if(KOBALT_EVAL_PACKAGE)
     target_sources(kobalt-code PRIVATE ${kobo_eval_sources})
     target_compile_definitions(kobalt-code PRIVATE ${kobo_eval_definitions})

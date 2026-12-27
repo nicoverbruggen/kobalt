@@ -3,14 +3,14 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 source "$root/cmake/kobuild.sh"
-if [[ $# == 0 ]] && use_kobuild pocketbook; then
+if [[ $# == 0 || ( $# == 1 && $1 == eval && -z ${KOBALT_READER_TRIAL_CA:-} ) ]] && use_kobuild pocketbook; then
     source "$root/cmake/build-container.sh"
     load_build_config "$root" KOBALT_READER_UPDATE_URL
-    build_kobuild pocketbook
+    build_kobuild pocketbook "${1:-release}"
     exit 0
 fi
 if [[ -n ${KOBALT_READER_TRIAL_CA:-} ]]; then
-    echo 'Reader trials require the native PocketBook build.' >&2
+    echo 'Reader trials require the native PocketBook build without arguments.' >&2
     exit 2
 fi
 info=$(cmake -P "$root/cmake/source-info.cmake")

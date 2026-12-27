@@ -64,9 +64,22 @@ for mode in stopped ready timeout; do
 done
 if grep -q '^pull$' "$scratch/probes"; then echo 'Dependency checks must not pull images' >&2; exit 1; fi
 # A missing native installation should suggest setup without probing Docker.
-CI= KOBALT_BUILD_BACKEND=native KOBUILD_HOME="$scratch/uninstalled" \
+CI= KOBALT_VERBOSE_DIAGNOSTICS=OFF KOBALT_BUILD_BACKEND=native KOBUILD_HOME="$scratch/uninstalled" \
     /bin/bash "$root/tools/launcher/check-dependencies.sh" mac > "$scratch/output" 2>&1
 grep -q 'prepare-dependencies.sh --native' "$scratch/output"
+# Reader evaluation builds must respect the same backend as regular builds.
+for target in kindle pocketbook qt5-eval qt6-eval qt5 qt6; do
+    case $target in
+        qt*) reader=kobo; argument=$target ;;
+        *) reader=$target; argument=eval ;;
+    esac
+    result=0
+    KOBALT_BUILD_BACKEND=native KOBUILD_HOME="$scratch/uninstalled" KOBALT_READER_TRIAL_CA= \
+        KOBALT_UPDATE_TEST_SERVER=OFF KOBALT_UPDATE_API_URL=https://test.example/ota KOBALT_VERBOSE_DIAGNOSTICS=OFF \
+        CONTAINER_ENGINE="$scratch/engine" /bin/bash "$root/cmake/$reader/build.sh" "$argument" > "$scratch/output" 2>&1 || result=$?
+    [[ $result == 2 ]]
+    grep -q 'prepare-dependencies.sh --native' "$scratch/output"
+done
 # Exercise the root bootstrap's Qt failure message without changing its real cache.
 mkdir -p "$scratch/export/cmake"
 cp "$root/cmake/kobuild.sh" "$scratch/export/cmake/"

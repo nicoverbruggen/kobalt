@@ -33,17 +33,25 @@ else
     build_tests=OFF
     load_build_config "$root" KOBALT_UPDATE_API_URL ON
 fi
+qt=${target%%-*}
+variant=default
+suffix=-diagnostic
+case "$target" in
+    *-eval) variant=eval; suffix=-eval ;;
+    *-diagnostic) variant=diagnostic ;;
+    *) if [[ $diagnostics == OFF ]]; then variant=release; suffix=; fi ;;
+esac
+archive=Kobalt-nickel-$qt$suffix.zip
 source "$launcher/cmake/kobuild.sh"
-if [[ $diagnostics == ON && $target != *-eval && $root == "$launcher" ]] && use_kobuild kobo; then
+if [[ $root == "$launcher" ]] && use_kobuild kobo; then
     if [[ $mode == --check ]]; then
-        if [[ -n ${KOBUILD_ARM_RUNNER:-}${KOBUILD_ARM_KERNEL:-} ]] || command -v qemu-arm >/dev/null; then
+        if [[ $diagnostics == ON && $target != *-eval ]] &&
+            { [[ -n ${KOBUILD_ARM_RUNNER:-}${KOBUILD_ARM_KERNEL:-} ]] || command -v qemu-arm >/dev/null; }; then
             build_kobuild "${target%%-*}" --check
             exit 0
         fi
     else
-        variant=default
-        [[ $target != *-diagnostic ]] || variant=diagnostic
-        build_kobuild "$target" "$variant"
+        build_kobuild "$target" "$variant" "$archive"
         exit 0
     fi
 fi
@@ -76,6 +84,10 @@ if [[ "$root" == "$launcher" || -f "$root/tools/fonts/generate.cpp" ]]; then
 fi
 own_build_container "$root/build/kobo-run.XXXXXX"
 record begin
+# Ninja cannot detect a newer ZIP copied from the native evaluation build.
+if [[ $mode == package && $target == *-eval && -f $root/build/kobo-$target/.native-package ]]; then
+    rm -f "$root/build/kobo-$target/$archive" "$root/build/kobo-$target/.native-package"
+fi
 # Leave CPUs for the rest of the machine: half of the host's, at least two and
 # at most what the engine has.
 if [[ -z "$cpus" ]]; then
@@ -112,16 +124,6 @@ fi
     ' kobalt-build "$target" "$jobs" "$commit" "$modified" "$sdk_id" "$diagnostics" "$mode"
 record record
 if [[ "$mode" == package ]]; then
-    qt=${target%%-*}
-    suffix=
-    [[ "$diagnostics" == OFF ]] || suffix=-diagnostic
-    [[ "$target" != *-eval ]] || suffix=-eval
-    variant=default
-    case "$target" in
-        *-eval) variant=eval ;;
-        *-diagnostic) variant=diagnostic ;;
-        *) [[ "$diagnostics" == ON ]] || variant=release ;;
-    esac
-    cmake -P "$scripts/export-package.cmake" "$root" "$root/build/kobo-$target/Kobalt-nickel-$qt$suffix.zip" \
+    cmake -P "$scripts/export-package.cmake" "$root" "$root/build/kobo-$target/$archive" \
         "kobo-$qt" "$KOBALT_BUILD_NUMBER" "$variant" "$commit" "$modified"
 fi

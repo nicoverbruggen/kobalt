@@ -107,6 +107,10 @@ foreach(abi softfp armhf)
         kobalt-benchmark.kepub.epub kobalt-validation.ifo kobalt-validation.idx kobalt-validation.dict)
 endforeach()
 check_variant(ON TRUE)
+# Native and container builds publish to the same evaluation ZIP.
+file(LOCK "${tmp}/universal-package.lock" GUARD PROCESS TIMEOUT 0)
+check_variant(ON FALSE)
+file(LOCK "${tmp}/universal-package.lock" RELEASE)
 # Without its marker file, the same runtime must not become a normal package.
 file(REMOVE "${tmp}/softfp/device-eval" "${tmp}/armhf/device-eval")
 check_variant(OFF FALSE)

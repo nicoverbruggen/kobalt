@@ -71,7 +71,7 @@ prepare_kobuild() {
 }
 
 lock_kobuild_output() {
-    exec 3< <(cmake "-DROOT=$root" "-DOWNER=$$" "-DOUTPUT_DIRECTORY=$KOBUILD_BUILD_ROOT/$1" \
+    exec 3< <(cmake "-DROOT=$root" "-DOWNER=$$" "-DOUTPUT_DIRECTORY=${2:-$KOBUILD_BUILD_ROOT/$1}" \
         "-DLOAD_LOCK_HELD=${KOBALT_LOAD_LOCK_HELD:-}" -P cmake/load-lock.cmake)
     local registered
     read -r registered <&3 && [[ $registered == registered ]] || { echo 'Cannot lock the native build output' >&2; exit 1; }
@@ -88,7 +88,9 @@ build_kobuild() {
         exit 2
     fi
     export KOBALT_FONT_TABLE="${KOBALT_FONT_TABLE:-$KOBUILD_BUILD_ROOT/font-metadata/bundled_font_data.inc}"
-    if [[ $family == android && ${KOBALT_ANDROID_EVAL:-0} == 1 ]]; then
+    export KOBALT_NATIVE_EVAL=OFF
+    if [[ $variant == eval || ( $family == android && ${KOBALT_ANDROID_EVAL:-0} == 1 ) ]]; then
+        export KOBALT_NATIVE_EVAL=ON
         export KOBUILD_BUILD_ROOT="$root/build/eval-device/native"
     fi
     if [[ $family == android && ${android_id:-} == android-universal ]]; then
@@ -97,7 +99,14 @@ build_kobuild() {
     local lock=$family
     if [[ $family == qt* ]]; then lock=${family%%-*}; fi
     if [[ $variant == --check ]]; then lock=tests/$lock; fi
-    lock_kobuild_output "$lock"
+    if [[ $family == qt* && $variant == release ]]; then
+        export KOBUILD_BUILD_ROOT="$root/build/kobuild/release"
+    fi
+    if [[ $family == qt*-eval ]]; then
+        lock_kobuild_output "$lock" "$root/build/kobo-$family"
+    else
+        lock_kobuild_output "$lock"
+    fi
     if [[ $variant == --check ]]; then
         bash "$KOBUILD_HOME/kobuild" test "$family"
         return
@@ -109,10 +118,23 @@ build_kobuild() {
         qt5*|qt6*)
             target=${family%%-*}
             id=kobo-$target
-            package="$target/Kobalt-nickel-$target-diagnostic.zip"
-            cmake -DMODE=begin "-DRUN=kobo:$family" -DDIAGNOSTICS=ON -P cmake/validation-record.cmake || true
-            bash "$KOBUILD_HOME/kobuild" build "$target"
-            cmake -DMODE=record "-DRUN=kobo:$family" -DDIAGNOSTICS=ON -P cmake/validation-record.cmake || true
+            export KOBALT_NATIVE_KOBO_DIAGNOSTICS=$diagnostics
+            local archive=$3
+            package="$target/$archive"
+            cmake -DMODE=begin "-DRUN=kobo:$family" "-DDIAGNOSTICS=$diagnostics" -P cmake/validation-record.cmake || true
+            (
+                # Both SDK checks open the diagnostic filename. Point them at
+                # this build's ZIP only for the duration of their checks.
+                local alias="$KOBUILD_BUILD_ROOT/$target/Kobalt-nickel-$target-diagnostic.zip"
+                if [[ $variant == eval || $variant == release ]]; then
+                    mkdir -p "$KOBUILD_BUILD_ROOT/$target"
+                    if [[ ! -L $alias || $(readlink "$alias") != "$archive" ]]; then
+                        ln -s "$archive" "$alias"
+                    fi
+                    trap 'rm -f "$alias"' EXIT
+                fi
+                bash "$KOBUILD_HOME/kobuild" build "$target"
+            )
             ;;
         android)
             id=$android_id
@@ -126,11 +148,34 @@ build_kobuild() {
             if [[ $family == kindle ]]; then target=kindle-softfp; else target=pocketbook-armhf; fi
             bash "$KOBUILD_HOME/kobuild" build "$family"
             bash "$KOBUILD_HOME/kobuild" build "$target"
-            bash "$KOBUILD_HOME/kobuild" archive "$family"
+            if [[ $variant != eval ]]; then
+                bash "$KOBUILD_HOME/kobuild" archive "$family"
+            fi
             ;;
         *) echo "Unsupported native package: $family" >&2; exit 2 ;;
     esac
     [[ $(cmake -P cmake/source-info.cmake) == "$info" ]] || { echo 'Source revision changed during build' >&2; exit 1; }
+    if [[ $family == qt* ]]; then
+        if [[ $variant == eval ]]; then
+            local output="$root/build/kobo-$family"
+            touch "$output/.native-package"
+            cmake -E copy_if_different "$KOBUILD_BUILD_ROOT/$package" "$output"
+        fi
+        cmake -DMODE=record "-DRUN=kobo:$family" "-DDIAGNOSTICS=$diagnostics" -P cmake/validation-record.cmake || true
+    fi
+    if [[ $variant == eval && ( $family == kindle || $family == pocketbook ) ]]; then
+        # The SDK only archives release builds. Use the same evaluation checks
+        # and output locks as the container builds for both installed ABIs.
+        local output="$root/build/eval-device/$family" runtime="$KOBUILD_BUILD_ROOT/$family"
+        touch "$runtime/package/device-eval" "$KOBUILD_BUILD_ROOT/$target/package/device-eval"
+        if [[ $family == kindle ]]; then
+            cmake -DEVAL=ON -DBUILD="$output" -DRUNTIME_BUILD="$runtime" -P cmake/kindle/archive.cmake
+        else
+            cmake -DEVAL=ON -DSOFTFP="$runtime/package" -DARMHF="$KOBUILD_BUILD_ROOT/$target/package" \
+                -DOUTPUT="$output/Kobalt-pocketbook-eval.zip" -P cmake/pocketbook/universal.cmake
+        fi
+        return
+    fi
     if [[ $family == android && ${KOBALT_ANDROID_EVAL:-0} == 1 ]]; then
         copy_android_eval "$KOBUILD_BUILD_ROOT/$package"
         return

@@ -57,7 +57,7 @@ if [[ -n $missing ]]; then
     echo 'You can still open the launcher; install these tools before using the affected build/test actions.'
 fi
 source "$root/cmake/kobuild.sh"
-if [[ ${KOBALT_VERBOSE_DIAGNOSTICS:-ON} == ON ]] && use_kobuild kobo; then
+if use_kobuild kobo; then
     if kobuild_ready; then
         echo 'Kobo packages use the native kobuild SDK.'
     else

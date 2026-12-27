@@ -934,6 +934,14 @@ int main(int argc, char **argv)
         read = 0;
         run();
         require(read == 0 && removed.isEmpty(), "A second scan read unchanged books again");
+        const auto sub = folder + "/sub";
+        const auto access = QFile::permissions(sub);
+        require(QFile::setPermissions(sub, QFileDevice::ExeOwner), "Block a subfolder listing");
+        run();
+        require(QFile::setPermissions(sub, access), "Restore subfolder access");
+        require(read == 0 && removed.isEmpty(), "A failed subfolder listing removed books");
+        run();
+        require(read == 0 && removed.isEmpty(), "The restored subfolder changed the shelf");
         write(folder + "/one.epub", epub("One revised", "First Author", true));
         write(folder + "/new.epub", epub("New", "Second Author", false));
         source->lostDuringRead = true;

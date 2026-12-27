@@ -164,7 +164,7 @@ void migration()
     require(!recoverProfile(failed.path()), "Conflicting migration index was accepted");
     storage::ProfileRecovery recovery;
     require(!storage::prepareProfile({ failed.path() }, &recovery)
-                    && recovery.problem == storage::ProfileRecovery::Problem::Storage
+                    && recovery.problem == storage::ProfileRecovery::Problem::Write
                     && recovery.backups.isEmpty(),
             "A failed schema write triggered a profile reset");
     require(bytes(failed.path()) == original
@@ -390,7 +390,7 @@ void migrationCommitFailureLeavesVersionTwoRetryable()
                 "Migration did not exercise a failed commit");
         storage::ProfileRecovery recovery;
         require(!storage::prepareProfile({ root.path() }, &recovery)
-                        && recovery.problem == storage::ProfileRecovery::Problem::Storage
+                        && recovery.problem == storage::ProfileRecovery::Problem::Write
                         && recovery.backups.isEmpty()
                         && !QFileInfo::exists(root.filePath("backups")),
                 "A blocked migration commit triggered a profile reset");

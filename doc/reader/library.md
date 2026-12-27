@@ -89,7 +89,7 @@ The reader checks the selected book again before closing. If it is unavailable o
   - Check for new books at start is on by default. Rescan all folders checks every folder now.
 
 - The first scan of a folder reads the title, author, series and cover of each supported book. When a provider has no cover, Kobalt draws a title card.
-  - Later scans compare file names, sizes and dates, and read only new or changed books. After a metadata update, Kobalt reads folder books and individually added books again in the background. A complete folder scan removes entries whose files are gone. On Android, an incomplete listing keeps the folder’s existing entries.
+  - Later scans compare file names, sizes and dates, and read only new or changed books. After a metadata update, Kobalt reads folder books and individually added books again in the background. A complete folder scan removes entries whose files are gone. If Kobalt cannot list a folder or one of its subfolders, it keeps the existing entries until the next complete scan.
   - Folder scans skip unreadable files and books that require the built-in reader. While a scan runs, the sort caption shows the number of books found, with the six-square loading indicator, and the library redraws at most once a second.
   - The library catalogue is saved in `kobalt.sqlite`, with cover thumbnails in `library-covers/`. Library preferences stay in `reader-settings.json`. Existing `library.json` catalogues are imported and retained under `migration-backup/`. Damaged or unsupported catalogues are preserved and block saves until the problem is resolved.
 

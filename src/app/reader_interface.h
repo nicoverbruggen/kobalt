@@ -16,7 +16,8 @@ enum class OpeningFallback {
     Storage,
     Resources,
     Backup,
-    FreshDatabase
+    FreshDatabase,
+    DatabaseWrite
 };
 enum class OpeningControls { Standard, Waiting, Slow };
 

@@ -400,6 +400,7 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
         if (!profilePrepared) {
             using Problem = storage::ProfileRecovery::Problem;
             const auto fallback = recovery.problem == Problem::Backup ? OpeningFallback::Backup
+                    : recovery.problem == Problem::Write         ? OpeningFallback::DatabaseWrite
                     : recovery.problem == Problem::FreshDatabase ? OpeningFallback::FreshDatabase
                                                                  : OpeningFallback::Storage;
             fail(profileProblemMessage(recovery.problem), fallback);

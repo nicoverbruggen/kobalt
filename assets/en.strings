@@ -692,7 +692,8 @@
 "error.profile_already_in_use" = "This profile is open in another Kobalt app. Close it there and try again.";
 "error.database_backup" = "Kobalt couldn't back up your reading data. Kobalt is disabled until you restart. Check your storage before restarting.";
 "error.database_fresh" = "Kobalt backed up your reading data but couldn't open a new database. Check your storage and try again.";
-"error.profile_storage_failed" = "Kobalt couldn't read its saved data or move it to a backup. The storage may be failing. Repair the file system or reset the device.";
+"error.database_write" = "Kobalt couldn't update your reading data. Check that you have free space and can save files, then try again.";
+"error.profile_storage_failed" = "Kobalt couldn't access your saved data. Check that your storage is available and has free space, then try again.";
 "error.publication_exceeds_the_memory_limit" = "Publication exceeds the memory limit";
 "error.publication_package_xml_is_invalid" = "The EPUB package contains invalid XML.";
 "error.publication_session_resource_mismatch" = "Publication session resource mismatch";
@@ -1850,7 +1851,7 @@
 "opening.failed_detail" = "Kobalt couldn't read this EPUB. You can try opening it in the built-in reader.";
 "opening.failed_detail_brand" = "Kobalt couldn't read this EPUB. You can try opening it in %1's built-in reader.";
 "opening.storage_failed" = "Kobalt can't use its saved data";
-"opening.storage_failed_detail" = "Kobalt couldn't read its saved data or move it to a backup. The storage may be failing. Repair the file system or reset the device. Kobalt will close now.";
+"opening.storage_failed_detail" = "Kobalt couldn't access your saved data. Check that your storage is available and has free space, then try again. Kobalt will close now.";
 "opening.try_native" = "Try built-in reader";
 "opening.go_back" = "Go back";
 

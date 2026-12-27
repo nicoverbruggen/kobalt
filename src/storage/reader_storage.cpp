@@ -994,8 +994,13 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
     // A lock or a full disk can prevent a migration from writing or committing
     // even when the old profile is intact. Leave it in place for the next open.
     if (state == ProfileDatabaseState::InUse
-        || (state == ProfileDatabaseState::Unavailable && !readFailed()))
-        return failed(database);
+        || (state == ProfileDatabaseState::Unavailable && !readFailed())) {
+        const bool writeFailed = error == QLatin1String("database-read-only")
+                || error == QLatin1String("database-write")
+                || error == QLatin1String("database-commit")
+                || error == QLatin1String("database-journal");
+        return failed(database, writeFailed ? Problem::Write : Problem::Storage);
+    }
 
     const auto hasFiles = [&](const QString &file) {
         for (const auto &suffix : QStringList{ QString() } + logs)

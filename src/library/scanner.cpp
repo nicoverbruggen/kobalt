@@ -15,6 +15,8 @@
 #include <QPointer>
 #include <QSaveFile>
 #include <QUuid>
+#include <cerrno>
+#include <dirent.h>
 
 namespace kobalt::library {
 namespace {
@@ -91,24 +93,44 @@ bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
     const QFileInfo root(folder.key);
     if (!root.isDir() || !root.isReadable() || !available(folder.key))
         return false;
-    // Do not follow links or enter hidden folders below the selected root.
-    const auto filters = QDir::Files | QDir::Dirs | QDir::Hidden | QDir::Readable
-            | QDir::NoDotAndDotDot | QDir::NoSymLinks;
+    // QDir::entryInfoList cannot distinguish an empty folder from a failed read.
+    // The scanner may remove missing books only after a complete listing.
     QStringList pending{ root.absoluteFilePath() };
     while (!pending.isEmpty() && !cancelled.load()) {
         const QDir directory(pending.takeLast());
-        for (const auto &info : directory.entryInfoList(filters, QDir::Name)) {
-            if (cancelled.load())
+        const auto close = [](DIR *dir) { ::closedir(dir); };
+        const std::unique_ptr<DIR, decltype(close)> stream(
+                ::opendir(QFile::encodeName(directory.path()).constData()), close);
+        if (!stream)
+            return false;
+        QStringList names;
+        while (!cancelled.load()) {
+            errno = 0;
+            const auto *entry = ::readdir(stream.get());
+            if (!entry) {
+                if (errno)
+                    return false;
                 break;
+            }
+            if (entry->d_name[0] != '.')
+                names.append(QFile::decodeName(entry->d_name));
+        }
+        names.sort();
+        for (const auto &name : names) {
+            if (cancelled.load())
+                return false;
+            const QFileInfo info(directory, name);
+            if (info.isSymLink())
+                continue;
+            if (!info.exists())
+                return false;
             const auto path = info.absoluteFilePath();
             if (info.isDir()) {
-                if (!info.fileName().startsWith('.'))
-                    pending.append(path);
+                pending.append(path);
                 continue;
             }
-            if (info.fileName().startsWith('.'))
-                continue;
-            if (!isBookName(info.fileName()) || (options.excluded && options.excluded(path)))
+            if (!info.isFile() || !info.isReadable() || !isBookName(name)
+                || (options.excluded && options.excluded(path)))
                 continue;
             files.append({ path, folder.key, info.fileName(), info.size(),
                            info.lastModified().toMSecsSinceEpoch() });

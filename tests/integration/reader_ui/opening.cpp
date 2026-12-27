@@ -318,16 +318,19 @@ void ReaderUiTests::openingHandoffLayout()
 // A failed backup still offers the built-in reader.
 void ReaderUiTests::openingDamagedDatabase()
 {
-    {
+    for (const auto state : { OpeningFallback::FreshDatabase, OpeningFallback::DatabaseWrite }) {
         QWidget owner;
         auto opening = createOpening(&owner, {}, test::makeHostPresentation);
         opening->window()->resize(1072, 1448);
         opening->window()->show();
-        opening->showFallback(OpeningFallback::FreshDatabase, {});
+        opening->showFallback(state, {});
         auto *failure = dynamic_cast<ui::ChoiceModal *>(
                 opening->window()->findChild<QWidget *>("openingFailure"));
         QVERIFY(failure && failure->isVisible());
-        QCOMPARE(failure->descriptionLabel()->text(), strings::get("error.database_fresh"));
+        QCOMPARE(failure->descriptionLabel()->text(),
+                 state == OpeningFallback::DatabaseWrite ? strings::get("error.database_write")
+                                                         : strings::get("error.database_fresh"));
+        QVERIFY(opening->window()->rect().contains(failure->card()->geometry()));
     }
     for (const auto *action : { "openingBack", "openingNative", "escape" }) {
         QWidget owner;

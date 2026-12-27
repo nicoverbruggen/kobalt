@@ -390,24 +390,28 @@ void damagedDatabase()
     const auto backup = [](const storage::Paths &paths) {
         return paths.directory + "/backups/kobalt.sqlite.corrupted.bak";
     };
-    {
-        // Switching to WAL needs a writable rollback journal to change the database header.
+    // The database itself and the folder for its journal must both be writable.
+    for (const bool readOnlyFile : { false, true }) {
         QTemporaryDir root;
         const storage::Paths paths{ root.path() };
         fill(paths);
         const auto original = bytes(paths.database());
-        const auto permissions = QFile::permissions(root.path());
-        require(QFile::setPermissions(root.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner),
-                "Block journal creation");
+        const auto target = readOnlyFile ? paths.database() : root.path();
+        const auto permissions = QFile::permissions(target);
+        require(QFile::setPermissions(target,
+                                      readOnlyFile
+                                              ? QFileDevice::ReadOwner
+                                              : QFileDevice::ReadOwner | QFileDevice::ExeOwner),
+                "Block database or journal writes");
         storage::ProfileRecovery result;
         const bool prepared = storage::prepareProfile(paths, &result);
-        require(QFile::setPermissions(root.path(), permissions), "Restore profile permissions");
-        require(!prepared && result.problem == Problem::Storage && result.backups.isEmpty()
+        require(QFile::setPermissions(target, permissions), "Restore profile permissions");
+        require(!prepared && result.problem == Problem::Write && result.backups.isEmpty()
                         && !storage::profileDisabled(paths.directory)
                         && bytes(paths.database()) == original && !QFileInfo::exists(backup(paths)),
-                "A failed journal switch triggered recovery of a healthy database");
+                "A blocked write triggered recovery of a healthy database");
         require(storage::prepareProfile(paths, &result) && !result.needsNotice() && complete(paths),
-                "The profile could not reopen after journal writes resumed");
+                "The profile could not reopen after writes resumed");
         storage::closeProfile();
     }
     for (const auto *name : { "sqlite_autoindex_book_state_1", "book_state" }) {

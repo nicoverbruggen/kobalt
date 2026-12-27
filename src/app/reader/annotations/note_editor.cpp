@@ -170,7 +170,8 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     dialog->raise();
     if (makeKeyboard) {
         keyboard = makeKeyboard(dialog, editor);
-        keyboard->setSubmitText(strings::get("keyboard.done"));
+        keyboard->setSubmitText(
+                strings::get(keyboard->panelWidget() ? "common.save" : "keyboard.done"));
         keyboard->submitted = [this] { save(); };
         keyboard->show();
     } else {

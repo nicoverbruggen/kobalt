@@ -181,7 +181,7 @@ void DesktopTests::annotationNotes()
     QTRY_VERIFY(!fixture.visible("noteEditor"));
     QCOMPARE(storedNote(), note);
 
-    // Shift+Return adds a line. Done saves the whole note.
+    // Shift+Return adds a line. The keyboard's Save key saves the whole note.
     QVERIFY(fixture.selectWord(page, word));
     QTRY_VERIFY(fixture.visible("annotationEditNote"));
     QVERIFY(fixture.press("annotationEditNote"));
@@ -198,7 +198,10 @@ void DesktopTests::annotationNotes()
              "Tapping a key takes the focus from the note");
     editorText()->textCursor().deletePreviousChar();
     auto *done = fixture.widget("noteEditor")->findChild<QPushButton *>("widgetKeyboardDone");
-    QVERIFY(done && fixture.click(done));
+    QVERIFY(done);
+    QCOMPARE(done->text(), strings::get("common.save"));
+    QCOMPARE(done->accessibleName(), done->text());
+    QVERIFY(fixture.click(done));
     QTRY_VERIFY(!fixture.visible("noteEditor"));
     const auto multiline = note + QStringLiteral("\nAnother line");
     QTRY_COMPARE(storedNote(), multiline);

@@ -76,6 +76,7 @@ public class KobaltActivity extends QtActivity {
     private BooxRefresh booxRefresh;
     private boolean resumed;
     private boolean reading = false, libraryDark = false;
+    private boolean fullscreenPage;
     private volatile boolean readingGeometryReady = false;
     private volatile boolean libraryGeometryReady = false;
     private volatile long libraryContentSize;
@@ -231,10 +232,14 @@ public class KobaltActivity extends QtActivity {
                     }
                 }
             }
-            // The keyboard brings back the navigation bar. Keep the bands of an open
-            // book, so that its pages are not laid out again behind the keyboard.
-            final boolean keyboardOverBook = Build.VERSION.SDK_INT >= 30 && reading && insets != null
-                && insets.isVisible(WindowInsets.Type.ime()) && width == surfaceWidth && height == surfaceHeight;
+            // The navigation bar can appear before the keyboard and outlast it,
+            // even if the editor opens and closes between two draws. Only ignore
+            // that bar over an already fullscreen page, never on a new surface.
+            final boolean samePage = reading && width == surfaceWidth && height == surfaceHeight;
+            final boolean keyboardOverBook = Build.VERSION.SDK_INT >= 30 && samePage && insets != null
+                && (insets.isVisible(WindowInsets.Type.ime())
+                    || (fullscreenPage && !hidden && !libraryBarsVisible && !isInMultiWindowMode()));
+            if (!keyboardOverBook) fullscreenPage = reading && hidden;
             if (picker.ready() && !keyboardOverBook && width > 0 && height > 0 && (width != surfaceWidth || height != surfaceHeight
                     || left != surfaceLeft || top != surfaceTop || right != surfaceRight || bottom != surfaceBottom
                     || corner != surfaceCorner)) {

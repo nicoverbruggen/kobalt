@@ -4,10 +4,11 @@
 #include <QGraphicsView>
 
 namespace kobalt::android {
-// Android reports the keyboard in window coordinates. The reader draws in
-// physical pixels inside a viewport inset from the system bars.
-inline QRect keyboardBounds(QWidget *window, const QRectF &bounds)
+// Android reports keyboard pixels. The viewport origin and the proxy transform
+// use logical window coordinates, even when the reader draws in physical pixels.
+inline QRect keyboardBounds(QWidget *window, const QRectF &pixels, qreal ratio)
 {
+    const QRectF bounds(pixels.topLeft() / ratio, pixels.size() / ratio);
     auto *proxy = window->graphicsProxyWidget();
     if (bounds.isEmpty() || !proxy || !proxy->scene())
         return bounds.toAlignedRect();

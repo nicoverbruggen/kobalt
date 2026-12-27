@@ -62,7 +62,8 @@ private:
             return;
         auto *window = platform::readerRoot(editor);
         const auto bounds =
-                keyboardBounds(window, QGuiApplication::inputMethod()->keyboardRectangle());
+                keyboardBounds(window, QGuiApplication::inputMethod()->keyboardRectangle(),
+                               window->devicePixelRatioF());
         if (bounds.isEmpty() || !editor->hasFocus())
             platform::clearWidgetKeyboard(window, editor);
         else

@@ -40,9 +40,17 @@ void ReaderUiTests::booxAppCanvases()
         canvas.setSceneRect(content->rect());
         canvas.setTransform(QTransform::fromScale(0.5, 0.5));
         canvas.show();
-        QCOMPARE(android::keyboardBounds(content, QRect(0, 410, 400, 190)),
+        QCOMPARE(android::keyboardBounds(content, QRect(0, 820, 800, 380), 2),
                  QRect(0, 800, 800, 380));
-        QVERIFY(android::keyboardBounds(content, {}).isEmpty());
+        // A 420 dpi phone reports the keyboard in pixels. Keep the fractional
+        // origin until the last conversion, even if an inset arrives later.
+        constexpr qreal ratio = 2.625;
+        canvas.setTransform(QTransform::fromScale(1 / ratio, 1 / ratio));
+        const QRect pixels(0, 1049, 1050, 526);
+        QCOMPARE(android::keyboardBounds(content, pixels, ratio), QRect(0, 1022, 1050, 527));
+        canvas.setEdgeRules(8);
+        QCOMPARE(android::keyboardBounds(content, pixels, ratio), QRect(0, 1028, 1050, 526));
+        QVERIFY(android::keyboardBounds(content, {}, 2).isEmpty());
     }
     QTemporaryDir directory;
     library::Store store(directory.path(), std::make_shared<library::LocalSource>());

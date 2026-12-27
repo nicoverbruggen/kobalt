@@ -5,6 +5,7 @@
 #include "support/reading_density.h"
 #include "support/percentage_text.h"
 #include "ui/controls/text.h"
+#include "ui/controls/icons.h"
 #include "ui/dialogs/action_menu.h"
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
@@ -25,8 +26,7 @@ namespace chrome = ui::metrics::chrome;
 using ui::Px;
 
 namespace metrics {
-// The grid's cells hold a 2:3 cover and, for a book in progress, a bar under
-// it. The cover itself names the book. Covers aim for these widths.
+// The grid reserves a progress strip below each 2:3 cover.
 inline constexpr Px smallCover{ 200 }, mediumCover{ 260 }, largeCover{ 340 };
 inline constexpr Px gridGap{ 28 }, gridTop{ 28 }, gridBarGap{ 10 };
 // List rows use the reader's three-line height.
@@ -587,16 +587,24 @@ void BookPages::paintList(QPainter &painter, const QColor &ink, const QRect &dir
         const int textWidth = qMax(1, right - left);
         // Center the lines the row has: title, then author and caption when present.
         const auto caption_ = detailText(book);
-        const int linesHeight = titleHeight + (book.author.isEmpty() ? 0 : gap + authorHeight)
+        const auto text = book.displayTitle();
+        const int details = (book.author.isEmpty() ? 0 : gap + authorHeight)
                 + (caption_.isEmpty() ? 0 : gap + captionHeight);
+        const bool wrap = caption_.isEmpty() && 2 * titleHeight + details <= area.height()
+                && ui::interfaceTextWidth(text, title) > textWidth;
+        const int titleBlock = wrap ? 2 * titleHeight : titleHeight;
+        const int linesHeight = titleBlock + details;
         int y = area.center().y() - linesHeight / 2;
         painter.setFont(title);
         painter.setPen(ink);
-        ui::drawInterfaceText(
-                painter, QRect(left, y, textWidth, titleHeight),
-                ui::elideInterfaceText(book.displayTitle(), painter.font(), textWidth),
-                Qt::AlignLeft | Qt::AlignVCenter);
-        y += titleHeight + gap;
+        const QRect bounds(left, y, textWidth, titleBlock);
+        if (wrap)
+            ui::drawWrappedInterfaceText(painter, bounds, text, Qt::AlignLeft | Qt::AlignVCenter,
+                                         2);
+        else
+            ui::drawInterfaceText(painter, bounds, ui::elideInterfaceText(text, title, textWidth),
+                                  Qt::AlignLeft | Qt::AlignVCenter);
+        y += titleBlock + gap;
         if (!book.author.isEmpty()) {
             painter.setFont(author);
             painter.setPen(note);
@@ -656,10 +664,17 @@ void BookPages::paintGrid(QPainter &painter, const QColor &ink, const QColor &pa
             ui::paintEdges(painter, hit.cover,
                            ui::Edges(Qt::LeftEdge) | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge,
                            ink, ui::px(8));
-        // A book in progress shows the list's outlined bar, without a number.
-        if (book.status() == Status::Reading) {
-            const QRect bar(hit.cover.left(), hit.cover.bottom() + 1 + metrics::gridBarGap,
-                            hit.cover.width(), metrics::barHeight);
+        const QRect bar(hit.cover.left(), hit.cover.bottom() + 1 + metrics::gridBarGap,
+                        hit.cover.width(), metrics::barHeight);
+        if (book.status() == Status::Finished) {
+            painter.fillRect(bar, ink);
+            const int side = 2 * bar.height();
+            QRect badge(0, 0, side, side);
+            badge.moveCenter(bar.center());
+            painter.fillRect(badge, ink);
+            ui::paintStyledIcon(painter, ui::IconStyle::Plain, ui::ControlIcon::Check, badge,
+                                paper);
+        } else if (book.status() == Status::Reading) {
             ui::paintEdges(painter, bar,
                            ui::Edges(Qt::LeftEdge) | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge,
                            ink, qMax(1, ui::px(2)));

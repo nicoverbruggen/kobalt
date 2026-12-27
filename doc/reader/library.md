@@ -55,9 +55,9 @@ The reader checks the selected book again before closing. If it is unavailable o
   - A centered card taller than the screen, as on a phone in landscape, keeps its first row and its buttons and pages the rows between them. The pager turns them, and a horizontal swipe or a hardware page button does the same.
 
 - Home shows only the books in progress, as large covers from the top of the page, the most recently opened first. Under each cover, the bar and the percentage show how far it is read. With none in progress, it says that books you are reading appear there.
-- List shows one row per book with a large cover, the title, the author and the series. The right column shows the percentage read with a bar, New or Done.
+- List shows one row per book with a large cover, the title, the author and the series. A long title can use two lines when there is no series or availability label. The right column shows the percentage read with a bar, New or Done.
 - Cover grid shows only covers, in 2:3 cells.
-  - A book in progress has a thin outlined bar under its cover that shows how far it is read. Cover size, in the sort and filter choices, sets a target width: Small, Medium (the default) or Large.
+  - A book in progress has a thin outlined bar under its cover that shows how far it is read. A finished book has a full bar with a check mark. Cover size, in the sort and filter choices, sets a target width: Small, Medium (the default) or Large.
   - The grid uses the nearest whole number of columns and rows for that width, and covers shrink a little to fill the page both ways. Medium shows 4 by 3 covers on the 6- and 7-inch previews.
   - Long-press a cover to see its title and author.
 

@@ -26,6 +26,8 @@ let pausedAfter = Infinity;
 let redirectTrial = false;
 const server = createServer((req, res) => {
     if (stall) return;
+    assert.equal(req.headers['x-kobalt-emergency'],
+                 /^\/ota\/(stable|beta)\/qt[56]$/.test(req.url) ? '1' : undefined);
     if (redirectTrial && req.url === '/ota/trial/example/trial/qt6') {
         res.writeHead(302, { Location: 'http://127.0.0.1:1/ota/trial/other/trial/qt6' });
         return res.end();
@@ -154,6 +156,12 @@ try {
         assert.equal(await readFile(join(old, 'version'), 'utf8'), 'v1.0-beta.9');
     }
     const originalEntries = entries;
+    entries = ['nightly', 'trial', 'debug'].map(stage => ({
+        ...release, tag_name: 'v1.0-' + stage + '.400',
+        assets: assets.map(asset => ({ ...asset, label: 'Build 400' }))
+    }));
+    assert.equal(await check(6, tag, [], 300), 'current');
+    entries = originalEntries;
     const installedNightly = 'v1.0-nightly.300';
     const older = { ...release, assets: assets.map(asset => ({ ...asset, label: 'Build 299' })) };
     const legacy = { ...release, tag_name: 'v1.0-beta.5' };
@@ -208,7 +216,56 @@ try {
     const nightlyPath = '/test-builds/' + 'a'.repeat(48) + '/manual.zip';
     files.set(nightlyPath, files.get('/download/' + tag + '/Kobalt-qt6.zip'));
     nightly = { source: 'upload', target: 'qt6', tag, size: assets[1].size, sha256: assets[1].digest.slice(7), path: nightlyPath };
+    // A GitHub outage must not change the release channel or skip verification.
     const checksBeforePin = releaseChecks;
+    for (const lane of [5, 6]) {
+        const path = '/test-builds/' + 'b'.repeat(48) + '/release.zip';
+        const asset = assets[lane - 5];
+        files.set(path, files.get('/download/' + tag + '/' + asset.name));
+        github = { source: 'upload', target: 'qt' + lane, tag, size: asset.size,
+                   sha256: asset.digest.slice(7), path, buildNumber: 301 };
+        await assert.rejects(check(lane), /Invalid update channel/);
+        github.emergencyChannel = 'beta';
+        assert.equal(await check(lane, tag, [], 300), tag + ' ' + asset.name);
+        assert.equal(await check(lane, tag, [], 301), 'current');
+        await assert.rejects(check(lane, tag, ['--check-stable']), /Invalid emergency/);
+        for (const bad of ['v1.0', 'v1.0-nightly.301', 'v1.0-RC.1', 'v1.0-debug.1', 'v1.0-trial.1']) {
+            github.tag = bad;
+            await assert.rejects(check(lane, tag, [], 300), /Invalid update release/);
+        }
+        github.emergencyChannel = 'stable';
+        for (const bad of [tag, 'v1.0-nightly.301']) {
+            github.tag = bad;
+            await assert.rejects(check(lane, tag, ['--check-stable'], 300), /Invalid update release/);
+        }
+        github.tag = 'v1.0';
+        assert.equal(await check(lane, tag, ['--check-stable'], 300), 'v1.0');
+        delete github.buildNumber;
+        await assert.rejects(check(lane, tag, ['--check-stable'], 300), /Invalid update release/);
+        github = { ...github, source: 'github', tag: 'v1.0-nightly.301', buildNumber: 301 };
+        delete github.emergencyChannel;
+        await assert.rejects(check(lane, tag, [], 300), /Invalid update release/);
+    }
+    // A renamed nightly with a correct outer digest must still fail at staging.
+    const manifestFile = join(dir, '.adds/kobalt/releases/current/manifest.json');
+    const emergencyOriginal = await readFile(manifestFile);
+    const emergencyZip = join(dir, 'emergency.zip');
+    for (const internalTag of ['v1.0-nightly.301', tag]) {
+        await writeFile(manifestFile, JSON.stringify({ ...JSON.parse(emergencyOriginal), tag: internalTag, buildNumber: 301 }));
+        await run('cmake', ['-E', 'tar', 'cf', emergencyZip, '--format=zip', '.adds'], { cwd: dir });
+        const bytes = await readFile(emergencyZip);
+        const path = '/test-builds/' + 'c'.repeat(48) + '/emergency.zip';
+        files.set(path, bytes);
+        github = { source: 'upload', emergencyChannel: 'beta', target: 'qt6', tag, buildNumber: 301,
+                   path, size: bytes.length, sha256: hash(bytes) };
+        const staging = await mkdtemp(join(dir, 'emergency-'));
+        const install = check(6, tag, [staging], 300);
+        if (internalTag !== tag) await assert.rejects(install);
+        else assert.equal(await install, tag + ' Kobalt-qt6.zip');
+    }
+    await writeFile(manifestFile, emergencyOriginal);
+    assert.equal(releaseChecks, checksBeforePin);
+    github = {source: 'github'};
     assert.equal(await check(6, 'v1.0-beta.9', ['--nightly']), tag + ' Kobalt-qt6.zip');
     assert.equal(await check(6, tag, ['--nightly']), 'current');
     assert.equal(await check(6, 'v1.0', ['--nightly']), 'current');

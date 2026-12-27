@@ -39,6 +39,20 @@ bool parseVersion(const QString &tag, Version &version)
 
 } // namespace
 
+bool acceptsTag(UpdateChannel channel, const QString &tag, bool emergency)
+{
+    if (channel == UpdateChannel::Trial || channel == UpdateChannel::Nightly)
+        return !emergency;
+    Version version;
+    if (!parseVersion(tag, version))
+        return false;
+    if (channel == UpdateChannel::Stable)
+        return !tag.contains('-');
+    // Beta normally includes final releases and release candidates. Only a
+    // genuine beta can replace its regular feed during a GitHub outage.
+    return emergency ? tag.contains("-beta.") : !tag.contains("-nightly.");
+}
+
 bool newerRelease(const QString &tag, const QString &installed)
 {
     Version a, b;

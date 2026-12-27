@@ -26,8 +26,8 @@ public:
 
 private:
     bool networkFailure = false;
-    bool get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
-             const Progress &progress = {});
+    bool get(QUrl url, QIODevice &sink, qint64 limit, QString &error, const Progress &progress = {},
+             bool emergencyCapable = false);
     QUrl assetUrl(const QString &tag, const QString &filename) const;
     const std::function<bool()> available;
     Package verified;

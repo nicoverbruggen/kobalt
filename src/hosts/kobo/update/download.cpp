@@ -61,7 +61,7 @@ QUrl Download::assetUrl(const QString &tag, const QString &filename) const
 }
 
 bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
-                   const Progress &progress)
+                   const Progress &progress, bool emergencyCapable)
 {
     networkFailure = false;
     // A trial uses only its compiled server. The build checks local HTTP addresses.
@@ -79,6 +79,8 @@ bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
             return false;
         }
         QNetworkRequest request(url);
+        if (!hop && emergencyCapable)
+            request.setRawHeader("X-Kobalt-Emergency", "1");
         request.setRawHeader("User-Agent", "Kobalt-Kobo-Updater");
 #if QT_VERSION >= QT_VERSION_CHECK(5, 9, 0)
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
@@ -181,7 +183,9 @@ bool Download::check(const QString &installed, Package &release, QString &error,
     endpoint.setPath(channelApi.path() + '/' + channelName + QStringLiteral("/qt%1").arg(qtMajor));
     QBuffer body;
     body.open(QIODevice::ReadWrite);
-    if (!get(endpoint, body, 8192, error))
+    const bool emergencyCapable =
+            channel == UpdateChannel::Stable || channel == UpdateChannel::Beta;
+    if (!get(endpoint, body, 8192, error, {}, emergencyCapable))
         return false;
     const auto feed = QJsonDocument::fromJson(body.data()).object();
     const auto source = feed.value("source").toString();
@@ -191,18 +195,26 @@ bool Download::check(const QString &installed, Package &release, QString &error,
         error = QStringLiteral("Invalid trial update source");
         return false;
     }
-    const bool upload = source == "upload" && (trial || channel == UpdateChannel::Nightly);
+    const bool emergency = feed.contains("emergencyChannel");
+    if (emergency
+        && (!emergencyCapable || source != "upload"
+            || feed.value("emergencyChannel").toString() != channelName)) {
+        error = QStringLiteral("Invalid emergency update channel");
+        return false;
+    }
+    const bool upload =
+            source == "upload" && (trial || channel == UpdateChannel::Nightly || emergency);
     if (upload || (source == "github" && feed.contains("tag"))) {
         const auto tag = feed.value("tag").toString();
         const auto size = feed.value("size").toDouble(-1);
         const auto hex = feed.value("sha256").toString().toLatin1();
         const auto digest = QByteArray::fromHex(hex);
         const int number = packageBuildNumber(feed);
-        if (number < 0 || (trial && !number)
+        if (number < 0 || ((trial || emergency) && !number)
             || feed.value("target").toString() != QStringLiteral("qt%1").arg(qtMajor)
             || ((upload || !hex.isEmpty()) && (digest.size() != 32 || digest.toHex() != hex))
-            || (channel == UpdateChannel::Stable && tag.contains('-')) || size <= 0
-            || size > 512 * 1024 * 1024 || size != qint64(size)) {
+            || !acceptsTag(channel, tag, emergency) || size <= 0 || size > 512 * 1024 * 1024
+            || size != qint64(size)) {
             error = QStringLiteral("Invalid update release details");
             return false;
         }
@@ -246,8 +258,8 @@ bool Download::check(const QString &installed, Package &release, QString &error,
             const auto entry = item.toObject();
             const auto tag = entry.value("tag_name").toString();
             if (!entry.value("draft").isBool() || entry.value("draft").toBool()
-                || (channel == UpdateChannel::Stable
-                    && (entry.value("prerelease").toBool(true) || tag.contains('-'))))
+                || !acceptsTag(channel, tag)
+                || (channel == UpdateChannel::Stable && entry.value("prerelease").toBool(true)))
                 continue;
             for (const auto &file : entry.value("assets").toArray()) {
                 const auto asset = file.toObject();

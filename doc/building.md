@@ -222,6 +222,25 @@ On a fork without an OTA service, leave both fields blank. The sample's `NULL` v
 
 GitHub Actions uses repository variables of the same names. The workflow identifies the official repository through the Actions repository name.
 
+### Stage a Nightly
+
+Run `node tools/ota/stage.mjs --help` from a clean checkout with full history. Use Node.js 22 or later, Git, CMake, Bash and `unzip`. Select one target per run from `qt5`, `qt6`, `android`, `pocketbook` and `kindle`. Set `origin` to the trusted HTTPS origin of your update service, without a trailing slash. Kobo and Android use `$origin/ota`. Both PocketBook and Kindle runtimes must use `$origin/release.json`.
+
+1. Put the trusted CI package and its original `build-<target>.json` in `build/release/`. Keep the original filenames, including `Kobalt-android-arm64.apk` for the universal APK. Alternatively, add `--build` to the local check to run `tools/ci/build.sh`. This uses the CI prerequisites and can download SDK images. Android release builds require the [signing settings](#github-builds-and-tagged-releases). Never use signing credentials for a trial.
+2. Run `node tools/ota/stage.mjs qt6 --origin "$origin"`. The local check compares the commit, first-parent number, Nightly version, target and SHA-256 with the package metadata. It checks the embedded revision and update URL. Metadata can be replaced along with the package. Obtain both from a trusted build. Keep all normal release checks.
+3. Review the printed revision and digest. Only with explicit authorization, pipe the service token from a trusted secret provider into `node tools/ota/stage.mjs qt6 --origin "$origin" --upload --revision "$commit" --sha256 "$digest" --model "$model" --request "$request_file"`. Use the full commit ID, the actual model name and a file with the owner's exact request. Keep the token out of command arguments and logs. Verify the destination before sending anything.
+4. Return the pending ID and build details to the owner. Stop for web approval and separate channel selection. If the receipt is missing or invalid, check the web interface before retrying.
+
+Building the universal Android APK requires a revision with ARMv7 support and `QT_ANDROID_ARMV7_PATH` set to the matching Qt kit. Android verification needs the CI runtime inventory tools (`jq` and `shasum`), `ANDROID_HOME`, `KOBUILD_ANDROID_BUILD_TOOLS` and the trusted production `KOBALT_ANDROID_CERT_SHA256`. The tool checks both ARM libraries, the APK signer with `apksigner` and the production package and version with `aapt`. Missing evidence stops the upload.
+
+The service must accept a multipart `POST /api/agent/builds` with bearer authentication and fields `file`, `title`, `model`, `request` and `otaChannel=nightly`. The tool requires HTTP 201, a 48-character hexadecimal `id`, matching `build` (`qt5-ota`, `qt6-ota` or the target), `version`, `buildNumber`, `sha256`, `otaChannel`, and both `approved` and `otaActive` set to false. It never follows redirects or sends approval requests.
+
+### Emergency distribution
+
+When GitHub is unavailable, use an independently verified production release and its original metadata. Stable requires a final tag such as `v1.0`. Beta requires a beta tag such as `v1.0-beta.3`. Check the target, embedded version, release configuration, revision, increasing build number, update URL and SHA-256 against the retained release record. For Android, verify the production package and signing certificate. Stop if evidence is missing or inconsistent. Never rename a Nightly, trial, debug or evaluation build for this purpose.
+
+With explicit authorization, send the same multipart upload without `otaChannel` using your service's authenticated upload client. The Nightly tool cannot do this. Report the pending ID, intended channel and verification results. The owner must approve the build and separately confirm the exact emergency selection in the web interface. Restore GitHub there after recovery. See [Kobo update compatibility](reader/kobo-ota.md#download-and-install).
+
 ## Kobo
 
 The Kobo target includes the [Kobalt Library](reader/library.md#kobo-and-tolino) model and interface. Shared controls and the Library use the C++ library APIs available in the prepared firmware SDK, including the older Qt5 target headers. Qt 5.2's moc cannot read `namespace a::b`, so a header with `Q_OBJECT` that the Kobo build compiles opens each namespace separately.

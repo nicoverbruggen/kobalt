@@ -5,6 +5,7 @@
 #include "reading/opening_job.h"
 #include "reading/sleep_status.h"
 #include "settings/session_timeout.h"
+#include "settings/reading_timeout.h"
 #include "reading/remaining_time.h"
 #include "reading/header_footer.h"
 #include "reading/rendering_mode.h"
@@ -476,6 +477,25 @@ int main()
                 "Invalid Light shortcut preference did not default to hidden");
     require(!appearance::cleanPreferences({}).value("light_dark_mode_shortcut").toBool(false),
             "Older preferences enabled the Light shortcut");
+
+    require(readingTimeout::minutes({}) == 2, "Older preferences lost the reading timeout");
+    for (int minutes : { 0, 2, 5, 15, 30 }) {
+        const auto preferences = appearance::cleanPreferences(
+                { { readingTimeout::preferenceKey, minutes }, { "optional", "keep" } });
+        require(preferences.value(readingTimeout::preferenceKey).toInt(-1) == minutes
+                        && readingTimeout::minutes(preferences) == minutes
+                        && preferences.value("optional").toString() == "keep",
+                "Reading timeout cleanup lost a supported choice or an optional field");
+        require(appearance::same({}, preferences), "Reading timeout invalidated the book layout");
+    }
+    for (const auto &invalid : { QJsonValue(-1), QJsonValue(3), QJsonValue(5.5), QJsonValue("0"),
+                                 QJsonValue(true), QJsonValue() }) {
+        const auto preferences =
+                appearance::cleanPreferences({ { readingTimeout::preferenceKey, invalid } });
+        require(!preferences.contains(readingTimeout::preferenceKey)
+                        && readingTimeout::minutes(preferences) == 2,
+                "Invalid reading timeout did not fall back to two minutes");
+    }
 
     require(sessionTimeout::minutes({}) == 15,
             "Older preferences lost the default session timeout");

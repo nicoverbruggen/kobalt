@@ -88,6 +88,7 @@ struct SettingsPanelInputs
     bool library = false;
     PageAnimationSupport animationSupport = PageAnimationSupport::Unavailable;
     bool screenRefreshSupported = false;
+    bool readingTimeoutSupported = false;
     bool systemGrayscale = false;
     bool strongPageTurnRefreshSupported = false;
     bool lightSupported = false, warmthSupported = false;
@@ -198,6 +199,7 @@ public:
     static QString percentageFormatLabel(const QString &format);
     void showRenderingModes(const QString &current, std::function<void(const QString &)> chosen);
     void showUpdateSettings();
+    void showReadingTimeout(int current, std::function<void(int)> chosen);
     void showColumns(bool landscape, bool alignChapters, int spacing,
                      std::function<void(bool, bool, int)> chosen);
     static QString columnSpacingLabel(int percent);

@@ -17,6 +17,9 @@ Reading time pauses when Android puts the app to sleep or it becomes inactive. I
 - The reader clock follows the 12-hour or 24-hour format selected in Android settings.
 - Android follows the device’s rotation setting on the start screen, in the library and on the reading page. Its Layout menu omits Kobo’s manual rotation controls.
 - Android shows system bars on the start screen and in the library, and hides them while reading.
+- In Settings > Display > Keep screen awake, choose 2 minutes (the default), 5 minutes, 15 minutes or 30 minutes. Use system timeout leaves the screen entirely under Android's control.
+  - The interval starts when the reading page appears. Touches, scrolling and key presses, including the volume and page buttons, restart it. Redrawing the page does not.
+  - Kobalt releases the screen when the interval ends, the reading menu or Settings opens, the book closes or the app loses focus. Android decides when to turn off the screen. You can still lock the device at any time.
   - The Library, the surrounding app surface and system-bar icons use the saved light or dark theme, including after returning from a book.
   - The book-opening screen stays visible until the system bars finish hiding and the first page is ready at the final reading size, with its discovered images loaded.
   - If a system bar is still visible 1.5 seconds after the first page is ready, the page shows with the current geometry, so a device that cannot hide a bar still opens the book.

@@ -56,6 +56,7 @@ LibrarySettings::LibrarySettings(LibraryView &library, ReaderHostServices servic
         options.animationSupport = host.display.animationSupport();
     options.systemGrayscale = bool(host.display.setSystemGrayscale);
     options.screenRefreshSupported = host.display.canScheduleScreenRefresh();
+    options.readingTimeoutSupported = bool(host.display.setReadingTimeout);
     options.strongPageTurnRefreshSupported = host.display.canUseStrongPageTurnRefresh();
     if (host.diagnostics.batteryReport)
         options.bindBattery = [this](BatteryView &view) { view.bind(host.diagnostics); };
@@ -280,6 +281,12 @@ void LibrarySettings::bind(SettingsPanelInputs &options)
         DisplayPage::Actions actions;
         actions.darkChanged = [this](bool) { previewTheme(); };
         actions.textSizeRequested = [this] { openTextSize(); };
+        actions.readingTimeoutRequested = [this] {
+            panel->showReadingTimeout(draft.readingTimeoutMinutes, [this](int minutes) {
+                draft.readingTimeoutMinutes = minutes;
+                panel->displayPage.setReadingTimeout(minutes);
+            });
+        };
         actions.columnsRequested = [this] {
             panel->showColumns(draft.landscapeColumns, draft.chapterSpread, draft.columnSpacing,
                                [this](bool landscape, bool chapters, int spacing) {
@@ -407,6 +414,7 @@ void LibrarySettings::showPage(SettingsPage page)
     switch (page) {
     case SettingsPage::Display:
         panel->displayPage.setTextSizeCaption(size);
+        panel->displayPage.setReadingTimeout(draft.readingTimeoutMinutes);
         panel->displayPage.setColumns(draft.landscapeColumns);
         if (panel->displayPage.hasRefresh())
             panel->displayPage.setRefresh(host.display.canScheduleScreenRefresh(),

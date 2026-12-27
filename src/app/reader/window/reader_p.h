@@ -182,6 +182,7 @@ struct PreparedControls : PreparedWidgets
     AppearancePanelInputs appearanceInputs;
     PageAnimationSupport animations = PageAnimationSupport::Unavailable;
     bool refreshSupported = false;
+    bool readingTimeoutSupported = false;
     bool systemGrayscale = false;
 };
 

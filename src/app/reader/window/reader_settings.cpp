@@ -494,6 +494,7 @@ void Reader::showSettingsPage(SettingsPage section)
     case SettingsPage::Display:
         showTextSizeRows();
         panel->displayPage.setColumns(settingsEdit.landscapeColumns);
+        panel->displayPage.setReadingTimeout(settingsEdit.readingTimeoutMinutes);
         showScreenRefresh();
         break;
     case SettingsPage::Controls:
@@ -751,6 +752,8 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         && cancelRecentBooks)
         cancelRecentBooks();
     preferences = next;
+    if (services.display.setReadingTimeout)
+        services.display.setReadingTimeout(readingTimeout::minutes(preferences));
     if (zenChanged && !zenMode() && services.hardware.menuRadios && topControls->isVisible())
         updateMenuStatus(true);
     updateReadingMenuTime();

@@ -119,6 +119,8 @@ struct ReaderDisplay
     std::function<QFont()> uiFont;
     std::function<PageAnimationSupport()> animationSupport;
     std::function<bool()> screenRefreshSupported, strongPageTurnRefreshSupported;
+    // Minutes to keep the reading page awake. Zero restores the system timeout.
+    std::function<void(int)> setReadingTimeout;
 
     bool canScheduleScreenRefresh() const
     {

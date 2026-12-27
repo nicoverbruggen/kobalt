@@ -164,5 +164,6 @@ set_target_properties(kobalt_android PROPERTIES QT_ANDROID_PACKAGE_SOURCE_DIR "$
 configure_file("${KOBALT_ROOT}/tests/integration/android/ApkUpdateTest.java" "${package_source}/tests/org/kobalt/android/ApkUpdateTest.java" COPYONLY)
 configure_file("${KOBALT_ROOT}/tests/integration/android/KosyncWorkTest.java" "${package_source}/tests/org/kobalt/android/KosyncWorkTest.java" COPYONLY)
 configure_file("${KOBALT_ROOT}/tests/integration/android/ScreenBrightnessTest.java" "${package_source}/tests/org/kobalt/android/ScreenBrightnessTest.java" COPYONLY)
+configure_file("${KOBALT_ROOT}/tests/integration/android/ReadingTimeoutTest.java" "${package_source}/tests/org/kobalt/android/ReadingTimeoutTest.java" COPYONLY)
 configure_file("${KOBALT_ROOT}/tests/integration/android/ScreenWarmthTest.java" "${package_source}/tests/org/kobalt/android/ScreenWarmthTest.java" COPYONLY)
 configure_file("${KOBALT_ROOT}/tests/integration/android/AndroidLifecycleTest.java" "${package_source}/tests/org/kobalt/android/AndroidLifecycleTest.java" COPYONLY)

@@ -313,6 +313,7 @@ private slots:
     void lightGestureFeedbackPersistence();
     void settings_data();
     void settings();
+    void settingsReadingTimeout();
     void settingsCloseFonts();
     void settingsWriterOrdering();
     void settingsDiscardUnsaved();

@@ -24,7 +24,7 @@ void DisplayPage::setAnimationSupport(PageAnimationSupport support)
 }
 
 void DisplayPage::build(QWidget *displayPage, PageAnimationSupport animationSupport,
-                        bool screenRefreshSupported)
+                        bool screenRefreshSupported, bool readingTimeoutSupported)
 {
     displayPage->setObjectName("settingsDisplayOptions");
     auto *generalOptions = new QVBoxLayout(displayPage);
@@ -64,6 +64,12 @@ void DisplayPage::build(QWidget *displayPage, PageAnimationSupport animationSupp
                                 strings::get("settings.text_size_title"), [] { });
     textSizeButton->setIconVisible(true);
     ui::buttonIcon(textSizeButton, ui::ControlIcon::Typography);
+    if (readingTimeoutSupported) {
+        readingTimeoutButton = listAction(displayPage, generalOptions, "settingsReadingTimeout",
+                                          strings::get("settings.reading_timeout"), [] { });
+        readingTimeoutButton->setIconVisible(true);
+        ui::buttonIcon(readingTimeoutButton, ui::ControlIcon::ClockCountdown);
+    }
     section(displayPage, generalOptions, "settingsDisplayLayoutHeading",
             strings::get("reader.page_layout"));
     columnsButton = listAction(displayPage, generalOptions, "settingsColumnsSettings",
@@ -102,6 +108,7 @@ void DisplayPage::bind(QObject *context, Checks checks, Actions actions)
             connections.append(QObject::connect(button, &QPushButton::clicked, context, call));
     };
     request(textSizeButton, actions.textSizeRequested);
+    request(readingTimeoutButton, actions.readingTimeoutRequested);
     request(refreshButton, actions.refreshRequested);
     request(columnsButton, actions.columnsRequested);
 
@@ -163,6 +170,18 @@ void DisplayPage::setRefresh(bool visible, const QString &caption)
         return;
     refreshButton->setVisible(visible);
     refreshButton->setCaption(caption);
+}
+
+QString DisplayPage::readingTimeoutLabel(int minutes)
+{
+    return minutes ? strings::get("settings.reading_timeout_minutes").arg(minutes)
+                   : strings::get("settings.reading_timeout_system");
+}
+
+void DisplayPage::setReadingTimeout(int minutes)
+{
+    if (readingTimeoutButton)
+        readingTimeoutButton->setCaption(readingTimeoutLabel(minutes).toUpper());
 }
 
 void DisplayPage::setTextSizeCaption(const QString &caption)

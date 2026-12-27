@@ -32,6 +32,7 @@
 #include "ui/dialogs/choice_sheet.h"
 #include "support/qt_compat.h"
 #include "settings/text_presets.h"
+#include "settings/reading_timeout.h"
 #include "settings/features.h"
 #include "app/about/about_page.h"
 #include "app/about/update_settings_modal.h"
@@ -477,7 +478,8 @@ void SettingsPanel::ensurePage(SettingsPage page)
     QWidget *content = placeholder;
     switch (page) {
     case SettingsPage::Display:
-        displayPage.build(content, inputs.animationSupport, inputs.screenRefreshSupported);
+        displayPage.build(content, inputs.animationSupport, inputs.screenRefreshSupported,
+                          inputs.readingTimeoutSupported);
         break;
     case SettingsPage::Controls:
         controlsPage.build(content, inputs.lightSupported, inputs.screenBrightness,
@@ -1339,6 +1341,22 @@ void SettingsPanel::showWebSearchProviders(const QString &current,
                          strings::get(provider.description));
     presentChoices(qMax(0, websearch::providerIndex(current)),
                    [chosen](int index) { chosen(QLatin1String(websearch::providers[index].id)); });
+}
+
+void SettingsPanel::showReadingTimeout(int current, std::function<void(int)> chosen)
+{
+    if (sheet)
+        return;
+    const QString name = QStringLiteral("settingsReadingTimeout");
+    auto *choices = openChoiceSheet(name, strings::get("settings.reading_timeout"),
+                                    strings::get("settings.reading_timeout_description"));
+    if (choices->options().isEmpty())
+        for (int minutes : readingTimeout::choices)
+            choices->add(name + "_" + QString::number(minutes),
+                         DisplayPage::readingTimeoutLabel(minutes));
+    const auto &values = readingTimeout::choices;
+    presentChoices(int(std::find(values.begin(), values.end(), current) - values.begin()),
+                   [chosen](int index) { chosen(readingTimeout::choices[index]); });
 }
 
 ui::RadioList *SettingsPanel::openChoiceSheet(const QString &name, const QString &title,

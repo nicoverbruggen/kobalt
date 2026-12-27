@@ -2172,6 +2172,11 @@
 "settings.hide_tab_labels" = "Hide labels in tabs";
 "settings.hide_tab_labels_description" = "Tabs at the bottom of the screen only display an icon when this is selected.";
 "settings.text_size_title" = "Text size";
+"settings.reading_timeout" = "Keep screen awake";
+"settings.reading_timeout_description" = "While reading, keep the screen on for this long after your last touch or button press. After that, Android controls when the screen turns off.";
+"settings.reading_timeout_system" = "Use system timeout";
+/* Arguments: %1 is the number of minutes. */
+"settings.reading_timeout_minutes" = "%1 minutes";
 "settings.text_size_sample_title" = "Row title";
 "settings.text_size_sample_description" = "This is how large a description will look.";
 "settings.text_size_sample_second_title" = "Another row";

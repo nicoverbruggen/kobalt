@@ -6,6 +6,7 @@
 #include "reading/swipe_limits.h"
 #include "settings/page_navigation.h"
 #include "settings/page_refresh.h"
+#include "settings/reading_timeout.h"
 
 namespace kobalt {
 class ReaderSession;
@@ -45,6 +46,7 @@ struct SettingsDraft
     bool landscapeColumns = false, chapterSpread = false;
     int columnSpacing = defaultColumnSpacingPercent;
     ScreenRefresh screenRefreshMode = ScreenRefresh::Smart;
+    int readingTimeoutMinutes = readingTimeout::defaultMinutes;
     PageTurnRefreshStrength refreshStrength = PageTurnRefreshStrength::Standard;
 
     QJsonObject fallbackFaces;

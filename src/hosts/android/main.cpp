@@ -212,6 +212,7 @@ public:
             }
         });
         connect(&controller, &ReaderLifecycleController::retiring, this, [this] {
+            android::activity("readerRetired");
             if (layout->currentWidget() == canvas) {
                 surfaceHandoff.hold([](shell::WidgetCanvas *surface) {
                     new android::CanvasRefresh(surface, android::refreshAvailable, submitRefresh,
@@ -246,6 +247,7 @@ public:
             canvas->viewport()->repaint();
             start->releaseOpening();
             openingHandoff.stop();
+            android::activity("readerPresented");
             syncPageButtons();
             qInfo() << "Kobalt frame ready";
         });

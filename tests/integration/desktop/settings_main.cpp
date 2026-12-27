@@ -8,6 +8,57 @@
 
 using namespace desktop_tests;
 
+// Exercise the Android display capability through a prepared reader and its real settings writer.
+void DesktopTests::settingsReadingTimeout()
+{
+    int applied = -1;
+    Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.display.setReadingTimeout = [&](int minutes) { applied = minutes; };
+        services.display.screenRefreshSupported = {};
+    });
+    QVERIFY(fixture.prepared);
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(0);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(applied, 2);
+    const auto capture = qEnvironmentVariable("KOBALT_READING_TIMEOUT_CAPTURE");
+    for (int minutes : { 5, 15, 30, 0, 2 }) {
+        if (!fixture.visible("readingMenuSettings"))
+            QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsDisplay"));
+        QVERIFY(revealSettingsOption(fixture, "settingsReadingTimeout"));
+        auto *row = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsReadingTimeout"));
+        QVERIFY(row);
+        QCOMPARE(row->font(), fixture.widget("settingsTextSize")->font());
+        QCOMPARE(row->caption(), reader::DisplayPage::readingTimeoutLabel(applied).toUpper());
+        if (!capture.isEmpty() && minutes == 5)
+            QVERIFY(fixture.window.readerWindow()->grab().save(capture + "-row.png"));
+        QVERIFY(fixture.press("settingsReadingTimeout"));
+        QTRY_VERIFY(fixture.visible("settingsReadingTimeoutPopup"));
+        if (!capture.isEmpty() && minutes == 5)
+            QVERIFY(fixture.window.readerWindow()->grab().save(capture + "-picker.png"));
+        auto *current =
+                fixture.widget("settingsReadingTimeoutPopup")
+                        ->findChild<QCheckBox *>(QString("settingsReadingTimeout_%1").arg(applied));
+        QVERIFY(current && current->isChecked());
+        QVERIFY(fixture.press(qPrintable(QString("settingsReadingTimeout_%1").arg(minutes))));
+        QTRY_VERIFY(!fixture.visible("settingsReadingTimeoutPopup"));
+        QCOMPARE(row->caption(), reader::DisplayPage::readingTimeoutLabel(minutes).toUpper());
+        QVERIFY(applied != minutes);
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        QTRY_COMPARE(applied, minutes);
+        QCOMPARE(storage::readJson(fixture.paths.preferences())
+                         .value("reading_timeout_minutes")
+                         .toInt(-1),
+                 minutes);
+    }
+}
+
 // Checks Settings choices through the canvas: when each is saved, values after reopening, Keep defaults and a failed save.
 void DesktopTests::settings_data()
 {
@@ -65,6 +116,7 @@ void DesktopTests::settings()
                              .toUpper());
     }
     QVERIFY(fixture.press("settingsDisplay"));
+    QVERIFY(!fixture.widget("settingsReadingTimeout"));
     QVERIFY(fixture.press("settingsSystem"));
     QVERIFY(revealNitpick(fixture, "settingsTimeRemainingFormat"));
     auto *timeFormat =

@@ -142,6 +142,14 @@ ReaderHostServices readerHostServices()
     }
     result.display.colorDisplay = [colorDisplay] { return colorDisplay; };
     result.display.colorSchemes = colorDisplay;
+    result.display.setReadingTimeout = [](int minutes) {
+        QNativeInterface::QAndroidApplication::context().callMethod<void>("setReadingTimeout",
+                                                                          jint(minutes));
+    };
+    result.lifecycle.readerVisible = [](bool visible, bool pageVisible) {
+        QNativeInterface::QAndroidApplication::context().callMethod<void>(
+                "setReadingPageVisible", jboolean(visible && pageVisible));
+    };
     if (boox) {
         result.display.screenRefreshSupported = refreshAvailable;
         result.display.strongPageTurnRefreshSupported = refreshAvailable;

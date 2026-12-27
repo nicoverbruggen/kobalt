@@ -19,9 +19,11 @@ import android.database.Cursor;
 import android.database.ContentObserver;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.Build;
 import android.view.View;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.KeyCharacterMap;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -75,6 +77,20 @@ public class KobaltActivity extends QtActivity {
     private final ExecutorService lightWriter = Executors.newSingleThreadExecutor();
     private BooxRefresh booxRefresh;
     private boolean resumed;
+    private boolean presented, pageVisible;
+    private int readingMinutes;
+    private final Handler timeoutHandler = new Handler(Looper.getMainLooper());
+    private final ReadingTimeout timeout = new ReadingTimeout(new ReadingTimeout.Window() {
+        public long now() { return SystemClock.uptimeMillis(); }
+        public void schedule(Runnable expiry, long delay) { timeoutHandler.postDelayed(expiry, delay); }
+        public void cancel(Runnable expiry) { timeoutHandler.removeCallbacks(expiry); }
+        public void keepScreenOn(boolean keep) {
+            // Evaluation runs have their own permanent flag, including in the Library.
+            if (getPackageName().equals("com.nicoverbruggen.kobalt.eval")) return;
+            if (keep) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    });
     private boolean reading = false, libraryDark = false;
     private boolean fullscreenPage;
     private volatile boolean readingGeometryReady = false;
@@ -103,12 +119,40 @@ public class KobaltActivity extends QtActivity {
         super.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
     }
 
+    private void updateReadingTimeout() {
+        timeout.update(resumed, presented, pageVisible, readingMinutes);
+    }
+
+    public void setReadingTimeout(int minutes) {
+        runOnUiThread(() -> { readingMinutes = minutes; updateReadingTimeout(); });
+    }
+
+    public void setReadingPageVisible(boolean visible) {
+        runOnUiThread(() -> { pageVisible = visible; updateReadingTimeout(); });
+    }
+
+    // Fullscreen begins under the loader. Wait for the actual reader handoff.
+    public void readerPresented() { presented = true; updateReadingTimeout(); }
+    public void readerRetired() { presented = false; updateReadingTimeout(); }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() != MotionEvent.ACTION_CANCEL) timeout.input();
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) timeout.input();
+        return super.dispatchGenericMotionEvent(event);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        final boolean firstPress = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
+        if (firstPress) timeout.input();
         final int key = event.getKeyCode();
         final boolean next = key == KeyEvent.KEYCODE_VOLUME_DOWN || key == KeyEvent.KEYCODE_PAGE_DOWN;
         final boolean previous = key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_PAGE_UP;
         if (next || previous) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            if (firstPress) {
                 if (picker.ready() && turnPage(next ? 1 : -1, key == KeyEvent.KEYCODE_VOLUME_UP ? 1
                         : key == KeyEvent.KEYCODE_VOLUME_DOWN ? 2 : 0)) {
                     pageKeys.add(key);
@@ -282,6 +326,7 @@ public class KobaltActivity extends QtActivity {
     }
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
+        timeout.focus(focus);
         if (!focus) { pageKeys.clear(); if (booxRefresh != null) booxRefresh.cancel(); }
         if (focus) {
             immersive();
@@ -349,10 +394,12 @@ public class KobaltActivity extends QtActivity {
         applyScreenBrightness();
         applyScreenWarmth();
         resumed = true;
+        updateReadingTimeout();
         KosyncWork.setActive(this, true);
     }
     @Override protected void onPause() {
         resumed = false;
+        updateReadingTimeout();
         KosyncWork.setActive(this, false);
         if (booxRefresh != null) booxRefresh.cancel();
         super.onPause();
@@ -726,6 +773,7 @@ public class KobaltActivity extends QtActivity {
     }
     public void exitReader() { finishAndRemoveTask(); }
     @Override protected void onDestroy() {
+        readerRetired();
         picker.destroy();
         if (brightnessObserver != null) getContentResolver().unregisterContentObserver(brightnessObserver);
         if (booxRefresh != null) booxRefresh.cancel();

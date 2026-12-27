@@ -4,6 +4,7 @@
 #include "page_navigation.h"
 #include "page_refresh.h"
 #include "rendering_preference.h"
+#include "reading_timeout.h"
 #include "session_timeout.h"
 #include "text_presets.h"
 #include "typography.h"
@@ -199,6 +200,9 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     if (preferences.contains(sessionTimeout::preferenceKey)
         && !sessionTimeout::valid(preferences.value(sessionTimeout::preferenceKey)))
         preferences.remove(sessionTimeout::preferenceKey);
+    if (preferences.contains(readingTimeout::preferenceKey)
+        && !readingTimeout::valid(preferences.value(readingTimeout::preferenceKey)))
+        preferences.remove(readingTimeout::preferenceKey);
     choice("header_footer", { "default", "alternative_a", "alternative_b", "phone", "custom" });
     choice("ui_palette", { "grayscale", "blue", "sage", "sepia" });
     choice("default_menu_view", { "none", "seek", "stats", "minimal" });

@@ -30,6 +30,7 @@ Kobo and Android store the selected update channel in `update_channel`. Values a
 | `system_grayscale` | Boolean | `false` | Show Kobalt and Nickel in grayscale on supported color Kobo readers. Other devices preserve the value. |
 | `system_grayscale_confirmed` | Boolean | `false` | Both menus remember the first confirmed activation. Turning grayscale off preserves the confirmation. |
 | `dark_mode` | Boolean | `false` | Dark theme for the reader and its pages. |
+| `reading_timeout_minutes` | `0`, `2`, `5`, `15`, `30` | `2` | Minutes to keep the Android reading page awake after input. Zero uses the system timeout. |
 | `ui_font_face` | font name | theme font | Sans-serif interface typeface, used by the Custom theme. This is the primary font override that `ui_theme` checks. At most 512 characters, as for every font key. |
 | `ui_mono_font_face` | font name | theme font | Monospace interface typeface. |
 | `ui_added_weight` | `0`, `2`, `4`, `6`, `8` | `0` | Extra weight for interface text. |

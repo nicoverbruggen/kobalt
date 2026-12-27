@@ -95,6 +95,7 @@ void SettingsDraft::load(SettingsPanel &panel, const QJsonObject &preferences,
     bionicOption.set(state.value("bold_reading").toString("off") == "bold");
     panel.controlsPage.setDraft(ControlsPage::Draft::load(preferences));
     screenRefreshMode = kobalt::screenRefresh(preferences.value("screen_refresh").toString());
+    readingTimeoutMinutes = readingTimeout::minutes(preferences);
     refreshStrength =
             pageTurnRefreshStrength(preferences.value(pageTurnRefreshStrengthKey).toString());
 }
@@ -121,6 +122,7 @@ void SettingsDraft::restoreDefaults(SettingsPanel &panel, bool canTurnOffWifi)
     bionicOption.set(false);
     panel.stylingPage.restoreDefaults();
     screenRefreshMode = kobalt::ScreenRefresh::Smart;
+    readingTimeoutMinutes = readingTimeout::defaultMinutes;
     refreshStrength = kobalt::PageTurnRefreshStrength::Standard;
 }
 
@@ -197,6 +199,8 @@ QJsonObject SettingsDraft::preferencesForSave(const SettingsPanel &panel,
     panel.controlsPage.draft().applyToPreferences(next);
     if (display.canScheduleScreenRefresh())
         next["screen_refresh"] = kobalt::screenRefreshValue(screenRefreshMode);
+    if (display.setReadingTimeout)
+        next[readingTimeout::preferenceKey] = readingTimeoutMinutes;
     if (display.canUseStrongPageTurnRefresh())
         next[pageTurnRefreshStrengthKey] = pageTurnRefreshStrengthValue(refreshStrength);
     if (restoringPresets)

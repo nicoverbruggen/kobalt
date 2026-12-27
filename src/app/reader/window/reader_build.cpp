@@ -159,6 +159,8 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
                                 services.integrations.downloadableDictionaries);
     setWindowModality(Qt::ApplicationModal);
     const auto savedSettings = preferenceStore->load(book->layoutPreferences());
+    if (services.display.setReadingTimeout)
+        services.display.setReadingTimeout(readingTimeout::minutes(preferences));
     if (session->temporaryTypography())
         appearance::applyBenchmarkLayout(preferences);
     // Saved with the remembered layout below.
@@ -1102,6 +1104,7 @@ static bool prepareNextPanel(PreparedControls &c, const KeyboardFactory &keyboar
         inputs.downloadableDictionaries = downloadableDictionaries;
         inputs.animationSupport = c.animations;
         inputs.screenRefreshSupported = c.refreshSupported;
+        inputs.readingTimeoutSupported = c.readingTimeoutSupported;
         inputs.systemGrayscale = c.systemGrayscale;
         c.settings = new SettingsPanel(parent, inputs);
         c.settings->ensurePage(SettingsPage::Display);
@@ -1154,6 +1157,7 @@ bool prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
             || controls->iconScale != ui::detail::iconScale || controls->font != ui::interfaceFont()
             || controls->includeWords != annotationDatabaseEnabled()
             || controls->systemGrayscale != bool(display.setSystemGrayscale)
+            || controls->readingTimeoutSupported != bool(display.setReadingTimeout)
             || controls->refreshSupported != refresh || old.phone != appearance.phone
             || old.sideButtons != appearance.sideButtons
             || old.systemRotation != appearance.systemRotation
@@ -1186,6 +1190,7 @@ bool prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
         controls->appearanceInputs = appearance;
         controls->animations = animations;
         controls->refreshSupported = refresh;
+        controls->readingTimeoutSupported = bool(display.setReadingTimeout);
         controls->systemGrayscale = bool(display.setSystemGrayscale);
         controls->root()->setObjectName("preparedReaderControls");
         platform::markReaderRoot(controls->root());
@@ -1847,6 +1852,7 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.downloadableDictionaries = services.integrations.downloadableDictionaries;
     settingsInputs.animationSupport = services.display.animationSupport();
     settingsInputs.screenRefreshSupported = bool(services.display.screenRefreshSupported);
+    settingsInputs.readingTimeoutSupported = bool(services.display.setReadingTimeout);
     settingsInputs.systemGrayscale = bool(services.display.setSystemGrayscale);
     settingsInputs.strongPageTurnRefreshSupported =
             bool(services.display.strongPageTurnRefreshSupported);
@@ -1954,6 +1960,12 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.bindDisplay = [this, settings](DisplayPage &page) {
         DisplayPage::Actions actions;
         actions.textSizeRequested = [this] { openTextSizeDialog(false); };
+        actions.readingTimeoutRequested = [this, settings] {
+            settings->showReadingTimeout(settingsEdit.readingTimeoutMinutes, [this](int minutes) {
+                settingsEdit.readingTimeoutMinutes = minutes;
+                general->displayPage.setReadingTimeout(minutes);
+            });
+        };
         actions.refreshRequested = [this] { openScreenRefresh(); };
         actions.darkChanged = [this](bool enabled) { applyDarkMode(enabled); };
         actions.boldChanged = [this](bool enabled) { applyBoldReading(enabled); };

@@ -7,6 +7,7 @@ add_library(kobalt_settings STATIC
     preferences.cpp
     preferences.h
     rendering_preference.h
+    reading_timeout.h
     session_timeout.h
     text_presets.cpp
     text_presets.h

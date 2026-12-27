@@ -24,10 +24,12 @@ public:
     struct Actions
     {
         std::function<void()> textSizeRequested, refreshRequested, columnsRequested;
+        std::function<void()> readingTimeoutRequested;
         std::function<void(bool)> darkChanged, boldChanged;
     };
 
-    void build(QWidget *content, PageAnimationSupport animations, bool screenRefreshSupported);
+    void build(QWidget *content, PageAnimationSupport animations, bool screenRefreshSupported,
+               bool readingTimeoutSupported);
     void setAnimationSupport(PageAnimationSupport support);
     // The checks belong to the reader. Detach before replacing the controls
     // or destroying the reader, keeping the values for the next binding.
@@ -42,6 +44,8 @@ public:
 
     void setRefresh(bool visible, const QString &caption);
     void setTextSizeCaption(const QString &caption);
+    void setReadingTimeout(int minutes);
+    static QString readingTimeoutLabel(int minutes);
     QWidget *textSizeAnchor() const;
 
 private:
@@ -49,6 +53,7 @@ private:
     QCheckBox *zenModeOption = nullptr, *darkOption = nullptr, *bionicOption = nullptr;
     ui::DescribedOption *animationOption = nullptr;
     ui::CaptionButton *textSizeButton = nullptr, *columnsButton = nullptr, *refreshButton = nullptr;
+    ui::CaptionButton *readingTimeoutButton = nullptr;
     QVector<QMetaObject::Connection> connections;
     QVector<SettingsCheck *> boundChecks;
 };

@@ -9,6 +9,9 @@
 class QXmlStreamReader;
 
 namespace kobalt {
+// Resolve XHTML character names within the XML text token, without loading a DTD.
+void useXhtmlEntities(QXmlStreamReader &reader);
+
 struct PageEstimateBlock
 {
     enum Kind : quint8 {

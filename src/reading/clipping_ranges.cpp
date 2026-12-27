@@ -1,5 +1,6 @@
 #include "crosspoint.h"
 #include "publication/publication.h"
+#include "publication/xhtml_scan.h"
 #include "publication/zip_resource.h"
 #include "storage/profile_database.h"
 #include "sync/kosync_progress.h"
@@ -90,8 +91,14 @@ struct Chapter
         QVector<Element> stack;
         int source = 0, hidden = 0;
         QXmlStreamReader xml(bytes);
+        useXhtmlEntities(xml);
         while (!xml.atEnd()) {
             const auto token = xml.readNext();
+            if (token == QXmlStreamReader::EntityReference) {
+                // Skipping an unknown name would move every following offset.
+                letters.clear();
+                return;
+            }
             if (token == QXmlStreamReader::StartElement) {
                 const auto name = xml.name().toString().toLower();
                 if (stack.isEmpty()) {

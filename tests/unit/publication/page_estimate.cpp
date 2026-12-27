@@ -337,6 +337,34 @@ void batchedTextFractions()
 
 void blocks()
 {
+    const QByteArray named =
+            "<html><body><p>caf&eacute; &amp; reader&rsquo;s&nbsp;book</p><p>end</p></body></html>";
+    const auto literal =
+            QByteArray("<html><body><p>café &amp; reader’s&#160;book</p><p>end</p></body></html>");
+    const auto expected = measurePageEstimate(literal);
+    const QString position = "/body/p/text().17";
+    qint64 expectedWords = -1;
+    const auto expectedFraction =
+            pageEstimateTextFraction(literal, position, false, &expectedWords);
+    for (const auto &prefix :
+         { QByteArray(), QByteArray("<!DOCTYPE html SYSTEM 'xhtml11.dtd'>") }) {
+        const auto chapter = prefix + named;
+        PageEstimateMeasurer measurer;
+        const int split = chapter.indexOf("&eacute;") + 3;
+        measurer.feed(chapter.left(split), false);
+        measurer.feed(chapter.mid(split), true);
+        const auto &actual = measurer.item();
+        require(actual.parsed && actual.characters == expected.characters
+                        && actual.words == expected.words
+                        && actual.blocks.size() == expected.blocks.size()
+                        && actual.blocks.first().width == expected.blocks.first().width,
+                "Named entities must measure like literal text across a chunk boundary");
+        qint64 words = -1;
+        const auto fraction = pageEstimateTextFraction(chapter, position, false, &words);
+        require(expectedFraction > 0 && fraction == expectedFraction && words == expectedWords,
+                "Named entities changed a position in the same text node");
+    }
+
     const QByteArray xhtml =
             "<html><head><title>Skipped title</title><style>p{}</style></head><body>"
             "<h1>Head</h1><p>One  two\n three</p><p>Line<br/>next</p><blockquote><p>Quoted</p>"

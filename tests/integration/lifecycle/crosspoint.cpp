@@ -252,7 +252,14 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
                                  { "crosspoint_annotations", true },
                                  { "automatic", false } }));
     const auto path = profile + "/sample.epub";
-    QVERIFY(test::writeBook(profile, "sample.epub", test::lookupBook()));
+    // The offsets used below count the decoded text, including the characters
+    // before Bonjour. The doctype must not split a text node at an entity.
+    auto book = test::lookupBook();
+    book["one.xhtml"]
+            .prepend("<!DOCTYPE html SYSTEM 'xhtml11.dtd'>")
+            .replace("Reader’s", "Reader&rsquo;s")
+            .replace("café", "caf&eacute;");
+    QVERIFY(test::writeBook(profile, "sample.epub", book));
     ReaderFixture host(paths, testFonts, testPlaceholder);
     auto http = std::make_shared<KosyncHttpState>();
     host.configureServices = [&](ReaderHostServices &services) {
@@ -297,6 +304,20 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     const auto prefix = QString::fromUtf8(
             "Hello, world! “Reader’s” don't café café naïve.A rainbow and cooperation.An extra\xc2\xadordinary word can wrap across lines.Astral A𐐀word. ");
     QCOMPARE(mapped.first().toObject()["start_offset"].toInt(), prefix.toUcs4().size());
+    unicode["text"] = "café";
+    const auto accented = crosspoint::planClippings(path, digest, {}, { unicode });
+    QCOMPARE(accented.incoming.size(), 1);
+    const auto &range = accented.incoming.first();
+    QCOMPARE(range.start,
+             QString("/body[1]/DocFragment[1]/body[1]/p[1]/text()[1].%1")
+                     .arg(prefix.indexOf("café")));
+    located = false;
+    host.session()->textRange(range.start, range.end, [&](TextRange text) {
+        verified = text;
+        located = true;
+    });
+    QTRY_VERIFY(located);
+    QCOMPARE(verified.text, QString("café"));
     astral.note = QString(2049, QChar(0x00e9));
     QCOMPARE(crosspoint::planClippings(path, digest, { astral }, {}).skipped, 1);
     auto local = crosspoint::planClippings(path, digest, {}, { clipping });

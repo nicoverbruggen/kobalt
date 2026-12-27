@@ -94,7 +94,16 @@ int main(int argc, char **argv)
     auto largeBook = test::engineBook(false, 3, 5);
     largeBook["OEBPS/c3.xhtml"].replace(
             "</body>", "<p style='display:none'>" + QByteArray(300000, 'x') + "needle</p></body>");
+    const QByteArray doctype =
+            "<!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.1//EN' 'http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd'>";
+    largeBook["OEBPS/c2.xhtml"].prepend(doctype).replace("</body>", "<p>Stra&szlig;e</p></body>");
+    largeBook["OEBPS/c1.xhtml"].prepend(doctype).replace("</body>",
+                                                         "<p>A&NotEqualTilde;B</p></body>");
     open(model, largeBook);
+    require(Probe::mayContain(model, 1, "strasse") && !Probe::mayContain(model, 1, "absentword"),
+            "Search must fold an XHTML entity as part of the surrounding word");
+    require(Probe::mayContain(model, 0, "absentword"),
+            "A name outside XHTML 1 must leave the decision to the renderer");
     require(Probe::mayContain(model, 2, "needle") && !Probe::mayContain(model, 2, "absentword"),
             "Chapter prefilter lost a match or failed to exclude an absent word");
     require(Probe::retainedSearchBytes(model) <= 512 * 1024,

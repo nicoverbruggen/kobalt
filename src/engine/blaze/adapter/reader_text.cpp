@@ -1,4 +1,5 @@
 #include "stop_point.h"
+#include "publication/xhtml_scan.h"
 #include "column_view.h"
 #include "support/qt_compat.h"
 #include "engine_document.h"
@@ -2376,6 +2377,7 @@ const QChar searchSegmentBreak(0x1);
 QString chapterSearchKey(const QByteArray &xhtml)
 {
     QXmlStreamReader xml(xhtml);
+    useXhtmlEntities(xml);
     QString key, run;
     bool marksJoinRuns = false;
     const auto finish = [&] {
@@ -2398,6 +2400,8 @@ QString chapterSearchKey(const QByteArray &xhtml)
     };
     while (!xml.atEnd()) {
         const auto token = xml.readNext();
+        if (token == QXmlStreamReader::EntityReference)
+            return QStringLiteral("");
         if (token == QXmlStreamReader::Characters)
             run += xml.text().toString();
         else if (token == QXmlStreamReader::StartElement || token == QXmlStreamReader::EndElement)

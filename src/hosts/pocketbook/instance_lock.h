@@ -17,9 +17,16 @@ public:
     ProfileClaim forward(const QString &book) const;
     ProfileClaim claimProfile(const QString &book);
 
+    // Keep the abstract listener alive in this process only, across exec.
+    // The replacement checks its identity before it opens InkView.
+    bool passToRestart() const;
+    bool ownsRestartSocket() const;
+    bool adoptRestartSocket();
+
     // Bind once after claiming ownership. The callbacks expire with the context.
     void handleRequests(QObject &context, std::function<bool(const QString &)> openBook,
-                        std::function<void()> closeWindow, std::function<bool()> activate);
+                        std::function<void()> closeWindow, std::function<bool()> activate,
+                        std::function<bool()> closing = {});
 
 private:
     const QByteArray activation;

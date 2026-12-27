@@ -49,7 +49,15 @@ Kobalt can also look up headwords in DRM-free Mobipocket dictionaries installed 
 
 ## Update, roll back or remove
 
-Exit Kobalt and wait for Kindle Home first. Back up the entire `kobalt` folder, especially `kobalt/data`, before an update. Copy the new package over the old runtime and preserve `kobalt/data`. If you launch from the Kindle Library, also update `documents/Kobalt.sh`. The ZIP contains no profile and should not replace it. Keep the ZIP and build manifest together so you can identify the installed version.
+Back up the entire `kobalt` folder before an update. Include `kobalt/data`, hidden update folders and the hidden build marker.
+
+If About shows **Manage updates**, choose a channel and check for updates. Choose **Update Now** once. If the offer says Kobalt will reopen automatically, Kobalt checks the download, saves your progress and restarts the app. It opens your current book at the saved position or returns to the Library. Leave the Kindle disconnected from USB until the update finishes. If the Kindle is asleep, wake it to finish. You do not need to reboot. Kobalt keeps the USB launchers and the original program. The new runtime and assets go under `kobalt/.ota-<original build>/`. Kobalt checks the selected runtime before it stops stock services. It defers dictionary import on a trial launch.
+
+If the offer asks you to reopen Kobalt yourself, choose **Exit Kobalt**, wait for Kindle Home and open Kobalt again. This applies to older launchers and to a second update in the same session. If you choose **Not Now** after that download, check again to see the exit option.
+
+If the new reader fails before confirmation, Kobalt tries the previous reader once. If you are back at Kindle Home, open Kobalt again. Kobalt confirms the runtime before it updates the profile marker. If the marker write fails after confirmation, free space and start Kobalt again to retry the same runtime. If the book cannot open after confirmation, use the Library to open another book. The next ordinary launch does not repeat the update or the request to reopen that book. If the supervisor failed and left a lock, follow the recovery instructions below. After confirmation, do not downgrade a migrated profile. The second number in `kobalt/data/.reader-build` is the minimum build for that profile. Use USB for launcher changes.
+
+For a USB update, exit Kobalt and wait for Kindle Home first. Copy the full package, including `kobalt/launcher`, over the old installation and preserve `kobalt/data`. A runtime alone cannot enable downloads with an older launcher or supervisor. If you launch from the Kindle Library, also update `documents/Kobalt.sh`. The ZIP contains no profile and should not replace it. Keep the ZIP and build manifest together so you can identify the installed version.
 
 To roll back, restore the previous runtime and its matching profile backup together. A newer profile is not guaranteed to work with an older build.
 

@@ -93,6 +93,8 @@ case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in
     *T*) test "$KOBALT_KINDLE_STOCK_UI_RUNNING" = 1 || exit 95 ;;
     *) test "$KOBALT_KINDLE_STOCK_UI_RUNNING" = 0 || exit 95 ;;
 esac
+# Direct supervisor runs model an older launch.sh without a slot selector.
+test -z "${KOBALT_KINDLE_OTA:-}" || exit 94
 echo app >>"$KINDLE_TEST_ROOT/actions"
 mkdir "$KOBALT_KINDLE_RUN_DIR/waveform-abandoned"
 exit "${KINDLE_TEST_APP_EXIT:-0}"
@@ -201,11 +203,11 @@ test "$(PATH="$TEST_DIR/path-fbink:$PATH" sh "$TEST_DIR/scriptlet.sh")" = Kobalt
 chmod +x "$TEST_DIR/tools/fbink"
 
 printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/launcher/check-storage.sh"
+sed '/--list/s|"$loader"|"$KINDLE_TEST_ROOT/tools/${loader##*/}"|' "$(dirname "$SUPERVISOR")/runtime.sh" >"$TEST_DIR/app/launcher/runtime.sh"
 printf 'G000WL1234567890\n' >"$TEST_DIR/usid"
 sed -e 's|/proc/usid|"$KINDLE_TEST_ROOT/usid"|' \
     -e 's|LD_TRACE_LOADED_OBJECTS=1 /usr/bin/lipc-get-prop|KINDLE_TEST_TRACE=1 "$KINDLE_TEST_ROOT/tools/lipc-get-prop"|' \
     -e '/-x "\$loader"/s|"$loader"|"$KINDLE_TEST_ROOT/tools/${loader##*/}"|' \
-    -e '/--list/s|"$loader"|"$KINDLE_TEST_ROOT/tools/${loader##*/}"|' \
     -e 's|/var/local/system/userpasswdenabled|"$KINDLE_TEST_ROOT/passcode"|' \
     -e 's|/var/tmp/kobalt-kindle-prototype|"$KINDLE_TEST_ROOT/run"|' \
     "$(dirname "$SUPERVISOR")/launch.sh" >"$TEST_DIR/app/launcher/launch.sh"
@@ -254,6 +256,39 @@ for native_loader in ld-linux.so.3 ld-linux-armhf.so.3; do
     test "$(cat "$TEST_DIR/actions")" = "$(printf '%s\nprobe' "$native_loader")"
 done
 
+# The candidate must pass the same preflight before any stock service changes.
+mkdir -p "$TEST_DIR/app/data" "$TEST_DIR/app/.ota-10/a/runtime"
+printf '10 10' >"$TEST_DIR/app/data/.reader-build"
+cp -R "$TEST_DIR/app/runtime/kindle-armhf" "$TEST_DIR/app/.ota-10/a/runtime/"
+cp "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" "$TEST_DIR/reader"
+cp "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-device-info" "$TEST_DIR/probe"
+cp "$TEST_DIR/tools/ld-linux-armhf.so.3" "$TEST_DIR/loader"
+sed 's|/app/runtime/|/app/.ota-10/a/runtime/|' "$TEST_DIR/loader" >"$TEST_DIR/tools/slot-loader"
+sed '/^test /i\
+case "$2" in */.ota-10/a/*) exec "$KINDLE_TEST_ROOT/tools/slot-loader" "$@" ;; esac
+' "$TEST_DIR/loader" >"$TEST_DIR/tools/ld-linux-armhf.so.3"
+chmod +x "$TEST_DIR/tools/slot-loader"
+printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-device-info"
+cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
+#!/bin/sh
+test "$1" = --select-kindle-runtime && test -d "$KINDLE_TEST_ROOT/run" || exit 99
+echo select >>"$KINDLE_TEST_ROOT/actions"
+echo "${KINDLE_TEST_SELECTION:-trial:10/a}"
+EOF
+: >"$TEST_DIR/actions"
+if sh "$TEST_DIR/app/launcher/launch.sh"; then exit 1; fi
+test "$(cat "$TEST_DIR/actions")" = "$(printf 'ld-linux-armhf.so.3\nselect\nslot-loader\nprobe')"
+test ! -e "$TEST_DIR/run"
+: >"$TEST_DIR/actions"
+if KINDLE_TEST_SELECTION=../10/a sh "$TEST_DIR/app/launcher/launch.sh"; then exit 1; fi
+test "$(cat "$TEST_DIR/actions")" = "$(printf 'ld-linux-armhf.so.3\nselect')"
+test ! -e "$TEST_DIR/run"
+mv "$TEST_DIR/reader" "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt"
+mv "$TEST_DIR/probe" "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-device-info"
+mv "$TEST_DIR/loader" "$TEST_DIR/tools/ld-linux-armhf.so.3"
+rm "$TEST_DIR/app/data/.reader-build"
+mv "$TEST_DIR/app/.ota-10" "$TEST_DIR/failed-slot"
+
 # An unknown loader cannot select a runtime, even if both are installed.
 echo '/lib/unknown-loader (0x2000)' >"$TEST_DIR/stock-trace"
 : >"$TEST_DIR/actions"
@@ -287,6 +322,7 @@ chmod +x "$TEST_DIR/tools/ld-linux.so.3"
 printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/runtime/kindle-softfp/bin/kobalt-device-info"
 cat >"$TEST_DIR/app/runtime/kindle-softfp/bin/kobalt" <<'EOF'
 #!/bin/sh
+test "${KOBALT_KINDLE_OTA:-}" = kindle-v1 || exit 94
 touch "$KINDLE_TEST_ROOT/reading"
 for attempt in $(seq 1 200); do
     [ ! -e "$KINDLE_TEST_ROOT/reader-exit" ] || exit 0
@@ -330,6 +366,78 @@ sh "$TEST_DIR/scriptlet.sh"
 wait_for_cleanup
 test -e "$TEST_DIR/reading"
 : >"$TEST_DIR/meminfo"
+
+# Hold the same scriptlet pipe and USB lock across an update. A successful
+# confirmation forbids a downgrade, even if opening the book then fails.
+base="$TEST_DIR/app/runtime/kindle-softfp"
+slot="$TEST_DIR/app/.ota-10/a/runtime/kindle-softfp"
+mkdir -p "$slot/bin"
+cp "$base/bin/kobalt-power-bridge" "$slot/bin/"
+sed 's|/app/runtime/|/app/.ota-10/a/runtime/|' "$TEST_DIR/tools/ld-linux.so.3" >"$TEST_DIR/tools/trial-loader"
+sed '/^test /i\
+case "$2" in */.ota-10/a/*) exec "$KINDLE_TEST_ROOT/tools/trial-loader" "$@" ;; esac
+' "$TEST_DIR/tools/ld-linux.so.3" >"$TEST_DIR/tools/with-trial"
+mv "$TEST_DIR/tools/with-trial" "$TEST_DIR/tools/ld-linux.so.3"
+chmod +x "$TEST_DIR/tools/ld-linux.so.3" "$TEST_DIR/tools/trial-loader"
+cat >"$base/bin/kobalt" <<'EOF'
+#!/bin/sh
+set -eu
+cd "$KINDLE_TEST_ROOT"
+if [ "$1" = --select-kindle-runtime ]; then
+    test -f run/restart-book || exit 0
+    if [ -f confirmed ]; then
+        echo 10/a
+    elif [ ! -f tried ]; then
+        touch tried
+        echo trial:10/a
+    fi
+    exit 0
+fi
+if [ "$KOBALT_KINDLE_RESTART" = resume ]; then
+    echo fallback >>restarts
+    exit 0
+fi
+test "$KOBALT_KINDLE_RESTART" = available
+echo base >>restarts
+printf 'My book.epub' >"$KOBALT_KINDLE_RUN_DIR/restart-book"
+exit 75
+EOF
+cat >"$slot/bin/kobalt-device-info" <<'EOF'
+#!/bin/sh
+echo probe >>"$KINDLE_TEST_ROOT/restarts"
+test "$KINDLE_TEST_UPDATE" != preflight
+EOF
+cat >"$slot/bin/kobalt" <<'EOF'
+#!/bin/sh
+set -eu
+cd "$KINDLE_TEST_ROOT"
+test "$KOBALT_KINDLE_RESTART" = resume
+test "$2" = "$KINDLE_TEST_ROOT/app/.ota-10/a/assets"
+test "$(cat "$KOBALT_KINDLE_RUN_DIR/restart-book")" = 'My book.epub'
+case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) ;; *) exit 99 ;; esac
+test ! -e scriptlet-returned
+echo trial >>restarts
+test "$KINDLE_TEST_UPDATE" != crash || exit 134
+touch confirmed
+case "$KINDLE_TEST_UPDATE" in book) exit 2 ;; repeat) exit 75 ;; esac
+exit 0
+EOF
+chmod +x "$slot/bin/kobalt" "$slot/bin/kobalt-device-info"
+for outcome in ok preflight crash book repeat; do
+    rm -f "$TEST_DIR/tried" "$TEST_DIR/confirmed" "$TEST_DIR/scriptlet-returned"
+    : >"$TEST_DIR/restarts"
+    KINDLE_TEST_UPDATE=$outcome sh "$TEST_DIR/scriptlet.sh"
+    touch "$TEST_DIR/scriptlet-returned"
+    wait_for_cleanup
+    case "$outcome" in
+        ok) expected="base probe trial" ;;
+        preflight) expected="base probe fallback" ;;
+        crash) expected="base probe trial fallback" ;;
+        book|repeat) expected="base probe trial probe" ;;
+    esac
+    test "$(paste -sd ' ' "$TEST_DIR/restarts")" = "$expected"
+done
+mv "$TEST_DIR/app/.ota-10" "$TEST_DIR/completed-slot"
 
 run_case()
 {

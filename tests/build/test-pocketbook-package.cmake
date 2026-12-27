@@ -9,6 +9,48 @@ get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 include("${CMAKE_CURRENT_LIST_DIR}/embedded_files.cmake")
 string(RANDOM nonce)
 set(tmp "${TEST_TMP_ROOT}/pocketbook-${nonce}")
+# Exercise the trial-only configure step without a firmware SDK.
+file(MAKE_DIRECTORY "${tmp}")
+# A trial must not enter the normal export path, even in a Git checkout.
+file(MAKE_DIRECTORY "${tmp}/.git")
+foreach(reader pocketbook kindle)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env --unset=CI "KOBALT_READER_TRIAL_CA=${tmp}/trial.pem"
+        "${CMAKE_COMMAND}" -P "${root}/cmake/export-package.cmake" "${tmp}" "${tmp}/missing.zip"
+        "${reader}-universal" 1 release abc false COMMAND_ERROR_IS_FATAL ANY)
+endforeach()
+file(WRITE "${tmp}/trial.cmake" [=[
+include("${root}/cmake/reader-trial.cmake")
+function(target_compile_definitions target scope definition)
+    if(NOT definition STREQUAL "KOBALT_READER_TRIAL_CA")
+        message(FATAL_ERROR "Unexpected trial definition")
+    endif()
+endfunction()
+kobalt_reader_trial_ca(reader)
+]=])
+function(check_trial url pem expected)
+    file(WRITE "${tmp}/trial.pem" "${pem}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "KOBALT_READER_TRIAL_CA=${tmp}/trial.pem"
+        "${CMAKE_COMMAND}" "-Droot=${root}" "-DKOBALT_BUILD_OTA_URL=${url}" -P trial.cmake
+        WORKING_DIRECTORY "${tmp}" RESULT_VARIABLE status ERROR_VARIABLE errors)
+    if((expected AND NOT status EQUAL 0) OR (NOT expected AND status EQUAL 0))
+        message(FATAL_ERROR "Unexpected reader trial result for ${url}: ${errors}")
+    endif()
+endfunction()
+set(cert "-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n")
+set(local "https://127.0.0.1:8792/release.json")
+check_trial("${local}" "${cert}" TRUE)
+file(READ "${tmp}/reader_trial_ca.inc" embedded)
+string(FIND "${embedded}" "${cert}" offset)
+if(offset LESS 0)
+    message(FATAL_ERROR "Trial lost PEM bytes")
+endif()
+check_trial("${local}" "${cert}${cert}" FALSE)
+check_trial("${local}" "PRIVATE KEY" FALSE)
+check_trial("https://example.org:8792/release.json" "${cert}" FALSE)
+check_trial("https://192.168.3.400:8792/release.json" "${cert}" FALSE)
+check_trial("http://127.0.0.1:8792/release.json" "${cert}" FALSE)
+check_trial("https://127.0.0.1:65536/release.json" "${cert}" FALSE)
+
 # Only the loader strings and the common asset manifest matter to the assembler.
 foreach(abi softfp armhf)
     set(app "${tmp}/${abi}/applications/kobalt")

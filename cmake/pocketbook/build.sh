@@ -5,9 +5,13 @@ root=$(cd "$here/../.." && pwd)
 source "$root/cmake/kobuild.sh"
 if [[ $# == 0 ]] && use_kobuild pocketbook; then
     source "$root/cmake/build-container.sh"
-    load_build_config "$root"
+    load_build_config "$root" KOBALT_READER_UPDATE_URL
     build_kobuild pocketbook
     exit 0
+fi
+if [[ -n ${KOBALT_READER_TRIAL_CA:-} ]]; then
+    echo 'Reader trials require the native PocketBook build.' >&2
+    exit 2
 fi
 info=$(cmake -P "$root/cmake/source-info.cmake")
 read -r KOBALT_SOURCE_COMMIT KOBALT_SOURCE_MODIFIED KOBALT_RESOLVED_VERSION <<< "$info"

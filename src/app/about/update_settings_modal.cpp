@@ -219,6 +219,10 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
                title](QString label, std::function<void()> install) {
                   if (!guard || !checking || !checking->isVisible())
                       return;
+                  if (!install && label.isEmpty()) {
+                      checking->dismissed();
+                      return; // The host presents its own completion dialog.
+                  }
                   checking->hide();
                   checking->deleteLater();
                   if (!install) {

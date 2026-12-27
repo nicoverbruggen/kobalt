@@ -6,6 +6,8 @@ Kobalt keeps saved reading data apart from disposable caches. Storage formats ha
 
 - Never change a format version only because the release version changed.
 - Each host chooses the profile directory and can override the default reader settings file in `storage::Paths`. On Kobo, profile paths are relative to `.adds/kobalt/userdata/`. See [Kobo updates](reader/kobo-ota.md) for the move from the older layout.
+- The installed program and alternate runtimes share `applications/kobalt/profile/` on PocketBook and `kobalt/data/` on Kindle. The updater writes `.reader-build` there after launch checks and before database access. It holds the original build and the last confirmed build as two positive decimal numbers separated by a space. An older reader with this check refuses to open a newer profile. A missing file allows the first upgrade from a legacy installation. Readers that predate this check cannot enforce it.
+- On PocketBook, a download alone does not change the active reader. After a successful save, Kobalt records the candidate in `applications/kobalt/.ota-<original build>/state` and starts it in the same task.
 - JSON files use UTF-8. Writes use `QSaveFile`, so a file is only replaced by a complete new file.
 - A compatible optional field keeps the current format version. Older records load with an explicit default for it.
 - Edits keep the supported optional fields of a record.

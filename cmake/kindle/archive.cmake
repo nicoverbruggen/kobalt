@@ -31,7 +31,7 @@ function(stage_runtime runtime_build abi)
     foreach(required bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge bin/kobalt-repaint
             plugins/platforms/libqkindle.so plugins/sqldrivers/libqsqlite.so
             plugins/tls/libqopensslbackend.so assets/manifest.json bin/qt.conf
-            launcher/launch.sh launcher/supervisor.sh launcher/show-loading.sh launcher/check-storage.sh launcher/check-model.sh
+            launcher/launch.sh launcher/runtime.sh launcher/supervisor.sh launcher/show-loading.sh launcher/check-storage.sh launcher/check-model.sh
             lib/libQt6Core.so.6 lib/libQt6Gui.so.6 lib/libQt6Widgets.so.6 lib/libQt6Network.so.6
             lib/libQt6Sql.so.6 lib/libQt6Sensors.so.6 lib/libssl.so.3 lib/libcrypto.so.3
             lib/libstdc++.so.6 lib/libgcc_s.so.1 lib/libatomic.so.1 lib/libz.so.1)
@@ -58,6 +58,11 @@ function(stage_runtime runtime_build abi)
         set(modified false)
     endif()
     file(READ "${input}/kobalt/assets/manifest.json" assets)
+    # Repackaging does not need the original build environment.
+    string(JSON trial ERROR_VARIABLE missing GET "${assets}" readerTrial)
+    if(NOT missing AND trial)
+        set(local_trial true PARENT_SCOPE)
+    endif()
     string(JSON version GET "${assets}" version)
     if(NOT version MATCHES "^[A-Za-z0-9_.+-]+$")
         message(FATAL_ERROR "Invalid package version")
@@ -90,7 +95,7 @@ function(stage_runtime runtime_build abi)
         endforeach()
     endforeach()
     list(APPEND files extensions/kobalt/config.xml extensions/kobalt/menu.json)
-    foreach(script launch.sh supervisor.sh show-loading.sh check-storage.sh check-model.sh)
+    foreach(script launch.sh runtime.sh supervisor.sh show-loading.sh check-storage.sh check-model.sh)
         list(APPEND files kobalt/launcher/${script})
     endforeach()
     list(SORT files)
@@ -135,6 +140,7 @@ function(stage_runtime runtime_build abi)
     set(version "${version}" PARENT_SCOPE)
 endfunction()
 
+set(local_trial false)
 stage_runtime("${BUILD}" kindle-armhf)
 stage_runtime("${soft_build}" kindle-softfp)
 if(NOT info_kindle-armhf STREQUAL info_kindle-softfp OR NOT shared_kindle-armhf STREQUAL shared_kindle-softfp)
@@ -152,7 +158,7 @@ if(EVAL)
     set(archive_name Kobalt-kindle-eval.zip)
 endif()
 file(WRITE "${stage}/Kobalt-build.json"
-    "{\n  \"experimental\": true,\n  \"version\": \"${version}\",\n  \"buildNumber\": ${build_number},\n  \"commit\": \"${commit}\",\n  \"modified\": ${modified},\n  \"executable_sha256\": {\"kindle-armhf\": \"${hash_kindle-armhf}\", \"kindle-softfp\": \"${hash_kindle-softfp}\"},\n  \"target\": \"kindle\",\n  \"verification\": \"Experimental; package generation does not certify hardware support.\"\n}\n")
+    "{\n  \"experimental\": true,\n  \"readerTrial\": ${local_trial},\n  \"version\": \"${version}\",\n  \"buildNumber\": ${build_number},\n  \"commit\": \"${commit}\",\n  \"modified\": ${modified},\n  \"executable_sha256\": {\"kindle-armhf\": \"${hash_kindle-armhf}\", \"kindle-softfp\": \"${hash_kindle-softfp}\"},\n  \"target\": \"kindle\",\n  \"verification\": \"Experimental; package generation does not certify hardware support.\"\n}\n")
 list(APPEND members Kobalt-build.json documents/Kobalt.sh)
 list(SORT members)
 include("${root}/cmake/check-evaluation.cmake")
@@ -167,7 +173,7 @@ file(WRITE "${archive}.sha256" "${digest}  ${archive_name}\n")
 execute_process(COMMAND "${CMAKE_COMMAND}" "-DPATHS=${stage}" -P "${root}/cmake/cleanup.cmake"
     COMMAND_ERROR_IS_FATAL ANY)
 message(STATUS "Experimental Kindle package: ${archive}")
-if(EVAL)
+if(EVAL OR local_trial)
     return()
 endif()
 include("${root}/cmake/export-package.cmake")

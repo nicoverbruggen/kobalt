@@ -28,9 +28,11 @@ The experimental PocketBook package targets these models.
 | InkPad | InkPad 4 (PB743G), InkPad Color 3 (PB743K3) |
 | Q | Q (PB5084) |
 
+If the package includes [reader updates](building.md#ota-urls), open **Manage updates** in About. Kobalt offers a newer compatible build. Automatic checks use an existing Wi-Fi connection and never install a package. Tap **Not Now** to keep reading or **Update Now** to download and check the package. Kobalt saves your progress and restarts automatically. It reopens the current book if the file is still available. Keep the device awake and disconnected from USB until the book or Library appears. The device does not restart. Keep a backup of your profile before installing another package manually. Older packages can lack the profile version check.
+
 ## Kindle
 
-The experimental Kindle package requires a jailbreak. For firmware versions and model-specific caveats, see the [Kindle compatibility guide](kindle-compatibility.md).
+The experimental Kindle package requires a jailbreak. Packages with [reader updates](building.md#ota-urls) offer **Manage updates** in About. Choose **Update Now**. Kobalt reopens your book automatically when the launcher supports it. Follow the [update instructions](kindle-install.md#update-roll-back-or-remove) if the offer asks you to reopen Kobalt yourself. For firmware versions and model-specific caveats, see the [Kindle compatibility guide](kindle-compatibility.md).
 
 | Family | Models |
 | --- | --- |

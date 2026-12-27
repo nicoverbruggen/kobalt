@@ -6,7 +6,7 @@ set(fixture "${BUILD}/test-tmp/package-${suffix}")
 set(input "${fixture}/package")
 foreach(name bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge bin/kobalt-repaint bin/qt.conf
         plugins/platforms/libqkindle.so plugins/sqldrivers/libqsqlite.so
-        plugins/tls/libqopensslbackend.so launcher/launch.sh launcher/supervisor.sh launcher/show-loading.sh
+        plugins/tls/libqopensslbackend.so launcher/launch.sh launcher/runtime.sh launcher/supervisor.sh launcher/show-loading.sh
         launcher/check-storage.sh launcher/check-model.sh licenses/Kobalt-MIT.txt
         lib/libQt6Core.so.6 lib/libQt6Gui.so.6 lib/libQt6Widgets.so.6 lib/libQt6Network.so.6
         lib/libQt6Sql.so.6 lib/libQt6Sensors.so.6 lib/libssl.so.3 lib/libcrypto.so.3
@@ -84,6 +84,10 @@ if(NOT EXISTS "${fixture}/extracted/kobalt/launcher/show-loading.sh"
     message(FATAL_ERROR "The Kindle scriptlet needs the loading screen helper and splash image")
 endif()
 file(READ "${fixture}/extracted/Kobalt-build.json" metadata)
+string(JSON trial GET "${metadata}" readerTrial)
+if(trial)
+    message(FATAL_ERROR "The regular archive is marked as a trial")
+endif()
 string(JSON experimental GET "${metadata}" experimental)
 string(JSON modified GET "${metadata}" modified)
 string(JSON revision GET "${metadata}" commit)
@@ -97,6 +101,18 @@ file(READ "${fixture}/extracted/documents/Kobalt.sh" scriptlet)
 if(NOT scriptlet MATCHES "# Name: Kobalt\n# Icon: /mnt/us/kobalt/launcher/kobalt-cover\\.png"
         OR NOT EXISTS "${fixture}/extracted/kobalt/launcher/kobalt-cover.png")
     message(FATAL_ERROR "Missing Kobalt Library entry or cover")
+endif()
+# A manual reassembly must still identify the private build.
+foreach(runtime "${input}" "${fixture}-softfp/package")
+    file(WRITE "${runtime}/kobalt/assets/manifest.json" [=[{"version":"test","readerTrial":true}]=])
+endforeach()
+archive(TRUE)
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xf "${zip}" Kobalt-build.json
+    WORKING_DIRECTORY "${fixture}/extracted" COMMAND_ERROR_IS_FATAL ANY)
+file(READ "${fixture}/extracted/Kobalt-build.json" metadata)
+string(JSON trial GET "${metadata}" readerTrial)
+if(NOT trial)
+    message(FATAL_ERROR "Missing local trial provenance")
 endif()
 # Regeneration must replace the archive checksum as well as the archive.
 archive(TRUE)

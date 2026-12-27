@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 
 function(kobalt_export_package repo package target number variant commit modified)
+    if(target MATCHES "^(kindle|pocketbook)-universal$" AND NOT "$ENV{KOBALT_READER_TRIAL_CA}" STREQUAL "")
+        message(STATUS "Local reader trial only: ${package}")
+        return()
+    endif()
     if(DEFINED ENV{CI} AND NOT "$ENV{CI}" STREQUAL "" OR NOT EXISTS "${repo}/.git")
         return()
     endif()

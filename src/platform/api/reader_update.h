@@ -7,6 +7,7 @@ namespace kobalt {
 // The host checks the release and supplies an install action only when it
 // has verified the release. The reader calls it after a second, explicit tap.
 // The host supplies the offer message, including any host-specific installation instructions.
+// Empty status and no install action dismiss a manual check for a host dialog.
 using UpdateOffer = std::function<void(QString versionOrStatus, std::function<void()> install)>;
 
 struct UpdateChannelPreference

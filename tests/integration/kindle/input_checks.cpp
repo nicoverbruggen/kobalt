@@ -10,6 +10,7 @@
 #include "app/reader_window.h"
 #include "support/percentage_text.h"
 #include "support/strings.h"
+#include "ui/dialogs/choice_modal.h"
 #include "app/reader/views/reading_page.h"
 #include <QAbstractButton>
 #include <QApplication>
@@ -679,6 +680,19 @@ bool checkReaderInput(Window &window)
         qCritical() << "Reader did not hand off to its sleep view";
         return false;
     }
+    // Complete an update while the reader is asleep. The exit dialog belongs
+    // to the host, outside the rotated reader canvas.
+    ui::ChoiceModal ready(
+            &window,
+            { strings::get("about.reader_update_ready"), strings::get("about.update_title"), {} },
+            { strings::get("about.update_not_now"), "updateLater" },
+            { strings::get("reader.exit"), "exitAfterUpdate" });
+    ready.show();
+    ready.raise();
+    ready.fitCard();
+    const bool sleepCovered = window.childAt(window.rect().center()) != sleepView;
+    if (sleepCovered)
+        qCritical() << "Update dialog covered the Kindle sleep screen";
     pointer.send(QEvent::MouseButtonDblClick, 2000);
     pointer.send(QEvent::MouseButtonRelease, 2050);
     window.simulatePowerEvent("outOfScreenSaver");
@@ -714,6 +728,17 @@ bool checkReaderInput(Window &window)
         QApplication::sendEvent(target, &release);
         return waitFor([&] { return pageNumber() == expectedPage; });
     };
+    QElapsedTimer settle;
+    settle.start();
+    if (!ready.isVisible() || !turn(Qt::Key_PageDown, wakePage)
+        || !waitFor([&] { return pageNumber() != wakePage || settle.elapsed() >= 200; })
+        || pageNumber() != wakePage) {
+        qCritical() << "Page key reached the reader behind the update dialog";
+        return false;
+    }
+    ready.hide();
+    if (sleepCovered)
+        return false;
     if (!turn(Qt::Key_PageDown, wakePage + 1)) {
         qCritical() << "Page key did not advance the reader after wake";
         return false;

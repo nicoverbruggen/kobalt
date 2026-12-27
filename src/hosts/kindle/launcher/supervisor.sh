@@ -216,6 +216,27 @@ restore_home()
     fi
 }
 
+stop_indexer()
+{
+    if [ -n "$indexer" ]; then
+        # The importer can finish hours before the reader closes. Only signal
+        # a process still owned by this shell, since the PID can be reused.
+        if [ "$(ps -o ppid= -p "$indexer" 2>/dev/null | tr -d ' ')" = "$$" ]; then
+            kill -TERM "$indexer" 2>/dev/null || :
+            attempts=0
+            while kill -0 "$indexer" 2>/dev/null && [ "$attempts" -lt 10 ]; do
+                usleep 100000 || :
+                attempts=$((attempts + 1))
+            done
+            if [ "$(ps -o ppid= -p "$indexer" 2>/dev/null | tr -d ' ')" = "$$" ]; then
+                kill -KILL "$indexer" 2>/dev/null || :
+            fi
+        fi
+        wait "$indexer" 2>/dev/null || :
+        indexer=
+    fi
+}
+
 cleanup()
 {
     trap '' HUP INT TERM
@@ -232,22 +253,7 @@ cleanup()
         fi
         wait "$child" 2>/dev/null || :
     fi
-    if [ -n "$indexer" ]; then
-        # The importer can finish hours before the reader closes. Only signal
-        # a process still owned by this shell, since the PID can be reused.
-        if [ "$(ps -o ppid= -p "$indexer" 2>/dev/null | tr -d ' ')" = "$$" ]; then
-            kill -TERM "$indexer" 2>/dev/null || :
-            attempts=0
-            while kill -0 "$indexer" 2>/dev/null && [ "$attempts" -lt 10 ]; do
-                usleep 100000 || :
-                attempts=$((attempts + 1))
-            done
-            if [ "$(ps -o ppid= -p "$indexer" 2>/dev/null | tr -d ' ')" = "$$" ]; then
-                kill -KILL "$indexer" 2>/dev/null || :
-            fi
-        fi
-        wait "$indexer" 2>/dev/null || :
-    fi
+    stop_indexer
     # Let the scriptlet finish before we resume USB storage and restore Home.
     if [ "$started_from_scriptlet" = 1 ]; then exec 3>&-; fi
     stop_bridge || echo 'Could not inspect the power bridge PID.' >&2
@@ -273,7 +279,7 @@ cleanup()
         record_handoff 'Could not clean up waveform mounts. Launch lock retained.'
         return
     fi
-    rm -f "$RUN_DIR/supervisor.sh" "$RUN_DIR/pid" "$RUN_DIR/bridge.pid" "$RUN_DIR/power-bridge" "$RUN_DIR/repaint" "$RUN_DIR/volume.pid" "$RUN_DIR/launcher.log" "$RUN_DIR/screensaver.loaded"
+    rm -f "$RUN_DIR/restart-book" "$RUN_DIR/supervisor.sh" "$RUN_DIR/pid" "$RUN_DIR/bridge.pid" "$RUN_DIR/power-bridge" "$RUN_DIR/repaint" "$RUN_DIR/volume.pid" "$RUN_DIR/launcher.log" "$RUN_DIR/screensaver.loaded"
     rmdir "$RUN_DIR" || :
 }
 terminate()
@@ -368,7 +374,7 @@ export KOBALT_KINDLE_USB_NETWORK
 volume_held=yes
 kill -STOP "$volume_pid" || exit 1
 
-if [ -d /mnt/us/documents/dictionaries ]; then
+if [ "${KOBALT_KINDLE_DEFER_INDEX:-0}" = 0 ] && [ -d /mnt/us/documents/dictionaries ]; then
     KOBALT_KINDLE_DICTIONARY_DEFAULTS=$(lipc-get-prop -s -q com.lab126.LocalizationServices dictionaryLanguageData 2>/dev/null) || KOBALT_KINDLE_DICTIONARY_DEFAULTS=
     export KOBALT_KINDLE_DICTIONARY_DEFAULTS
     QT_PLUGIN_PATH="$runtime/plugins" LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
@@ -431,23 +437,78 @@ fi
 if [ "$started_from_scriptlet" = 1 ] && [ "$framework_stopped" = yes ]; then
     sh "$APP_DIR/launcher/show-loading.sh" || :
 fi
-record_handoff 'Launching Kobalt.'
+run_reader()
+{
+    assets=${runtime%/runtime/*}/assets
+    record_handoff 'Launching Kobalt.'
 
-# Stock recovery commands must keep their original library environment even
-# when the app cannot execute or its bundled libraries cannot be mapped.
-QT_QPA_PLATFORM=kindle \
-QT_QPA_PLATFORM_PLUGIN_PATH="$runtime/plugins/platforms" \
-QT_PLUGIN_PATH="$runtime/plugins" \
-QT_QPA_FONTDIR="$APP_DIR/assets/fonts" \
-LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-KOBALT_KINDLE_STOCK_UI_RUNNING="$stock_ui_running" \
-KOBALT_KINDLE_HOME="$APP_DIR" \
-KOBALT_KINDLE_RUN_DIR="$RUN_DIR" \
-KOBALT_KINDLE_POWER_BRIDGE="$RUN_DIR/power-bridge" \
-"$runtime/bin/kobalt" --assets "$APP_DIR/assets" "$@" 3>&- &
-child=$!
-wait "$child"
-exit_status=$?
-child=
-record_handoff "Kobalt exited with status $exit_status."
+    # Stock recovery commands must keep their original library environment even
+    # when the app cannot execute or its bundled libraries cannot be mapped.
+    QT_QPA_PLATFORM=kindle \
+    QT_QPA_PLATFORM_PLUGIN_PATH="$runtime/plugins/platforms" \
+    QT_PLUGIN_PATH="$runtime/plugins" \
+    QT_QPA_FONTDIR="$assets/fonts" \
+    LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    KOBALT_KINDLE_STOCK_UI_RUNNING="$stock_ui_running" \
+    KOBALT_KINDLE_OTA="${KOBALT_KINDLE_SELECTOR:-}" \
+    KOBALT_KINDLE_RESTART="$restart" \
+    KOBALT_KINDLE_HOME="$APP_DIR" \
+    KOBALT_KINDLE_RUN_DIR="$RUN_DIR" \
+    KOBALT_KINDLE_POWER_BRIDGE="$RUN_DIR/power-bridge" \
+    "$runtime/bin/kobalt" --assets "$assets" "$@" 3>&- &
+    child=$!
+    wait "$child"
+    exit_status=$?
+    child=
+    record_handoff "Kobalt exited with status $exit_status."
+}
+
+# The selector runs as a short-lived child. Its death before confirmation
+# tells the next selection to discard the trial. Keep the supervisor alive
+# across failures so its EXIT trap still restores the original stock state.
+next_runtime()
+(
+    loader=$KOBALT_KINDLE_LOADER
+    runtime="$APP_DIR/runtime/${runtime##*/}"
+    . "$APP_DIR/launcher/runtime.sh" || exit 1
+    select_runtime >&2
+    printf '%s' "$runtime"
+)
+
+prepare_restart()
+{
+    stop_bridge || return 1
+    restore_waveform_mounts
+    [ "$waveform_restored" = yes ] || return 1
+    rm -f "$RUN_DIR/bridge.pid" || return 1
+    cp "$runtime/bin/kobalt-power-bridge" "$RUN_DIR/power-bridge" &&
+        chmod 700 "$RUN_DIR/power-bridge"
+}
+
+restart=
+if [ -n "${KOBALT_KINDLE_LOADER:-}" ] && [ "${KOBALT_KINDLE_SELECTOR:-}" = kindle-v1 ]; then
+    restart=available
+fi
+run_reader "$@"
+# Only a clean update close returns 75 and writes the private resume file.
+# Retain the launch lock, USB hold and scriptlet pipe. Never replay a restart
+# request from the trial or fallback, or reuse the original command line.
+if [ "$exit_status" = 75 ] && [ "$restart" = available ] && [ -f "$RUN_DIR/restart-book" ]; then
+    stop_indexer
+    previous=$runtime
+    restart=resume
+    exit_status=1
+    if runtime=$(next_runtime) && [ "$runtime" != "$previous" ] && prepare_restart; then
+        run_reader
+    fi
+    if [ "$exit_status" != 0 ]; then
+        # A confirmed update may already have migrated data. Only the selector
+        # can authorize a fallback, and only to the exact previous installation.
+        runtime=$previous
+        if fallback=$(next_runtime) && [ "$fallback" = "$previous" ] && prepare_restart; then
+            record_handoff 'Update failed before confirmation. Restoring previous reader.'
+            run_reader
+        fi
+    fi
+fi
 exit "$exit_status"

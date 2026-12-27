@@ -235,6 +235,7 @@ jobs:
           KOBALT_BUILD_BACKEND: native
           KOBALT_CI_FONT_CACHE_HIT: ${{ steps.fonts.outputs.cache-hit }}
           TARGET: ${{ matrix.target }}
+          KOBALT_READER_UPDATE_URL: ${{ vars.KOBALT_READER_UPDATE_URL }}
           KOBALT_UPDATE_API_URL: ${{ vars.KOBALT_UPDATE_API_URL }}
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
         run: |

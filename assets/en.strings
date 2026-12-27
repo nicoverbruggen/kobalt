@@ -437,6 +437,14 @@
 "about.available_title" = "An update for Kobalt is available";
 "about.available_notice" = "Kobalt %1 is available. Updating will save your reading progress and restart your device.";
 "about.android_update_offer" = "Kobalt build %1 is available. Download the APK and confirm the update in Android.";
+/* Arguments: %1 = release version */
+"about.reader_update_offer" = "Download Kobalt %1? You'll need to quit and reopen Kobalt to finish the update.";
+/* Arguments: %1 = release version */
+"about.reader_restart_offer" = "Update to Kobalt %1? Kobalt will save your progress and reopen automatically.";
+"about.reader_update_ready" = "The update is ready. Exit Kobalt and open it again to finish the update.";
+/* Arguments: %1 = release version */
+"about.pocketbook_update_offer" = "Update to Kobalt %1? Kobalt will save your progress and restart automatically.";
+"about.reader_update_failed" = "Kobalt couldn't prepare the update. Check your connection and free space, then try again.";
 "about.update_not_now" = "Not Now";
 "about.update_now" = "Update Now";
 "about.update_channel" = "Update channel";

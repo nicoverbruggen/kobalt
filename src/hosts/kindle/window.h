@@ -1,6 +1,7 @@
 #pragma once
 #include "hosts/shared/reader_lifecycle_controller.h"
 #include "library/library_store.h"
+#include "hosts/shared/updates/ota.h"
 #include <QWidget>
 #ifdef KOBALT_DEVICE_EVAL
 #  include "tools/scenario/device.h"
@@ -36,7 +37,8 @@ class Window final : public QWidget
 {
     Q_OBJECT
 public:
-    Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString libraryRoot);
+    Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString libraryRoot,
+           const readerota::Installation &running, const QUrl &feed);
     ~Window() override;
     void openBook(const QString &path, const QString &position = {},
                   const QString &fingerprint = {});
@@ -45,6 +47,16 @@ public:
     ReaderWindow *readerWindow() const { return controller.window(); }
 
     QJsonObject savedState(const QString &path) const { return controller.savedState(path); }
+
+    void resumeBook(const QString &path);
+    void interruptClose();
+
+    bool restarting() const
+    {
+        return restartRequested && closing && controller.idle() && !deviceFailure;
+    }
+
+    QString restartBook() const { return resumePath; }
 
     bool idle() const { return controller.idle(); }
 
@@ -74,6 +86,8 @@ protected:
 
 private:
     std::shared_ptr<Device> device;
+    const ReaderHostServices host;
+    CheckForUpdate check;
     // The controller can return orientation to the host during destruction.
     QPointer<QStackedWidget> stack;
     ReaderLifecycleController controller;
@@ -85,6 +99,9 @@ private:
     QTimer standby;
     ReaderLifecycleController::CloseReason exitReason =
             ReaderLifecycleController::CloseReason::Shutdown;
+    void restartAfterUpdate();
+    QString resumePath;
+    bool restartRequested = false;
     bool closing = false, failed = false;
     bool deviceFailure = false;
     bool exitFramePending = false, exitFrameReady = false;

@@ -154,6 +154,7 @@ void Input::event(int type, int first, int second)
         || (type == EVT_SUBTASKCLOSE && first == GetCurrentTask() && second == 0)) {
         if (!exiting) {
             exiting = true;
+            QCoreApplication::instance()->setProperty("kobalt.firmwareClosing", true);
             pump.stop();
             cancelTouch();
             QCoreApplication::postEvent(QCoreApplication::instance(), new QEvent(QEvent::Close));

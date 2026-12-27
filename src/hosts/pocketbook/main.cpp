@@ -13,6 +13,13 @@
 #include "integration.h"
 #include "associations.h"
 #include "network.h"
+#include "hosts/shared/updates/ota.h"
+#include "build_info.h"
+#include <unistd.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <cerrno>
+#include <cstring>
 #include "orientation.h"
 #include "positions.h"
 #include "sleep_art.h"
@@ -104,15 +111,31 @@ class Window final : public QStackedWidget
     Q_OBJECT
 public:
     Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString books,
-           bool launchedForBook)
+           bool launchedForBook, const readerota::Installation &running, const QUrl &feed)
         : external(launchedForBook),
           preferencesPath(paths.preferences()),
           bookFolder(std::move(books)),
+          check(readerota::updater(
+                  this, running, feed, network,
+                  [this] {
+                      if (auto *reader = controller.window())
+                          return reader->palette();
+                      return start->palette();
+                  },
+                  [this](int build, std::function<void()> cancel) {
+                      if (!closing) {
+                          cancelUpdate = std::move(cancel);
+                          stagedUpdate = build;
+                          tryUpdate();
+                      }
+                  })),
           sensor(OrientationSensor::create(this)),
           controller(
                   paths, std::move(fonts), std::move(placeholder),
                   [this, profile = paths.directory] {
                       auto host = services(profile);
+                      host.integrations.checkForUpdate = check;
+                      host.integrations.updateWifiConnected = [] { return network()->connected(); };
 #ifdef KOBALT_DEVICE_EVAL
                       scenario::useSyncServer(host);
 #endif
@@ -142,6 +165,10 @@ public:
                       host.lifecycle.publishProgress =
                               [this](int page, int pages, bool finished, const QString &position,
                                      ReaderLifecycle::Acknowledge acknowledge) {
+                                  // The interactive shutdown publishes its final progress only
+                                  // after saving. Discarding a failed save skips this callback.
+                                  if (closing && restart.build)
+                                      restart.saved = true;
                                   saveHomeProgress(page, pages, finished, position,
                                                    std::move(acknowledge));
                               };
@@ -237,6 +264,8 @@ public:
         start = new shell::StartScreen(host.display.presentation, store, {}, this, bookFolder,
                                        QGraphicsItem::NoCache, {},
                                        external ? InitialPage::Book : InitialPage::Library);
+        if (check)
+            start->setUpdates(check);
         start->setLibraryExitAction([this] { returnHome(); }, [this] { showIntegration(true); },
                                     shell::StartScreen::Destination::Home);
         start->setKeyboardFactory(host.integrations.keyboard);
@@ -450,6 +479,22 @@ public:
         // StartScreen releases its callbacks while the library store still exists.
         delete start;
     }
+
+    struct Restart
+    {
+        int build = 0;
+        QString book;
+        bool external = false;
+        bool saved = false;
+    };
+
+    Restart completedUpdate() const
+    {
+        return closedForUpdate && restart.saved && controller.idle() && !pendingWrites ? restart
+                                                                                       : Restart{};
+    }
+
+    bool isClosing() const { return closing || finishingSettings; }
 
     bool activateFromLauncher()
     {
@@ -723,6 +768,11 @@ protected:
         if (object == windowHandle()
             && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
             const auto *key = static_cast<QKeyEvent *>(event);
+            for (auto *child : children()) {
+                auto *modal = dynamic_cast<ui::ModalOverlay *>(child);
+                if (modal && modal->isVisible() && modal->inputBarrier())
+                    return true;
+            }
             const bool forward = key->key() == Qt::Key_Right || key->key() == Qt::Key_Down;
             const bool backward = key->key() == Qt::Key_Left || key->key() == Qt::Key_Up;
             if ((forward || backward) && currentWidget() == canvas && controller.reading()
@@ -757,6 +807,9 @@ protected:
         }
         if (object == qApp && event->type() == QEvent::Close) {
             // USB and firmware exit must drain even a parked document.
+            restart = {};
+            stagedUpdate = 0;
+            readerota::cancelTransfers();
             closing = true;
             controller.closeForShutdown();
             return true;
@@ -766,12 +819,15 @@ protected:
 
     void closeEvent(QCloseEvent *event) override
     {
+        readerota::cancelTransfers();
         if (controller.idle() && pendingWrites) {
             closing = true;
             event->ignore();
             return;
         }
         if (controller.idle()) {
+            closing = true;
+            closedForUpdate = restart.build != 0;
             event->accept();
             return;
         }
@@ -971,8 +1027,40 @@ private:
         }
     }
 
+    void tryUpdate()
+    {
+        // Do not steal focus from Home or interrupt an open, switch or sleep.
+        if (!stagedUpdate || isClosing() || openingBook || backPending || homeReturn.pending()
+            || homeReturn.parked() || !nextHomeBook.isEmpty()
+            || qApp->applicationState() != Qt::ApplicationActive)
+            return;
+        if (controller.reading()) {
+            auto *reader = controller.window();
+            if (reader->asleep() || reader->exitPending() || reader->homePositionPending)
+                return;
+            restart = { std::exchange(stagedUpdate, 0), opened, external, false };
+            close();
+        } else if (controller.idle()) {
+            finishingSettings = true;
+            start->finishSettingsForOpen([this](bool saved) {
+                finishingSettings = false;
+                if (!saved) {
+                    stagedUpdate = 0;
+                    cancelUpdate();
+                    return;
+                }
+                if (closing || qApp->applicationState() != Qt::ApplicationActive)
+                    return;
+                restart = { std::exchange(stagedUpdate, 0), {}, false, true };
+                close();
+            });
+        }
+    }
+
     Q_SLOT void updateWorkHold()
     {
+        if (stagedUpdate)
+            tryUpdate();
         // InkView can suspend inside its next poll. Include recently queued work
         // so the worker can hand one search or pagination batch to the next.
         const bool busy = store.scanning() || !engineActivity().quiescent()
@@ -1157,6 +1245,11 @@ private:
     storage::RecordWriter writes{ storage::RecordWriter::Delivery::All };
     std::shared_ptr<HomeProgress> homeProgress;
     int pendingWrites = 0;
+    int stagedUpdate = 0;
+    std::function<void()> cancelUpdate;
+    Restart restart;
+    bool closedForUpdate = false, finishingSettings = false;
+    CheckForUpdate check;
     OrientationSensor *sensor;
     ReaderLifecycleController controller;
     library::Store store;
@@ -1255,6 +1348,53 @@ public:
         return QApplication::notify(target, event);
     }
 };
+#ifndef KOBALT_DEVICE_EVAL
+// InkView owns the task for the lifetime of this PID. Replace the image
+// before Qt tears down the platform plugin and tells InkView to exit.
+void execRuntime(const QDir &home, const QString &root, const QString &suffix, char **args)
+{
+    kobalt::mainthread::blocking("Start PocketBook runtime");
+    auto libraries = qgetenv("LD_LIBRARY_PATH").split(':');
+    libraries.removeAll(QFile::encodeName(home.filePath("lib" + suffix)));
+    libraries.removeAll(QByteArray());
+    libraries.prepend(QFile::encodeName(root + "/lib" + suffix));
+    if (!qputenv("QT_PLUGIN_PATH", QFile::encodeName(root + "/plugins" + suffix))
+        || !qputenv("LD_LIBRARY_PATH", libraries.join(':')))
+        return;
+    auto target = QFile::encodeName(root + "/bin" + suffix + "/kobalt");
+    args[0] = target.data();
+    execv(target.constData(), args);
+    qCritical("Cannot start the PocketBook runtime: %s", strerror(errno));
+}
+
+bool prepareRestart(kobalt::pocketbook::InstanceLock &instance, bool external)
+{
+    // Do not leak old Qt, InkView or profile handles into the next runtime.
+    kobalt::mainthread::blocking("Prepare PocketBook descriptor handoff");
+    DIR *dir = opendir("/proc/self/fd");
+    if (!dir)
+        return false;
+    bool ok = true;
+    for (;;) {
+        errno = 0;
+        const auto *entry = readdir(dir);
+        if (!entry) {
+            ok = errno == 0;
+            break;
+        }
+        const int fd = QByteArray(entry->d_name).toInt();
+        if (fd <= STDERR_FILENO)
+            continue;
+        if (fcntl(fd, F_SETFD, FD_CLOEXEC) != 0 && errno != EBADF) {
+            ok = false;
+            break;
+        }
+    }
+    closedir(dir);
+    qunsetenv("KOBALT_PB_LAUNCH_UPTIME");
+    return ok && qputenv("KOBALT_PB_EXTERNAL", external ? "1" : "0") && instance.passToRestart();
+}
+#endif
 } // namespace
 
 int main(int argc, char **argv)
@@ -1276,21 +1416,70 @@ int main(int argc, char **argv)
             break;
         }
     }
-    const bool external = argc > 1 || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
+    bool external = argc > 1 || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
 #ifdef KOBALT_DEVICE_EVAL
     if (external)
         return 2;
 #endif
+    // The launcher uses an absolute path for both ABIs. Resolve the same
+    // executable as Qt before InkView opens the screen.
+    auto executable = QFile::symLinkTarget(QStringLiteral("/proc/self/exe"));
+    if (executable.isEmpty() && argc > 0)
+        executable = QFileInfo(QFile::decodeName(argv[0])).canonicalFilePath();
+    if (executable.isEmpty())
+        return 2;
+    const QDir home(QDir::cleanPath(QFileInfo(executable).absolutePath() + "/.."));
+    QUrl feed;
+    QDir installation = home;
+    const auto number = QString::fromLatin1(kobaltBuildNumber).toInt();
+    readerota::Installation running{ home, number, number, {} };
+    if (home.dirName() == "a" || home.dirName() == "b") {
+        running.slot = home.dirName();
+        if (!installation.cdUp() || !installation.dirName().startsWith(".ota-"))
+            return 2;
+        running.base = installation.dirName().mid(5).toInt();
+        if (!installation.cdUp() || running.base <= 0 || running.base >= number)
+            return 2;
+        running.home = installation;
+    }
     // Let a running reader use its fonts, assets and profile. A malformed
     // Home launch must never be treated as an Applications request.
-    pocketbook::InstanceLock instance(KOBALT_VERSION);
+    pocketbook::InstanceLock instance(QByteArray::number(running.base));
+    const bool inherited = qEnvironmentVariableIsSet("KOBALT_PB_RESTART");
+    if (inherited) {
+        if (!instance.ownsRestartSocket())
+            return 2;
+        external = qgetenv("KOBALT_PB_EXTERNAL") == "1";
+        qunsetenv("KOBALT_PB_EXTERNAL");
+        // The Library also opens local files that PocketBook Home cannot launch.
+        if (!external && argc == 2)
+            book = QFile::decodeName(argv[1]);
+    }
     const bool missingBook = external && book.isEmpty();
     // Even an unused InkView screen clears the current-book marker on exit.
     // A forwarded launch needs only the existing task's display.
     const auto path = book.isEmpty() ? QString() : QFileInfo(book).absoluteFilePath();
-    auto claim = missingBook ? pocketbook::ProfileClaim::Failed : instance.forward(path);
+    auto claim = inherited ? pocketbook::ProfileClaim::Available
+            : missingBook  ? pocketbook::ProfileClaim::Failed
+                           : instance.forward(path);
     if (claim == pocketbook::ProfileClaim::Forwarded)
         return 0;
+#ifndef KOBALT_DEVICE_EVAL
+    const QString suffix = QFileInfo(executable).dir().dirName() == "bin-armhf"
+            ? QStringLiteral("-armhf")
+            : QString();
+    if (!inherited && running.slot.isEmpty() && claim == pocketbook::ProfileClaim::Available) {
+        if (!readerota::selectRuntime(running, running.slot))
+            return 2;
+        if (!running.slot.isEmpty()) {
+            execRuntime(home, running.runtime(), suffix, argv);
+            return 2;
+        }
+    }
+#endif
+#ifdef KOBALT_READER_UPDATE_URL
+    feed = QUrl(QStringLiteral(KOBALT_READER_UPDATE_URL));
+#endif
     // Keep early samples in memory. A forwarding process never opens the
     // profile log, and the first screen need not wait for the log writer.
     QJsonObject wall, cpu;
@@ -1299,14 +1488,6 @@ int main(int argc, char **argv)
         cpu[name] = clockMs(CLOCK_THREAD_CPUTIME_ID) - initialCpu;
     };
     mark("probe");
-    // The launcher uses an absolute path for both ABIs. Resolve the same
-    // executable as Qt before InkView opens the screen.
-    auto executable = QFile::symLinkTarget(QStringLiteral("/proc/self/exe"));
-    if (executable.isEmpty() && argc > 0)
-        executable = QFileInfo(QFile::decodeName(argv[0])).canonicalFilePath();
-    if (executable.isEmpty())
-        return 2;
-    const QDir home(QFileInfo(executable).absolutePath() + "/..");
     // USB storage export closes this process. A new task verifies the bundle again.
     AssetBundle assets(home.filePath("assets"), QStringLiteral(KOBALT_VERSION),
                        AssetBundle::Verification::UntilInvalidated);
@@ -1323,7 +1504,11 @@ int main(int argc, char **argv)
         mainthread::blocking("PocketBook splash fonts");
         ui::setPreparedOpeningFonts(assets, splash.get());
     }
-    if (claim == pocketbook::ProfileClaim::Available)
+    if (inherited) {
+        if (!instance.adoptRestartSocket())
+            return 2;
+        claim = pocketbook::ProfileClaim::Owner;
+    } else if (claim == pocketbook::ProfileClaim::Available)
         claim = instance.claimProfile(path);
     if (claim == pocketbook::ProfileClaim::Forwarded)
         return 0;
@@ -1340,7 +1525,7 @@ int main(int argc, char **argv)
     }
     const auto profile = benchmark.directory + "/profile";
 #else
-    const auto profile = home.filePath("profile");
+    const auto profile = installation.filePath("profile");
 #endif
     std::future<bool> verification;
     if (owner && ui::initializeOpeningFonts(assets)) {
@@ -1358,11 +1543,26 @@ int main(int argc, char **argv)
     mainthread::blocking("PocketBook startup asset verification");
     const bool verified = verification.valid() ? verification.get() : assets.available();
     mark("verify_assets");
+    const auto startupFailure = [&] {
+#ifndef KOBALT_DEVICE_EVAL
+        QString previous;
+        if (inherited && owner && readerota::abortTrial(running, previous)
+            && prepareRestart(instance, external)) {
+            running.slot = previous;
+            execRuntime(home, running.runtime(), suffix, argv);
+        }
+#endif
+        return 2;
+    };
     if (!verified || !ui::initializeInterfaceFonts(assets)) {
         qCritical() << "Cannot load bundled assets from" << assets.root();
-        return 2;
+        return startupFailure();
     }
     mark("interface_fonts");
+#ifndef KOBALT_DEVICE_EVAL
+    if (owner && !readerota::readyForProfile(running, feed))
+        return startupFailure();
+#endif
     const int dpi = qRound(app.primaryScreen()->physicalDotsPerInch());
     readingPpi.store(dpi);
     ui::setDensity(dpi);
@@ -1410,10 +1610,13 @@ int main(int argc, char **argv)
     fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/ext1/system/fonts"));
     const auto fontCount = int(fonts.sources.bundled.size());
     mark("engine_inputs");
-    pocketbook::Window window(paths, std::move(fonts), interfaceFont.family(), books, external);
+    auto host = std::make_unique<pocketbook::Window>(
+            paths, std::move(fonts), interfaceFont.family(), books, external, running, feed);
+    auto &window = *host;
     instance.handleRequests(
             window, [&window](const QString &path) { return window.openFromHome(path); },
-            [&window] { window.close(); }, [&window] { return window.activateFromLauncher(); });
+            [&window] { window.close(); }, [&window] { return window.activateFromLauncher(); },
+            [&window] { return window.isClosing(); });
     window.resize(app.primaryScreen()->size());
     mark("window");
     if (!book.isEmpty())
@@ -1432,7 +1635,28 @@ int main(int argc, char **argv)
                  { "fonts", fontCount },
                  { "book", !book.isEmpty() } },
                false);
-    return app.exec();
+    const int result = app.exec();
+#ifndef KOBALT_DEVICE_EVAL
+    const auto request = host->completedUpdate();
+    if (result == 0 && request.build && !app.property("kobalt.firmwareClosing").toBool()) {
+        mainthread::AllowBlocking stopped("application quits");
+        host.reset();
+        QString target;
+        if (!prepareRestart(instance, request.external)
+            || !readerota::schedule(running, request.build)
+            || !readerota::selectRuntime(running, target, nullptr, true))
+            return 2;
+        auto file = QFile::encodeName(request.book);
+        char *args[] = { nullptr, file.isEmpty() ? nullptr : file.data(), nullptr };
+        readerota::Installation trial{ running.home, running.base, request.build, target };
+        execRuntime(home, trial.runtime(), suffix, args);
+        QString previous;
+        if (readerota::abortTrial(trial, previous))
+            execRuntime(QDir(trial.runtime()), running.runtime(), suffix, args);
+        return 2;
+    }
+#endif
+    return result;
 }
 
 #include "main.moc"

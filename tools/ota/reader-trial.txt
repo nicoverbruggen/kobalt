@@ -1,0 +1,42 @@
+Local PocketBook and Kindle update trials
+
+Use this optional tool on a trusted private network. It serves one update per reader over HTTPS. Anyone on that network who knows the address can download the trial packages. Keep all trial files private. Never publish them or install the trial CA in a system trust store.
+
+Use Node.js 22 or later, OpenSSL 3 or later, CMake and the native SDK (doc/building.md). Run commands from the repository root. Choose the computer’s private IPv4 address. Keep that address and port 8792 available throughout the trial. Use 127.0.0.1 for a host-only test.
+
+Build and serve a pair
+
+Prepare two clean, full checkouts with native dependencies. Both revisions must support KOBALT_READER_TRIAL_CA and automatic relaunch for the chosen reader. The second commit must have a higher first-parent count. Choose a new private directory outside the checkouts.
+
+ip=192.168.1.40
+trial=/path/to/new-trial
+node tools/ota/reader-trial.mjs pair "$ip" "$trial" pocketbook /path/to/base /path/to/update
+
+Use kindle for Kindle. The command creates the certificates, builds both universal packages in order, validates them and starts the server. It uses each checkout’s normal build number. The packages stay in the local build directories. The tool does not change Git history, switch branches or write build settings.
+
+The server checks both executables for the feed URL and CA. It serves the update from memory. It never serves the starting ZIP, private key or build directory. Check requests at http://127.0.0.1:8793/. A download request does not prove installation. Stop with Ctrl-C.
+
+Check the update
+
+1. Back up the entire reader profile and program together, including hidden files. Use a disposable profile for failure trials. If .reader-build exists in applications/kobalt/profile or kobalt/data, its second number is the minimum safe build. Stop if it is damaged or the starting build is older.
+2. Install the full starting ZIP by USB, including its launchers. Use build/kobuild/pocketbook/Kobalt-pocketbook-universal.zip or build/kobuild/kindle/Kobalt-kindle-universal.zip in the base checkout. Eject, disconnect USB and open a book.
+3. In About → Manage updates, select Nightly and check for updates. Confirm the offered build. Choose Update Now once. When the offer promises automatic restart, expect Kobalt to save your position, restart the app and reopen the book. If the offer requires a manual restart, follow its instructions.
+4. Check the build in About and the saved position. Close and start Kobalt normally. Check that the update does not repeat. A failure before confirmation should retain the last confirmed runtime. After confirmation, keep the newer runtime and profile together. Never force a downgrade or delete the marker to recover a profile.
+
+Reuse packages or serve both readers
+
+To build separately, first run node tools/ota/reader-trial.mjs init "$ip" "$trial" with a fresh directory. In each checkout use the same settings for the native build.
+
+KOBALT_BUILD_BACKEND=native KOBALT_READER_TRIAL_CA="$trial/ca.pem" \
+KOBALT_READER_UPDATE_URL="https://$ip:8792/release.json" bash cmake/pocketbook/build.sh
+
+Use bash cmake/kindle/build.sh for Kindle. Keep each starting and update ZIP separately. To start the server again with existing credentials and packages, set the four variables below to the ZIP paths. Omit either pair to serve one reader. Replace serve with verify to validate without opening a socket.
+
+node tools/ota/reader-trial.mjs serve "$ip" "$trial" \
+    "$pb_base" "$pb_update" "$kindle_base" "$kindle_update"
+
+Use --loopback to bind only to 127.0.0.1 while checking packages built for the original IP. It does not change the URL inside a reader. Use --fault empty to offer no update, --fault truncate for a short response or --fault corrupt for a checksum mismatch. The last two must leave the current reader usable. Stop the server and restart without the flag to restore normal downloads.
+
+The server certificate expires after 14 days. The tool deletes the CA signing key when it issues the certificate. If the address changes or the certificate expires, create a fresh trial directory and rebuild both packages. Use a fresh test profile or a compatible starting build. Remove the private directory and trial exports when finished.
+
+Run the standalone loopback checks with node --test tools/ota/reader-trial.test.mjs. They use temporary packages and an isolated CA.

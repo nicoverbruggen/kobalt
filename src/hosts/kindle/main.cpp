@@ -1,4 +1,6 @@
 #include "window.h"
+#include "build_info.h"
+#include <cstdio>
 #ifdef KOBALT_DEVICE_EVAL
 #  include "platform/posix/diagnostics.h"
 #  include <QFile>
@@ -28,6 +30,8 @@
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
+#include <QSaveFile>
+#include "support/main_thread.h"
 #include <QKeyEvent>
 #include <QLabel>
 #include <QWindow>
@@ -79,7 +83,7 @@ void requestTermination(int)
 class TerminationHandler
 {
 public:
-    bool install(QWidget &window)
+    bool install(kobalt::kindle::Window &window)
     {
         if (::pipe(descriptors) != 0)
             return false;
@@ -91,7 +95,7 @@ public:
         QObject::connect(notifier.get(), &QSocketNotifier::activated, &window, [this, &window] {
             char buffer[64];
             while (::read(descriptors[0], buffer, sizeof(buffer)) > 0) { }
-            window.close();
+            window.interruptClose();
         });
         struct sigaction action{};
         action.sa_handler = requestTermination;
@@ -130,6 +134,30 @@ private:
 int main(int argc, char **argv)
 {
     using namespace kobalt;
+    const int build = QString::fromLatin1(kobaltBuildNumber).toInt();
+    if (argc == 3 && QByteArray(argv[1]) == "--select-kindle-runtime") {
+#ifdef KOBALT_DEVICE_EVAL
+        // Evaluation builds must always start the packaged scenario player.
+        return 0;
+#else
+        QCoreApplication app(argc, argv);
+        const readerota::Installation base{
+            QDir(QFile::decodeName(argv[2])), build, build, {}, readerota::Target::Kindle
+        };
+        auto selected = base;
+        bool record = false;
+        if (!readerota::selectRuntime(base, selected.slot, &selected.installed)
+            || !readerota::checkProfile(selected, record))
+            return 2;
+        // A pre-launch dictionary import must never write a new index into
+        // the old profile before a candidate can confirm its runtime.
+        if (record)
+            std::printf("trial:");
+        if (!selected.slot.isEmpty())
+            std::printf("%d/%s\n", build, qPrintable(selected.slot));
+        return 0;
+#endif
+    }
     if (argc == 4 && QByteArray(argv[1]) == "--index-kindle-dictionaries") {
         // A large import can continue alongside the reader after startup.
         nice(10);
@@ -233,6 +261,32 @@ int main(int argc, char **argv)
         qCritical() << "Kobalt bundled assets are unavailable" << assets.root();
         return 2;
     }
+    readerota::Installation running{ QDir(home), build, build, {}, readerota::Target::Kindle };
+    QUrl feed;
+#ifndef KOBALT_DEVICE_EVAL
+    if (qEnvironmentVariableIsSet("KOBALT_KINDLE_HOME") && profile == running.profile()) {
+        // The supervisor preflighted this runtime and supplies its asset directory.
+        QDir bundle(parser.value("assets"));
+        if (!bundle.cdUp())
+            return 2;
+        if (bundle != running.home) {
+            running.slot = bundle.dirName();
+            if ((running.slot != "a" && running.slot != "b") || !bundle.cdUp()
+                || !bundle.dirName().startsWith(".ota-"))
+                return 2;
+            running.base = bundle.dirName().mid(5).toInt();
+            if (running.base <= 0 || running.base >= build || !bundle.cdUp()
+                || bundle != running.home)
+                return 2;
+        }
+#  ifdef KOBALT_READER_UPDATE_URL
+        if (qgetenv("KOBALT_KINDLE_OTA") == "kindle-v1")
+            feed = QUrl(QStringLiteral(KOBALT_READER_UPDATE_URL));
+#  endif
+        if (!readerota::readyForProfile(running, feed))
+            return 2;
+    }
+#endif
     const auto *screen =
             app.platformName() == QStringLiteral("kindle") ? app.primaryScreen() : nullptr;
     const int panelPpi = screen ? qRound(screen->physicalDotsPerInch()) : 300;
@@ -260,7 +314,7 @@ int main(int argc, char **argv)
     auto placeholder = interfaceFont.family();
     if (placeholder.isEmpty())
         placeholder = placeholderFontFamily(assets, fallbackCopies.emplace());
-    kindle::Window window(paths, std::move(fonts), placeholder, library);
+    kindle::Window window(paths, std::move(fonts), placeholder, library, running, feed);
     TerminationHandler termination;
     if (!termination.install(window)) {
         qCritical() << "Cannot install graceful termination handler";
@@ -518,8 +572,19 @@ int main(int argc, char **argv)
         });
         QTimer::singleShot(60000, &window, [fail] { fail(QStringLiteral("60 second timeout")); });
     }
+    const auto runDir = qEnvironmentVariable("KOBALT_KINDLE_RUN_DIR");
+    const auto resumeFile = QDir(runDir).filePath("restart-book");
     if (parser.isSet("book") && !captures)
         QTimer::singleShot(0, &window, [&window, book] { window.openBook(book); });
+    else if (!runDir.isEmpty() && qgetenv("KOBALT_KINDLE_RESTART") == "resume") {
+        mainthread::blocking("Read Kindle update handoff");
+        QFile file(resumeFile);
+        if (file.open(QFile::ReadOnly) && file.size() > 0 && file.size() <= 4096) {
+            const auto path = QFile::decodeName(file.readAll());
+            if (QDir::isAbsolutePath(path) && QFileInfo(path).isFile())
+                QTimer::singleShot(0, &window, [&window, path] { window.resumeBook(path); });
+        }
+    }
 #ifdef KOBALT_DEVICE_EVAL
     if (evaluate)
         window.startBenchmark(benchmark, paths.directory);
@@ -527,5 +592,16 @@ int main(int argc, char **argv)
     const int result = app.exec();
     if (result)
         return result;
+    // Publish only after the normal close has drained the book. The
+    // supervisor owns this private directory and removes it on exit.
+    if (window.restarting() && !runDir.isEmpty()) {
+        mainthread::blocking("Write Kindle update handoff");
+        QSaveFile file(resumeFile);
+        const auto path = QFile::encodeName(window.restartBook());
+        if (file.open(QFile::WriteOnly) && file.write(path) == path.size() && file.commit())
+            return 75;
+        qWarning() << "Could not request Kindle update restart";
+        return 1;
+    }
     return window.deviceFailed() ? 1 : 0;
 }

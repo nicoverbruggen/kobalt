@@ -14,7 +14,7 @@ mkdir -p "$DOCKER_CONFIG"
 jobs=${JOBS:-2}
 source "$root/cmake/build-container.sh"
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be positive' >&2; exit 2; }
-load_build_config "$root"
+load_build_config "$root" KOBALT_READER_UPDATE_URL
 engine=${CONTAINER_ENGINE:-docker}
 sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}') || {
     echo "Kindle SDK image is unavailable locally: $image. Build it in kobuild or pull it first." >&2; exit 1;
@@ -29,7 +29,7 @@ mkdir -p "$cache" "$root/build"
 prepare_font_metadata
 own_build_container "$root/build/kindle-run.XXXXXX"
 "$engine" run "${build_options[@]}" --cidfile "$container_run_dir/container.cid" --platform linux/amd64 --init \
-    --label kobalt.purpose=kindle-app --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e KOBALT_RESOLVED_VERSION -e HOME=/tmp \
+    --label kobalt.purpose=kindle-app --user "$(id -u):$(id -g)" -e KOBALT_READER_UPDATE_URL -e KOBALT_BUILD_NUMBER -e KOBALT_RESOLVED_VERSION -e HOME=/tmp \
     -e KOBALT_DEVICE_EVAL="${KOBALT_DEVICE_EVAL:-OFF}" \
     -e target="$target" -e JOBS="$jobs" -e CMAKE_BUILD_PARALLEL_LEVEL="$jobs" -e KOBALT_CONTAINER_BUILD_ORIGIN \
     -e KOBALT_KINDLE_QT=/sdk/qt -e KOBALT_KINDLE_QT_HOST=/sdk/qt-host \

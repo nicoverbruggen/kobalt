@@ -1054,7 +1054,7 @@ private:
 float unpackedStorageFactor(qint64 totalKib);
 // MemTotal from the text of /proc/meminfo, or -1.
 qint64 totalMemoryKib(const QByteArray &meminfo);
-// MemAvailable (or MemFree on older kernels) from /proc/meminfo, or -1.
+// MemAvailable (or MemFree plus Inactive(file) on older kernels) from /proc/meminfo, or -1.
 qint64 availableMemoryKib(const QByteArray &meminfo);
 // VmRSS from /proc/self/status, or -1.
 qint64 processRssKib(const QByteArray &status);

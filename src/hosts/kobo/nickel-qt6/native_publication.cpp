@@ -130,11 +130,9 @@ bool NativePublication::open(const void *volume, const void *bookmark, QString *
             location_ = saved;
         } else if (!unsetNativeLocation(saved)) {
             const auto location = native.location(saved, QString());
-            if (!native.locationValid(&location))
-                return fail(strings::get("error.native_saved_position_is_unsupported"));
-            location_ = native.locationString(&location);
-            if (location_.isEmpty())
-                return fail(strings::get("error.native_saved_position_cannot_be_converted"));
+            // An unreadable saved position still lets the reader use its own position.
+            if (native.locationValid(&location))
+                location_ = native.locationString(&location);
         }
     }
     // Eligibility already keeps LCP books in Nickel. Refuse them here too, so

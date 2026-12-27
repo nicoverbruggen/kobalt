@@ -662,8 +662,6 @@
 "error.native_publication_service_is_unavailable" = "Native publication service is unavailable";
 "error.native_publication_transfer_failed" = "Native publication transfer failed";
 "error.native_publication_transfer_timed_out" = "Native publication transfer timed out";
-"error.native_saved_position_cannot_be_converted" = "Native saved position cannot be converted";
-"error.native_saved_position_is_unsupported" = "Native saved position is unsupported";
 "error.native_text_anchor_cannot_be_mapped_without_changing_its_text" = "Native text anchor cannot be mapped without changing its text";
 "error.native_text_anchor_is_not_in_the_publication" = "Native text anchor is not in the publication";
 "error.native_text_offset_exceeds_its_anchor" = "Native text offset exceeds its anchor";

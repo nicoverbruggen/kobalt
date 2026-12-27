@@ -29,6 +29,7 @@ struct Options
     bool sleeping = false; // N3PowerWorkflowManager::sleeping
     bool tolino = false; // Device::isTolino
     bool claraColour = false, claraBW = false;
+    bool invalidLocation = false, emptyTeng = false;
     bool beginFails = false; // DatabaseAdapter::beginTransaction refuses
     bool updateFails = false; // VolumeManager::updateFields refuses
     bool commitFails = false; // DatabaseAdapter::endTransaction(commit) rolls back

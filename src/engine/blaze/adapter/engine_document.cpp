@@ -53,6 +53,7 @@
 #include <textlang.h>
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <atomic>
 #include <zlib.h>
 
@@ -709,22 +710,29 @@ qint64 totalMemoryKib(const QByteArray &meminfo)
 
 qint64 availableMemoryKib(const QByteArray &meminfo)
 {
-    qint64 available = -1;
     qint64 free = -1;
+    qint64 inactiveFile = 0;
     for (const auto &line : meminfo.split('\n')) {
+        const auto readKib = [&] {
+            bool ok = false;
+            const auto fields = line.mid(line.indexOf(':') + 1).simplified();
+            const auto value = fields.split(' ').value(0).toLongLong(&ok);
+            return ok && value >= 0 ? value : qint64(-1);
+        };
         if (line.startsWith("MemAvailable:")) {
-            bool ok = false;
-            const qint64 value = line.mid(13).simplified().split(' ').value(0).toLongLong(&ok);
-            if (ok && value >= 0)
-                available = value;
+            const auto available = readKib();
+            if (available >= 0)
+                return available;
         } else if (line.startsWith("MemFree:")) {
-            bool ok = false;
-            const qint64 value = line.mid(8).simplified().split(' ').value(0).toLongLong(&ok);
-            if (ok && value >= 0)
-                free = value;
+            free = readKib();
+        } else if (line.startsWith("Inactive(file):")) {
+            inactiveFile = readKib();
         }
     }
-    return available >= 0 ? available : free;
+    // Older kernels omit MemAvailable. Count only inactive file pages as reclaimable.
+    if (free < 0 || inactiveFile < 0 || inactiveFile > std::numeric_limits<qint64>::max() - free)
+        return free;
+    return free + inactiveFile;
 }
 
 qint64 processRssKib(const QByteArray &status)

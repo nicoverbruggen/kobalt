@@ -33,6 +33,8 @@ public:
     void setFirstTimeReading(const QVariant &value);
     void setPercentRead(const QVariant &value);
     // Firmware 5 and 6 only.
+    QString getId(const QString &) const;
+    bool isLcpEpub() const;
     void setNumPages(const QVariant &value);
 };
 
@@ -121,6 +123,7 @@ public:
     // Firmware 4.
     static void updateBookmark(Volume &volume, const QString &location, int adobeLocation,
                                const QDateTime &date);
+    static QString getVolumeFilePath(const Volume &volume);
     // Firmware 5 and 6 add the page, which Tolino devices use.
     static void updateBookmark(Volume &volume, const QString &location, int adobeLocation,
                                const QDateTime &date, int page);

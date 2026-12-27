@@ -173,9 +173,15 @@ int main(int argc, char **argv)
     require(availableMemoryKib("MemTotal:         448932 kB\nMemFree:          178752 kB\n")
                     == 178752,
             "MemFree must act as fallback when MemAvailable is absent");
-    require(availableMemoryKib("MemTotal:         448932 kB\nMemFree:          178752 kB\n"
-                               "MemAvailable:          0 kB\n")
-                    == 0,
+    const QByteArray legacy = "MemTotal: 500000 kB\nMemFree: 60000 kB\nInactive(file): 110000 kB\n";
+    const auto available = availableMemoryKib(legacy);
+    require(available == 170000
+                    && wholeBookMemoryBudget(totalMemoryKib(legacy), available).maxGrowthKib
+                            == 70000,
+            "Older kernels must count inactive file pages toward the book budget");
+    require(availableMemoryKib("Inactive(file): 110000 kB\n") == -1,
+            "Inactive file pages alone do not report available memory");
+    require(availableMemoryKib(legacy + "MemAvailable: 0 kB\n") == 0,
             "Zero MemAvailable must not fall back to MemFree");
     require(processRssKib("Name:\tnickel\nVmSize:\t5153268 kB\nVmRSS:\t  346592 kB\n") == 346592,
             "VmRSS must be parsed from /proc/self/status");

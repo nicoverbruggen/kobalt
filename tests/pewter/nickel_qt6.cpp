@@ -12,6 +12,21 @@ static_assert(sizeof(Volume) == 12, "firmware 5 and 6 Volume handle");
 extern const void *const pewterVolumeMetaType =
         &QtPrivate::QMetaTypeInterfaceWrapper<Volume>::metaType;
 
+QString Content::getId(const QString &) const
+{
+    return static_cast<const Volume *>(this)->data->id;
+}
+
+bool Content::isLcpEpub() const
+{
+    return static_cast<const Volume *>(this)->data->values.value("isLcpEpub").toBool();
+}
+
+QString VolumeManager::getVolumeFilePath(const Volume &volume)
+{
+    return volume.data->id.mid(7);
+}
+
 void Content::setNumPages(const QVariant &value)
 {
     record("Content::setNumPages", { { "value", value } });
@@ -57,6 +72,17 @@ public:
 
 static_assert(sizeof(ContentLocation) == 8, "firmware 5 and 6 ContentLocation handle");
 
+class Bookmark
+{
+public:
+    const ContentLocation *getStartLocation() const;
+};
+
+const ContentLocation *Bookmark::getStartLocation() const
+{
+    return nullptr;
+}
+
 ContentLocation::~ContentLocation()
 {
     delete value;
@@ -72,12 +98,12 @@ ContentLocation ContentLocation::create(QString location, QString)
 
 bool ContentLocation::isValid() const
 {
-    return value && !value->isEmpty();
+    return !pewter::options().invalidLocation && value && !value->isEmpty();
 }
 
 QString ContentLocation::toTENGString() const
 {
-    if (!value)
+    if (!value || pewter::options().emptyTeng)
         return {};
     const int cfi = value->indexOf(QStringLiteral("^^epubcfi("));
     return cfi < 0 ? *value : value->mid(cfi + 2);

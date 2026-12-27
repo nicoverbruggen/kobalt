@@ -1,5 +1,7 @@
 #include "nickel.h"
 #include "hosts/kobo/common/native_progress.h"
+#include "hosts/kobo/common/native_publication.h"
+#include "publication/book_provider.h"
 #include "reading/reading_bridge.h"
 #include "storage/record_writer.h"
 #include "support/main_thread.h"
@@ -78,6 +80,36 @@ ReadingProgress current(const NativeProgress &progress)
     const auto value = progress.read(&error);
     require(value.valid && error.isEmpty(), "Kobalt reads the stored progress before it writes");
     return value;
+}
+
+void openWithSavedPosition()
+{
+    class Endpoint final : public kobalt::native::PublicationEndpoint
+    {
+    public:
+        int port() const override { return 0; }
+
+        bool active() const override { return true; }
+    };
+
+    const kobalt::BookProvider provider{ "test",
+                                         kobalt::BookAccess::Local,
+                                         {},
+                                         [](const kobalt::BookRequest &, kobalt::BookInspection *,
+                                            QString *) { return std::make_unique<Endpoint>(); } };
+    kobalt::NativePublication publication(provider);
+    Volume volume(new VolumeData{ book, { { "ChapterIDBookmarked", position } } });
+    QString error;
+    require(publication.open(&volume, nullptr, &error) && publication.location() == position,
+            "open at the saved Nickel position");
+    pewter::options().invalidLocation = true;
+    require(publication.open(&volume, nullptr, &error) && publication.location().isEmpty(),
+            "open without an invalid Nickel position");
+    pewter::options().invalidLocation = false;
+    pewter::options().emptyTeng = true;
+    require(publication.open(&volume, nullptr, &error) && publication.location().isEmpty(),
+            "open when Nickel cannot convert its saved position");
+    pewter::options().emptyTeng = false;
 }
 
 // Reading the committed row keeps both forms of a Kobo Stack position.
@@ -707,6 +739,8 @@ int main(int argc, char **argv)
         progress.changeAvailable = {};
         requireMainThread();
     }
+    if (!firmware4)
+        openWithSavedPosition();
     readKoboStackPosition(progress);
     markReading(progress);
     recoverStaleCache(progress);

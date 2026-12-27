@@ -118,7 +118,14 @@ void markdownDocuments()
     QString anchor;
     {
         EngineDocument parsed(test::readerFonts());
+        // A kernel without MemAvailable can have less free memory than the reserve.
+        setMemorySampleProvider([] {
+            const QByteArray info =
+                    "MemTotal: 500000 kB\nMemFree: 60000 kB\nInactive(file): 110000 kB\n";
+            return MemorySample{ totalMemoryKib(info), availableMemoryKib(info), -1 };
+        });
         open(parsed);
+        setMemorySampleProvider({});
         const auto chapters = parsed.chapters();
         require(!parsed.openedFromCache() && parsed.pages() > 1,
                 "A new Markdown document did not paginate");

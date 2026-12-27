@@ -189,6 +189,18 @@ public class KobaltActivity extends QtActivity {
             // Publish actual activity bounds once ready and whenever they change.
             final int width = decor.getWidth(), height = decor.getHeight();
             if (booxRefresh != null) booxRefresh.publish(decor, resumed && hasWindowFocus());
+            if (Build.VERSION.SDK_INT < 30 && reading) {
+                // Qt can reapply LAYOUT_STABLE after the first fullscreen frame.
+                // Do not reflow an accepted page turn around the hidden bars.
+                int flags = decor.getSystemUiVisibility();
+                int corrected = legacyReadingFlags(flags);
+                if (corrected != flags) {
+                    readingGeometryReady = false;
+                    decor.setSystemUiVisibility(corrected);
+                    decor.requestApplyInsets();
+                    return true;
+                }
+            }
             WindowInsets insets = decor.getRootWindowInsets();
             boolean hidden = false;
             boolean libraryBarsVisible = false;
@@ -282,6 +294,11 @@ public class KobaltActivity extends QtActivity {
             }
         }
     }
+    static int legacyReadingFlags(int flags) {
+        int hidden = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
+        return (flags & hidden) == hidden ? flags & ~View.SYSTEM_UI_FLAG_LAYOUT_STABLE : flags;
+    }
+
     private void immersive() {
         applyScreenBrightness();
         applyScreenWarmth();

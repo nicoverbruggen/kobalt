@@ -3,6 +3,7 @@ package org.kobalt.android;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.provider.DocumentsContract;
+import android.view.View;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.lang.reflect.Proxy;
@@ -13,6 +14,19 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 public class AndroidLifecycleTest {
+    @Test public void legacyFullscreenDoesNotReserveHiddenBarsAfterQtRestoresItsFlags() {
+        int expanded = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        int reading = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        assertEquals(reading, KobaltActivity.legacyReadingFlags(reading | View.SYSTEM_UI_FLAG_LAYOUT_STABLE));
+        assertEquals(reading, KobaltActivity.legacyReadingFlags(reading));
+        assertEquals(expanded, KobaltActivity.legacyReadingFlags(expanded));
+        assertEquals(expanded | View.SYSTEM_UI_FLAG_FULLSCREEN,
+                KobaltActivity.legacyReadingFlags(expanded | View.SYSTEM_UI_FLAG_FULLSCREEN));
+    }
+
     private static SharedPreferences.Editor filenameEditor(List<String> edits) {
         return (SharedPreferences.Editor) Proxy.newProxyInstance(
                 SharedPreferences.Editor.class.getClassLoader(), new Class<?>[]{SharedPreferences.Editor.class},

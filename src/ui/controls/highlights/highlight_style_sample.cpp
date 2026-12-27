@@ -42,7 +42,26 @@ void HighlightStyleSample::paintEvent(QPaintEvent *)
     p.setFont(interfaceFont(px(30)));
     p.setPen(ink);
     drawInterfaceText(p, sample, QStringLiteral("Abc"), Qt::AlignCenter);
-    render::paintHighlightMark(p, { sample }, QRegion(sample), color, style, darkTheme(this));
+    if (style == "shaded") {
+        render::paintHighlightTint(p, QRegion(sample), color, darkTheme(this));
+    } else {
+        // Keep pale marks visible in the picker without changing the passage.
+        const auto mark = color == render::highlightTint("gray") ? ink
+                : darkTheme(this)                                ? color
+                                                                 : color.darker(175);
+        const int y = sample.bottom() + px(1);
+        if (style == "underline") {
+            const int thickness = px(5);
+            p.fillRect(sample.left(), y - thickness / 2, sample.width(), thickness, mark);
+        } else {
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setBrush(mark);
+            p.setPen(Qt::NoPen);
+            const qreal radius = px(7) / 2.0;
+            for (int i = -3; i <= 3; ++i)
+                p.drawEllipse(QPointF(sample.center().x() + i * px(12), y), radius, radius);
+        }
+    }
     if (isChecked()) {
         const QRect check(sample.right() + 1 + gap, sample.center().y() - side / 2, side, side);
         p.setRenderHint(QPainter::Antialiasing);

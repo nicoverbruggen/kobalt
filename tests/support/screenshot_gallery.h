@@ -349,6 +349,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "pocketbook-setup", "PocketBook first launch" },
         { "pocketbook-default-reader", "Finish" },
         { "library-more", "Library options" },
+        { "library-settings-entry", "Settings in Library options" },
         { "library-settings", "Settings from the Library" },
         { "library-settings-defaults", "Defaults from the Library" },
         { "library-settings-system", "System from the Library" },

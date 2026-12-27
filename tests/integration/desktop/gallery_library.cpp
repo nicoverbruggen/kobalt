@@ -162,7 +162,7 @@ void ScreenshotTests::librarySettings()
     if (!entry->isVisible())
         view->pageButton(1);
     QTRY_VERIFY(entry->isVisible());
-    QVERIFY(capture(fixture, prefix + "-library-more"));
+    QVERIFY(capture(fixture, prefix + "-library-settings-entry"));
     entry->click();
     auto *settings = view->findChild<QWidget *>("librarySettings");
     QTRY_VERIFY(settings && settings->isVisible());

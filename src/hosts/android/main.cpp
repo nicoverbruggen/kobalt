@@ -485,6 +485,16 @@ private:
             start->showLibrary();
     }
 
+    bool event(QEvent *event) override
+    {
+        const bool handled = QWidget::event(event);
+        // Android can change Display size without changing the surface pixels.
+        // Convert the last activity bounds again once Qt has the new scale.
+        if (event->type() == QEvent::DevicePixelRatioChange)
+            fitInsets();
+        return handled;
+    }
+
     void fitInsets()
     {
         const int side = qMax(surfaceInsets.left(), surfaceInsets.right());

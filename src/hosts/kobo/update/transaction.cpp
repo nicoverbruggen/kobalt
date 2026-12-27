@@ -658,6 +658,16 @@ Result transact(const QString &root, Operation operation, const QString &confirm
         case Operation::Recover:
             ok = tx.recover();
             break;
+        case Operation::Uninstall:
+            // Once recovery has moved either directory, finish restoring the
+            // release and its profile before an installer can replace the snapshot.
+            if (kind(tx.data) != Kind::Directory
+                || kind(tx.trial + "/failed-release") != Kind::Missing
+                || kind(tx.trial + "/failed-profile") != Kind::Missing)
+                ok = tx.recover();
+            else
+                ok = discard(tx.trial);
+            break;
         case Operation::Accept:
             ok = (!storageAvailable || storageAvailable())
                     && StorageCheck(fd, tx.releases).check() != State::StorageFailed

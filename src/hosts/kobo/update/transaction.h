@@ -15,6 +15,7 @@ enum class Operation {
     Start,
     Accept,
     Recover,
+    Uninstall,
     FinishMigration
 };
 enum class State {

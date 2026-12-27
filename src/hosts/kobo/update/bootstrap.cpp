@@ -2,7 +2,6 @@
 #include "reader_image.h"
 #include "transaction.h"
 #include <QProcess>
-#include <QDir>
 #include <QFile>
 #include <QLibrary>
 #include <QTemporaryDir>
@@ -53,11 +52,7 @@ struct Startup
         const bool uninstall = QFile::exists(root + "/.initialized")
                 && !QFile::exists(root + "/releases/uninstall")
                 && !QFile::exists(root + "/uninstall");
-        // The installers refuse to replace a version whose update is unfinished.
-        if (uninstall)
-            QDir(root + "/releases/.trial").removeRecursively();
-        const auto boot =
-                uninstall ? Result{ State::Current, {} } : transact(root, Operation::Start);
+        const auto boot = transact(root, uninstall ? Operation::Uninstall : Operation::Start);
         const bool trial = boot.state == State::Trial;
         // During a trial the durable attempt marker guards the next boot:
         // a crash restores the previous package before its code is loaded.
@@ -131,6 +126,9 @@ struct Startup
     void removeFailsafe()
     {
         check.stop();
+        // If the core could not load, NickelHook could not clear the receipt.
+        // Leaving it without an uninstall marker would remove the next install.
+        QFile::remove(QStringLiteral(KOBALT_CONFIG_DIR "/.initialized"));
         if (::unlink(failsafe) == 0)
             syncPluginDirectories();
     }

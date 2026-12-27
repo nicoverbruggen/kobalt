@@ -1641,6 +1641,19 @@ int main(int argc, char **argv)
             require(arrange(index, { sort, Filter::All, {} }).first()->key == two.key,
                     "A supplied name was sorted as missing after folding");
     }
+    {
+        Index index;
+        for (const auto &item :
+             { book("a", "C", {}, 5, 2), book("b", "B", {}, 5, 2), book("c", "A", {}, 5, 1),
+               book("d", "Z", {}, 4, 2), book("e", "Page 11", {}, 1), book("f", "Page 2", {}, 1) })
+            index.books.insert(item.key, item);
+        require(titles(arrange(index, { Sort::Opened, Filter::All, {} }))
+                        == (QStringList{ "B", "C", "Z", "A", "Page 2", "Page 11" }),
+                "An opening tie mixed addition dates or lost a title");
+        require(titles(arrange(index, { Sort::Added, Filter::All, {} }))
+                        == (QStringList{ "A", "B", "C", "Z", "Page 2", "Page 11" }),
+                "An addition tie used opening dates instead of titles");
+    }
     std::puts("library checks passed");
     return 0;
 }

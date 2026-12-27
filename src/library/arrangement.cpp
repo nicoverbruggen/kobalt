@@ -108,19 +108,6 @@ QVector<const Book *> arrange(const Index &index, const Query &query)
             continue;
         result.append(&book);
     }
-    if (query.sort == Sort::Opened || query.sort == Sort::Added) {
-        // Most dates differ. Only prepare titles to break ties.
-        std::sort(result.begin(), result.end(), [&](const Book *a, const Book *b) {
-            if (query.sort == Sort::Opened && a->opened != b->opened)
-                return a->opened > b->opened;
-            if (a->added != b->added)
-                return a->added > b->added;
-            const int compared = naturalCompare(foldedKey(a->displayTitle(), true),
-                                                foldedKey(b->displayTitle(), true));
-            return compared ? compared < 0 : a->key < b->key;
-        });
-        return result;
-    }
 
     // Prepare each key once for this sort. A scan can change the metadata
     // before the next rebuild. A nonempty name can fold to an empty string.
@@ -133,33 +120,57 @@ QVector<const Book *> arrange(const Index &index, const Query &query)
     };
 
     QVector<Entry> entries;
-    entries.reserve(result.size());
-    for (const auto *book : result) {
-        Entry entry{ book, foldedKey(book->displayTitle(), true), {}, false };
-        if (query.sort == Sort::Author) {
-            const auto author = firstAuthor(*book);
-            entry.missing = author.isEmpty();
-            entry.group = foldedKey(surnameKey(author), true);
-        } else if (query.sort == Sort::Series) {
-            entry.missing = book->series.isEmpty();
-            entry.group = foldedKey(book->series, true);
+    const auto byName = [&](int first, int end, Sort sort) {
+        entries.clear();
+        entries.reserve(end - first);
+        for (int i = first; i < end; ++i) {
+            const auto *book = result.at(i);
+            Entry entry{ book, foldedKey(book->displayTitle(), true), {}, false };
+            if (sort == Sort::Author) {
+                const auto author = firstAuthor(*book);
+                entry.missing = author.isEmpty();
+                entry.group = foldedKey(surnameKey(author), true);
+            } else if (sort == Sort::Series) {
+                entry.missing = book->series.isEmpty();
+                entry.group = foldedKey(book->series, true);
+            }
+            entries.append(std::move(entry));
         }
-        entries.append(std::move(entry));
+        std::sort(entries.begin(), entries.end(), [&](const Entry &a, const Entry &b) {
+            if (sort != Sort::Title) {
+                if (a.missing != b.missing)
+                    return b.missing;
+                if (const int compared = naturalCompare(a.group, b.group))
+                    return compared < 0;
+                if (sort == Sort::Series && a.book->seriesIndex != b.book->seriesIndex)
+                    return a.book->seriesIndex < b.book->seriesIndex;
+            }
+            const int compared = naturalCompare(a.title, b.title);
+            return compared ? compared < 0 : a.book->key < b.book->key;
+        });
+        for (int i = 0; i < entries.size(); ++i)
+            result[first + i] = entries[i].book;
+    };
+
+    if (query.sort == Sort::Opened || query.sort == Sort::Added) {
+        // Imported books can share a timestamp. Prepare titles only for
+        // groups that need them and reuse the space between groups.
+        const auto dates = [&](const Book *book) {
+            return std::make_pair(query.sort == Sort::Opened ? book->opened : 0, book->added);
+        };
+        std::sort(result.begin(), result.end(),
+                  [&](const Book *a, const Book *b) { return dates(a) > dates(b); });
+        for (int first = 0; first < result.size();) {
+            int end = first + 1;
+            while (end < result.size() && dates(result.at(first)) == dates(result.at(end)))
+                ++end;
+            if (end - first > 1)
+                byName(first, end, Sort::Title);
+            first = end;
+        }
+    } else {
+        byName(0, result.size(), query.sort);
     }
-    std::sort(entries.begin(), entries.end(), [&](const Entry &a, const Entry &b) {
-        if (query.sort != Sort::Title) {
-            if (a.missing != b.missing)
-                return b.missing;
-            if (const int compared = naturalCompare(a.group, b.group))
-                return compared < 0;
-            if (query.sort == Sort::Series && a.book->seriesIndex != b.book->seriesIndex)
-                return a.book->seriesIndex < b.book->seriesIndex;
-        }
-        const int compared = naturalCompare(a.title, b.title);
-        return compared ? compared < 0 : a.book->key < b.book->key;
-    });
-    for (int i = 0; i < entries.size(); ++i)
-        result[i] = entries[i].book;
     return result;
 }
 } // namespace kobalt::library

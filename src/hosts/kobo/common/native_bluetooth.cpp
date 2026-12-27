@@ -1,9 +1,8 @@
+#include "native_bluetooth_dbus.h"
 #include "native_ui.h"
-#include "native_wifi_power.h"
 #include "platform/api/reader_host_services.h"
 #include "support/diagnostics.h"
 #include <QDBusArgument>
-#include <QDBusError>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
@@ -29,22 +28,6 @@ QString bluetoothServiceName()
         return QStringLiteral("com.kobo.mtk.bluedroid");
 #endif
     return QStringLiteral("org.bluez");
-}
-
-BluetoothPower adapterPower(const QDBusPendingReply<QDBusVariant> &reply)
-{
-    if (!reply.isError()) {
-        const auto value = reply.value().variant();
-        if (value.userType() != QMetaType::Bool)
-            return BluetoothPower::Unknown;
-        return value.toBool() ? BluetoothPower::On : BluetoothPower::Off;
-    }
-    // A stopped stack or a missing adapter cannot be powered. A timeout
-    // or another error leaves the state unknown.
-    const auto type = reply.error().type();
-    return type == QDBusError::ServiceUnknown || type == QDBusError::UnknownObject
-            ? BluetoothPower::Off
-            : BluetoothPower::Unknown;
 }
 
 QString deviceInterface()
@@ -277,10 +260,7 @@ private:
         const auto requestGeneration = generation;
         // QDBusInterface introspection and QObject::property both wait for
         // replies. Send the firmware's adapter query without either wrapper.
-        auto request = QDBusMessage::createMethodCall(
-                serviceName, QStringLiteral("/org/bluez/hci0"),
-                QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
-        request << QStringLiteral("org.bluez.Adapter1") << QStringLiteral("Powered");
+        const auto request = bluetoothPowerRequest(serviceName);
         auto *pending = new QDBusPendingCallWatcher(bus.asyncCall(request, 1500), this);
         connect(pending, &QDBusPendingCallWatcher::finished, this,
                 [this, requestGeneration](QDBusPendingCallWatcher *call) {
@@ -299,10 +279,7 @@ private:
     void queryDevices()
     {
         const auto requestGeneration = deviceGeneration;
-        auto request =
-                QDBusMessage::createMethodCall(serviceName, QStringLiteral("/"),
-                                               QStringLiteral("org.freedesktop.DBus.ObjectManager"),
-                                               QStringLiteral("GetManagedObjects"));
+        const auto request = bluetoothDevicesRequest(serviceName);
         auto *pending = new QDBusPendingCallWatcher(bus.asyncCall(request, 1500), this);
         connect(pending, &QDBusPendingCallWatcher::finished, this,
                 [this, requestGeneration](QDBusPendingCallWatcher *call) {
@@ -383,10 +360,7 @@ void queryNativeBluetoothPower(QObject *context, std::function<void(BluetoothPow
         answer(BluetoothPower::Unknown);
         return;
     }
-    auto request = QDBusMessage::createMethodCall(
-            bluetoothServiceName(), QStringLiteral("/org/bluez/hci0"),
-            QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
-    request << QStringLiteral("org.bluez.Adapter1") << QStringLiteral("Powered");
+    const auto request = bluetoothPowerRequest(bluetoothServiceName());
     // The power saver at sleep waits for this answer, so keep the timeout short.
     auto *pending = new QDBusPendingCallWatcher(
             QDBusConnection::systemBus().asyncCall(request, 500), context);

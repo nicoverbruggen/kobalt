@@ -1,3 +1,4 @@
+#include "hosts/kobo/common/native_bluetooth_dbus.h"
 #include "hosts/kobo/common/native_radios.h"
 #include "hosts/kobo/common/native_wifi_power.h"
 #include "support/main_thread.h"
@@ -350,6 +351,28 @@ void bluetoothSwitch()
 #endif
 }
 
+// Reading Bluetooth state must leave the first service start to Nickel.
+void passiveBluetoothQueries()
+{
+    for (const auto &service :
+         { QStringLiteral("com.kobo.mtk.bluedroid"), QStringLiteral("org.bluez") }) {
+        require(!bluetoothPowerRequest(service).autoStartService(), "power query is passive");
+        require(!bluetoothDevicesRequest(service).autoStartService(), "device query is passive");
+    }
+    const auto powerForError = [](const QString &name) {
+        const QDBusError error(QDBusMessage::createError(name, QStringLiteral("test")));
+        return adapterPower(QDBusPendingCall::fromError(error));
+    };
+    require(powerForError(QStringLiteral("org.freedesktop.DBus.Error.NameHasNoOwner"))
+                    == BluetoothPower::Off,
+            "a stopped Bluetooth service counts as off");
+    require(powerForError(QStringLiteral("org.freedesktop.DBus.Error.NoReply"))
+                    == BluetoothPower::Unknown,
+            "a timeout cannot confirm that Bluetooth is off");
+    require(powerForError(QStringLiteral("org.bluez.Error.Failed")) == BluetoothPower::Unknown,
+            "other service errors cannot confirm that Bluetooth is off");
+}
+
 void withoutBluetooth()
 {
     hasBluetooth = false;
@@ -383,6 +406,7 @@ int main(int argc, char **argv)
     periodicSync();
     wifiSwitch();
     bluetoothSwitch();
+    passiveBluetoothQueries();
     withoutBluetooth();
     std::puts("radios: ok");
     return 0;

@@ -100,7 +100,7 @@ int main(int argc, char **argv)
     window.show();
     app.processEvents();
     const QPointF point(50, 50);
-    kindle::deliverPointer(&window, point, point, true, false, 0);
+    kindle::deliverPointer(&window, point, point, true, false, 1000);
     QWindowSystemInterface::sendWindowSystemEvents(QEventLoop::AllEvents);
     if (!window.hold.isActive()) {
         std::fputs("Pointer press was not delivered.\n", stderr);
@@ -114,7 +114,7 @@ int main(int argc, char **argv)
     QObject::connect(&notifier, &QSocketNotifier::activated, &window, [&] {
         char byte;
         if (::read(descriptors[0], &byte, 1) == 1)
-            kindle::deliverPointer(&window, point, point, false, true, 85);
+            kindle::deliverPointer(&window, point, point, false, true, 1085);
         notifier.setEnabled(false);
     });
     // The release is ready before the hold deadline. A refresh wait keeps the
@@ -143,10 +143,12 @@ int main(int argc, char **argv)
         kindle::deliverPointer(&window, point, point, false, true, released);
         return window.releases == 1;
     };
-    if (!queued(0, 1000, false, false) || window.holds != 1
+    // A zero timestamp at either end means the source duration is unknown.
+    if (!queued(1000, 2000, false, false) || window.holds != 1 || !queued(0, 1000, false, false)
+        || window.holds != 0 || !queued(0xfffff000u, 0, false, false) || window.holds != 0
         || !queued(0xfffffff0u, 0x3d8u, false, false) || window.holds != 1
-        || !queued(1000, 900, false, false) || window.holds != 0 || !queued(0, 1000, true, false)
-        || window.holds != 0 || !queued(0, 1000, false, true) || window.holds != 1) {
+        || !queued(1000, 900, false, false) || window.holds != 0 || !queued(1000, 2000, true, false)
+        || window.holds != 0 || !queued(1000, 2000, false, true) || window.holds != 1) {
         std::fputs("Source duration, cancellation, wrap or duplicate hold failed.\n", stderr);
         return 1;
     }

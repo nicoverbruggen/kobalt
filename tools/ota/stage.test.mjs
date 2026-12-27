@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { stage } from './stage.mjs';
@@ -44,7 +44,7 @@ echo "package: name='com.nicoverbruggen.kobalt' versionCode='1' versionName='${v
 
     function pack(target, { trial = false, missing = '', url = origin } = {}) {
         const name = target.startsWith('qt') ? 'Kobalt-' + target + '.zip'
-            : target === 'android' ? 'Kobalt-android-arm64.apk' : 'Kobalt-' + target + '-universal.zip';
+            : target === 'android' ? 'Kobalt-android-universal.apk' : 'Kobalt-' + target + '-universal.zip';
         const dir = mkdtempSync(join(cwd, 'build/package-'));
         const add = (path, data) => {
             if (path === missing) return;
@@ -117,6 +117,16 @@ test('verify and propose one snapshot for each target, never approve', async t =
     await stage(['qt5', ...args, '--build'], local);
     assert.equal(readFileSync(join(local.cwd, 'build/command'), 'utf8').trim(),
                  'qt5 ' + origin + '/release.json ' + origin + '/ota');
+});
+
+test('accept the old APK name only when the universal APK is absent', async t => {
+    const { pack, write, args, local } = fixture(t);
+    const { name } = pack('android');
+    const dir = join(local.cwd, 'build/release');
+    renameSync(join(dir, name), join(dir, 'Kobalt-android-arm64.apk'));
+    assert.match(await stage(['android', ...args], local), /no upload/);
+    write('build/release/' + name, 'damaged');
+    await assert.rejects(stage(['android', ...args], local), /metadata/);
 });
 
 test('reject stale metadata, changed sources, trial builds and unsafe upload options before token access', async t => {

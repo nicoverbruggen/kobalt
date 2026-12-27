@@ -103,7 +103,7 @@ if [[ $1 == android ]]; then
         exec bash cmake/android/build.sh --unsigned
     elif [[ $mode == assemble ]]; then
         unsigned=build/unsigned.apk
-        package=build/Kobalt-android-arm64.apk
+        package=build/Kobalt-android-universal.apk
         docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work \
             --volume "${KOBALT_ANDROID_KEYSTORE:?}:/signing/release.keystore:ro" \
             -e KOBALT_ANDROID_KEYSTORE=/signing/release.keystore -e KOBALT_ANDROID_KEY_ALIAS \
@@ -113,9 +113,8 @@ if [[ $1 == android ]]; then
         bash cmake/android/build.sh
         arch=universal-$(docker image inspect "$image" --format '{{.Architecture}}')
         unsigned="build/android-$arch/android-build/build/outputs/apk/release/android-build-release-unsigned.apk"
-        package="build/android-$arch/Kobalt-android-arm64.apk"
+        package="build/android-$arch/Kobalt-android-universal.apk"
     fi
-    # Keep the existing download name for clients and services that use it.
     bash cmake/android/check-notices.sh "$package" --universal
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work "$image" \
         bash cmake/android/test-signing.sh "$unsigned"

@@ -108,7 +108,7 @@ elif [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
                 done
             fi
             if [[ $KOBALT_UNSIGNED == 1 ]]; then cp "$apk" /work/build/unsigned.apk; exit 0; fi
-            signed="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/Kobalt-android-arm64.apk"
+            signed="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/Kobalt-android-universal.apk"
             bash /work/cmake/android/sign-apk.sh "$apk" "$signed"
             apk=$signed
         else

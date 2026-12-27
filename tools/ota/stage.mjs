@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const names = {
     qt5: 'Kobalt-qt5.zip', qt6: 'Kobalt-qt6.zip',
-    android: 'Kobalt-android-arm64.apk',
+    android: 'Kobalt-android-universal.apk',
     pocketbook: 'Kobalt-pocketbook-universal.zip', kindle: 'Kobalt-kindle-universal.zip'
 };
 const usage = `node tools/ota/stage.mjs TARGET --origin https://HOST [--build | --upload --revision FULL_SHA --sha256 DIGEST --model NAME --request FILE]
@@ -171,7 +171,10 @@ export async function stage(args, { cwd = root, send = fetch, token = readToken,
         });
     }
     const dir = join(cwd, 'build/release');
-    const path = join(dir, names[target]);
+    let path = join(dir, names[target]);
+    // Older CI builds used the ARM64 filename for the same two-ABI package.
+    if (target === 'android' && !opts.build && !lstatSync(path, { throwIfNoEntry: false }))
+        path = join(dir, 'Kobalt-android-arm64.apk');
     const info = JSON.parse(file(join(dir, 'build-' + target + '.json'), 65536));
     const bytes = file(path, (target === 'android' ? 512 : 128) * mib);
     if (info.target !== target || info.sha256 !== digest(bytes)

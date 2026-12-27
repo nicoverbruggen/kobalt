@@ -682,8 +682,8 @@ else
 fi
 SH
 chmod +x "$scratch/bin/gh"
-for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-kindle-universal.zip Kobalt-kindle-universal.zip.sha256 Kobalt-pocketbook-universal.zip Kobalt-sources.tar.gz \
-    Kobalt-android-arm64.apk.signing.txt build-android.json build-kindle.json build-pocketbook.json build-qt5.json build-qt6.json; do
+for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-universal.apk Kobalt-kindle-universal.zip Kobalt-kindle-universal.zip.sha256 Kobalt-pocketbook-universal.zip Kobalt-sources.tar.gz \
+    Kobalt-android-universal.apk.signing.txt build-android.json build-kindle.json build-pocketbook.json build-qt5.json build-qt6.json; do
     printf 'fixture\n' > "$scratch/draft/build/release/$name"
 done
 for version in v1.0-beta.4 v1.2.3; do
@@ -697,8 +697,8 @@ for version in v1.0-beta.4 v1.2.3; do
 release
 upload
 $version
-build/release/Kobalt-android-arm64.apk#Kobalt for Android
-build/release/Kobalt-android-arm64.apk.signing.txt#Android signing report
+build/release/Kobalt-android-universal.apk#Kobalt for Android
+build/release/Kobalt-android-universal.apk.signing.txt#Android signing report
 build/release/Kobalt-kindle-universal.zip#Kobalt for Kindle
 build/release/Kobalt-kindle-universal.zip.sha256#Kindle package checksum
 build/release/Kobalt-pocketbook-universal.zip#Kobalt for PocketBook
@@ -768,7 +768,7 @@ else
 fi
 SH
     chmod +x "$tools/zipalign" "$tools/apksigner"
-    output="$scratch/signed.apk"
+    output="$scratch/Kobalt-android-universal.apk"
     for bad in notices missing-armv7; do
         if bash cmake/android/sign-apk.sh "$scratch/$bad.apk" "$output" > "$scratch/error" 2>&1; then
             echo 'Signed an incomplete runtime' >&2; exit 1

@@ -206,8 +206,8 @@ private:
     };
 
     static constexpr int saveAttempts = 3;
-    enum class SaveStep { Checkpoint, RetryingAnnotations, Failed };
-    SaveStep prepareCheckpoint(SaveAttempt &save);
+    enum class SaveStep { Checkpoint, RetryingAnnotations, SavingPosition, Failed };
+    SaveStep prepareCheckpoint(SaveAttempt &save, const std::function<void(SaveAttempt)> &resume);
     void saveTransition(quint64 request, const QString &location, const QString &error, bool mapped,
                         std::function<void()> finished, SaveAttempt save);
     void finishStorageData(SaveAttempt save);

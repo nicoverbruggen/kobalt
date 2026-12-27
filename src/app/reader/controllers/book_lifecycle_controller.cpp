@@ -82,8 +82,9 @@ bool BookLifecycleController::checkpoint()
     mainthread::AllowBlocking allow("host checkpoint");
     if (exitPending() || closing()) {
         book->stopReading(true);
-        // An exit that still waits has saved nothing yet, and the app may not return.
-        if (attempt.phase == Phase::Pending && !closing()) {
+        // The app may not return while an exit waits for a write or a Retry
+        // answer. Save the passage without resolving the exit or its error.
+        if (!closing() && (attempt.phase == Phase::Pending || !attempt.checkpointSaved)) {
             QJsonObject state;
             book->checkpoint(&state);
         }
@@ -398,17 +399,28 @@ void BookLifecycleController::releaseUsbWrites(std::function<void()> finished)
     saveWait.after([this, finished] { releaseUsbWrites(finished); });
 }
 
-BookLifecycleController::SaveStep BookLifecycleController::prepareCheckpoint(SaveAttempt &save)
+BookLifecycleController::SaveStep
+BookLifecycleController::prepareCheckpoint(SaveAttempt &save,
+                                           const std::function<void(SaveAttempt)> &resume)
 {
     // Count an annotation retry only after it fails. A successful last retry
     // still has to save the reading position, including on wake.
     const bool failed = writes.bookmarks.hasFailedSave() || writes.highlights.hasFailedSave();
-    if (save.retryingAnnotations && failed)
-        ++save.failures;
     if (save.failures >= saveAttempts)
         return SaveStep::Failed;
     if (!failed)
         return SaveStep::Checkpoint;
+    if (save.retryingAnnotations && ++save.failures == saveAttempts) {
+        // The annotation failed, but the book can still be writable. Keep the
+        // failed outcome even if the passage reaches storage before the deadline.
+        failedTransitionSave = true;
+        const QPointer<BookLifecycleController> guard(this);
+        book->checkpointForClose([guard, request = closeRequest, resume, save](bool) {
+            if (guard && request == guard->closeRequest)
+                resume(save);
+        });
+        return SaveStep::SavingPosition;
+    }
     writes.bookmarks.retryFailedSave();
     writes.highlights.retryFailedSave();
     save.retryingAnnotations = true;
@@ -458,7 +470,9 @@ void BookLifecycleController::saveTransition(quint64 request, const QString &loc
         // A failed Settings edit must not skip the book and native checkpoints.
         writes.preferences.abandonFailedDraft();
     }
-    const auto step = prepareCheckpoint(save);
+    const auto step = prepareCheckpoint(save, resume);
+    if (step == SaveStep::SavingPosition)
+        return;
     if (step == SaveStep::RetryingAnnotations) {
         again(save);
         return;
@@ -1086,7 +1100,10 @@ void BookLifecycleController::finishStorageData(SaveAttempt save)
     writes.preferences.abandonFailedDraft();
     if (writes.preferences.draftLost())
         failedTransitionSave = true;
-    const auto step = prepareCheckpoint(save);
+    const auto step =
+            prepareCheckpoint(save, [this](SaveAttempt next) { finishStorageData(next); });
+    if (step == SaveStep::SavingPosition)
+        return;
     if (step == SaveStep::RetryingAnnotations) {
         qt::later(100, this, [this, save] { finishStorageData(save); });
         return;

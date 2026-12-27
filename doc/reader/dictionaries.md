@@ -63,9 +63,9 @@
   - StarDict lookup first looks for a headword and then for an inflection with the exact spelling. After that it tries both again and ignores ASCII case. So `aids` opens `aid` in a dictionary that lists it as an inflection, and `AIDS` opens `AIDS`. If nothing matches, Kobalt retries both in Unicode lowercase. For example, `Ściana` can match `ściana` while `Łódź` and `łódź` keep their separate definitions. If that also fails, Kobalt retries with straight apostrophes, combined accents and ligatures, and without invisible characters, so `don’t` can match `don't`.
 
 - My Words saves lookups that have a definition when automatic saving is enabled.
-  - The book and checkbox button shows whether the current word is saved. Tap it to save or remove the word.
+  - Tap the book with a plus in the lookup toolbar to save a word to My Words. The book fills in and the plus changes to a checkmark. Tap the button again to remove the word.
   - A brief message with a triangle pointing to the button confirms “Added to My Words!” or “Removed from My Words” after the change succeeds. It appears above the button when there is room, and below it otherwise.
-  - Its triangle overlaps the button bar. On a narrow phone, these actions are in the lookup menu, and the message points to its menu button. Disabling My Words hides both actions and stops automatic saving. Existing saved words are kept.
+  - Its triangle overlaps the button bar. Disabling My Words hides the button and stops automatic saving. Existing saved words are kept.
 
 - My Words opens with larger word labels in the reading typeface. The word view uses two columns when the screen has room for both at your interface text size, and one column otherwise.
   - Tap a word to open its definition, context and removal controls. Tap the list icon beside Sort for the detailed list, then the grid icon to switch back. The Words tab and All books share the choice while the reader is open.

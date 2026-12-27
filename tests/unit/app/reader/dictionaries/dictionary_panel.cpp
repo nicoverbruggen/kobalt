@@ -32,16 +32,24 @@ void checkDictionaryPanel(QApplication &app, QWidget &reader)
         panel.saveToggled = [&](bool save) { changes.append(save); };
         auto *more = panel.findChild<QPushButton *>("dictionaryActions");
         require(more && more->isVisible(), "Dictionary actions are available");
-        more->click();
-        auto *save = reader.findChild<QPushButton *>("dictionaryMenuSave");
+        auto *save = panel.findChild<QPushButton *>("dictionarySave");
         require(save && save->isVisible() && save->accessibleName() == "Save to My Words",
-                "The menu offers to save the word while its status is pending");
+                "The toolbar offers to save the word while its status is pending");
+        const auto addWord = save->grab().toImage();
+        more->click();
+        require(!reader.findChild<QPushButton *>("dictionaryMenuSave"),
+                "More must not duplicate the toolbar save action");
         // The asynchronous check found an earlier entry while More was open.
         panel.setSaved(true);
-        require(save->isEnabled(), "The displayed Save action can still be clicked");
-        save->click();
-        require(!save->isVisible() && changes.isEmpty(),
-                "Save must leave the existing word and its context alone");
+        require(save->isChecked() && save->accessibleName() == "Remove from My Words"
+                        && changes.isEmpty(),
+                "The toolbar reflects the earlier entry without changing it");
+        const auto savedWord = save->grab().toImage();
+        const QPoint paper(addWord.width() / 4, addWord.height() / 4);
+        require(savedWord != addWord && savedWord.pixelColor(paper) == addWord.pixelColor(paper),
+                "Saving changes the book without inverting the toolbar cell");
+        panel.setSaved(false);
+        require(save->grab().toImage() == addWord, "Removing a word restores the plus");
     }
     {
         kobalt::DictionaryPanel panel(&reader);

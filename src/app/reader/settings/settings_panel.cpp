@@ -9,6 +9,7 @@
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/icons.h"
+#include "ui/controls/word_icons.h"
 #include "ui/controls/page_heading.h"
 #include "ui/controls/rows/list_header.h"
 #include "ui/controls/rows/row_layout.h"
@@ -107,7 +108,7 @@ struct FeatureOption
     ui::ControlIcon icon;
 };
 
-constexpr FeatureOption featureOptions[] = {
+const FeatureOption featureOptions[] = {
     { features::RecentBooks, "features.recent_books", ui::ControlIcon::Books },
     { features::Navigate, "features.navigate", ui::ControlIcon::Compass },
     { features::Stats, "features.stats", ui::ControlIcon::Graph },
@@ -117,7 +118,7 @@ constexpr FeatureOption featureOptions[] = {
     { features::Annotations, "features.annotations", ui::ControlIcon::Annotate },
     { features::Bookmarks, "features.bookmarks", ui::ControlIcon::Bookmark },
     { features::HighlightLinks, "features.highlight_links", ui::ControlIcon::Link },
-    { features::Words, "features.words", ui::ControlIcon::Note },
+    { features::Words, "features.words", ui::wordIcons::MyWords },
 };
 static_assert(sizeof(featureOptions) / sizeof(*featureOptions)
                       == sizeof(features::keys) / sizeof(*features::keys),

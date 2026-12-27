@@ -178,7 +178,9 @@ enum class ControlIcon {
     CollapsePanel,
     WikipediaSearch,
     SearchOptions,
-    Battery
+    Battery,
+    // Keep this last. Declare new feature icons in a narrow header such as word_icons.h.
+    FirstFeature
 };
 enum class IconStyle { Plain, Tiles, Rings, SoftDisc, Keyline, InsetBadge };
 enum class IconColor { Monochrome, Default, Variety, NickelRed, NickelBlue, Sage, Sepia };

@@ -1,7 +1,6 @@
 #pragma once
 #include "app/reader/panels/reading_card.h"
 #include "ui/controls/buttons/cell_button.h"
-#include "ui/controls/buttons/check_cell_button.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/panel.h"
 #include "ui/controls/paged_text.h"
@@ -26,8 +25,8 @@ public:
     std::function<void(QString)> requested, searchRequested, nestedRequested;
     std::function<bool()> webSearchAvailable;
     std::function<void(const QUrl &)> webSearchRequested;
-    // The My Words cell uses a checkbox to show whether the word is saved.
-    // Hidden while `available` is false, such as without a definition.
+    // The My Words button shows a plus or a checkmark.
+    // Hidden when My Words is disabled.
     void setSaved(bool saved, bool available = true);
     QWidget *saveActionButton() const;
     std::function<void(bool)> saveToggled;
@@ -68,9 +67,9 @@ private:
     ui::PagerBar *pages, *choicesPaging;
     KeyboardFactory keyboardFactory;
     std::unique_ptr<KeyboardController> keyboard;
-    // On a narrow sheet, `actions` opens a menu with edit, search and save.
+    // On a narrow sheet, `actions` opens a menu with edit and search.
     ui::CellButton *dictionary, *back, *close, *edit, *submit, *search, *actions;
-    ui::CheckCellButton *save;
+    ui::CellButton *save;
     QAbstractButton *editWord;
     QPointer<ui::ModalOverlay> actionMenu;
     void openActions();

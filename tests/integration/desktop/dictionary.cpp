@@ -304,7 +304,7 @@ void DesktopTests::dictionaryNestedLookup()
     QVERIFY(feedback && feedback->isVisible());
     QCOMPARE(feedback->text(), strings::get("words.update_failed"));
     QVERIFY(sql("DROP TRIGGER refuse_word"));
-    QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
+    QVERIFY(fixture.press("dictionarySave"));
     QTRY_COMPARE(feedback->text(), strings::get("words.added"));
     QVERIFY(feedback->isVisible());
     QVERIFY(save->isChecked());
@@ -398,7 +398,7 @@ void DesktopTests::dictionaryBookSearch()
     const auto selected = headword->text();
     QCOMPARE(action->accessibleName(), strings::get("dictionary_panel.search_in_book"));
     QVERIFY(action->text().isEmpty());
-    // A narrow sheet puts edit, search and save in one menu.
+    // A narrow sheet puts edit and search in one menu.
     auto *menu = qobject_cast<QPushButton *>(fixture.widget("dictionaryActions"));
     QVERIFY(menu);
     const bool compact = menu->isVisible();

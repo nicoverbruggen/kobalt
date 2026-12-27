@@ -38,12 +38,11 @@ void ScreenshotTests::myWords()
     QTRY_VERIFY(fixture.visible("dictionary"));
     if (fixture.visible("dictionaryResize"))
         QVERIFY(fixture.press("dictionaryResize"));
-    // The narrow phone sheet keeps saving in its menu.
-    QTRY_VERIFY(fixture.visible("dictionarySave") || fixture.visible("dictionaryActions"));
+    QTRY_VERIFY(fixture.visible("dictionarySave"));
     QVERIFY(capture(fixture, name + "-dictionary-saved-word"));
     auto *save = qobject_cast<QPushButton *>(fixture.widget("dictionarySave"));
     QVERIFY(save);
-    QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
+    QVERIFY(fixture.press("dictionarySave"));
     QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.save_to_words"));
     QTRY_VERIFY(fixture.visible("wordNotice"));
     QTRY_COMPARE(qobject_cast<QLabel *>(fixture.widget("buttonFeedbackText"))->text(),
@@ -51,7 +50,7 @@ void ScreenshotTests::myWords()
     QVERIFY(capture(fixture, name + "-dictionary-word-removed"));
     fixture.widget("wordNotice")->hide();
     QVERIFY(capture(fixture, name + "-dictionary-unsaved-word"));
-    QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
+    QVERIFY(fixture.press("dictionarySave"));
     QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.remove_from_words"));
     QTRY_VERIFY(fixture.visible("wordNotice"));
     QTRY_COMPARE(qobject_cast<QLabel *>(fixture.widget("buttonFeedbackText"))->text(),

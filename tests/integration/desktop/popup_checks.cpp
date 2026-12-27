@@ -316,12 +316,19 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
         QCOMPARE(lookupFont.pixelSize(), ReadingCard::bodyFont("Libron", 140).pixelSize());
     }
     QCOMPARE(qobject_cast<QLabel *>(fixture.widget("dictionaryWord"))->text(), words[0]);
+    QTRY_VERIFY(fixture.visible("dictionarySave"));
+    const auto *save = fixture.widget("dictionarySave");
+    const auto *more = fixture.widget("dictionaryActions");
+    QVERIFY(fixture.widget("dictionaryWord")->geometry().right() < more->x());
+    QCOMPARE(more->geometry().right() + 1, save->x());
+    QCOMPARE(save->geometry().right() + 1, fixture.widget("dictionarySelect")->x());
     if (simulateBrowser) {
         QVERIFY(fixture.press("dictionaryNext"));
         QCOMPARE(definition->page(), 1);
     }
     QVERIFY(fixture.press("dictionaryActions"));
     QTRY_VERIFY(fixture.visible("dictionaryMenuWeb"));
+    QVERIFY(!fixture.visible("dictionaryMenuSave"));
     QCOMPARE(fixture.widget("dictionaryMenuWeb")->accessibleName(),
              strings::get("dictionary_panel.search_web"));
     QVERIFY(fixture.visible("dictionaryMenuWikipedia"));

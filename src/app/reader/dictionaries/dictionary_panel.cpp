@@ -3,7 +3,6 @@
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/labels/private_text_label.h"
 #include "ui/controls/buttons/cell_button.h"
-#include "ui/controls/buttons/check_cell_button.h"
 #include "platform/api/keyboard_state.h"
 #include "platform/api/reader_root.h"
 #include "ui/controls/icons.h"
@@ -42,6 +41,22 @@ QString attributionColor(const QWidget *widget)
     const auto ink = ui::themeColors(widget).ink;
     return QString("rgba(%1,%2,%3,128)").arg(ink.red()).arg(ink.green()).arg(ink.blue());
 }
+
+class SaveWordButton final : public ui::CellButton
+{
+public:
+    explicit SaveWordButton(QWidget *parent) : CellButton(ui::ControlIcon::WordsAdd, parent)
+    {
+        setCheckable(true);
+        setGrayPress(true);
+        connect(this, &QPushButton::toggled, this, [this](bool checked) {
+            setGlyph(checked ? ui::ControlIcon::WordsSaved : ui::ControlIcon::WordsAdd);
+        });
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override { paintCell(false); }
+};
 
 class EditLookupWord final : public QAbstractButton
 {
@@ -180,7 +195,7 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
         if (searchRequested && !word.isEmpty())
             searchRequested(word);
     });
-    save = new ui::CheckCellButton(ui::ControlIcon::Dictionary, this);
+    save = new SaveWordButton(this);
     save->setObjectName("dictionarySave");
     save->setRule(Qt::LeftEdge);
     save->hide();
@@ -467,21 +482,6 @@ void DictionaryPanel::openActions()
     if (dropdown->isVisible())
         closeChoices();
     QVector<ui::ActionMenuItem> items;
-    if (saveAvailable) {
-        auto action =
-                ui::actionItem(strings::get(saved ? "dictionary_panel.remove_from_words"
-                                                  : "dictionary_panel.save_to_words"),
-                               "dictionaryMenuSave",
-                               saved ? ui::ControlIcon::WordsSaved : ui::ControlIcon::WordsAdd,
-                               [this, target = !saved] {
-                                   // The saved-word check can finish while this menu is open.
-                                   if (saveAvailable && saved != target && saveToggled)
-                                       saveToggled(target);
-                               });
-        action.description = saved ? strings::get("dictionary_panel.word_saved")
-                                   : strings::get("dictionary_panel.word_unsaved");
-        items.append(std::move(action));
-    }
     if (keyboardFactory && !editWord->isVisible())
         items.append(ui::actionItem(strings::get("dictionary_panel.edit_lookup"),
                                     "dictionaryMenuEdit", ui::ControlIcon::EditHighlight,
@@ -529,7 +529,7 @@ void DictionaryPanel::openActions()
 
 QWidget *DictionaryPanel::saveActionButton() const
 {
-    return save->isVisible() ? save : actions;
+    return save;
 }
 
 void DictionaryPanel::setSaved(bool value, bool available)
@@ -539,6 +539,8 @@ void DictionaryPanel::setSaved(bool value, bool available)
     save->setChecked(saved);
     save->setAccessibleName(strings::get(saved ? "dictionary_panel.remove_from_words"
                                                : "dictionary_panel.save_to_words"));
+    save->setAccessibleDescription(
+            strings::get(saved ? "dictionary_panel.word_saved" : "dictionary_panel.word_unsaved"));
     arrange();
 }
 
@@ -663,7 +665,7 @@ void DictionaryPanel::arrange()
     const bool narrow = isNarrowWidth(width(), ui::density());
     const bool webActions = !readingArea.isEmpty() && webSearchAvailable && webSearchAvailable();
     const bool compact = !editing && (sizing || narrow || webActions);
-    const bool saving = !card && !editing && saveAvailable && !compact;
+    const bool saving = !editing && saveAvailable;
     const bool goingBack = canGoBack && !editing;
     close->setAccessibleName(strings::get(editing ? "dictionary_panel.cancel_edit"
                                                   : "dictionary_panel.close_definition"));
@@ -673,13 +675,13 @@ void DictionaryPanel::arrange()
     // Compact action cells leave room for the word. Close keeps its usual width.
     const int closeWidth = sizing ? 0 : narrow ? cell : int(chrome::cellWidth);
     int selectorWidth = dictionary->sizeHint().width() - (int(chrome::cellWidth) - cell);
-    const int actionCells = editing || compact ? 2 : saving ? 4 : 3;
+    const int actionCells = (editing || compact ? 1 : 2) + (saving ? 1 : 0);
     const int backWidth = goingBack ? cell : 0;
     const int wordInset =
             compact && narrow && !inlineEdit ? int(chrome::inset) / 2 : int(chrome::inset);
     const int pencilSpace = inlineEdit ? ui::px(43) : 0;
-    const int wordRoom = right - left - (actionCells - 1) * cell - closeWidth - backWidth
-            - resizeWidth - 2 * wordInset - pencilSpace;
+    const int wordRoom = right - left - actionCells * cell - closeWidth - backWidth - resizeWidth
+            - 2 * wordInset - pencilSpace;
     const int wordWanted = qMin(ui::interfaceTextWidth(word, headwordFont), width() / 2);
     if (wordRoom - selectorWidth < wordWanted)
         selectorWidth =
@@ -692,11 +694,11 @@ void DictionaryPanel::arrange()
                             chrome::actionHeight);
     sizeButton->setVisible(sizing);
     save->setGeometry(selectorLeft - cell, top, cell, chrome::actionHeight);
-    actions->setGeometry(selectorLeft - cell, top, cell, chrome::actionHeight);
     const int editorLeft = selectorLeft - (saving ? 2 : 1) * cell;
     const int editLeft = editorLeft - (editing || compact ? 0 : cell);
     edit->setGeometry(editLeft, top, cell, chrome::actionHeight);
     search->setGeometry(editorLeft, top, cell, chrome::actionHeight);
+    actions->setGeometry(search->geometry());
     submit->setGeometry(search->geometry());
     query->setGeometry(left, top, qMax(1, editorLeft - left), chrome::actionHeight);
     back->setGeometry(left, top, cell, chrome::actionHeight);

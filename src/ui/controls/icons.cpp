@@ -1,4 +1,5 @@
 #include "icons.h"
+#include "word_icons.h"
 #include "ui/controls/buttons/button.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
@@ -16,6 +17,14 @@
 #include "reader_icon_vectors.h"
 
 namespace kobalt::ui {
+// Feature IDs are local to the renderer. Adding one only changes this file and
+// the feature header included by the controls that actually use it.
+namespace {
+enum class FeatureIcon { MyWords = int(ControlIcon::FirstFeature), End };
+}
+
+const ControlIcon wordIcons::MyWords = ControlIcon(FeatureIcon::MyWords);
+
 namespace {
 constexpr struct
 {
@@ -510,30 +519,73 @@ Geometry geometry(ControlIcon icon, bool sideButtons)
         phosphorGeometry(icon == ControlIcon::Camera ? QStringLiteral("camera")
                                                      : QStringLiteral("power"),
                          path);
-    } else if (icon == ControlIcon::WordsAdd || icon == ControlIcon::WordsSaved) {
+    } else if (icon == ControlIcon::More) {
+        // Keep the original dot centers while giving them more ink at toolbar sizes.
         result.canvas = 256;
         result.filled = true;
-        phosphorGeometry(QStringLiteral("book-open"), path);
-        QTransform scale;
-        scale.scale(0.85, 0.85);
-        path = scale.map(path);
-        QPainterPath clearance, badge, mark;
-        QPainterPathStroker stroke;
-        stroke.setWidth(16);
-        stroke.setCapStyle(Qt::RoundCap);
-        stroke.setJoinStyle(Qt::RoundJoin);
-        clearance.addRoundedRect(QRectF(146, 122, 124, 124), 12, 12);
-        if (icon == ControlIcon::WordsSaved) {
-            badge.addRoundedRect(QRectF(154, 130, 108, 108), 6, 6);
-            mark.moveTo(178, 184);
-            mark.lineTo(200, 206);
-            mark.lineTo(238, 166);
-            path = path.subtracted(clearance).united(badge.subtracted(stroke.createStroke(mark)));
+        for (int x : { 60, 128, 196 })
+            path.addEllipse(QPointF(x, 128), 20, 20);
+    } else if (icon == wordIcons::MyWords || icon == ControlIcon::WordsAdd) {
+        result.canvas = 24;
+        result.stroke = 1.55;
+        const bool add = icon == ControlIcon::WordsAdd;
+        const int right = add ? 10 : 19;
+        path.moveTo(right, 21);
+        path.lineTo(5, 21);
+        path.quadTo(3, 21, 3, 19);
+        path.lineTo(3, 5);
+        path.quadTo(3, 3, 5, 3);
+        path.lineTo(19, 3);
+        path.lineTo(19, add ? 10 : 17);
+        path.moveTo(3, 19);
+        path.quadTo(3, 17, 5, 17);
+        path.lineTo(right, 17);
+        const int center = add ? 10 : 11;
+        path.moveTo(center - 3, 13);
+        path.lineTo(center, 6);
+        path.lineTo(center + 3, 13);
+        line(center - 2, 11, center + 2, 11);
+        if (add) {
+            line(14, 17, 22, 17);
+            line(18, 13, 18, 21);
         } else {
-            // Inset the outline by half its stroke to match the filled badge.
-            badge.addRoundedRect(QRectF(162, 138, 92, 92), 2, 2);
-            path = path.subtracted(clearance).united(stroke.createStroke(badge));
+            line(18, 17, 18, 21);
         }
+    } else if (icon == ControlIcon::WordsSaved) {
+        result.canvas = 24;
+        result.filled = true;
+        // Cut the letter and check out of the ink so both follow the current theme.
+        static const QPainterPath savedWord = [] {
+            QPainterPathStroker pen;
+            pen.setWidth(1.55);
+            pen.setCapStyle(Qt::RoundCap);
+            pen.setJoinStyle(Qt::RoundJoin);
+            QPainterPath cover;
+            cover.addRoundedRect(QRectF(2.25, 2.25, 17.5, 15.5), 2, 2);
+            const QPointF center(18, 18);
+            QPainterPath clearance, badge, check;
+            clearance.addEllipse(center, 6.8, 6.8);
+            badge.addEllipse(center, 5.4, 5.4);
+            check.moveTo(15.2, 18);
+            check.lineTo(17.3, 20.1);
+            check.lineTo(20.9, 15.9);
+            QPainterPath letter;
+            letter.moveTo(5.8, 13.2);
+            letter.lineTo(9.1, 6);
+            letter.lineTo(12.4, 13.2);
+            letter.moveTo(7, 11);
+            letter.lineTo(11.2, 11);
+            QPainterPath spine;
+            spine.moveTo(3, 14);
+            spine.lineTo(3, 19);
+            spine.quadTo(3, 21, 5, 21);
+            spine.lineTo(10, 21);
+            return cover.subtracted(clearance)
+                    .subtracted(pen.createStroke(letter))
+                    .united(pen.createStroke(spine))
+                    .united(badge.subtracted(pen.createStroke(check)));
+        }();
+        path = savedWord;
     } else if (icon == ControlIcon::BookmarkAdd || icon == ControlIcon::BookmarkRemove
                || icon == ControlIcon::ExportAction) {
         result.canvas = 256;
@@ -967,7 +1019,7 @@ Geometry geometry(ControlIcon icon, bool sideButtons)
                                              nullptr,
                                              "arrow-left",
                                              "text-aa",
-                                             "dots-three",
+                                             nullptr,
                                              "bug",
                                              "book-bookmark",
                                              "lock",
@@ -1329,6 +1381,7 @@ QIcon controlIcon(ControlIcon icon, QColor color, bool sideButtons)
             && icon != ControlIcon::ArrowDownRight && icon != ControlIcon::EditHighlight
             && icon != ControlIcon::Bold && icon != ControlIcon::WordsAdd
             && icon != ControlIcon::WordsSaved && icon != ControlIcon::DeviceRotate
+            && (icon < ControlIcon::FirstFeature || int(icon) >= int(FeatureIcon::End))
             && icon != ControlIcon::ZoomIn && icon != ControlIcon::ZoomOut
             && icon != ControlIcon::LockOpen && icon != ControlIcon::Camera
             && icon != ControlIcon::Power && icon != ControlIcon::Battery

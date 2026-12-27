@@ -175,6 +175,14 @@ Linux performance runs require `taskset` from util-linux for CPU affinity. Linux
 
 ## Assets
 
+### Control icons
+
+Edit existing artwork in [icons.cpp](../src/ui/controls/icons.cpp). For a new feature icon, follow [word_icons.h](../src/ui/controls/word_icons.h). Declare an `extern const ControlIcon` in a header included only by the feature's callers and the renderer. In `icons.cpp`, add its ID before `FeatureIcon::End`, define the constant and add its geometry. Include it in the [icon checks](../tests/unit/ui/controls/icons.cpp).
+
+Keep the shared `ControlIcon` enum stable. Changing it recompiles controls across the app. A feature header limits recompilation to its consumers, and artwork edits only rebuild the renderer and relink affected binaries.
+
+### Fonts
+
 The build generates `bundled_font_data.inc` in the build directory. The [font generator](../tools/fonts/generate.cpp) checks the staged single-face fonts against the manifest and inspects them with FreeType and Blaze. The engine and Library theme look up faces by verified SHA-256 digest. Unknown files use FreeType discovery. The CJK collection has its own face index list.
 
 Desktop builds and the `kindle-native` preset run the generator before compiling the engine adapter. Local native device builds use the table from [native setup](#native-sdk). Container builds generate it in the pinned Linux SDK and share `build/font-metadata/` within this checkout. Use those scripts for device builds. The device SDK alone cannot build and run the native generator.

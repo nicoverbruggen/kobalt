@@ -3,6 +3,7 @@
 #include "ui/controls/buttons/back_button.h"
 #include "ui/controls/buttons/check_cell_button.h"
 #include "ui/controls/icons.h"
+#include "ui/controls/word_icons.h"
 #include "ui/controls/labels/whole_line_label.h"
 #include "ui/controls/labels/sample_label.h"
 #include "ui/controls/rows/list_header.h"
@@ -28,7 +29,8 @@ void checkIcons()
             icons.append(id);
         for (const auto icon :
              { ControlIcon::SearchChapter, ControlIcon::SearchBefore, ControlIcon::SearchAfter,
-               ControlIcon::SearchOptions, ControlIcon::DeviceRotate, ControlIcon::Battery })
+               ControlIcon::SearchOptions, ControlIcon::DeviceRotate, ControlIcon::Battery,
+               wordIcons::MyWords, ControlIcon::WordsAdd, ControlIcon::WordsSaved })
             icons.append(int(icon));
         for (const int id : icons) {
             const auto black = controlIcon(ControlIcon(id))
@@ -55,6 +57,12 @@ void checkIcons()
                 }
             require(ink > 20, "Bundled icon is empty");
         }
+        const auto words = controlIcon(wordIcons::MyWords).pixmap(48, 48).toImage();
+        require(words.pixelColor(18, 9).alpha() == 0 && words.pixelColor(32, 38).alpha() == 0,
+                "The My Words menu icon leaves the cover and page edges unfilled");
+        const auto saved = controlIcon(ControlIcon::WordsSaved).pixmap(48, 48).toImage();
+        require(saved.pixelColor(36, 30).alpha() > 200 && saved.pixelColor(34, 39).alpha() < 50,
+                "The saved word badge needs a solid circle with a clear checkmark");
     }
     {
         using namespace kobalt::ui;

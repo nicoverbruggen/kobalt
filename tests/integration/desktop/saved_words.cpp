@@ -567,7 +567,7 @@ void DesktopTests::savedWords()
         QTRY_VERIFY(!fixture.visible("dictionaryChoices"));
         QVERIFY(readWords());
         QVERIFY(rows.isEmpty());
-        QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
+        QVERIFY(fixture.press("dictionarySave"));
         QTRY_VERIFY(fixture.visible("wordNotice"));
         QVERIFY(readWords());
         QCOMPARE(rows.size(), 1);
@@ -636,19 +636,18 @@ void DesktopTests::savedWords()
         QTRY_COMPARE(rows, 0);
         return;
     }
-    // A lookup with a definition is saved at once; More offers to undo it.
+    // A lookup with a definition is saved at once; the toolbar offers to undo it.
     auto *more = fixture.widget("dictionaryActions");
     QVERIFY(more && more->isVisible());
-    QVERIFY(!save->isVisible());
-    QVERIFY(more->geometry().right() < fixture.widget("dictionarySelect")->geometry().left());
+    QVERIFY(save->isVisible());
+    QCOMPARE(save->size(), more->size());
+    QCOMPARE(save->x(), more->geometry().right() + 1);
+    QCOMPARE(fixture.widget("dictionarySelect")->x(), save->geometry().right() + 1);
+    QCOMPARE(save->accessibleName(), strings::get("dictionary_panel.remove_from_words"));
+    QCOMPARE(save->accessibleDescription(), strings::get("dictionary_panel.word_saved"));
     QVERIFY(fixture.press("dictionaryActions"));
-    QTRY_VERIFY(fixture.visible("dictionaryMenuSave"));
-    QCOMPARE(fixture.widget("dictionaryMenuSave")->accessibleName(),
-             strings::get("dictionary_panel.remove_from_words"));
-    QCOMPARE(fixture.widget("dictionaryMenuSave")->accessibleDescription(),
-             strings::get("dictionary_panel.word_saved"));
-    QVERIFY(fixture.widget("dictionaryMenuSave")->y()
-            < fixture.widget("dictionaryMenuSearch")->y());
+    QTRY_VERIFY(fixture.visible("dictionaryMenuSearch"));
+    QVERIFY(!fixture.visible("dictionaryMenuSave"));
     QTest::keyClick(fixture.widget("dictionaryMenu"), Qt::Key_Escape);
     QTRY_VERIFY(!fixture.visible("dictionaryMenu"));
     QVERIFY(fixture.dismissDictionary());
@@ -743,27 +742,22 @@ void DesktopTests::savedWords()
     QVERIFY(fixture.selectWord(page, point));
     QTRY_VERIFY(fixture.visible("dictionary"));
     QTRY_VERIFY(fixture.visible("dictionaryActions"));
-    QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
+    QVERIFY(fixture.press("dictionarySave"));
     QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.save_to_words"));
     QVERIFY(!save->isChecked());
     QTRY_VERIFY(fixture.visible("wordNotice"));
     QCOMPARE(qobject_cast<QLabel *>(fixture.widget("buttonFeedbackText"))->text(),
              strings::get("words.removed"));
     auto *notice = static_cast<ui::ModalOverlay *>(fixture.widget("wordNotice"));
-    const QRect anchor(more->mapTo(fixture.window.readerWindow(), QPoint()), more->size());
+    const QRect anchor(save->mapTo(fixture.window.readerWindow(), QPoint()), save->size());
     QVERIFY(notice->card()->geometry().bottom() > anchor.top());
     QVERIFY(notice->card()->geometry().bottom() < anchor.center().y());
     auto *pointer = notice->findChild<QWidget *>("anchorPointer");
     QVERIFY(pointer && pointer->isVisible());
     QVERIFY(qAbs(pointer->geometry().center().x() - anchor.center().x()) <= 1);
     QVERIFY(pointer->geometry().bottom() > anchor.top());
-    QVERIFY(fixture.press("dictionaryActions"));
-    QTRY_VERIFY(fixture.visible("dictionaryMenuSave"));
-    QCOMPARE(fixture.widget("dictionaryMenuSave")->accessibleDescription(),
-             strings::get("dictionary_panel.word_unsaved"));
-    QVERIFY(fixture.widget("dictionaryMenuSave")->y()
-            < fixture.widget("dictionaryMenuSearch")->y());
-    QVERIFY(fixture.press("dictionaryMenuSave"));
+    QCOMPARE(save->accessibleDescription(), strings::get("dictionary_panel.word_unsaved"));
+    QVERIFY(fixture.press("dictionarySave"));
     QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.remove_from_words"));
     QVERIFY(save->isChecked());
     QTRY_COMPARE(qobject_cast<QLabel *>(fixture.widget("buttonFeedbackText"))->text(),
@@ -790,7 +784,7 @@ void DesktopTests::savedWords()
     QTRY_VERIFY(fixture.visible("dictionaryActions"));
     QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.save_to_words"));
     QVERIFY(!save->isChecked());
-    QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
+    QVERIFY(fixture.press("dictionarySave"));
     QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.remove_from_words"));
     QVERIFY(save->isChecked());
     QVERIFY(fixture.dismissDictionary());

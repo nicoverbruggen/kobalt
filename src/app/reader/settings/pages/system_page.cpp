@@ -8,6 +8,7 @@
 #include "support/strings.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/icons.h"
+#include "ui/controls/word_icons.h"
 #include <QVBoxLayout>
 #include <utility>
 
@@ -367,7 +368,7 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
     saveWordsOption =
             settingsOption(systemPage, "settingsSaveWords", strings::get("settings.save_words"),
                            strings::get("settings.save_words_description"));
-    saveWordsOption->setLeadingIcon(ui::ControlIcon::Bookmark);
+    saveWordsOption->setLeadingIcon(ui::wordIcons::MyWords);
     systemRows->addWidget(saveWordsOption);
     section(systemPage, systemRows, "settingsSystemDeveloperHeading",
             strings::get("settings.section_developer"));

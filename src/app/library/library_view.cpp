@@ -11,6 +11,7 @@
 #include "folder_page.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/icons.h"
+#include "ui/controls/word_icons.h"
 #include "ui/controls/loading.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/text_field.h"
@@ -904,7 +905,7 @@ void LibraryView::showMoreSheet()
         }
         if (words)
             items.append(ui::actionItem(
-                    strings::get("library.my_words"), "libraryMoreWords", ui::ControlIcon::Note,
+                    strings::get("library.my_words"), "libraryMoreWords", ui::wordIcons::MyWords,
                     [this] { showWords(); }, true));
         if (chooseResourceFolder)
             items.append(ui::actionItem(

@@ -27,6 +27,13 @@ final class PickerDelivery {
     }
     boolean current(long request) { return generation == request; }
 
+    // Folder opens also pass through finishBook, but own no private copy to discard.
+    synchronized boolean stageLibraryBook(long request, Runnable accepted) {
+        if (!current(request) || importing) return false;
+        accept = accepted;
+        return true;
+    }
+
     // Queue cleanup before the next provider read can reuse the same private path.
     synchronized boolean stageImport(long request, Runnable accepted, Runnable cancelled) {
         if (!current(request) || !importing) return false;

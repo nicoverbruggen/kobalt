@@ -1,14 +1,96 @@
 package org.kobalt.android;
 
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.provider.DocumentsContract;
+import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 public class AndroidLifecycleTest {
+    private static SharedPreferences.Editor filenameEditor(List<String> edits) {
+        return (SharedPreferences.Editor) Proxy.newProxyInstance(
+                SharedPreferences.Editor.class.getClassLoader(), new Class<?>[]{SharedPreferences.Editor.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "putString": edits.add(args[0] + "=" + args[1]); return proxy;
+                        case "remove": edits.add("remove " + args[0]); return proxy;
+                        case "apply": edits.add("apply"); return null;
+                        default: throw new AssertionError(method.getName());
+                    }
+                });
+    }
+
+    @Test public void onlyAnAcceptedReimportChangesTheSyncFilename() {
+        List<String> edits = new ArrayList<>();
+        SharedPreferences.Editor editor = filenameEditor(edits);
+        PickerDelivery picker = new PickerDelivery();
+        for (String missing : new String[]{null, ""}) {
+            edits.clear();
+            KobaltActivity.rememberImportFilename(editor, "book", "Original.epub");
+            Runnable accept = () -> KobaltActivity.rememberImportFilename(editor, "book", missing);
+            long request = picker.beginImport();
+            assertTrue(picker.stageImport(request, accept, null));
+            assertTrue(picker.cancelImport());
+            assertEquals(List.of("book=Original.epub", "apply"), edits);
+
+            request = picker.beginImport();
+            assertTrue(picker.stageImport(request, accept, null));
+            assertTrue(picker.finishBook(request, true));
+            assertEquals(List.of("book=Original.epub", "apply", "remove book", "apply"), edits);
+        }
+    }
+
+    @Test public void unchangedFolderBookKeepsItsNameWhenTheProviderOmitsIt() throws Exception {
+        TemporaryFolder cache = new TemporaryFolder();
+        cache.create();
+        try {
+            File book = new File(cache.getRoot(), "cached.epub");
+            String path = book.getAbsolutePath();
+            PickerDelivery picker = new PickerDelivery();
+            List<String> edits = new ArrayList<>();
+            SharedPreferences.Editor editor = filenameEditor(edits);
+            long first = picker.beginBook();
+            assertTrue(LibraryFiles.cache(book, 3, 1700000000000L, () -> new ByteArrayInputStream(new byte[3]),
+                    () -> picker.current(first)));
+            assertTrue(KobaltActivity.stageLibraryFilename(picker, first, editor, path, "Original.epub"));
+            assertTrue(picker.finishBook(first, true));
+            for (String missing : new String[]{null, ""}) {
+                long reopen = picker.beginBook();
+                assertTrue(LibraryFiles.cache(book, book.length(), book.lastModified(),
+                        () -> { throw new AssertionError("Reopened the provider stream"); },
+                        () -> picker.current(reopen)));
+                assertTrue(KobaltActivity.stageLibraryFilename(picker, reopen, editor, path, missing));
+                assertTrue(picker.finishBook(reopen, true));
+                assertEquals(List.of(path + "=Original.epub", "apply"), edits);
+            }
+        } finally {
+            cache.delete();
+        }
+    }
+
+    @Test public void supersededFolderOpensCannotChangeTheFilename() {
+        PickerDelivery picker = new PickerDelivery();
+        List<String> edits = new ArrayList<>();
+        SharedPreferences.Editor editor = filenameEditor(edits);
+        long querying = picker.beginBook();
+        long pending = picker.beginBook();
+        assertFalse(KobaltActivity.stageLibraryFilename(picker, querying, editor, "book", null));
+        assertTrue(KobaltActivity.stageLibraryFilename(picker, pending, editor, "book", "Stale.epub"));
+        long latest = picker.beginBook();
+        assertFalse(picker.finishBook(pending, true));
+        assertTrue(edits.isEmpty());
+        assertTrue(KobaltActivity.stageLibraryFilename(picker, latest, editor, "book", "New.epub"));
+        assertTrue(edits.isEmpty());
+        assertTrue(picker.finishBook(latest, true));
+        assertEquals(List.of("book=New.epub", "apply"), edits);
+    }
+
     @Test public void earlyFolderResultsReachTheReadyLibraryOnce() {
         PickerDelivery picker = new PickerDelivery();
         List<String> received = new ArrayList<>();
@@ -99,23 +181,65 @@ public class AndroidLifecycleTest {
 
     @Test public void folderListingRecognizesBookSuffixesEvenWithGenericMimeTypes() {
         String[] names = {"Note.mD", "Text.txt", "Book.EPUB3", "Draft.MARKDOWN", ".hidden.md"};
+        assertArrayEquals(new String[]{"0", "Note.mD", "0", "0", "2", "Book.EPUB3", "0", "0",
+                "3", "Draft.MARKDOWN", "0", "0"}, KobaltActivity.listLibraryFolder(
+                "tree", id -> bookCursor(new String[]{"0", "1", "2", "3", "4"}, names),
+                id -> id, (c, key) -> null));
+    }
+
+    @Test public void aHiddenRowNeedsNoDocumentId() {
+        for (String missing : new String[]{null, ""}) {
+            assertArrayEquals(new String[]{"first", "A.epub", "0", "0"},
+                    KobaltActivity.listLibraryFolder("tree",
+                            id -> bookCursor(new String[]{"first", missing}, new String[]{"A.epub", ".nomedia"}),
+                            id -> id, (c, key) -> null));
+        }
+    }
+
+    @Test public void incompleteDocumentRowsDoNotRemoveBooksFromTheLibrary() {
+        for (String missing : new String[]{null, ""}) {
+            assertNull(KobaltActivity.listLibraryFolder("tree",
+                    id -> bookCursor(new String[]{"first", missing}, new String[]{"A.epub", "B.epub"}),
+                    id -> id, (c, key) -> null));
+            assertNull(KobaltActivity.listLibraryFolder("tree",
+                    id -> bookCursor(new String[]{"first", "second"}, new String[]{"A.epub", missing}),
+                    id -> id, (c, key) -> null));
+        }
+    }
+
+    @Test public void missingFolderTypeCannotMakeANestedBookDisappear() {
+        assertArrayEquals(new String[]{"book", "Nested.epub", "0", "0"},
+                nestedListing(DocumentsContract.Document.MIME_TYPE_DIR));
+        assertNull(nestedListing(null));
+        assertNull(nestedListing(""));
+    }
+
+    private static String[] nestedListing(String type) {
+        return KobaltActivity.listLibraryFolder("root", id -> "root".equals(id)
+                ? bookCursor(new String[]{"folder"}, new String[]{"Shelf"}, type)
+                : bookCursor(new String[]{"book"}, new String[]{"Nested.epub"}),
+                id -> id, (c, key) -> null);
+    }
+
+    private static Cursor bookCursor(String[] ids, String[] names) {
+        return bookCursor(ids, names, "application/octet-stream");
+    }
+
+    private static Cursor bookCursor(String[] ids, String[] names, String type) {
         int[] row = {-1};
-        Cursor cursor = (Cursor) Proxy.newProxyInstance(Cursor.class.getClassLoader(),
+        return (Cursor) Proxy.newProxyInstance(Cursor.class.getClassLoader(),
                 new Class<?>[] {Cursor.class}, (proxy, method, args) -> {
                     switch (method.getName()) {
                         case "moveToNext": return ++row[0] < names.length;
                         case "getString":
                             int column = (Integer) args[0];
-                            if (column == 0) return Integer.toString(row[0]);
-                            return column == 1 ? names[row[0]] : "application/octet-stream";
+                            if (column == 0) return ids[row[0]];
+                            return column == 1 ? names[row[0]] : type;
                         case "isNull": return true;
                         case "close": return null;
                         default: throw new AssertionError(method.getName());
                     }
                 });
-        assertArrayEquals(new String[]{"0", "Note.mD", "0", "0", "2", "Book.EPUB3", "0", "0",
-                "3", "Draft.MARKDOWN", "0", "0"}, KobaltActivity.listLibraryFolder(
-                "tree", id -> cursor, id -> id, (c, key) -> null));
     }
 
     private static Cursor listingCursor(List<String> read) {

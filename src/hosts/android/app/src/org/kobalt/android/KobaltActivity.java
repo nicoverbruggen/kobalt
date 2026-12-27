@@ -580,7 +580,11 @@ public class KobaltActivity extends QtActivity {
                     if (!completeListing(cursor, extra)) return null;
                     while (cursor.moveToNext()) {
                         String id = cursor.getString(0), name = cursor.getString(1), type = cursor.getString(2);
-                        if (id == null || name == null || name.startsWith(".")) continue;
+                        // Hidden entries need no ID. Skipping an unknown or visible book could delete its Library row.
+                        if (name == null || name.isEmpty()) return null;
+                        if (name.startsWith(".")) continue;
+                        // Without a type we cannot tell whether this row has children.
+                        if (id == null || id.isEmpty() || type == null || type.isEmpty()) return null;
                         if (DocumentsContract.Document.MIME_TYPE_DIR.equals(type)) { folders.add(id); continue; }
                         if (LibraryFiles.extension(name).isEmpty()) continue;
                         found.add(documentUri.apply(id));
@@ -615,9 +619,17 @@ public class KobaltActivity extends QtActivity {
         }
         return null;
     }
-    private void rememberSyncFilename(String name, String path) {
-        if (name != null && !name.isEmpty())
-            getSharedPreferences("book-filenames", MODE_PRIVATE).edit().putString(path, name).apply();
+    static void rememberImportFilename(SharedPreferences.Editor editor, String path, String name) {
+        // A reimport can reuse a private path even when the new provider has no filename.
+        if (name == null || name.isEmpty()) editor.remove(path).apply();
+        else editor.putString(path, name).apply();
+    }
+    static boolean stageLibraryFilename(PickerDelivery picker, long generation,
+            SharedPreferences.Editor editor, String path, String name) {
+        // A folder path identifies the same document. A failed name query must not erase its last name.
+        return picker.stageLibraryBook(generation, () -> {
+            if (name != null && !name.isEmpty()) editor.putString(path, name).apply();
+        });
     }
     // Copies a library book to the reader's cache path, unless the copy there
     // is current, then opens it. Only the open book is kept in the cache.
@@ -628,7 +640,8 @@ public class KobaltActivity extends QtActivity {
                 Uri document = Uri.parse(uri);
                 if (!LibraryFiles.cache(new File(destination), size, modified,
                         () -> getContentResolver().openInputStream(document), () -> picker.current(generation))) return;
-                rememberSyncFilename(documentName(document), destination);
+                if (!stageLibraryFilename(picker, generation, getSharedPreferences("book-filenames", MODE_PRIVATE).edit(),
+                        destination, documentName(document))) return;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     picker.book(generation, () -> openBook(destination, request, generation));
@@ -665,16 +678,14 @@ public class KobaltActivity extends QtActivity {
                         ? PickerDelivery.label(null, () -> getContentResolver().getType(uri)) : null;
                 // Load preferences on the importer. Qt only publishes the prepared
                 // edit in memory, leaving the disk write to Android's apply().
-                android.content.SharedPreferences.Editor editor = name == null || name.isEmpty()
-                        ? null : getSharedPreferences("book-filenames", MODE_PRIVATE).edit();
+                SharedPreferences.Editor editor = getSharedPreferences("book-filenames", MODE_PRIVATE).edit();
                 LibraryFiles.Import copy = LibraryFiles.importBook(new File(getFilesDir(), "books"), name,
                         type, intentType,
                         () -> getContentResolver().openInputStream(uri), () -> picker.current(generation));
                 if (copy == null) return;
                 final String path = copy.file.getAbsolutePath();
-                if (!picker.stageImport(generation, () -> {
-                    if (editor != null) editor.putString(path, name).apply();
-                }, () -> importer.execute(copy::discard))) {
+                if (!picker.stageImport(generation, () -> rememberImportFilename(editor, path, name),
+                        () -> importer.execute(copy::discard))) {
                     copy.discard();
                     return;
                 }

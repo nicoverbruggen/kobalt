@@ -124,6 +124,7 @@ private:
     QVector<ui::CellButton *> modes;
     QLineEdit *query;
     QLabel *matches;
+    QPushButton *browse;
     std::unique_ptr<KeyboardController> keyboard;
     ui::CaptionDropdown *sort;
     ui::LoadingIndicator *progress;

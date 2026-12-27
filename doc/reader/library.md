@@ -54,7 +54,7 @@ The reader checks the selected book again before closing. If it is unavailable o
   - On a phone in landscape, List shows two columns with up to two rows per page. Books run from left to right, then top to bottom.
   - A centered card taller than the screen, as on a phone in landscape, keeps its first row and its buttons and pages the rows between them. The pager turns them, and a horizontal swipe or a hardware page button does the same.
 
-- Home shows only the books in progress, as large covers from the top of the page, the most recently opened first. Under each cover, the bar and the percentage show how far it is read. With none in progress, it says that books you are reading appear there.
+- Home shows only the books in progress, as large covers from the top of the page, the most recently opened first. Under each cover, the bar and the percentage show how far it is read. If the Library has books but none are in progress, tap Browse all to open the cover grid with all books visible.
 - List shows one row per book with a large cover, the title, the author and the series. A long title can use two lines when there is no series or availability label. The right column shows the percentage read with a bar, New or Done.
 - Cover grid shows only covers, in 2:3 cells.
   - A book in progress has a thin outlined bar under its cover that shows how far it is read. A finished book has a full bar with a check mark. Cover size, in the sort and filter choices, sets a target width: Small, Medium (the default) or Large.

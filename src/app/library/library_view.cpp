@@ -1,6 +1,7 @@
 #include "ui/controls/panel.h"
 #include "ui/controls/buttons/caption_dropdown.h"
 #include "library_view.h"
+#include "ui/controls/text.h"
 #include "ui/style/widget_theme.h"
 #include "library_settings.h"
 #include "support/qt_compat.h"
@@ -150,6 +151,13 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
     progress->setObjectName("libraryScanProgress");
     progress->hide();
     pages = new BookPages(coverPath, this);
+    browse = libraryActionButton(pages, {}, "libraryBrowseAll", true);
+    connect(browse, &QPushButton::clicked, this, [this] {
+        auto settings = this->index.settings;
+        settings.view = View::Grid;
+        settings.hideFinished = false;
+        applySettings(settings);
+    });
     pager = new ui::PagerBar(this, "library");
     empty = buildEmpty();
     throttle = new QTimer(this);
@@ -584,6 +592,13 @@ void LibraryView::rebuild(bool keepPage)
     if (!matches->isHidden())
         matches->setText(strings::get(count == 1 ? "search_panel.match" : "search_panel.matches")
                                  .arg(strings::count(count)));
+    const int total = settings.view == View::Home && !count && !searching && !scanning
+            ? index.visibleCount()
+            : 0;
+    browse->setVisible(total > 0);
+    if (total)
+        browse->setText(total == 1 ? strings::get("library.browse_one")
+                                   : strings::get("library.browse_all").arg(total));
     arrange();
     empty->setVisible(noLibrary);
     sort->setVisible(!noLibrary);
@@ -628,6 +643,15 @@ void LibraryView::arrange()
                           hint.width(), hint.height());
     progress->setVisible(squares);
     layoutBooks();
+    if (!browse->isHidden()) {
+        const int room = width() - 2 * chrome::inset;
+        const int buttonWidth = qMin(room, int(metrics::emptyWidth));
+        const int messageHeight = ui::wrappedInterfaceTextHeight(
+                strings::get("library.home_empty"), ui::interfaceFont(chrome::labelText), room);
+        browse->setGeometry((width() - buttonWidth) / 2,
+                            pages->height() / 3 + messageHeight / 2 + ui::metrics::spacing::gutter,
+                            buttonWidth, metrics::buttonHeight);
+    }
     empty->setGeometry(0, chrome::actionHeight, width(), qMax(1, height() - chrome::actionHeight));
     if (folderPage)
         folderPage->setGeometry(rect());

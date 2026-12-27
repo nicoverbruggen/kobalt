@@ -375,6 +375,9 @@
 "library.no_matches" = "No books match your search.";
 "library.nothing_shown" = "Every book here is finished.";
 "library.home_empty" = "Books you are reading appear here.";
+/* Arguments: %1 */
+"library.browse_all" = "Browse all %1 books";
+"library.browse_one" = "Browse 1 book";
 "library.now_reading" = "Now reading";
 "library.empty_title" = "Add your first book";
 "library.empty_body" = "Open a book to start reading, or choose a folder to find books in it and its subfolders.";

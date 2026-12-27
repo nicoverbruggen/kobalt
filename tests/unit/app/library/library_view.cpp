@@ -53,6 +53,20 @@ void checkLibraryView(QApplication &app)
             index.books.insert(book.key, book);
         }
         view.refresh();
+        auto *browse = view.findChild<QPushButton *>("libraryBrowseAll");
+        require(browse && !browse->isVisible(), "Cover grid offers to browse itself");
+        index.settings.view = library::View::Home;
+        index.settings.hideFinished = true;
+        view.refresh();
+        require(browse->isVisible() && browse->text() == "Browse all 20 books",
+                "Empty Home shelf does not offer the collection");
+        view.settingsChanged = [&](const library::Settings &settings) {
+            index.settings = settings;
+            view.refresh();
+        };
+        browse->click();
+        require(index.settings.view == library::View::Grid && !index.settings.hideFinished,
+                "Browse all did not show all books");
         auto *counter = view.findChild<QLabel *>("libraryPage");
         const auto count = strings::get("navigation.page_count");
         require(counter && counter->isVisible() && counter->text() == count.arg(1).arg(3),

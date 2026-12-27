@@ -10879,6 +10879,21 @@ static bool scansToBoxStart( int direction )
         || direction == PT_DIR_SCAN_BACKWARD_LOGICAL_FIRST;
 }
 
+// Blaze: a word with combining marks can fit on one line even when it
+// exceeds our inline buffers. Keep ordinary hit tests allocation-free.
+template<typename T>
+class WordMeasureBuffer {
+    T local[512];
+    LVArray<T> extra;
+public:
+    T * data( int length ) {
+        if ( length <= 512 )
+            return local;
+        extra.reserve(length);
+        return extra.get();
+    }
+};
+
 /// create xpointer from doc point
 // (This should always returns a xpointer to the source node: when around a ::first-line,
 // whether we are on the first line and actually on a cloneNode or a second line and on
@@ -11250,8 +11265,10 @@ ldomXPointer ldomDocument::createXPointer( lvPoint pt, int direction, bool stric
 
                 // Found word, searching for letters
                 LVFont * font = (LVFont *) src->t.font;
-                lUInt16 width[512];
-                lUInt8 flg[512];
+                WordMeasureBuffer<lUInt16> widths;
+                WordMeasureBuffer<lUInt8> flags;
+                lUInt16 *width = widths.data(word->t.len);
+                lUInt8 *flg = flags.data(word->t.len);
 
                 // (We measure the exact text fragment that was handed to AddSourceLine(),
                 // it already reflects text-transform and any ::first-letter split/substringing
@@ -11795,8 +11812,10 @@ bool ldomXPointer::getBoxRect(lvRect & rect, bool extended, bool adjusted, int *
                                 // Measure word
                                 const src_text_fragment_t * src = txtform->GetSrcInfo(srcIndex);
                                 LVFont *font = (LVFont *)src->t.font;
-                                lUInt16 w[512];
-                                lUInt8 flg[512];
+                                WordMeasureBuffer<lUInt16> widths;
+                                WordMeasureBuffer<lUInt8> flags;
+                                lUInt16 *w = widths.data(word->t.len);
+                                lUInt8 *flg = flags.data(word->t.len);
                                 lString32 str = src->t.text ? lString32(src->t.text, src->t.len) : lString32();
                                 if (offset == word->t.start && str.empty()) {
                                     rect.left = word->x + rc.left + frmline->x;
@@ -11956,8 +11975,10 @@ bool ldomXPointer::getBoxRect(lvRect & rect, bool extended, bool adjusted, int *
                         // pointer inside this word
                         const src_text_fragment_t * src = txtform->GetSrcInfo(srcIndex);
                         LVFont *font = (LVFont *)src->t.font;
-                        lUInt16 w[512];
-                        lUInt8 flg[512];
+                        WordMeasureBuffer<lUInt16> widths;
+                        WordMeasureBuffer<lUInt8> flags;
+                        lUInt16 *w = widths.data(word->t.len);
+                        lUInt8 *flg = flags.data(word->t.len);
                         lString32 str = src->t.text ? lString32(src->t.text, src->t.len) : lString32();
                         // With "|| (extended && offset < word->t.start)" added to the first if
                         // above, we may now be here with: offset = word->t.start = 0

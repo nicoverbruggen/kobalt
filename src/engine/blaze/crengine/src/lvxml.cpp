@@ -3104,6 +3104,10 @@ bool LVXMLParser::Parse()
                     tagns.lowercase();
                     tagname.lowercase();
                 }
+                // Blaze: only layout can create these nodes. Treat names from
+                // case-sensitive markup as ordinary unknown tags, on open and close.
+                if ( tagname == U"floatBox" || tagname == U"inlineBox" || tagname == U"cloneNode" )
+                    tagname = U"book-" + tagname;
                 if (closeFlag)
                 {
 //                    if ( tagname==U"body" ) {

@@ -832,7 +832,7 @@ Reproduced in Blaze: `<math><msup/></math>` in a chapter crashed while the book 
 
 **Summary:** `<ms lquote="">` replaces the empty string in a loop that has no end.
 
-`getMathMLAdjustedText` escapes the quote characters inside an `<ms>` string with `while ( mtext.replace( lquote, … ) )`. An empty quote is valid MathML, and the empty string is found at position 0 every time. The chapter never finished parsing and the string kept growing. Blaze skips the escaping for an empty quote. It also escapes the right quote with the right quote; upstream uses the left one there.
+`getMathMLAdjustedText` escapes the quote characters inside an `<ms>` string with `while ( mtext.replace( lquote, … ) )`. An empty quote is valid MathML, and the empty string is found at position 0 every time. The chapter never finished parsing and the string kept growing. Blaze scans the original text once and escapes each nonempty quote where it occurs. This preserves the right quote and avoids searching the replacement text for a temporary character. Upstream uses the left quote for both sides and uses U+FFFF as a temporary character. We found the temporary character issue by reading the code.
 
 Reproduced in Blaze: opening a chapter with `<ms lquote="">text</ms>` was still running after 10 seconds. The [EPUB compatibility test](../../../tests/unit/engine/epub_compatibility.cpp) opens three such strings.
 
@@ -1431,6 +1431,40 @@ A file can disappear between `readdir` and `stat`. On 32-bit Linux a large inode
 **Upstream:** Present upstream at `a459d926` by source inspection.
 
 ## Hardening
+
+### HTML encoding names must fit the output buffer
+
+**Summary:** Blaze applies the XML encoding name limit of 20 bytes to HTML charset names too.
+
+**Code:** `detectXmlHtmlEncoding` in [crtxtenc.cpp](crengine/src/crtxtenc.cpp).
+
+**Upstream:** present upstream by source inspection. The HTML path copies the full name into the caller's buffer.
+
+### Word measurements need space for every character
+
+**Summary:** a word can fit on a line even if it has more than 512 characters. Combining marks can add characters without increasing the width.
+
+Blaze keeps the small width and flag arrays on the stack and allocates larger arrays for longer words.
+
+**Code:** `createXPointer` and `getBoxRect` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** present upstream by source inspection. All three measurements use fixed arrays.
+
+### Book elements can have the same names as layout nodes
+
+**Summary:** Blaze treats `floatBox`, `inlineBox` and `cloneNode` in case-sensitive markup as unknown book elements. It adds the same prefix to both tags so that the layout code only sees internal nodes under these names.
+
+**Code:** `LVXMLParser::Parse` in [lvxml.cpp](crengine/src/lvxml.cpp).
+
+**Upstream:** present upstream by source inspection. The parser passes these names through to the document.
+
+### A legacy font face sets only the family list
+
+**Summary:** Blaze stops the `face` attribute at the first semicolon or brace before it builds a CSS declaration.
+
+**Code:** `apply_cr_apply_func` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
+
+**Upstream:** present upstream by source inspection. The declaration includes the full attribute value.
 
 ### A GIF can make the decoder write and read outside its buffers
 

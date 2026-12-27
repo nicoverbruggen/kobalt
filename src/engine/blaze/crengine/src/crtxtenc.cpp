@@ -1971,6 +1971,8 @@ int rstrnstr(const unsigned char * buf, int buf_len, const char * pattern)
 
 bool detectXmlHtmlEncoding(const unsigned char * buf, int buf_len, char * html_enc_name)
 {
+    // Blaze: keep both declarations within the caller's 32-byte name buffer.
+    const int max_name = 20;
     int xml_p = strnstr(buf, buf_len, "<?xml");
     int xml_end_p = strnstr(buf, buf_len, "?>");
     if (xml_p >= 0 && xml_end_p > xml_p) {
@@ -1980,7 +1982,7 @@ bool detectXmlHtmlEncoding(const unsigned char * buf, int buf_len, char * html_e
             return false;
         enc_p += 10;
         int enc_end_p = strnstr(buf + enc_p, xml_end_p - enc_p, "\"");
-        if (enc_end_p < 0 || enc_end_p > 20)
+        if (enc_end_p < 0 || enc_end_p > max_name)
             return false;
         strncpy(html_enc_name, (char *)(buf + enc_p), enc_end_p);
         html_enc_name[enc_end_p] = 0;
@@ -2000,7 +2002,7 @@ bool detectXmlHtmlEncoding(const unsigned char * buf, int buf_len, char * html_e
             return false;
         charset_p += 8;
         int charset_end_p = strnstr(buf + meta_p + charset_p, meta_end_p - charset_p, "\"");
-        if (charset_end_p < 0)
+        if (charset_end_p <= 0 || charset_end_p > max_name)
             return false;
         strncpy(html_enc_name, (char *)(buf + meta_p + charset_p), charset_end_p);
         html_enc_name[charset_end_p] = 0;

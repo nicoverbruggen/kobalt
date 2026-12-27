@@ -683,18 +683,28 @@ lString32 MathMLHelper::getMathMLAdjustedText(ldomNode * node, const lChar32 * t
             lquote = node->getAttributeValue(attr_lquote);
         if ( node->hasAttribute(attr_rquote) )
             rquote = node->getAttributeValue(attr_rquote);
-        // Use a temporary char we're not likely to find in the DOM
-        // Blaze: an empty quote is valid and has nothing to escape. Replacing the
-        // empty string never ends.
-        if ( !lquote.empty() ) {
-            while ( mtext.replace( lquote, cs32(U"\xFFFF") ) ) ;
-            lString32 repl_lquote = U"\\" + lquote;
-            while ( mtext.replace( cs32(U"\xFFFF"), repl_lquote ) ) ;
+        // Blaze: only scan the original text. A placeholder can itself
+        // occur in either the text or a quote.
+        lString32 escaped;
+        int start = 0;
+        for ( int i = 0; i < mtext.length(); ) {
+            auto matches = [&](const lString32 & quote) {
+                return !quote.empty() && quote.length() <= mtext.length() - i
+                    && !memcmp(mtext.c_str() + i, quote.c_str(), quote.length() * sizeof(lChar32));
+            };
+            int length = matches(lquote) ? lquote.length() : matches(rquote) ? rquote.length() : 0;
+            if ( !length ) {
+                i++;
+                continue;
+            }
+            escaped.append(mtext, start, i - start);
+            escaped << U'\\';
+            start = i;
+            i += length;
         }
-        if ( lquote != rquote && !rquote.empty() ) {
-            while ( mtext.replace( rquote, cs32(U"\xFFFF") ) ) ;
-            lString32 repl_rquote = U"\\" + rquote; // Blaze: upstream escapes with lquote
-            while ( mtext.replace( cs32(U"\xFFFF"), repl_rquote ) ) ;
+        if ( !escaped.empty() ) {
+            escaped.append(mtext, start, mtext.length() - start);
+            return escaped;
         }
     }
 

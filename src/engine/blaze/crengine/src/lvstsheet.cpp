@@ -6068,6 +6068,15 @@ static void apply_cr_apply_func( cr_apply_func_t apply_func, css_style_rec_t * s
                 // setting the element's 'font-family' property to the attribute's value"
                 // As our handling of font-family is a bit complex, just handle it as if
                 // we were parsing a style= content with it.
+                // Blaze: a legacy face hint can only set the family list.
+                for ( int i = 0; i < value.length(); i++ ) {
+                    if ( value[i] == ';' || value[i] == '{' || value[i] == '}' ) {
+                        value.limit(i);
+                        break;
+                    }
+                }
+                if ( value.empty() )
+                    break;
                 value = cs32("{font-family:") + value + "}";
                 lString8 value8 = UnicodeToUtf8(value);
                 const char * cvalue8 = value8.c_str();

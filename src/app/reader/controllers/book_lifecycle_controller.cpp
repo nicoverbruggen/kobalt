@@ -304,6 +304,7 @@ quint64 BookLifecycleController::beginTransition()
     // A close error belongs to the superseded request. Leaving it open would
     // prevent disposal from offering its own retry if the local save fails.
     const auto request = ++closeRequest;
+    attempt.retriedProgress = false;
     clearSyncWait();
     view.dismissSaveError();
     return request;
@@ -943,17 +944,20 @@ void BookLifecycleController::transitionSaveError(std::function<void()> retry,
                                                   std::function<void()> discard,
                                                   SaveErrorOptions::Cause cause)
 {
-    auto answer = [this, request = closeRequest, retry = std::move(retry),
+    auto answer = [this, request = closeRequest, cause, retry = std::move(retry),
                    discard = std::move(discard)](SaveError::Answer choice) {
         if (request != closeRequest)
             return;
         if (choice == SaveError::Answer::Retry) {
+            attempt.retriedProgress = cause == SaveErrorOptions::Cause::Failed;
             retry();
         } else if (choice == SaveError::Answer::Quit) {
             closeWithoutSaving = true;
             discard();
         }
     };
+    if (attempt.retriedProgress && cause == SaveErrorOptions::Cause::Failed)
+        cause = SaveErrorOptions::Cause::RetryFailed;
     view.showSaveError({ {}, { cause, SaveErrorOptions::Quit::Discard }, std::move(answer) });
 }
 
@@ -971,16 +975,20 @@ void BookLifecycleController::failExit(quint64 request, const QString &error,
         if (cause == SaveErrorOptions::Cause::TimedOut && attempt.checkpointSaved
             && !localStorageSavePending())
             options.quit = SaveErrorOptions::Quit::CloseNow;
-        else if (cause != SaveErrorOptions::Cause::TimedOut && attempt.retried)
+        else if (cause != SaveErrorOptions::Cause::TimedOut && attempt.retried) {
             options.quit = SaveErrorOptions::Quit::Discard;
+            if (attempt.retriedProgress && cause == SaveErrorOptions::Cause::Failed)
+                options.cause = SaveErrorOptions::Cause::RetryFailed;
+        }
     }
-    auto answer = [this, request = closeRequest](SaveError::Answer choice) {
+    auto answer = [this, request = closeRequest, cause](SaveError::Answer choice) {
         if (request != closeRequest || attempt.phase != Phase::Failed || closing())
             return;
         switch (choice) {
         case SaveError::Answer::Retry:
             attempt.phase = Phase::Pending;
             attempt.retried = true;
+            attempt.retriedProgress = cause == SaveErrorOptions::Cause::Failed;
             book->retryFailedReadingSave();
             writes.bookmarks.retryFailedSave();
             writes.highlights.retryFailedSave();

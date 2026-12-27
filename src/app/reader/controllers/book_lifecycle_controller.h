@@ -173,6 +173,7 @@ private:
         ExitProgress progress = ExitProgress::Normal;
         bool finishResolved = false;
         bool checkpointSaved = false, retried = false;
+        bool retriedProgress = false;
         ActionTiming timing;
         QElapsedTimer stage, busySince;
     };

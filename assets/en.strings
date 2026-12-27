@@ -896,6 +896,7 @@
 "opening.reopening" = "Reopening your book";
 "opening.may_take_a_while" = "This may take a while";
 "closing.failed" = "Couldn't save your progress";
+"closing.retry_failed" = "Still couldn't save your progress";
 "closing.failed_detail" = "Your progress couldn't be saved, so the book is still open. Please try again. If this keeps happening, back up your data.";
 "closing.timeout" = "Saving is taking longer than usual";
 "closing.timeout_detail" = "The save may still finish. You can keep reading or try closing the book again.";

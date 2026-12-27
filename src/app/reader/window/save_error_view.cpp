@@ -43,6 +43,10 @@ ui::ModalContent saveErrorContent(const QString &error, SaveErrorOptions options
         content.title = strings::get("closing.timeout");
         content.description = strings::get("closing.timeout_detail");
         break;
+    case Cause::RetryFailed:
+        content.title = strings::get("closing.retry_failed");
+        content.description = strings::get("closing.quit_warning");
+        break;
     case Cause::Failed:
         content.title = strings::get("closing.failed");
         content.description = strings::get("closing.failed_detail");
@@ -50,7 +54,7 @@ ui::ModalContent saveErrorContent(const QString &error, SaveErrorOptions options
     }
     if (!error.isEmpty())
         content.description += "\n\n" + error;
-    if (options.quit == SaveErrorOptions::Quit::Discard)
+    if (options.quit == SaveErrorOptions::Quit::Discard && options.cause != Cause::RetryFailed)
         content.description += "\n\n" + strings::get("closing.quit_warning");
     else if (options.quit == SaveErrorOptions::Quit::CloseNow)
         content.description += "\n\n" + closeNowDetail(nativeBrand);

@@ -726,6 +726,12 @@ void ReaderLifecycleTests::closeRetriesRequiredNativeSaves()
     if (discard) {
         QTRY_VERIFY(host.window()->findChild<QPushButton *>("closeSaveQuit"));
         QCOMPARE(closed.count(), 0);
+        auto *notice = dynamic_cast<ui::ChoiceModal *>(
+                host.window()->findChild<QWidget *>("closeSaveError"));
+        QVERIFY(notice);
+        QCOMPARE(notice->titleLabel()->text(), strings::get("closing.retry_failed"));
+        QVERIFY(notice->descriptionLabel()->text().startsWith(
+                strings::get("closing.quit_warning")));
         QCOMPARE(host.progress->finishAttempts, timeSave ? 2 : 0);
         QVERIFY(host.window()->closingTiming().started == started);
         QCOMPARE(cancellations, 0);

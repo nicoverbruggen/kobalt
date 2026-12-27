@@ -576,7 +576,8 @@ void ScreenshotTests::saving()
     QTRY_VERIFY(!fixture.visible("exitLocalOnly"));
     for (bool retried : { false, true }) {
         using Quit = SaveErrorOptions::Quit;
-        const SaveErrorOptions options{ SaveErrorOptions::Cause::Failed,
+        using Cause = SaveErrorOptions::Cause;
+        const SaveErrorOptions options{ retried ? Cause::RetryFailed : Cause::Failed,
                                         retried ? Quit::Discard : Quit::Unavailable };
         auto failure = std::make_unique<SaveErrorView>(reader, QString(), options);
         failure->setGeometry(reader->rect());

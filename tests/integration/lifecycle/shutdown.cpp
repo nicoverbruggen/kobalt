@@ -1,5 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
+#include "ui/dialogs/choice_modal.h"
 
 using namespace lifecycle;
 
@@ -330,6 +331,16 @@ void ReaderLifecycleTests::shutdownFinalSave()
         QCOMPARE(host.progress->writeAttempts - attempts, 3);
         QVERIFY(!armedRetry());
         if (outcome == "persistent-retry") {
+            const auto notice = [&] {
+                return dynamic_cast<ui::ChoiceModal *>(
+                        host.window()->findChild<QWidget *>("closeSaveError"));
+            };
+            QVERIFY(notice());
+            QCOMPARE(notice()->titleLabel()->text(), strings::get("closing.failed"));
+            notice()->primaryButton()->click();
+            QTRY_VERIFY(notice() && notice()->isVisible());
+            QCOMPARE(notice()->titleLabel()->text(), strings::get("closing.retry_failed"));
+            QCOMPARE(notice()->descriptionLabel()->text(), strings::get("closing.quit_warning"));
             host.progress->failWrite = false;
             host.window()->findChild<QPushButton *>("closeSaveRetry")->click();
         } else if (outcome == "persistent-firmware-exit") {

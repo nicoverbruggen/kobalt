@@ -4,6 +4,7 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.provider.DocumentsContract;
 import android.view.View;
+import android.view.WindowInsetsController;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.lang.reflect.Proxy;
@@ -14,6 +15,19 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 public class AndroidLifecycleTest {
+    @Test public void libraryBarsNeedRestoreChecksVisibilityBehaviorAndContrast() {
+        int normal = WindowInsetsController.BEHAVIOR_DEFAULT;
+        int fullscreen = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;
+        int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        assertTrue(KobaltActivity.libraryBarsNeedRestore(false, normal, light, false));
+        assertTrue(KobaltActivity.libraryBarsNeedRestore(true, fullscreen, light, false));
+        assertTrue(KobaltActivity.libraryBarsNeedRestore(true, normal, 0, false));
+        assertTrue(KobaltActivity.libraryBarsNeedRestore(true, normal, light, true));
+        assertFalse(KobaltActivity.libraryBarsNeedRestore(true, normal, light, false));
+        assertFalse(KobaltActivity.libraryBarsNeedRestore(true, normal, 0, true));
+    }
+
     @Test public void legacyFullscreenDoesNotReserveHiddenBarsAfterQtRestoresItsFlags() {
         int expanded = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;

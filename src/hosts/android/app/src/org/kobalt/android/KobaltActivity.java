@@ -93,6 +93,7 @@ public class KobaltActivity extends QtActivity {
     });
     private boolean reading = false, libraryDark = false;
     private boolean fullscreenPage;
+    private boolean restoringLibrary;
     private volatile boolean readingGeometryReady = false;
     private volatile boolean libraryGeometryReady = false;
     private volatile long libraryContentSize;
@@ -222,7 +223,8 @@ public class KobaltActivity extends QtActivity {
                     return insets;
                 }
                 @Override public void onEnd(WindowInsetsAnimation animation) {
-                    barAnimations.remove(animation);
+                    if (barAnimations.remove(animation) && barAnimations.isEmpty() && restoringLibrary)
+                        decor.requestApplyInsets();
                 }
             });
         }
@@ -274,6 +276,8 @@ public class KobaltActivity extends QtActivity {
                 libraryBarsVisible = Build.VERSION.SDK_INT >= 30
                     ? insets.isVisible(WindowInsets.Type.statusBars()) : !hidden;
                 if (Build.VERSION.SDK_INT >= 30) {
+                    if (restoringLibrary && barAnimations.isEmpty() && !insets.isVisible(WindowInsets.Type.ime()))
+                        restoreLibraryBars(insets, decor);
                     android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                     left = safe.left; top = safe.top; right = safe.right; bottom = safe.bottom;
                 } else {
@@ -344,6 +348,34 @@ public class KobaltActivity extends QtActivity {
         return (flags & hidden) == hidden ? flags & ~View.SYSTEM_UI_FLAG_LAYOUT_STABLE : flags;
     }
 
+    private static final int LIGHT_BARS = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+
+    static boolean libraryBarsNeedRestore(boolean bothVisible, int behavior, int appearance, boolean dark) {
+        return !bothVisible || behavior == WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                || (appearance & LIGHT_BARS) != (dark ? 0 : LIGHT_BARS);
+    }
+
+    // Qt can reapply fullscreen or change icon contrast during rotation.
+    // Retry once after layout. Never wait for a gesture bar to become visible.
+    private void restoreLibraryBars(WindowInsets insets, View decor) {
+        WindowInsetsController controller = getWindow().getInsetsController();
+        if (controller == null) return;
+        restoringLibrary = false;
+        boolean bothVisible = insets.isVisible(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+        if (libraryBarsNeedRestore(bothVisible, controller.getSystemBarsBehavior(),
+                controller.getSystemBarsAppearance(), libraryDark)) {
+            showLibraryBars(controller);
+            decor.requestApplyInsets();
+        }
+    }
+
+    private void showLibraryBars(WindowInsetsController controller) {
+        controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
+        controller.show(WindowInsets.Type.systemBars());
+        controller.setSystemBarsAppearance(libraryDark ? 0 : LIGHT_BARS, LIGHT_BARS);
+    }
+
     private void immersive() {
         applyScreenBrightness();
         applyScreenWarmth();
@@ -351,14 +383,10 @@ public class KobaltActivity extends QtActivity {
             getWindow().setDecorFitsSystemWindows(false);
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
-                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                if (reading) controller.hide(WindowInsets.Type.systemBars());
-                else {
-                    controller.show(WindowInsets.Type.systemBars());
-                    int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    controller.setSystemBarsAppearance(libraryDark ? 0 : lightBars, lightBars);
-                }
+                if (reading) {
+                    controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    controller.hide(WindowInsets.Type.systemBars());
+                } else showLibraryBars(controller);
             }
         } else {
             // LAYOUT_STABLE retains bar insets even after the bars hide on Android 9/10.
@@ -373,8 +401,18 @@ public class KobaltActivity extends QtActivity {
     public void readerLibraryDark(boolean dark) {
         runOnUiThread(() -> { libraryDark = dark; if (!reading) immersive(); });
     }
-    public void showStartup() { runOnUiThread(() -> { readingGeometryReady = false; libraryGeometryReady = false; reading = false; immersive(); }); }
-    public void showReading() { runOnUiThread(() -> { readingGeometryReady = false; libraryGeometryReady = false; reading = true; immersive(); }); }
+    public void showStartup() { setReadingMode(false); }
+    public void showReading() { setReadingMode(true); }
+    private void setReadingMode(boolean active) {
+        runOnUiThread(() -> {
+            readingGeometryReady = false;
+            libraryGeometryReady = false;
+            restoringLibrary = !active && reading && Build.VERSION.SDK_INT >= 30;
+            reading = active;
+            immersive();
+            if (restoringLibrary) getWindow().getDecorView().requestApplyInsets();
+        });
+    }
     public boolean readerGeometryReady() { return readingGeometryReady; }
     public boolean libraryGeometryReady() { return libraryGeometryReady; }
     public long libraryContentSize() { return libraryContentSize; }

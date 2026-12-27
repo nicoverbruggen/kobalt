@@ -211,12 +211,19 @@ bool readyForProfile(const Installation &running, const QUrl &feed, bool &update
             opened = database.open();
         }
         QSqlDatabase::removeDatabase(connection);
-        if (!opened)
+        if (!opened) {
+            qCritical("Cannot open the SQLite database for the reader startup check");
             return false;
+        }
     }
     return (feed.isEmpty() && running.slot.isEmpty()
             && !QFileInfo::exists(running.profile() + "/.reader-build"))
             || confirm(running, &updated);
+}
+
+bool transferActive()
+{
+    return !workers.isEmpty();
 }
 
 void cancelTransfers()

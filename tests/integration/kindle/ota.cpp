@@ -55,6 +55,7 @@ int acceptOffer(QApplication &app, const Installation &base, bool automaticResta
     manual([](QString, std::function<void()> install) {
         require(bool(install), "manual update offered");
         install();
+        require(transferActive(), "hold the device awake during download");
     });
     QTimer poll;
     bool deferred = false;
@@ -77,7 +78,7 @@ int acceptOffer(QApplication &app, const Installation &base, bool automaticResta
     if (!automaticRestart)
         poll.start(10);
     QTimer::singleShot(5000, &host, [] { QCoreApplication::exit(2); });
-    return app.exec() == 0 && !host.isVisible() && deferred != automaticRestart
+    return app.exec() == 0 && !transferActive() && !host.isVisible() && deferred != automaticRestart
                     && restarts == int(automaticRestart) && requests == 1
             ? 0
             : 1;
@@ -99,6 +100,7 @@ bool kobalt::readerota::downloadRelease(const Installation &base, const QUrl &,
     QMetaObject::invokeMethod(
             qApp,
             [] {
+                require(transferActive(), "hold through queued progress");
                 for (auto *window : QApplication::topLevelWidgets()) {
                     auto *bar = dynamic_cast<ui::ProgressBar *>(
                             window->findChild<QWidget *>("readerUpdateProgress"));
@@ -232,4 +234,12 @@ int main(int argc, char **argv)
                     .isExecutable(),
             "helper permissions");
     require(data.open(QFile::ReadOnly) && data.readAll() == "position", "position preserved");
+    require(marker.open(QFile::WriteOnly) && marker.write("broken") == 6, "damage marker");
+    marker.close();
+    QProcess rejected;
+    rejected.start(app.arguments().at(1), { "--select-kindle-runtime", tmp.path() });
+    require(rejected.waitForFinished() && rejected.exitCode() == 2
+                    && rejected.readAllStandardOutput().isEmpty()
+                    && rejected.readAllStandardError().contains(".reader-build"),
+            "report invalid marker without returning a runtime");
 }

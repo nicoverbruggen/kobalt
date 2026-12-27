@@ -410,15 +410,21 @@ bool checkProfile(const Installation &app, bool &record)
     record = true;
     if (!file.exists())
         return true;
-    if (QFileInfo(file).isSymLink() || !file.open(QFile::ReadOnly) || file.size() > 64)
+    if (QFileInfo(file).isSymLink() || !file.open(QFile::ReadOnly) || file.size() > 64) {
+        qCritical("Cannot read the reader profile marker (.reader-build)");
         return false;
+    }
     const auto numbers = file.readAll().split(' ');
-    if (numbers.size() != 2)
+    if (numbers.size() != 2) {
+        qCritical("Invalid reader profile marker (.reader-build)");
         return false;
+    }
     const int base = numbers.first().toInt(), build = numbers.last().toInt();
     if (base < 1 || build < base || app.installed < build
-        || (base != app.base && (!app.slot.isEmpty() || app.base < build)))
+        || (base != app.base && (!app.slot.isEmpty() || app.base < build))) {
+        qCritical("Reader build %d cannot open profile marked %d %d", app.installed, base, build);
         return false;
+    }
     record = app.installed != build || app.base != base;
     return true;
 }
@@ -481,17 +487,25 @@ bool confirm(const Installation &app, bool *updated)
     mainthread::blocking("Confirm reader runtime before opening profile");
     if (updated)
         *updated = false;
-    if (app.base < 1 || app.installed < app.base)
+    if (app.base < 1 || app.installed < app.base) {
+        qCritical("Invalid reader build numbers (%d, %d)", app.base, app.installed);
         return false;
+    }
     bool record = false;
     if (!checkProfile(app, record))
         return false;
     bool promoted = false;
-    if (!record)
-        return acceptRuntime(app, promoted);
-    const auto profile = app.profile();
-    if (!app.home.mkpath(profile))
+    if (!record) {
+        if (acceptRuntime(app, promoted))
+            return true;
+        qCritical("Reader runtime does not match the saved update state");
         return false;
+    }
+    const auto profile = app.profile();
+    if (!app.home.mkpath(profile)) {
+        qCritical("Cannot create the reader profile directory");
+        return false;
+    }
     const auto bytes = QByteArray::number(app.base) + " " + QByteArray::number(app.installed);
     QSaveFile file(profile + "/.reader-build");
     // Prepare the marker before promoting the runtime. Publish it only after
@@ -499,6 +513,10 @@ bool confirm(const Installation &app, bool *updated)
     const bool ready = file.open(QFile::WriteOnly) && file.write(bytes) == bytes.size()
             && file.flush() && fsync(file.handle()) == 0 && acceptRuntime(app, promoted)
             && file.commit() && Folder(profile).sync();
+    if (!ready)
+        qCritical(
+                "Cannot confirm reader build %d. Check the update state and free space for .reader-build.",
+                app.installed);
     if (updated)
         *updated = ready && promoted;
     return ready;

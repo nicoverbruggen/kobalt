@@ -146,8 +146,11 @@ int main(int argc, char **argv)
         };
         auto selected = base;
         bool record = false;
-        if (!readerota::selectRuntime(base, selected.slot, &selected.installed)
-            || !readerota::checkProfile(selected, record))
+        if (!readerota::selectRuntime(base, selected.slot, &selected.installed)) {
+            qCritical("Cannot select the Kindle runtime. Check the update state and storage.");
+            return 2;
+        }
+        if (!readerota::checkProfile(selected, record))
             return 2;
         // A pre-launch dictionary import must never write a new index into
         // the old profile before a candidate can confirm its runtime.

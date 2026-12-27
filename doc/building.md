@@ -212,7 +212,7 @@ All local Kobalt builds require an ignored `.env` at the public checkout root, i
 
 The official repository requires `KOBALT_UPDATE_API_URL` for Kobo packages and `KOBALT_ANDROID_UPDATE_API_URL` for Android releases. Enter the relevant HTTPS base URL directly in `.env`, including its OTA prefix. Use one unquoted `NAME=value` line per setting.
 
-PocketBook and Kindle updates are optional. Set the environment variable `KOBALT_READER_UPDATE_URL` to the HTTPS URL of the website's `release.json` file before packaging both runtimes. You can also use the build settings file or a repository variable in CI. A blank or `NULL` value disables network checks. The reader still checks existing slots and profile markers. Evaluation packages never enable it. Install the first enabled package manually.
+PocketBook and Kindle updates are optional. Set the environment variable `KOBALT_READER_UPDATE_URL` to the HTTPS URL of the website's `release.json` file before packaging both runtimes. You can also use the build settings file or a repository variable in CI. A blank or `NULL` value disables network checks. Official builds warn when the URL is missing, blank or `NULL`. The reader still checks existing slots and profile markers. Evaluation packages never enable it. Install the first enabled package manually.
 
 PocketBook requires `pocketbookRestart: 1` in the asset manifest of each new package. This value means the new reader can take over the profile lock on restart. A PocketBook trial reader accepts only trial packages. Regular readers reject trial packages.
 

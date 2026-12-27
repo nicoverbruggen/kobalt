@@ -1070,7 +1070,8 @@ private:
             tryUpdate();
         // InkView can suspend inside its next poll. Include recently queued work
         // so the worker can hand one search or pagination batch to the next.
-        const bool busy = store.scanning() || !engineActivity().quiescent()
+        const bool busy = readerota::transferActive() || store.scanning()
+                || !engineActivity().quiescent()
                 || engineWorkQuietMilliseconds() < interactionTimer.interval();
         const bool changed = std::exchange(workActive, busy) != busy;
         if (!changed && syncHold == syncNeedsCpu())
@@ -1476,8 +1477,10 @@ int main(int argc, char **argv)
             ? QStringLiteral("-armhf")
             : QString();
     if (!inherited && running.slot.isEmpty() && claim == pocketbook::ProfileClaim::Available) {
-        if (!readerota::selectRuntime(running, running.slot))
+        if (!readerota::selectRuntime(running, running.slot)) {
+            qCritical("Cannot select the PocketBook runtime. Check the update state and storage.");
             return 2;
+        }
         if (!running.slot.isEmpty()) {
             execRuntime(home, running.runtime(), suffix, argv);
             return 2;
@@ -1655,8 +1658,10 @@ int main(int argc, char **argv)
         QString target;
         if (!prepareRestart(instance, request.external)
             || !readerota::schedule(running, request.build)
-            || !readerota::selectRuntime(running, target, nullptr, true))
+            || !readerota::selectRuntime(running, target, nullptr, true)) {
+            qCritical("Cannot prepare the PocketBook update restart");
             return 2;
+        }
         auto file = QFile::encodeName(request.book);
         char *args[] = { nullptr, file.isEmpty() ? nullptr : file.data(), nullptr };
         readerota::Installation trial{ running.home, running.base, request.build, target };

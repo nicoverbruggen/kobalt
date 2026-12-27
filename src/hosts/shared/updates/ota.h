@@ -48,6 +48,8 @@ bool abortTrial(const Installation &trial, QString &previous);
 bool confirm(const Installation &running, bool *updated = nullptr);
 bool readyForProfile(const Installation &running, const QUrl &feed, bool &updated);
 bool reclaim(const Installation &running);
+// GUI thread only, including the completion queued after a worker exits.
+bool transferActive();
 void cancelTransfers();
 enum class UpdateStep { Download, Verify, Unpack, Install };
 using Progress = std::function<void(UpdateStep, qint64 completed, qint64 total)>;

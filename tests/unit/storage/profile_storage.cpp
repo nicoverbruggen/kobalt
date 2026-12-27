@@ -390,6 +390,26 @@ void damagedDatabase()
     const auto backup = [](const storage::Paths &paths) {
         return paths.directory + "/backups/kobalt.sqlite.corrupted.bak";
     };
+    {
+        // Switching to WAL needs a writable rollback journal to change the database header.
+        QTemporaryDir root;
+        const storage::Paths paths{ root.path() };
+        fill(paths);
+        const auto original = bytes(paths.database());
+        const auto permissions = QFile::permissions(root.path());
+        require(QFile::setPermissions(root.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner),
+                "Block journal creation");
+        storage::ProfileRecovery result;
+        const bool prepared = storage::prepareProfile(paths, &result);
+        require(QFile::setPermissions(root.path(), permissions), "Restore profile permissions");
+        require(!prepared && result.problem == Problem::Storage && result.backups.isEmpty()
+                        && !storage::profileDisabled(paths.directory)
+                        && bytes(paths.database()) == original && !QFileInfo::exists(backup(paths)),
+                "A failed journal switch triggered recovery of a healthy database");
+        require(storage::prepareProfile(paths, &result) && !result.needsNotice() && complete(paths),
+                "The profile could not reopen after journal writes resumed");
+        storage::closeProfile();
+    }
     for (const auto *name : { "sqlite_autoindex_book_state_1", "book_state" }) {
         QTemporaryDir root;
         const storage::Paths paths{ root.path() };

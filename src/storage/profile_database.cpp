@@ -35,24 +35,24 @@ constexpr qint64 maxDatabaseBytes = (qint64(1) << 32) - 1;
 
 // SQLite reports a damaged file as CORRUPT or NOTADB. A lock or an I/O error
 // says nothing about the file's content, so it gets its own code.
-const char *failureCode(int code)
+const char *failureCode(int code, const char *ioError = "database-io")
 {
     code &= 0xff;
     if (code == 11 || code == 26)
         return "invalid-database";
     if (code == 5 || code == 6)
         return "database-busy";
-    return "database-io";
+    return ioError;
 }
 
-const char *failureCode(const QSqlError &error)
+const char *failureCode(const QSqlError &error, const char *ioError = "database-io")
 {
     if (!error.isValid())
         return "invalid-database";
 #if QT_VERSION >= QT_VERSION_CHECK(5, 3, 0)
-    return failureCode(error.nativeErrorCode().toInt());
+    return failureCode(error.nativeErrorCode().toInt(), ioError);
 #else
-    return failureCode(error.number());
+    return failureCode(error.number(), ioError);
 #endif
 }
 } // namespace
@@ -81,12 +81,12 @@ void run(QSqlDatabase &db, const QString &statement)
     check(q.exec(statement), "database-write");
 }
 
-QVariant scalar(QSqlDatabase &db, const QString &statement)
+QVariant scalar(QSqlDatabase &db, const QString &statement, const char *ioError = "database-io")
 {
     QSqlQuery q(db);
     q.setForwardOnly(true);
     if (!q.exec(statement) || !q.next())
-        throw Failure{ QString::fromLatin1(failureCode(q.lastError())) };
+        throw Failure{ QString::fromLatin1(failureCode(q.lastError(), ioError)) };
     return q.value(0);
 }
 
@@ -589,7 +589,9 @@ private:
             // Validate and, if needed, migrate before changing journal mode.
             // A rejected file keeps its content; only a log left by a crash
             // is folded into it when the connection closes.
-            wal = scalar(db, "PRAGMA journal_mode=WAL")
+            // Changing journal mode can write the database header. A failed
+            // write must not count as a failed read during profile recovery.
+            wal = scalar(db, "PRAGMA journal_mode=WAL", "database-journal")
                             .toString()
                             .compare("wal", Qt::CaseInsensitive)
                     == 0;
@@ -600,7 +602,7 @@ private:
                 // SQLite's default; it bounds the log at about 1000 pages.
                 run(db, "PRAGMA wal_autocheckpoint=1000");
             } else {
-                check(scalar(db, "PRAGMA journal_mode=DELETE")
+                check(scalar(db, "PRAGMA journal_mode=DELETE", "database-journal")
                                       .toString()
                                       .compare("delete", Qt::CaseInsensitive)
                               == 0,

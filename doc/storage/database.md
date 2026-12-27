@@ -57,7 +57,7 @@
 - Synced commits use `synchronous=FULL`.
 - Reading activity and immediate bookmark, highlight and progress-choice writes use `synchronous=NORMAL`. They do not sync on their own. A later synced commit or checkpoint makes them durable.
 - SQLite's automatic checkpoint, after about 1,000 pages, stays on.
-- If SQLite refuses write-ahead logging, the connection uses a `DELETE` rollback journal with `synchronous=EXTRA`.
+- If SQLite returns a different journal mode when Kobalt requests write-ahead logging, the connection uses a `DELETE` rollback journal with `synchronous=EXTRA`. If an I/O error prevents either mode change, Kobalt stops opening the profile and leaves the database in place.
 - A process crash loses no completed commit, only data still in app memory.
 - A power loss can lose `NORMAL` commits that were not yet synced. It cannot lose a synced commit and does not corrupt the database.
 - A process that ends without closing leaves `kobalt.sqlite-wal`. The log belongs to the database. Keep it with the main file until the next opening replays it. Never delete it to clear a lock. Earlier builds also replay it.

@@ -5,6 +5,13 @@
 #include <QStringList>
 
 namespace kobalt {
+inline QString profileProblemTitle(storage::ProfileRecovery::Problem problem)
+{
+    return strings::get(problem == storage::ProfileRecovery::Problem::Backup
+                                ? "opening.backup_failed"
+                                : "opening.storage_failed");
+}
+
 // Why Kobalt cannot use the profile, for the Library and hosts without one.
 inline QString profileProblemMessage(storage::ProfileRecovery::Problem problem)
 {

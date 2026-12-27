@@ -367,7 +367,7 @@ bool StartScreen::showProfileProblem()
     using Problem = storage::ProfileRecovery::Problem;
     if (!controller || controller->problem() == Problem::None)
         return false;
-    const auto title = strings::get("opening.storage_failed");
+    const auto title = profileProblemTitle(controller->problem());
     const auto message = profileProblemMessage(controller->problem());
     view->showNotice(title, message);
     return true;

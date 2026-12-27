@@ -489,9 +489,8 @@ void ScreenshotTests::savedDataProblems()
                             == canvas->sceneRect().bottomRight().toPoint()
                     && view->width() > 600);
         QTRY_VERIFY_WITH_TIMEOUT(!view->isScanning(), 10000);
-        const auto title = strings::get("opening.storage_failed");
         for (const auto problem : { Problem::Backup, Problem::Storage }) {
-            view->showNotice(title, profileProblemMessage(problem));
+            view->showNotice(profileProblemTitle(problem), profileProblemMessage(problem));
             QTRY_VERIFY(view->findChild<QPushButton *>("libraryNoticeOk")->isVisible());
             QVERIFY(capture(fixture,
                             name

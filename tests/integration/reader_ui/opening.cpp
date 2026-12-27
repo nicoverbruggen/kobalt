@@ -342,6 +342,7 @@ void ReaderUiTests::openingDamagedDatabase()
         auto *failure =
                 dynamic_cast<ui::ChoiceModal *>(view->findChild<QWidget *>("openingFailure"));
         QVERIFY(failure && failure->isVisible());
+        QCOMPARE(failure->titleLabel()->text(), strings::get("opening.backup_failed"));
         QCOMPARE(failure->descriptionLabel()->text(), strings::get("error.database_backup"));
         QVERIFY(view->rect().contains(failure->card()->geometry()));
         QSignalSpy finished(view, &QDialog::finished);

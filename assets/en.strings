@@ -688,7 +688,7 @@
 "error.position_has_no_source_chapter" = "Position has no source chapter";
 "error.position_has_no_source_path" = "Position has no source path";
 "error.profile_already_in_use" = "This profile is open in another Kobalt app. Close it there and try again.";
-"error.database_backup" = "Kobalt couldn't back up your reading data. Kobalt is disabled until you restart. Check your storage before restarting.";
+"error.database_backup" = "Kobalt couldn't back up your reading data. Kobalt is disabled until you restart. A factory reset can erase your books and reading data. Seek help recovering your files before resetting this device.";
 "error.database_fresh" = "Kobalt backed up your reading data but couldn't open a new database. Check your storage and try again.";
 "error.database_write" = "Kobalt couldn't update your reading data. Check that you have free space and can save files, then try again.";
 "error.profile_storage_failed" = "Kobalt couldn't access your saved data. Check that your storage is available and has free space, then try again.";
@@ -1848,6 +1848,7 @@
 "opening.resources_detail" = "Your device may be too busy to open this book. If a sync is running, let it finish and try again.";
 "opening.failed_detail" = "Kobalt couldn't read this EPUB. You can try opening it in the built-in reader.";
 "opening.failed_detail_brand" = "Kobalt couldn't read this EPUB. You can try opening it in %1's built-in reader.";
+"opening.backup_failed" = "Couldn't back up your reading data";
 "opening.storage_failed" = "Kobalt can't use its saved data";
 "opening.storage_failed_detail" = "Kobalt couldn't access your saved data. Check that your storage is available and has free space, then try again. Kobalt will close now.";
 "opening.try_native" = "Try built-in reader";

@@ -456,13 +456,13 @@ ui::ChoiceModal *OpeningDialog::failure(OpeningFallback state, const QString &br
             ? strings::get("opening.resources_detail")
             : brand.isEmpty() ? strings::get("opening.failed_detail")
                               : strings::get("opening.failed_detail_brand").arg(brand);
-    failureDialog = new ui::ChoiceModal(this,
-                                        { storageFailure ? storageDetail : detail,
-                                          storageFailure ? strings::get("opening.storage_failed")
-                                                         : strings::get("opening.failed"),
-                                          {} },
-                                        { strings::get("opening.go_back"), "openingBack" },
-                                        { strings::get("opening.try_native"), "openingNative" });
+    const auto title = state == OpeningFallback::Backup ? strings::get("opening.backup_failed")
+            : storageFailure                            ? strings::get("opening.storage_failed")
+                                                        : strings::get("opening.failed");
+    failureDialog =
+            new ui::ChoiceModal(this, { storageFailure ? storageDetail : detail, title, {} },
+                                { strings::get("opening.go_back"), "openingBack" },
+                                { strings::get("opening.try_native"), "openingNative" });
     failureDialog->setObjectName("openingFailure");
     connect(failureDialog->primaryButton(), &QPushButton::clicked, this, &QDialog::accept);
     connect(failureDialog->secondaryButton(), &QPushButton::clicked, this, &QDialog::reject);

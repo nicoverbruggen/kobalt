@@ -311,10 +311,28 @@ void DesktopTests::activityChartLabels()
     open.remainingMilliseconds = 60000;
     ActivityView view(nullptr, false);
     view.resize(1072, 1448);
+
+    // A short opening adds time to Today before it counts as a session.
+    auto history = records;
+    history.sessions.removeLast();
+    view.setOverview(activity::summarizeOverview(history, today), false);
+    view.show();
+    const auto *figure = view.findChild<QLabel *>("activityTodayFigure");
+    const auto *detail = view.findChild<QLabel *>("activityTodayDetail");
+    QVERIFY(figure && detail);
+    QCOMPARE(detail->text().simplified(), strings::get("activity.no_reading_today"));
+    auto brief = records.sessions.last();
+    brief.milliseconds = 65000;
+    brief.observed = brief.started + brief.milliseconds;
+    history.sessions.append(brief);
+    view.setOverview(activity::summarizeOverview(history, today), false);
+    QCOMPARE(figure->text(), QStringLiteral("1"));
+    QCOMPARE(detail->text(), QString());
+
     view.setRecords(records, activity::summarize(records, today));
+    QCOMPARE(detail->text().simplified(), QStringLiteral("1 session · 1 book"));
     view.setOpenBook(open);
     view.openBook(key);
-    view.show();
     auto *chart = view.findChild<QWidget *>("activityBookChart");
     QVERIFY(chart && chart->isVisible());
     QVERIFY(chart->accessibleDescription().contains("23 Nov 2026"));

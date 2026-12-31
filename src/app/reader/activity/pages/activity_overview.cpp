@@ -40,13 +40,16 @@ ActivityOverview::ActivityOverview(QWidget *parent) : ActivityPage(parent)
 
 void ActivityOverview::setSummary(const activity::Summary &summary, const ActivityRecords &)
 {
-    setDuration(todayCell, summary.todayMilliseconds,
-                summary.todaySessions ? plural("activity.session_count", "activity.sessions_count",
-                                               summary.todaySessions)
-                                + QStringLiteral(" · ")
-                                + plural("activity.book_count", "activity.books_count",
-                                         summary.todayBooks)
-                                      : strings::get("activity.no_reading_today"));
+    QString todayDetail;
+    if (summary.todaySessions) {
+        todayDetail =
+                plural("activity.session_count", "activity.sessions_count", summary.todaySessions)
+                + QStringLiteral(" · ")
+                + plural("activity.book_count", "activity.books_count", summary.todayBooks);
+    } else if (!summary.todayMilliseconds) {
+        todayDetail = strings::get("activity.no_reading_today");
+    }
+    setDuration(todayCell, summary.todayMilliseconds, todayDetail);
     streakCell->set(QString::number(summary.current.days),
                     summary.current.days == 1 ? strings::get("activity.day")
                                               : strings::get("activity.days"),

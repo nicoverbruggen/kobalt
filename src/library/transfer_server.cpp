@@ -22,6 +22,7 @@
 #include <QMap>
 #include <QNetworkProxy>
 #include <QPointer>
+#include <QSet>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryFile>
@@ -333,6 +334,21 @@ struct Session
     QElapsedTimer pinWindow;
     int attempts = 0;
     int clients = 0;
+    QSet<QTcpSocket *> watchers;
+
+    void announceEnd()
+    {
+        // The worker is leaving its event loop. Hand the last line to the
+        // network stack now, without waiting for the peer or a timer.
+        for (auto *socket : watchers) {
+            if (socket->state() != QAbstractSocket::ConnectedState)
+                continue;
+            socket->write("ended\n");
+            socket->flush();
+            socket->disconnectFromHost();
+        }
+    }
+
     bool terminating = false;
 
     struct Receipt
@@ -433,6 +449,7 @@ public:
 
     ~Request() override
     {
+        session.watchers.remove(socket);
         --session.clients;
         release();
     }
@@ -752,6 +769,26 @@ private:
         socket->disconnectFromHost();
     }
 
+    void watchStatus()
+    {
+        if (session.watchers.size() >= 8)
+            return reply("503 Service Unavailable", "Too many open tabs.");
+        answered = true;
+        deadline.stop();
+        session.watchers.insert(socket);
+        socket->write(
+                "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\n"
+                "Content-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\n"
+                "Connection: close\r\n\r\nconnected\n");
+        auto *pulse = new QTimer(this);
+        connect(pulse, &QTimer::timeout, this, [this] {
+            if (socket->bytesToWrite() > 0)
+                return socket->abort();
+            socket->write("connected\n");
+        });
+        pulse->start(3000);
+    }
+
     void begin(const QByteArray &raw)
     {
         const auto lines = raw.split('\n');
@@ -795,6 +832,8 @@ private:
         if (!paired)
             return reply("403 Forbidden", "Open the current link on your reader.");
         // A browser left open must not extend the ten-minute session.
+        if (heartbeat && headers.value("x-kobalt-watch") == "1")
+            return watchStatus();
         if (heartbeat)
             return reply("200 OK", "connected");
         if (list || save || thumbnail)
@@ -966,7 +1005,7 @@ bool Session::listen(QTcpServer &listener, const QString &ipv4)
     status.qrUrl = status.url + "/#" + QString::fromLatin1(token);
     QObject::connect(&listener, &QTcpServer::newConnection, &listener, [this, &listener] {
         while (auto *client = listener.nextPendingConnection()) {
-            if (clients < 8 && !cancelled.load()) {
+            if (clients - watchers.size() < 8 && !cancelled.load()) {
                 new Request(*this, client, &listener);
             } else {
                 client->abort();
@@ -998,7 +1037,7 @@ public:
 
     // Only read the GUI owner's guarded pointer in GUI-thread callbacks.
     QPointer<TransferServer> owner;
-    std::atomic_bool cancelled{ false };
+    std::atomic_bool cancelled{ false }, endedByUser{ false };
     TransferStatus result;
     TransferCatalog catalog;
 
@@ -1045,6 +1084,8 @@ private:
                             },
                             Qt::QueuedConnection);
                     exec();
+                    if (endedByUser.load() || session.status.expired)
+                        session.announceEnd();
                 } else {
                     session.status.failed = true;
                 }
@@ -1080,10 +1121,12 @@ void TransferServer::start(const QString &ipv4, const QString &directory,
     worker->start();
 }
 
-void TransferServer::stop()
+void TransferServer::stop(StopReason reason)
 {
     if (!worker)
         return;
+    if (reason == StopReason::EndedByUser)
+        worker->endedByUser.store(true);
     worker->cancelled.store(true);
     worker->quit();
 }

@@ -60,7 +60,8 @@ public:
     // A removable storage host can require an existing writable mount.
     void start(const QString &ipv4, const QString &directory, const QString &requiredMount = {},
                TransferCatalog catalog = {});
-    void stop();
+    enum class StopReason { Interrupted, EndedByUser };
+    void stop(StopReason reason = StopReason::Interrupted);
 
 private:
     class Worker;

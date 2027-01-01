@@ -377,6 +377,20 @@ int main(int argc, char **argv)
     require(readFile(folder + '/' + name) == book && readFile(folder + '/' + second) == revised,
             "A revision must not replace the original");
 
+    const auto watch = [](const Client &peer, QTcpSocket &socket) {
+        peer.open(socket, peer.headers("status", peer.auth()) + "X-Kobalt-Watch: 1\r\n\r\n");
+        QByteArray start;
+        until([&] {
+            start += socket.readAll();
+            return start.contains("\r\n\r\nconnected\n");
+        });
+        require(start.startsWith("HTTP/1.1 200") && start.contains("Cache-Control: no-store"),
+                "Invalid heartbeat stream");
+    };
+    client.send(client.headers("status", "X-Kobalt-Watch: 1\r\n\r\n"), 403);
+    QTcpSocket tab, otherTab;
+    watch(client, tab);
+    watch(client, otherTab);
     QTcpSocket partial;
     client.open(partial, request + book.left(12));
     until([&] { return state.receiving == name; });
@@ -392,8 +406,13 @@ int main(int argc, char **argv)
     require(previousUpload && !previousUpload->exchange(false) && state.uploadActive
                     && state.uploadActive->exchange(false),
             "Only the current upload can be terminated");
-    server.stop();
-    until([&] { return state.stopped; });
+    server.stop(TransferServer::StopReason::EndedByUser);
+    until([&] {
+        return state.stopped && tab.state() == QAbstractSocket::UnconnectedState
+                && otherTab.state() == QAbstractSocket::UnconnectedState;
+    });
+    require(tab.readAll().endsWith("ended\n") && otherTab.readAll().endsWith("ended\n"),
+            "Notify all paired tabs when terminating an upload");
     require(state.received == 2 && state.bytes == book.size() * 2 && files(folder).size() == 2
                     && files(staging).isEmpty(),
             "Stopping during transfer did not preserve the completed batch");
@@ -535,8 +554,13 @@ int main(int argc, char **argv)
     const Client fresh(state);
     fresh.send(fresh.headers("books", next.auth()) + "\r\n", 403);
     fresh.send(fresh.headers("books", fresh.auth()) + "\r\n", 200);
+    QTcpSocket interrupted;
+    watch(fresh, interrupted);
     server.stop();
-    until([&] { return state.stopped; });
+    until([&] {
+        return state.stopped && interrupted.state() == QAbstractSocket::UnconnectedState;
+    });
+    require(!interrupted.readAll().contains("ended"), "Network loss is not an intentional end");
     require(QDir(folder).mkdir("Kobalt"), "Create public upload folder");
     for (int i = 0; i < 3000; ++i)
         write(QString("shelf/%1.txt").arg(i), "Book");
@@ -567,8 +591,11 @@ int main(int argc, char **argv)
                             == 100
                     && indexedCount == lookups.load(),
             "Changing pages must reuse the snapshot");
-    server.stop();
-    until([&] { return state.stopped; });
+    QTcpSocket idleTab;
+    watch(large, idleTab);
+    server.stop(TransferServer::StopReason::EndedByUser);
+    until([&] { return state.stopped && idleTab.state() == QAbstractSocket::UnconnectedState; });
+    require(idleTab.readAll().endsWith("ended\n"), "Idle session end must notify the browser");
     for (int i = 0; i < 10; ++i) {
         state = {};
         server.start("127.0.0.1", folder);

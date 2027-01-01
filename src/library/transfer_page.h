@@ -41,6 +41,10 @@ header {padding: 18px 26px; border-bottom: 1px solid var(--ink)}
 #connection.connected::before {background: #178349; border-color: #178349}
 #connection.reconnecting::before {background: #da920c; border-color: #da920c}
 #connection.disconnected::before {background: #cc3934; border-color: #cc3934}
+#connection.ended::before {background: var(--line); border-color: var(--muted)}
+#ended {text-align: center; padding: clamp(36px, 8vw, 72px) 20px}
+#ended svg {display: block; margin: 0 auto 24px; width: 100px; height: auto}
+#ended p {max-width: 39ch; margin: 8px auto 0; text-wrap: balance}
 #offline {padding: 14px 20px; color: var(--error); text-align: center; border-bottom: 1px solid var(--line)}
 .sent small {font-weight: 600}
 .skipped small {font-style: italic}
@@ -166,6 +170,20 @@ body{padding:8px 6px 40px}#library{--pad:14px;--g:1fr 66px 35px}.date,[data-sort
   </svg>
   <span id="connection" role="status">Local transfer</span>
 </header>
+<section id="ended" hidden aria-labelledby="endTitle">
+  <svg aria-hidden="true" viewBox="0 0 100 80" fill="var(--paper)" stroke="currentColor"
+       stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="17" y="6" width="56" height="68" rx="6"/>
+    <path d="M17 67q0-6 6-6h50M26 7v54M24 68h36"/>
+    <path d="M48 6v24l7-6 7 6V6" fill="currentColor"/>
+    <circle cx="74" cy="56" r="20"/>
+    <path d="M66 56h16"/>
+  </svg>
+  <h1 id="endTitle">Wi-Fi Transfer has ended</h1>
+  <p>You can close this tab.</p>
+  <p>To transfer more books, open <strong>Transfer Books</strong> on your e-reader and pair again.</p>
+</section>
+<div id="session">
 <p id="offline" role="alert" hidden>Your e-reader has disconnected.</p>
 <nav id="tabs" aria-label="Transfer direction" hidden>
   <button type="button" id="sendTab" aria-controls="surface" aria-pressed="true">Send books</button>
@@ -225,6 +243,7 @@ body{padding:8px 6px 40px}#library{--pad:14px;--g:1fr 66px 35px}.date,[data-sort
   <ol id="list"></ol>
 </section>
 <footer id="hint" hidden>Keep this page open while sending books.<br>Then tap <strong>End Wi-Fi Transfer</strong> on your reader.</footer>
+</div>
 </main>
 <script>
 'use strict';
@@ -233,8 +252,9 @@ const form = byId('pair'), code = byId('code'), connect = byId('connect');
 const connection = byId('connection'), warning = byId('warning');
 const drop = byId('surface'), files = byId('files'), list = byId('list');
 const lost = 'Check that your reader is still on the transfer screen and on the same Wi-Fi network.';
-let token = '', online = false, missedAt = 0;
+let token = '', online = false, missedAt = 0, ended = false, activeUpload;
 function setConnection(state) {
+  if (ended) return;
   const wasOnline = online;
   online = state === 'connected';
   connection.className = state;
@@ -242,10 +262,7 @@ function setConnection(state) {
   byId('offline').hidden = state !== 'disconnected';
   byId('choose').disabled = files.disabled = !online;
   list.querySelectorAll('button').forEach(button => button.disabled = !online);
-  if (!online) {
-    drop.classList.remove('over');
-
-  }
+  if (!online) drop.classList.remove('over');
   else run();
   if (token && wasOnline !== online) render();
 }
@@ -253,21 +270,63 @@ function missed() {
   if (!missedAt) missedAt = Date.now();
   setConnection(Date.now() - missedAt < 6500 ? 'reconnecting' : 'disconnected');
 }
+function endSession() {
+  ended = true;
+  online = false;
+  token = '';
+  clearTimeout(timer);
+  pending.length = covers.length = 0;
+  ticket++;
+  if (request) request.abort();
+  if (observer) observer.disconnect();
+  if (activeUpload) activeUpload.abort();
+  files.disabled = byId('choose').disabled = true;
+  byId('session').hidden = true;
+  byId('ended').hidden = false;
+  connection.className = 'ended';
+  connection.textContent = 'Session Ended';
+  scrollTo(0, 0);
+}
+// One authenticated stream carries both heartbeats and the final notice.
+// EOF alone may be a temporary network interruption.
 async function heartbeat() {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3500);
+  let timeout;
+  function arm(ms) {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => controller.abort(), ms);
+  }
+  arm(3500);
   try {
     const response = await fetch('/status', {method: 'POST', cache: 'no-store',
-      headers: {Authorization: 'Bearer ' + token}, signal: controller.signal});
-    const status = await response.text();
-    if (!response.ok || status !== 'connected') throw Error();
-    missedAt = 0;
-    setConnection('connected');
+      headers: {Authorization: 'Bearer ' + token, 'X-Kobalt-Watch': '1'}, signal: controller.signal});
+    if (!response.ok) throw Error();
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      const lines = (buffer + decoder.decode(value, {stream: true})).split('\n');
+      buffer = lines.pop();
+      if (buffer.length > 10) throw Error();
+      for (const line of lines) {
+        if (line === 'ended') return endSession();
+        if (line !== 'connected') throw Error();
+        arm(7500);
+        missedAt = 0;
+        if (!online) setConnection('connected');
+      }
+    }
   } catch {
-    missed();
+    // A timeout and a dropped socket use the same reconnect path.
   } finally {
     clearTimeout(timeout);
-    setTimeout(heartbeat, online ? 3500 : 1500);
+    controller.abort();
+    if (!ended) {
+      missed();
+      setTimeout(heartbeat, 1500);
+    }
   }
 }
 async function pair(secret) {
@@ -345,6 +404,7 @@ function enqueue(file) {
   }
   function upload() {
     const xhr = new XMLHttpRequest();
+    activeUpload = xhr;
     xhr.open('POST', '/upload');
     xhr.setRequestHeader('Authorization', 'Bearer ' + token);
     xhr.setRequestHeader('X-Kobalt-Upload', uploadId);
@@ -381,6 +441,7 @@ function enqueue(file) {
     };
     xhr.onerror = () => { missed(); fail(lost, true); };
     xhr.onloadend = () => {
+      activeUpload = null;
       bar.hidden = true;
       busy = false;
       run();
@@ -576,6 +637,7 @@ function row(b, root) {
   };
 }
 async function render(y = view.y) {
+  if (ended) return;
   if (request) request.abort();
   if (observer) observer.disconnect();
   observer = null;

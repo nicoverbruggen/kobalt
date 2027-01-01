@@ -99,7 +99,7 @@ void BookTransferSession::done()
         return;
     if (listening) {
         finishing = true;
-        server.stop();
+        server.stop(library::TransferServer::StopReason::EndedByUser);
         return;
     }
     finishing = false;

@@ -14,7 +14,8 @@ library::TransferDialog *BookTransfer::show(QWidget *parent, const QString &fold
     auto *view = new library::TransferDialog(parent, false);
     pending = std::move(index);
     dialog = view;
-    view->done = view->hidden = [this] { finish(); };
+    view->done = [this] { finish(library::TransferServer::StopReason::EndedByUser); };
+    view->hidden = [this] { finish(); };
     connect(view, &QObject::destroyed, this, [this] {
         if (!dialog && running())
             finish();
@@ -114,7 +115,7 @@ void BookTransfer::changed(const library::TransferStatus &state)
         dialog->updateStatus(state, lost);
 }
 
-void BookTransfer::finish()
+void BookTransfer::finish(library::TransferServer::StopReason reason)
 {
     connecting = false;
     pending = {};
@@ -129,7 +130,7 @@ void BookTransfer::finish()
         view->deleteLater();
     }
     if (listening)
-        server.stop();
+        server.stop(reason);
     else
         stopped(std::exchange(received, false));
 }

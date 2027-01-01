@@ -17,7 +17,8 @@ class BookTransfer final : public QObject
 public:
     library::TransferDialog *show(QWidget *parent, const QString &folder,
                                   library::TransferCatalog index);
-    void finish();
+    void finish(library::TransferServer::StopReason reason =
+                        library::TransferServer::StopReason::Interrupted);
 
     bool active() const { return listening || !dialog.isNull(); }
 

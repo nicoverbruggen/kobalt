@@ -1,6 +1,8 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "app/reader/views/image_viewer.h"
+#include "render/blue_noise.h"
 
 using namespace desktop_tests;
 
@@ -318,6 +320,50 @@ void DesktopTests::imageViewer()
     QFETCH(int, preset);
     QFETCH(bool, dark);
     checkImageViewer(preset, dark, false);
+}
+
+void DesktopTests::imageViewerDithering()
+{
+    const auto previous = imageDithering.exchange(ImageDithering::Off);
+    const auto reset = qScopeGuard([previous] { imageDithering = previous; });
+    ImageViewer viewer(nullptr);
+    viewer.resize(800, 900);
+    viewer.open();
+    auto *canvas = viewer.findChild<QWidget *>("imageCanvas");
+    auto *controls = viewer.findChild<QWidget *>("imageControls");
+    QVERIFY(canvas && controls);
+    QImage source(64, 16, QImage::Format_RGB32);
+    for (int y = 0; y < source.height(); ++y)
+        for (int x = 0; x < source.width(); ++x)
+            source.setPixel(x, y, qRgb(4 * x, 131, 173));
+    const auto capture = [](QWidget *widget) {
+        QImage pixels(widget->size(), QImage::Format_RGB32);
+        widget->render(&pixels);
+        return pixels;
+    };
+    viewer.setImage(source);
+    const auto plain = capture(canvas);
+    const auto buttons = capture(controls);
+    const auto center = canvas->rect().center();
+    for (auto mode : { ImageDithering::Monochrome, ImageDithering::Color }) {
+        imageDithering = mode;
+        viewer.setImage(source);
+        const auto settled = capture(canvas);
+        QCOMPARE(capture(controls), buttons);
+        QCOMPARE(settled.pixel(0, 0), plain.pixel(0, 0));
+        for (int y = center.y() - 8; y <= center.y() + 8; ++y)
+            for (int x = 0; x < canvas->width(); ++x)
+                QCOMPARE(settled.pixel(x, y),
+                         blueNoisePixel(plain.pixel(x, y), x, y, mode == ImageDithering::Color));
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, center);
+        QCOMPARE(capture(canvas), plain);
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, center);
+        QCOMPARE(capture(canvas), settled);
+        QTest::keyClick(&viewer, Qt::Key_Plus);
+        QVERIFY(capture(canvas) != settled);
+        QTest::keyClick(&viewer, Qt::Key_0);
+        QCOMPARE(capture(canvas), settled);
+    }
 }
 
 // Checks that a resize while the viewer loads an image does not lose the image.

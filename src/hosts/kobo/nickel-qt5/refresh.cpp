@@ -779,20 +779,22 @@ void applyPagePolicy(QWidget *widget, bool clean)
 
 void prepareImagePaint(QWidget *widget, QPainter &painter, ImageSurface image)
 {
+    if (image == ImageSurface::ViewerSettled) {
+        // A gesture and its blue-noise replacement can share a single flush.
+        if (paintedImage == widget)
+            paintedImage.clear();
+        return;
+    }
     if (image == ImageSurface::SleepFrame) {
         // Home can show a sleep image before the first book opens.
         installPageAnimationHook();
         sleepFrame = widget;
     }
     const auto backend = refreshBackend(readerWindow);
-    if (backend == RefreshBackend::Mtk) {
-        if (pageAnimationPanel() == AnimationPanel::Mono)
-            paintedImage = widget;
-        return;
-    }
-    // Nickel enables ordered dithering only on the SLL controller. The
-    // Nia (ULL) and older i.MX devices use Kobo's Qt 5 painter instead.
-    if (backend == RefreshBackend::Imx && qgetenv("PLATFORM") == "mx6sll-ntx") {
+    // Both MediaTek panel types support ordered dithering. Among i.MX
+    // controllers only SLL does. The Nia (ULL) uses Kobo's painter instead.
+    if (backend == RefreshBackend::Mtk
+        || (backend == RefreshBackend::Imx && qgetenv("PLATFORM") == "mx6sll-ntx")) {
         paintedImage = widget;
         return;
     }

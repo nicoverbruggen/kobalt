@@ -9,6 +9,9 @@
 
 int main()
 {
+    require(!kobalt::coversHalfPage({ 5, 8 }, { 9, 9 })
+                    && kobalt::coversHalfPage({ 6, 7 }, { 9, 9 }),
+            "Odd page areas must round up at the illustration threshold");
     require(!kobalt::hasVisibleColor(qRgb(100, 110, 100)), "Near-gray pixel counted as colour");
     require(kobalt::hasVisibleColor(qRgb(100, 111, 100)),
             "Colour threshold excluded a visible tint");

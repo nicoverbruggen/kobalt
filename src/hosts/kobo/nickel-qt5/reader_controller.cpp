@@ -5,6 +5,8 @@
 #include "support/qt_compat.h"
 #include "display_format.h"
 #include "hosts/kobo/display/framebuffer_driver.h"
+#include "hosts/kobo/display/page_animation.h"
+#include "render/blue_noise.h"
 #include "hooks.h"
 #include "periodic_sync.h"
 #include "hosts/kobo/common/native_tile_cover.h"
@@ -641,6 +643,13 @@ int initialize()
     if (!kobalt::nickel::excludeKobaltFolder())
         kobalt::diagnostic("sync-exclusion-failed", {}, kobalt::DiagnosticSeverity::Warning);
     kobalt::initializeNativeTileCoverProbe();
+    // Choose once before any book opens. Cached pages keep their image pixels
+    // even when the user toggles system grayscale on a colour panel.
+    const auto panel = kobalt::pageAnimationPanel();
+    if (panel != kobalt::AnimationPanel::None)
+        kobalt::imageDithering = panel == kobalt::AnimationPanel::Color
+                ? kobalt::ImageDithering::Color
+                : kobalt::ImageDithering::Monochrome;
     if (kobalt::colorKoboPanel(qgetenv("PRODUCT"), kobalt::framebufferDriver())) {
         if (installSystemGrayscale())
             environment().setSystemGrayscale = setSystemGrayscale;

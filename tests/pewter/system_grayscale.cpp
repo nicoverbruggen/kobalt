@@ -1,5 +1,6 @@
 #include "cmake/kobo/toolchains/nickelhook-qt6/NickelHook.h"
 #include "hosts/kobo/display/framebuffer_driver.h"
+#include "render/blue_noise.h"
 #include "render/grayscale.h"
 #include <QApplication>
 #include <QBackingStore>
@@ -87,6 +88,26 @@ void checkFrames()
     check(false);
 }
 
+// Exercise the ARM path across tile boundaries and unaligned clipped edges.
+void checkImageRows()
+{
+    for (bool color : { false, true }) {
+        for (int offset = 0; offset < 16; ++offset) {
+            unsigned original[280], row[280];
+            for (unsigned i = 0; i < 280; ++i)
+                row[i] = original[i] = i * 98765431U + offset;
+            const int count = 256 + offset;
+            kobalt::blueNoiseRow(row, count, offset, 127 + offset, color);
+            for (int i = 0; i < 280; ++i) {
+                const auto expected = i < count
+                        ? kobalt::blueNoisePixel(original[i], offset + i, 127 + offset, color)
+                        : original[i];
+                require(row[i] == expected, "Image row disagrees with scalar blue noise");
+            }
+        }
+    }
+}
+
 void checkPixels()
 {
     for (auto format : { QImage::Format_RGB32, QImage::Format_ARGB32,
@@ -125,6 +146,7 @@ int main(int argc, char **argv)
     }
     for (const auto *name : { "", "spaKoboBW", "spaTolinoColour", "monzaTolino", "monzaUnknown" })
         require(!kobalt::colorKoboPanel(name, "hwtcon"), "Unexpected color model");
+    checkImageRows();
     checkPixels();
     static nh_info info{};
     info.name = "pewter";

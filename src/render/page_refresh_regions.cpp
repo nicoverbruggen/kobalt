@@ -37,10 +37,8 @@ QRegion refreshRegions(const QImage &image, const PageContent &content, bool col
         return content.textOnly ? QRegion() : fullPage;
 
     QRegion regions;
-    const quint64 pageArea = quint64(image.width()) * quint64(image.height());
-    const quint64 minimumImageArea = pageArea / 10 + (pageArea % 10 != 0);
     for (const QRect &rect : content.images.rectangles)
-        if (quint64(rect.width()) * quint64(rect.height()) >= minimumImageArea
+        if (needsImageCleanup(rect.size(), image.size())
             && !std::any_of(content.placeholders.cbegin(), content.placeholders.cend(),
                             [&](const ImagePlaceholder &item) { return item.bounds == rect; }))
             regions += rect;
@@ -71,7 +69,7 @@ PageRefreshRegions pageRefreshRegions(const QImage &image)
     if (content.imageOnly && content.images.known && content.images.rectangles.size() == 1
         && content.placeholders.isEmpty()) {
         const auto rect = content.images.rectangles.first();
-        if (quint64(rect.width()) * rect.height() * 2 >= quint64(image.width()) * image.height())
+        if (coversHalfPage(rect.size(), image.size()))
             regions.illustration = rect;
     }
     return regions;

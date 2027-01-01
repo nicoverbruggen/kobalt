@@ -61,7 +61,9 @@ public:
     // Blaze: the host records unsupported formatting when the affected ink reaches the page.
     virtual void SetUnsupportedFormatting(bool unsupported) { (void)unsupported; }
     // Blaze: report alpha-bearing image pixels after scaling and clipping, without a second decode.
-    virtual void OnImageDrawn(bool visiblePixels) { (void)visiblePixels; }
+    virtual void OnImageDrawn(bool visiblePixels, int rows) { (void)visiblePixels; (void)rows; }
+    // Blaze: a deferred image can leave the paper visible through holes in a row.
+    virtual void OnImageAlphaRow(int, int, int, const lUInt32 *, const int *) {}
     // Blaze: the host can draw below each line of text. The report comes after the line's
     // background and before its glyphs. List markers and lines without text are not reported.
     virtual bool WantsTextLines() const { return false; }
@@ -137,7 +139,7 @@ public:
     /// set to true to invert non-grayscale colors (so they get inverted back to normal by nightmode)
     virtual void setInvertColors( bool invert ) = 0;
     virtual bool getInvertColors() const = 0;
-    /// set to true to enforce dithering (only relevant for 8bpp Gray drawBuf)
+    /// Enable dithering on gray buffers or selected images in a 32-bit buffer.
     virtual void setDitherImages( bool dither ) = 0;
     /// set to true to switch to a more costly smooth scaler instead of nearest neighbor
     virtual void setSmoothScalingImages( bool smooth ) = 0;
@@ -304,7 +306,7 @@ public:
     /// set to true to invert non-grayscale colors (so they get inverted back to normal by nightmode)
     virtual void setInvertColors( bool invert ) { _invertColors = invert; }
     virtual bool getInvertColors() const { return _invertColors; }
-    /// set to true to enforce dithering (only relevant for 8bpp Gray drawBuf)
+    /// Enable dithering on gray buffers or selected images in a 32-bit buffer.
     virtual void setDitherImages( bool dither ) { _ditherImages = dither; }
     /// set to true to switch to a more costly smooth scaler instead of nearest neighbor
     virtual void setSmoothScalingImages( bool smooth ) { _smoothImages = smooth; }
@@ -567,6 +569,9 @@ lUInt8* qSmoothScaleImage(const lUInt8* __restrict src, int sw, int sh, bool ign
 /// 32-bit RGB buffer
 class LVColorDrawBuf : public LVBaseDrawBuf
 {
+protected:
+    // Blaze: quantize each color channel on a color panel.
+    bool _ditherColor = false;
 private:
 #if !defined(__SYMBIAN32__) && defined(_WIN32) && !defined(QT_GL)
     HDC _drawdc;

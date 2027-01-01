@@ -248,6 +248,8 @@ endif()
 # libcrengine {{{
 
 add_library(crengine)
+set_property(SOURCE crengine/src/lvdrawbuf.cpp APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 if(KOBALT_JPEG_ABI)
     set_property(SOURCE crengine/src/lvimg.cpp APPEND PROPERTY
         COMPILE_DEFINITIONS KOBALT_JPEG_ABI=${KOBALT_JPEG_ABI})

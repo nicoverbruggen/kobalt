@@ -865,20 +865,23 @@ void applyPagePolicy(QWidget *widget, bool clean)
 
 void prepareImagePaint(QWidget *widget, QPainter &, ImageSurface image)
 {
+    if (image == ImageSurface::ViewerSettled) {
+        // A gesture and its blue-noise replacement can share a single flush.
+        if (paintedImage == widget)
+            paintedImage.clear();
+        return;
+    }
     if (image == ImageSurface::SleepFrame) {
         // Home can show a sleep image before the first book opens.
         installPageAnimationHook();
         sleepFrame = widget;
     }
     const auto backend = refreshBackend(readerWindow);
-    if (backend == RefreshBackend::Mtk) {
-        if (animationPanel(qgetenv("PRODUCT"), "hwtcon") != AnimationPanel::Mono)
-            return;
-    } else if (backend == RefreshBackend::Imx) {
+    if (backend == RefreshBackend::Imx) {
         const auto platform = qgetenv("PLATFORM");
         if (platform != "mx6sll-ntx" && platform != "mx6sll-tolino")
             return;
-    } else {
+    } else if (backend != RefreshBackend::Mtk) {
         return;
     }
     paintedImage = widget;

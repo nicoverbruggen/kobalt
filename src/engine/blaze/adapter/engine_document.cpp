@@ -22,10 +22,12 @@
 #include "reader_alignment.h"
 #include "document_cache.h"
 #include "font_weight.h"
+#include "render/blue_noise.h"
 #include "render/page_refresh_regions.h"
 #include "render/page_content.h"
 #include "render/ruled_lines.h"
 #include "page_pixels.h"
+#include <QBitArray>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
@@ -340,7 +342,28 @@ public:
 
     void SetUnsupportedFormatting(bool unsupported) override { unsupportedSource = unsupported; }
 
-    void OnImageDrawn(bool visiblePixels) override { imageHasVisiblePixels = visiblePixels; }
+    void OnImageDrawn(bool visiblePixels, int rows) override
+    {
+        imageHasVisiblePixels = visiblePixels;
+        imageRows = rows;
+    }
+
+    void OnImageAlphaRow(int x, int y, int count, const lUInt32 *pixels, const int *map) override
+    {
+        if (pendingImage.isEmpty() || count <= 0)
+            return;
+        // CREngine uses inverted alpha. Partly transparent ink is already
+        // blended and should be shaded along with the opaque pixels.
+        const int offset =
+                (y - pendingImage.top()) * pendingImage.width() + x - pendingImage.left();
+        for (int i = 0; i < count; ++i) {
+            if ((pixels[map ? map[i] : i] >> 24) != 255)
+                continue;
+            if (paperPixels.isEmpty())
+                paperPixels.resize(pendingImage.width() * pendingImage.height());
+            paperPixels.setBit(offset + i);
+        }
+    }
 
     void OnTableDrawn() override { hasTable = true; }
 
@@ -415,6 +438,28 @@ public:
     // The source of deferred images, to tell a placeholder from the picture.
     void setResources(ResourceCache *source) { resources = source; }
 
+    void setImageDithering(ImageDithering mode, QSize screen, int columnX = 0)
+    {
+        setDitherImages(mode != ImageDithering::Off);
+        _ditherColor = mode == ImageDithering::Color;
+        screenSize = screen;
+        columnOffset = columnX;
+    }
+
+    // Columns do not overlap. The next one can turn a single illustration
+    // into a mixed page, even after its draw buffer is gone.
+    void collectColumnImage(PageDrawBuffer &part, int x)
+    {
+        if (part.hasText || part.visibleImages)
+            ditherPendingImage();
+        if (hasText || visibleImages)
+            part.ditherPendingImage();
+        if (!part.pendingImage.isEmpty()) {
+            pendingImage = part.pendingImage.translated(x, 0);
+            paperPixels.swap(part.paperPixels);
+        }
+    }
+
     bool hasTable = false;
     int visibleImages = 0;
     bool hasImages = false, hasText = false, hasUnsupportedFormatting = false;
@@ -429,6 +474,8 @@ public:
         GetClipRect(&clip);
         if (width > 0 && height > 0 && qint64(x) + width > clip.left && x < clip.right
             && qint64(y) + height > clip.top && y < clip.bottom) {
+            if (!hasText)
+                ditherPendingImage();
             hasText = true;
             hasUnsupportedFormatting |= unsupportedSource;
         }
@@ -472,21 +519,38 @@ public:
         const auto style = node ? node->getStyle() : css_style_ref_t();
         const bool unsupportedImage =
                 !style.isNull() && style->writing_mode_warning == css_wmw_unsupported;
-        if (right > left && bottom > top)
+        const QRect bounds = right > left && bottom > top
+                ? QRect(int(left), int(top), int(right - left), int(bottom - top))
+                : QRect();
+        if (!bounds.isEmpty()) {
+            ditherPendingImage();
             ++visibleImages;
-        if (!imageRegionsFull && right > left && bottom > top) {
+        }
+        if (!imageRegionsFull && !bounds.isEmpty()) {
             if (imageRegions.size() < 128)
-                imageRegions.append(
-                        QRect(int(left), int(top), int(right - left), int(bottom - top)));
+                imageRegions.append(bounds);
             else {
                 imageRegions.clear();
                 imageRegions.append(QRect(QPoint(0, 0), pageSize));
                 imageRegionsFull = true;
             }
         }
+        const bool equation = (dark || _ditherImages) && equationImage(image);
+        const bool shade = _ditherImages && dither && !equation && !bounds.isEmpty();
+        // A leading large image could be the whole page. Leave it at full
+        // precision until a glyph or second picture rules that out.
+        const auto onScreen =
+                bounds.translated(columnOffset, 0).intersected(QRect(QPoint(), screenSize));
+        const bool standalone = shade && !hasText && visibleImages == 1
+                && coversHalfPage(onScreen.size(), screenSize);
+        // JPEG noise in a gray ornament can round to a full color step. Check
+        // the blended pixels first when color alone could force a full update.
+        const bool checkColor =
+                shade && _ditherColor && !needsImageCleanup(onScreen.size(), screenSize);
+        const bool defer = standalone || checkColor;
         bool invertIllustration = false;
         bool skipKeptPixels = false;
-        if (dark && inversion && !equationImage(image)) {
+        if (dark && inversion && !equation) {
             const auto node = reinterpret_cast<quintptr>(image->GetSourceNode());
             // Vector details can appear at a larger size. Do not reuse a smaller raster verdict.
             const auto key = std::make_tuple(node, image->IsScalable() ? width : 0,
@@ -528,7 +592,7 @@ public:
                 skipKeptPixels = resources && !loaded;
             }
         }
-        if (dark && (equationImage(image) || invertIllustration))
+        if (dark && (equation || invertIllustration))
             image = LVImageSourceRef(new EquationImage(image));
 
         struct KeptPixelsPause
@@ -549,17 +613,66 @@ public:
         if (dark)
             InvertRect(x, y, x + width, y + height);
         const quint64 beforeDraw = resources ? resources->unreadyImageRequests() : 0;
-        LVColorDrawBuf::Draw(image, x, y, width, height, dither);
-        if (resources && resources->unreadyImageRequests() != beforeDraw && right > left
-            && bottom > top && placeholders.size() < 128)
-            placeholders.append({ QRect(int(left), int(top), int(right - left), int(bottom - top)),
-                                  resources->failedImageIndex() });
+        if (defer)
+            pendingImage = bounds;
+        LVColorDrawBuf::Draw(image, x, y, width, height, shade && !defer);
+        const bool placeholder = resources && resources->unreadyImageRequests() != beforeDraw;
+        if (defer && (placeholder || imageRows != bounds.height()))
+            clearPendingImage();
+        if (placeholder && !bounds.isEmpty() && placeholders.size() < 128)
+            placeholders.append({ bounds, resources->failedImageIndex() });
         hasUnsupportedFormatting |= unsupportedImage && imageHasVisiblePixels;
         if (dark)
             InvertRect(x, y, x + width, y + height);
+        if (checkColor)
+            ditherPendingImage();
     }
 
 private:
+    bool useColorDithering(const QRect &visible) const
+    {
+        if (!_ditherColor)
+            return false;
+        if (needsImageCleanup(visible.size(), screenSize))
+            return true;
+        for (int y = visible.top(); y <= visible.bottom(); ++y) {
+            const auto *row = reinterpret_cast<const QRgb *>(GetScanLine(y)) + visible.left();
+            if (std::any_of(row, row + visible.width(), hasVisibleColor))
+                return true;
+        }
+        return false;
+    }
+
+    void clearPendingImage()
+    {
+        pendingImage = {};
+        paperPixels.clear();
+    }
+
+    void ditherPendingImage()
+    {
+        if (pendingImage.isEmpty())
+            return;
+        const auto visible = pendingImage.intersected(QRect(QPoint(), pageSize));
+        const bool color = useColorDithering(visible);
+        const unsigned mask = dark ? 0x00ffffffU : 0;
+        for (int y = visible.top(); y <= visible.bottom(); ++y) {
+            auto *row = reinterpret_cast<QRgb *>(GetScanLine(y));
+            if (!dark && paperPixels.isEmpty()) {
+                kobalt::blueNoiseRow(row + visible.left(), visible.width(), visible.left(), y,
+                                     color);
+                continue;
+            }
+            const int offset =
+                    (y - pendingImage.top()) * pendingImage.width() - pendingImage.left();
+            for (int x = visible.left(); x <= visible.right(); ++x) {
+                if (paperPixels.isEmpty() || !paperPixels.testBit(offset + x))
+                    row[x] = kobalt::blueNoisePixel(row[x] ^ mask, x, y, color) ^ mask;
+            }
+        }
+        clearPendingImage();
+    }
+
     enum class RuleExtent { None, Paragraph, Column };
 
     // Tables and ruby have a layout of their own, and a float stands beside the
@@ -592,7 +705,11 @@ private:
     int ruleGap = 0;
     const ldomNode *ruledBlock = nullptr;
     RuleExtent ruleExtent = RuleExtent::None;
-    QSize pageSize;
+    QSize pageSize, screenSize;
+    QRect pendingImage;
+    QBitArray paperPixels;
+    int imageRows = 0;
+    int columnOffset = 0;
     mutable bool opaqueGray = false;
     bool imageRegionsFull = false;
     bool unsupportedSource = false;
@@ -2723,6 +2840,8 @@ QImage EngineDocument::image(int pageNumber)
     if (result.isNull())
         return {};
     PageDrawBuffer buffer(result, darkMode_, true, normalizeTextColors_, &imageInversion_);
+    const auto ditherImages = imageDithering.load();
+    buffer.setImageDithering(ditherImages, result.size());
     auto *resources = source_ ? source_->resources.get() : nullptr;
     buffer.setResources(resources);
     // The images of the spine item that the reader is in are kept longer.
@@ -2766,6 +2885,7 @@ QImage EngineDocument::image(int pageNumber)
                                 normalizeTextColors_, &imageInversion_, clipped.isNull() ? x : 0,
                                 width);
             part.setResources(resources);
+            part.setImageDithering(ditherImages, result.size(), x);
             // Page-wide rules continue into the outer margins. The space between
             // the columns stays free, because their lines can be at other heights.
             const auto column = engine_->textColumn();
@@ -2778,6 +2898,7 @@ QImage EngineDocument::image(int pageNumber)
             }
             part.setRuledLines(ruled, column, area);
             engine_->drawColumn(part, pageNumber, i);
+            buffer.collectColumnImage(part, x);
             buffer.hasTable |= part.hasTable;
             buffer.visibleImages += part.visibleImages;
             buffer.hasImages |= part.hasImages;

@@ -60,7 +60,7 @@ endfunction()
 
 register_desktop_tests(fast
     illustratedNavigation printedPageNavigation viewportTransition viewportChanges
-    viewportWhileSuspended viewportDuringApply)
+    viewportWhileSuspended viewportDuringApply imageViewerDithering)
 register_desktop_tests(integration
     imageViewer imageViewerDuringResize pageAnimationCompatibility pageAnimationDarkMode lightGestureFeedback
     lightGestureUnavailable lightDarkModeShortcut)

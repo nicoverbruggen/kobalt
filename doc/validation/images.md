@@ -4,6 +4,8 @@ Label `images`. Build `mac-tests`, then run `ctest --preset mac -L images` from 
 
 These checks cover the image viewer, image proportions, SVG limits, SVG sizes read from the root element and the image policy for resources. `desktop.imageViewer` opens the checked-in Type Tester cover in the production reader. `session.reading-book`, in [Storage and history](storage.md), checks the saved image views.
 
+`desktop.imageViewerDithering` checks settled monochrome and colour pixels, gesture previews, zoom, Fit and unchanged controls. `engine.image-proportions` also checks mixed pages, captioned illustrations, equations, transparency and the original source used for zoom.
+
 Run `ctest --preset mac -R '^engine.reader$'` for the bundled image decoders and drawing buffers. The GIF check draws a two-color image and compares its first and last pixels with the source colors. The palette check covers color and grayscale defaults and verifies that saving and restoring colors keeps the measured ink bounds.
 
 For a deferred native bitmap, the reader test compares the page and image viewer with the PNG path. The provider test interrupts a pending request and checks the next draw can load the image. The session test simulates a timeout, retries the failed image and checks the loading state and final page. The cache test checks successive deadlines, duplicate taps and a second image with its own deadline. The reader gallery checks hold handling, both icons and taps across failed images of different sizes. The resource cache checks that a second decode cannot change the image.

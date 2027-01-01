@@ -540,14 +540,14 @@ void checkSleepRefresh()
     reader.driver = "hwtcon";
     setReaderRefreshWindow(&reader);
     const auto product = qgetenv("PRODUCT");
-    qputenv("PRODUCT", "spaBW");
     const auto dither = quint64(1) << 21;
     QImage canvas(16, 16, QImage::Format_RGB32);
     QPainter painter(&canvas);
     auto send = [&](QBackingStore &store, const QRect &area) {
         flushReader(&store, area, store.window(), {}, { { area, 4 } });
     };
-    for (bool delayed : { false, true }) {
+    const auto cover = [&](const char *model, bool delayed) {
+        qputenv("PRODUCT", model);
         lookupDuringFlush = !delayed;
         for (bool cleanup : { false, true }) {
             request.begin(cleanup);
@@ -569,6 +569,10 @@ void checkSleepRefresh()
             send(native, status);
             require(submittedFlags == 4, "Status repeated the cover policy");
         }
+    };
+    for (bool delayed : { false, true }) {
+        cover("spaBW", delayed);
+        cover("monzaKobo", delayed);
     }
     request.begin(true);
     prepareImagePaint(&frame, painter, ImageSurface::SleepFrame);
@@ -881,13 +885,24 @@ void checkReaderRefresh()
             return submittedFlags;
         };
         const auto ordinary = paint();
+        const auto dither = ordered ? quint64(1) << 21 : 0;
+        require(!(ordinary & (quint64(1) << 21)), "Qt6 controls requested dithering");
         prepareImagePaint(&page, painter, ImageSurface::Preview);
-        require(paint() == (ordinary | (ordered ? quint64(1) << 21 : 0)),
+        require(paint() == (ordinary | dither),
                 "Qt6 merged preview changed waveform or used the wrong dithering policy");
         require(paint() == ordinary, "Qt6 preview changed the next paint");
         prepareImagePaint(&page, painter, ImageSurface::ViewerGesture);
-        require(paint() == (ordinary | (ordered ? quint64(1) << 21 : 0)),
+        require(paint() == (ordinary | dither),
                 "Qt6 panning changed the hardware dithering policy");
+        // A later gesture frame can be replaced before its backing store flushes.
+        prepareImagePaint(&page, painter, ImageSurface::ViewerGesture);
+        prepareImagePaint(&page, painter, ImageSurface::ViewerSettled);
+        flushReader(&store, reader.rect(), store.window(), {}, { { reader.rect(), image | full } });
+        require(submittedFlags == (image | full),
+                "Qt6 dithered the settled viewer twice or changed its waveform");
+        require(paint() == ordinary, "Qt6 viewer changed the next paint");
+        prepareImagePaint(&page, painter, ImageSurface::Illustration);
+        require(paint() == (ordinary | dither), "Qt6 illustration lost its display policy");
     };
     // A tab and its contents share one partial text update on i.MX.
     reader.driver = "mxc_epdc_fb";
@@ -901,8 +916,15 @@ void checkReaderRefresh()
             "Qt6 split an i.MX tab change or drove unchanged text in full mode");
     preview("io", "mx6sll-ntx", "mxc_epdc_fb", true);
     preview("luna", "mx6ull-ntx", "mxc_epdc_fb", false);
-    preview("monzaKobo", "mt8113t-ntx", "hwtcon", false);
-    preview("spaKoboColour", "mt8113t-ntx", "hwtcon", false);
+    preview("monzaKobo", "mt8113t-ntx", "hwtcon", true);
+    // The compositor can look up the original widget policy again during a flush.
+    nativeRefreshFlags = [](void *, quint64 &flags, const QRect &) {
+        flags &= ~(quint64(1) << 21);
+    };
+    lookupDuringFlush = true;
+    preview("spaKoboColour", "mt8113t-ntx", "hwtcon", true);
+    lookupDuringFlush = false;
+    nativeRefreshFlags = nullptr;
     preview("spaKoboBW", "mt8113t-ntx", "hwtcon", true);
     qputenv("PRODUCT", product);
     qputenv("PLATFORM", platform);

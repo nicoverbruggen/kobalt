@@ -13,6 +13,7 @@
 *******************************************************/
 
 #include "crsetup.h"
+#include "render/blue_noise.h"
 
 #if defined(__ARMEL__) && defined(__ARM_NEON)
 #include <arm_neon.h>
@@ -450,17 +451,18 @@ void LVColorDrawBuf::Rotate( cr_rotate_angle_t angle )
 #if defined(__ARMEL__) && defined(__ARM_NEON)
 // Blaze: one group from a contiguous image row. CREngine uses 255 for
 // transparent pixels. A transparent destination takes the source unchanged.
-static inline bool blendImageGroup(lUInt32 * __restrict dst, const lUInt32 * __restrict src)
+static inline bool blendImageGroup(lUInt32 * __restrict dst, const lUInt32 * __restrict src, bool &opaque)
 {
     const uint8x8x4_t image = vld4_u8(reinterpret_cast<const uint8_t *>(src));
     const uint8x8_t alpha = image.val[3];
     const uint64_t group = vget_lane_u64(vreinterpret_u64_u8(alpha), 0);
-    if (group == UINT64_MAX)
-        return false;
     if (group == 0) {
         memcpy(dst, src, 8 * sizeof(lUInt32));
         return true;
     }
+    opaque = false;
+    if (group == UINT64_MAX)
+        return false;
 
     uint8x8x4_t paper = vld4_u8(reinterpret_cast<const uint8_t *>(dst));
     const uint8x8_t clear = vdup_n_u8(255);
@@ -493,6 +495,7 @@ private:
     int * __restrict xmap;
     int * __restrict ymap;
     bool dither;
+    bool ditherColor;
     bool invert;
     bool smoothscale;
     lUInt8 * __restrict decoded;
@@ -501,8 +504,10 @@ private:
     bool isNinePatch;
     // Blaze: set when any pixel is not fully transparent. Draw() reports it through OnImageDrawn().
     bool visiblePixels = false;
+    int rowsDrawn = 0;
 public:
     bool hasVisiblePixels() const { return visiblePixels; }
+    int drawnRows() const { return rowsDrawn; }
     static int * __restrict GenMap( int src_len, int dst_len )
     {
         int * __restrict map = new int[ dst_len ];
@@ -547,8 +552,8 @@ public:
         }
         return map;
     }
-    LVImageScaledDrawCallback(LVBaseDrawBuf * dstbuf, LVImageSourceRef img, int x, int y, int width, int height, bool dith, bool inv, bool smooth )
-    : src(img), dst(dstbuf), dst_x(x), dst_y(y), dst_dx(width), dst_dy(height), xmap(0), ymap(0), dither(dith), invert(inv), smoothscale(smooth), decoded(0)
+    LVImageScaledDrawCallback(LVBaseDrawBuf * dstbuf, LVImageSourceRef img, int x, int y, int width, int height, bool dith, bool inv, bool smooth, bool color=false )
+    : src(img), dst(dstbuf), dst_x(x), dst_y(y), dst_dx(width), dst_dy(height), xmap(0), ymap(0), dither(dith), ditherColor(color), invert(inv), smoothscale(smooth), decoded(0)
     {
         src_dx = img->GetWidth();
         src_dy = img->GetHeight();
@@ -680,11 +685,14 @@ public:
                 if (dst_x >= clip.right || lInt64(dst_x) + dst_dx <= clip.left)
                     continue;
                 int x = dst_x < clip.left ? clip.left - dst_x : 0;
+                const int start = x;
                 const int end = lInt64(dst_x) + dst_dx <= clip.right ? dst_dx : clip.right - dst_x;
+                ++rowsDrawn;
+                bool opaque = true;
 #if defined(__ARMEL__) && defined(__ARM_NEON)
                 if (!xmap && !invert) {
                     for (; x <= end - 8; x += 8)
-                        visiblePixels |= blendImageGroup(row + (dst_x + x), data + x);
+                        visiblePixels |= blendImageGroup(row + (dst_x + x), data + x, opaque);
                 }
 #endif
                 for (; x < end; ++x)
@@ -694,6 +702,8 @@ public:
                     const lUInt8 alpha = (cl >> 24)&0xFF;
                     if (alpha != 0xFF)
                         visiblePixels = true;
+                    if (alpha != 0)
+                        opaque = false;
                     // NOTE: Remember that for some mysterious reason, lvimg feeds us inverted alpha
                     //       (i.e., 0 is opaque, 0xFF is transparent)...
                     if ( alpha == 0xFF ) {
@@ -720,6 +730,21 @@ public:
                             pixel ^= rgba_invert;
                         }
                     }
+                }
+                // Blaze: Quantize only the scaled image's visible pixels.
+                // Both the vector and scalar paths have blended the row now.
+                if (dither && opaque) {
+                    kobalt::blueNoiseRow(row + (dst_x + start), end - start, dst_x + start, dst_y + yy, ditherColor);
+                } else if (dither) {
+                    for (int i = start; i < end; ++i) {
+                        if ((data[xmap ? xmap[i] : i] >> 24) == 0xFF)
+                            continue;
+                        lUInt32 &pixel = row[dst_x + i];
+                        pixel = kobalt::blueNoisePixel(pixel, dst_x + i, dst_y + yy, ditherColor);
+                    }
+                } else if (!opaque) {
+                    dst->OnImageAlphaRow(dst_x + start, dst_y + yy, end - start,
+                                         xmap ? data : data + start, xmap ? xmap + start : nullptr);
                 }
             }
             else if ( bpp == 16 )
@@ -1712,10 +1737,10 @@ void LVColorDrawBuf::Draw( LVImageSourceRef img, int x, int y, int width, int he
     if (width <= 0 || height <= 0)
         return;
     //fprintf( stderr, "LVColorDrawBuf::Draw( img(%d, %d), %d, %d, %d, %d\n", img->GetWidth(), img->GetHeight(), x, y, width, height );
-    LVImageScaledDrawCallback drawcb( this, img, x, y, width, height, dither, _invertImages, _smoothImages );
-    img->Decode( &drawcb );
+    LVImageScaledDrawCallback drawcb( this, img, x, y, width, height, _ditherImages && dither, _invertImages, _smoothImages, _ditherColor );
+    const bool decoded = img->Decode( &drawcb );
     // Blaze: Report visible image ink to the host after clipping and alpha handling.
-    OnImageDrawn(drawcb.hasVisiblePixels());
+    OnImageDrawn(drawcb.hasVisiblePixels(), decoded ? drawcb.drawnRows() : 0);
     _drawnImagesCount++;
     _drawnImagesSurface += width*height;
 }

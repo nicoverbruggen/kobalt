@@ -561,15 +561,20 @@ int main(int argc, char **argv)
         };
         const auto ordinary = paint();
         require(!(ordinary & dither), "Ordinary controls requested dithering");
-        prepareImagePaint(&preview, painter, ImageSurface::Preview);
-        require(paint() == (ordinary | dither), "Merged sleep preview lost dithering");
-        require(paint() == ordinary, "Dithering leaked to a later control paint");
-        prepareImagePaint(&preview, painter, ImageSurface::Illustration);
-        require(paint() == (ordinary | dither), "Viewer image lost ordered dithering");
-        require(paint() == ordinary, "Viewer dithering leaked to a text page");
-        panel = AnimationPanel::Color;
-        prepareImagePaint(&preview, painter, ImageSurface::Preview);
-        require(paint() == ordinary, "Monochrome dithering reached a color panel");
+        for (auto type : { AnimationPanel::Mono, AnimationPanel::Color }) {
+            panel = type;
+            prepareImagePaint(&preview, painter, ImageSurface::Preview);
+            require(paint() == (ordinary | dither), "Merged sleep preview lost dithering");
+            require(paint() == ordinary, "Dithering leaked to a later control paint");
+            prepareImagePaint(&preview, painter, ImageSurface::ViewerGesture);
+            require(paint() == (ordinary | dither), "Viewer gesture changed the MTK waveform");
+            prepareImagePaint(&preview, painter, ImageSurface::ViewerGesture);
+            prepareImagePaint(&preview, painter, ImageSurface::ViewerSettled);
+            require(paint() == ordinary, "MTK dithered the settled viewer twice");
+            prepareImagePaint(&preview, painter, ImageSurface::Illustration);
+            require(paint() == (ordinary | dither), "Page illustration lost ordered dithering");
+            require(paint() == ordinary, "Illustration dithering leaked to a text page");
+        }
         panel = AnimationPanel::Mono;
         const auto platform = qgetenv("PLATFORM");
         const auto product = qgetenv("PRODUCT");
@@ -594,6 +599,12 @@ int main(int argc, char **argv)
             require(!painter.testRenderHint(QPainter::Dithering) && policies.size() == 1
                             && bool(policies.front() & dither) == hardware,
                     "Panning should use hardware dithering only");
+            policies.clear();
+            prepareImagePaint(&preview, painter, ImageSurface::ViewerSettled);
+            flushReader32(&store, area, reader.windowHandle(), {}, { { area, 4 } });
+            require(!painter.testRenderHint(QPainter::Dithering) && policies.size() == 1
+                            && !(policies.front() & dither),
+                    "Qt5 dithered the settled viewer twice");
         };
         previewPolicy("mx6sll-ntx", "io", "mxc_epdc_fb", true, false);
         previewPolicy("mx6ull-ntx", "luna", "mxc_epdc_fb", false, true);
@@ -604,6 +615,9 @@ int main(int argc, char **argv)
         previewPolicy("", "europa", "disp", false, true);
         previewPolicy("", "unknown", "unknown", false, false);
         previewPolicy("mt8113t-ntx", "condor", "hwtcon", true, false);
+        panel = AnimationPanel::Color;
+        previewPolicy("mt8113t-ntx", "monza", "hwtcon", true, false);
+        previewPolicy("mt8113t-ntx", "spaColour", "hwtcon", true, false);
         qputenv("PLATFORM", platform);
         qputenv("PRODUCT", product);
         QWidget power;
@@ -615,7 +629,8 @@ int main(int argc, char **argv)
         QBackingStore native(power.windowHandle());
         native.resize(power.size());
         SleepRefresh sleep;
-        for (bool clean : { false, true }) {
+        const auto cover = [&](AnimationPanel type, bool clean) {
+            panel = type;
             sleep.begin(clean);
             prepareImagePaint(&frame, painter, ImageSurface::SleepFrame);
             sleep.painted(&frame);
@@ -631,6 +646,10 @@ int main(int argc, char **argv)
             flushReader(&native, damage, power.windowHandle(), {}, { { damage, 4 } });
             require(policies.size() == 1 && policies.front() == 4,
                     "Sleep status update repeated the cover policy");
+        };
+        for (bool clean : { false, true }) {
+            cover(AnimationPanel::Color, clean);
+            cover(AnimationPanel::Mono, clean);
         }
         updates.clear();
         policies.clear();

@@ -1,6 +1,7 @@
 #include "ui/controls/panel.h"
 #include "ui/controls/labels/interface_label.h"
 #include "render/page_content.h"
+#include "render/blue_noise.h"
 #include "image_viewer.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/style/fonts.h"
@@ -124,14 +125,17 @@ protected:
             return;
         }
         const bool moving = mouseDown || !contacts.isEmpty() || wheelActive;
+        const QSizeF shown = image.size() * scale(presentedZoom);
+        const QPointF top = QRectF(rect()).center() + presentedOffset
+                - QPointF(shown.width(), shown.height()) / 2;
+        const QRectF target(top, shown);
+        if (!moving && paintSettled(painter, target))
+            return;
         platform::prepareImagePaint(this, painter,
                                     moving ? platform::ImageSurface::ViewerGesture
                                            : platform::ImageSurface::Illustration);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        const QSizeF shown = image.size() * scale(presentedZoom);
-        const QPointF top = QRectF(rect()).center() + presentedOffset
-                - QPointF(shown.width(), shown.height()) / 2;
-        painter.drawImage(QRectF(top, shown), image);
+        painter.drawImage(target, image);
     }
 
     void resizeEvent(QResizeEvent *) override { changed(); }
@@ -189,6 +193,8 @@ protected:
 
     bool event(QEvent *event) override
     {
+        if (event->type() == QEvent::PaletteChange)
+            settled = {};
         if (event->type() == QEvent::TouchCancel) {
             contacts.clear();
             tapPossible = false;
@@ -257,6 +263,36 @@ protected:
     }
 
 private:
+    bool paintSettled(QPainter &painter, const QRectF &target)
+    {
+        const auto mode = imageDithering.load();
+        if (mode == ImageDithering::Off)
+            return false;
+        // Dither at panel resolution, after scaling and compositing. Even at
+        // maximum zoom, keep only the visible piece until the view changes.
+        const auto visible = target.toAlignedRect().intersected(rect());
+        if (settled.isNull()) {
+            settled = QImage(visible.size(), QImage::Format_RGB32);
+            if (settled.isNull())
+                return false;
+            {
+                QPainter scaled(&settled);
+                scaled.translate(-visible.topLeft());
+                scaled.fillRect(visible, palette().window());
+                scaled.setRenderHint(QPainter::SmoothPixmapTransform);
+                scaled.drawImage(target, image);
+            }
+            const bool color = mode == ImageDithering::Color;
+            for (int y = 0; y < settled.height(); ++y) {
+                auto *row = reinterpret_cast<QRgb *>(settled.scanLine(y));
+                blueNoiseRow(row, settled.width(), visible.x(), y + visible.y(), color);
+            }
+        }
+        platform::prepareImagePaint(this, painter, platform::ImageSurface::ViewerSettled);
+        painter.drawImage(visible.topLeft(), settled);
+        return true;
+    }
+
     qreal scale(qreal factor) const
     {
         return image.isNull()
@@ -266,6 +302,7 @@ private:
 
     void changed()
     {
+        settled = {};
         const QSizeF shown = image.size() * scale(zoom);
         const qreal x = qMax(qreal(0), (shown.width() - width()) / 2);
         const qreal y = qMax(qreal(0), (shown.height() - height()) / 2);
@@ -306,7 +343,7 @@ private:
     // Keep the latest input, but resample the image at most ten times a second
     // during a gesture. Other paints must also use this last presented state.
     static constexpr int previewMilliseconds = 100;
-    QImage image;
+    QImage image, settled;
     qreal zoom = 1, presentedZoom = 1;
     QPointF offset, presentedOffset, lastMouse;
     QPointF tapOrigin, previousTap;

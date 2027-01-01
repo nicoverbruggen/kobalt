@@ -10,7 +10,7 @@ enum class RefreshIntent {
     CleanPage,
 };
 
-enum class ImageSurface { Preview, SleepFrame, Illustration, ViewerGesture };
+enum class ImageSurface { Preview, SleepFrame, Illustration, ViewerGesture, ViewerSettled };
 
 // Call while painting the image. Some displays need a painter hint, others
 // need a flag on the corresponding screen update.

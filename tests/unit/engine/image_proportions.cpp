@@ -2,7 +2,9 @@
 #include "epub_fixture.h"
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/engine_document.h"
+#include "render/blue_noise.h"
 #include "render/page_content.h"
+#include "render/page_refresh_regions.h"
 #include "support/qt_compat.h"
 #include <QBuffer>
 #include <QDir>
@@ -22,6 +24,181 @@ static QRect redBounds(const QImage &image)
                 bounds = bounds.united(QRect(x, y, 1, 1));
         }
     return bounds;
+}
+
+// Check the final grayscale and color levels of scaled illustrations, with
+// unchanged captions, transparent backgrounds and standalone covers.
+static void checkImageDithering(QMap<QString, QByteArray> data, const QJsonObject &settings)
+{
+    using Document = kobalt::EngineDocument;
+    using Mode = kobalt::ImageDithering;
+    const auto previous = kobalt::imageDithering.load();
+    const auto render = [&](Mode mode, const QByteArray &body, bool dark = false, int columns = 1) {
+        kobalt::imageDithering.store(mode);
+        data["c.xhtml"] =
+                "<html xmlns='http://www.w3.org/1999/xhtml'><body>" + body + "</body></html>";
+        auto layout = settings;
+        layout["columns"] = columns;
+        layout["column_spacing"] = 0;
+        Document model(kobalt::test::readerFonts());
+        QString error;
+        require(model.openResources(kobalt::test::memoryResources(data),
+                                    kobalt::test::resourceSizes(data), { 800, 1000 }, layout,
+                                    &error),
+                qPrintable(error));
+        model.setDarkMode(dark);
+        const auto page = model.image(0);
+        require(!page.isNull() && kobalt::pageContent(page).placeholders.isEmpty(),
+                "Missing image dithering fixture");
+        const auto original = model.imageAt({}, "art.png");
+        require(original.size() == QSize(64, 64) && original.pixel(0, 0) == qRgb(128, 128, 128),
+                "The viewer inherited the page's scaling or dithering");
+        return page;
+    };
+    QImage art(64, 64, QImage::Format_ARGB32);
+    art.fill(qRgb(128, 128, 128));
+    const auto encode = [&] {
+        data["art.png"].clear();
+        QBuffer output(&data["art.png"]);
+        require(output.open(QIODevice::WriteOnly) && art.save(&output, "PNG"),
+                "Cannot encode dithering fixture");
+    };
+    encode();
+    const QByteArray large = "<div><img src='art.png' width='700' height='700'/></div>";
+    const auto cover = render(Mode::Off, large);
+    require(!kobalt::pageRefreshRegions(cover).illustration.isEmpty()
+                    && render(Mode::Monochrome, large) == cover
+                    && render(Mode::Color, large) == cover,
+            "A standalone illustration received software dithering before display dithering");
+    const QByteArray caption = "<p>Caption</p>";
+    const auto equation = caption + "<div role='math'><img src='art.png'/></div>";
+    require(render(Mode::Monochrome, equation) == render(Mode::Off, equation),
+            "Inline formula shading changed");
+    for (const bool dark : { false, true }) {
+        const auto before = render(Mode::Off, large + caption, dark);
+        const auto after = render(Mode::Monochrome, large + caption, dark);
+        const auto content = kobalt::pageContent(after);
+        require(!content.imageOnly && content.images.rectangles.size() == 1,
+                "Missing caption after the large illustration");
+        const auto rect = content.images.rectangles.first();
+        int low = 0, high = 0;
+        for (int y = 0; y < after.height(); ++y)
+            for (int x = 0; x < after.width(); ++x) {
+                const auto pixel = after.pixel(x, y);
+                if (!rect.contains(x, y)) {
+                    require(pixel == before.pixel(x, y), "Dithering changed the caption");
+                    continue;
+                }
+                low += pixel == qRgb(119, 119, 119);
+                high += pixel == qRgb(136, 136, 136);
+            }
+        require(low > 0 && high > 0 && low + high == rect.width() * rect.height(),
+                "A leading illustration with a caption missed final-size dithering");
+    }
+
+    const QByteArray column = "<div><img src='art.png' width='320' height='750'/></div>";
+    for (const int count : { 1, 2 }) {
+        const auto page =
+                render(Mode::Monochrome,
+                       count == 1 ? large + "<img src='art.png'/>" : column + column, false, count);
+        const auto regions = kobalt::pageContent(page).images.rectangles;
+        require(regions.size() == 2 && kobalt::pageRefreshRegions(page).illustration.isEmpty(),
+                "Two illustrations must not select display dithering");
+        for (const auto &rect : regions) {
+            const auto gray = qRed(page.pixel(rect.center()));
+            require(gray == 119 || gray == 136, "A second image left an illustration unshaded");
+        }
+    }
+
+    const QRgb bands[] = { qRgb(128, 128, 128), qRgb(128, 58, 209), qRgba(0, 0, 0, 0),
+                           qRgba(128, 128, 128, 128) };
+    for (int y = 0; y < art.height(); ++y)
+        for (int x = 0; x < art.width(); ++x)
+            art.setPixel(x, y, bands[x / 16]);
+    encode();
+    const auto transparent = QByteArray("<div style='background-color:#b8b8b8'>")
+            + "<img src='art.png' width='700' height='700'/></div>";
+    for (bool dark : { false, true }) {
+        const auto plain = render(Mode::Off, transparent + caption, dark);
+        const auto bounds = kobalt::pageContent(plain).images.rectangles.first();
+        for (auto mode : { Mode::Monochrome, Mode::Color }) {
+            const auto shaded = render(mode, transparent + caption, dark);
+            for (int band = 0; band < 4; ++band) {
+                const int x = bounds.left() + (2 * band + 1) * bounds.width() / 8;
+                const int y = bounds.center().y();
+                const auto pixel = plain.pixel(x, y);
+                const auto expected = band == 2
+                        ? pixel
+                        : kobalt::blueNoisePixel(pixel, x, y, mode == Mode::Color);
+                require(shaded.pixel(x, y) == expected,
+                        "A deferred picture missed visible ink or dithered transparent paper");
+            }
+        }
+    }
+    const auto mixed = caption
+            + "<div style='background-color:#b8b8b8'>"
+              "<img src='art.png'/></div>";
+    const auto before = render(Mode::Off, mixed);
+    const auto color = render(Mode::Color, mixed);
+    const auto mono = render(Mode::Monochrome, mixed);
+    const auto regions = kobalt::pageContent(color).images.rectangles;
+    require(regions.size() == 1 && regions.first().size() == art.size(),
+            "Missing native-size dithering fixture");
+    const auto start = regions.first().topLeft();
+    const QRect text(0, 0, before.width(), start.y());
+    require(!text.isEmpty() && color.copy(text) == before.copy(text)
+                    && mono.copy(text) == before.copy(text),
+            "Inline image dithering changed preceding text");
+    int red = 0, green = 0, blue = 0;
+    for (int y = 0; y < art.height(); ++y)
+        for (int x = 0; x < art.width(); ++x) {
+            const auto p = start + QPoint(x, y);
+            if (x >= 32 && x < 48) {
+                require(before.pixel(p) == color.pixel(p) && before.pixel(p) == mono.pixel(p),
+                        "A transparent pixel changed the paper");
+            } else if (x >= 16 && x < 32) {
+                const auto pixel = color.pixel(p);
+                require(!qIsGray(pixel) && qRed(pixel) % 17 == 0 && qGreen(pixel) % 17 == 0
+                                && qBlue(pixel) % 17 == 0 && qIsGray(mono.pixel(p))
+                                && qRed(mono.pixel(p)) % 17 == 0,
+                        "A color illustration missed the panel's palette");
+                red += qRed(pixel);
+                green += qGreen(pixel);
+                blue += qBlue(pixel);
+            } else {
+                require(mono.pixel(p) == color.pixel(p) && qRed(mono.pixel(p)) % 17 == 0,
+                        "Inline image was not dithered after blending");
+            }
+        }
+    const int count = 16 * art.height();
+    require(qAbs(red - count * qRed(bands[1])) < 2 * count
+                    && qAbs(green - count * qGreen(bands[1])) < 2 * count
+                    && qAbs(blue - count * qBlue(bands[1])) < 2 * count,
+            "Dithering shifted the average color of an inline illustration");
+    // A JPEG ornament can look gray while its channels differ slightly.
+    // Quantizing them independently must not force a color refresh on a text page.
+    const auto ornament = QByteArray("<div><img src='art.png' width='142' height='27'/></div>");
+    art.fill(qRgb(128, 129, 128));
+    art.setPixel(0, 0, qRgb(128, 128, 128));
+    encode();
+    for (const bool dark : { false, true }) {
+        for (const auto &body : { ornament + caption, caption + ornament }) {
+            const auto page = render(Mode::Color, body, dark);
+            require(!kobalt::pageHasColour(page)
+                            && kobalt::pageRefreshRegions(page).colour.isEmpty()
+                            && page == render(Mode::Monochrome, body, dark),
+                    "A near-gray ornament requested a color refresh");
+        }
+    }
+    require(kobalt::pageHasColour(render(Mode::Color, caption + large)),
+            "A large illustration lost its faint tint");
+    art.fill(qRgb(128, 58, 209));
+    art.setPixel(0, 0, qRgb(128, 128, 128));
+    encode();
+    const auto icon = render(Mode::Color, caption + ornament);
+    require(kobalt::pageHasColour(icon) && !kobalt::pageRefreshRegions(icon).colour.isEmpty(),
+            "A small color icon lost its color refresh");
+    kobalt::imageDithering.store(previous);
 }
 
 // Checks image sizes for authored proportions, caps, CSS and SVG in previews and cached reopening, and dark-mode image inversion.
@@ -306,8 +483,9 @@ int main(int argc, char **argv)
             }
         }
     }
-    // Smart inversion changes image pixels only, including transparent ink and SVGs.
     kobalt::readingPpi.store(96);
+    checkImageDithering(base, settings);
+    // Smart inversion changes image pixels only, including transparent ink and SVGs.
     for (const auto *kind :
          { "gray", "color", "accent", "dark", "transparent", "svg", "color-svg" }) {
         const QByteArray type(kind);

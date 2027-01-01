@@ -22,7 +22,9 @@ The widget keyboard batches key release with the editor change. On MediaTek in t
 
 Use `pewter.qt5-refresh` and `pewter.native-ui` to check the painter hint or ordered dithering flag through the final display submission. Include the Qt 5 narrow policy list and the Qt 6 delayed compositor lookup. Check that cleanup still uses the original waveform and that an unrelated window, a status update and the next text page keep their own policies.
 
-On hardware, compare the light gradient in Trevelyan's Type Tester in the gallery, editor, sleep cover, image-only page and image viewer. Check sleep from a text page and from an open image. Pan and zoom, then turn away from the image to a text page. Check a mixed page and a colour panel separately. A framebuffer screenshot precedes hardware dithering, so inspect the panel or the controller's working buffer.
+On hardware, compare the light gradient in Trevelyan's Type Tester in the gallery, editor, sleep cover, image-only page and image viewer. Check sleep from a text page and from an open image. Pan and zoom, compare the moving and settled frames, then turn away from the image to a text page. On a Libra Colour or Clara Colour, repeat with a grey ramp and a colour photograph, with Grayscale off and on. Compare against Nickel at the same zoom. Check the final display request for the waveform, colour filter flags and dithering mode. A framebuffer screenshot precedes hardware dithering, so inspect the panel or the controller's working buffer.
+
+On a mixed page, inspect the rendered pixels as well. Check a caption, two pictures, a transparent image over text and both themes. Check that blue noise breaks up bands in both greyscale and colour gradients, with clean text edges and no extra page flash. On a settled viewer image, check that a repaint uses the same pixels and that the final display request drops any pending gesture dithering. Compare the ARM row output with the scalar reference in `pewter.system-grayscale`.
 
 ## Qt6 book openings
 

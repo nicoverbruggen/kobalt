@@ -46,6 +46,7 @@ private slots:
     void settingsTextPreviewPages();
     void imageViewer_data();
     void imageViewer();
+    void imageViewerDithering();
     void imageViewerDuringResize();
     void pageAnimationCompatibility_data();
     void pageAnimationCompatibility();

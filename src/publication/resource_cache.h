@@ -26,6 +26,10 @@ public:
 
     Format format() const { return format_; }
 
+    // A generated spine may be much bigger than its compressed source. This
+    // ceiling also applies where the host cannot sample free memory.
+    qint64 wholeBookLimit() const { return wholeBookLimit_; }
+
     void setProviderCachePolicy(const QByteArray &key, bool disk)
     {
         providerCacheKey_ = key;
@@ -84,7 +88,19 @@ public:
         Format format = Format::Epub;
         // Already inspected and budgeted. Share these bytes with the provider.
         QByteArray document{};
+        qint64 byteBudget = budgetBytes;
+        qint64 wholeBookLimit = std::numeric_limits<qint64>::max();
     };
+
+    // Older single-document positions may need a chapter and a local paragraph.
+    using PositionMapper = std::function<QString(const QString &)>;
+
+    void setPositionMapper(PositionMapper mapper) { positionMapper_ = std::move(mapper); }
+
+    QString mapPosition(const QString &position) const
+    {
+        return positionMapper_ ? positionMapper_(position) : position;
+    }
 
     ~ResourceCache();
     ResourceCache(QStringList names, Access access);
@@ -230,8 +246,11 @@ private:
         std::vector<std::unique_ptr<char[]>> blocks;
     };
 
+    PositionMapper positionMapper_;
     Format format_;
     QByteArray document_;
+    qint64 byteBudget_;
+    qint64 wholeBookLimit_;
     Entry documentEntry_;
     QByteArray providerCacheKey_;
     bool diskCacheAllowed_ = true;

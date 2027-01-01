@@ -3,8 +3,6 @@
 #include "local_resources.h"
 #include "fiction_book.h"
 #include "whole_book_memory.h"
-#include "zip_resource.h"
-#include <limits>
 #include "support/strings.h"
 #include <QBuffer>
 #include <QFile>
@@ -33,8 +31,7 @@ std::unique_ptr<native::PublicationEndpoint> openEpub(const BookRequest &request
 
 using Format = ResourceCache::Format;
 
-QByteArray readDocument(QIODevice &file, const QString &name, Format format,
-                        BookPreview *preview = nullptr, QSize maxCover = {})
+QByteArray readDocument(QIODevice &file, Format format, BookPreview *preview = nullptr)
 {
     const qint64 limit = documentByteBudget();
     const auto deferred = [preview] {
@@ -43,42 +40,25 @@ QByteArray readDocument(QIODevice &file, const QString &name, Format format,
         return QByteArray();
     };
     QByteArray text;
-    if (format == Format::FictionBook && name.endsWith(".fb2.zip", Qt::CaseInsensitive)) {
-        ZipResource stream;
-        // Opening validates the directory and local header without inflating.
-        if (!stream.openUnique(file, ".fb2", std::numeric_limits<qint64>::max()))
-            return {};
-        if (stream.size() > limit)
-            return deferred();
-        text.reserve(int(stream.size()));
-        while (stream.valid() && !stream.finished())
-            text += stream.next();
-        if (!stream.valid() || text.size() != stream.size())
-            return {};
-    } else {
-        const auto size = file.size();
-        if (size > limit)
-            return deferred();
-        if (file.isSequential() || size < 0) {
-            while (!file.atEnd()) {
-                const auto block =
-                        file.read(qMin(ResourceCache::blockBytes, limit + 1 - text.size()));
-                if (block.isEmpty())
-                    return {};
-                text += block;
-                if (text.size() > limit)
-                    return deferred();
-            }
-        } else {
-            text = file.read(size);
-            if (!file.atEnd() || text.size() != size)
+    const auto size = file.size();
+    if (size > limit)
+        return deferred();
+    if (file.isSequential() || size < 0) {
+        while (!file.atEnd()) {
+            const auto block = file.read(qMin(ResourceCache::blockBytes, limit + 1 - text.size()));
+            if (block.isEmpty())
                 return {};
+            text += block;
+            if (text.size() > limit)
+                return deferred();
         }
+    } else {
+        text = file.read(size);
+        if (!file.atEnd() || text.size() != size)
+            return {};
     }
     if (text.isEmpty())
         return {};
-    if (format == Format::FictionBook)
-        return inspectFictionBook(std::move(text), limit, preview, maxCover);
     if (text.startsWith("\xef\xbb\xbf"))
         text.remove(0, 3);
     // A printed page break in plain text separates lines in the reflowed book.
@@ -97,8 +77,10 @@ QByteArray readDocument(QIODevice &file, const QString &name, Format format,
 BookPreview documentPreview(QIODevice &file, const QString &name, QSize maxCover,
                             ResourceCache::Format format)
 {
+    if (format == Format::FictionBook)
+        return previewFictionBook(file, name, maxCover);
     BookPreview preview;
-    const auto text = readDocument(file, name, format, &preview, maxCover);
+    const auto text = readDocument(file, format, &preview);
     if (text.isEmpty())
         return preview.result == BookPreview::Result::Deferred ? preview : BookPreview{};
     preview.result = BookPreview::Result::Ok;
@@ -149,15 +131,19 @@ std::unique_ptr<native::PublicationEndpoint> openDocument(const BookRequest &req
     QFile file(request.path);
     const QFileInfo info(file);
     QByteArray text;
-    if (file.open(QIODevice::ReadOnly))
-        text = readDocument(file, request.path, format);
+    std::unique_ptr<native::PublicationEndpoint> endpoint;
+    if (file.open(QIODevice::ReadOnly)) {
+        if (format == Format::FictionBook)
+            endpoint = openFictionBook(file, request, inspection, text);
+        else
+            text = readDocument(file, format);
+    }
     if (!text.isEmpty() && convert) {
         auto output = convert(text);
         QBuffer buffer(&output);
-        text = buffer.open(QIODevice::ReadOnly) ? readDocument(buffer, {}, Format::Markdown)
-                                                : QByteArray();
+        text = buffer.open(QIODevice::ReadOnly) ? readDocument(buffer, format) : QByteArray();
     }
-    if (text.isEmpty()) {
+    if (!endpoint && text.isEmpty()) {
         if (error)
             *error = strings::get("error.cannot_read_the_publication");
         return {};
@@ -167,8 +153,11 @@ std::unique_ptr<native::PublicationEndpoint> openDocument(const BookRequest &req
         inspection->path = request.path;
         inspection->modified = info.lastModified();
         inspection->size = info.size();
-        inspection->publication = Publication::document(info.fileName(), text);
+        if (!endpoint)
+            inspection->publication = Publication::document(info.fileName(), text);
     }
+    if (endpoint)
+        return endpoint;
     return std::make_unique<StandaloneDocument>(info.fileName(), std::move(text), format);
 }
 

@@ -2,5 +2,10 @@
 #include "book_provider.h"
 
 namespace kobalt {
-QByteArray inspectFictionBook(QByteArray bytes, qint64 limit, BookPreview *preview, QSize maxCover);
-}
+BookPreview previewFictionBook(QIODevice &file, const QString &name, QSize maxCover,
+                               const std::atomic_bool *cancelled = nullptr);
+std::unique_ptr<native::PublicationEndpoint> openFictionBook(QIODevice &file,
+                                                             const BookRequest &request,
+                                                             BookInspection *inspection,
+                                                             QByteArray &small);
+} // namespace kobalt

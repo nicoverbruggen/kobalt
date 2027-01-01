@@ -824,6 +824,8 @@ bool wholeBookFitsMemory(qint64 spineBytes, ResourceCache *resources, WholeBookM
 {
     const auto memory = currentMemorySample();
     *budget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
+    if (resources && spineBytes > resources->wholeBookLimit())
+        return false;
     if (wholeBookFitsBudget(spineBytes, *budget))
         return true;
     // Decoded images give way to the whole book: their memory counts as
@@ -1715,8 +1717,9 @@ int EngineDocument::turnTarget(int from, int delta) const
     return page;
 }
 
-bool EngineDocument::goTo(const QString &position)
+bool EngineDocument::goTo(const QString &requested)
 {
+    const auto position = source_ ? source_->mapPosition(requested) : requested;
     lastTurn_ = 0;
     const QString prefix = QStringLiteral("#_doc_fragment_");
     const bool printed = position.startsWith(prefix);

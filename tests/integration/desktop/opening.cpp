@@ -2,6 +2,7 @@
 
 #include "fixture.h"
 #include "publication/local_resources.h"
+#include "publication/whole_book_memory.h"
 #include "reading/reader_session.h"
 #include "storage/record_writer.h"
 #include <QProgressBar>
@@ -301,12 +302,14 @@ void DesktopTests::readerInspection()
                 ? QByteArray("# Hi\n\nA note.")
                 : "# Hello\n\n" + QByteArray("One **short** paragraph.\n\n").repeated(100);
         if (fiction) {
+            setMemorySampleProvider([] { return MemorySample{ 500000, 104096 }; });
             const QByteArray title = suffix == ".fb2" ? "<book-title>Книга</book-title>" : "";
             text = "<FictionBook><description><title-info>" + title
                     + "</title-info></description><body><section>"
-                    + QByteArray("<p>Їжак і ґанок. В лесу растёт ёлка.</p>").repeated(100)
+                    + QByteArray("<p>Їжак і ґанок. В лесу растёт ёлка.</p>").repeated(16000)
                     + "</section></body></FictionBook>";
         }
+        const auto restoreMemory = qScopeGuard([] { setMemorySampleProvider({}); });
         if (suffix == ".FB2.Zip") {
             QFile member(directory.filePath("book.fb2"));
             QVERIFY(member.open(QIODevice::WriteOnly));
@@ -325,6 +328,7 @@ void DesktopTests::readerInspection()
         QTRY_VERIFY(controller.window()->canReload());
         QTRY_COMPARE(controller.lastBook().value("path").toString(), note.fileName());
         QCOMPARE(controller.lastBook().value("title").toString(), expectedTitle);
+        setMemorySampleProvider({});
         QVERIFY(controller.reload(size));
         if (shortNote) {
             // A one-page note is on its last page. Answer the usual finish
@@ -489,6 +493,21 @@ void DesktopTests::readerFindsMovedBook()
     QCOMPARE(read(renamed, 0), place);
     QVERIFY(read(renamed, 2) != place);
     QCOMPARE(read(book, 0), place);
+
+    QFile novel(directory.filePath("novel.fb2"));
+    QVERIFY(novel.open(QIODevice::WriteOnly));
+    const auto text = QByteArray("<FictionBook><body><section>")
+            + QByteArray("<p>Їжак і ґанок. В лесу растёт ёлка.</p>").repeated(16000)
+            + "</section></body></FictionBook>";
+    QCOMPARE(novel.write(text), text.size());
+    novel.close();
+    setMemorySampleProvider([] { return MemorySample{ 500000, 104096 }; });
+    const auto chapter = read(novel.fileName(), 3);
+    setMemorySampleProvider({});
+    QVERIFY(chapter.contains("/DocFragment"));
+    QVERIFY(QDir(directory.path()).mkdir("moved"));
+    QVERIFY(novel.rename(directory.filePath("moved/novel.fb2")));
+    QCOMPARE(read(novel.fileName(), 0), chapter);
 }
 
 void DesktopTests::readerReopensParsedBook()

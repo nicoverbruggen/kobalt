@@ -5,13 +5,13 @@
 #include <QPainter>
 
 namespace kobalt {
-QImage decodeCover(const QByteArray &bytes, QSize maxCover)
+QImage decodeCover(const QByteArray &bytes, QSize maxCover, qint64 maxPixels)
 {
     const auto *data = reinterpret_cast<const uint8_t *>(bytes.constData());
     if (raster::format(data, bytes.size()) != raster::Format::Other) {
         raster::Size size;
         if (raster::probe(data, bytes.size(), size) != raster::Status::Ready || size.width > 8192
-            || size.height > 8192)
+            || size.height > 8192 || qint64(size.width) * size.height > maxPixels)
             return {};
         QImage image(int(size.width), int(size.height), QImage::Format_RGBA8888);
         if (image.isNull() || !raster::decode(data, bytes.size(), size, image.bits()))
@@ -35,7 +35,8 @@ QImage decodeCover(const QByteArray &bytes, QSize maxCover)
     QImageReader reader(&buffer);
     const auto size = reader.size();
     // Refuse images that would need a very large decode buffer.
-    if (!size.isValid() || size.width() > 8192 || size.height() > 8192 || size.isEmpty())
+    if (!size.isValid() || size.width() > 8192 || size.height() > 8192 || size.isEmpty()
+        || qint64(size.width()) * size.height() > maxPixels)
         return {};
     if (size.width() > maxCover.width() || size.height() > maxCover.height())
         reader.setScaledSize(size.scaled(maxCover, Qt::KeepAspectRatio));

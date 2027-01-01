@@ -1,4 +1,5 @@
 #include "book_metadata.h"
+#include "publication/fiction_book.h"
 #include "publication/metadata_direction.h"
 #include "publication/book_cover.h"
 #include "publication/publication.h"
@@ -197,9 +198,12 @@ int bookExtensionStart(const QString &name)
     return -1;
 }
 
-BookMetadata readBookMetadata(QIODevice &source, const QString &name, QSize maxCover)
+BookMetadata readBookMetadata(QIODevice &source, const QString &name, QSize maxCover,
+                              const std::atomic_bool *cancelled)
 {
     const auto *provider = BookProviders::builtIn().resolve({ name });
+    if (cancelled && provider && provider->id == "fb2")
+        return previewFictionBook(source, name, maxCover, cancelled);
     if (provider && provider->preview)
         return provider->preview(source, name, maxCover);
     return readBookMetadata(source, maxCover);

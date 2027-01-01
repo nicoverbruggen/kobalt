@@ -21,6 +21,10 @@ struct BookRequest
     BookAccess access = BookAccess::Local;
     const void *volume = nullptr;
     const void *openingContext = nullptr;
+    QString cacheDirectory{};
+    std::shared_ptr<SourceLease> lease{};
+    // Optional worker-side hint for keeping an existing position format.
+    std::function<QString(const QByteArray &)> savedPosition{};
 };
 
 // Preserve the compound suffix when a host renames a private copy.

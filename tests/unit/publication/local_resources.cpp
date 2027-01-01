@@ -124,6 +124,65 @@ int main(int argc, char **argv)
                         && last == 'z' && large.readOptional("large.txt", 1024).isEmpty(),
                 "The EPUB resource cache must not cap an inspected document");
     }
+    {
+        const auto cp =
+                QByteArray(
+                        "<?xml version='1.0' encoding='windows-1251'?><FictionBook><body><section><p>")
+                + QByteArray(480000, char(0xca))
+                + "</p><p>after</p></section></body></FictionBook>";
+        const auto normalized =
+                QByteArray("<?xml version='1.0' encoding='UTF-8'?><FictionBook><body><section><p>")
+                + QByteArray("К").repeated(480000)
+                + "</p><p>after</p></section></body></FictionBook>";
+        setMemorySampleProvider([] { return MemorySample{ 500000, 104096 }; });
+        BookRequest request{ directory.filePath("legacy.fb2.zip") };
+        request.cacheDirectory = directory.path();
+        auto archive = test::zipFixture::zip({ { "legacy.fb2", cp } }, {}, true);
+        QFile file(request.path);
+        require(file.open(QIODevice::WriteOnly) && file.write(archive) == archive.size(),
+                "Write legacy book");
+        file.close();
+        BookInspection inspection;
+        auto endpoint = fb2->open(request, &inspection, nullptr);
+        require(endpoint
+                        && inspection.publication.fingerprint()
+                                == Publication::document("legacy.fb2.zip", normalized)
+                                           .fingerprint(),
+                "Preserve normalized Windows-1251 identity");
+        auto lease = std::make_shared<SourceLease>();
+        auto cache = endpoint->resources(lease)({}, {}, {});
+        int pages = 0;
+        for (auto name : inspection.publication.names()) {
+            if (!name.endsWith(".xhtml"))
+                continue;
+            const auto part = cache->readBounded(name, 128 * 1024);
+            require(part.contains("ККК"), "Long FictionBook paragraph lost Cyrillic text");
+            ++pages;
+        }
+        const QString root = "/FictionBook[1]/body[1]/section[1]/";
+        const auto late = cache->mapPosition(root + "p[1]/text()[1].479999");
+        const auto after = cache->mapPosition(root + "p[2]/text()[1].1");
+        require(late.contains(QString("DocFragment[%1]").arg(pages)) && !late.endsWith(".479999")
+                        && after.endsWith("/p[2]/text()[1].1"),
+                "Map offsets and paragraphs after a continuation");
+        const auto cdata = QByteArray("<FictionBook><body><p><![CDATA[") + QByteArray(600000, 'a')
+                + "]]></p></body></FictionBook>";
+        require(inspect(cdata, "text.fb2").result == BookPreview::Result::Ok, "Stream long CDATA");
+        require(pages > 10
+                        && cache->statistics().value("peak_bytes").toDouble()
+                                <= documentByteBudget(),
+                "Chapter cache must evict under low memory");
+        lease->revoke();
+        require(cache->size("book.opf") == -1
+                        && cache->failure() == ResourceCache::Failure::Cancelled,
+                "Revoked FictionBook source");
+        request.lease = lease;
+        require(!fb2->open(request, nullptr, nullptr), "Cancelled inspection");
+        const auto damaged = test::zipFixture::zip({ { "legacy.fb2", cp } }, "legacy.fb2", true);
+        require(inspect(damaged, request.path).result == BookPreview::Result::Unreadable,
+                "Check final ZIP CRC after streaming");
+        setMemorySampleProvider({});
+    }
     QFile fb2Archive(fiction.path);
     require(fb2Archive.open(QIODevice::WriteOnly) && fb2Archive.write(zipped) == zipped.size(),
             "Write FB2.ZIP");

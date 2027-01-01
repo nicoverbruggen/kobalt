@@ -27,6 +27,11 @@ struct ReaderSource
     QMap<QString, qint64> sizes;
     LVContainerRef container;
 
+    QString mapPosition(const QString &position) const
+    {
+        return resources ? resources->mapPosition(position) : position;
+    }
+
     bool singleDocument() const
     {
         return resources && resources->format() != ResourceCache::Format::Epub;

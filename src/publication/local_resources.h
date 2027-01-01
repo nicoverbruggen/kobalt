@@ -22,13 +22,13 @@ struct BookInspection
     qint64 size = 0;
     // Why the last inspection refused the file.
     OpeningResult result;
+    QByteArray providerCacheKey{};
 };
 
 struct InspectedSource : BookInspection
 {
     ResourceFactory resources;
     quint64 leaseGeneration = 0;
-    QByteArray providerCacheKey;
     bool allowDocumentCache = true;
 };
 

@@ -223,7 +223,7 @@ FolderChoice listPreferred(Source &source, const Index &index, const Folder &roo
         }
         auto device = source.open(file);
         if (device) {
-            inspected.metadata = readBookMetadata(*device, file.name);
+            inspected.metadata = readBookMetadata(*device, file.name, coverSize, &cancelled);
             if (inspected.metadata.result == BookMetadata::Result::Deferred)
                 deferred = true;
             found = inspected.metadata.result == BookMetadata::Result::Ok;
@@ -282,7 +282,7 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
                 auto device = reader.open(entry);
                 if (!device)
                     return;
-                metadata = readBookMetadata(*device, entry.name);
+                metadata = readBookMetadata(*device, entry.name, coverSize, stop.get());
             }
             // Transient memory pressure must not hide a book until its file changes.
             if (metadata.result == BookMetadata::Result::Deferred)

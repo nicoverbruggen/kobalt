@@ -315,17 +315,28 @@ void ReaderLifecycleController::begin(BookOpen book)
     }
     current = path;
     lease = std::make_shared<SourceLease>();
+    std::shared_ptr<storage::JsonRead> prior;
+    if (provider->id == "fb2") {
+        request.cacheDirectory = paths.documentCache();
+        prior = std::make_shared<storage::JsonRead>();
+        request.savedPosition = [prior, paths = paths, path, id](const QByteArray &fingerprint) {
+            *prior = fingerprint.isEmpty() ? storage::readBookState(paths, id)
+                                           : openingState(paths, id, path, fingerprint);
+            return prior->object.value("position").toString();
+        };
+    }
     QPointer<ReaderLifecycleController> guard(this);
     ReaderSession::inspectFile(
             *provider, std::move(request), lease,
-            [guard, book = std::move(book), paths = paths, lease = lease,
-             id](std::shared_ptr<const InspectedSource> source) {
+            [guard, book = std::move(book), paths = paths, lease = lease, id,
+             prior](std::shared_ptr<const InspectedSource> source) {
                 InspectedBook input{ id, std::move(source), {}, {}, {} };
                 if (!input.source->resources) {
                     input.failure = inspectionMessage(*input.source, book.path);
                 } else if (!lease->revoked()) {
-                    input.state = openingState(paths, id, book.path,
-                                               input.source->publication.fingerprint());
+                    input.state = prior ? *prior
+                                        : openingState(paths, id, book.path,
+                                                       input.source->publication.fingerprint());
                     if (!lease->revoked()
                         && (input.state.status == storage::ReadStatus::Ok
                             || input.state.status == storage::ReadStatus::Missing))

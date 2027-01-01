@@ -152,6 +152,7 @@ void ReaderSession::inspectFile(const BookProvider &provider, BookRequest reques
                                 std::shared_ptr<SourceLease> lease,
                                 std::function<void(std::shared_ptr<const InspectedSource>)> done)
 {
+    request.lease = lease;
     EngineScheduler::enqueue(
             [provider, request = std::move(request), lease, done = std::move(done)] {
                 EngineJob activity;

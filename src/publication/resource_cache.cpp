@@ -25,6 +25,8 @@ ResourceCache::ResourceCache(QStringList names, Loader loader,
 ResourceCache::ResourceCache(QStringList names, Access access)
     : format_(access.format),
       document_(std::move(access.document)),
+      byteBudget_(qBound(blockBytes, access.byteBudget, budgetBytes) / blockBytes * blockBytes),
+      wholeBookLimit_(access.wholeBookLimit),
       names_(std::move(names)),
       searchNamesByBisection_(names_.size() >= 64
                               && std::is_sorted(names_.cbegin(), names_.cend())),
@@ -46,10 +48,12 @@ bool ResourceCache::contains(const QString &name) const
 
 std::shared_ptr<ResourceCache> ResourceCache::fresh() const
 {
-    auto result = std::make_shared<ResourceCache>(
-            names_,
-            Access{ loader_, cancelled_, transferStatistics_, imageProbe_, format_, document_ });
+    auto result = std::make_shared<ResourceCache>(names_,
+                                                  Access{ loader_, cancelled_, transferStatistics_,
+                                                          imageProbe_, format_, document_,
+                                                          byteBudget_, wholeBookLimit_ });
     result->checkedLoader_ = checkedLoader_;
+    result->positionMapper_ = positionMapper_;
     result->setProviderCachePolicy(providerCacheKey_, diskCacheAllowed_);
     result->imageLoader_ = imageLoader_;
     result->nativeImages_ = nativeImages_;
@@ -74,8 +78,11 @@ bool ResourceCache::rebind(const ResourceCache &fresh)
     releaseBytes();
     imageSizes_.clear();
     document_ = fresh.document_;
+    byteBudget_ = fresh.byteBudget_;
+    wholeBookLimit_ = fresh.wholeBookLimit_;
     loader_ = fresh.loader_;
     checkedLoader_ = fresh.checkedLoader_;
+    positionMapper_ = fresh.positionMapper_;
     cancelled_ = fresh.cancelled_;
     transferStatistics_ = fresh.transferStatistics_;
     imageProbe_ = fresh.imageProbe_;
@@ -484,7 +491,7 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, Q
         documentEntry_.size = document_.size();
         return &documentEntry_;
     }
-    limit = qBound(qint64(0), limit, budgetBytes);
+    limit = qBound(qint64(0), limit, byteBudget_);
     auto found = entries_.find(name);
     if (found != entries_.end()) {
         if (found->second.size > limit) {
@@ -532,7 +539,7 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, Q
         while (count) {
             const auto offset = pending.size % blockBytes;
             if (!offset) {
-                while (allocated_ + blockBytes > budgetBytes && !recent_.empty())
+                while (allocated_ + blockBytes > byteBudget_ && !recent_.empty())
                     evict();
                 // Reads stop at size; unused bytes need no initialization.
                 pending.blocks.emplace_back(new char[size_t(blockBytes)]);
@@ -621,7 +628,7 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, Q
     const auto tail = pending.size % blockBytes;
     // Small chapters and stylesheets should not retain a whole block. Keep the
     // temporary copy within the budget without evicting another resource for it.
-    if (tail && allocated_ + tail <= budgetBytes) {
+    if (tail && allocated_ + tail <= byteBudget_) {
         std::unique_ptr<char[]> compact(new char[size_t(tail)]);
         std::memcpy(compact.get(), pending.blocks.back().get(), size_t(tail));
         peak_ = qMax(peak_, allocated_ + tail);
@@ -697,7 +704,7 @@ qint64 ResourceCache::read(const QString &name, qint64 offset, void *buffer, qin
 QJsonObject ResourceCache::statistics() const
 {
     QJsonObject result = kobalt::qt::object(
-            { { "budget_bytes", budgetBytes },
+            { { "budget_bytes", byteBudget_ },
               { "allocated_bytes", allocated_ },
               { "peak_bytes", peak_ },
               { "transferred_bytes", transferred_ },

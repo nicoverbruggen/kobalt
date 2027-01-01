@@ -2101,7 +2101,7 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
             return {};
         if (result[i] >= 0)
             continue;
-        QString position = positions[i];
+        QString position = source_->mapPosition(positions[i]);
         int item = spineItemIndex(position);
         if (item < 0 || item >= spineItemCount_)
             continue;

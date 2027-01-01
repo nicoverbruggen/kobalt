@@ -291,7 +291,7 @@ EngineDocument::sourceIndex(const QStringList &anchors, const std::function<bool
         }
         SourceIndex::Position entry;
         if (!anchor.isEmpty())
-            entry.pointer = ldomXPointerEx(doc->createXPointer(cre(anchor)));
+            entry.pointer = ldomXPointerEx(doc->createXPointer(cre(source_->mapPosition(anchor))));
         // Do not keep a caller's oversized QString allocation alive when its
         // logical key is short. Range snapshots share these compact key copies.
         index->lookup.insert(QString(anchor.constData(), anchor.size()),
@@ -1668,8 +1668,9 @@ EngineDocument::sourceRanges(const QVector<QPair<QString, QString>> &ranges) con
     return index;
 }
 
-bool EngineDocument::validSelectionEndpoint(const QString &anchor)
+bool EngineDocument::validSelectionEndpoint(const QString &original)
 {
+    const auto anchor = source_->mapPosition(original);
     if (anchor.isEmpty() || anchor.size() > 4096)
         return false;
     const auto index = sourceIndex({});
@@ -1697,9 +1698,11 @@ bool EngineDocument::validSelectionEndpoint(const QString &anchor)
 // Remote fragments have no text nodes in the displayed document. Once a remote
 // text endpoint is verified, its empty fragment has the same order relative
 // to every visible character. It supplies a clipping boundary, never a caret.
-QPair<QString, QString> EngineDocument::visibleEndpoints(const QString &start, const QString &end,
+QPair<QString, QString> EngineDocument::visibleEndpoints(const QString &first, const QString &last,
                                                          bool validate)
 {
+    const auto start = source_->mapPosition(first);
+    const auto end = source_->mapPosition(last);
     if (windowFirst_ < 0)
         return { start, end };
     const int a = spineItemIndex(start), b = spineItemIndex(end);

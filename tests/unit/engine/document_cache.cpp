@@ -7,6 +7,7 @@
 #include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/document_cache.h"
 #include "publication/book_provider.h"
+#include "publication/whole_book_memory.h"
 #include "publication/local_resources.h"
 #include "support/qt_compat.h"
 #include "storage/reader_storage.h"
@@ -158,7 +159,8 @@ void standaloneBooks()
            QString("short.txt"), QString("covered.fb2") }) {
         const bool fb2 = name.contains(".fb2", Qt::CaseInsensitive);
         const bool shortText = name == "short.txt";
-        const BookRequest request{ directory.filePath(name) };
+        BookRequest request{ directory.filePath(name) };
+        request.cacheDirectory = directory.path();
         const auto *provider = BookProviders::builtIn().resolve(request);
         require(provider, "Resolve standalone book");
         QByteArray text = fb2
@@ -207,8 +209,11 @@ void standaloneBooks()
         file.close();
         QString position;
         std::unique_ptr<DocumentCacheProbe> legacy;
-        for (int pass = 0; pass < (name == "reading.fb2" ? 3 : 2); ++pass) {
-            if (pass == 2)
+        QString start, end;
+        for (int pass = 0; pass < (covered || name == "reading.fb2" ? 3 : 2); ++pass) {
+            if (pass == 2 && covered)
+                setMemorySampleProvider([] { return MemorySample{ 500000, 104096 }; });
+            else if (pass == 2)
                 legacy->rekey(directory.path());
             BookInspection inspection;
             QString error;
@@ -223,6 +228,16 @@ void standaloneBooks()
             require(document.openResources(resources, publication.sizes(), QSize(600, 800),
                                            { { "position", position } }, &error),
                     qPrintable(error));
+            if (covered && pass == 2) {
+                require(document.position().contains("/DocFragment")
+                                && document.pagesOf({ start }).value(0, -1) == document.page()
+                                && !document.pageRangeRects(document.page(), { { start, end } })
+                                            .value(0)
+                                            .isEmpty(),
+                        "Restore standalone highlight after switching to chapters");
+                setMemorySampleProvider({});
+                break;
+            }
             if (shortText) {
                 while (!document.prepareSearch()) { }
                 require(document.pages() == 1 && !document.searchText("Ї", {}, 5).hits.isEmpty(),
@@ -279,6 +294,12 @@ void standaloneBooks()
                 position = document.pageStart(document.pages() / 2);
                 require(document.goTo(position) && document.page() > 0,
                         "Navigate in standalone book");
+                if (covered) {
+                    const auto hit = document.searchPage("ґанок", document.page()).hits.value(0);
+                    start = hit.start;
+                    end = hit.end;
+                    require(!start.isEmpty() && !end.isEmpty(), "Capture standalone highlight");
+                }
                 require(document.saveDocumentCache(), "Write standalone cache");
                 EngineDocument preview(test::readerFonts());
                 require(preview.openPreview(document, QSize(800, 600), &error, {}),
@@ -287,6 +308,151 @@ void standaloneBooks()
             }
         }
     }
+}
+
+void fictionWindows()
+{
+    using namespace kobalt;
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create FictionBook folder");
+    QByteArray png;
+    QBuffer buffer(&png);
+    QImage cover(120, 80, QImage::Format_RGB32);
+    cover.fill(Qt::darkRed);
+    require(buffer.open(QIODevice::WriteOnly) && cover.save(&buffer, "PNG"), "Embedded image");
+    QByteArray xml =
+            "<FictionBook xmlns:l='http://www.w3.org/1999/xlink'><description><title-info>"
+            "<book-title>Лес</book-title><coverpage><image l:href='#sun'/></coverpage></title-info></description>"
+            "<body><title><p>Лес</p></title><section><section><title><p>Лес</p></title>"
+            "<section><title><p>Рассвет <a type='note' l:href='#n'>[1]</a></p></title><p>Солнце вышло из-за туч. <a type='note' l:href='#c'>[2]</a></p>"
+            "<image l:href='#sun'/></section></section></section><section><title><p>Дорога</p></title>"
+            "<p>По дороге шли люди.</p><p><emphasis>К вечеру</emphasis></p></section><section><title><p>Вечер</p></title>";
+    xml += QByteArray("<p>В саду тихо шумели деревья. Дорога вела к реке.</p>").repeated(26000);
+    xml += "<table><tr><th rowspan='2'>Port</th><th colspan='2'>Arrivals</th></tr>"
+           "<tr><th>Morning</th><th>Evening</th></tr>"
+           "<tr><td rowspan='2'>Ostend</td><td>Five</td><td>Seven</td></tr>"
+           "<tr><td colspan='2'>Closed</td></tr></table>";
+    xml += "</section></body><body name='notes'><title><p>Примечания</p></title><section id='n'><title><p>1</p></title>"
+           "<p>Утренний свет.</p></section></body>"
+           "<body name='comments'><title><p>Комментарии</p></title><section id='c'><title><p>2</p></title>"
+           "<p>Послесловие.</p></section></body><binary content-type='image/png' id='sun'>"
+            + png.toBase64() + "</binary></FictionBook>";
+    setMemorySampleProvider([] { return MemorySample{ 500000, 104096 }; });
+    for (bool zipped : { false, true }) {
+        const QString name = zipped ? "novel.fb2.zip" : "novel.fb2";
+        BookRequest request{ directory.filePath(name) };
+        request.cacheDirectory = directory.path();
+        auto provider = BookProviders::builtIn().resolve(request);
+        auto bytes = zipped ? test::zipFixture::zip({ { "novel.fb2", xml } }, {}, true) : xml;
+        QFile file(request.path);
+        require(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(),
+                "Write FictionBook");
+        file.close();
+        require(file.open(QIODevice::ReadOnly), "Read FictionBook");
+        const auto shelf = provider->preview(file, name, QSize(120, 160));
+        file.close();
+        require(shelf.result == BookPreview::Result::Ok && shelf.title == "Лес"
+                        && !shelf.cover.isNull()
+                        && shelf.fingerprint == Publication::document(name, xml).fingerprint(),
+                "Stream FictionBook metadata");
+        QString position;
+        QImage second, middle;
+        const QString legacy = "/FictionBook[1]/body[1]/section[3]/p[13000]/text()[1].5";
+        for (int pass = 0; pass < 3; ++pass) {
+            BookInspection inspection;
+            QString error;
+            auto opened = provider->open(request, &inspection, &error);
+            require(opened && inspection.publication.fingerprint() == shelf.fingerprint,
+                    "Streamed document identity");
+            const auto sizes = inspection.publication.sizes();
+            auto lease = std::make_shared<SourceLease>();
+            auto resources = opened->resources(lease)(sizes, {}, {});
+            bool spans = false;
+            for (const auto &chapter : sizes.keys()) {
+                if (!chapter.endsWith(".xhtml"))
+                    continue;
+                const auto html = resources->readBounded(chapter, 512 * 1024);
+                if (html.contains("<table")) {
+                    spans = html.contains("<th rowspan=\"2\">Port</th>")
+                            && html.contains("<th colspan=\"2\">Arrivals</th>")
+                            && html.contains("<td rowspan=\"2\">Ostend</td>")
+                            && html.contains("<td colspan=\"2\">Closed</td>");
+                    break;
+                }
+            }
+            require(spans, "Keep FictionBook table spans on conversion and reopen");
+            EngineDocument book(test::readerFonts());
+            require(book.openResources(resources, sizes, QSize(600, 800),
+                                       { { "position", position } }, &error),
+                    qPrintable(error));
+            require(book.partOfBook() && book.title() == "Лес",
+                    "Expected a FictionBook chapter window");
+            if (pass == 2) {
+                require(samePixels(middle, book.image(book.page())),
+                        "Reopen at a legacy paragraph");
+                break;
+            }
+            if (pass) {
+                require(book.position() == position && samePixels(second, book.image(book.page())),
+                        "Resume second chapter");
+                position = legacy;
+                continue;
+            }
+            const auto chapters = book.chapters();
+            require(chapters.size() == 6 && chapters[0].title == "Лес"
+                            && chapters[2].title == "Дорога" && chapters[4].title == "Примечания"
+                            && chapters[5].title == "Комментарии",
+                    "FictionBook navigation");
+            auto first = book.image(book.page());
+            bool illustration = false;
+            for (int y = 0; y < first.height() && !illustration; y += 8)
+                for (int x = 0; x < first.width(); x += 8)
+                    illustration |= first.pixelColor(x, y) == QColor(Qt::darkRed);
+            require(illustration && !book.coverImage(QSize(120, 160)).isNull(),
+                    "FictionBook cover");
+            require(book.pageLinks().isEmpty() && book.turnInWindow(1), "Turn past opening cover");
+            first = book.image(book.page());
+            require(book.searchPage("Лес", book.page()).hits.size() == 1
+                            && !book.searchPage("Солнце", book.page()).hits.isEmpty(),
+                    "Keep one book title together with the first nested chapter");
+            const auto links = book.pageLinks();
+            require(links.size() == 2, "FictionBook heading and paragraph note links");
+            const auto note = book.linkDetails(links.first().source);
+            require(note.kind == LinkKind::Footnote && !note.target.isEmpty()
+                            && note.html.contains("Утренний свет"),
+                    qPrintable("FictionBook note text: " + note.html));
+            const auto comment = book.linkDetails(links.last().source);
+            require(comment.kind == LinkKind::Footnote && comment.html.contains("Послесловие"),
+                    "FictionBook endnote text");
+            const auto firstChapter = book.spineItemOf(book.position());
+            require(book.turnInWindow(1), "Turn past the first chapter text");
+            const bool separateImage = book.spineItemOf(book.position()) == firstChapter;
+            if (separateImage)
+                require(book.turnInWindow(1), "Turn past the illustration");
+            position = book.position();
+            second = book.image(book.page());
+            require(!samePixels(first, second) && book.chapterTitle(position) == "Дорога",
+                    qPrintable("Wrong second chapter " + position));
+            require(book.turnInWindow(-1) && (!separateImage || book.turnInWindow(-1))
+                            && samePixels(first, book.image(book.page())),
+                    "Turn back to first chapter");
+            require(book.goTo(note.target)
+                            && !book.searchPage("Утренний", book.page()).hits.isEmpty(),
+                    "Follow note to its section");
+
+            require(book.goTo(legacy) && book.spineItemOf(book.position()) > 10
+                            && !book.searchPage("деревья", book.page()).hits.isEmpty(),
+                    "Open an older paragraph position near the midpoint");
+            const auto legacyEnd = legacy.left(legacy.size() - 1) + "12";
+            require(book.pagesOf({ legacy }).value(0, -1) == book.page()
+                            && !book.pageRangeRects(book.page(), { { legacy, legacyEnd } })
+                                        .value(0)
+                                        .isEmpty(),
+                    "Show an older bookmark and highlight on the resumed page");
+            middle = book.image(book.page());
+        }
+    }
+    setMemorySampleProvider({});
 }
 
 void markdownDocuments()
@@ -1080,6 +1246,7 @@ int main(int argc, char **argv)
     wholeBookBuild(bytes, true);
     standaloneTextLayout();
     standaloneBooks();
+    fictionWindows();
     markdownDocuments();
     {
         // A book saved to the document cache opens without parsing. It must

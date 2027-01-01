@@ -6,7 +6,7 @@ Blaze renders EPUB, FictionBook, plain text and Markdown books. It is a hard for
 
 The reader opens books through the [Engine interface](../src/engine/engine.h). The [Blaze adapter](../src/engine/blaze/adapter/) translates reader operations into library calls. The [library](../src/engine/blaze/crengine/) owns the EPUB document, fonts, shaping and page layout. Its file names, build target and XPointer format reflect its CREngine ancestry.
 
-The Rendering engine setting selects how Blaze lays out an EPUB. [FictionBook, plain text](engines/blaze.md#fictionbook-and-plain-text) and [Markdown](engines/blaze.md#markdown) always use whole-book layout.
+The Rendering engine setting selects how Blaze lays out EPUBs and large [FictionBooks](engines/blaze.md#fictionbook-and-plain-text). Small FictionBooks, plain text and [Markdown](engines/blaze.md#markdown) use whole-book layout.
 
 | Mode | What happens when a book opens |
 | --- | --- |

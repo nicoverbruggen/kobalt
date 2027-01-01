@@ -4,6 +4,7 @@ add_library(kobalt_publication STATIC
     book_cover.cpp
     book_provider.cpp
     fiction_book.cpp
+    fiction_chapters.cpp
     image_policy.cpp
     local_resources.cpp
     native_resources.cpp

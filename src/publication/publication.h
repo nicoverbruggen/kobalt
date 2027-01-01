@@ -22,6 +22,8 @@ public:
     static QString packagePath(const QByteArray &container);
     // One named resource with no archive or package document.
     static Publication document(const QString &name, const QByteArray &bytes);
+    static QByteArray documentPrefix(const QString &name);
+    static Publication chapters(QMap<QString, qint64> sizes, QByteArray fingerprint);
 
     bool inspect(const QByteArray &source, QString *error, OpeningResult *result = nullptr);
     bool inspect(QIODevice &source, QString *error, OpeningResult *result = nullptr,

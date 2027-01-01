@@ -1001,6 +1001,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     auto properties = engine_->getDocProps();
     // Runtime only, never saved settings. The document cache holds the whole
     // book, so a window does not use it.
+    const auto original = saved.value("position").toString();
+    const auto bookmark = source->mapPosition(original);
     int firstSpineItem = saved.value("koblaze_first_spine_item").toInt(-1);
     int lastSpineItem = saved.value("koblaze_last_spine_item").toInt(firstSpineItem);
     const qint64 markupBytes = source->singleDocument() ? qint64(stream->GetSize())
@@ -1010,8 +1012,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // A retry of a cold opening that already declined the whole book keeps
     // that decision, so the fallback is still reported once it opens.
     bool wholeBookDeclinedOnOpen = saved.value("koblaze_whole_book_declined").toBool();
-    const bool wholeBookAllowed =
-            !wholeBookDeclinedOnOpen && wholeBookFitsBudget(markupBytes, openBudget);
+    const bool wholeBookAllowed = !wholeBookDeclinedOnOpen
+            && wholeBookFitsBudget(markupBytes, openBudget)
+            && (!source->resources || markupBytes <= source->resources->wholeBookLimit());
     // Experiment: KOBALT_CHAPTER_MODE=1 opens every book with the text of
     // the spine item of the saved position and its two neighbors only.
     // A book whose markup exceeds the device's whole-book memory budget also
@@ -1025,7 +1028,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     } else if ((chapterMode() || !wholeBookAllowed) && !saved.contains("koblaze_first_spine_item")
                && !source->parent) {
         wholeBookDeclinedOnOpen = !chapterMode() && !wholeBookAllowed;
-        const int item = qMax(0, spineItemIndex(saved.value("position").toString()));
+        const int item = qMax(0, spineItemIndex(bookmark));
         slicePages_ = chapterSlicePages();
         firstSpineItem = slicePages_ > 0 ? item : qMax(0, item - 1);
         lastSpineItem = slicePages_ > 0 ? item : item + 1;
@@ -1259,7 +1262,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // The first layout reaches the saved place in a long spine item. The
     // choice of the shaping depends on how much text that is.
     if (slices())
-        sliceTarget_ = textBefore(saved.value("position").toString());
+        sliceTarget_ = textBefore(bookmark);
     activateFastShaping();
     applySlice();
     engine_->Render();
@@ -1325,7 +1328,6 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     observeLayout();
     engine_->getCurPage();
     anchor_ = qstring(engine_->getBookmark().toString());
-    const auto bookmark = saved.value("position").toString();
     if (!bookmark.isEmpty() && result) {
         *result = restoreSavedPosition(bookmark);
         if (!result->ready()) {

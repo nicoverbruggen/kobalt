@@ -24,7 +24,8 @@ int bookExtensionStart(const QString &name);
 // The cover is scaled to fit maxCover; the shelf size unless a caller needs
 // more, as a sleep screen does.
 BookMetadata readBookMetadata(QIODevice &source, QSize maxCover = coverSize);
-BookMetadata readBookMetadata(QIODevice &source, const QString &name, QSize maxCover = coverSize);
+BookMetadata readBookMetadata(QIODevice &source, const QString &name, QSize maxCover = coverSize,
+                              const std::atomic_bool *cancelled = nullptr);
 BookMetadata readBookMetadata(QIODevice &source, const Publication &publication,
                               QSize maxCover = coverSize);
 } // namespace kobalt::library

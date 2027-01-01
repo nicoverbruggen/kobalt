@@ -353,15 +353,27 @@ QString Publication::packagePath(const QByteArray &container)
     return {};
 }
 
+QByteArray Publication::documentPrefix(const QString &name)
+{
+    return QByteArray("document\0", 9) + name.toUtf8() + QByteArray(1, char(0));
+}
+
+Publication Publication::chapters(QMap<QString, qint64> sizes, QByteArray fingerprint)
+{
+    Publication publication;
+    publication.names_ = sizes.keys();
+    publication.sizes_ = std::move(sizes);
+    publication.fingerprint_ = std::move(fingerprint);
+    return publication;
+}
+
 Publication Publication::document(const QString &name, const QByteArray &bytes)
 {
     Publication publication;
     publication.names_ << name;
     publication.sizes_.insert(name, bytes.size());
     QCryptographicHash digest(QCryptographicHash::Sha256);
-    digest.addData(QByteArray("document\0", 9));
-    digest.addData(name.toUtf8());
-    digest.addData(QByteArray(1, '\0'));
+    digest.addData(documentPrefix(name));
     digest.addData(bytes);
     publication.fingerprint_ = digest.result().toHex();
     return publication;

@@ -130,6 +130,12 @@ Run desktop CMake and CTest commands from the repository root. Update affected t
 - Kobo storage IO is expensive. Devices use eMMC or slower SD cards; measure storage-bound work such as syncs and saves on both, and judge changes by the slower one.
 - Stop and reap run-owned helper processes, temporary containers and scratch profiles on exit or failure. Preserve the user's app state, active runs, SDKs and incremental caches, and keep unresolved failure evidence. Remove build and scratch outputs with `cmake -DPATHS="<path1>;<path2>" -P cmake/cleanup.cmake`, never with `rm -rf` on a variable path. It removes only paths inside the worktree's `build/` (outside `build/dependency-cache/` and `build/shared-build-cache/`) or an agent scratch folder, and fails when it refuses a path.
 
+## Blaze and hyphenation licenses
+
+- Publish Blaze contributions under [CREngine’s GNU GPL terms](src/engine/blaze/README.TXT). Use `GPL-2.0-or-later` for new Blaze code as described in the [project license guidance](README.md#license). Preserve the license and copyright notices of inherited files and third-party code and data.
+- Prefer hyphenation patterns with documented terms compatible with their intended use. Verify permission for the exact edition, including conversion, compilation and redistribution as applicable. Record the source, authors and terms in [the pattern notices](assets/notices/Hyphenation-patterns).
+- Flag any licensing uncertainty or exception directly to Nico before including the affected code or data. Identify the file, source, applicable wording and permission needed.
+
 ## Storage, caches and documentation
 
 - Read [Storage compatibility](doc/storage.md) before changing settings, book state, bookmarks, annotations, caches, backup tools or test database inspection. Never open the live exclusive profile through an external SQLite connection. Keep saved reading data separate from disposable caches. Never tie format versions to release names. Compatible optional fields keep the current version with explicit defaults, and edits preserve supported optional fields. Incompatible saved-data changes require a version bump, a migration that keeps user data, and regression tests. Never overwrite or delete unsupported or damaged saved data; profile preparation moves it into `backups/`. Do not assume older builds keep unknown fields.

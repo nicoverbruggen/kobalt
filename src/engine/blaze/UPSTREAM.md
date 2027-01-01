@@ -4,7 +4,10 @@ Hi there, KOReader/CREngine maintainers. Thank you so much for making an awesome
 
 This is Blaze. It is a hard fork of KOReader's CREngine. This file lists what Blaze changed in the code it inherited, so that CREngine maintainers can decide what, if anything, they want to take. Please take what you find useful.
 
-Blaze started from `koreader/crengine` commit `4ce1aed17e9d7852e047e0b9b0bf6a637486fd97` and includes the upstream changes up to `a459d926862ca92ce4701d2c1ecfb7244d2a2a68` (2026-11-21). This file compares Blaze with that upstream revision. Links go to the Blaze source. In inherited files, a `Blaze:` comment marks most changes.
+Blaze started from `koreader/crengine` commit `4ce1aed17e9d7852e047e0b9b0bf6a637486fd97`. A `Blaze:` comment marks most changes in inherited files.
+
+- **Upstream baseline.** Blaze incorporates CREngine changes through [`a459d926`](https://github.com/koreader/crengine/commit/a459d926862ca92ce4701d2c1ecfb7244d2a2a68) (2026-11-21). We checked the Blaze patches against this revision. Each **Upstream** assessment refers to this baseline.
+- **Last check.** We compared Blaze at `ee6d10be` with the [December 29, 2026 commit `1243d335`](https://github.com/koreader/crengine/commit/1243d3359bcacb99f8ed1d57e86b67a1d3ff98c3) on `koreader/crengine` master. The **Last check** notes describe where [the 34 commits since the baseline](https://github.com/koreader/crengine/compare/a459d926862ca92ce4701d2c1ecfb7244d2a2a68...1243d3359bcacb99f8ed1d57e86b67a1d3ff98c3) overlap with Blaze. This source review did not change Blaze.
 
 Each entry says how we know about the problem. "Reproduced" means that we took the Blaze change out again, ran a small input through Blaze with AddressSanitizer, and saw the failure go away with the change. "Reproduced in stock KOReader" means that a control EPUB failed in KOReader v2026.07.1. Otherwise we found the problem by reading the code.
 
@@ -624,6 +627,8 @@ The importer checks archive entries without decoding images. It caches the choic
 
 **Upstream:** not upstream. Reading `ImportEpubDocument` at the pinned revision showed that it adds the original manifest item directly to the spine.
 
+**Last check.** In relaxed mode, [`9e30c938`](https://github.com/koreader/crengine/commit/9e30c9385a93a639fda2042eeac8f5690d4d258b) follows up to eight manifest fallbacks when a spine item fails to parse. Blaze also prefers static alternatives for scripted chapters and resolves image fallbacks separately.
+
 ### EPUB typography
 
 **Summary:** Blaze supports manual soft hyphens, full-width text, emphasis and underline positions.
@@ -714,6 +719,8 @@ A test removes `c2sc` from a copy of Noto Serif and checks that all small caps t
 
 **Upstream:** partly upstream, through `8d29401c`, as described above.
 
+**Last check.** CREngine keeps the selected embedded face in [`8d7f5993`](https://github.com/koreader/crengine/commit/8d7f5993268e3220b2a933286f3cf82348df61fd) and handles uncased letters and combining marks in [`3a283d3e`](https://github.com/koreader/crengine/commit/3a283d3ea899807b0d48a8dde5524757b36c6caf). Blaze also checks which features the face supports for the script and language and whether it covers the capitals it needs.
+
 ### Blue-noise dithering of individual images on a 32-bit page
 
 Blaze lets a reader using a 32-bit draw buffer dither a picture without changing the antialiasing of the text beside it. The reader enables `setDitherImages` on the buffer and passes `true` for the pictures to dither. On a color display, all three channels use the same rounding threshold to keep grays neutral. The default buffer keeps the full colors.
@@ -740,6 +747,8 @@ A navigation link that holds only an image takes its label from the image's `alt
 
 **Upstream:** not upstream.
 
+**Last check.** In [`0d90682d`](https://github.com/koreader/crengine/commit/0d90682de310ca3a6843243a55d5d14c0264b5bc), CREngine uses image alt text for an otherwise empty label, then tries the enclosing element’s title. Blaze also reads the image’s own title, combines image alternatives with text and keeps the image path for image-only entries.
+
 ### DTBook chapters in EPUB 2
 
 **Summary:** spine items of type `application/x-dtbook+xml` load as chapters.
@@ -753,6 +762,8 @@ A navigation link that holds only an image takes its label from the image's `alt
 **Summary:** the EPUB parser records whether the table of contents came from the book.
 
 **Blaze:** [`epubfmt.cpp`](crengine/src/epubfmt.cpp) records whether the TOC came from an EPUB 3 contents list or an NCX navigation map. Landmarks, printed page lists and the spine can supply fallback entries. Kobalt uses authored targets to find opening paragraphs. An EPUB file can split prose in the middle of a chapter.
+
+Blaze also records [landmarks](crengine/src/epubfmt.cpp) separately, so a reader can use them even when the book supplies a table of contents.
 
 ### Reader defaults for paragraphs
 
@@ -783,6 +794,8 @@ Both measurement and drawing end a run of missing glyphs when the next HarfBuzz 
 **Code:** `scriptFallbackFamily`, `LVFreeTypeFace::missingFont`, `measureText` and `DrawTextString` in [lvfntman.cpp](crengine/src/lvfntman.cpp). [Fallback style tests](../../../tests/unit/engine/fallback_styles.cpp) compare adjacent scripts with separately rendered runs.
 
 **Upstream:** Kobalt-specific policy for its bundled faces.
+
+**Last check.** Both engines now finish measuring pending fallback glyphs before deciding that a run exceeds the available width. See [`1243d335`](https://github.com/koreader/crengine/commit/1243d3359bcacb99f8ed1d57e86b67a1d3ff98c3). The choice of Sourcerer for Cyrillic remains specific to Kobalt.
 
 ### Reader policy for light font weights
 
@@ -942,6 +955,8 @@ Reproduced in Blaze through the engine's archive stream: read 10 bytes of a 40,0
 
 **Upstream:** the same call is present at `a459d926` by source inspection.
 
+**Last check.** CREngine corrected forward seeks in deflated ZIP members in [`de106a17`](https://github.com/koreader/crengine/commit/de106a17163bdc566f53029ff2defc414c646e49).
+
 ### An empty MathML script element crashes the width measurement
 
 **Summary:** `<msup/>`, `<msub></msub>` and other script elements without children read the first cell of an empty table.
@@ -973,6 +988,8 @@ Reproduced in Blaze: opening a chapter with `<ms lquote="">text</ms>` was still 
 **Code:** `MathMLHelper::getMathMLAdjustedText` in [mathml.cpp](crengine/src/mathml.cpp).
 
 **Upstream:** the same loops are present at `a459d926` by source inspection.
+
+**Last check.** CREngine handles empty quotes and escapes the right quote correctly in [`eb9a1a20`](https://github.com/koreader/crengine/commit/eb9a1a20f91869f34cebd5c1cb89789b1ff0ef97). Blaze still uses a single pass without temporary replacement characters.
 
 ### A zero intrinsic image dimension cannot supply an aspect ratio
 
@@ -1028,7 +1045,7 @@ Blaze keeps the first unconditional link on the fragment when it comes first. Ea
 
 **Summary:** A link to a repeated chapter goes to the first occurrence. A fragment within the current chapter stays there.
 
-The [importer](crengine/src/epubfmt.cpp) registers direct paths before aliases and keeps each spine position. [LVCombineEpubPaths](crengine/src/lvstream.cpp) stops parent segments at the archive root. A decoded chapter directory such as `Issue#1` is part of the archive path. Only the relative reference can start a query or fragment. The general path resolver for other formats stays unchanged.
+The [importer](crengine/src/epubfmt.cpp) registers aliases first, then writes direct destinations in reverse spine order. Direct paths take precedence over aliases, and the first occurrence of a repeated path wins. Each spine position keeps its own destination. [LVCombineEpubPaths](crengine/src/lvstream.cpp) stops parent segments at the archive root. A decoded chapter directory such as `Issue#1` is part of the archive path. Only the relative reference can start a query or fragment. The general path resolver for other formats stays unchanged.
 
 **Upstream:** present upstream. The pinned writer replaces earlier path mappings. The repeated chapter and monastery image fixtures reproduced the problems in Kobalt.
 
@@ -1037,6 +1054,8 @@ The [importer](crengine/src/epubfmt.cpp) registers direct paths before aliases a
 **Summary:** The package language does not set the language of untagged XHTML. The package direction supplies a default for titles and creators.
 
 [TextLangMan](crengine/src/textlang.cpp) selects a neutral language for untagged text and keeps the package dictionary as a fallback. The [CSS parser](crengine/src/lvstsheet.cpp) matches `:lang()` against the inherited content language. The [EPUB importer](crengine/src/epubfmt.cpp) keeps metadata direction separate from page progression. A field can override the package direction or request automatic direction.
+
+Blaze stores the spine’s `page-progression-direction` in the document properties. The [reader](adapter/column_view.h) can use it independently of the direction of metadata and the writing mode of the text.
 
 **Upstream:** present upstream. The pinned language lookup returns the main language for untagged text. The importer keeps title and creator text without direction. We checked both paths in the source.
 
@@ -1093,6 +1112,8 @@ Blaze accepts the same whitespace after a name as between attributes. It reads a
 **Code:** `LVXMLParser::ReadIdent` and `LVXMLParser::Parse` in [lvxml.cpp](crengine/src/lvxml.cpp).
 
 **Upstream:** present upstream by source inspection at `a459d926`.
+
+**Last check.** CREngine preserves quoted `>` characters in [`fc33bc65`](https://github.com/koreader/crengine/commit/fc33bc6569f2c5bf0afffd1fc819ca3b6f08d9d0). Its identifier parser still omits tabs from the list of separators.
 
 ### Western European text can contain Cyrillic letters
 
@@ -1288,6 +1309,8 @@ Reproduced with that example: with upstream's bit test, the first line started a
 
 **Upstream:** present upstream.
 
+**Last check.** In [`b04e9760`](https://github.com/koreader/crengine/commit/b04e9760a405561183ddbe6afb89889501801cbd), CREngine clears the low bit after conversion. This avoids an accidental hanging indent but rounds 21 pixels down to 20. Blaze keeps all 21 pixels.
+
 ### Use after free when parsing fails
 
 **Summary:** `LVParseXMLStream` and `LVParseHTMLStream` delete the document while its writer still uses it.
@@ -1299,6 +1322,8 @@ Reproduced: `LVParseXMLStream` on a stream that is not XML gives a heap-use-afte
 **Code:** `KoblazeStoppedDocument`, `LVParseXMLStream` and `LVParseHTMLStream` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
 **Upstream:** present upstream.
+
+**Last check.** CREngine also corrected the writer lifetime in both parsing functions in [`46925280`](https://github.com/koreader/crengine/commit/46925280ca21e9e00d318404394ef6ee787aed4b).
 
 ### PNG decoding leaks the bitmap on error
 
@@ -1456,6 +1481,8 @@ Upstream stores `nonlinear` on the shared `EpubItem`, so the last spine referenc
 
 **Upstream:** present upstream.
 
+**Last check.** CREngine passes the new dimensions to `setScreenSize` in [`50b77f00`](https://github.com/koreader/crengine/commit/50b77f00f22b58a72e76b1e0a2f41131a429d636).
+
 ### Case-insensitive search misses uppercase spellings
 
 **Summary:** lowercasing each letter separately misses `Straße` when searching for `STRASSE`.
@@ -1491,6 +1518,8 @@ Reproduced in Blaze: with upstream's scan, two tests fail, and with Blaze's scan
 **Code:** `getPageDocumentRange` in [lvdocview.cpp](crengine/src/lvdocview.cpp).
 
 **Upstream:** present upstream.
+
+**Last check.** CREngine checks the last character against an exclusive page boundary in [`4ceabc02`](https://github.com/koreader/crengine/commit/4ceabc02c42ec545d592cc49bdc3ce3cdbca670e) and applies the change to links too. Blaze adjusts the scan for visible text only.
 
 ### In-page footnotes miss links with percent-encoded ids
 
@@ -1541,6 +1570,8 @@ Reproduced with the declaration compiler. The [native CSS test](../../../tests/u
 **Code:** `LVCssDeclaration::parse` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
 
 **Upstream:** the same slash-only condition is present at `a459d926` by source inspection.
+
+**Last check.** CREngine accepts two space-separated values in [`60c05778`](https://github.com/koreader/crengine/commit/60c05778b806b62a50d25e36fb4364404db9a933). Blaze also accepts the older slash syntax.
 
 ### Large CSS numbers wrap
 
@@ -1603,6 +1634,8 @@ Reproduced in Blaze with an EPUB whose last line links to an earlier note and in
 **Code:** `PageSplitState2::addFootnoteToPage` and `splitToPages` in [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
 
 **Upstream:** found the same final flush by reading `a459d926`. [spfenwick’s fix](https://github.com/spfenwick/crengine/commit/06559e63d7) also handles notes carried between partially rendered fragments. Blaze only needs the end-of-book fix.
+
+**Last check.** CREngine explicitly flushes the remaining notes-only page in [`f1f721ba`](https://github.com/koreader/crengine/commit/f1f721ba21f992b315d4bd40f4bb7fd6b6e88a3f). Blaze accounts for the note while processing its citation.
 
 ### Expanding a full-page table drops its footnotes
 
@@ -2196,4 +2229,4 @@ If the draw buffer asks for them, the formatter reports the place of each drawn 
 
 ## Keeping this file current
 
-Kobalt updates this file in the same change as each Blaze change to inherited code. A new entry goes in the section for its kind, at the place that matches how useful it is likely to be. An entry is removed when Blaze drops the change or upstream has it. When an entry is offered upstream, the link to the discussion or pull request goes at the end of its section.
+Kobalt updates this file in the same change as each Blaze change to inherited code. A new entry goes in the section for its kind, at the place that matches how useful it is likely to be. When checking master, update the revisions and the upstream commit date above and refresh the **Last check** notes. Keep the **Upstream** assessments until Blaze incorporates a newer baseline. At that point, recheck every entry and remove changes shared with that baseline. Also remove an entry when Blaze drops the change. When an entry is offered upstream, the link to the discussion or pull request goes at the end of its section.

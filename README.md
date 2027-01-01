@@ -18,8 +18,7 @@ See the [device support list](doc/device-support.md) and [Kindle firmware table]
 
 ### Which platforms are for development only?
 
-- **macOS** (ARM)
-- **Linux** (AMD64)
+Development can be done on macOS (ARM only) or Linux (x86 only). WSL is not supported, and I have no plans to add support for it in the future as a development platform.
 
 ### Desktop development
 
